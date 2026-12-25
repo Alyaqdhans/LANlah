@@ -62,7 +62,7 @@ log-out map-pin maximize maximize-2 menu message-circle message-square mic mic-o
 minimize minimize-2 minus monitor monitor-off monitor-up moon mouse-pointer-2 network
 palette panel-left panel-right paperclip pause pencil phone phone-call phone-incoming
 phone-off picture-in-picture-2 pin pin-off play plus power quote radio refresh-cw reply
-rotate-ccw router save screen-share screen-share-off search send-horizontal settings
+rotate-ccw router save scissors screen-share screen-share-off search send-horizontal settings
 share-2 shield shield-check signal signal-high signal-low signal-medium signal-zero
 sliders-horizontal smile smile-plus sparkles square star star-off strikethrough sun
 sun-moon trash-2 triangle-alert type undo-2 upload user user-minus user-plus user-x users
