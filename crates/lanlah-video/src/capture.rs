@@ -11,9 +11,39 @@ use crate::picture::{Pixels, Size};
 use crate::scenery::Scenery;
 
 #[cfg(target_os = "linux")]
-use crate::linux::Choice as SystemChoice;
-#[cfg(not(target_os = "linux"))]
-use std::convert::Infallible as SystemChoice;
+use crate::linux as system;
+#[cfg(target_os = "macos")]
+use crate::macos as system;
+
+/// What systems without a dialog of their own have instead: nothing.
+#[cfg(windows)]
+mod system {
+    use super::{Capture, Fidelity, VideoError};
+
+    #[derive(Debug)]
+    pub(crate) enum Choice {}
+
+    impl Choice {
+        pub(crate) const fn is_window(&self) -> bool {
+            match *self {}
+        }
+    }
+
+    pub(crate) const fn has_dialog() -> bool {
+        false
+    }
+
+    pub(crate) fn choose(_has_pointer: bool) -> Result<Option<Choice>, VideoError> {
+        Err(VideoError::Unsupported("there is no dialog".to_owned()))
+    }
+
+    pub(crate) const fn open_choice(
+        choice: &Choice,
+        _fidelity: &Fidelity,
+    ) -> Result<Box<dyn Capture>, VideoError> {
+        match *choice {}
+    }
+}
 
 /// Something that can be shown.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -38,16 +68,20 @@ pub enum Target {
 /// Something that the user has chosen in a dialog of the system. It can be shown for
 /// as long as this exists.
 #[derive(Clone, Debug)]
-pub struct Choice(Arc<SystemChoice>);
+pub struct Choice(Arc<system::Choice>);
 
 impl Choice {
     /// Whether it is a window and not a screen.
     #[must_use]
     pub fn is_window(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        return self.0.is_window();
-        #[cfg(not(target_os = "linux"))]
-        match *self.0 {}
+        self.0.is_window()
+    }
+
+    /// What `ScreenCaptureKit` needs to know, also for the sound.
+    #[cfg(target_os = "macos")]
+    #[must_use]
+    pub fn filter(&self) -> objc2::rc::Retained<objc2_screen_capture_kit::SCContentFilter> {
+        self.0.filter().clone()
     }
 }
 
@@ -69,18 +103,14 @@ impl Hash for Choice {
 /// say what there is to choose from.
 #[must_use]
 pub fn has_dialog() -> bool {
-    #[cfg(target_os = "linux")]
-    return crate::linux::has_dialog();
-    #[cfg(not(target_os = "linux"))]
-    false
+    system::has_dialog()
 }
 
-#[cfg(target_os = "linux")]
-use crate::linux::choose as system_choice;
-
-#[cfg(not(target_os = "linux"))]
-fn system_choice(_has_pointer: bool) -> Result<Option<SystemChoice>, VideoError> {
-    Err(VideoError::Unsupported("there is no dialog".to_owned()))
+/// Whether anything can be shown at all. Old versions of macOS do not let the user
+/// choose, so nothing can be shown there.
+#[must_use]
+pub fn can_show() -> bool {
+    !cfg!(target_os = "macos") || has_dialog()
 }
 
 /// Shows the dialog of the system, see [`has_dialog`]. `report` hears once about what
@@ -94,7 +124,7 @@ pub fn choose(
     report: impl FnOnce(Result<Option<Target>, VideoError>) + Send + 'static,
 ) -> std::io::Result<()> {
     let choose = move || {
-        let chosen = system_choice(has_pointer);
+        let chosen = system::choose(has_pointer);
         let chosen = chosen.inspect_err(|error| tracing::warn!(%error, "nothing can be chosen"));
         let target = |choice| Target::Chosen(Choice(Arc::new(choice)));
         report(chosen.map(|choice| choice.map(target)));
@@ -149,17 +179,14 @@ pub(crate) fn open(target: &Target, fidelity: &Fidelity) -> Result<Box<dyn Captu
         }),
         #[cfg(target_os = "linux")]
         Target::Screen(_) | Target::Window(_) => crate::linux::open(target)?,
-        #[cfg(target_os = "linux")]
-        Target::Chosen(choice) => crate::linux::open_choice(&choice.0, fidelity)?,
+        Target::Chosen(choice) => system::open_choice(&choice.0, fidelity)?,
         #[cfg(windows)]
         Target::Screen(_) | Target::Window(_) => crate::windows::open(target)?,
         #[cfg(not(any(windows, target_os = "linux")))]
         Target::Screen(_) | Target::Window(_) => {
-            let reason = "screens cannot be captured on this system yet".to_owned();
+            let reason = "only the system can choose here".to_owned();
             return Err(VideoError::Unsupported(reason));
         }
-        #[cfg(not(target_os = "linux"))]
-        Target::Chosen(choice) => match *choice.0 {},
     };
     capture.adapt(fidelity);
     Ok(capture)

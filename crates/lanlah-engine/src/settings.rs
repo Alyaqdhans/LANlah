@@ -387,8 +387,6 @@ impl Show {
     pub const BITRATES: [u16; 6] = [0, 3, 6, 12, 25, 50];
     /// Bitrates that are offered for the sound, in kilobits per second.
     pub const SOUND_BITRATES: [u16; 5] = [64, 96, 128, 192, 256];
-    /// Whether this system lets others hear anything.
-    pub const IS_AUDIBLE: bool = lanlah_audio::Origin::IS_AUDIBLE;
 
     /// Puts values that make no sense back into their limits.
     fn restrain(&mut self) {

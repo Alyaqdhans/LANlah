@@ -9,15 +9,19 @@ mod fidelity;
 mod format;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod mood;
 mod picture;
 mod scenery;
 mod studio;
+#[cfg(any(target_os = "macos", test))]
+mod units;
 mod viewer;
 #[cfg(windows)]
 mod windows;
 
-pub use capture::{Choice, Target, choose, has_dialog};
+pub use capture::{Choice, Target, can_show, choose, has_dialog};
 pub use catalogue::{Catalogue, Offer, Source};
 pub use codec::{VideoError, known_formats};
 pub use fidelity::{Fidelity, Focus};

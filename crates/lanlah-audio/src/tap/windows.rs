@@ -72,7 +72,7 @@ pub(crate) struct Tap {
 }
 
 impl Tap {
-    pub(crate) fn open(origin: Origin) -> Result<Self> {
+    pub(crate) fn open(origin: &Origin) -> Result<Self> {
         static IS_READY: OnceLock<bool> = OnceLock::new();
         // Lets all threads that do not say anything else use such objects. It stays
         // like that, because nobody knows which thread is the last one.
@@ -151,9 +151,9 @@ impl Drop for Tap {
 }
 
 /// Asks for the sounds of some programs.
-fn activate(origin: Origin) -> Result<IAudioClient> {
+fn activate(origin: &Origin) -> Result<IAudioClient> {
     let (process, mode) = match origin {
-        Origin::Program(process) => (process, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE),
+        Origin::Program(process) => (*process, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE),
         _ => (
             process::id(),
             PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,

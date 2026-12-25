@@ -97,6 +97,8 @@ jobs:
           hdiutil attach -quiet -mountpoint "$RUNNER_TEMP/image" dist/*.dmg
           program="$RUNNER_TEMP/image/LANlah.app/Contents/MacOS/lanlah"
           lipo -archs "$program"
+          # LANlah has to start on systems that do not have this.
+          otool -L "$program" | grep "ScreenCaptureKit.*weak"
           test "$("$program" --version)" = "lanlah $VERSION"
           hdiutil detach -quiet "$RUNNER_TEMP/image"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

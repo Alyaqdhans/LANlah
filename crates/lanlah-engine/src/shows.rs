@@ -185,14 +185,18 @@ struct Production {
 /// Where the sound of something comes from.
 fn origin(target: &Target) -> Option<Origin> {
     let origin = match target {
+        Target::Screen(_) => Origin::Everything,
+        #[cfg(target_os = "macos")]
+        Target::Chosen(choice) => Origin::Chosen(lanlah_audio::Filter::new(choice.filter())),
         // The system does not say which program a window belongs to that was chosen
         // in its own dialog.
-        Target::Screen(_) | Target::Chosen(_) => Origin::Everything,
+        #[cfg(not(target_os = "macos"))]
+        Target::Chosen(_) => Origin::Everything,
         Target::Window(_) => Origin::Program(target.process()?),
         Target::Scenery { .. } => Origin::Imagination,
         _ => return None,
     };
-    (Origin::IS_AUDIBLE || origin == Origin::Imagination).then_some(origin)
+    Some(origin)
 }
 
 /// Everybody who shows something to the user, by who they are. Pictures go
@@ -386,7 +390,7 @@ impl Theatre {
         let Some(own) = &mut self.own else {
             return;
         };
-        let source = own.origin.zip(self.sound);
+        let source = own.origin.clone().zip(self.sound);
         let Some((origin, bits)) = source.filter(|_| own.audience.is_heard()) else {
             own.soundtrack = None;
             return;

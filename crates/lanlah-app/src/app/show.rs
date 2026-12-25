@@ -140,6 +140,10 @@ impl App {
             Source::System
         };
         self.menu = None;
+        if source == Source::System && !lanlah_engine::can_show() {
+            let text = self.ui.say(Phrase::ShowingNeedsMore).to_owned();
+            return self.toast(Tone::Bad, text);
+        }
         if source == Source::System && lanlah_engine::has_dialog() {
             self.dialog = Some(Dialog::Show {
                 catalogue: None,

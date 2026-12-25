@@ -75,6 +75,9 @@ pub(crate) enum Image<'a> {
     /// On a graphics adapter.
     #[cfg(windows)]
     Texture(&'a crate::windows::Texture),
+    /// Wherever macOS keeps it.
+    #[cfg(target_os = "macos")]
+    Surface(&'a crate::macos::Surface),
 }
 
 /// Encodes pictures. When it is dropped, it hands over everything it still has.
@@ -156,28 +159,33 @@ pub(crate) fn encoder(
     Err(VideoError::Unsupported("nobody could watch".to_owned()))
 }
 
+#[cfg(target_os = "macos")]
+use crate::macos as system;
 #[cfg(windows)]
+use crate::windows as system;
+
+#[cfg(any(windows, target_os = "macos"))]
 fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
-    Ok(Box::new(crate::windows::Decoder::new(format)?))
+    Ok(Box::new(system::Decoder::new(format)?))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[expect(clippy::unnecessary_wraps, reason = "other systems have no encoder")]
 fn system_encoder(
     recipe: Recipe,
     formats: Formats,
     outlet: Outlet,
 ) -> Result<Box<dyn Encode>, VideoError> {
-    let encoder = crate::windows::Encoder::new(recipe, formats, outlet);
+    let encoder = system::Encoder::new(recipe, formats, outlet);
     Ok(Box::new(encoder))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Err(VideoError::Unsupported(format!("no {}", format.name())))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system_encoder(
     _recipe: Recipe,
     _formats: Formats,

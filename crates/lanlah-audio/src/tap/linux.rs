@@ -113,7 +113,7 @@ fn belongs(process: u32, to: u32) -> bool {
 }
 
 impl Tap {
-    pub(crate) fn open(origin: Origin) -> Result<Self> {
+    pub(crate) fn open(origin: &Origin) -> Result<Self> {
         let missing = || io::Error::new(io::ErrorKind::NotFound, "there is no sound server");
         let place = pulseaudio::socket_path_from_env().ok_or_else(missing)?;
         let socket = UnixStream::connect(place)?;
@@ -137,7 +137,7 @@ impl Tap {
         let name = Command::SetClientName(props);
         let _: SetClientNameReply = ask(&mut socket, 1, &name, version)?;
         let mut tap = Self {
-            origin,
+            origin: origin.clone(),
             socket,
             version,
             count: 1,

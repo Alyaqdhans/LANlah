@@ -48,7 +48,7 @@ impl Soundtrack {
             let (is_wanted, bitrate) = (Arc::clone(&is_wanted), Arc::clone(&bitrate));
             thread::Builder::new()
                 .name("soundtrack".to_owned())
-                .spawn(move || record(origin, &is_wanted, &bitrate, began, report))?
+                .spawn(move || record(&origin, &is_wanted, &bitrate, began, report))?
         };
         Ok(Self {
             is_wanted,
@@ -74,7 +74,7 @@ impl Drop for Soundtrack {
 }
 
 fn record(
-    origin: Origin,
+    origin: &Origin,
     is_wanted: &AtomicBool,
     bitrate: &AtomicU32,
     began: Instant,
@@ -291,7 +291,7 @@ mod tests {
         };
         thread::sleep(Duration::from_millis(300));
         let hear = |origin| {
-            let mut tap = Tap::open(origin).unwrap();
+            let mut tap = Tap::open(&origin).unwrap();
             let mut samples: Vec<Sample> = Vec::new();
             while samples.len() < 50 * BLOCK {
                 tap.listen(&mut |more| samples.extend_from_slice(more))

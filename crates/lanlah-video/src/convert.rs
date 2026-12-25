@@ -69,6 +69,8 @@ impl Converter {
                 self.press = Some(press);
                 result??;
             }
+            #[cfg(target_os = "macos")]
+            Image::Surface(surface) => surface.read(|pixels| self.run(pixels, tables))??,
         }
         Ok(())
     }

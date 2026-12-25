@@ -37,6 +37,8 @@ pub use meter::Level;
 pub use sounds::Sound;
 pub use soundtrack::Soundtrack;
 pub use speaker::{Reception, Track, Who};
+#[cfg(target_os = "macos")]
+pub use tap::Filter;
 pub use tap::Origin;
 
 /// Samples per second, everywhere except in the devices.

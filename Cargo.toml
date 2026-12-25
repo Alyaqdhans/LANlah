@@ -60,7 +60,18 @@ rtrb = "0.3.6"
 sonora = "0.3.0"
 
 # Video
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
 libaom-sys = { version = "0.18.1", default-features = false, features = ["av1_encoder"] }
+objc2 = "0.6.5"
+objc2-core-audio-types = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-core-media = "0.3.2"
+objc2-core-video = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-screen-capture-kit = "0.3.2"
+objc2-video-toolbox = "0.3.2"
 # Version 1.1.0 ends the whole process when a picture is damaged. The repair and the
 # safe interface are waiting for 1.2.0: https://github.com/memorysafety/rav1d/pull/1536
 rav1d = { version = "1.1.1", git = "https://github.com/memorysafety/rav1d", rev = "570ea3be127c0ab01793c4da04ec409e56333ba6" }

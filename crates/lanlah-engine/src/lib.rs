@@ -36,7 +36,7 @@ pub use lanlah_store::{
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Offer, Planes, Scenery, Size, Source, Target,
-    VideoError, Viewer, choose, has_dialog,
+    VideoError, Viewer, can_show, choose, has_dialog,
 };
 pub use lanlah_wire as wire;
 
