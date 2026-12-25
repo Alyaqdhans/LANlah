@@ -4,22 +4,22 @@
 
 use std::sync::Arc;
 
-use iced::Fill;
 use iced::widget::{Column, container};
+use iced::{Fill, window};
 use lanlah_engine::wire::control::Subject;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Format, Viewer};
 
 use super::INDENT;
 use crate::app::chat::Chat;
-use crate::app::show::Action;
+use crate::app::show::{Action, OwnWindow};
 use crate::app::{App, Message};
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
-use crate::ui::screens::{Hung, Screens};
+use crate::ui::screens::{Hung, Screens, Touch};
 use crate::ui::slider::Slider;
 use crate::ui::switchboard::{EDGE, Socket};
 use crate::ui::theme::{NAME, size};
@@ -44,11 +44,11 @@ pub(super) fn screens<'a>(
     if app.voice.place() != Some(chat.info.id) {
         return None;
     }
-    let watched = app.show.watched();
-    if watched.is_empty() {
+    let hung = app.show.hung();
+    if hung.is_empty() {
         return None;
     }
-    let hung = watched
+    let hung = hung
         .into_iter()
         .enumerate()
         .map(|(position, (peer, viewer))| Hung {
@@ -149,10 +149,12 @@ fn tools(app: &App, peer: PeerId) -> Element<'_, Message> {
     );
     let action = Action::Fill(Some(peer));
     let fill = tool(app, SIZE, icons::MAXIMIZE, Phrase::FillScreen, action);
+    let (icon, action) = (icons::PICTURE_IN_PICTURE_2, Action::Detach(peer));
+    let own = tool(app, SIZE, icon, Phrase::DetachShow, action);
     let action = Action::RollUp(peer);
     let end = tool(app, SIZE, icons::CHEVRON_UP, Phrase::StopWatching, action);
     let sound = sound(app, peer, SIZE);
-    let row = ui.row(sound.into_iter().chain([numbers, fill, end]));
+    let row = ui.row(sound.into_iter().chain([numbers, own, fill, end]));
     raised(ui, row).into()
 }
 
@@ -188,38 +190,91 @@ pub(super) fn volume<'a>(app: &App, peer: PeerId) -> Option<Slider<'a, Message>>
     Some(slider.usual(100.0))
 }
 
+/// Size of the buttons where there is nothing but a show.
+const LARGE: f32 = 40.0;
+
 /// The show that fills the screen.
 pub(super) fn filled_screen(app: &App) -> Option<Element<'_, Message>> {
-    const SIZE: f32 = 40.0;
-
-    let ui = &app.ui;
     let peer = app.show.filled?;
-    let watched = app.show.watched();
-    let (_, viewer) = watched.into_iter().find(|(who, _)| *who == peer)?;
-    let name = container(caption(app, peer, Some(&viewer))).padding([8.0, 14.0]);
-    let numbers = tool(
-        app,
-        SIZE,
-        icons::GAUGE,
-        Phrase::ShowNumbers,
-        Action::Numbers,
-    );
     let action = Action::Fill(None);
-    let end = tool(app, SIZE, icons::MINIMIZE, Phrase::LeaveFullScreen, action);
-    let volume = volume(app, peer).map(|slider| {
-        let slider = slider.width(140.0);
-        container(slider)
-            .padding(ui.pad(0.0, 10.0, 0.0, 2.0))
-            .into()
+    let end = tool(app, LARGE, icons::MINIMIZE, Phrase::LeaveFullScreen, action);
+    let touch = |touch| act(Action::Touch(touch));
+    cinema(app, peer, app.density(), true, [end], touch)
+}
+
+/// A show in a window of its own.
+pub(super) fn own_window(app: &App, id: window::Id) -> Option<Element<'_, Message>> {
+    /// Below this width, there is no room for a slider.
+    const NARROW: f32 = 620.0;
+
+    let OwnWindow {
+        peer,
+        is_full,
+        width,
+        density,
+        ..
+    } = *app.show.own_window(id)?;
+    let (icon, phrase) = if app.settings.show.on_top {
+        (icons::PIN_OFF, Phrase::NotOnTop)
+    } else {
+        (icons::PIN, Phrase::StayOnTop)
+    };
+    let pin = tool(app, LARGE, icon, phrase, Action::StayOnTop);
+    let (icon, phrase) = if is_full {
+        (icons::MINIMIZE, Phrase::LeaveFullScreen)
+    } else {
+        (icons::MAXIMIZE, Phrase::FillScreen)
+    };
+    let fill = tool(app, LARGE, icon, phrase, Action::Stretch(id));
+    let back = Action::Attach(peer);
+    let back = tool(
+        app,
+        LARGE,
+        icons::CORNER_DOWN_LEFT,
+        Phrase::AttachShow,
+        back,
+    );
+    let has_room = width / app.scale() > NARROW;
+    let density = density * app.scale();
+    cinema(
+        app,
+        peer,
+        density,
+        has_room,
+        [pin, fill, back],
+        move |touch| {
+            act(match touch {
+                Touch::Fill(_) => Action::Stretch(id),
+                touch => Action::Touch(touch),
+            })
+        },
+    )
+}
+
+/// A show that fills everything, with a few more tools at the end.
+fn cinema<'a, const COUNT: usize>(
+    app: &'a App,
+    peer: PeerId,
+    density: f32,
+    has_room: bool,
+    more: [Element<'a, Message>; COUNT],
+    on_touch: impl Fn(Touch) -> Message + 'a,
+) -> Option<Element<'a, Message>> {
+    let ui = &app.ui;
+    let viewer = app.show.viewer(peer)?;
+    let name = container(caption(app, peer, Some(viewer))).padding([8.0, 14.0]);
+    let (icon, action) = (icons::GAUGE, Action::Numbers);
+    let numbers = tool(app, LARGE, icon, Phrase::ShowNumbers, action);
+    let volume = volume(app, peer).filter(|_| has_room).map(|slider| {
+        let slider = container(slider.width(140.0));
+        slider.padding(ui.pad(0.0, 10.0, 0.0, 2.0)).into()
     });
-    let sound = sound(app, peer, SIZE).into_iter().chain(volume);
-    let row = ui.row(sound.chain([numbers, end]));
+    let sound = sound(app, peer, LARGE).into_iter().chain(volume);
+    let row = ui.row(sound.chain([numbers]).chain(more));
     let controls = [raised(ui, name).into(), raised(ui, row).into()];
     let key = list::key(peer.as_bytes());
-    let cinema = Cinema::new(ui, key, viewer, controls, app.density(), |touch| {
-        act(Action::Touch(touch))
-    });
-    Some(cinema.into())
+    let viewer = Arc::clone(viewer);
+    Some(Cinema::new(ui, key, viewer, controls, density, on_touch).into())
 }
 
 /// Says below the name of somebody that they show something: a screen that is
@@ -240,6 +295,11 @@ pub(super) fn rolled_up(app: &App, peer: PeerId) -> Option<Element<'_, Message>>
     }
     let show = app.show.of(peer)?;
     let is_with = app.voice.is_with(peer);
+    if app.show.is_detached(peer) {
+        let text = ui.say(Phrase::DetachShow).to_owned();
+        let rod = rod(app, text, Some(act(Action::Attach(peer))));
+        return Some(tip(ui, rod, ui.say(Phrase::AttachShow), Side::Bottom));
+    }
     if app.show.is_watched(peer) {
         return None;
     }

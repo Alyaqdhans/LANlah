@@ -158,7 +158,7 @@ pub(crate) enum Shortcut {
     },
 }
 
-/// Something that happened to the window.
+/// Something that happened to a window.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum WindowEvent {
     Opened(Size),
@@ -177,7 +177,7 @@ pub(crate) enum Message {
     Window(window::Id, WindowEvent),
     SystemTheme(Mode),
     Tick,
-    Shortcut(Shortcut),
+    Shortcut(window::Id, Shortcut),
 
     Open(ConversationId),
     OpenAt(ConversationId, OpId, Timestamp),
@@ -192,7 +192,7 @@ pub(crate) enum Message {
     Unblock(PeerId),
 
     /// Text that no field was interested in.
-    Typed(String),
+    Typed(window::Id, String),
     Edited(FieldName),
     Submitted(FieldName),
     Editing(FieldName, Editing),
@@ -214,10 +214,10 @@ pub(crate) enum Message {
     OpenDataFolder,
     DismissToast(u64),
     Restart,
-    TakePicture(PathBuf),
+    TakePicture(window::Id, PathBuf),
     Picture(PathBuf, Screenshot),
     #[cfg(feature = "remote")]
-    Remote(crate::remote::Order),
+    Remote(window::Id, crate::remote::Order),
 }
 
 /// Whether a toast is about something good.
@@ -299,7 +299,8 @@ pub(crate) struct App {
     /// The field of the first start.
     pub(crate) introduction: Draft,
 
-    pub(crate) window: Option<window::Id>,
+    /// The main window. Shows can have others, see [`show::OwnWindow`].
+    pub(crate) window: window::Id,
     /// Size of the window as if the size of everything were 100%.
     full_size: Size,
     /// Pixels per unit, if the size of everything were 100%.
@@ -344,9 +345,10 @@ impl App {
         let ears = Arc::<voice::Ears>::default();
         let news = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system::theme().map(Message::SystemTheme);
+        let (window, open) = window::open(crate::window());
         let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
             let pause = tokio::time::sleep(PICTURE_AFTER);
-            Task::perform(pause, move |()| Message::TakePicture(path.clone()))
+            Task::perform(pause, move |()| Message::TakePicture(window, path.clone()))
         });
         let chats = ready
             .conversations
@@ -393,20 +395,23 @@ impl App {
             toasts: Vec::new(),
             next_toast: 0,
             introduction: Draft::with(MAX_NAME, &user_name()),
-            window: None,
+            window,
             full_size: SIZE,
             full_density: 1.0,
             is_focused: true,
             system_is_dark: true,
             settings,
         };
-        (app, Task::batch([news, theme, picture]))
+        (app, Task::batch([open.discard(), news, theme, picture]))
     }
 
     // --- For the views --------------------------------------------------------
 
-    /// The title of the window, with the number of unread messages.
-    pub(crate) fn title(&self) -> String {
+    /// The title of a window. The main one says how many messages are unread.
+    pub(crate) fn title(&self, window: window::Id) -> String {
+        if let Some(own) = self.show.own_window(window) {
+            return self.name(own.peer);
+        }
         match self.unread() {
             0 => "LANlah".to_owned(),
             unread => format!("({unread}) LANlah"),
@@ -558,7 +563,8 @@ impl App {
                     .for_each(|chat| chat.expire_typing(now));
                 Task::none()
             }
-            Message::Shortcut(shortcut) => self.handle_shortcut(shortcut),
+            Message::Shortcut(id, shortcut) if id == self.window => self.handle_shortcut(shortcut),
+            Message::Shortcut(id, shortcut) => self.handle_own_shortcut(id, shortcut),
 
             Message::Open(conversation) => self.show(conversation),
             Message::OpenAt(conversation, message, time) => {
@@ -605,7 +611,9 @@ impl App {
                 Task::none()
             }
 
-            Message::Typed(text) => self.type_anywhere(&text),
+            Message::Typed(id, text) if id == self.window => self.type_anywhere(&text),
+            // There is nothing to write in the others.
+            Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
             Message::Submitted(field) => self.submitted(field),
             Message::Editing(field, editing) => self.edit(field, editing),
@@ -652,10 +660,8 @@ impl App {
                 Task::none()
             }
             Message::Restart => self.restart(),
-            Message::TakePicture(path) => self.window.map_or_else(Task::none, |window| {
-                window::screenshot(window)
-                    .map(move |picture| Message::Picture(path.clone(), picture))
-            }),
+            Message::TakePicture(window, path) => window::screenshot(window)
+                .map(move |picture| Message::Picture(path.clone(), picture)),
             Message::Picture(path, picture) => {
                 if let Err(error) = save_picture(&path, &picture) {
                     tracing::error!(%error, "the picture could not be saved");
@@ -667,10 +673,10 @@ impl App {
                 }
             }
             #[cfg(feature = "remote")]
-            Message::Remote(order) => match (order, self.window) {
-                (crate::remote::Order::Shot(path), _) => self.handle(Message::TakePicture(path)),
-                (crate::remote::Order::Resize(size), Some(id)) => window::resize(id, size),
-                _ => self.quit(),
+            Message::Remote(id, order) => match order {
+                crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
+                crate::remote::Order::Resize(size) => window::resize(id, size),
+                crate::remote::Order::Quit => self.quit(),
             },
         }
     }
@@ -793,7 +799,9 @@ impl App {
     // --- The window -----------------------------------------------------------
 
     fn handle_window(&mut self, id: window::Id, event: WindowEvent) -> Task<Message> {
-        self.window = Some(id);
+        if id != self.window {
+            return self.handle_own_window(id, event);
+        }
         match event {
             WindowEvent::Opened(size) => {
                 self.full_size = size * self.scale();
@@ -1023,11 +1031,10 @@ impl App {
         };
         chat.take(added, changed, me);
         let is_quiet = chat.info.muted || self.availability == Availability::Busy;
-        match self.window {
-            Some(window) if is_news && !is_quiet && !self.is_focused => {
-                window::request_user_attention(window, Some(UserAttention::Informational))
-            }
-            _ => Task::none(),
+        if is_news && !is_quiet && !self.is_focused {
+            window::request_user_attention(self.window, Some(UserAttention::Informational))
+        } else {
+            Task::none()
         }
     }
 
@@ -1542,11 +1549,12 @@ pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) ->
             ..
         }) if status == event::Status::Ignored => {
             let shortcut = shortcut(&key, key.to_latin(physical_key), modifiers);
-            shortcut.map(Message::Shortcut).or_else(|| {
+            let shortcut = shortcut.map(|shortcut| Message::Shortcut(window, shortcut));
+            shortcut.or_else(|| {
                 // Right Alt arrives as Control and Alt and does produce text.
                 let writes = !modifiers.command() || modifiers.alt();
                 let text = text.filter(|text| writes && !text.chars().any(char::is_control))?;
-                Some(Message::Typed(text.into()))
+                Some(Message::Typed(window, text.into()))
             })
         }
         _ => None,

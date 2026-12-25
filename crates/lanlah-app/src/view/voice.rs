@@ -48,7 +48,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     }
     let is_here = app.voice.place() == Some(id);
     // Many people stand closer together, and pictures need the room as well.
-    let has_pictures = is_here && !app.show.shows.watched.is_empty();
+    let has_pictures = is_here && !app.show.hung().is_empty();
     let letter = if participants.len() > 8 || has_pictures {
         42.0
     } else {

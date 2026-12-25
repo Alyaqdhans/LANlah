@@ -18,13 +18,14 @@
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
+//! switch            go on with the other window, which shows something, or go back
 //! quit              close the window
 //! ```
 
 use std::collections::VecDeque;
 use std::io::BufRead;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -45,6 +46,8 @@ use crate::ui::{Element, motion};
 static STEPS: Mutex<VecDeque<Step>> = Mutex::new(VecDeque::new());
 /// Pictures drawn since they were counted last.
 static DRAWN: AtomicU32 = AtomicU32::new(0);
+/// Whether the orders are for the window that is not the main one.
+static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug)]
 enum Step {
@@ -53,6 +56,7 @@ enum Step {
     Wait(Duration),
     Slow(u32),
     Count,
+    Switch,
     Order(Order),
 }
 
@@ -167,6 +171,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "wait" => vec![Step::Wait(Duration::from_millis(rest.parse().ok()?))],
         "slow" => vec![Step::Slow(rest.parse().ok()?)],
         "count" => vec![Step::Count],
+        "switch" => vec![Step::Switch],
         "size" => vec![Step::Order(Order::Resize(Size::new(
             *numbers.first()?,
             *numbers.get(1)?,
@@ -228,12 +233,17 @@ fn key(combination: &str) -> Option<Step> {
 /// Performs the orders on whatever it contains.
 pub(crate) struct Puppet<'a> {
     content: Element<'a, Message>,
-    window: Option<window::Id>,
+    window: window::Id,
+    is_main: bool,
 }
 
 impl<'a> Puppet<'a> {
-    pub(crate) fn new(content: Element<'a, Message>, window: Option<window::Id>) -> Self {
-        Self { content, window }
+    pub(crate) fn new(content: Element<'a, Message>, window: window::Id, is_main: bool) -> Self {
+        Self {
+            content,
+            window,
+            is_main,
+        }
     }
 }
 
@@ -324,6 +334,9 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         if !std::mem::replace(&mut state.has_started, true) {
             step_back();
         }
+        if IS_ELSEWHERE.load(Ordering::Relaxed) == self.is_main {
+            return;
+        }
         if let Some(until) = state.waits_until.filter(|until| now < until) {
             shell.request_redraw_at(until);
             return;
@@ -352,8 +365,13 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
                 shell.request_redraw();
                 return;
             }
+            Some(Step::Switch) => {
+                IS_ELSEWHERE.store(self.is_main, Ordering::Relaxed);
+                render::redraw();
+                return;
+            }
             Some(Step::Order(order)) => {
-                shell.publish(Message::Remote(order));
+                shell.publish(Message::Remote(self.window, order));
                 shell.request_redraw();
                 return;
             }
@@ -361,9 +379,7 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         let mut messages = Vec::new();
         let mut inner = Shell::new(&mut messages);
         forward(&input, state.cursor(cursor), &mut inner);
-        if let Some(window) = self.window
-            && let Some(message) = app::listen(input, inner.event_status(), window)
-        {
+        if let Some(message) = app::listen(input, inner.event_status(), self.window) {
             inner.publish(message);
         }
         shell.merge(inner, |message| message);

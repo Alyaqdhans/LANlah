@@ -358,7 +358,7 @@ pub enum Focus {
     Motion,
 }
 
-/// How good it is what others see of the own screen.
+/// How good it is what others see of the own screen, and how the user sees theirs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Show {
@@ -376,6 +376,8 @@ pub struct Show {
     pub sound: bool,
     /// Kilobits per second of the sound.
     pub sound_bitrate: u16,
+    /// Whether windows with what others show stay in front of all others.
+    pub on_top: bool,
 }
 
 impl Show {
@@ -428,6 +430,7 @@ impl Default for Show {
             pointer: true,
             sound: true,
             sound_bitrate: 128,
+            on_top: false,
         }
     }
 }

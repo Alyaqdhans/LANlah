@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use iced::Rectangle;
 use iced::advanced::graphics::Viewport;
@@ -19,6 +20,8 @@ use crate::render::Renderer;
 
 /// Pictures that may be on their way to the graphics adapter.
 const BUFFERS: usize = 3;
+/// How long textures are kept that nobody looks at.
+const UNUSED: Duration = Duration::from_secs(3);
 
 /// Draws a picture. Pictures with the same key replace each other.
 pub(crate) fn project(renderer: &mut Renderer, bounds: Rectangle, key: u64, planes: Arc<Planes>) {
@@ -76,8 +79,8 @@ struct Reel {
     /// The picture in the textures. As long as it is kept here, nobody paints
     /// over it, so it can be told from the next one.
     shown: Option<Arc<Planes>>,
-    /// Whether it was looked at since the last window was drawn.
-    is_used: bool,
+    /// When it was looked at last.
+    used: Instant,
 }
 
 /// Memory that both the processor and the graphics adapter can reach.
@@ -157,7 +160,7 @@ impl Projector {
             textures,
             buffers,
             shown: None,
-            is_used: true,
+            used: Instant::now(),
         }
     }
 
@@ -172,7 +175,7 @@ impl Projector {
         let Some(reel) = self.reels.get_mut(&slide.key) else {
             return;
         };
-        reel.is_used = true;
+        reel.used = Instant::now();
         let is_shown = |shown: &Arc<Planes>| Arc::ptr_eq(shown, &slide.planes);
         if !reel.shown.as_ref().is_some_and(is_shown) && reel.fill(device, queue, &slide.planes) {
             reel.shown = Some(Arc::clone(&slide.planes));
@@ -278,10 +281,10 @@ impl Pipeline for Projector {
         }
     }
 
-    /// Forgets whatever nobody looks at any more.
+    /// Forgets whatever nobody looks at any more. This is called after every window,
+    /// and what one of them does not show can be in another one.
     fn trim(&mut self) {
-        self.reels
-            .retain(|_, reel| std::mem::take(&mut reel.is_used));
+        self.reels.retain(|_, reel| reel.used.elapsed() < UNUSED);
     }
 }
 

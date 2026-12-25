@@ -170,6 +170,10 @@ phrases! {
     FillScreen: "Fill the screen", "ملء الشاشة";
     LeaveFullScreen: "Back to the window", "العودة إلى النافذة";
     ShowNumbers: "How well it arrives", "جودة الوصول";
+    DetachShow: "In a window of its own", "في نافذة مستقلة";
+    AttachShow: "Bring it back", "إعادته إلى مكانه";
+    StayOnTop: "Keep it in front", "إبقاؤه في المقدمة";
+    NotOnTop: "Do not keep it in front", "عدم إبقائه في المقدمة";
     HearShow: "Hear it", "سماع العرض";
     SilenceShow: "Do not hear it", "كتم صوت العرض";
     VolumeOfShow: "Volume of what is shown", "مستوى صوت العرض";

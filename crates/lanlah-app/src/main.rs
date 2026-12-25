@@ -98,17 +98,15 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         events,
         ready: *ready,
     }));
-    iced::application(
+    iced::daemon(
         move || App::boot(start.take().expect("the application starts once")),
         App::update,
         view::root,
     )
     .settings(system)
-    .window(window())
-    .exit_on_close_request(false)
     .title(App::title)
-    .theme(App::theme)
-    .scale_factor(App::scale)
+    .theme(|app: &App, _window| app.theme())
+    .scale_factor(|app, _window| app.scale())
     .subscription(App::subscription)
     .run()
     .context("the window could not be opened")
@@ -128,11 +126,13 @@ fn claim(paths: &Paths, follows: bool) -> Result<Lock, StartError> {
     }
 }
 
+/// What all windows have in common. This is the main one.
 fn window() -> window::Settings {
     let pixels = include_bytes!("../../../assets/icon/window-64.rgba");
     window::Settings {
         size: app::SIZE,
         min_size: Some(SMALLEST),
+        exit_on_close_request: false,
         // Tests stay out of the way of whoever is using the computer.
         #[cfg(all(feature = "remote", windows))]
         position: window::Position::Specific(iced::Point::new(-5000.0, 0.0)),
