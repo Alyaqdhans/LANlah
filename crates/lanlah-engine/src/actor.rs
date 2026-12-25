@@ -693,8 +693,9 @@ impl Actor {
             return Ok(());
         };
         self.end_show()?;
-        let subject = match target {
+        let subject = match &target {
             Target::Window(_) => Subject::Window,
+            Target::Chosen(choice) if choice.is_window() => Subject::Window,
             _ => Subject::Screen,
         };
         let since = Timestamp::now();

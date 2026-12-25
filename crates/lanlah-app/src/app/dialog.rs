@@ -38,8 +38,9 @@ pub(crate) enum Dialog {
     Nickname { peer: PeerId, name: Draft },
     /// Show a screen or a window to everybody in the voice.
     Show {
-        /// Looks for what there is as long as it exists.
-        _catalogue: Catalogue,
+        /// Looks for what there is as long as it exists. Some systems show a dialog of
+        /// their own instead.
+        catalogue: Option<Catalogue>,
         offers: Vec<Offer>,
     },
     /// Make sure.

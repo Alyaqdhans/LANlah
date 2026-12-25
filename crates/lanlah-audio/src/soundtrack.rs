@@ -263,14 +263,14 @@ mod tests {
     /// A tone that is far too quiet for people is played and recorded again. There
     /// may be no speakers, and then there is nothing to be tested.
     #[test]
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn the_own_sound_is_only_heard_on_its_own() {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
         const PITCH: f32 = 1000.0;
         const LOUDNESS: f32 = 0.001;
 
-        let Some(device) = cpal::default_host().default_output_device() else {
+        let Some(device) = crate::devices::host().default_output_device() else {
             return;
         };
         let Ok(config) = device.default_output_config() else {

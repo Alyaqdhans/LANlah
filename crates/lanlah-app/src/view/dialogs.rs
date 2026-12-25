@@ -29,8 +29,8 @@ const PEOPLE: f32 = 288.0;
 const SIDE: f32 = 28.0;
 
 pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
-    if let Dialog::Show { offers, .. } = dialog {
-        return showing::picker(app, offers);
+    if let Dialog::Show { catalogue, offers } = dialog {
+        return showing::picker(app, catalogue.as_ref().map(|_| offers.as_slice()));
     }
     let ui = &app.ui;
     let body = Column::new();

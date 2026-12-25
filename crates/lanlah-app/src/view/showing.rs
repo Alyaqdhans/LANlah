@@ -11,7 +11,7 @@ use super::settings::{Sections, change, heading, setting, toggle};
 use crate::app::preferences::Change;
 use crate::app::show::Action;
 use crate::app::{App, Message, dialog};
-use crate::ui::controls::segmented;
+use crate::ui::controls::{button, segmented};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
@@ -30,28 +30,37 @@ const SIDE: f32 = 28.0;
 const REST: f32 = 296.0;
 const NARROW_REST: f32 = 410.0;
 
-/// Everything that could be shown.
-pub(super) fn picker<'a>(app: &'a App, offers: &'a [Offer]) -> Element<'a, Message> {
+/// Everything that could be shown, or the way to the dialog of the system.
+pub(super) fn picker<'a>(app: &'a App, offers: Option<&'a [Offer]>) -> Element<'a, Message> {
     let ui = &app.ui;
     let title = ui
         .paragraph(ui.say(Phrase::WhatToShow), size::LARGE, ui.colors.ink)
         .font(DISPLAY)
         .leading(1.25);
-    let body: Element<'a, Message> = if offers.is_empty() {
-        let text = Line::new(ui.say(Phrase::NothingToShow)).color(ui.colors.muted);
-        inset(container(text.fill(ui.start())).height(170.0))
-    } else {
-        let pieces = offers.iter().map(|offer| piece(app, offer)).collect();
-        let rack = Rack::new(ui, pieces);
-        let rest = if super::is_narrow(app) {
-            NARROW_REST
-        } else {
-            REST
-        };
-        let room = (app.height() - rest).clamp(170.0, 360.0);
-        container(List::new(ui, vec![(0, rack.into())]).shrink())
-            .max_height(room)
-            .into()
+    let body: Element<'a, Message> = match offers {
+        None => {
+            let ask = Some(Message::Show(Action::Ask));
+            let button = button(ui, ui.say(Phrase::ChooseThere), ask);
+            let button = container(button).align_x(ui.start()).width(Fill);
+            inset(button.padding([6.0, 0.0]))
+        }
+        Some([]) => {
+            let text = Line::new(ui.say(Phrase::NothingToShow)).color(ui.colors.muted);
+            inset(container(text.fill(ui.start())).height(170.0))
+        }
+        Some(offers) => {
+            let pieces = offers.iter().map(|offer| piece(app, offer)).collect();
+            let rack = Rack::new(ui, pieces);
+            let rest = if super::is_narrow(app) {
+                NARROW_REST
+            } else {
+                REST
+            };
+            let room = (app.height() - rest).clamp(170.0, 360.0);
+            container(List::new(ui, vec![(0, rack.into())]).shrink())
+                .max_height(room)
+                .into()
+        }
     };
     let sound = HAS_SOUND.then(|| {
         let on = app.settings.show.sound;

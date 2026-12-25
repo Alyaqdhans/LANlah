@@ -20,6 +20,14 @@ thiserror.workspace = true
 tracing.workspace = true
 yuv.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util.workspace = true
+libc.workspace = true
+serde.workspace = true
+tokio.workspace = true
+x11rb = { workspace = true, features = ["composite", "damage", "randr", "shm", "xfixes"] }
+zbus.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows-numerics.workspace = true
 

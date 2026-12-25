@@ -42,6 +42,7 @@ tracing-appender = "0.2.6"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 # Async and networking
+futures-util = { version = "0.3.34", default-features = false }
 if-addrs = "0.16"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 quinn-proto = { version = "0.11.19", default-features = false }
@@ -54,6 +55,7 @@ cpal = { version = "0.18.2", features = ["pulseaudio"] }
 neteq = { version = "1.0.4", default-features = false }
 nnnoiseless = { version = "0.5.2", default-features = false }
 opus = "0.4.0"
+pulseaudio = "0.3.2"
 rtrb = "0.3.6"
 sonora = "0.3.0"
 
@@ -65,7 +67,9 @@ rav1d = { version = "1.1.1", git = "https://github.com/memorysafety/rav1d", rev 
 windows = "0.101"
 windows-core = "0.101"
 windows-numerics = "0.101"
+x11rb = "0.13.2"
 yuv = "0.8.23"
+zbus = { version = "6.8", default-features = false, features = ["proxy", "tokio"] }
 
 # Persistence
 rusqlite = { version = "0.44", features = ["bundled"] }

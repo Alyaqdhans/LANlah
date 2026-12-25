@@ -161,6 +161,7 @@ phrases! {
     ShowSomethingElse: "Show something else or change how", "غيّر ما تعرضه أو جودته";
     ScreenNumber: "Screen {a}", "الشاشة {a}";
     NothingToShow: "Looking for screens and windows", "جارٍ البحث عن الشاشات والنوافذ";
+    ChooseThere: "Choose a screen or a window", "اختيار شاشة أو نافذة";
     StopShowing: "Stop showing", "إيقاف العرض";
     ShowsScreen: "Shows a screen", "يعرض شاشته";
     ShowsWindow: "Shows a window", "يعرض نافذة";

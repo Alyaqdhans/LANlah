@@ -4,9 +4,13 @@ use std::f32::consts::TAU;
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "linux")]
+use linux::Tap as System;
 #[cfg(windows)]
 use windows::Tap as System;
 
@@ -27,7 +31,7 @@ pub enum Origin {
 
 impl Origin {
     /// Whether anything can be heard on this system.
-    pub const IS_AUDIBLE: bool = cfg!(windows);
+    pub const IS_AUDIBLE: bool = cfg!(any(windows, target_os = "linux"));
 }
 
 /// The imagined tones, left and right.
@@ -38,8 +42,8 @@ pub(super) type Sample = [f32; 2];
 
 /// Hears what the computer plays, for as long as it exists.
 pub(crate) enum Tap {
-    #[cfg(windows)]
-    System(System),
+    #[cfg(any(windows, target_os = "linux"))]
+    System(Box<System>),
     Imagination {
         began: Instant,
         blocks: u32,
@@ -54,12 +58,15 @@ impl Tap {
                 began: Instant::now(),
                 blocks: 0,
             }),
-            #[cfg(windows)]
-            origin => System::open(origin).map(Self::System).map_err(|error| {
-                tracing::warn!(%error, ?origin, "the sound of this computer cannot be recorded");
-                Trouble::Broken
-            }),
-            #[cfg(not(windows))]
+            #[cfg(any(windows, target_os = "linux"))]
+            origin => match System::open(origin) {
+                Ok(system) => Ok(Self::System(Box::new(system))),
+                Err(error) => {
+                    tracing::warn!(%error, ?origin, "the sound of this computer cannot be heard");
+                    Err(Trouble::Broken)
+                }
+            },
+            #[cfg(not(any(windows, target_os = "linux")))]
             _ => Err(Trouble::Missing),
         }
     }
@@ -67,7 +74,7 @@ impl Tap {
     /// Waits for a moment and passes on everything there is to hear.
     pub(crate) fn listen(&mut self, hear: &mut dyn FnMut(&[Sample])) -> Result<(), Trouble> {
         match self {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::System(system) => system.listen(hear).map_err(|error| {
                 tracing::info!(%error, "the sound of this computer was lost");
                 Trouble::Broken

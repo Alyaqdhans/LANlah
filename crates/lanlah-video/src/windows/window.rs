@@ -32,6 +32,7 @@ use super::judge::Judge;
 use super::{screen, text};
 use crate::capture::Capture;
 use crate::codec::{Image, VideoError};
+use crate::fidelity::Fidelity;
 use crate::picture::Size;
 
 /// Pictures that the system may have ready at the same time.
@@ -313,7 +314,8 @@ impl Capture for Feed {
         }
     }
 
-    fn show_pointer(&mut self, is_shown: bool) {
+    fn adapt(&mut self, fidelity: &Fidelity) {
+        let is_shown = fidelity.has_pointer;
         let _ = self.session.SetIsCursorCaptureEnabled(is_shown);
     }
 

@@ -231,7 +231,7 @@ pub(crate) fn preview(target: &Target, room: Size) -> Result<Planes, VideoError>
             let corner = (visible.left - whole.left, visible.top - whole.top);
             small(&desktop, paper.context, corner, size(&visible), room)
         }
-        Target::Scenery { .. } => Err(VideoError::Gone),
+        Target::Scenery { .. } | Target::Chosen(_) => Err(VideoError::Gone),
     }
 }
 

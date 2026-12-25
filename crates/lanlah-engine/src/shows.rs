@@ -185,7 +185,9 @@ struct Production {
 /// Where the sound of something comes from.
 fn origin(target: &Target) -> Option<Origin> {
     let origin = match target {
-        Target::Screen(_) => Origin::Everything,
+        // The system does not say which program a window belongs to that was chosen
+        // in its own dialog.
+        Target::Screen(_) | Target::Chosen(_) => Origin::Everything,
         Target::Window(_) => Origin::Program(target.process()?),
         Target::Scenery { .. } => Origin::Imagination,
         _ => return None,

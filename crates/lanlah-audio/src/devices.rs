@@ -491,7 +491,7 @@ impl Attendant {
     }
 }
 
-fn host() -> cpal::Host {
+pub(crate) fn host() -> cpal::Host {
     // The sound server knows devices by names that people understand, and
     // shares them with other applications.
     #[cfg(target_os = "linux")]

@@ -29,6 +29,7 @@ use super::pointer::Pointer;
 use super::text;
 use crate::capture::Capture;
 use crate::codec::{Image, VideoError};
+use crate::fidelity::Fidelity;
 use crate::picture::Size;
 
 /// Time between two times of trying while the system hides the screen.
@@ -341,7 +342,8 @@ impl Capture for Screen {
         result
     }
 
-    fn show_pointer(&mut self, is_shown: bool) {
+    fn adapt(&mut self, fidelity: &Fidelity) {
+        let is_shown = fidelity.has_pointer;
         let was_shown = std::mem::replace(&mut self.pointer.is_shown, is_shown);
         if let Some(picture) = self.picture.as_ref().filter(|_| was_shown != is_shown) {
             self.pointer.wipe(&picture.texture);

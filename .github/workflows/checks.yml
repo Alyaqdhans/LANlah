@@ -75,24 +75,31 @@ jobs:
             walk: python3 scripts/tour.py
           - name: Linux
             runner: ubuntu-24.04
-            walk: xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24" python3 scripts/tour.py
+            walk: scripts/desktop.sh python3 scripts/tour.py
+            desktop: scripts/desktop.sh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: ./.github/actions/tools
-      - run: cargo test --workspace --all-features --locked
-
-      # The real application, on a screen nobody looks at.
-      - name: Build the application for the walk
-        run: cargo build --workspace --bins --examples --all-features --locked
-      - name: Install a screen and a graphics driver
+      - name: Install a screen, a sound server and a graphics driver
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            xvfb mesa-vulkan-drivers libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+            xvfb dbus pipewire pipewire-pulse wireplumber \
+            gstreamer1.0-tools gstreamer1.0-pipewire gstreamer1.0-plugins-base \
+            mesa-vulkan-drivers libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2
+      - run: ${{ matrix.desktop }} cargo test --workspace --all-features --locked
+        shell: bash
+      - name: Receive pictures like those of a Wayland desktop
+        if: runner.os == 'Linux'
+        run: ${{ matrix.desktop }} cargo test --package lanlah-video --all-features --locked -- --ignored another_program
+
+      # The real application, on a screen nobody looks at.
+      - name: Build the application for the walk
+        run: cargo build --workspace --bins --examples --all-features --locked
       - name: Walk through every screen in English
         shell: bash
         run: >

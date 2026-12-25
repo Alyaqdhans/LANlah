@@ -1,11 +1,19 @@
 //! Where the pictures of a show come from.
 
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::codec::{Image, VideoError};
+use crate::fidelity::Fidelity;
 use crate::picture::{Pixels, Size};
 use crate::scenery::Scenery;
+
+#[cfg(target_os = "linux")]
+use crate::linux::Choice as SystemChoice;
+#[cfg(not(target_os = "linux"))]
+use std::convert::Infallible as SystemChoice;
 
 /// Something that can be shown.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -23,6 +31,79 @@ pub enum Target {
     Screen(String),
     /// A window, by the number that the system has for it.
     Window(u64),
+    /// Whatever the user has chosen in a dialog of the system.
+    Chosen(Choice),
+}
+
+/// Something that the user has chosen in a dialog of the system. It can be shown for
+/// as long as this exists.
+#[derive(Clone, Debug)]
+pub struct Choice(Arc<SystemChoice>);
+
+impl Choice {
+    /// Whether it is a window and not a screen.
+    #[must_use]
+    pub fn is_window(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.0.is_window();
+        #[cfg(not(target_os = "linux"))]
+        match *self.0 {}
+    }
+}
+
+impl PartialEq for Choice {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Choice {}
+
+impl Hash for Choice {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        Arc::as_ptr(&self.0).hash(state);
+    }
+}
+
+/// Whether the system lets the user choose in a dialog of its own. Then it does not
+/// say what there is to choose from.
+#[must_use]
+pub fn has_dialog() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::linux::has_dialog();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+#[cfg(target_os = "linux")]
+use crate::linux::choose as system_choice;
+
+#[cfg(not(target_os = "linux"))]
+fn system_choice(_has_pointer: bool) -> Result<Option<SystemChoice>, VideoError> {
+    Err(VideoError::Unsupported("there is no dialog".to_owned()))
+}
+
+/// Shows the dialog of the system, see [`has_dialog`]. `report` hears once about what
+/// was chosen, or that the user has changed their mind.
+///
+/// # Errors
+///
+/// Fails when the system does not have a thread to spare.
+pub fn choose(
+    has_pointer: bool,
+    report: impl FnOnce(Result<Option<Target>, VideoError>) + Send + 'static,
+) -> std::io::Result<()> {
+    let choose = move || {
+        let chosen = system_choice(has_pointer);
+        let chosen = chosen.inspect_err(|error| tracing::warn!(%error, "nothing can be chosen"));
+        let target = |choice| Target::Chosen(Choice(Arc::new(choice)));
+        report(chosen.map(|choice| choice.map(target)));
+    };
+    // The user can take as long as they want.
+    thread::Builder::new()
+        .name("dialog".to_owned())
+        .spawn(choose)
+        .map(drop)
 }
 
 impl Target {
@@ -31,6 +112,8 @@ impl Target {
     #[must_use]
     pub fn process(&self) -> Option<u32> {
         match self {
+            #[cfg(target_os = "linux")]
+            Self::Window(window) => crate::linux::process(*window),
             #[cfg(windows)]
             Self::Window(window) => crate::windows::process(*window),
             _ => None,
@@ -44,8 +127,9 @@ pub(crate) trait Capture {
     /// Returns whether it has.
     fn next(&mut self, patience: Duration) -> Result<bool, VideoError>;
 
-    /// Shows or hides the mouse pointer, where there is one.
-    fn show_pointer(&mut self, _is_shown: bool) {}
+    /// Changes what is wished for. Whatever cannot be done while taking pictures
+    /// stays as it is.
+    fn adapt(&mut self, _fidelity: &Fidelity) {}
 
     /// The newest picture, if there has been any.
     fn image(&self) -> Option<Image<'_>>;
@@ -55,22 +139,30 @@ pub(crate) trait Capture {
 }
 
 /// Starts to take pictures of a target.
-pub(crate) fn open(target: &Target) -> Result<Box<dyn Capture>, VideoError> {
-    match target {
-        Target::Scenery { seed, has_number } => Ok(Box::new(Imagined {
+pub(crate) fn open(target: &Target, fidelity: &Fidelity) -> Result<Box<dyn Capture>, VideoError> {
+    let mut capture: Box<dyn Capture> = match target {
+        Target::Scenery { seed, has_number } => Box::new(Imagined {
             scenery: Scenery::new(*seed, *has_number),
             start: Instant::now(),
             number: 0,
             pixels: None,
-        })),
+        }),
+        #[cfg(target_os = "linux")]
+        Target::Screen(_) | Target::Window(_) => crate::linux::open(target)?,
+        #[cfg(target_os = "linux")]
+        Target::Chosen(choice) => crate::linux::open_choice(&choice.0, fidelity)?,
         #[cfg(windows)]
-        Target::Screen(_) | Target::Window(_) => crate::windows::open(target),
-        #[cfg(not(windows))]
+        Target::Screen(_) | Target::Window(_) => crate::windows::open(target)?,
+        #[cfg(not(any(windows, target_os = "linux")))]
         Target::Screen(_) | Target::Window(_) => {
             let reason = "screens cannot be captured on this system yet".to_owned();
-            Err(VideoError::Unsupported(reason))
+            return Err(VideoError::Unsupported(reason));
         }
-    }
+        #[cfg(not(target_os = "linux"))]
+        Target::Chosen(choice) => match *choice.0 {},
+    };
+    capture.adapt(fidelity);
+    Ok(capture)
 }
 
 /// How often the landscape changes.

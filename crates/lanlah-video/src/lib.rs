@@ -7,6 +7,8 @@ mod codec;
 mod convert;
 mod fidelity;
 mod format;
+#[cfg(target_os = "linux")]
+mod linux;
 mod mood;
 mod picture;
 mod scenery;
@@ -15,7 +17,7 @@ mod viewer;
 #[cfg(windows)]
 mod windows;
 
-pub use capture::Target;
+pub use capture::{Choice, Target, choose, has_dialog};
 pub use catalogue::{Catalogue, Offer, Source};
 pub use codec::{VideoError, known_formats};
 pub use fidelity::{Fidelity, Focus};

@@ -113,9 +113,11 @@ impl Drop for Catalogue {
 fn list(source: Source) -> Vec<Offer> {
     match source {
         Source::Imagination => imagined(),
+        #[cfg(target_os = "linux")]
+        Source::System => crate::linux::list(),
         #[cfg(windows)]
         Source::System => crate::windows::list(),
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         Source::System => Vec::new(),
     }
 }
@@ -136,9 +138,11 @@ fn preview(target: &Target, room: Size) -> Result<Planes, VideoError> {
             let small = crate::convert::shrunk(&pixels, room);
             planes(&whole(room, &small))
         }
+        #[cfg(target_os = "linux")]
+        _ => crate::linux::preview(target, room),
         #[cfg(windows)]
         _ => crate::windows::preview(target, room),
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         _ => Err(VideoError::Gone),
     }
 }

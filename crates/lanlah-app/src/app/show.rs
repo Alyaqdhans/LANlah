@@ -9,7 +9,8 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Catalogue, Command, Event, Shows, Size, Source, Target, Viewer};
 
 use super::dialog::Dialog;
-use super::{App, Message};
+use super::{App, Message, Tone};
+use crate::ui::i18n::Phrase;
 use crate::ui::list;
 use crate::ui::screens::Touch;
 
@@ -21,6 +22,10 @@ const GUESS: Size = Size::new(1280, 720);
 pub(crate) enum Action {
     /// Looks for something to show.
     Choose,
+    /// Lets the user choose in the dialog of the system.
+    Ask,
+    /// Nothing can be chosen there.
+    Refused,
     /// Shows it, instead of whatever is shown.
     Start(Target),
     /// Watches what somebody shows.
@@ -88,6 +93,11 @@ impl App {
     pub(super) fn handle_show(&mut self, action: Action) -> Task<Message> {
         match action {
             Action::Choose => return self.choose(),
+            Action::Ask => return self.ask(),
+            Action::Refused => {
+                let text = self.ui.say(Phrase::ShowFailed).to_owned();
+                return self.toast(Tone::Bad, text);
+            }
             Action::Start(target) => {
                 self.dialog = None;
                 self.show.target = Some(target.clone());
@@ -129,6 +139,14 @@ impl App {
         } else {
             Source::System
         };
+        self.menu = None;
+        if source == Source::System && lanlah_engine::has_dialog() {
+            self.dialog = Some(Dialog::Show {
+                catalogue: None,
+                offers: Vec::new(),
+            });
+            return Task::none();
+        }
         let (sender, offers) = tokio::sync::mpsc::unbounded_channel();
         // Nobody listens any more once the dialog is closed.
         let report = move |offers| drop(sender.send(offers));
@@ -139,15 +157,36 @@ impl App {
                 return Task::none();
             }
         };
-        self.menu = None;
         self.dialog = Some(Dialog::Show {
-            _catalogue: catalogue,
+            catalogue: Some(catalogue),
             offers: Vec::new(),
         });
         let lists = stream::unfold(offers, |mut offers| async {
             offers.recv().await.map(|list| (list, offers))
         });
         Task::run(lists, Message::Offers)
+    }
+
+    /// Shows the dialog of the system.
+    fn ask(&mut self) -> Task<Message> {
+        self.dialog = None;
+        let (sender, answer) = tokio::sync::oneshot::channel();
+        // Nobody waits any more while quitting.
+        let report = move |chosen| drop(sender.send(chosen));
+        let has_pointer = self.settings.show.pointer;
+        if let Err(error) = lanlah_engine::choose(has_pointer, report) {
+            tracing::error!(%error, "there is no thread for the dialog");
+            return Task::none();
+        }
+        let answer = async move {
+            match answer.await {
+                Ok(Ok(Some(target))) => Some(Action::Start(target)),
+                Ok(Err(_)) => Some(Action::Refused),
+                // They have changed their mind.
+                Ok(Ok(None)) | Err(_) => None,
+            }
+        };
+        Task::future(answer).and_then(|action| Task::done(Message::Show(action)))
     }
 
     fn touch(&mut self, touch: Touch) -> Task<Message> {
