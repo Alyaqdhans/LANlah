@@ -2,6 +2,10 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0
+
+Not finished yet.
+
 ## 0.2.0
 
 Talk to each other.
