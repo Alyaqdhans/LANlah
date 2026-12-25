@@ -2,13 +2,14 @@
 
 use std::net::SocketAddr;
 
+use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Quality};
 use lanlah_store::{Conversation, Entry, PeerPreferences, PeerRecord};
 use lanlah_wire::control::{Availability, Presence, Profile};
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::Timestamp;
 
-use crate::Part;
+use crate::{Part, Voices};
 
 /// How somebody is connected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +108,12 @@ pub enum Notice {
     StorageFailed(String),
     /// The settings could not be stored.
     SettingsFailed(String),
+    /// Somebody did not want to answer the call of the user.
+    Declined(PeerId),
+    /// Somebody did not answer the call of the user.
+    NoAnswer(PeerId),
+    /// Somebody uses a version of LANlah without voices.
+    NoVoice(PeerId),
 }
 
 /// Something changed.
@@ -164,6 +171,22 @@ pub enum Event {
     Networks(Vec<Network>),
     /// How well connections perform.
     Quality(Vec<(PeerId, Quality)>),
+    /// Somebody joined or left a voice, is calling, or changed how they take
+    /// part.
+    Voices(Box<Voices>),
+    /// How loud everybody in the voice of the user is, twenty times per second.
+    Levels {
+        /// The user.
+        own: Level,
+        /// Everybody else.
+        others: Vec<(PeerId, Level)>,
+    },
+    /// How well the voices of others arrive, once per second.
+    Receptions(Vec<(PeerId, Reception)>),
+    /// The microphones and speakers of this computer.
+    Devices(Devices),
+    /// A microphone or speakers do not work, or work again.
+    SoundTrouble(Side, Option<Trouble>),
     /// Something worth telling the user in passing.
     Notice(Notice),
 }

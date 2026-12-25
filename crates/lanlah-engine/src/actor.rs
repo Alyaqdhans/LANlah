@@ -8,9 +8,10 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
-use lanlah_store::{Access, Change, Entry, Inserted, PeerPreferences, PeerRecord};
+use lanlah_store::{Access, Change, Entry, Inserted, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
-use lanlah_wire::control::{Contact, Control, Hello, Holdings, Presence, Profile};
+use lanlah_wire::control::{Availability, Contact, Control, Hello, Holdings, Participation};
+use lanlah_wire::control::{Presence, Profile};
 use lanlah_wire::frame;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::Identity;
@@ -19,6 +20,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::settings::Settings;
+use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, Notice, Part, Paths, Person, Ready, VERSION, files};
 
 /// Entries loaded at a time.
@@ -79,6 +81,9 @@ pub(crate) struct Actor {
     gossip: HashMap<ConversationId, Instant>,
     unsaved: Option<Instant>,
     watch: Option<Instant>,
+    voices: Switchboard,
+    /// When the ways of voices are looked at next.
+    look: Option<Instant>,
 }
 
 /// How the mesh should behave given the settings and everybody known.
@@ -123,6 +128,7 @@ fn configuration<'a>(
 }
 
 impl Actor {
+    #[expect(clippy::too_many_arguments, reason = "called in a single place")]
     pub(crate) fn new(
         identity: Identity,
         store: Store,
@@ -130,6 +136,7 @@ impl Actor {
         settings: Settings,
         paths: Paths,
         mesh: Mesh,
+        voices: Switchboard,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
         // Whoever was reachable last time probably still is.
@@ -138,10 +145,13 @@ impl Actor {
                 mesh.learn(person.id, address);
             }
         }
-        let people = people
+        let people: HashMap<_, _> = people
             .iter()
             .map(|record| (record.id, Person::remembered(record)))
             .collect();
+        for person in people.values() {
+            voices.set_volume(person.id, &person.preferences);
+        }
         Self {
             me: identity.peer(),
             identity,
@@ -156,6 +166,8 @@ impl Actor {
             gossip: HashMap::new(),
             unsaved: None,
             watch: None,
+            voices,
+            look: None,
         }
     }
 
@@ -179,6 +191,8 @@ impl Actor {
                 .copied()
                 .chain(self.unsaved)
                 .chain(self.watch)
+                .chain(self.look)
+                .chain(self.voices.wake())
                 .min();
             let result = tokio::select! {
                 command = commands.recv() => match command {
@@ -190,6 +204,9 @@ impl Actor {
             };
             self.check(result);
         }
+        let outcomes = self.voices.leave();
+        let result = self.follow(outcomes);
+        self.check(result);
         if self.unsaved.is_some() {
             self.save_settings();
         }
@@ -236,6 +253,7 @@ impl Actor {
             }
             Command::SetPreferences(peer, preferences) => {
                 self.store.save_preferences(peer, &preferences)?;
+                self.voices.set_volume(peer, &preferences);
                 self.person(peer).preferences = preferences;
                 self.show_person(peer);
                 self.update_mesh()?;
@@ -337,6 +355,29 @@ impl Actor {
                     self.tell_members(conversation, &Control::Typing(conversation))?;
                 }
             }
+            Command::JoinVoice(conversation) => self.join_voice(conversation)?,
+            Command::LeaveVoice => {
+                let outcomes = self.voices.leave();
+                self.follow(outcomes)?;
+            }
+            Command::Decline(peer) => {
+                self.voices.decline(peer);
+                if let Some(session) = self.sessions.get(&peer) {
+                    let conversation = ConversationId::direct(self.me, peer);
+                    session.link.send(&Control::Decline(conversation));
+                }
+            }
+            Command::Mute(is_muted) => {
+                let outcomes = self.voices.mute(is_muted);
+                self.follow(outcomes)?;
+            }
+            Command::Deafen(is_deafened) => {
+                let outcomes = self.voices.deafen(is_deafened);
+                self.follow(outcomes)?;
+            }
+            Command::PressToTalk(is_held) => self.voices.audio().press(is_held),
+            Command::TryMicrophone(is_trying) => self.voices.audio().test(is_trying),
+            Command::ListDevices => self.voices.audio().list(),
             Command::Watch(on) => self.watch = on.then(Instant::now),
             Command::Quit => {}
         }
@@ -354,6 +395,10 @@ impl Actor {
         }
         if before.network != self.settings.network {
             self.update_mesh()?;
+        }
+        if before.voice != self.settings.voice {
+            let voice = self.settings.voice.to_audio();
+            self.voices.audio().configure(voice);
         }
         Ok(())
     }
@@ -472,6 +517,73 @@ impl Actor {
         Ok(())
     }
 
+    // --- Voices ---------------------------------------------------------------
+
+    fn join_voice(&mut self, conversation: ConversationId) -> Result<(), StoreError> {
+        let Some(known) = self.store.conversation(conversation)?.filter(|c| c.joined) else {
+            return Err(StoreError::NotMember);
+        };
+        let partner = match known.kind {
+            Kind::Direct(peer) => Some(peer),
+            Kind::Group { .. } => None,
+        };
+        if let Some(peer) = partner
+            && let Some(version) = self.people.get(&peer).and_then(|p| p.version.as_deref())
+            && version.starts_with("0.1.")
+        {
+            self.emit(Event::Notice(Notice::NoVoice(peer)));
+            return Ok(());
+        }
+        let sessions = &self.sessions;
+        let link = |peer| Some(sessions.get(&peer)?.link.clone());
+        let outcomes = self.voices.join(conversation, partner, &link);
+        self.look = Some(Instant::now() + WATCH_EVERY);
+        self.follow(outcomes)
+    }
+
+    /// Does what follows from something that happened to voices.
+    fn follow(&mut self, outcomes: Vec<Outcome>) -> Result<(), StoreError> {
+        for outcome in outcomes {
+            match outcome {
+                Outcome::Tell(conversation) => {
+                    let own = self.voices.participation();
+                    let own = own.filter(|own| own.conversation == conversation);
+                    self.tell_members(conversation, &Control::Voice(own))?;
+                }
+                Outcome::Called(conversation, seconds) => {
+                    self.write(conversation, Body::Called { seconds })?;
+                }
+            }
+        }
+        if self.voices.participation().is_none() {
+            self.look = None;
+        }
+        Ok(())
+    }
+
+    /// Somebody joined or left a voice, or changed how they take part.
+    fn move_voice(
+        &mut self,
+        link: &Link,
+        participation: Option<Participation>,
+    ) -> Result<(), StoreError> {
+        let peer = link.peer();
+        let mut allowed = None;
+        if let Some(participation) = participation {
+            let id = participation.conversation;
+            let is_shared = self.store.access(id, peer)? == Access::Full
+                && self.store.access(id, self.me)? == Access::Full;
+            allowed = is_shared.then_some(participation);
+        }
+        let is_quiet = self.presence.availability == Availability::Busy
+            || self
+                .store
+                .conversation(ConversationId::direct(self.me, peer))?
+                .is_some_and(|conversation| conversation.muted);
+        let outcomes = self.voices.moved(link, allowed, is_quiet);
+        self.follow(outcomes)
+    }
+
     // --- The network ----------------------------------------------------------
 
     fn arrive(&mut self, arrival: Arrival) -> Result<(), StoreError> {
@@ -483,6 +595,7 @@ impl Actor {
                     .remove(&peer)
                     .is_some_and(|session| session.greeted)
                 {
+                    self.voices.lose(peer);
                     self.remember(peer)?;
                     let person = self.person(peer);
                     person.connection = None;
@@ -519,6 +632,12 @@ impl Actor {
             presence: self.presence.clone(),
             discoverable: self.settings.network.visible,
         }));
+        self.voices.listen(link.clone());
+        if let Some(own) = self.voices.participation()
+            && self.store.access(own.conversation, peer)? == Access::Full
+        {
+            link.send(&Control::Voice(Some(own)));
+        }
         let session = Session {
             link,
             greeted: false,
@@ -572,6 +691,14 @@ impl Actor {
                 if self.store.access(conversation, peer)? == Access::Full {
                     self.emit(Event::Seen(conversation, peer, up_to));
                 }
+            }
+            Control::Voice(participation) => self.move_voice(link, participation)?,
+            Control::Decline(conversation) => {
+                let outcomes = self.voices.declined(peer, conversation);
+                if !outcomes.is_empty() {
+                    self.emit(Event::Notice(Notice::Declined(peer)));
+                }
+                self.follow(outcomes)?;
             }
             Control::Contacts(contacts) => {
                 for contact in contacts.into_iter().take(MAX_CONTACTS) {
@@ -777,6 +904,17 @@ impl Actor {
             self.watch = Some(now + WATCH_EVERY);
             let quality = |(peer, session): (&PeerId, &Session)| (*peer, session.link.quality());
             self.emit(Event::Quality(self.sessions.iter().map(quality).collect()));
+        }
+        if self.look.is_some_and(|due| due <= now) {
+            self.look = Some(now + WATCH_EVERY);
+            self.voices.look();
+        }
+        if self.voices.wake().is_some_and(|due| due <= now) {
+            let (outcomes, silent) = self.voices.tick();
+            if let Some(peer) = silent {
+                self.emit(Event::Notice(Notice::NoAnswer(peer)));
+            }
+            self.follow(outcomes)?;
         }
         let due: Vec<ConversationId> = self
             .gossip

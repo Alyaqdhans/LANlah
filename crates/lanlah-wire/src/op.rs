@@ -199,6 +199,12 @@ pub enum Body {
         /// `true` to pin, `false` to unpin.
         on: bool,
     },
+    /// The author called the other person of a direct conversation. Written when
+    /// the call is over.
+    Called {
+        /// How long they talked in seconds, or `None` when nobody answered.
+        seconds: Option<u32>,
+    },
 }
 
 impl Body {
@@ -214,7 +220,8 @@ impl Body {
             | Self::GroupChanged { .. }
             | Self::MembersAdded { .. }
             | Self::MemberRemoved { .. }
-            | Self::Posted(_) => None,
+            | Self::Posted(_)
+            | Self::Called { .. } => None,
         }
     }
 
@@ -253,7 +260,10 @@ impl Body {
             }
             Self::Edited { text: new, .. } => !new.trim().is_empty() && text(new, MAX_TEXT),
             Self::Reacted { emoji, .. } => !emoji.is_empty() && emoji.len() <= MAX_EMOJI,
-            Self::MemberRemoved { .. } | Self::Deleted { .. } | Self::Pinned { .. } => true,
+            Self::MemberRemoved { .. }
+            | Self::Deleted { .. }
+            | Self::Pinned { .. }
+            | Self::Called { .. } => true,
         }
     }
 }

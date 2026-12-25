@@ -5,7 +5,9 @@
 //! resets its own table.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
+pub use lanlah_audio::Key;
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,8 @@ pub struct Settings {
     pub appearance: Appearance,
     /// How conversations behave.
     pub chat: Chat,
+    /// How voices are recorded and played.
+    pub voice: Voice,
     /// How the window is drawn.
     pub graphics: Graphics,
     /// How other people are found.
@@ -200,6 +204,144 @@ impl Default for Chat {
     }
 }
 
+/// Which noise is removed from the own voice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Noise {
+    /// None.
+    Kept,
+    /// Steady noise such as fans.
+    #[default]
+    Steady,
+    /// Everything that is not a voice.
+    Everything,
+}
+
+/// When others hear the microphone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Activation {
+    /// While the user talks.
+    #[default]
+    Voice,
+    /// While a key is held.
+    Key,
+    /// Always.
+    Always,
+}
+
+/// How voices are recorded and played.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Voice {
+    /// The microphone, or `None` for the one the system uses.
+    pub microphone: Option<String>,
+    /// The speakers, or `None` for the ones the system uses.
+    pub speakers: Option<String>,
+    /// Volume of the microphone, in percent.
+    pub gain: u16,
+    /// Volume of everybody else, in percent.
+    pub volume: u16,
+    /// When others hear the microphone.
+    pub activation: Activation,
+    /// How loud the user has to be to be heard, in decibels below the loudest
+    /// possible sound. Without it, LANlah listens for a voice.
+    pub threshold: Option<i8>,
+    /// The key that is held to talk.
+    pub key: Key,
+    /// Remove what comes out of the speakers.
+    pub echo: bool,
+    /// Which noise is removed.
+    pub noise: Noise,
+    /// Even out how loud the user is.
+    pub level: bool,
+    /// Kilobits per second of the own voice.
+    pub bitrate: u16,
+    /// Length of a packet, in milliseconds.
+    pub packet: u8,
+    /// Milliseconds for which voices are held back at least, or `None` for as
+    /// few as possible.
+    pub buffer: Option<u16>,
+}
+
+impl Voice {
+    /// Volumes that are offered, in percent.
+    pub const VOLUMES: std::ops::RangeInclusive<u16> = 0..=200;
+    /// Thresholds that are offered, in decibels.
+    pub const THRESHOLDS: std::ops::RangeInclusive<i8> = -70..=-10;
+    /// Bitrates that are offered, in kilobits per second.
+    pub const BITRATES: [u16; 6] = [16, 24, 32, 64, 96, 128];
+    /// Lengths of packets that are offered, in milliseconds.
+    pub const PACKETS: [u8; 4] = [10, 20, 40, 60];
+    /// Buffers that are offered, in milliseconds.
+    pub const BUFFERS: std::ops::RangeInclusive<u16> = 0..=300;
+
+    /// Puts values that make no sense back into their limits.
+    fn restrain(&mut self) {
+        let volumes = Self::VOLUMES;
+        self.gain = self.gain.clamp(*volumes.start(), *volumes.end());
+        self.volume = self.volume.clamp(*volumes.start(), *volumes.end());
+        self.bitrate = self.bitrate.clamp(8, 256);
+        let (thresholds, buffers) = (Self::THRESHOLDS, Self::BUFFERS);
+        self.threshold = self
+            .threshold
+            .map(|value| value.clamp(*thresholds.start(), *thresholds.end()));
+        self.buffer = self
+            .buffer
+            .map(|value| value.clamp(*buffers.start(), *buffers.end()));
+    }
+
+    pub(crate) fn to_audio(&self) -> lanlah_audio::Settings {
+        let millis = |value: u16| Duration::from_millis(value.into());
+        lanlah_audio::Settings {
+            microphone: self.microphone.clone(),
+            speakers: self.speakers.clone(),
+            gain: f32::from(self.gain) / 100.0,
+            volume: f32::from(self.volume) / 100.0,
+            cleaning: lanlah_audio::Cleaning {
+                echo: self.echo,
+                noise: match self.noise {
+                    Noise::Kept => lanlah_audio::Noise::Kept,
+                    Noise::Steady => lanlah_audio::Noise::Steady,
+                    Noise::Everything => lanlah_audio::Noise::Everything,
+                },
+                level: self.level,
+            },
+            activation: match self.activation {
+                Activation::Voice => lanlah_audio::Activation::Voice {
+                    threshold: self.threshold.map(f32::from),
+                },
+                Activation::Key => lanlah_audio::Activation::Key,
+                Activation::Always => lanlah_audio::Activation::Always,
+            },
+            key: self.key,
+            bitrate: u32::from(self.bitrate) * 1000,
+            packet: millis(self.packet.into()),
+            buffer: self.buffer.map(millis),
+        }
+    }
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Self {
+            microphone: None,
+            speakers: None,
+            gain: 100,
+            volume: 100,
+            activation: Activation::default(),
+            threshold: None,
+            key: Key::default(),
+            echo: true,
+            noise: Noise::default(),
+            level: true,
+            bitrate: 64,
+            packet: 20,
+            buffer: None,
+        }
+    }
+}
+
 /// A graphics adapter as the user picked it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Adapter {
@@ -308,6 +450,7 @@ impl Settings {
             profile: table(&mut root, "profile", &mut is_damaged),
             appearance: table(&mut root, "appearance", &mut is_damaged),
             chat: table(&mut root, "chat", &mut is_damaged),
+            voice: table(&mut root, "voice", &mut is_damaged),
             graphics: table(&mut root, "graphics", &mut is_damaged),
             network: table(&mut root, "network", &mut is_damaged),
         };
@@ -316,6 +459,7 @@ impl Settings {
             .appearance
             .scale
             .clamp(*scales.start(), *scales.end());
+        settings.voice.restrain();
         (settings, is_damaged)
     }
 
@@ -345,6 +489,9 @@ mod tests {
             vendor: 0x8086,
             device: 0x9bc8,
         });
+        settings.voice.microphone = Some("wasapi:{0.0.1}".to_owned());
+        settings.voice.threshold = Some(-45);
+        settings.voice.activation = Activation::Key;
         settings.network.ignored.insert("VMware".to_owned());
         settings.network.manual.push("26.1.2.3".to_owned());
         assert_eq!(Settings::from_toml(&settings.to_toml()), (settings, false));

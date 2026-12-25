@@ -98,6 +98,24 @@ pub enum Command {
     Clear(ConversationId),
     /// The user is writing in a conversation.
     Typing(ConversationId),
+    /// Take part in the voice of a conversation. In a direct conversation this
+    /// calls the other one, or answers.
+    JoinVoice(ConversationId),
+    /// Leave the voice.
+    LeaveVoice,
+    /// Do not answer the call of somebody.
+    Decline(PeerId),
+    /// Switch the microphone off or on.
+    Mute(bool),
+    /// Stop hearing others, or hear them again.
+    Deafen(bool),
+    /// The key to talk was pressed or released, where the system does not say it
+    /// by itself.
+    PressToTalk(bool),
+    /// Start or stop hearing oneself, to try the microphone.
+    TryMicrophone(bool),
+    /// Look for microphones and speakers.
+    ListDevices,
     /// Start or stop reporting how well connections perform.
     Watch(bool),
     /// Say goodbye and stop.

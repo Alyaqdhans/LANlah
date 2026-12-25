@@ -11,6 +11,7 @@ mod event;
 mod files;
 mod paths;
 pub mod settings;
+mod voice;
 
 #[cfg(test)]
 mod tests;
@@ -19,11 +20,13 @@ use std::io;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use lanlah_audio::AudioError;
 use lanlah_net::{Mesh, NetError};
 use lanlah_store::{Store, StoreError};
 use lanlah_wire::identity::IdentityError;
 use tokio::sync::mpsc;
 
+pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Trouble};
 pub use lanlah_net::{Network, NetworkKind, Quality};
 pub use lanlah_store::{
     Content, Conversation, Entry, Kind, Original, PeerPreferences, Preview, Quote, Reaction,
@@ -35,6 +38,9 @@ pub use crate::event::{Connection, Event, Notice, Person, Ready};
 pub use crate::files::{Lock, load_settings};
 pub use crate::paths::Paths;
 pub use crate::settings::Settings;
+pub use crate::voice::Voices;
+
+use crate::voice::Switchboard;
 
 /// Version of the application, as shown to other people.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -61,6 +67,9 @@ pub enum StartError {
     /// The network cannot be used.
     #[error(transparent)]
     Net(#[from] NetError),
+    /// The sound cannot be used.
+    #[error(transparent)]
+    Audio(#[from] AudioError),
 }
 
 /// A running client.
@@ -82,6 +91,19 @@ impl Engine {
         paths: Paths,
         settings: Settings,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
+        Self::start_with(paths, settings, Hardware::Real)
+    }
+
+    /// Like [`Engine::start`], but with a choice of what records and plays.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the stored data or the network cannot be used.
+    pub fn start_with(
+        paths: Paths,
+        settings: Settings,
+        hardware: Hardware,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
         let identity = files::load_identity(&paths.identity())?;
         let store = Store::open(&paths.history(), identity.peer())?;
         let people = store.peers()?;
@@ -99,7 +121,10 @@ impl Engine {
 
         let (commands, queue) = mpsc::unbounded_channel();
         let (events, receiver) = mpsc::unbounded_channel();
-        let actor = actor::Actor::new(identity, store, &people, settings, paths, mesh, events);
+        let voices = Switchboard::new(identity.peer(), &settings, hardware, events.clone())?;
+        let actor = actor::Actor::new(
+            identity, store, &people, settings, paths, mesh, voices, events,
+        );
         let thread = std::thread::Builder::new()
             .name("lanlah-engine".to_owned())
             .spawn(move || {

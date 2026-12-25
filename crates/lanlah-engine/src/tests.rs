@@ -1,6 +1,9 @@
 //! Complete clients talking to each other over the loopback interface.
 
+use std::collections::HashSet;
+use std::f32::consts::TAU;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lanlah_wire::id::{ConversationId, PeerId};
@@ -9,8 +12,9 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 
-use crate::Settings;
+use crate::settings::{Activation, Noise};
 use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
+use crate::{Hardware, Notice, PeerPreferences, Settings, Voices};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -21,6 +25,33 @@ struct Client {
     events: mpsc::UnboundedReceiver<Event>,
     me: PeerId,
     port: u16,
+    /// What the client plays, one channel.
+    ears: Arc<Mutex<Vec<f32>>>,
+}
+
+/// The tone in which somebody speaks.
+fn tone(name: &str) -> f32 {
+    300.0 + 150.0 * f32::from(name.as_bytes()[0] - b'A')
+}
+
+/// A microphone into which somebody hums their tone, and speakers that only
+/// they hear.
+fn hardware(name: &str, ears: &Arc<Mutex<Vec<f32>>>) -> Hardware {
+    let tone = tone(name);
+    let position = Mutex::new(0.0_f32);
+    let ears = Arc::clone(ears);
+    Hardware::Imagined {
+        microphone: Arc::new(move |block: &mut [f32]| {
+            let mut position = position.lock().unwrap();
+            for sample in block {
+                *position = (*position + tone / 48_000.0).fract();
+                *sample = (*position * TAU).sin() * 0.2;
+            }
+        }),
+        speakers: Arc::new(move |block: &[f32]| {
+            ears.lock().unwrap().extend(block.iter().step_by(2));
+        }),
+    }
 }
 
 impl Client {
@@ -35,6 +66,11 @@ impl Client {
         settings.profile.name = name.to_owned();
         settings.network.port = 0;
         settings.network.discovery_port = 0;
+        // Nothing may change the tones.
+        settings.voice.activation = Activation::Always;
+        settings.voice.noise = Noise::Kept;
+        settings.voice.echo = false;
+        settings.voice.level = false;
         settings.network.ignored = lanlah_net::attached()
             .unwrap()
             .into_iter()
@@ -46,7 +82,9 @@ impl Client {
 
     fn open(home: TempDir, settings: Settings) -> Self {
         let paths = Paths::within(home.path());
-        let (engine, mut events) = Engine::start(paths, settings.clone()).unwrap();
+        let ears = Arc::<Mutex<Vec<f32>>>::default();
+        let hardware = hardware(&settings.profile.name, &ears);
+        let (engine, mut events) = Engine::start_with(paths, settings.clone(), hardware).unwrap();
         let Some(Event::Ready(ready)) = events.blocking_recv() else {
             panic!("the first event has to be `Ready`");
         };
@@ -57,6 +95,7 @@ impl Client {
             events,
             me: ready.me,
             port: ready.port,
+            ears,
         }
     }
 
@@ -99,6 +138,19 @@ impl Client {
             }
             _ => None,
         })
+    }
+
+    /// Waits until this many people have come online, in any order.
+    fn everybody_online(&mut self, count: usize) {
+        let mut online = HashSet::new();
+        self.wait("everybody coming online", |event| {
+            if let Event::Person(person) = event
+                && person.connection.is_some()
+            {
+                online.insert(person.id);
+            }
+            (online.len() == count).then_some(())
+        });
     }
 
     fn opened(&mut self) -> ConversationId {
@@ -350,4 +402,204 @@ fn history_opens_around_a_message() {
     let (page, older, newer) = alice.load(chat, Part::Around(all[2].time));
     assert!(!older && newer);
     assert_eq!(texts(&page).first(), Some(&"0"));
+}
+
+impl Client {
+    fn voices(&mut self, accept: impl Fn(&Voices) -> bool) -> Voices {
+        self.wait("a voice changing", |event| match event {
+            Event::Voices(voices) if accept(&voices) => Some(*voices),
+            _ => None,
+        })
+    }
+
+    fn notice(&mut self) -> Notice {
+        self.wait("a notice", |event| match event {
+            Event::Notice(notice) => Some(notice),
+            _ => None,
+        })
+    }
+
+    /// How loud a tone was in the last half second, compared to how loud it is
+    /// hummed.
+    fn hears_tone(&self, name: &str) -> f32 {
+        let ears = self.ears.lock().unwrap();
+        let recent = &ears[ears.len().saturating_sub(24_000)..];
+        let mut loudness = 0.0;
+        // Short pieces, because the voice may speed up or slow down.
+        let pieces = recent.as_chunks::<2400>().0;
+        let count = pieces.len().max(1);
+        for piece in pieces {
+            let (mut sine, mut cosine) = (0.0, 0.0);
+            for (position, sample) in piece.iter().enumerate() {
+                let angle = position as f32 * tone(name) * TAU / 48_000.0;
+                sine += sample * angle.sin();
+                cosine += sample * angle.cos();
+            }
+            loudness += sine.hypot(cosine) * 2.0 / 2400.0 / 0.2;
+        }
+        loudness / count as f32
+    }
+
+    /// Waits until exactly these people are heard.
+    fn hears_only(&self, names: &[&str]) {
+        let start = Instant::now();
+        loop {
+            let heard: Vec<(&str, f32)> = ["A", "B", "C"]
+                .into_iter()
+                .map(|name| (name, self.hears_tone(name)))
+                .collect();
+            let is_right = heard
+                .iter()
+                .all(|(name, loudness)| (*loudness > 0.6) == names.contains(name));
+            if is_right {
+                return;
+            }
+            assert!(start.elapsed() < PATIENCE, "expected {names:?}: {heard:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// Two people who know each other and have a direct conversation.
+fn acquaintances() -> (Client, Client, ConversationId) {
+    let (mut anna, mut bob) = (Client::new("Anna"), Client::new("Bob"));
+    anna.meet(&bob);
+    anna.online(bob.me);
+    bob.online(anna.me);
+    anna.send(Command::OpenDirect(bob.me));
+    let chat = anna.opened();
+    bob.send(Command::OpenDirect(anna.me));
+    assert_eq!(bob.opened(), chat);
+    (anna, bob, chat)
+}
+
+#[test]
+fn a_call_is_answered_and_ends_for_both() {
+    let (mut anna, mut bob, chat) = acquaintances();
+    anna.send(Command::JoinVoice(chat));
+    let caller = anna.me;
+    bob.voices(|voices| voices.calls == [caller]);
+    anna.voices(|voices| voices.own.is_some_and(|own| own.conversation == chat));
+
+    bob.send(Command::JoinVoice(chat));
+    bob.voices(|voices| voices.calls.is_empty() && voices.own.is_some());
+    anna.hears_only(&["B"]);
+    bob.hears_only(&["A"]);
+
+    // Muting is heard, and everybody sees it.
+    bob.send(Command::Mute(true));
+    anna.voices(|voices| voices.others.iter().any(|(_, other, _)| other.is_muted));
+    anna.hears_only(&[]);
+    bob.send(Command::Mute(false));
+    anna.hears_only(&["B"]);
+
+    // Turning somebody down affects nobody else.
+    let preferences = PeerPreferences {
+        muted: true,
+        ..PeerPreferences::default()
+    };
+    bob.send(Command::SetPreferences(anna.me, preferences));
+    bob.hears_only(&[]);
+    anna.hears_only(&["B"]);
+
+    // Bob hangs up, which ends the call for Anna as well.
+    bob.send(Command::LeaveVoice);
+    anna.voices(|voices| voices.own.is_none() && voices.others.is_empty());
+    let entry = bob.wait("the call in the history", |event| match event {
+        Event::Entries { added, .. } => added.into_iter().next(),
+        _ => None,
+    });
+    assert_eq!(entry.author, anna.me);
+    assert!(matches!(
+        entry.content,
+        Content::Event(Body::Called { seconds: Some(_) })
+    ));
+}
+
+#[test]
+fn a_call_can_be_declined() {
+    let (mut anna, mut bob, chat) = acquaintances();
+    anna.send(Command::JoinVoice(chat));
+    let caller = anna.me;
+    bob.voices(|voices| voices.calls == [caller]);
+    bob.send(Command::Decline(caller));
+    anna.voices(|voices| voices.own.is_none());
+    assert_eq!(anna.notice(), Notice::Declined(bob.me));
+    bob.voices(|voices| voices.calls.is_empty() && voices.others.is_empty());
+    let missed = bob.conversation(|conversation| conversation.unread > 0);
+    assert_eq!(missed.id, chat);
+}
+
+#[test]
+fn a_group_has_a_voice_to_join_and_leave() {
+    let (mut anna, mut bob, mut carol) = (
+        Client::new("Anna"),
+        Client::new("Bob"),
+        Client::new("Carol"),
+    );
+    anna.meet(&bob);
+    anna.meet(&carol);
+    bob.meet(&carol);
+    for client in [&mut anna, &mut bob, &mut carol] {
+        client.everybody_online(2);
+    }
+    anna.send(Command::CreateGroup {
+        name: "Band".to_owned(),
+        emblem: String::new(),
+        members: vec![bob.me, carol.me],
+    });
+    let group = anna.opened();
+    for member in [&mut bob, &mut carol] {
+        member.conversation(|conversation| conversation.id == group);
+    }
+
+    anna.send(Command::JoinVoice(group));
+    bob.voices(|voices| voices.others.len() == 1 && voices.calls.is_empty());
+    bob.send(Command::JoinVoice(group));
+    carol.send(Command::JoinVoice(group));
+    anna.hears_only(&["B", "C"]);
+    bob.hears_only(&["A", "C"]);
+    carol.hears_only(&["A", "B"]);
+
+    // Who hears nobody is not heard either.
+    carol.send(Command::Deafen(true));
+    carol.hears_only(&[]);
+    anna.hears_only(&["B"]);
+    carol.send(Command::Deafen(false));
+    anna.hears_only(&["B", "C"]);
+
+    // Somebody whose client dies disappears after a while; until then they are
+    // shown as gone for the moment.
+    let gone = bob.me;
+    drop(bob.engine.take());
+    anna.voices(|voices| voices.others.iter().all(|(peer, ..)| *peer != gone));
+    anna.hears_only(&["C"]);
+    anna.send(Command::LeaveVoice);
+    carol.voices(|voices| voices.own.is_some() && voices.others.is_empty());
+}
+
+#[test]
+fn strangers_cannot_join_and_nobody_hears_of_other_conversations() {
+    let (mut anna, mut bob, chat) = acquaintances();
+    let mut carol = Client::new("Carol");
+    carol.meet(&anna);
+    carol.online(anna.me);
+    carol.send(Command::JoinVoice(chat));
+    assert_eq!(carol.notice(), Notice::NotMember);
+
+    anna.send(Command::JoinVoice(chat));
+    bob.voices(|voices| !voices.calls.is_empty());
+    // A message that arrives later proves that nothing was said before it.
+    carol.send(Command::OpenDirect(anna.me));
+    let other = carol.opened();
+    anna.send(Command::OpenDirect(carol.me));
+    anna.opened();
+    anna.post(other, "hello");
+    carol.wait("a greeting without any voice", |event| match event {
+        Event::Voices(voices) => panic!("Carol learned about {voices:?}"),
+        Event::Entries { added, .. } => {
+            added.iter().any(|e| text(e) == Some("hello")).then_some(())
+        }
+        _ => None,
+    });
 }

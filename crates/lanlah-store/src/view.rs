@@ -78,7 +78,8 @@ pub struct Conversation {
     pub joined: bool,
     /// Newest message, if there is one.
     pub preview: Option<Preview>,
-    /// Messages by others since this user last read the conversation.
+    /// Messages by others and missed calls since this user last read the
+    /// conversation.
     pub unread: u32,
     /// How far this user has read.
     pub read_up_to: Timestamp,
@@ -278,14 +279,16 @@ impl Store {
             (None, None) => return Err(StoreError::Damaged),
         };
 
+        let missed = postcard::to_stdvec(&Body::Called { seconds: None })
+            .map_err(|_unrepresentable| StoreError::Damaged)?;
         let unread = self
             .db
             .prepare_cached(
                 "SELECT COUNT(*) FROM message WHERE conversation = ?1 AND time > ?2 AND author <> ?3
-                 AND event IS NULL AND deleted = 0",
+                 AND (event IS NULL OR event = ?4) AND deleted = 0",
             )?
             .query_row(
-                params![id.as_bytes(), read_up_to, self.me.as_bytes()],
+                params![id.as_bytes(), read_up_to, self.me.as_bytes(), missed],
                 |row| row.get(0),
             )?;
 

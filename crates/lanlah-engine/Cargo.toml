@@ -14,6 +14,7 @@ publish.workspace = true
 
 [dependencies]
 directories.workspace = true
+lanlah-audio.workspace = true
 lanlah-net.workspace = true
 lanlah-store.workspace = true
 lanlah-wire.workspace = true
