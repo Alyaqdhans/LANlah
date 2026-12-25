@@ -1,0 +1,265 @@
+//! Carries everything that is large to one person.
+//!
+//! Every parcel travels in a stream of its own, so one that got stuck does not
+//! hold up the others. The courier hands them over at the pace of the
+//! [`Meter`](super::Meter): the oldest picture first, because the ones after it
+//! are worth nothing without it.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use bytes::{BufMut, Bytes, BytesMut};
+use quinn::{Connection, SendStream, VarInt};
+use tokio::sync::mpsc;
+
+use super::{Gauge, Meter, Urgency};
+use crate::precision::Precision;
+
+/// First byte of a stream that carries a parcel.
+pub(crate) const PARCEL: u8 = 1;
+/// The largest label.
+pub(crate) const LABEL: usize = u8::MAX as usize;
+/// The largest parcel. A picture is far smaller.
+pub(crate) const LARGEST: usize = 16 * 1024 * 1024;
+/// What a packet needs besides the piece of a parcel in it.
+const NUMBERS: usize = 16;
+/// What is handed over at once at most.
+const PIECE: usize = 64 * 1024;
+/// Below that of messages and above that of anything else.
+const PRIORITY: i32 = 1_000_000_000;
+/// How long timers stay exact after the last parcel.
+const EXACT: Duration = Duration::from_secs(2);
+
+/// Something large.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parcel {
+    /// Says what is in it. At most 255 bytes.
+    pub label: Bytes,
+    /// What is in it.
+    pub content: Bytes,
+}
+
+/// What a courier still has to hand over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Backlog {
+    /// Number of bytes.
+    pub bytes: usize,
+    /// How long the oldest parcel has been waiting.
+    pub age: Duration,
+}
+
+/// What a courier is asked to do.
+#[derive(Debug)]
+pub(crate) enum Order {
+    /// Carry a picture of a lane. A fresh start makes everything in the lane
+    /// that has not left yet pointless.
+    Carry {
+        lane: u32,
+        parcel: Parcel,
+        is_start: bool,
+    },
+    /// Forget what waits in a lane.
+    Clear(u32),
+}
+
+/// What waits, for whoever wants to know.
+#[derive(Debug, Default)]
+pub(crate) struct Counter(Mutex<(usize, Option<Instant>)>);
+
+impl Counter {
+    pub(crate) fn read(&self) -> Backlog {
+        let (bytes, since) = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Backlog {
+            bytes,
+            age: since.map_or(Duration::ZERO, |since| since.elapsed()),
+        }
+    }
+
+    /// Adds what is on its way to the courier.
+    pub(crate) fn add(&self, bytes: usize) {
+        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        now.0 += bytes;
+        now.1.get_or_insert_with(Instant::now);
+    }
+
+    fn take(&self, bytes: usize, oldest: Option<Instant>) {
+        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        now.0 = now.0.saturating_sub(bytes);
+        now.1 = oldest;
+    }
+}
+
+/// A parcel that has not been handed over completely.
+struct Shipment {
+    lane: u32,
+    /// Open once the first piece was handed over.
+    stream: Option<SendStream>,
+    left: Bytes,
+    label: Bytes,
+    since: Instant,
+}
+
+impl Shipment {
+    fn size(&self) -> usize {
+        self.label.len() + self.left.len()
+    }
+}
+
+/// Carries everything that is large to one person.
+pub(crate) struct Courier {
+    connection: Connection,
+    gauge: Arc<Gauge>,
+    counter: Arc<Counter>,
+    waiting: VecDeque<Shipment>,
+    /// Parcels that were carried since the beginning.
+    number: i32,
+}
+
+/// Writes down what a stream carries.
+fn label(text: &Bytes) -> Bytes {
+    let mut label = BytesMut::with_capacity(2 + text.len());
+    label.put_u8(PARCEL);
+    label.put_u8(text.len().min(LABEL) as u8);
+    label.put_slice(&text[..text.len().min(LABEL)]);
+    label.freeze()
+}
+
+impl Courier {
+    pub(crate) const fn new(
+        connection: Connection,
+        gauge: Arc<Gauge>,
+        counter: Arc<Counter>,
+    ) -> Self {
+        Self {
+            connection,
+            gauge,
+            counter,
+            waiting: VecDeque::new(),
+            number: 0,
+        }
+    }
+
+    /// Works until the connection ends or nobody has orders any more.
+    pub(crate) async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
+        let mut meter = Meter::new(Arc::clone(&self.gauge), Instant::now());
+        let mut exact: Option<Precision> = None;
+        loop {
+            while let Ok(order) = orders.try_recv() {
+                self.take(order);
+            }
+            if self.waiting.is_empty() {
+                let order = tokio::select! {
+                    order = orders.recv() => order,
+                    () = tokio::time::sleep(EXACT), if exact.is_some() => {
+                        exact = None;
+                        continue;
+                    }
+                };
+                match order {
+                    Some(order) => self.take(order),
+                    None => return,
+                }
+                continue;
+            }
+            exact.get_or_insert_with(Precision::new);
+            // What fits into a packet next to the numbers of the stream.
+            let packet = self.connection.max_datagram_size().unwrap_or(1200) - NUMBERS;
+            let packets = meter.packets(Instant::now(), packet, Urgency::Urgent);
+            if packets == 0 {
+                let pause = meter.wait(packet, Urgency::Urgent);
+                let news = self.gauge.news();
+                tokio::select! {
+                    () = news => {}
+                    () = tokio::time::sleep(pause) => {}
+                    order = orders.recv() => match order {
+                        Some(order) => self.take(order),
+                        None => return,
+                    },
+                }
+                continue;
+            }
+            match self.hand_over((packets * packet).min(PIECE)).await {
+                Ok(size) => meter.spend(size, Urgency::Urgent),
+                Err(error) => {
+                    tracing::debug!(%error, "parcels can no longer be sent");
+                    return;
+                }
+            }
+        }
+    }
+
+    fn take(&mut self, order: Order) {
+        let (lane, new) = match order {
+            Order::Clear(lane) => (Some(lane), None),
+            Order::Carry {
+                lane,
+                parcel,
+                is_start,
+            } => {
+                let shipment = Shipment {
+                    lane,
+                    stream: None,
+                    left: parcel.content,
+                    label: label(&parcel.label),
+                    since: Instant::now(),
+                };
+                (is_start.then_some(lane), Some(shipment))
+            }
+        };
+        let mut dropped = 0;
+        if let Some(lane) = lane {
+            self.waiting.retain_mut(|shipment| {
+                if shipment.lane != lane {
+                    return true;
+                }
+                dropped += shipment.size();
+                if let Some(stream) = &mut shipment.stream {
+                    // The other side stops waiting for the rest.
+                    drop(stream.reset(VarInt::from_u32(0)));
+                }
+                false
+            });
+        }
+        self.waiting.extend(new);
+        self.counter.take(dropped, self.oldest());
+    }
+
+    fn oldest(&self) -> Option<Instant> {
+        self.waiting.front().map(|shipment| shipment.since)
+    }
+
+    /// Hands over the next piece of the oldest parcel and returns its size.
+    async fn hand_over(&mut self, most: usize) -> Result<usize, quinn::WriteError> {
+        let Some(shipment) = self.waiting.front_mut() else {
+            return Ok(0);
+        };
+        let stream = if let Some(stream) = &mut shipment.stream {
+            stream
+        } else {
+            let stream = self.connection.open_uni().await?;
+            // Older pictures go first.
+            self.number = (self.number + 1) % PRIORITY;
+            drop(stream.set_priority(PRIORITY - self.number));
+            shipment.stream.insert(stream)
+        };
+        let mut size = 0;
+        if !shipment.label.is_empty() {
+            let label = std::mem::take(&mut shipment.label);
+            size += label.len();
+            stream.write_chunk(label).await?;
+        }
+        let piece = shipment.left.split_to(most.min(shipment.left.len()));
+        size += piece.len();
+        if !piece.is_empty() {
+            stream.write_chunk(piece).await?;
+        }
+        if shipment.left.is_empty() {
+            // Only fails for streams that are already closed.
+            drop(stream.finish());
+            self.waiting.pop_front();
+        }
+        self.counter.take(size, self.oldest());
+        Ok(size)
+    }
+}

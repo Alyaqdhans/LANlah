@@ -21,7 +21,7 @@ use quinn_proto::{
     Event, ServerConfig, StreamEvent, StreamId, Transmit, TransportConfig,
 };
 
-use super::{Gauge, Meter, Urgency};
+use super::{Backlog, Gauge, Meter, Pilot, Urgency, View};
 use crate::tls;
 
 /// Time between two packets of a voice.
@@ -89,6 +89,8 @@ pub(super) enum Load {
     Voice,
     /// A video of this many megabits per second.
     Video(f64),
+    /// The pictures of a stream that adapts to everybody who watches it.
+    Stream,
     /// As much as possible.
     File,
 }
@@ -109,8 +111,10 @@ pub(super) struct Flow {
     to: usize,
     load: Load,
     stream: Option<StreamId>,
-    /// Pictures that are not sent yet, and how much of them is left.
-    waiting: VecDeque<(StreamId, usize)>,
+    /// Pictures that are not sent yet, how much of them is left, and since when.
+    waiting: VecDeque<(StreamId, usize, Instant)>,
+    /// Whether something was skipped, so that only a fresh start helps.
+    is_lost: bool,
     /// Pictures that were sent since the beginning.
     number: i32,
     pub(super) sent: u64,
@@ -165,6 +169,8 @@ enum What {
     Packet(usize, usize, BytesMut),
     Alarm(usize, ConnectionHandle),
     Turn(usize),
+    /// The next picture of a stream is due.
+    Picture(usize),
 }
 
 struct Entry {
@@ -211,6 +217,17 @@ impl Random {
     }
 }
 
+/// A stream that adapts to everybody who watches it.
+struct Show {
+    pilot: Pilot,
+    /// The most bits per second.
+    most: f64,
+    from: usize,
+    flows: Vec<usize>,
+    /// Pictures so far.
+    number: u32,
+}
+
 /// A network in which time is simulated.
 pub(super) struct Net {
     start: Instant,
@@ -220,6 +237,7 @@ pub(super) struct Net {
     wires: Vec<Wire>,
     hosts: Vec<Host>,
     flows: Vec<Flow>,
+    shows: Vec<Show>,
     random: Random,
     since: Instant,
 }
@@ -235,6 +253,7 @@ impl Net {
             wires: Vec::new(),
             hosts: Vec::new(),
             flows: Vec::new(),
+            shows: Vec::new(),
             random: Random(7),
             since: start,
         }
@@ -318,23 +337,45 @@ impl Net {
 
     /// Starts to send something.
     pub(super) fn send(&mut self, from: usize, to: usize, load: Load) -> usize {
+        let flow = self.add(from, to, load);
+        // Nobody starts at exactly the same time.
+        let wait = VOICE.mul_f64(self.random.share());
+        self.plan(self.now + wait, What::Turn(flow));
+        flow
+    }
+
+    fn add(&mut self, from: usize, to: usize, load: Load) -> usize {
         self.flows.push(Flow {
             from,
             to,
             load,
             stream: None,
             waiting: VecDeque::new(),
+            is_lost: false,
             number: 0,
             sent: 0,
             skipped: 0,
             bytes: 0,
             delays: Vec::new(),
         });
-        let flow = self.flows.len() - 1;
-        // Nobody starts at exactly the same time.
-        let wait = VOICE.mul_f64(self.random.share());
-        self.plan(self.now + wait, What::Turn(flow));
-        flow
+        self.flows.len() - 1
+    }
+
+    /// Starts a stream that others watch, and returns the ways to them.
+    pub(super) fn stream(&mut self, from: usize, viewers: &[usize], most: f64) -> Vec<usize> {
+        let flows: Vec<usize> = viewers
+            .iter()
+            .map(|to| self.add(from, *to, Load::Stream))
+            .collect();
+        self.shows.push(Show {
+            pilot: Pilot::default(),
+            most: most * 1e6,
+            from,
+            flows: flows.clone(),
+            number: 0,
+        });
+        self.plan(self.now, What::Picture(self.shows.len() - 1));
+        flows
     }
 
     pub(super) fn flow(&self, flow: usize) -> &Flow {
@@ -438,6 +479,7 @@ impl Net {
                 self.drive(host, handle);
             }
             What::Turn(flow) => self.turn(flow),
+            What::Picture(show) => self.picture(show),
         }
     }
 
@@ -569,12 +611,13 @@ impl Net {
                         .expect("it is open");
                     stream.write(&head).expect("there is space");
                     flow.number += 1;
-                    flow.waiting.push_back((id, size - HEAD));
+                    flow.waiting.push_back((id, size - HEAD, self.now));
                 } else {
                     flow.skipped += 1;
                 }
                 self.plan(self.now + PICTURE, What::Turn(number));
             }
+            Load::Stream => {}
             Load::File => {
                 let id = peer.connection.streams().open(Dir::Uni);
                 flow.stream = id;
@@ -586,6 +629,72 @@ impl Net {
             }
         }
         self.drive(from, handle);
+    }
+
+    /// Encodes the next picture of a stream and sends it to everybody.
+    fn picture(&mut self, number: usize) {
+        let now = self.now;
+        let Show { from, .. } = self.shows[number];
+        let flows = self.shows[number].flows.clone();
+        let mut views = Vec::new();
+        let mut is_start = false;
+        for flow in &flows {
+            let handle = self.handle(from, self.flows[*flow].to).expect("connected");
+            let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
+            let flow = &mut self.flows[*flow];
+            let meter = peer.meter.as_ref().expect("streams only know this style");
+            let bytes = flow.waiting.iter().map(|(_, left, _)| left).sum();
+            let age = flow
+                .waiting
+                .front()
+                .map_or(Duration::ZERO, |first| now - first.2);
+            let view = View {
+                rate: meter.gauge().read().average_rate(),
+                backlog: Backlog { bytes, age },
+            };
+            if view.is_hopeless() {
+                flow.skipped += flow.waiting.len() as u64;
+                for (id, ..) in flow.waiting.drain(..) {
+                    let mut stream = peer.connection.send_stream(id);
+                    stream.reset(0_u32.into()).expect("it is open");
+                }
+                flow.is_lost = true;
+            }
+            is_start |= flow.is_lost || flow.number == 0;
+            views.push(view);
+        }
+        let show = &mut self.shows[number];
+        show.number += 1;
+        let rate = show.pilot.steer(now, views, show.most);
+        // Pictures differ in size, and now and then everything looks different.
+        is_start |= show.number.is_multiple_of(300);
+        let mut size = rate / 8.0 * PICTURE.as_secs_f64() * (0.5 + self.random.share());
+        if is_start {
+            size *= 6.0;
+        }
+        for flow in flows {
+            let head = self.head(flow);
+            let handle = self.handle(from, self.flows[flow].to).expect("connected");
+            let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
+            let flow = &mut self.flows[flow];
+            flow.sent += 1;
+            flow.is_lost = false;
+            let id = peer
+                .connection
+                .streams()
+                .open(Dir::Uni)
+                .expect("few are open");
+            let mut stream = peer.connection.send_stream(id);
+            stream
+                .set_priority(i32::MAX - flow.number)
+                .expect("it is open");
+            stream.write(&head).expect("there is space");
+            flow.number += 1;
+            flow.waiting
+                .push_back((id, (size as usize).max(HEAD + 1) - HEAD, now));
+            self.drive(from, handle);
+        }
+        self.plan(now + PICTURE, What::Picture(number));
     }
 
     /// Lets a connection do everything it wants to do now.
@@ -658,7 +767,7 @@ impl Net {
         loop {
             let picture = flows.iter_mut().find_map(|flow| flow.waiting.front_mut());
             let (id, left) = match picture {
-                Some((id, left)) => (*id, Some(left)),
+                Some((id, left, _)) => (*id, Some(left)),
                 None => (flows.iter().find_map(|flow| flow.stream)?, None),
             };
             let mut size = left.as_ref().map_or(CHUNK.len(), |left| **left);
@@ -687,7 +796,7 @@ impl Net {
                 if *left == 0 {
                     stream.finish().expect("it is open");
                     for flow in &mut flows {
-                        flow.waiting.retain(|(_, left)| *left > 0);
+                        flow.waiting.retain(|(_, left, _)| *left > 0);
                     }
                 }
             }

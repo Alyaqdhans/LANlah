@@ -13,6 +13,7 @@ mod flow;
 mod link;
 mod mesh;
 mod networks;
+mod precision;
 mod tailscale;
 mod tls;
 
@@ -26,6 +27,7 @@ use std::net::IpAddr;
 use lanlah_wire::control::Control;
 use lanlah_wire::id::PeerId;
 
+pub use crate::flow::{Backlog, Parcel, Pilot, View};
 pub use crate::link::{Farewell, Link, Quality};
 pub use crate::mesh::Mesh;
 pub use crate::networks::{Network, NetworkKind, attached, kind_towards};

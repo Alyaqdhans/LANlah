@@ -308,3 +308,147 @@ fn somebody_else_does_not_take_everything() {
     net.measure("next to an upload");
     assert!(net.rate(video) > 1.5);
 }
+
+#[test]
+fn a_stream_adapts_to_the_uplink() {
+    let mut net = Net::new();
+    net.home(Style::Steady);
+    net.home(Style::Steady);
+    net.connect(0, 1);
+    let voice = net.send(0, 1, Load::Voice);
+    let stream = net.stream(0, &[1], 30.0)[0];
+    net.measure("a stream over 10 Mbit/s");
+    assert!(net.flow(voice).late() < 30.0);
+    assert!(net.flow(stream).late() < 120.0);
+    assert!(net.flow(stream).missing() < 0.02);
+    assert!(net.rate(stream) > 5.0);
+}
+
+#[test]
+fn one_stream_for_several_viewers() {
+    let mut net = Net::new();
+    for _ in 0..4 {
+        net.home(Style::Steady);
+    }
+    for viewer in 1..4 {
+        net.connect(0, viewer);
+    }
+    let voices: Vec<_> = (1..4).map(|to| net.send(0, to, Load::Voice)).collect();
+    let streams = net.stream(0, &[1, 2, 3], 30.0);
+    net.measure("a stream for three viewers over 10 Mbit/s");
+    for voice in voices {
+        assert!(net.flow(voice).late() < 40.0);
+    }
+    for stream in streams {
+        assert!(net.flow(stream).late() < 150.0);
+        assert!(net.rate(stream) > 2.3);
+    }
+}
+
+#[test]
+fn a_stream_is_good_at_once_on_a_local_network() {
+    let mut net = Net::new();
+    for _ in 0..3 {
+        let up = net.line(Line::new(1000.0, 4, 100));
+        let down = net.line(Line::new(1000.0, 4, 100));
+        net.host(up, down, Style::Steady);
+    }
+    net.connect(0, 1);
+    net.connect(0, 2);
+    // People are connected before they watch anything.
+    net.send(0, 1, Load::Voice);
+    net.send(0, 2, Load::Voice);
+    net.run(SETTLE);
+    net.forget();
+    let streams = net.stream(0, &[1, 2], 20.0);
+    net.run(Duration::from_secs(1));
+    net.print("the first second of a stream on a local network");
+    for stream in streams {
+        assert!(net.rate(stream) > 18.0);
+        // The first picture is a large one.
+        assert!(net.flow(stream).late() < 40.0);
+    }
+}
+
+#[test]
+fn a_stream_survives_a_sudden_drop() {
+    let mut net = Net::new();
+    let line = Line::new(50.0, 200, 5000);
+    let up = net.line(line);
+    let down = net.line(Line::new(100.0, 100, 5000));
+    net.host(up, down, Style::Steady);
+    net.home(Style::Steady);
+    net.connect(0, 1);
+    let voice = net.send(0, 1, Load::Voice);
+    let stream = net.stream(0, &[1], 20.0)[0];
+    net.measure("a stream over 50 Mbit/s");
+    assert!(net.rate(stream) > 17.0);
+    net.change(up, Line::new(5.0, 200, 5000));
+    net.forget();
+    net.run(Duration::from_secs(2));
+    net.print("the first two seconds with 5 Mbit/s");
+    net.measure("later");
+    assert!(net.flow(voice).late() < 40.0);
+    assert!(net.flow(stream).late() < 200.0);
+    assert!(net.rate(stream) > 2.5);
+    net.change(up, line);
+    net.run(Duration::from_secs(5));
+    net.measure("good again");
+    assert!(net.rate(stream) > 17.0);
+}
+
+#[test]
+fn a_stream_over_a_wireless_network() {
+    let mut net = Net::new();
+    for _ in 0..2 {
+        let line = Line {
+            loss: 0.005,
+            pauses: 5.0,
+            pause: Duration::from_millis(15),
+            ..Line::new(60.0, 100, 1000)
+        };
+        let up = net.line(line);
+        let down = net.line(line);
+        net.host(up, down, Style::Steady);
+    }
+    net.connect(0, 1);
+    let voice = net.send(0, 1, Load::Voice);
+    let stream = net.stream(0, &[1], 15.0)[0];
+    net.measure("a stream over a wireless network");
+    assert!(net.flow(voice).late() < 30.0);
+    assert!(net.rate(stream) > 11.0);
+    assert!(net.flow(stream).late() < 80.0);
+}
+
+#[test]
+fn everybody_streams() {
+    let mut net = Net::new();
+    for _ in 0..5 {
+        let up = net.line(Line::new(20.0, 200, 8000));
+        let down = net.line(Line::new(50.0, 100, 8000));
+        net.host(up, down, Style::Steady);
+    }
+    for (from, to) in (0..5).flat_map(|from| (from + 1..5).map(move |to| (from, to))) {
+        net.connect(from, to);
+    }
+    let everybody = (0..5).flat_map(|from| (0..5).map(move |to| (from, to)));
+    let voices: Vec<_> = everybody
+        .filter(|(from, to)| from != to)
+        .map(|(from, to)| net.send(from, to, Load::Voice))
+        .collect();
+    let streams: Vec<_> = (0..3)
+        .flat_map(|from| {
+            let viewers: Vec<_> = (0..5).filter(|to| *to != from).collect();
+            net.stream(from, &viewers, 12.0)
+        })
+        .collect();
+    net.measure("five people and three streams that everybody watches");
+    for voice in voices {
+        // The way alone takes 16 ms.
+        assert!(net.flow(voice).late() < 32.0);
+    }
+    for stream in streams {
+        assert!(net.rate(stream) > 2.8);
+        assert!(net.flow(stream).late() < 220.0);
+    }
+}

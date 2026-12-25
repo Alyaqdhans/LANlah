@@ -10,10 +10,10 @@ use lanlah_wire::control::Control;
 use lanlah_wire::frame;
 use lanlah_wire::id::PeerId;
 use quinn::{Connection, ConnectionError, RecvStream, SendStream, VarInt};
-use tokio::sync::mpsc;
+use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
-use crate::flow::Gauge;
+use crate::flow::{Backlog, Counter, Courier, Gauge, LABEL, LARGEST, Order, PARCEL, Parcel};
 use crate::networks::NetworkKind;
 use crate::{Event, tls};
 
@@ -24,7 +24,9 @@ const OUTBOX: usize = 4096;
 /// How long a new connection may take to start talking.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// Control messages go out before anything else.
-const PRIORITY: i32 = 100;
+const PRIORITY: i32 = i32::MAX;
+/// Parcels that may wait until somebody looks at them.
+const SHELF: usize = 64;
 
 /// Why a connection ended, as told to the other side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +115,16 @@ struct Inner {
     dialed: bool,
     since: Instant,
     outbox: mpsc::Sender<Bytes>,
+    courier: mpsc::UnboundedSender<Order>,
+    backlog: Arc<Counter>,
+    shelf: Mutex<mpsc::Receiver<Parcel>>,
+}
+
+/// What [`drive`] needs besides the link itself.
+pub(crate) struct Ends {
+    outbox: mpsc::Receiver<Bytes>,
+    orders: mpsc::UnboundedReceiver<Order>,
+    shelf: mpsc::Sender<Parcel>,
 }
 
 /// A live, authenticated connection to one person. Clones share the connection.
@@ -139,8 +151,10 @@ impl Link {
         gauge: Arc<Gauge>,
         kind: NetworkKind,
         dialed: bool,
-    ) -> (Self, mpsc::Receiver<Bytes>) {
-        let (outbox, queue) = mpsc::channel(OUTBOX);
+    ) -> (Self, Ends) {
+        let (outbox, letters) = mpsc::channel(OUTBOX);
+        let (courier, orders) = mpsc::unbounded_channel();
+        let (parcels, shelf) = mpsc::channel(SHELF);
         let inner = Inner {
             peer,
             connection,
@@ -149,8 +163,16 @@ impl Link {
             dialed,
             since: Instant::now(),
             outbox,
+            courier,
+            backlog: Arc::default(),
+            shelf: Mutex::new(shelf),
         };
-        (Self(Arc::new(inner)), queue)
+        let ends = Ends {
+            outbox: letters,
+            orders,
+            shelf: parcels,
+        };
+        (Self(Arc::new(inner)), ends)
     }
 
     /// Who is on the other side.
@@ -214,6 +236,48 @@ impl Link {
         self.0.connection.read_datagram().await.ok()
     }
 
+    /// Sends a picture. It leaves as soon as the network can take it without
+    /// making a voice wait, after all other pictures that were sent before.
+    ///
+    /// Pictures of a `lane` build on each other. One that `is_start` does not
+    /// need any other, so what is still waiting in its lane is dropped.
+    pub fn send_picture(&self, lane: u32, parcel: Parcel, is_start: bool) {
+        self.0
+            .backlog
+            .add(parcel.label.len() + 2 + parcel.content.len());
+        let order = Order::Carry {
+            lane,
+            parcel,
+            is_start,
+        };
+        // Nobody works any more once the connection has ended.
+        drop(self.0.courier.send(order));
+    }
+
+    /// Forgets all pictures of a lane that have not left yet.
+    pub fn clear_pictures(&self, lane: u32) {
+        drop(self.0.courier.send(Order::Clear(lane)));
+    }
+
+    /// What was sent with [`Link::send_picture`] and has not left yet.
+    #[must_use]
+    pub fn backlog(&self) -> Backlog {
+        self.0.backlog.read()
+    }
+
+    /// How many bytes per second the network can take at the moment without
+    /// making anything wait.
+    #[must_use]
+    pub fn rate(&self) -> f64 {
+        self.0.gauge.read().average_rate()
+    }
+
+    /// Waits for the next parcel from the other side. They can overtake each
+    /// other. Returns nothing when the connection has ended.
+    pub async fn receive_parcel(&self) -> Option<Parcel> {
+        self.0.shelf.lock().await.recv().await
+    }
+
     /// Queues a message. It is dropped silently when the connection has ended.
     pub fn send(&self, message: &Control) {
         self.send_encoded(frame::encode(message));
@@ -267,15 +331,19 @@ pub(crate) async fn control_stream(connection: &Connection) -> Option<RecvStream
 pub(crate) async fn drive(
     link: Link,
     incoming: Option<RecvStream>,
-    queue: mpsc::Receiver<Bytes>,
+    ends: Ends,
     events: mpsc::Sender<Event>,
 ) -> Farewell {
     let connection = link.0.connection.clone();
-    let writer = tokio::spawn(write(connection.clone(), queue));
-    let reader = tokio::spawn(read(link, incoming, events));
+    let writer = tokio::spawn(write(connection.clone(), ends.outbox));
+    let (gauge, backlog) = (Arc::clone(&link.0.gauge), Arc::clone(&link.0.backlog));
+    let courier = Courier::new(connection.clone(), gauge, backlog);
+    let courier = tokio::spawn(courier.run(ends.orders));
+    let reader = tokio::spawn(read(link, incoming, ends.shelf, events));
     let error = connection.closed().await;
     tracing::debug!(%error, "a connection ended");
     writer.abort();
+    courier.abort();
     reader.abort();
     Farewell::from(&error)
 }
@@ -296,15 +364,58 @@ async fn write(connection: Connection, mut queue: mpsc::Receiver<Bytes>) {
     }
 }
 
-async fn read(link: Link, incoming: Option<RecvStream>, events: mpsc::Sender<Event>) {
+async fn read(
+    link: Link,
+    incoming: Option<RecvStream>,
+    shelf: mpsc::Sender<Parcel>,
+    events: mpsc::Sender<Event>,
+) {
     let stream = match incoming {
         Some(stream) => Some(stream),
         None => control_stream(&link.0.connection).await,
     };
-    let Some(mut stream) = stream else {
+    let Some(stream) = stream else {
         link.close(Closing::Misbehaved);
         return;
     };
+    tokio::join!(
+        read_messages(link.clone(), stream, events),
+        unpack(&link.0.connection, shelf),
+    );
+}
+
+/// Receives parcels until the connection ends. Each of them comes in a stream of
+/// its own.
+async fn unpack(connection: &Connection, shelf: mpsc::Sender<Parcel>) {
+    while let Ok(stream) = connection.accept_uni().await {
+        let shelf = shelf.clone();
+        tokio::spawn(async move {
+            // Whatever does not arrive completely was given up by the sender.
+            if let Some(parcel) = open(stream).await {
+                drop(shelf.send(parcel).await);
+            }
+        });
+    }
+}
+
+async fn open(mut stream: RecvStream) -> Option<Parcel> {
+    let mut head = [0; 2];
+    stream.read_exact(&mut head).await.ok()?;
+    if head[0] != PARCEL {
+        // Something that a later version sends.
+        return None;
+    }
+    let mut label = [0; LABEL];
+    let label = &mut label[..usize::from(head[1])];
+    stream.read_exact(label).await.ok()?;
+    let content = stream.read_to_end(LARGEST).await.ok()?;
+    Some(Parcel {
+        label: Bytes::copy_from_slice(label),
+        content: content.into(),
+    })
+}
+
+async fn read_messages(link: Link, mut stream: RecvStream, events: mpsc::Sender<Event>) {
     let mut buffer = BytesMut::new();
     loop {
         loop {
