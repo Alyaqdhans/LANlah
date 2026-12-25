@@ -203,12 +203,9 @@ impl Inner {
         check(status, &name.to_string())
     }
 
-    /// Says how many bits there are in a second on average, and that no second may have
-    /// more than half as many again.
+    /// Says how many bits there are in a second on average.
     fn set_bits(&self, bits: u32) -> Result<(), VideoError> {
         let bits = i64::from(bits);
-        let most = [bits * 3 / 2 / 8, 1].map(CFNumber::new_i64);
-        let most = CFArray::from_retained_objects(&most);
         // SAFETY: Plain constants.
         let (average, limits) = unsafe {
             (
@@ -217,8 +214,15 @@ impl Inner {
             )
         };
         self.set(average, &CFNumber::new_i64(bits))?;
-        if let Err(error) = self.set(limits, most.as_opaque()) {
-            tracing::debug!(%error, "an encoder knows no limits");
+        if self.exit.format == Format::H264 {
+            // It only takes notice of a smaller number when no second may have more than
+            // half as many again. HEVC does by itself, and becomes far too careful with
+            // such a limit.
+            let most = [bits * 3 / 2 / 8, 1].map(CFNumber::new_i64);
+            let most = CFArray::from_retained_objects(&most);
+            if let Err(error) = self.set(limits, most.as_opaque()) {
+                tracing::debug!(%error, "an encoder knows no limits");
+            }
         }
         Ok(())
     }

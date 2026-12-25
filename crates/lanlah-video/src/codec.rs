@@ -327,6 +327,7 @@ mod tests {
         // Graphics adapters work with blocks of 16 pixels, and most sizes do not
         // consist of whole ones. What is beyond must not shine through, even when
         // there are few bits.
+        let mut problems = Vec::new();
         for way in ways() {
             for size in [Size::new(1100, 618), Size::new(1270, 712)] {
                 let (outlet, shelf) = outlet();
@@ -354,9 +355,12 @@ mod tests {
                 }
                 let (edge, inside) = found;
                 println!("{way:?} {size:?}: {edge:.1} at the edge, {inside:.1} inside");
-                assert!(edge < 2.0 * inside + 1.0, "{way:?} {size:?}");
+                if edge > 2.0 * inside + 1.0 {
+                    problems.push((way, size));
+                }
             }
         }
+        assert!(problems.is_empty(), "{problems:?}");
     }
 
     #[test]
@@ -390,6 +394,7 @@ mod tests {
                 (noise >> 25) as u8 + (place / 64 % 128) as u8
             })
             .collect();
+        let mut problems = Vec::new();
         for way in ways() {
             let (outlet, shelf) = outlet();
             let mut encoder = start(way, Size::new(1280, 720), 4_000_000, outlet).unwrap();
@@ -416,8 +421,10 @@ mod tests {
             let few = run(&mut encoder);
             // In one second.
             println!("{way:?}: {many} bytes, then {few}");
-            assert!((250_000..700_000).contains(&many), "{way:?}: {many}");
-            assert!((25_000..260_000).contains(&few), "{way:?}: {few}");
+            if !(250_000..700_000).contains(&many) || !(25_000..260_000).contains(&few) {
+                problems.push(way);
+            }
         }
+        assert!(problems.is_empty(), "{problems:?}");
     }
 }
