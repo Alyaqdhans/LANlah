@@ -69,6 +69,12 @@ impl<'a, Message> Stage<'a, Message> {
     }
 }
 
+/// Where something has to be so that it is `start` away from the side where
+/// reading begins.
+fn place(start: f32, own: f32, width: f32, rtl: bool) -> f32 {
+    if rtl { width - start - own } else { start }
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
     fn children(&self) -> Vec<Tree> {
         self.items.iter().map(Tree::new).collect()
@@ -106,16 +112,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
             let limits = layout::Limits::new(Size::ZERO, Size::new(cell, f32::INFINITY));
             let node = person.as_widget_mut().layout(tree, renderer, &limits);
             height = height.max(node.size().height);
-            let x = position as f32 * cell;
-            let x = if self.rtl { width - x - cell } else { x };
+            let x = place(position as f32 * cell, node.size().width, width, self.rtl);
             nodes.push(node.move_to(Point::new(x, 0.0)));
         }
         // What stands at the end stands on the line as well.
-        let x = if self.rtl {
-            0.0
-        } else {
-            width - end_size.width
-        };
+        let x = place(width - end_size.width, end_size.width, width, self.rtl);
         let y = self.stand + WIDTH / 2.0 - end_size.height;
         nodes.push(end.move_to(Point::new(x, y)));
         layout::Node::with_children(Size::new(width, height), nodes)
@@ -247,5 +248,21 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
 impl<'a, Message: 'a> From<Stage<'a, Message>> for Element<'a, Message> {
     fn from(stage: Stage<'a, Message>) -> Self {
         Self::new(stage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_stand_equally_far_apart_in_both_directions() {
+        // Whoever has a long name takes more room, but does not push anybody away.
+        for (position, own) in [103.0, 27.0, 34.0].into_iter().enumerate() {
+            let start = position as f32 * WIDEST;
+            let left = place(start, own, 720.0, false);
+            let right = place(start, own, 720.0, true);
+            assert!((left - (720.0 - (right + own))).abs() < f32::EPSILON);
+        }
     }
 }
