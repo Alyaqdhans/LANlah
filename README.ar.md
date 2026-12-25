@@ -72,6 +72,8 @@
 
 ## الرخصة
 
-‏LANlah برنامج حر [برخصة MIT](LICENSE)، وللخطوط والأيقونات المرفقة [رخصها الخاصة](assets/fonts/licenses). الرموز التعبيرية من [Twemoji](https://github.com/jdecked/twemoji) برخصة [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+حقوق النشر © 2026 Alyaqdhans. ‏LANlah برنامج حر: لك أن تستخدمه وتشاركه وتعدّله وفق [رخصة GNU العمومية العامة](LICENSE)، الإصدار 3 أو أي إصدار بعده. ومن يوزّعه، معدَّلًا كان أو كما هو، يوزّع معه شيفرته المصدرية بالشروط نفسها، فيبقى LANlah مفتوحًا دائمًا. وهو يأتي بلا أي ضمان. أما الإصدارات قبل 0.3.0 فهي برخصة MIT.
+
+وللخطوط والأيقونات المرفقة [رخصها الخاصة](assets/fonts/licenses). الرموز التعبيرية من [Twemoji](https://github.com/jdecked/twemoji) برخصة [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 </div>

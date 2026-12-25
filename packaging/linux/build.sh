@@ -55,7 +55,7 @@ tar --owner=0 --group=0 --sort=name -C "$stage" -czf "$output/$name.tar.gz" "$na
 package="$stage/debian"
 mkdir -p "$package/DEBIAN" "$package/usr/share/doc/lanlah"
 cp -r "$usr/." "$package/usr/"
-cp "$root/LICENSE" "$package/usr/share/doc/lanlah/copyright"
+cp "$here/copyright" "$package/usr/share/doc/lanlah/copyright"
 cat > "$package/DEBIAN/control" <<CONTROL
 Package: lanlah
 Version: $version
@@ -93,7 +93,7 @@ Name: lanlah
 Version: $version
 Release: 1
 Summary: Chat and talk with everyone on your network
-License: MIT
+License: GPL-3.0-or-later
 URL: https://github.com/Alyaqdhans/LANlah
 Requires: libxkbcommon.so.0()(64bit)
 Requires: libxkbcommon-x11.so.0()(64bit)

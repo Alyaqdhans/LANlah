@@ -5,7 +5,7 @@
   <summary>Talk and chat with everyone on your network</summary>
   <summary xml:lang="ar">تحدث مع كل من على شبكتك</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.alyaqdhans">
     <name>Alyaqdhans</name>
   </developer>

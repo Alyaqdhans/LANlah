@@ -44,4 +44,4 @@ GitHub runs all of this again on Windows, macOS and Linux.
 
 Work on a version happens on its branch, `release/0.2.0` for example. When its milestone is complete, the branch is merged into `main` and tagged `v0.2.0`. The tag builds all packages and publishes them. The branch stays.
 
-By contributing you agree that your work is published under the [MIT license](LICENSE), and to treat others as described in the [code of conduct](CODE_OF_CONDUCT.md).
+By contributing you agree that your work is published under the [GNU General Public License](LICENSE), version 3 or any later version, and to treat others as described in the [code of conduct](CODE_OF_CONDUCT.md).

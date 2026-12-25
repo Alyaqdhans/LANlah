@@ -114,4 +114,6 @@ cargo run --release
 
 ## License
 
-LANlah is free software under the [MIT license](LICENSE). The fonts and icons it comes with have [licenses of their own](assets/fonts/licenses). The emoji are [Twemoji](https://github.com/jdecked/twemoji), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Copyright © 2026 Alyaqdhans. LANlah is free software: you may use it, share it and change it under the terms of the [GNU General Public License](LICENSE), version 3 or any later version. Whoever passes it on, changed or not, passes on the source code under the same terms, so LANlah stays open for good. It comes without any warranty. Versions before 0.3.0 are under the MIT license.
+
+The fonts and icons it comes with have [licenses of their own](assets/fonts/licenses). The emoji are [Twemoji](https://github.com/jdecked/twemoji), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
