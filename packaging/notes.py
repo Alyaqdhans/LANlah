@@ -12,7 +12,7 @@ DOWNLOADS = """
 
 | System | File |
 |---|---|
-| Windows 10 and 11 | [Installer]({base}/LANlah-{v}-windows-x64-setup.exe) or [portable]({base}/LANlah-{v}-windows-x64-portable.zip) |
+| Windows 10 and 11 | [Setup]({base}/LANlah-{v}-windows-x64-setup.exe), [MSI package]({base}/LANlah-{v}-windows-x64.msi) or [portable]({base}/LANlah-{v}-windows-x64-portable.zip) |
 | macOS 11 and later | [Disk image]({base}/LANlah-{v}-macos-universal.dmg) for Apple and Intel processors |
 | Linux, x86-64 | [AppImage]({base}/LANlah-{v}-linux-x86_64.AppImage), [Debian and Ubuntu]({base}/lanlah_{v}_amd64.deb), [Fedora, RHEL and openSUSE]({base}/lanlah-{v}-1.x86_64.rpm) or [archive]({base}/LANlah-{v}-linux-x86_64.tar.gz) |
 | Linux, ARM | [AppImage]({base}/LANlah-{v}-linux-aarch64.AppImage), [Debian and Ubuntu]({base}/lanlah_{v}_arm64.deb), [Fedora, RHEL and openSUSE]({base}/lanlah-{v}-1.aarch64.rpm) or [archive]({base}/LANlah-{v}-linux-aarch64.tar.gz) |

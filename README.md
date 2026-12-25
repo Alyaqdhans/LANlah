@@ -65,7 +65,10 @@ Get the file for your system from the [latest release](https://github.com/Alyaqd
 1. Run `LANlah-…-windows-x64-setup.exe`. If Windows says that it protected your PC, choose **More info** and **Run anyway**.
 2. When the Windows firewall asks, allow **private and public** networks. Windows counts most virtual networks as public.
 
-The portable version is a single program that needs no installation.
+Other ways:
+
+- **For everybody on a computer, or for many computers:** the MSI package `LANlah-…-windows-x64.msi` needs an administrator, asks nothing and opens the firewall by itself. `msiexec /i LANlah-…-windows-x64.msi /qn` installs or updates it silently.
+- **Without installing:** the portable version is a single program.
 </details>
 
 <details>

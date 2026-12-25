@@ -1,0 +1,50 @@
+# Packs the application for Windows: a setup, an MSI package, and an archive with
+# nothing but the program.
+#
+#   packaging\windows\build.ps1 <version> <output folder> <program>
+#
+# Needs Inno Setup 6 and WiX 3.14. Windows computers on GitHub have both.
+param(
+    [Parameter(Mandatory)][string] $Version,
+    [Parameter(Mandatory)][string] $Output,
+    [Parameter(Mandatory)][string] $Program
+)
+$ErrorActionPreference = 'Stop'
+
+function Invoke-Tool([string] $Tool, [string[]] $Arguments) {
+    & $Tool @Arguments
+    if ($LASTEXITCODE) { throw "$Tool has failed" }
+}
+
+$root = Resolve-Path "$PSScriptRoot\..\.."
+# For everybody, or only for the current user.
+$inno = "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA\Programs" |
+    ForEach-Object { "$_\Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+# Ends with a backslash where its installer has set it.
+$wix = if ($env:WIX) { "$($env:WIX.TrimEnd('\'))\bin" } else { "${env:ProgramFiles(x86)}\WiX Toolset v3.14\bin" }
+New-Item -ItemType Directory -Force $Output | Out-Null
+$Output = Resolve-Path $Output
+$Program = Resolve-Path $Program
+$stage = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New-Guid))
+
+try {
+    Copy-Item $Program "$stage\lanlah.exe"
+    Copy-Item "$root\LICENSE" $stage
+    Compress-Archive "$stage\*" "$Output\LANlah-$Version-windows-x64-portable.zip" -Force
+
+    Invoke-Tool $inno '/Qp', "/DVersion=$Version", "/DSource=$stage", "/DOutput=$Output", "$PSScriptRoot\lanlah.iss"
+
+    # Packages only know numbers: 1.2.3-rc.1 becomes 1.2.3.
+    $number = $Version -replace '-.*'
+    $object = "$stage\lanlah.wixobj"
+    Push-Location $PSScriptRoot
+    try {
+        Invoke-Tool "$wix\candle.exe" '-nologo', '-arch', 'x64', '-ext', 'WixFirewallExtension', "-dVersion=$number", "-dProgram=$Program", '-out', $object, 'lanlah.wxs'
+        Invoke-Tool "$wix\light.exe" '-nologo', '-wx', '-spdb', '-ext', 'WixFirewallExtension', '-out', "$Output\LANlah-$Version-windows-x64.msi", $object
+    } finally {
+        Pop-Location
+    }
+} finally {
+    Remove-Item -Recurse -Force $stage
+}
+Get-ChildItem $Output | ForEach-Object { '{0,12:N0}  {1}' -f $_.Length, $_.Name }

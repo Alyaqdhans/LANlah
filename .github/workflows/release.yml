@@ -63,23 +63,9 @@ jobs:
           persist-credentials: false
       - run: cargo build --release --locked --package lanlah-app
       - name: Pack
-        run: |
-          New-Item -ItemType Directory dist, stage | Out-Null
-          Copy-Item target\release\lanlah.exe, LICENSE stage
-          Copy-Item target\release\lanlah.exe dist
-          Compress-Archive stage\* "dist\LANlah-$env:VERSION-windows-x64-portable.zip"
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" "/DSource=$PWD\dist" packaging\windows\lanlah.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Remove-Item dist\lanlah.exe
-      - name: Install it, start it and remove it again
-        run: |
-          $folder = "$env:RUNNER_TEMP\LANlah"
-          $setup = Get-Item dist\*-setup.exe
-          Start-Process -Wait $setup "/VERYSILENT /CURRENTUSER /DIR=`"$folder`""
-          $said = & "$folder\lanlah.exe" --version | Out-String
-          if ($said.Trim() -ne "lanlah $env:VERSION") { throw "it says '$said'" }
-          Start-Process -Wait "$folder\unins000.exe" /VERYSILENT
-          if (Test-Path "$folder\lanlah.exe") { throw "it is still there" }
+        run: packaging\windows\build.ps1 $env:VERSION dist target\release\lanlah.exe
+      - name: Install, update, start and remove every package
+        run: packaging\windows\try.ps1 $env:VERSION dist target\release\lanlah.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-windows
