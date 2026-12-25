@@ -14,6 +14,7 @@
 //! focus             behave as if the window had the focus
 //! wait MS           do nothing for a while
 //! size W H          resize the window
+//! slow N            let everything move N times slower
 //! shot FILE         save a picture (PPM)
 //! quit              close the window
 //! ```
@@ -34,7 +35,7 @@ use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
-use crate::ui::Element;
+use crate::ui::{Element, motion};
 
 /// What still has to happen.
 static STEPS: Mutex<VecDeque<Step>> = Mutex::new(VecDeque::new());
@@ -44,6 +45,7 @@ enum Step {
     Move(Point),
     Input(Event),
     Wait(Duration),
+    Slow(u32),
     Order(Order),
 }
 
@@ -61,9 +63,10 @@ pub(crate) fn start() {
     FOREGROUND.get_or_init(foreground);
     std::thread::spawn(|| {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            match parse(line.trim_end()) {
-                Some(steps) => steps_mut(|queue| queue.extend(steps)),
-                None => tracing::error!(line, "unknown order"),
+            if let Some(steps) = parse(line.trim_end()) {
+                steps_mut(|queue| queue.extend(steps));
+            } else {
+                tracing::error!(line, "unknown order");
             }
             render::redraw();
         }
@@ -145,6 +148,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "key" => vec![key(rest)?],
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
         "wait" => vec![Step::Wait(Duration::from_millis(rest.parse().ok()?))],
+        "slow" => vec![Step::Slow(rest.parse().ok()?)],
         "size" => vec![Step::Order(Order::Resize(Size::new(
             *numbers.first()?,
             *numbers.get(1)?,
@@ -316,6 +320,11 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
             Some(Step::Input(input)) => input,
             Some(Step::Wait(duration)) => {
                 state.waits_until = Some(*now + duration);
+                shell.request_redraw();
+                return;
+            }
+            Some(Step::Slow(times)) => {
+                motion::slow_down(times);
                 shell.request_redraw();
                 return;
             }

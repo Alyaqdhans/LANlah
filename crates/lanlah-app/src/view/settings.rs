@@ -1,28 +1,33 @@
 //! The settings.
+//!
+//! They work like the conversations: the page that is open is the largest word in
+//! the list, the line leads from there to what can be changed, and what has to be
+//! confirmed stands at its end.
 
 use iced::alignment::Horizontal;
-use iced::widget::{Column, Space, container};
-use iced::{Center, Color, Fill, Shrink};
-use lanlah_engine::settings::{Accent, Clock, Density, Language, Theme};
+use iced::widget::{Column, Space, Stack, container};
+use iced::{Bottom, Fill};
+use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
-use super::welcome::hues;
-use super::{action, field, is_narrow, menus, network_label};
+use super::{HEAD, INDENT, field, is_narrow, menus, network_label};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
 use crate::render::{self, Gpu, GpuKind};
-use crate::ui::avatar::Avatar;
-use crate::ui::controls::{
-    HEIGHT, Side, Tone, boxed, button, card, icon_button, segmented, switch, tip,
-};
-use crate::ui::field::Enter;
+use crate::ui::block::HEIGHT;
+use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word};
+use crate::ui::field::{Draft, Enter};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
+use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::list::List;
-use crate::ui::theme::{MEDIUM, MONO, SEMIBOLD, accent_colors, radius, readable_on, size};
+use crate::ui::list::{Key, List};
+use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
+use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size, wire_color};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::toggle::Toggle;
+use crate::ui::wire::WIDTH;
 use crate::ui::{Element, Ui, filled, gap, icons};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
@@ -30,122 +35,160 @@ const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 pub(super) fn view<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
     let ui = &app.ui;
     let close = Message::Preferences(Action::Close);
-    let title = Line::new(ui.say(form.page.title()))
-        .size(size::HEADING)
-        .font(SEMIBOLD);
-    let button = icon_button(ui, icons::X, 36.0).on_press(close.clone());
-    let header = ui
-        .row([
-            title.fill(ui.start()).into(),
-            tip(ui, button, ui.say(Phrase::Close), Side::Bottom),
-        ])
-        .padding(ui.pad(20.0, 20.0, 12.0, 28.0));
+    let socket = Socket::default();
+    let is_small = is_narrow(app);
+    let everything: Element<'a, Message> = if !is_small {
+        let pages = navigation(app, form.page, socket.clone());
+        Switchboard::new(ui, Some(pages), page(app, form), socket).into()
+    } else if form.is_inside {
+        socket.set(Contact::Title(HEAD));
+        let title = Line::new(ui.say(form.page.title()))
+            .size(size::LARGE)
+            .font(DISPLAY);
+        let back = Message::Preferences(Action::Leave);
+        let content = Column::new()
+            .push(leading(ui, back, Phrase::Back, title.fill(ui.start())))
+            .push(page(app, form));
+        Switchboard::new(ui, None, content.into(), socket).into()
+    } else {
+        navigation(app, form.page, socket)
+    };
+    let back = if is_small && form.is_inside {
+        Message::Preferences(Action::Leave)
+    } else {
+        close
+    };
+    Floating::new(everything, Place::Cover, ui.rtl(), &ui.colors)
+        .on_dismiss(back)
+        .into()
+}
 
+/// A title with a button in front of it that leads back.
+fn leading<'a>(ui: &Ui, back: Message, phrase: Phrase, title: Line) -> Element<'a, Message> {
+    let icon = match (phrase, ui.rtl()) {
+        (Phrase::Back, false) => icons::ARROW_LEFT,
+        (Phrase::Back, true) => icons::ARROW_RIGHT,
+        _ => icons::X,
+    };
+    let button = icon_button(ui, icon, 40.0).on_press(back);
+    ui.row([tip(ui, button, ui.say(phrase), Side::Bottom), title.into()])
+        .spacing(8.0)
+        .height(HEAD)
+        .padding(ui.pad(0.0, 24.0, 4.0, 14.0))
+        .into()
+}
+
+/// The pages as words. The one that is open is the title of what is next to it.
+fn navigation(app: &App, current: Page, socket: Socket) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let is_small = is_narrow(app);
+    let rows = Page::ALL.into_iter().map(|page| {
+        let is_current = page == current && !is_small;
+        let label = Line::new(ui.say(page.title())).font(DISPLAY);
+        let (label, height) = if is_current {
+            (label.size(size::LARGE + 4.0), 66.0)
+        } else {
+            (label.size(size::TITLE - 1.0), 46.0)
+        };
+        let look = Look {
+            text: Some(if is_current {
+                ui.colors.ink
+            } else {
+                ui.colors.muted
+            }),
+            text_hovered: Some(ui.colors.ink),
+            ..Look::row(&ui.colors)
+        };
+        let row = Tile::new(label.fill(ui.start()), look)
+            .height(height)
+            .padding([0.0, 22.0])
+            .width(Fill)
+            .on_press(Message::Preferences(Action::Open(page)));
+        (page as Key, row.into())
+    });
+    let plug = (!is_small).then_some(current as Key);
+    let list = List::new(ui, rows.collect())
+        .margin(4.0)
+        .glides()
+        .plug(plug, socket);
+    let title = Line::new(ui.say(Phrase::Settings)).color(ui.colors.muted);
+    let close = Message::Preferences(Action::Close);
+    Column::new()
+        .push(leading(ui, close, Phrase::Close, title.fill(ui.start())))
+        .push(list)
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// What can be changed, and at the end of the line what has to be confirmed.
+fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
+    let ui = &app.ui;
     let sections = match form.page {
-        Page::Profile => profile(app, form),
+        Page::Profile => profile(app),
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
         Page::About => about(app),
     };
-    let sections = Column::with_children(sections)
-        .spacing(14.0)
-        .max_width(660.0);
-    let page = container(sections)
+    let sections = Column::with_children(sections).max_width(720.0);
+    let content = container(sections)
         .width(Fill)
         .align_x(ui.start())
-        .padding([8.0, 28.0]);
-    let list = List::page(ui, form.page as u64, page).margin(6.0);
-    let content = Column::new()
-        .push(header)
-        .push(list)
-        .width(Fill)
-        .height(Fill);
+        .padding(ui.pad(30.0, EDGE, 80.0, INDENT));
+    let list = List::page(ui, form.page as Key, content);
 
-    let surface = ui.colors.surface;
-    let everything = container(ui.row([navigation(app, form.page), content.into()]))
-        .width(Fill)
-        .height(Fill)
-        .style(move |_| container::background(surface));
-    Floating::new(everything, Place::Cover, ui.rtl())
-        .on_dismiss(close)
-        .into()
-}
-
-const fn page_icon(page: Page) -> Icon {
-    match page {
-        Page::Profile => icons::USER,
-        Page::Appearance => icons::PALETTE,
-        Page::Chat => icons::MESSAGE_CIRCLE,
-        Page::Graphics => icons::GPU,
-        Page::Network => icons::NETWORK,
-        Page::About => icons::INFO,
-    }
-}
-
-fn navigation(app: &App, current: Page) -> Element<'_, Message> {
-    let ui = &app.ui;
-    let window = ui.colors.window;
-    let is_small = is_narrow(app);
-    let entries = Page::ALL.into_iter().map(|page| {
-        let open = Message::Preferences(Action::Open(page));
-        if is_small {
-            let button = icon_button(ui, page_icon(page), 38.0);
-            let button = button.selected(page == current).on_press(open);
-            let side = if ui.rtl() { Side::Left } else { Side::Right };
-            return tip(ui, button, ui.say(page.title()), side);
+    let next = match form.page {
+        Page::Profile => {
+            let is_new = form.has_new_profile(&app.settings);
+            let save = is_new.then_some(Message::Preferences(Action::SaveProfile));
+            Some((Phrase::Save, save))
         }
-        action(ui, page_icon(page), page.title(), open)
-            .selected(page == current)
-            .into()
-    });
-    let mut content = Column::new().spacing(2.0);
-    if !is_small {
-        let title = Line::new(ui.say(Phrase::Settings))
-            .font(SEMIBOLD)
-            .color(ui.colors.muted);
-        content = content.push(container(title.fill(ui.start())).padding([10.0, 10.0]));
-    }
-    container(content.extend(entries))
-        .width(if is_small { 58.0 } else { 220.0 })
-        .height(Fill)
-        .padding([14.0, 10.0])
-        .style(move |_| container::background(window))
-        .into()
+        Page::Network => {
+            let ports = form.new_ports(&app.settings);
+            let save = ports.map(|_| Message::Preferences(Action::SavePorts));
+            save.map(|save| (Phrase::Save, Some(save)))
+        }
+        Page::Graphics if app.needs_restart() => Some((Phrase::RestartNow, Some(Message::Restart))),
+        _ => None,
+    };
+    let foot = ui.row(next.map(|(phrase, message)| {
+        let mut parts = vec![gap()];
+        if phrase == Phrase::RestartNow {
+            let why = Line::new(ui.say(Phrase::RestartNeeded)).color(ui.colors.muted);
+            parts.push(why.into());
+        }
+        parts.push(button(ui, ui.say(phrase), message).into());
+        ui.row(parts).spacing(22.0).into()
+    }));
+    let foot = container(foot)
+        .width(Fill)
+        .height(HEIGHT)
+        .padding(ui.pad(0.0, EDGE, 0.0, INDENT));
+    let content = Column::new()
+        .push(list)
+        .push(foot)
+        .push(Space::new().height(FOOT - WIDTH / 2.0));
+    Stack::new().push(content).width(Fill).height(Fill).into()
 }
 
 // --- Building blocks ----------------------------------------------------------
 
 type Sections<'a> = Vec<Element<'a, Message>>;
 
-/// Related settings in a box, with a line between them.
-fn section<'a>(
-    ui: &Ui,
-    rows: impl IntoIterator<Item = Element<'a, Message>>,
-) -> Element<'a, Message> {
-    let mut content = Column::new();
-    for (index, row) in rows.into_iter().enumerate() {
-        if index > 0 {
-            content = content.push(ui.divider());
-        }
-        content = content.push(container(row).padding([13.0, 16.0]));
-    }
-    card(ui, content).into()
-}
-
-/// A title above a box.
+/// A title above settings that belong together.
 fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
     let line = Line::new(ui.say(title))
-        .size(size::TITLE - 1.0)
-        .font(SEMIBOLD)
+        .size(size::TITLE - 2.0)
+        .font(DISPLAY)
         .fill(ui.start());
-    let mut content = Column::new().push(line);
+    let mut content = Column::new().push(line).spacing(2.0);
     if let Some(hint) = hint {
         content = content.push(ui.hint(hint));
     }
     container(content)
-        .padding(iced::Padding::from([0.0, 2.0]).top(8.0))
+        .padding(iced::Padding::ZERO.top(30.0).bottom(8.0))
         .into()
 }
 
@@ -160,6 +203,14 @@ fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
     texts.into()
 }
 
+/// Room around a setting.
+fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .padding([11.0, 0.0])
+        .center_y(iced::Shrink)
+        .into()
+}
+
 /// A setting with the control that changes it.
 fn setting<'a>(
     app: &App,
@@ -170,14 +221,14 @@ fn setting<'a>(
     let ui = &app.ui;
     let texts = texts(ui, ui.say(title), hint.map(|hint| ui.say(hint)));
     if is_narrow(app) {
-        return Column::new()
+        let content = Column::new()
             .push(texts)
             .push(control)
-            .spacing(8.0)
-            .align_x(ui.start())
-            .into();
+            .spacing(6.0)
+            .align_x(ui.start());
+        return spaced(content);
     }
-    ui.row([texts, control.into()]).spacing(18.0).into()
+    spaced(ui.row([texts, control.into()]).spacing(24.0))
 }
 
 fn change(change: Change) -> Message {
@@ -193,9 +244,8 @@ fn toggle<'a>(
     changed: fn(bool) -> Change,
 ) -> Element<'a, Message> {
     let texts = texts(ui, ui.say(title), hint.map(|hint| ui.say(hint)));
-    ui.row([texts, switch(ui, on, change(changed(!on)))])
-        .spacing(18.0)
-        .into()
+    let bead = Toggle::new(ui, on, change(changed(!on)));
+    spaced(ui.row([texts, bead.into()]).spacing(24.0))
 }
 
 /// A text field with its name above it.
@@ -206,88 +256,58 @@ fn labelled<'a>(
 ) -> Element<'a, Message> {
     let label = Line::new(ui.say(title))
         .size(size::SMALL)
-        .font(MEDIUM)
         .color(ui.colors.muted);
     Column::new()
         .push(label.fill(ui.start()))
         .push(control)
-        .spacing(6.0)
         .width(Fill)
         .into()
 }
 
 // --- Pages --------------------------------------------------------------------
 
-fn profile<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
+fn profile(app: &App) -> Sections<'_> {
     let ui = &app.ui;
-    let colors = &ui.colors;
-    let name = form.name.text();
-    let about = form.about.text();
-    let preview = Column::new()
-        .push(
-            Line::new(name.as_str())
-                .size(size::TITLE)
-                .font(SEMIBOLD)
-                .fill(ui.start()),
-        )
-        .push(ui.paragraph(about, size::SMALL, colors.muted));
-    let picture = Avatar::person(colors, &name, app.hue(app.me), 64.0);
-    let preview = ui.row([picture.into(), preview.into()]).spacing(16.0);
-
-    let boxed_field = |name, placeholder: Phrase, lines| {
+    let input = |name, placeholder: Phrase, lines, text_size| {
         field(app, name).map_or_else(gap, |field| {
-            let field = field.placeholder(ui.say(placeholder));
+            let field = field.placeholder(ui.say(placeholder)).size(text_size);
             let field = if lines > 1 {
                 field.lines(Enter::Breaks, lines)
             } else {
                 field
             };
-            boxed(ui, field).into()
+            lined(ui, field).into()
         })
     };
-    let name = boxed_field(FieldName::Name, Phrase::YourNameHint, 1);
-    let about = boxed_field(FieldName::About, Phrase::AboutYouHint, 4);
-    let is_new = form.has_new_profile(&app.settings);
-    let save = is_new.then_some(Message::Preferences(Action::SaveProfile));
-    let fields = Column::new()
-        .push(labelled(ui, Phrase::YourName, name))
-        .push(labelled(ui, Phrase::AboutYou, about))
-        .push(ui.row([
-            gap(),
-            button(ui, Tone::Primary, ui.say(Phrase::Save), save).into(),
-        ]))
-        .spacing(14.0);
+    let written = app.draft(FieldName::Name).map(Draft::text);
+    let letter = Letter::person(ui, &written.unwrap_or_default(), 104.0)
+        .standing(ui, Some(app.availability))
+        .hug();
+    let name = input(FieldName::Name, Phrase::YourNameHint, 1, size::TITLE);
+    let head = ui
+        .row([letter.into(), labelled(ui, Phrase::YourName, name)])
+        .spacing(28.0)
+        .align_y(Bottom);
+    let about = input(FieldName::About, Phrase::AboutYouHint, 4, size::BODY);
 
     let id = app.me.to_string();
-    let copy = icon_button(ui, icons::COPY, 30.0).on_press(Message::Copy(id.clone()));
-    let identity = Column::new()
-        .push(texts(
-            ui,
-            ui.say(Phrase::YourId),
-            Some(ui.say(Phrase::YourIdHint)),
-        ))
-        .push(
-            ui.row([
-                Line::new(id)
-                    .font(MONO)
-                    .size(size::SMALL)
-                    .fill(ui.start())
-                    .into(),
-                tip(ui, copy, ui.say(Phrase::CopyId), Side::Top),
-            ])
-            .spacing(8.0),
-        )
-        .spacing(6.0);
+    let copy = icon_button(ui, icons::COPY, 32.0).on_press(Message::Copy(id.clone()));
+    let id = ui
+        .row([
+            Line::new(id)
+                .font(MONO)
+                .size(size::SMALL)
+                .fill(ui.start())
+                .into(),
+            tip(ui, copy, ui.say(Phrase::CopyId), Side::Top),
+        ])
+        .spacing(8.0);
     vec![
-        section(
-            ui,
-            [
-                preview.into(),
-                labelled(ui, Phrase::YourColor, hues(app, 26.0)),
-            ],
-        ),
-        section(ui, [fields.into()]),
-        section(ui, [identity.into()]),
+        head.into(),
+        Space::new().height(26.0).into(),
+        labelled(ui, Phrase::AboutYou, about),
+        heading(ui, Phrase::YourId, Some(Phrase::YourIdHint)),
+        id.into(),
     ]
 }
 
@@ -343,56 +363,72 @@ fn appearance(app: &App) -> Sections<'_> {
     });
 
     vec![
-        section(
+        setting(app, Phrase::Language, None, segmented(ui, languages)),
+        setting(app, Phrase::Theme, None, segmented(ui, themes)),
+        setting(app, Phrase::SheetColor, None, sheets(app)),
+        setting(app, Phrase::WireColor, None, wires(app)),
+        Space::new().height(18.0).into(),
+        setting(app, Phrase::Size, Some(Phrase::SizeHint), stepper(app)),
+        setting(app, Phrase::Density, None, segmented(ui, densities)),
+        setting(app, Phrase::ClockSetting, None, segmented(ui, clocks)),
+        toggle(
             ui,
-            [
-                setting(app, Phrase::Theme, None, segmented(ui, themes)),
-                setting(app, Phrase::AccentColor, None, accents(app)),
-            ],
-        ),
-        section(
-            ui,
-            [
-                setting(app, Phrase::Language, None, segmented(ui, languages)),
-                setting(app, Phrase::ClockSetting, None, segmented(ui, clocks)),
-            ],
-        ),
-        section(
-            ui,
-            [
-                setting(app, Phrase::Size, Some(Phrase::SizeHint), stepper(app)),
-                setting(app, Phrase::Density, None, segmented(ui, densities)),
-            ],
+            Phrase::Motion,
+            Some(Phrase::MotionHint),
+            look.motion,
+            Change::Motion,
         ),
     ]
 }
 
-fn accents(app: &App) -> Element<'_, Message> {
-    const DOT: f32 = 26.0;
-
+/// A piece of a colour. The chosen one is thicker.
+fn sample<'a>(
+    app: &App,
+    name: Phrase,
+    color: iced::Color,
+    is_chosen: bool,
+    message: Message,
+) -> Element<'a, Message> {
     let ui = &app.ui;
-    let dots = Accent::ALL.map(|accent| {
-        let (on_light, on_dark) = accent_colors(accent);
-        let color = if ui.colors.dark { on_dark } else { on_light };
-        let is_chosen = app.settings.appearance.accent == accent;
-        let mark = if is_chosen {
-            readable_on(color)
-        } else {
-            Color::TRANSPARENT
+    let height = if is_chosen { 12.0 } else { 4.0 };
+    let piece = container(Space::new().width(34.0).height(height)).style(filled(color));
+    let piece = container(piece).center_y(36.0);
+    let tile = Tile::new(piece, Look::default()).on_press(message);
+    tip(ui, tile, ui.say(name), Side::Top)
+}
+
+fn wires(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let pieces = Wire::ALL.map(|wire| {
+        let name = match wire {
+            Wire::Copper => Phrase::WireCopper,
+            Wire::Silver => Phrase::WireSilver,
+            Wire::Brass => Phrase::WireBrass,
+            Wire::Cobalt => Phrase::WireCobalt,
+            Wire::Jade => Phrase::WireJade,
+            Wire::Rose => Phrase::WireRose,
         };
-        let look = Look {
-            idle: Some(color),
-            radius: DOT / 2.0,
-            ..Look::default()
-        };
-        Tile::new(icons::CHECK.view(DOT * 0.6, mark), look)
-            .width(DOT)
-            .height(DOT)
-            .centered()
-            .on_press(change(Change::Accent(accent)))
-            .into()
+        let color = wire_color(wire, ui.colors.dark);
+        let is_chosen = app.settings.appearance.wire == wire;
+        sample(app, name, color, is_chosen, change(Change::Wire(wire)))
     });
-    ui.row(dots).spacing(7.0).into()
+    ui.row(pieces).spacing(10.0).into()
+}
+
+/// The sheets are too much alike for samples, so they are chosen by name.
+fn sheets(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let names = Sheet::ALL.map(|sheet| {
+        let name = match sheet {
+            Sheet::Verdigris => Phrase::SheetVerdigris,
+            Sheet::Night => Phrase::SheetNight,
+            Sheet::Umber => Phrase::SheetUmber,
+            Sheet::Graphite => Phrase::SheetGraphite,
+        };
+        let is_chosen = app.settings.appearance.sheet == sheet;
+        (ui.say(name), is_chosen, change(Change::Sheet(sheet)))
+    });
+    segmented(ui, names)
 }
 
 /// Makes everything larger or smaller.
@@ -401,56 +437,44 @@ fn stepper(app: &App) -> Element<'_, Message> {
     let scale = app.settings.appearance.scale;
     let step = |icon, larger| {
         let next = next_scale(scale, larger).map(|scale| change(Change::Scale(scale)));
-        icon_button(ui, icon, HEIGHT - 8.0)
-            .on_press_maybe(next)
-            .into()
+        icon_button(ui, icon, 36.0).on_press_maybe(next).into()
     };
     let label = Line::new(format!("{scale}%"))
-        .font(MEDIUM)
+        .size(size::LOUD)
+        .font(DISPLAY)
         .fill(Horizontal::Center);
-    let row = ui.row([
+    ui.row([
         step(icons::MINUS, false),
-        container(label).width(52.0).into(),
+        container(label).width(62.0).into(),
         step(icons::PLUS, true),
-    ]);
-    container(row)
-        .padding(4.0)
-        .style(filled(ui.colors.raised, radius::MEDIUM, None))
-        .into()
+    ])
+    .into()
 }
 
 fn chat(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let chat = &app.settings.chat;
     vec![
-        section(
+        toggle(
             ui,
-            [toggle(
-                ui,
-                Phrase::EnterSends,
-                Some(Phrase::EnterSendsHint),
-                chat.enter_sends,
-                Change::EnterSends,
-            )],
+            Phrase::EnterSends,
+            Some(Phrase::EnterSendsHint),
+            chat.enter_sends,
+            Change::EnterSends,
         ),
-        section(
+        toggle(
             ui,
-            [
-                toggle(
-                    ui,
-                    Phrase::ReadReceipts,
-                    Some(Phrase::ReadReceiptsHint),
-                    chat.read_receipts,
-                    Change::ReadReceipts,
-                ),
-                toggle(
-                    ui,
-                    Phrase::TypingNotices,
-                    Some(Phrase::TypingNoticesHint),
-                    chat.typing_notices,
-                    Change::TypingNotices,
-                ),
-            ],
+            Phrase::ReadReceipts,
+            Some(Phrase::ReadReceiptsHint),
+            chat.read_receipts,
+            Change::ReadReceipts,
+        ),
+        toggle(
+            ui,
+            Phrase::TypingNotices,
+            Some(Phrase::TypingNoticesHint),
+            chat.typing_notices,
+            Change::TypingNotices,
         ),
     ]
 }
@@ -458,15 +482,11 @@ fn chat(app: &App) -> Sections<'_> {
 fn graphics(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let graphics = &app.settings.graphics;
-    let mut sections = Vec::new();
-    if app.needs_restart() {
-        sections.push(restart(ui));
-    }
-    sections.push(heading(
+    let mut sections = vec![heading(
         ui,
         Phrase::GraphicsAdapter,
         Some(Phrase::GraphicsAdapterHint),
-    ));
+    )];
 
     let current = render::current();
     let hint = ui.say(Phrase::AdapterAutomaticHint).to_owned();
@@ -479,11 +499,11 @@ fn graphics(app: &App) -> Sections<'_> {
         false,
         change(Change::Adapter(None)),
     );
-    let mut choices = Column::new().push(automatic).spacing(8.0);
+    let mut choices = Column::new().push(automatic);
     match &app.adapters {
         None => {
             let text = Line::new(ui.say(Phrase::AdaptersLoading)).color(ui.colors.muted);
-            choices = choices.push(container(text.fill(ui.start())).padding([8.0, 2.0]));
+            choices = choices.push(container(text.fill(ui.start())).padding([12.0, 0.0]));
         }
         Some(adapters) => {
             choices = choices.extend(adapters.iter().map(|gpu| {
@@ -501,73 +521,34 @@ fn graphics(app: &App) -> Sections<'_> {
     sections.push(choices.into());
 
     let label = menus::backend_label(ui, graphics.backend);
-    let look = Look {
-        idle: Some(ui.colors.raised),
-        ..Look::outlined(&ui.colors)
-    };
     let backend = ui
         .row([
             Line::new(label).font(MEDIUM).into(),
-            icons::CHEVRON_DOWN.view(16.0, ui.colors.muted).into(),
+            icons::CHEVRON_DOWN.inherit(17.0).into(),
         ])
         .spacing(8.0);
-    let backend = Tile::new(backend, look)
-        .height(HEIGHT)
-        .padding([0.0, 12.0])
+    let backend = Tile::new(backend, Look::word(&ui.colors))
+        .height(36.0)
         .centered()
         .selected(matches!(app.menu, Some((Menu::Backend, _))))
         .on_press_at(|area| Message::OpenMenu(Menu::Backend, Place::Beside(area)));
-    sections.push(section(
-        ui,
-        [
-            setting(
-                app,
-                Phrase::GraphicsBackend,
-                Some(Phrase::GraphicsBackendHint),
-                backend,
-            ),
-            toggle(
-                ui,
-                Phrase::Vsync,
-                Some(Phrase::VsyncHint),
-                graphics.vsync,
-                Change::Vsync,
-            ),
-            toggle(
-                ui,
-                Phrase::Antialiasing,
-                None,
-                graphics.antialiasing,
-                Change::Antialiasing,
-            ),
-        ],
-    ));
+    sections.extend([
+        Space::new().height(18.0).into(),
+        setting(
+            app,
+            Phrase::GraphicsBackend,
+            Some(Phrase::GraphicsBackendHint),
+            backend,
+        ),
+        toggle(
+            ui,
+            Phrase::Vsync,
+            Some(Phrase::VsyncHint),
+            graphics.vsync,
+            Change::Vsync,
+        ),
+    ]);
     sections
-}
-
-/// Says that a restart is necessary and offers it.
-fn restart<'a>(ui: &Ui) -> Element<'a, Message> {
-    let colors = &ui.colors;
-    let text = Line::new(ui.say(Phrase::RestartNeeded))
-        .font(MEDIUM)
-        .fill(ui.start());
-    let now = button(
-        ui,
-        Tone::Primary,
-        ui.say(Phrase::RestartNow),
-        Some(Message::Restart),
-    );
-    let content = ui
-        .row([
-            icons::ROTATE_CCW.view(18.0, colors.accent_text).into(),
-            text.into(),
-            now.into(),
-        ])
-        .spacing(12.0);
-    container(content)
-        .padding(ui.pad(10.0, 10.0, 10.0, 16.0))
-        .style(filled(colors.accent_soft, radius::LARGE, None))
-        .into()
 }
 
 fn offered<'a>(ui: &Ui, gpu: &Gpu, is_chosen: bool, is_used: bool) -> Element<'a, Message> {
@@ -601,52 +582,43 @@ fn adapter<'a>(
     message: Message,
 ) -> Element<'a, Message> {
     let colors = &ui.colors;
-    let tint = if is_chosen {
-        colors.accent_text
+    let kind = if is_used {
+        format!("{kind} · {}", ui.say(Phrase::AdapterInUse))
     } else {
-        colors.muted
+        kind
+    };
+    let (name_color, icon_color) = if is_chosen {
+        (colors.line, colors.line)
+    } else {
+        (colors.ink, colors.muted)
     };
     let texts = Column::new()
-        .push(Line::new(name).font(MEDIUM).fill(ui.start()))
+        .push(
+            Line::new(name)
+                .size(size::LOUD)
+                .font(NAME)
+                .color(name_color)
+                .fill(ui.start()),
+        )
         .push(
             Line::new(kind)
                 .size(size::SMALL)
                 .color(colors.muted)
                 .fill(ui.start()),
         );
-    let mut parts = vec![icon.view(20.0, tint).into(), texts.into()];
-    if is_used {
-        let label = Line::new(ui.say(Phrase::AdapterInUse))
-            .size(size::TINY)
-            .font(MEDIUM);
-        let label = container(label.color(colors.success))
-            .padding([2.0, 8.0])
-            .style(filled(
-                colors.success.scale_alpha(0.14),
-                radius::SMALL,
-                None,
-            ));
-        parts.push(label.into());
-    }
     let mark = if is_chosen {
-        colors.accent_text
+        colors.line
     } else {
-        Color::TRANSPARENT
+        iced::Color::TRANSPARENT
     };
-    parts.push(icons::CHECK.view(18.0, mark).into());
-    let look = Look {
-        idle: Some(colors.raised.scale_alpha(0.55)),
-        hovered: Some(colors.raised),
-        border: Some(if is_chosen {
-            colors.accent
-        } else {
-            colors.border
-        }),
-        radius: radius::LARGE,
-        ..Look::default()
-    };
-    Tile::new(ui.row(parts).spacing(14.0), look)
-        .padding([11.0, 16.0])
+    let row = ui.row([
+        container(icon.view(21.0, icon_color)).center_x(30.0).into(),
+        texts.into(),
+        icons::CHECK.view(21.0, mark).into(),
+    ]);
+    Tile::new(row.spacing(16.0), Look::row(colors))
+        .height(62.0)
+        .padding(ui.pad(0.0, 14.0, 0.0, 0.0))
         .width(Fill)
         .on_press(message)
         .into()
@@ -656,15 +628,12 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
     let ui = &app.ui;
     let settings = &app.settings.network;
     let mut sections = vec![
-        section(
+        toggle(
             ui,
-            [toggle(
-                ui,
-                Phrase::Visible,
-                Some(Phrase::VisibleHint),
-                settings.visible,
-                Change::Visible,
-            )],
+            Phrase::Visible,
+            Some(Phrase::VisibleHint),
+            settings.visible,
+            Change::Visible,
         ),
         heading(ui, Phrase::Networks, Some(Phrase::NetworksHint)),
     ];
@@ -672,12 +641,9 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
         let text = Line::new(ui.say(Phrase::NoNetworks))
             .color(ui.colors.muted)
             .fill(ui.start());
-        sections.push(section(ui, [text.into()]));
+        sections.push(text.into());
     } else {
-        sections.push(section(
-            ui,
-            app.networks.iter().map(|network| attached(app, network)),
-        ));
+        sections.extend(app.networks.iter().map(|network| attached(app, network)));
     }
 
     sections.push(heading(
@@ -689,32 +655,28 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
         .new_address()
         .map(|_| Message::Preferences(Action::AddAddress));
     let input = field(app, FieldName::Address).map_or_else(gap, |field| {
-        boxed(ui, field.placeholder(ui.say(Phrase::AddressHint))).into()
+        lined(ui, field.placeholder(ui.say(Phrase::AddressHint))).into()
     });
     let entry = ui
-        .row([
-            input,
-            button(ui, Tone::Plain, ui.say(Phrase::Add), add).into(),
-        ])
-        .spacing(8.0);
-    let known = settings.manual.iter().map(|address| {
+        .row([input, word(ui, ui.say(Phrase::Add), add).into()])
+        .spacing(18.0);
+    sections.extend(settings.manual.iter().map(|address| {
         let forget = change(Change::ForgetAddress(address.clone()));
-        let remove = icon_button(ui, icons::TRASH_2, 30.0).on_press(forget);
+        let remove = icon_button(ui, icons::TRASH_2, 32.0).on_press(forget);
         ui.row([
-            icons::MAP_PIN.view(17.0, ui.colors.muted).into(),
             Line::new(i18n::isolate(address))
                 .font(MEDIUM)
                 .fill(ui.start())
                 .into(),
             tip(ui, remove, ui.say(Phrase::Remove), Side::Top),
         ])
-        .spacing(12.0)
+        .height(44.0)
         .into()
-    });
-    sections.push(section(ui, known.chain([entry.into()])));
+    }));
+    sections.push(entry.into());
 
     sections.push(heading(ui, Phrase::Ports, None));
-    sections.push(section(ui, [ports(app, form)]));
+    sections.push(ports(app));
     sections
 }
 
@@ -734,11 +696,6 @@ fn attached<'a>(app: &App, network: &Network) -> Element<'a, Message> {
     } else {
         format!("{label} · {address}")
     };
-    let tint = if is_used {
-        ui.colors.accent_text
-    } else {
-        ui.colors.faint
-    };
     let texts = Column::new()
         .push(
             Line::new(i18n::embed(&network.name))
@@ -752,24 +709,22 @@ fn attached<'a>(app: &App, network: &Network) -> Element<'a, Message> {
                 .fill(ui.start()),
         );
     let flip = change(Change::Network(network.name.clone(), !is_used));
-    ui.row([
-        icon.view(20.0, tint).into(),
+    let row = ui.row([
+        container(icon.view(20.0, ui.colors.muted))
+            .center_x(30.0)
+            .into(),
         texts.into(),
-        switch(ui, is_used, flip),
-    ])
-    .spacing(14.0)
-    .into()
+        Toggle::new(ui, is_used, flip).into(),
+    ]);
+    spaced(row.spacing(16.0))
 }
 
-fn ports<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
+fn ports(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let input = |name, title| {
-        let field = field(app, name).map_or_else(gap, |field| boxed(ui, field).into());
+        let field = field(app, name).map_or_else(gap, |field| lined(ui, field).into());
         labelled(ui, title, field)
     };
-    let save = form
-        .new_ports(&app.settings)
-        .map(|_| Message::Preferences(Action::SavePorts));
     let listening = format!("{} {}", ui.say(Phrase::ListeningOn), app.port);
     let fields = [
         input(FieldName::Port, Phrase::ConnectionPort),
@@ -783,10 +738,9 @@ fn ports<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
                 .fill(ui.start()),
         )
         .push(ui.hint(Phrase::DiscoveryPortHint));
-    let save = button(ui, Tone::Primary, ui.say(Phrase::Save), save);
     Column::new()
-        .push(ui.row(fields).spacing(14.0))
-        .push(ui.row([hints.into(), save.into()]).spacing(14.0))
+        .push(ui.row(fields).spacing(28.0))
+        .push(hints)
         .spacing(12.0)
         .into()
 }
@@ -795,42 +749,38 @@ fn about(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let version = format!("{} {}", ui.say(Phrase::Version), i18n::isolate(VERSION));
-    let head = Column::new()
-        .push(logo(56.0))
-        .push(Space::new().height(12.0))
-        .push(ui.centered("LANlah", size::HEADING, SEMIBOLD, colors.text))
-        .push(ui.centered(version, size::BODY, crate::ui::theme::SANS, colors.muted))
-        .push(ui.centered(
-            ui.say(Phrase::License),
-            size::SMALL,
-            crate::ui::theme::SANS,
-            colors.faint,
-        ))
-        .align_x(Center)
-        .width(Fill);
-    let open = |message| button(ui, Tone::Plain, ui.say(Phrase::OpenFolder), Some(message));
-    let source = ui
-        .row([
-            texts(
-                ui,
-                ui.say(Phrase::SourceCode),
-                Some(&i18n::isolate(REPOSITORY)),
-            ),
-            open(Message::OpenLink(REPOSITORY.to_owned())).into(),
-        ])
-        .spacing(18.0);
-    let folder = i18n::isolate(&app.paths.data().display().to_string());
-    let data = ui
-        .row([
-            texts(ui, ui.say(Phrase::DataFolder), Some(&folder)),
-            open(Message::OpenDataFolder).into(),
-        ])
-        .spacing(18.0);
+    let names = Column::new()
+        .push(
+            Line::new("LANlah")
+                .size(size::LARGE)
+                .font(DISPLAY)
+                .fill(ui.start()),
+        )
+        .push(Line::new(version).color(colors.muted).fill(ui.start()));
+    let head = ui.row([logo(72.0), names.into()]).spacing(22.0);
+    let row = |title: Phrase, value: String, message| {
+        let open = word(ui, ui.say(Phrase::OpenFolder), Some(message));
+        let texts = texts(ui, ui.say(title), Some(&i18n::isolate(&value)));
+        spaced(ui.row([texts, open.into()]).spacing(24.0))
+    };
+    let folder = app.paths.data().display().to_string();
+    let source = Message::OpenLink(REPOSITORY.to_owned());
     vec![
-        container(head).height(Shrink).padding([10.0, 0.0]).into(),
-        section(ui, [source.into(), data.into()]),
+        head.into(),
+        Space::new().height(20.0).into(),
+        ui.paragraph(ui.say(Phrase::License), size::BODY, colors.muted)
+            .into(),
+        Space::new().height(14.0).into(),
+        row(Phrase::SourceCode, REPOSITORY.to_owned(), source),
+        row(Phrase::DataFolder, folder, Message::OpenDataFolder),
+        heading(ui, Phrase::Thanks, None),
+        ui.paragraph(CREDITS, size::SMALL, colors.muted).into(),
     ]
 }
+
+/// What others have made. Twemoji asks to be mentioned, the rest deserves it.
+const CREDITS: &str = "\u{2066}IBM Plex (IBM), Kufam (Wael Morcos, Artur Schmal), Noto Emoji \
+     (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, quinn, SQLite, Rust\u{2069}";
 
 /// The logo as it is on the desktop.
 fn logo<'a>(size: f32) -> Element<'a, Message> {

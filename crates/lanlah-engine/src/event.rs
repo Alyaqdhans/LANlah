@@ -42,10 +42,7 @@ impl Person {
     pub(crate) fn stranger(id: PeerId) -> Self {
         Self {
             id,
-            profile: Profile {
-                hue: id.hue(),
-                ..Profile::default()
-            },
+            profile: Profile::default(),
             presence: Presence::default(),
             preferences: PeerPreferences::default(),
             connection: None,

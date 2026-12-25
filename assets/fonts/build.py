@@ -4,18 +4,23 @@
 
 The folder needs these files:
 
-    Inter.ttf                 google/fonts, ofl/inter/Inter[opsz,wght].ttf
-    PlexArabic-<Weight>.ttf   google/fonts, ofl/ibmplexsansarabic, for Regular,
-                              Medium, SemiBold and Bold
-    JetBrainsMono.ttf         google/fonts, ofl/jetbrainsmono/JetBrainsMono[wght].ttf
+    PlexSans.ttf              google/fonts, ofl/ibmplexsans/IBMPlexSans[wdth,wght].ttf
+    PlexArabic-<Weight>.ttf   google/fonts, ofl/ibmplexsansarabic, for Medium,
+                              SemiBold and Bold
+    PlexMono.ttf              google/fonts, ofl/ibmplexmono/IBMPlexMono-Regular.ttf
+    Kufam.ttf                 google/fonts, ofl/kufam/Kufam[wght].ttf
+    NotoEmoji.ttf             google/fonts, ofl/notoemoji/NotoEmoji[wght].ttf
     lucide.ttf                npm lucide-static, font/lucide.ttf
     lucide-codepoints.json    npm lucide-static, font/codepoints.json
 
-Results: LANlahSans-<Weight>.ttf, LANlahMono.ttf and LANlahIcons.ttf next to
-this script, and the list of icons in the application crate.
+Results next to this script: LANlahSans-<Weight>.ttf for reading,
+LANlahDisplay-<Weight>.ttf for names and large letters, LANlahMono.ttf,
+LANlahEmblem.ttf with emoji in one colour, and LANlahIcons.ttf together with the
+list of icons in the application crate.
 
 Latin and Arabic live in one family because font fallback differs between
-operating systems. One file per weight looks the same everywhere.
+operating systems. One file per weight looks the same everywhere. Arabic is a
+step heavier than the Latin next to it, or its dots would get lost.
 """
 
 import json
@@ -33,7 +38,10 @@ from fontTools.varLib import instancer
 
 HERE = Path(__file__).resolve().parent
 ICONS_RS = HERE.parents[1] / "crates/lanlah-app/src/ui/icons.rs"
-WEIGHTS = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700}
+# The weight of the Latin letters, and the file with the Arabic ones.
+WEIGHTS = {"Regular": (400, "Medium"), "Medium": (500, "SemiBold"),
+           "SemiBold": (600, "Bold"), "Bold": (700, "Bold")}
+DISPLAY = {"Regular": 400, "Medium": 500, "SemiBold": 600}
 
 LATIN = [
     (0x20, 0x7E), (0xA0, 0x24F), (0x250, 0x2AF), (0x2B0, 0x2FF), (0x300, 0x36F),
@@ -112,11 +120,22 @@ def add_invisible(font):
                 table.cmap[point] = "invisible"
 
 
-def build_sans(source, work, style, weight):
-    latin = TTFont(source / "Inter.ttf")
-    latin = instancer.instantiateVariableFont(latin, {"wght": weight, "opsz": 14})
+def finish(font, family, style, weight, notice):
+    """Names a font and saves it next to this script."""
+    os2 = font["OS/2"]
+    os2.usWeightClass = weight
+    os2.fsSelection = 0x20 if weight == 700 else 0x40
+    font["head"].macStyle = 1 if weight == 700 else 0
+    rename(font, family, style, notice)
+    name = family.replace(" ", "") + (f"-{style}" if family in ("LANlah Sans", "LANlah Display") else "")
+    font.save(HERE / f"{name}.ttf")
+
+
+def build_sans(source, work, style, weight, arabic_style):
+    latin = TTFont(source / "PlexSans.ttf")
+    latin = instancer.instantiateVariableFont(latin, {"wght": weight, "wdth": 100})
     cut(latin, points(LATIN), ["kern", "mark", "mkmk", "ccmp", "locl", "liga", "tnum", "case"])
-    arabic = TTFont(source / f"PlexArabic-{style}.ttf")
+    arabic = TTFont(source / f"PlexArabic-{arabic_style}.ttf")
     cut(arabic, points(ARABIC), ["*"])
     scale_upem(arabic, latin["head"].unitsPerEm)
     parts = [work / f"latin-{style}.ttf", work / f"arabic-{style}.ttf"]
@@ -130,21 +149,28 @@ def build_sans(source, work, style, weight):
     merged["hhea"].lineGap = 0
     os2 = merged["OS/2"]
     os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap = *metrics, 0
-    os2.usWeightClass = weight
-    os2.fsSelection = 0x20 if weight == 700 else 0x40
-    merged["head"].macStyle = 1 if weight == 700 else 0
-    rename(merged, "LANlah Sans", style,
-           "Copyright 2020 The Inter Project Authors. Copyright 2017 IBM Corp.")
-    merged.save(HERE / f"LANlahSans-{style}.ttf")
+    finish(merged, "LANlah Sans", style, weight, "Copyright 2017 IBM Corp.")
+
+
+def build_display(source, style, weight):
+    font = TTFont(source / "Kufam.ttf")
+    font = instancer.instantiateVariableFont(font, {"wght": weight})
+    cut(font, points(LATIN) + points(ARABIC), ["*"])
+    add_invisible(font)
+    finish(font, "LANlah Display", style, weight, "Copyright 2019 The Kufam Project Authors")
 
 
 def build_mono(source):
-    font = TTFont(source / "JetBrainsMono.ttf")
-    font = instancer.instantiateVariableFont(font, {"wght": 400})
+    font = TTFont(source / "PlexMono.ttf")
     cut(font, points(LATIN) + points([(0x2500, 0x259F)]), ["mark", "mkmk", "ccmp", "locl"])
-    font["OS/2"].usWeightClass = 400
-    rename(font, "LANlah Mono", "Regular", "Copyright 2020 The JetBrains Mono Project Authors")
-    font.save(HERE / "LANlahMono.ttf")
+    finish(font, "LANlah Mono", "Regular", 400, "Copyright 2017 IBM Corp.")
+
+
+def build_emblem(source):
+    font = TTFont(source / "NotoEmoji.ttf")
+    font = instancer.instantiateVariableFont(font, {"wght": 400})
+    cut(font, font.getBestCmap(), ["*"])
+    finish(font, "LANlah Emblem", "Regular", 400, "Copyright 2013 Google LLC")
 
 
 def build_icons(source):
@@ -157,10 +183,11 @@ def build_icons(source):
     del font["GSUB"]
     cut(font, [codepoints[name] for name in ICONS], [])
     # It claims that every icon begins at 0, and renderers would move them there.
+    outlines = font["glyf"]
     for name in font.getGlyphOrder():
         width, _ = font["hmtx"][name]
-        glyph = font["glyf"][name]
-        glyph.expand(font["glyf"])
+        glyph = outlines[name]
+        glyph.recalcBounds(outlines)
         font["hmtx"][name] = width, getattr(glyph, "xMin", 0)
     rename(font, "LANlah Icons", "Regular", "Copyright Lucide Contributors, ISC License")
     font.save(HERE / "LANlahIcons.ttf")
@@ -185,8 +212,9 @@ def main():
     work = source / "work"
     work.mkdir(exist_ok=True)
     with ProcessPoolExecutor() as pool:
-        jobs = [pool.submit(build_sans, source, work, *item) for item in WEIGHTS.items()]
-        jobs += [pool.submit(build_mono, source), pool.submit(build_icons, source)]
+        jobs = [pool.submit(build_sans, source, work, style, *how) for style, how in WEIGHTS.items()]
+        jobs += [pool.submit(build_display, source, *item) for item in DISPLAY.items()]
+        jobs += [pool.submit(job, source) for job in (build_mono, build_emblem, build_icons)]
         for job in jobs:
             job.result()
     for file in sorted(HERE.glob("*.ttf")):

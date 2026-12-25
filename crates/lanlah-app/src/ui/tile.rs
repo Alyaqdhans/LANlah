@@ -4,12 +4,10 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::alignment::{Horizontal, Vertical};
-use iced::{
-    Alignment, Border, Color, Event, Length, Padding, Point, Rectangle, Size, Theme, Vector,
-};
+use iced::{Alignment, Color, Event, Length, Padding, Point, Rectangle, Size, Theme, Vector};
 
 use super::Element;
-use super::theme::{Colors, radius};
+use super::theme::Colors;
 use crate::render::Renderer;
 
 /// How a [`Tile`] looks while things happen to it.
@@ -25,10 +23,6 @@ pub(crate) struct Look {
     pub(crate) text: Option<Color>,
     /// Colour of the text inside while the pointer is on it.
     pub(crate) text_hovered: Option<Color>,
-    /// Colour of the outline.
-    pub(crate) border: Option<Color>,
-    /// Radius of the corners.
-    pub(crate) radius: f32,
 }
 
 impl Look {
@@ -36,8 +30,7 @@ impl Look {
     pub(crate) fn row(colors: &Colors) -> Self {
         Self {
             hovered: Some(colors.hover),
-            pressed: Some(colors.active),
-            radius: radius::MEDIUM,
+            pressed: Some(colors.pressed),
             ..Self::default()
         }
     }
@@ -45,36 +38,27 @@ impl Look {
     /// Something that only shows its shape under the pointer.
     pub(crate) fn ghost(colors: &Colors) -> Self {
         Self {
-            hovered: Some(colors.active),
-            pressed: Some(colors.active),
-            text: Some(colors.muted),
-            text_hovered: Some(colors.text),
-            radius: radius::SMALL,
-            ..Self::default()
-        }
-    }
-
-    /// A button filled with a colour.
-    pub(crate) fn solid(color: Color, on_color: Color, dark: bool) -> Self {
-        let shade = if dark { Color::WHITE } else { Color::BLACK };
-        Self {
-            idle: Some(color),
-            hovered: Some(super::theme::mix(color, shade, 0.09)),
-            pressed: Some(super::theme::mix(color, shade, 0.17)),
-            text: Some(on_color),
-            radius: radius::MEDIUM,
-            ..Self::default()
-        }
-    }
-
-    /// A button that stands back.
-    pub(crate) fn outlined(colors: &Colors) -> Self {
-        Self {
             hovered: Some(colors.hover),
-            pressed: Some(colors.active),
-            border: Some(colors.border),
-            text: Some(colors.text),
-            radius: radius::MEDIUM,
+            pressed: Some(colors.pressed),
+            text: Some(colors.muted),
+            text_hovered: Some(colors.ink),
+            ..Self::default()
+        }
+    }
+
+    /// A large letter that can be pressed. It takes the colour of the line.
+    pub(crate) fn letter(colors: &Colors) -> Self {
+        Self {
+            text_hovered: Some(colors.line),
+            ..Self::default()
+        }
+    }
+
+    /// A word that can be pressed.
+    pub(crate) fn word(colors: &Colors) -> Self {
+        Self {
+            text: Some(colors.muted),
+            text_hovered: Some(colors.ink),
             ..Self::default()
         }
     }
@@ -340,18 +324,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Tile<'_, Message> {
         } else {
             look.idle
         };
-        if fill.is_some() || look.border.is_some() {
+        if let Some(fill) = fill {
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: layout.bounds(),
-                    border: Border {
-                        color: look.border.unwrap_or(Color::TRANSPARENT),
-                        width: if look.border.is_some() { 1.0 } else { 0.0 },
-                        radius: look.radius.into(),
-                    },
                     ..renderer::Quad::default()
                 },
-                fill.unwrap_or(Color::TRANSPARENT),
+                fill,
             );
         }
         let lit = hovered || self.selected;

@@ -34,9 +34,6 @@ pub struct Profile {
     pub name: String,
     /// Free text about the user.
     pub about: String,
-    /// Hue of the avatar in degrees, or `None` for one derived from the
-    /// identity.
-    pub hue: Option<u16>,
 }
 
 /// Light or dark.
@@ -52,33 +49,54 @@ pub enum Theme {
     Dark,
 }
 
-/// Colour of buttons, links and highlights.
+/// What everything is written on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-#[expect(missing_docs, reason = "the names say it all")]
-pub enum Accent {
+pub enum Sheet {
+    /// The green that copper turns with age.
     #[default]
-    Indigo,
-    Blue,
-    Teal,
-    Green,
-    Amber,
-    Orange,
-    Rose,
+    Verdigris,
+    /// A trace of blue.
+    Night,
+    /// A trace of brown.
+    Umber,
+    /// No colour at all.
     Graphite,
 }
 
-impl Accent {
-    /// All accents, in the order they are offered.
-    pub const ALL: [Self; 8] = [
-        Self::Indigo,
-        Self::Blue,
-        Self::Teal,
-        Self::Green,
-        Self::Amber,
-        Self::Orange,
+impl Sheet {
+    /// All sheets, in the order they are offered.
+    pub const ALL: [Self; 4] = [Self::Verdigris, Self::Night, Self::Umber, Self::Graphite];
+}
+
+/// The colour of the line, which is the only one there is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Wire {
+    /// What the wires in a network cable are made of.
+    #[default]
+    Copper,
+    /// The same colour as the text.
+    Silver,
+    /// Yellow.
+    Brass,
+    /// Blue.
+    Cobalt,
+    /// Green.
+    Jade,
+    /// Red, with some blue.
+    Rose,
+}
+
+impl Wire {
+    /// All colours, in the order they are offered.
+    pub const ALL: [Self; 6] = [
+        Self::Copper,
+        Self::Silver,
+        Self::Brass,
+        Self::Cobalt,
+        Self::Jade,
         Self::Rose,
-        Self::Graphite,
     ];
 }
 
@@ -110,7 +128,7 @@ pub enum Clock {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Density {
-    /// Avatars and generous spacing.
+    /// Large letters and generous spacing.
     #[default]
     Comfortable,
     /// More messages on screen.
@@ -123,8 +141,10 @@ pub enum Density {
 pub struct Appearance {
     /// Light or dark.
     pub theme: Theme,
-    /// Colour of buttons, links and highlights.
-    pub accent: Accent,
+    /// What everything is written on.
+    pub sheet: Sheet,
+    /// The colour of the line.
+    pub wire: Wire,
     /// Language of the interface.
     pub language: Language,
     /// Size of everything, in percent.
@@ -133,6 +153,8 @@ pub struct Appearance {
     pub density: Density,
     /// How times of day are written.
     pub clock: Clock,
+    /// Let things glide instead of arriving at once.
+    pub motion: bool,
 }
 
 impl Appearance {
@@ -144,11 +166,13 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
-            accent: Accent::default(),
+            sheet: Sheet::default(),
+            wire: Wire::default(),
             language: Language::default(),
             scale: 100,
             density: Density::default(),
             clock: Clock::default(),
+            motion: true,
         }
     }
 }
@@ -214,8 +238,6 @@ pub struct Graphics {
     pub backend: Backend,
     /// Wait for the screen before showing a new picture.
     pub vsync: bool,
-    /// Smooth the edges of shapes.
-    pub antialiasing: bool,
 }
 
 impl Default for Graphics {
@@ -224,7 +246,6 @@ impl Default for Graphics {
             adapter: None,
             backend: Backend::default(),
             vsync: true,
-            antialiasing: true,
         }
     }
 }
@@ -317,7 +338,7 @@ mod tests {
     fn settings_survive_a_round_trip() {
         let mut settings = Settings::default();
         settings.profile.name = "سالم".to_owned();
-        settings.profile.hue = Some(210);
+        settings.appearance.wire = Wire::Cobalt;
         settings.appearance.language = Language::Arabic;
         settings.graphics.adapter = Some(Adapter {
             name: "Intel(R) UHD Graphics".to_owned(),

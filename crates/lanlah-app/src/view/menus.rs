@@ -2,7 +2,7 @@
 
 use emojis::{Emoji, Group};
 use iced::widget::{Column, Space, container};
-use iced::{Center, Fill, Shrink};
+use iced::{Fill, Shrink};
 use jiff::ZonedDateTime;
 use lanlah_engine::Kind;
 use lanlah_engine::settings::Backend;
@@ -10,31 +10,32 @@ use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 
 use super::{
-    action, availability_phrase, availability_text, avatar, avatar_with_status, choice,
-    dangerous_action, details, field, nothing, status_color,
+    Deed, availability_phrase, availability_text, details, entry, field, nothing, standing,
 };
 use crate::app::chat::Post;
 use crate::app::dialog::{self, Dialog, Question};
 use crate::app::preferences::{self, Change, Page};
 use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk};
-use crate::ui::controls::{Side, boxed, icon_button, sheet, tip};
+use crate::ui::choices::Choices;
+use crate::ui::controls::{Side, icon_button, lined, tip};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::i18n::{self, Phrase};
+use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::markup;
-use crate::ui::theme::{EMOJI, MEDIUM, SEMIBOLD, radius, size};
+use crate::ui::theme::{DISPLAY, EMBLEM, EMOJI, LOUD, NAME, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::{Element, Ui, filled, fonts, icons};
+use crate::ui::{Element, Ui, fonts, icons};
 
 /// Width of ordinary menus.
-const WIDTH: f32 = 216.0;
+const WIDTH: f32 = 250.0;
 /// Reactions at the top of the menu of a message.
 const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 /// Emoji next to each other.
 const COLUMNS: usize = 8;
 /// Room for one emoji.
-const CELL: f32 = 40.0;
+const CELL: f32 = 42.0;
 /// Results of a search for emoji.
 const MATCHES: usize = 160;
 
@@ -46,23 +47,30 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Message(id) => message(app, *id),
         Menu::Person(peer) => person(app, *peer),
         Menu::Conversation(id) => conversation(app, *id),
+        Menu::New => vec![
+            Deed::new(
+                icons::USERS,
+                Phrase::NewGroup,
+                Message::Dialog(dialog::Action::NewGroup),
+            )
+            .in_menu(ui),
+            Deed::new(
+                icons::USER_PLUS,
+                Phrase::AddByAddress,
+                Message::Dialog(dialog::Action::AddAddress),
+            )
+            .in_menu(ui),
+        ],
         Menu::Availability => availability(app),
         Menu::Field(name) => editing(app, *name),
         Menu::Link(link) => vec![
-            action(
-                ui,
+            Deed::new(
                 icons::EXTERNAL_LINK,
                 Phrase::OpenLink,
                 Message::OpenLink(link.clone()),
             )
-            .into(),
-            action(
-                ui,
-                icons::COPY,
-                Phrase::CopyLink,
-                Message::Copy(link.clone()),
-            )
-            .into(),
+            .in_menu(ui),
+            Deed::new(icons::COPY, Phrase::CopyLink, Message::Copy(link.clone())).in_menu(ui),
         ],
         Menu::Emoji(purpose) => vec![emoji(app, *purpose)],
         Menu::Pinned => vec![pinned(app)],
@@ -72,15 +80,17 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Emoji(_) | Menu::Pinned => Shrink,
         _ => WIDTH.into(),
     };
-    let content = Column::with_children(items).spacing(1.0).width(width);
-    let menu = sheet(ui, content).padding(6.0);
-    Floating::new(menu, place, ui.rtl())
+    let content = Column::with_children(items).width(width);
+    let menu_ = container(content).padding(iced::Padding::ZERO.top(8.0).bottom(14.0));
+    Floating::new(menu_, place, ui.rtl(), &ui.colors)
+        .key(format!("{menu:?}"))
         .on_dismiss(Message::CloseMenu)
         .into()
 }
 
-fn separator<'a>(ui: &Ui) -> Element<'a, Message> {
-    container(ui.divider()).padding([5.0, 4.0]).into()
+/// Room between things that do not belong together.
+fn space<'a>() -> Element<'a, Message> {
+    Space::new().height(10.0).into()
 }
 
 fn message(app: &App, id: OpId) -> Items<'_> {
@@ -88,8 +98,8 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     let Some((chat, post)) = app.current().and_then(|chat| Some((chat, chat.post(id)?))) else {
         return Vec::new();
     };
-    let entry = &post.entry;
-    let is_mine = entry.author == app.me;
+    let message = &post.entry;
+    let is_mine = message.author == app.me;
     let may_delete =
         is_mine || matches!(chat.info.kind, Kind::Group { owner, .. } if owner == app.me);
     let talk = Message::Talk;
@@ -97,38 +107,39 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     let mut items = Vec::new();
     if chat.info.joined {
         let quick = REACTIONS.map(|emoji| {
-            let mut reactions = entry.reactions.iter();
+            let mut reactions = message.reactions.iter();
             let is_chosen = reactions.any(|r| r.emoji == emoji && r.peers.contains(&app.me));
             let react = Talk::React(id, emoji.to_owned(), !is_chosen);
-            cell(ui, emoji, 32.0, talk(react))
+            cell(ui, emoji, 38.0, talk(react))
                 .selected(is_chosen)
                 .into()
         });
-        items.push(ui.row(quick).spacing(2.0).into());
-        items.push(separator(ui));
+        items.push(ui.row(quick).padding([0.0, 11.0]).into());
+        items.push(space());
         let reply = if ui.rtl() {
             icons::UNDO_2
         } else {
             icons::REPLY
         };
-        items.push(action(ui, reply, Phrase::Reply, talk(Talk::Answer(id))).into());
+        items.push(Deed::new(reply, Phrase::Reply, talk(Talk::Answer(id))).in_menu(ui));
         if is_mine {
-            items.push(action(ui, icons::PENCIL, Phrase::Edit, talk(Talk::Correct(id))).into());
+            let edit = Deed::new(icons::PENCIL, Phrase::Edit, talk(Talk::Correct(id)));
+            items.push(edit.in_menu(ui));
         }
-        let (pin, phrase) = if entry.pinned {
+        let (icon, phrase) = if message.pinned {
             (icons::PIN_OFF, Phrase::Unpin)
         } else {
             (icons::PIN, Phrase::Pin)
         };
-        items.push(action(ui, pin, phrase, talk(Talk::Pin(id, !entry.pinned))).into());
+        let pin = Deed::new(icon, phrase, talk(Talk::Pin(id, !message.pinned)));
+        items.push(pin.in_menu(ui));
     }
     let text = post.text().unwrap_or_default().to_owned();
-    items.push(action(ui, icons::COPY, Phrase::CopyText, Message::Copy(text)).into());
+    items.push(Deed::new(icons::COPY, Phrase::CopyText, Message::Copy(text)).in_menu(ui));
     if may_delete && chat.info.joined {
-        items.push(separator(ui));
         let ask = dialog::Action::Ask(Question::DeleteMessage(chat.info.id, id));
-        let delete = dangerous_action(ui, icons::TRASH_2, Phrase::Delete, Message::Dialog(ask));
-        items.push(delete.into());
+        let delete = Deed::bad(icons::TRASH_2, Phrase::Delete, Message::Dialog(ask));
+        items.push(delete.in_menu(ui));
     }
     items
 }
@@ -145,18 +156,22 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
         availability_text(ui, person)
     };
     let texts = Column::new()
-        .push(Line::new(app.name(peer)).font(SEMIBOLD).fill(ui.start()))
+        .push(
+            Line::new(app.name(peer))
+                .size(size::LOUD)
+                .font(LOUD)
+                .fill(ui.start()),
+        )
         .push(
             Line::new(status)
                 .size(size::SMALL)
                 .color(colors.muted)
                 .fill(ui.start()),
         );
-    let picture = avatar_with_status(app, peer, 42.0, colors.floating);
     let head = ui
-        .row([picture.into(), texts.into()])
-        .spacing(11.0)
-        .padding([6.0, 8.0]);
+        .row([standing(app, peer, 44.0).into(), texts.into()])
+        .spacing(14.0)
+        .padding([8.0, 18.0]);
     let mut items: Items<'_> = vec![head.into()];
     let about = if is_me {
         app.settings.profile.about.as_str()
@@ -165,25 +180,25 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     };
     if !about.is_empty() {
         let text = ui.paragraph(about, size::SMALL, colors.muted);
-        items.push(container(text).padding([2.0, 8.0]).into());
+        items.push(container(text).padding([2.0, 18.0]).into());
     }
-    items.push(separator(ui));
+    items.push(space());
     if is_me {
         let open = Message::Preferences(preferences::Action::Open(Page::Profile));
-        items.push(action(ui, icons::PENCIL, Phrase::PageProfile, open).into());
+        items.push(Deed::new(icons::PENCIL, Phrase::Edit, open).in_menu(ui));
         return items;
     }
 
     let meet = Message::Meet(peer);
-    items.push(action(ui, icons::MESSAGE_CIRCLE, Phrase::SendMessage, meet).into());
+    items.push(Deed::new(icons::MESSAGE_CIRCLE, Phrase::SendMessage, meet).in_menu(ui));
     if let Some(person) = person {
         let nickname = Message::Dialog(dialog::Action::Nickname(peer));
-        items.push(action(ui, icons::PENCIL, Phrase::Nickname, nickname).into());
-        items.push(details::favorite(ui, person).into());
+        items.push(Deed::new(icons::PENCIL, Phrase::Nickname, nickname).in_menu(ui));
+        items.push(details::favorite(person).in_menu(ui));
     }
     let copy = Message::Copy(peer.to_string());
-    items.push(action(ui, icons::KEY_ROUND, Phrase::CopyId, copy).into());
-    items.push(separator(ui));
+    items.push(Deed::new(icons::KEY_ROUND, Phrase::CopyId, copy).in_menu(ui));
+    items.push(space());
     if let Some(chat) = app.current()
         && matches!(chat.info.kind, Kind::Group { owner, .. } if owner == app.me)
         && chat.info.members.contains(&peer)
@@ -192,10 +207,10 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
             chat.info.id,
             peer,
         )));
-        let remove = dangerous_action(ui, icons::USER_MINUS, Phrase::RemoveFromGroup, ask);
-        items.push(remove.into());
+        let remove = Deed::bad(icons::USER_MINUS, Phrase::RemoveFromGroup, ask);
+        items.push(remove.in_menu(ui));
     }
-    items.push(details::block(app, peer).into());
+    items.push(details::block(app, peer).in_menu(ui));
     items
 }
 
@@ -205,50 +220,45 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
         return Vec::new();
     };
     let info = &chat.info;
-    let ask = |question| Message::Dialog(dialog::Action::Ask(question));
     let mut items: Items<'_> = Vec::new();
     match info.kind {
         Kind::Direct(peer) => {
             if let Some(person) = app.people.get(&peer) {
                 let nickname = Message::Dialog(dialog::Action::Nickname(peer));
-                items.push(action(ui, icons::PENCIL, Phrase::Nickname, nickname).into());
-                items.push(details::favorite(ui, person).into());
+                items.push(Deed::new(icons::PENCIL, Phrase::Nickname, nickname).in_menu(ui));
+                items.push(details::favorite(person).in_menu(ui));
             }
         }
         Kind::Group { .. } if info.joined => {
-            let edit = Message::Dialog(dialog::Action::EditGroup(id));
-            let add = Message::Dialog(dialog::Action::AddPeople(id));
-            items.push(action(ui, icons::PENCIL, Phrase::EditGroup, edit).into());
-            items.push(action(ui, icons::USER_PLUS, Phrase::AddPeople, add).into());
+            items.extend(details::change(info).map(|deed| deed.in_menu(ui)));
         }
         Kind::Group { .. } => {}
     }
-    items.push(details::mute(ui, info).into());
-    items.push(separator(ui));
-    let clear = ask(Question::Clear(id));
-    items.push(action(ui, icons::TRASH_2, Phrase::ClearHistory, clear).into());
+    items.push(details::mute(info).in_menu(ui));
+    items.push(space());
+    items.push(details::clear(info).in_menu(ui));
     match info.kind {
-        Kind::Direct(peer) => items.push(details::block(app, peer).into()),
-        Kind::Group { .. } if info.joined => {
-            let leave = ask(Question::Leave(id));
-            items.push(dangerous_action(ui, icons::LOG_OUT, Phrase::LeaveGroup, leave).into());
-        }
+        Kind::Direct(peer) => items.push(details::block(app, peer).in_menu(ui)),
+        Kind::Group { .. } if info.joined => items.push(details::leave(info).in_menu(ui)),
         Kind::Group { .. } => {}
     }
     items
 }
 
 /// A row that shows whether it is the one that applies.
-fn option<'a>(ui: &Ui, label: &str, is_chosen: bool, message: Message) -> Tile<'a, Message> {
+fn option<'a>(ui: &Ui, label: &str, is_chosen: bool, message: Message) -> Element<'a, Message> {
     let colors = &ui.colors;
     let mark = if is_chosen {
-        colors.accent_text
+        colors.line
     } else {
         iced::Color::TRANSPARENT
     };
-    choice(ui, icons::CHECK.view(17.0, mark), label, colors.text).on_press(message)
+    entry(ui, icons::CHECK.view(18.0, mark), label, colors.ink)
+        .on_press(message)
+        .into()
 }
 
+/// The user's own letter in every state it can be in.
 fn availability(app: &App) -> Items<'_> {
     let ui = &app.ui;
     let offered = [
@@ -257,14 +267,14 @@ fn availability(app: &App) -> Items<'_> {
         Availability::Busy,
         Availability::Hidden,
     ];
+    let name = app.name(app.me);
     let rows = offered.map(|availability| {
-        let dot = container(Space::new().width(10.0).height(10.0)).style(filled(
-            status_color(ui, Some(availability)),
-            5.0,
-            None,
-        ));
+        let letter = Letter::person(ui, &name, 21.0)
+            .width(24.0)
+            .standing(ui, Some(availability));
         let label = ui.say(availability_phrase(Some(availability)));
-        choice(ui, container(dot).center(17.0), label, ui.colors.text)
+        entry(ui, letter, label, ui.colors.ink)
+            .height(42.0)
             .selected(app.availability == availability)
             .on_press(Message::SetAvailability(availability))
             .into()
@@ -274,8 +284,9 @@ fn availability(app: &App) -> Items<'_> {
 
 fn editing(app: &App, name: FieldName) -> Items<'_> {
     let ui = &app.ui;
-    let edit =
-        |icon, phrase, editing| action(ui, icon, phrase, Message::Editing(name, editing)).into();
+    let edit = |icon, phrase, editing| {
+        Deed::new(icon, phrase, Message::Editing(name, editing)).in_menu(ui)
+    };
     let mut items: Items<'_> = Vec::new();
     if app
         .draft(name)
@@ -296,7 +307,7 @@ fn backends(app: &App) -> Items<'_> {
     let offered = available_backends().into_iter().map(|backend| {
         let change = preferences::Action::Change(Change::Backend(backend));
         let label = backend_label(ui, backend);
-        option(ui, label, backend == current, Message::Preferences(change)).into()
+        option(ui, label, backend == current, Message::Preferences(change))
     });
     offered.collect()
 }
@@ -330,20 +341,12 @@ pub(super) const fn backend_label(ui: &Ui, backend: Backend) -> &'static str {
 
 /// One emoji to pick.
 fn cell<'a>(ui: &Ui, emoji: &str, size: f32, message: Message) -> Tile<'a, Message> {
-    let look = Look {
-        hovered: Some(ui.colors.active),
-        pressed: Some(ui.colors.accent_soft),
-        radius: radius::SMALL,
-        ..Look::default()
-    };
-    Tile::new(
-        Line::new(emoji).font(EMOJI).size((size * 0.56).round()),
-        look,
-    )
-    .width(size)
-    .height(size)
-    .centered()
-    .on_press(message)
+    let picture = Line::new(emoji).font(EMOJI).size((size * 0.56).round());
+    Tile::new(picture, Look::row(&ui.colors))
+        .width(size)
+        .height(size)
+        .centered()
+        .on_press(message)
 }
 
 fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
@@ -362,20 +365,35 @@ fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
     };
 
     let pick = |emoji: &str| Message::PickEmoji(purpose, emoji.to_owned());
+    // Emblems are drawn with the ink of the interface, and shown like that.
+    let font = |emoji: &str| {
+        if purpose == EmojiFor::Emblem && fonts::has_emblem(emoji) {
+            EMBLEM
+        } else {
+            EMOJI
+        }
+    };
     let rows: Vec<_> = found
         .chunks(COLUMNS)
         .zip(0..)
         .map(|(emojis, key)| {
             let cells = emojis.iter().map(|emoji| {
-                let cell = cell(ui, emoji.as_str(), CELL, pick(emoji.as_str()));
-                Element::from(cell)
+                let picture = Line::new(emoji.as_str())
+                    .font(font(emoji.as_str()))
+                    .size(24.0);
+                Tile::new(picture, Look::row(&ui.colors))
+                    .width(CELL)
+                    .height(CELL)
+                    .centered()
+                    .on_press(pick(emoji.as_str()))
+                    .into()
             });
-            (key, ui.row(cells).into())
+            (key, ui.row(cells).padding([0.0, 12.0]).into())
         })
         .collect();
-    let width = CELL * COLUMNS as f32 + 14.0;
+    let width = CELL * COLUMNS as f32 + 24.0;
     let list: Element<'_, Message> = if rows.is_empty() {
-        nothing(ui, icons::SEARCH, Phrase::NoResults, None)
+        nothing(ui, Phrase::NoResults, None)
     } else {
         let scope = if query.is_empty() {
             app.picker.group as u64
@@ -387,25 +405,32 @@ fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
 
     let tabs = Group::iter().enumerate().map(|(index, group)| {
         let sample = group.emojis().next().map_or("", Emoji::as_str);
-        cell(ui, sample, (width - 8.0) / 9.0, Message::ShowEmoji(index))
-            .height(34.0)
+        let picture = Line::new(sample).font(EMBLEM).size(19.0);
+        Tile::new(picture, Look::word(&ui.colors))
+            .width((width - 40.0) / 9.0 - 6.0)
+            .height(36.0)
+            .centered()
             .selected(query.is_empty() && index == app.picker.group)
+            .on_press(Message::ShowEmoji(index))
             .into()
     });
-    let mut content = Column::new().spacing(6.0).width(width);
+    let chosen = query.is_empty().then_some(app.picker.group);
+    let tabs = Choices::new(ui.row(tabs).spacing(6.0), chosen, ui.colors.line);
+    let mut content = Column::new().width(width);
     if let Some(search) = field(app, FieldName::Emoji) {
-        content = content.push(boxed(ui, search.placeholder(ui.say(Phrase::Search))));
+        let search = lined(ui, search.placeholder(ui.say(Phrase::Search)));
+        content = content.push(container(search).padding([0.0, 20.0]));
     }
     let emblem = app.dialog.as_ref().map(|dialog| match dialog {
         Dialog::NewGroup { emblem, .. } | Dialog::EditGroup { emblem, .. } => emblem.as_str(),
         _ => "",
     });
     if purpose == EmojiFor::Emblem && emblem.is_some_and(|emblem| !emblem.is_empty()) {
-        content = content.push(action(ui, icons::X, Phrase::Remove, pick("")));
+        content = content.push(Deed::new(icons::X, Phrase::Remove, pick("")).in_menu(ui));
     }
     content
-        .push(ui.row(tabs).spacing(1.0))
-        .push(container(list).height(264.0))
+        .push(container(tabs).padding([6.0, 20.0]))
+        .push(container(list).height(268.0))
         .into()
 }
 
@@ -423,13 +448,12 @@ fn matches(emoji: &Emoji, query: &str) -> bool {
 fn pinned(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let title = Line::new(ui.say(Phrase::PinnedMessages))
-        .font(SEMIBOLD)
+        .size(size::TITLE)
+        .font(DISPLAY)
         .fill(ui.start());
     let mut content = Column::new()
-        .push(container(title).padding([6.0, 8.0]))
-        .push(Space::new().height(2.0))
-        .width(360.0)
-        .align_x(Center);
+        .push(container(title).padding([8.0, 20.0]))
+        .width(380.0);
     let Some(chat) = app.current() else {
         return content.into();
     };
@@ -449,9 +473,10 @@ fn pinned(app: &App) -> Element<'_, Message> {
         })
         .collect();
     content = content.push(if rows.is_empty() {
-        nothing(ui, icons::PIN, Phrase::NothingPinned, None)
+        let text = ui.paragraph(ui.say(Phrase::NothingPinned), size::BODY, ui.colors.muted);
+        Element::from(container(text).padding([2.0, 20.0]))
     } else {
-        container(List::new(ui, rows).shrink().spacing(2.0))
+        container(List::new(ui, rows).shrink())
             .max_height(380.0)
             .into()
     });
@@ -469,33 +494,32 @@ fn excerpt<'a>(
     let (id, author) = (post.entry.id, post.entry.author);
     let time = i18n::short_time(ui.lang, ui.clock, &post.at, now);
     let mut first = vec![
-        Line::new(app.name(author))
-            .font(MEDIUM)
-            .color(colors.person(app.hue(author)))
-            .into(),
+        Line::new(app.name(author)).font(NAME).into(),
         Line::new(time)
             .size(size::TINY)
-            .color(colors.faint)
+            .color(colors.muted)
             .fill(ui.start())
             .into(),
     ];
     if may_unpin {
         let unpin =
-            icon_button(ui, icons::PIN_OFF, 26.0).on_press(Message::Talk(Talk::Pin(id, false)));
+            icon_button(ui, icons::PIN_OFF, 28.0).on_press(Message::Talk(Talk::Pin(id, false)));
         first.push(tip(ui, unpin, ui.say(Phrase::Unpin), Side::Top));
     }
     let text = markup::plain(post.text().unwrap_or_default());
     let text: String = text.chars().take(280).collect();
     let texts = Column::new()
-        .push(ui.row(first).spacing(8.0).height(26.0))
-        .push(ui.paragraph(text, size::BODY, colors.text))
+        .push(ui.row(first).spacing(10.0).height(28.0))
+        .push(ui.paragraph(text, size::BODY, colors.ink))
         .width(Fill);
+    let letter = Letter::person(ui, &app.name(author), 34.0).width(36.0);
+    let letter = container(letter).padding([7.0, 0.0]);
     let content = ui
-        .row([avatar(app, author, 32.0).into(), texts.into()])
-        .spacing(11.0)
+        .row([letter.into(), texts.into()])
+        .spacing(14.0)
         .align_y(iced::Top);
     Tile::new(content, Look::row(colors))
-        .padding([7.0, 10.0])
+        .padding([8.0, 20.0])
         .width(Fill)
         .on_press(Message::Talk(Talk::GoTo(id, post.entry.time)))
         .into()

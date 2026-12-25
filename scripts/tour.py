@@ -23,9 +23,11 @@ import time
 import zlib
 from pathlib import Path
 
-WIDTH, HEIGHT = 1100, 720
-# Orders arrive faster than events of a real person.
-EXPECTED = "consecutive RedrawRequested events"
+# Small enough for every screen the walk takes place on.
+WIDTH, HEIGHT = 1000, 640
+# Orders arrive faster than events of a real person, and the screen of a test
+# computer is not a real one.
+EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
                 "group": "Weekend", "search": "friday", "emoji": "cat"},
@@ -36,21 +38,23 @@ TEXTS = {
 
 class Walk:
     """A list of orders for the application. Everything is described for left to
-    right and mirrored for Arabic."""
+    right and mirrored for Arabic. Negative numbers count from the far edge."""
 
-    def __init__(self, is_mirrored):
+    def __init__(self, is_mirrored, size):
         self.orders = []
         self.pictures = []
         self.is_mirrored = is_mirrored
-        self.width = WIDTH
+        self.width, self.height = size
 
     def place(self, x, y):
+        x = x if x >= 0 else self.width + x
+        y = y if y >= 0 else self.height + y
         return f"{self.width - x if self.is_mirrored else x} {y}"
 
     def say(self, *orders):
         self.orders += orders
 
-    def wait(self, milliseconds=250):
+    def wait(self, milliseconds=450):
         self.say(f"wait {milliseconds}")
 
     def click(self, x, y):
@@ -79,8 +83,8 @@ class Walk:
 
     def size(self, width, height):
         self.say(f"size {width} {height}")
-        self.width = width
-        self.wait(500)
+        self.width, self.height = width, height
+        self.wait(700)
 
     def picture(self, name):
         self.pictures.append(name)
@@ -89,27 +93,30 @@ class Walk:
 
 def tour(walk, texts):
     """Every screen once."""
-    walk.wait(5500)
+    # Until everybody has been found.
+    walk.wait(5000)
+    walk.size(walk.width, walk.height)
     walk.say("focus")
     walk.picture("start")
 
-    walk.click(140, 120)
+    walk.click(140, 110)
     walk.picture("new-messages")
-    walk.scroll(700, 400, -80)
-    walk.hover(700, 500)
+    walk.scroll(700, 300, -80)
+    walk.wait()
+    walk.hover(700, 460)
     walk.picture("group")
-    walk.menu(600, 500)
+    walk.menu(560, 420)
     walk.picture("message-menu")
     walk.key("Escape")
-    walk.click(1068, 30)
-    walk.hover(560, 700)
+    walk.click(140, 118)
+    walk.hover(-200, -20)
     walk.picture("details")
-    walk.click(1068, 30)
-    walk.click(1026, 30)
+    walk.click(140, 257)
     walk.picture("pinned")
     walk.key("Escape")
+    walk.click(140, 118)
 
-    walk.click(1020, 673)
+    walk.click(-120, -63)
     walk.picture("emoji")
     walk.type(texts["emoji"])
     walk.picture("emoji-search")
@@ -121,41 +128,49 @@ def tour(walk, texts):
     walk.key("ctrl+a")
     walk.key("Backspace")
 
-    walk.click(226, 30)
+    walk.click(278, 37)
+    walk.picture("new")
+    walk.click(370, 88)
     walk.type(texts["group"])
-    walk.click(500, 303)
-    walk.click(500, 351)
+    walk.click(500, 275)
+    walk.click(500, 333)
     walk.picture("new-group")
     walk.key("Escape")
-    walk.click(265, 30)
+    walk.click(278, 37)
+    walk.click(370, 126)
     walk.picture("add-by-address")
     walk.key("Escape")
-    walk.click(120, 687)
+    walk.click(120, -42)
     walk.picture("availability")
     walk.key("Escape")
     walk.key("ctrl+k")
     walk.type(texts["search"])
-    walk.wait(300)
+    walk.wait()
     walk.picture("search")
     walk.key("Escape")
 
-    walk.click(264, 687)
-    walk.picture("settings-profile")
-    pages = ["appearance", "chat", "graphics", "network", "about"]
-    for index, page in enumerate(pages, start=1):
-        walk.click(100, 72 + 36 * index)
-        walk.wait(400)
+    walk.click(278, -42)
+    walk.picture("settings-you")
+    pages = ["look", "chat", "graphics", "network", "about"]
+    for index, page in enumerate(pages):
+        walk.click(100, 177 + 46 * index)
+        # Looking for graphics adapters takes a while.
+        walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
     walk.key("Escape")
 
-    walk.click(140, 230)
+    walk.click(140, 197)
     walk.type(texts["message"])
     walk.key("Enter")
     walk.wait(1800)
     walk.picture("direct")
-    walk.size(500, HEIGHT)
+    walk.menu(-80, -120)
+    walk.key("Escape")
+    walk.size(500, walk.height)
     walk.picture("small-window")
-    walk.click(30, 30)
+    walk.click(200, 40)
+    walk.picture("small-window-details")
+    walk.click(34, 40)
     walk.picture("small-window-list")
     walk.say("quit")
 
@@ -203,6 +218,8 @@ def main():
     parser.add_argument("--language", choices=TEXTS, default="english")
     parser.add_argument("--theme", choices=["dark", "light"], default="dark")
     parser.add_argument("--network", help="stay on this network, by the name of its adapter")
+    parser.add_argument("--size", type=int, nargs=2, default=[WIDTH, HEIGHT],
+                        help="width and height of the window")
     options = parser.parse_args()
 
     pictures = options.pictures.resolve()
@@ -217,7 +234,7 @@ def main():
             "[profile]", f'name = "{texts["name"]}"',
             "[appearance]", f'language = "{options.language}"', f'theme = "{options.theme}"',
             "[network]", ignored, ""]), "utf-8")
-        walk = Walk(options.language == "arabic")
+        walk = Walk(options.language == "arabic", options.size)
         tour(walk, texts)
         started = time.monotonic()
         application = subprocess.run(

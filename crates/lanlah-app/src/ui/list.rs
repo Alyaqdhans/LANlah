@@ -3,8 +3,11 @@
 //! A conversation does not remember a distance in pixels but the row at its top,
 //! or that it is at its end. Nothing jumps when older messages appear above,
 //! when a row changes its height or when the window becomes narrower.
+//!
+//! In a list of people, rows glide to their new places, so that everybody can
+//! see where something went.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use iced::advanced::layout::{Layout, Limits, Node};
@@ -14,6 +17,8 @@ use iced::keyboard::{self, Key as Pressed, key::Named};
 use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, border, window};
 
+use super::motion::{self, GLIDE, Pace, SCROLL, Spring};
+use super::switchboard::{Contact, Socket};
 use super::{Element, Ui};
 use crate::render::Renderer;
 
@@ -38,7 +43,11 @@ const FLASH: Duration = Duration::from_millis(1600);
 /// How far the toolbar reaches out of the top of its row.
 const REACH: f32 = 14.0;
 /// Distance of the toolbar from the edge.
-const TOOLBAR_MARGIN: f32 = 18.0;
+const TOOLBAR_MARGIN: f32 = 26.0;
+/// How far the list can be pulled beyond its ends.
+const PULL: f32 = 18.0;
+/// Rows that glide further than this pass in front of the others.
+const LEAP: f32 = 60.0;
 
 /// Where to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +77,7 @@ pub(crate) struct Sight {
 /// The colours a list paints with.
 #[derive(Clone, Copy, Debug)]
 struct Shades {
+    sheet: Color,
     hovered: Color,
     flash: Color,
     bar: Color,
@@ -78,18 +88,27 @@ type Toolbar<'a, Message> = Box<dyn Fn(usize) -> Option<Element<'a, Message>> + 
 type OnMenu<'a, Message> = Box<dyn Fn(usize, Point) -> Option<Message> + 'a>;
 
 /// Rows below each other that can be scrolled.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 pub(crate) struct List<'a, Message> {
     rows: Vec<(Key, Element<'a, Message>)>,
     rtl: bool,
     shades: Shades,
     height: Length,
     margin: f32,
-    spacing: f32,
     /// Hangs from its end, like a conversation.
     is_history: bool,
     /// Whether the last row is really the last one, so that new rows after it
     /// are followed.
     is_complete: bool,
+    /// Rows glide to new places.
+    glides: bool,
+    /// The row that never leaves the screen.
+    kept: Option<Key>,
+    /// The row the line begins below, and who has to know where that is.
+    plug: Option<(Key, Socket)>,
     scope: Key,
     target: Option<(u64, Target)>,
     toolbar: Option<Toolbar<'a, Message>>,
@@ -106,16 +125,19 @@ impl<'a, Message> List<'a, Message> {
             rows,
             rtl: ui.rtl(),
             shades: Shades {
+                sheet: ui.colors.sheet,
                 hovered: ui.colors.hover,
-                flash: ui.colors.accent_soft,
-                bar: ui.colors.active,
-                used_bar: ui.colors.faint,
+                flash: ui.colors.selection.scale_alpha(0.6),
+                bar: ui.colors.line.scale_alpha(0.3),
+                used_bar: ui.colors.line.scale_alpha(0.65),
             },
             height: Length::Fill,
             margin: 0.0,
-            spacing: 0.0,
             is_history: false,
             is_complete: true,
+            glides: false,
+            kept: None,
+            plug: None,
             scope: 0,
             target: None,
             toolbar: None,
@@ -139,6 +161,24 @@ impl<'a, Message> List<'a, Message> {
         self
     }
 
+    /// Lets rows glide when their order or height changes.
+    pub(crate) fn glides(mut self) -> Self {
+        self.glides = true;
+        self
+    }
+
+    /// Keeps a row at the edge instead of letting it leave the screen.
+    pub(crate) fn keep(mut self, row: Option<Key>) -> Self {
+        self.kept = row;
+        self
+    }
+
+    /// Lets the line begin below a row.
+    pub(crate) fn plug(mut self, row: Option<Key>, socket: Socket) -> Self {
+        self.plug = row.map(|row| (row, socket));
+        self
+    }
+
     /// Only takes as much height as the rows need.
     pub(crate) fn shrink(mut self) -> Self {
         self.height = Length::Shrink;
@@ -148,12 +188,6 @@ impl<'a, Message> List<'a, Message> {
     /// Space above the first and below the last row.
     pub(crate) fn margin(mut self, margin: f32) -> Self {
         self.margin = margin;
-        self
-    }
-
-    /// Space between rows.
-    pub(crate) fn spacing(mut self, spacing: f32) -> Self {
-        self.spacing = spacing;
         self
     }
 
@@ -224,6 +258,104 @@ impl<'a, Message> List<'a, Message> {
         self.shown_toolbar = Some(element);
     }
 
+    /// Whether a row is drawn in front of the others: because it passes them,
+    /// because it stays in sight while they scroll, or because it has grown and
+    /// the next ones come out from under it.
+    fn leaps(&self, state: &State, key: Key) -> bool {
+        let is_held = || {
+            !state.shifts.is_empty()
+                || state.row(key).is_some_and(|row| {
+                    let bottom = state.offset + state.viewport;
+                    row.y < state.offset || row.y + row.height > bottom
+                })
+        };
+        state.shift(key).abs() > LEAP || (self.kept == Some(key) && is_held())
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "the arguments of drawing")]
+    fn draw_rows(
+        &self,
+        state: &State,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        cursor: mouse::Cursor,
+        bounds: Rectangle,
+        clip: Rectangle,
+    ) {
+        let kept = self.kept;
+        let origin = state.origin(bounds);
+        let shade = |renderer: &mut Renderer, key: Key, color| {
+            if let Some(row) = state.row(key) {
+                let area = Rectangle {
+                    width: bounds.width,
+                    ..row + origin
+                };
+                let quad = renderer::Quad {
+                    bounds: area,
+                    ..renderer::Quad::default()
+                };
+                renderer.fill_quad(quad, color);
+            }
+        };
+        let draw_row = |renderer: &mut Renderer, index: usize, clip: Rectangle| {
+            let origin = origin + state.lift(index, kept);
+            self.rows[index].1.as_widget().draw(
+                &tree.children[index],
+                renderer,
+                theme,
+                style,
+                Layout::with_offset(origin, &state.nodes[index]),
+                cursor,
+                &clip,
+            );
+        };
+        // Rows that are being unrolled end at the line, and whatever passes the
+        // others does so in front of them.
+        let (mut unrolled, mut leaping) = (Vec::new(), Vec::new());
+        renderer.with_layer(clip, |renderer| {
+            if let Some((key, _)) = state.flash {
+                shade(renderer, key, self.shades.flash);
+            } else if let Some(toolbar) = &state.toolbar {
+                shade(renderer, toolbar.key, self.shades.hovered);
+            }
+            for (index, key) in state.keys.iter().enumerate() {
+                if !state.is_visible(index, kept) {
+                } else if state.unrolled.contains(key) {
+                    unrolled.push(index);
+                } else if self.leaps(state, *key) {
+                    leaping.push(index);
+                } else {
+                    draw_row(renderer, index, clip);
+                }
+            }
+        });
+        let above = Rectangle {
+            height: state.plug_height(kept).unwrap_or(bounds.height),
+            ..bounds
+        };
+        if let Some(clip) = above.intersection(&clip).filter(|_| !unrolled.is_empty()) {
+            renderer.with_layer(clip, |renderer| {
+                for index in unrolled {
+                    draw_row(renderer, index, clip);
+                }
+            });
+        }
+        // Nothing passes in front of the conversation that is open.
+        leaping.sort_by_key(|index| kept == Some(state.keys[*index]));
+        for index in leaping {
+            renderer.with_layer(clip, |renderer| {
+                let area = renderer::Quad {
+                    bounds: state.place(index, kept) + origin,
+                    ..renderer::Quad::default()
+                };
+                renderer.fill_quad(area, self.shades.sheet);
+                draw_row(renderer, index, clip);
+            });
+        }
+    }
+
     fn sight(state: &State) -> Sight {
         let hidden = state.hidden();
         let close = state.viewport * 1.5;
@@ -276,6 +408,30 @@ struct State {
     grabbed: Option<f32>,
     is_near_bar: bool,
     reported: Option<Sight>,
+    /// How far rows still are from their places.
+    shifts: HashMap<Key, Spring>,
+    /// The row the line begins below, and how far it still is from there.
+    plugged: Option<(Key, Spring)>,
+    /// Rows that are being unrolled above the line.
+    unrolled: HashSet<Key>,
+    /// How far there still is to scroll.
+    rest: Spring,
+    /// How far everything is from where it belongs, because the list was pulled
+    /// beyond its end or has made room for something new.
+    pull: Spring,
+    pace: Pace,
+    /// The previous places, between a change and the next layout.
+    before: Option<Before>,
+}
+
+/// What is known about the rows before they are laid out again.
+struct Before {
+    /// Where they were on screen.
+    places: HashMap<Key, f32>,
+    /// Where the line began on screen.
+    plug: Option<f32>,
+    last: Option<Key>,
+    is_at_end: bool,
 }
 
 impl State {
@@ -299,6 +455,169 @@ impl State {
             grabbed: None,
             is_near_bar: false,
             reported: None,
+            shifts: HashMap::new(),
+            plugged: None,
+            unrolled: HashSet::new(),
+            rest: Spring::at(0.0, SCROLL),
+            pull: Spring::at(0.0, GLIDE),
+            pace: Pace::default(),
+            before: None,
+        }
+    }
+
+    /// Remembers where everything is on screen, before the rows change.
+    fn remember(&self, is_history: bool) -> Option<Before> {
+        if self.nodes.is_empty() || self.nodes.len() != self.keys.len() {
+            return None;
+        }
+        let places = self.keys.iter().zip(&self.nodes).filter(|_| !is_history);
+        Some(Before {
+            places: places
+                .map(|(key, node)| (*key, node.bounds().y + self.shift(*key) - self.offset))
+                .collect(),
+            plug: self.plugged.as_ref().and_then(|(key, spring)| {
+                let row = self.row(*key)?;
+                Some(row.y + row.height + spring.value() - self.offset)
+            }),
+            last: self.keys.last().copied(),
+            is_at_end: self.anchor == Anchor::End,
+        })
+    }
+
+    /// Lets every row glide from where it was to where it is now.
+    fn glide(&mut self, before: &Before, plug: Option<Key>) {
+        if plug != self.plugged.as_ref().map(|(key, _)| *key) {
+            let is_new = |key: &Key| !before.places.contains_key(key);
+            self.unrolled = self.keys.iter().copied().filter(is_new).collect();
+        }
+        let known = self.plugged.take().map(|(_, spring)| spring);
+        self.plugged = plug.and_then(|key| {
+            let row = self.row(key)?;
+            let to = row.y + row.height - self.offset;
+            let mut spring = known.unwrap_or(Spring::at(0.0, GLIDE));
+            spring.displace(before.plug.map_or(0.0, |from| from - to) - spring.value());
+            Some((key, spring))
+        });
+        let mut known = std::mem::take(&mut self.shifts);
+        for (key, node) in self.keys.iter().zip(&self.nodes) {
+            let to = node.bounds().y - self.offset;
+            let Some(from) = before.places.get(key) else {
+                continue;
+            };
+            let spring = known.remove(key);
+            if spring.is_some() || (from - to).abs() > 0.5 {
+                // It keeps its speed.
+                let mut spring = spring.unwrap_or(Spring::at(0.0, GLIDE));
+                spring.displace(from - to - spring.value());
+                self.shifts.insert(*key, spring);
+            }
+        }
+    }
+
+    /// Makes room at the end of a conversation instead of jumping there.
+    fn make_room(&mut self, before: &Before) {
+        let added = before
+            .last
+            .and_then(|key| self.row(key))
+            .map(|row| self.end_of_rows() - row.y - row.height);
+        if let Some(added) = added
+            && before.is_at_end
+            && self.anchor == Anchor::End
+            && added > 0.5
+            && added < self.viewport * 0.6
+        {
+            self.pull.displace(added);
+        }
+    }
+
+    fn end_of_rows(&self) -> f32 {
+        self.nodes.last().map_or(0.0, |node| {
+            let row = node.bounds();
+            row.y + row.height
+        })
+    }
+
+    /// How far a row still is from its place.
+    fn shift(&self, key: Key) -> f32 {
+        self.shifts.get(&key).map_or(0.0, Spring::value)
+    }
+
+    /// Where a row is drawn, relative to the start of the content.
+    fn place(&self, index: usize, kept: Option<Key>) -> Rectangle {
+        let row = self.nodes[index].bounds();
+        let key = self.keys[index];
+        let y = row.y + self.shift(key);
+        let y = if kept == Some(key) {
+            let lowest = self.offset + self.viewport - row.height;
+            y.min(lowest).max(self.offset)
+        } else {
+            y
+        };
+        Rectangle { y, ..row }
+    }
+
+    /// How far a row is drawn from where it was laid out.
+    fn lift(&self, index: usize, kept: Option<Key>) -> Vector {
+        let row = self.nodes[index].bounds();
+        Vector::new(0.0, (self.place(index, kept).y - row.y).round())
+    }
+
+    /// Where the line begins, from the top of the list.
+    fn plug_height(&self, kept: Option<Key>) -> Option<f32> {
+        let (key, spring) = self.plugged.as_ref()?;
+        let row = self.row(*key)?;
+        let lowest = self.viewport - row.height;
+        let mut y = row.y - self.offset;
+        if kept == Some(*key) {
+            y = y.min(lowest).max(0.0);
+        }
+        // It stays below the row that never leaves the screen.
+        let top = kept
+            .and_then(|key| self.row(key))
+            .map_or(0.0, |row| row.height);
+        let height = y + row.height + spring.value() + self.pull.value();
+        Some(height.min(self.viewport).max(top))
+    }
+
+    /// Whether another picture is needed.
+    fn is_moving(&self) -> bool {
+        self.rest.is_moving()
+            || self.pull.is_moving()
+            || !self.shifts.is_empty()
+            || self
+                .plugged
+                .as_ref()
+                .is_some_and(|(_, spring)| spring.is_moving())
+    }
+
+    /// Moves everything on.
+    fn advance(&mut self, seconds: f32, is_history: bool, is_complete: bool) {
+        let before = self.rest.value();
+        self.rest.step(seconds);
+        let step = before - self.rest.value();
+        if step != 0.0 {
+            let wanted = self.offset + step;
+            self.scroll_to(wanted, is_history, is_complete);
+            let beyond = wanted - self.offset;
+            if beyond.abs() > 0.5 {
+                // There is no more. What is left of the movement pulls at the
+                // end, which gives way a little.
+                self.rest.jump(0.0);
+                let room = 1.0 - (self.pull.value().abs() / PULL).min(1.0);
+                self.pull
+                    .displace(-(beyond * 0.5).clamp(-PULL, PULL) * room);
+            }
+        }
+        self.pull.step(seconds);
+        self.shifts.retain(|_, spring| {
+            spring.step(seconds);
+            spring.is_moving()
+        });
+        if let Some((_, spring)) = &mut self.plugged {
+            spring.step(seconds);
+            if !spring.is_moving() {
+                self.unrolled.clear();
+            }
         }
     }
 
@@ -343,23 +662,34 @@ impl State {
 
     /// Moves from the content to the window.
     fn origin(&self, bounds: Rectangle) -> Vector {
-        Vector::new(bounds.x, bounds.y - self.offset.round())
+        let y = bounds.y - self.offset.round() + self.pull.value().round();
+        Vector::new(bounds.x, y)
     }
 
-    fn is_visible(&self, node: &Node) -> bool {
-        let row = node.bounds();
-        row.y + row.height >= self.offset && row.y <= self.offset + self.viewport
+    fn is_visible(&self, index: usize, kept: Option<Key>) -> bool {
+        let row = self.place(index, kept);
+        let top = self.offset - self.pull.value();
+        row.y + row.height >= top && row.y <= top + self.viewport
     }
 
     /// The row at a position in the window.
-    fn row_at(&self, position: Point, bounds: Rectangle) -> Option<Key> {
+    fn row_at(&self, position: Point, bounds: Rectangle, kept: Option<Key>) -> Option<usize> {
         let y = position.y - self.origin(bounds).y;
+        let is_hit = |row: Rectangle| row.y <= y && y < row.y + row.height;
+        // The one that never leaves the screen lies above the others.
+        let kept_index = kept.and_then(|key| self.keys.iter().position(|known| *known == key));
+        if let Some(index) = kept_index.filter(|index| is_hit(self.place(*index, kept))) {
+            return Some(index);
+        }
+        if !self.shifts.is_empty() {
+            return (0..self.nodes.len()).find(|index| is_hit(self.place(*index, None)));
+        }
         let index = self.nodes.partition_point(|node| {
             let row = node.bounds();
             row.y + row.height <= y
         });
         let row = self.nodes.get(index)?.bounds();
-        (row.y <= y).then(|| self.keys[index])
+        (row.y <= y).then_some(index)
     }
 
     /// Where the toolbar is in the window, together with its layout offset.
@@ -429,6 +759,7 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
 
     fn diff(&self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State>();
+        state.before = state.remember(self.is_history);
         let keys = std::mem::take(&mut state.keys);
         let mut known: HashMap<Key, Tree> = keys.into_iter().zip(tree.children.drain(..)).collect();
         if state.scope != self.scope {
@@ -455,15 +786,16 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
         let width = limits.max().width;
         let state = tree.state.downcast_mut::<State>();
         let room = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
+        let before = state.before.take();
         let mut y = self.margin;
         state.nodes.clear();
         for ((_, row), child) in self.rows.iter_mut().zip(&mut tree.children) {
             let node = row.as_widget_mut().layout(child, renderer, &room);
             let height = node.size().height;
             state.nodes.push(node.move_to(Point::new(0.0, y)));
-            y += height + self.spacing;
+            y += height;
         }
-        state.content = y - self.spacing.min(y) + self.margin;
+        state.content = y + self.margin;
         let size = limits.resolve(Length::Fill, self.height, Size::new(width, state.content));
         state.viewport = size.height;
 
@@ -492,6 +824,15 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             }
         }
         state.settle(self.is_history, self.is_complete);
+        let plug = self.plug.as_ref().map(|(key, _)| *key);
+        match &before {
+            Some(before) if self.is_history => state.make_room(before),
+            Some(before) if self.glides => state.glide(before, plug),
+            None if state.plugged.is_none() => {
+                state.plugged = plug.map(|key| (key, Spring::at(0.0, GLIDE)));
+            }
+            _ => {}
+        }
         self.arrange_toolbar(state, renderer, width);
         Node::new(size)
     }
@@ -509,12 +850,12 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
         } = tree;
         let state = state.downcast_ref::<State>();
         let origin = state.origin(bounds);
+        let kept = self.kept;
         operation.container(None, bounds);
         operation.traverse(&mut |operation| {
-            for (((_, row), child), node) in
-                self.rows.iter_mut().zip(&mut *children).zip(&state.nodes)
-            {
-                let layout = Layout::with_offset(origin, node);
+            for (index, ((_, row), child)) in self.rows.iter_mut().zip(&mut *children).enumerate() {
+                let offset = origin + state.lift(index, kept);
+                let layout = Layout::with_offset(offset, &state.nodes[index]);
                 row.as_widget_mut()
                     .operate(child, layout, renderer, operation);
             }
@@ -616,14 +957,24 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
                 | Event::Window(window::Event::RedrawRequested(_))
         );
         let origin = state.origin(bounds);
-        for (((_, row), child), node) in self.rows.iter_mut().zip(children).zip(&state.nodes) {
-            if only_visible && !state.is_visible(node) {
+        let kept = self.kept;
+        // What lies above the others has the pointer to itself.
+        let hit = pointer
+            .position()
+            .and_then(|position| state.row_at(position, bounds, kept));
+        for (index, ((_, row), child)) in self.rows.iter_mut().zip(children).enumerate() {
+            if only_visible && !state.is_visible(index, kept) {
                 continue;
             }
+            let pointer = if hit.is_none_or(|hit| hit == index) {
+                pointer
+            } else {
+                pointer.levitate()
+            };
             row.as_widget_mut().update(
                 child,
                 event,
-                Layout::with_offset(origin, node),
+                Layout::with_offset(origin + state.lift(index, kept), &state.nodes[index]),
                 pointer,
                 renderer,
                 clipboard,
@@ -636,11 +987,23 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             Event::Mouse(mouse::Event::WheelScrolled { delta })
                 if cursor.is_over(clip) && !shell.is_event_captured() && state.hidden() > 0.0 =>
             {
-                let step = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y * NOTCH,
-                    mouse::ScrollDelta::Pixels { y, .. } => *y,
-                };
-                state.scroll_to(state.offset - step, self.is_history, self.is_complete);
+                match delta {
+                    // A finger on a trackpad moves the list directly, a wheel
+                    // pushes it.
+                    mouse::ScrollDelta::Lines { y, .. } if motion::is_allowed() => {
+                        state.rest.displace(-y * NOTCH);
+                        shell.request_redraw();
+                    }
+                    mouse::ScrollDelta::Lines { y, .. } => {
+                        let wanted = state.offset - y * NOTCH;
+                        state.scroll_to(wanted, self.is_history, self.is_complete);
+                    }
+                    mouse::ScrollDelta::Pixels { y, .. } => {
+                        state.rest.jump(0.0);
+                        let wanted = state.offset - y;
+                        state.scroll_to(wanted, self.is_history, self.is_complete);
+                    }
+                }
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
@@ -648,8 +1011,7 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             {
                 if let Some(on_menu) = &self.on_menu
                     && let Some(position) = pointer.position()
-                    && let Some(key) = state.row_at(position, bounds)
-                    && let Some(index) = state.keys.iter().position(|known| *known == key)
+                    && let Some(index) = hit
                     && let Some(message) = on_menu(index, position)
                 {
                     shell.publish(message);
@@ -662,10 +1024,22 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             }) if self.is_history && !shell.is_event_captured() => {
                 let page = state.viewport * 0.85;
                 let step = if *key == Named::PageUp { -page } else { page };
-                state.scroll_to(state.offset + step, self.is_history, self.is_complete);
+                if motion::is_allowed() {
+                    state.rest.displace(step);
+                    shell.request_redraw();
+                } else {
+                    state.scroll_to(state.offset + step, self.is_history, self.is_complete);
+                }
                 shell.capture_event();
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
+                if state.is_moving() {
+                    let seconds = state.pace.tick(*now);
+                    state.advance(seconds, self.is_history, self.is_complete);
+                    shell.request_redraw();
+                } else {
+                    state.pace.rest();
+                }
                 if let Some((key, until)) = state.flash {
                     let until = until.unwrap_or(*now + FLASH);
                     state.flash = (*now < until).then_some((key, Some(until)));
@@ -685,13 +1059,16 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
         if (state.offset - before).abs() > f32::EPSILON {
             shell.request_redraw();
         }
+        if let Some((_, socket)) = &self.plug
+            && let Some(height) = state.plug_height(kept)
+        {
+            socket.set(Contact::Row(bounds.y + height));
+        }
         if self.toolbar.is_some() {
             let hovered = if is_over_toolbar {
                 state.toolbar.as_ref().map(|toolbar| toolbar.key)
             } else {
-                pointer
-                    .position()
-                    .and_then(|position| state.row_at(position, bounds))
+                hit.map(|index| state.keys[index])
             };
             if hovered != state.hovered {
                 state.hovered = hovered;
@@ -733,13 +1110,12 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
                 return toolbar.max(mouse::Interaction::Idle);
             }
         }
-        let hit = state
-            .row_at(position, bounds)
-            .and_then(|key| state.keys.iter().position(|known| *known == key));
+        let hit = state.row_at(position, bounds, self.kept);
         hit.map_or(mouse::Interaction::None, |index| {
+            let origin = state.origin(bounds) + state.lift(index, self.kept);
             self.rows[index].1.as_widget().mouse_interaction(
                 &tree.children[index],
-                Layout::with_offset(state.origin(bounds), &state.nodes[index]),
+                Layout::with_offset(origin, &state.nodes[index]),
                 cursor,
                 viewport,
                 renderer,
@@ -762,40 +1138,7 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
         let Some(clip) = bounds.intersection(viewport) else {
             return;
         };
-        let origin = state.origin(bounds);
-        let shade = |renderer: &mut Renderer, key: Key, color| {
-            if let Some(row) = state.row(key) {
-                let area = renderer::Quad {
-                    bounds: Rectangle {
-                        width: bounds.width,
-                        ..row + origin
-                    },
-                    ..renderer::Quad::default()
-                };
-                renderer.fill_quad(area, color);
-            }
-        };
-        renderer.with_layer(clip, |renderer| {
-            if let Some((key, _)) = state.flash {
-                shade(renderer, key, self.shades.flash);
-            } else if let Some(toolbar) = &state.toolbar {
-                shade(renderer, toolbar.key, self.shades.hovered);
-            }
-            for (((_, row), child), node) in self.rows.iter().zip(&tree.children).zip(&state.nodes)
-            {
-                if state.is_visible(node) {
-                    row.as_widget().draw(
-                        child,
-                        renderer,
-                        theme,
-                        style,
-                        Layout::with_offset(origin, node),
-                        cursor,
-                        &clip,
-                    );
-                }
-            }
-        });
+        self.draw_rows(state, tree, renderer, theme, style, cursor, bounds, clip);
         if let Some(origin) = state.toolbar_origin(bounds, self.rtl)
             && let Some(toolbar) = &state.toolbar
             && let Some(element) = &self.shown_toolbar
@@ -851,16 +1194,22 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
         let state = state.downcast_mut::<State>();
         let origin = state.origin(bounds);
         let toolbar_origin = state.toolbar_origin(bounds, self.rtl);
-        let (top, bottom) = (state.offset, state.offset + state.viewport);
+        let lifts: Vec<Option<Vector>> = (0..state.nodes.len())
+            .map(|index| {
+                let is_visible = state.is_visible(index, self.kept);
+                is_visible.then(|| state.lift(index, self.kept))
+            })
+            .collect();
         let State { nodes, toolbar, .. } = state;
 
         let mut overlays = Vec::new();
-        for (((_, row), child), node) in self.rows.iter_mut().zip(children).zip(&*nodes) {
-            let area = node.bounds();
-            if area.y + area.height >= top && area.y <= bottom {
+        for ((((_, row), child), node), lift) in
+            self.rows.iter_mut().zip(children).zip(&*nodes).zip(lifts)
+        {
+            if let Some(lift) = lift {
                 overlays.extend(row.as_widget_mut().overlay(
                     child,
-                    Layout::with_offset(origin, node),
+                    Layout::with_offset(origin + lift, node),
                     renderer,
                     viewport,
                     translation,
@@ -980,9 +1329,98 @@ mod tests {
         let mut state = State::new(0, false);
         rows(&mut state, &[(1, 80.0), (2, 80.0), (3, 80.0)]);
         state.scroll_to(50.0, false, true);
-        assert_eq!(state.row_at(Point::new(20.0, 21.0), bounds), Some(1));
-        assert_eq!(state.row_at(Point::new(20.0, 51.0), bounds), Some(2));
-        assert_eq!(state.row_at(Point::new(20.0, 500.0), bounds), None);
+        let row_at = |y, kept| state.row_at(Point::new(20.0, y), bounds, kept);
+        assert_eq!(row_at(21.0, None), Some(0));
+        assert_eq!(row_at(51.0, None), Some(1));
+        assert_eq!(row_at(500.0, None), None);
+        // The one that is kept lies above the others.
+        assert_eq!(row_at(115.0, Some(3)), Some(2));
+        assert_eq!(row_at(21.0, Some(1)), Some(0));
         assert_eq!(state.anchor, Anchor::Offset(50.0));
+    }
+
+    #[test]
+    fn rows_glide_from_where_they_were() {
+        let mut state = State::new(0, false);
+        rows(&mut state, &[(1, 40.0), (2, 40.0), (3, 40.0)]);
+        state.plugged = Some((1, Spring::at(0.0, GLIDE)));
+        let before = state.remember(false).unwrap();
+        // The third one comes first, and the line belongs to it now.
+        rows(&mut state, &[(3, 60.0), (1, 40.0), (2, 40.0)]);
+        state.glide(&before, Some(3));
+        assert_eq!(state.shift(3), 80.0);
+        assert_eq!(state.shift(1), -60.0);
+        assert_eq!(state.plug_height(None), Some(40.0));
+        for _ in 0..90 {
+            state.advance(1.0 / 60.0, false, true);
+        }
+        assert!(!state.is_moving());
+        assert_eq!(state.plug_height(None), Some(60.0));
+    }
+
+    #[test]
+    fn a_row_in_motion_keeps_its_speed() {
+        let mut state = State::new(0, false);
+        rows(&mut state, &[(1, 40.0), (2, 40.0)]);
+        let before = state.remember(false).unwrap();
+        rows(&mut state, &[(2, 40.0), (1, 40.0)]);
+        state.glide(&before, None);
+        state.advance(0.08, false, true);
+        let place = state.shift(1);
+        // Nothing changes, but everything is laid out again.
+        let before = state.remember(false).unwrap();
+        state.glide(&before, None);
+        assert_eq!(state.shift(1), place);
+        state.advance(1.0 / 60.0, false, true);
+        assert!((state.shift(1) - place).abs() > 1.0);
+    }
+
+    #[test]
+    fn a_conversation_makes_room_for_new_messages() {
+        let mut state = State::new(0, true);
+        rows(&mut state, &[(1, 80.0), (2, 80.0)]);
+        state.settle(true, true);
+        let before = state.remember(true).unwrap();
+        rows(&mut state, &[(1, 80.0), (2, 80.0), (3, 40.0)]);
+        state.settle(true, true);
+        state.make_room(&before);
+        // At first everything is where it was.
+        assert_eq!(state.offset - state.pull.value(), 60.0);
+        // Older messages do not push anything.
+        let before = state.remember(true).unwrap();
+        state.pull.jump(0.0);
+        rows(&mut state, &[(9, 50.0), (1, 80.0), (2, 80.0), (3, 40.0)]);
+        state.settle(true, true);
+        state.make_room(&before);
+        assert_eq!(state.pull.value(), 0.0);
+    }
+
+    #[test]
+    fn the_wheel_pushes_and_the_end_gives_way() {
+        let mut state = State::new(0, false);
+        rows(&mut state, &[(1, 80.0), (2, 80.0)]);
+        state.rest.displace(300.0);
+        let mut furthest = 0.0_f32;
+        for _ in 0..90 {
+            state.advance(1.0 / 60.0, false, true);
+            furthest = furthest.min(state.pull.value());
+        }
+        assert_eq!(state.offset, 60.0);
+        assert!((-PULL..-3.0).contains(&furthest), "{furthest}");
+        assert!(!state.is_moving());
+    }
+
+    #[test]
+    fn the_open_conversation_stays_in_sight() {
+        let mut state = State::new(0, false);
+        rows(&mut state, &[(1, 80.0), (2, 80.0), (3, 80.0)]);
+        state.plugged = Some((1, Spring::at(0.0, GLIDE)));
+        state.scroll_to(140.0, false, true);
+        assert_eq!(state.place(0, Some(1)).y, 140.0);
+        assert_eq!(state.plug_height(Some(1)), Some(80.0));
+        state.plugged = Some((3, Spring::at(0.0, GLIDE)));
+        state.scroll_to(0.0, false, true);
+        assert_eq!(state.place(2, Some(3)).y, 20.0);
+        assert_eq!(state.plug_height(Some(3)), Some(100.0));
     }
 }

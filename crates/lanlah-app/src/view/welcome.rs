@@ -1,22 +1,25 @@
-//! The first start.
+//! The first start: a letter, a name and a line.
 
 use iced::widget::{Column, Space, container};
-use iced::{Center, Fill, Shrink};
+use iced::{Bottom, Fill};
 use lanlah_engine::settings::Language;
 
 use super::field;
 use crate::app::preferences::{Action, Change};
 use crate::app::{App, FieldName, Message};
-use crate::ui::controls::{HEIGHT, Tone, boxed, button, segmented, sheet};
+use crate::ui::controls::{button, segmented};
 use crate::ui::i18n::{Lang, Phrase};
-use crate::ui::theme::{MEDIUM, SANS, SEMIBOLD, size};
-use crate::ui::tile::{Look, Tile};
-use crate::ui::{Element, Ui, avatar::Avatar, line::Line};
+use crate::ui::letter::Letter;
+use crate::ui::line::Line;
+use crate::ui::theme::{DISPLAY, size};
+use crate::ui::wire::WIDTH;
+use crate::ui::{Element, filled};
 
-/// Hues that are offered for the avatar.
-pub(super) const HUES: [u16; 12] = [0, 22, 42, 85, 140, 172, 200, 222, 248, 275, 305, 335];
+/// Distance from the sides of the window.
+const SIDE: f32 = 72.0;
 
-/// Asks for a name before anything else.
+/// Asks for a name before anything else. The first letter of what is written
+/// appears on the line at once.
 pub(super) fn view(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
@@ -36,82 +39,54 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
             Message::Preferences(Action::Change(change)),
         )
     });
-    let mut form = Column::new()
-        .push(Avatar::person(colors, &name, app.hue(app.me), 76.0))
-        .push(Space::new().height(16.0))
-        .push(ui.centered(
-            ui.say(Phrase::WelcomeTitle),
-            size::HEADING,
-            SEMIBOLD,
-            colors.text,
-        ))
-        .push(Space::new().height(4.0))
-        .push(ui.centered(ui.say(Phrase::WelcomeText), size::BODY, SANS, colors.muted))
-        .push(Space::new().height(24.0))
-        .push(label(ui, Phrase::YourName))
-        .align_x(Center);
-    if let Some(input) = field(app, FieldName::Name) {
-        let input = input.placeholder(ui.say(Phrase::YourNameHint));
-        form = form.push(boxed(ui, input));
+    let top = ui.row([crate::ui::gap(), segmented(ui, languages)]);
+
+    let is_small = super::is_narrow(app);
+    let side = if is_small { 24.0 } else { SIDE };
+    let (letter, title) = if is_small {
+        (92.0, size::LARGE)
+    } else {
+        (190.0, 58.0)
+    };
+    let title = Line::new(ui.say(Phrase::WelcomeTitle))
+        .size(title)
+        .font(DISPLAY)
+        .fill(ui.start());
+    let text = ui.paragraph(ui.say(Phrase::WelcomeText), 17.0, colors.muted);
+
+    let shown = if is_ready { name.trim() } else { "?" };
+    let mut letter = Letter::person(ui, shown, letter).grounded().hug();
+    if !is_ready {
+        letter = letter.color(colors.faint);
     }
-    let form = form
-        .push(Space::new().height(16.0))
-        .push(label(ui, Phrase::YourColor))
-        .push(hues(app, 24.0))
-        .push(Space::new().height(24.0))
-        .push(button(ui, Tone::Primary, ui.say(Phrase::GetStarted), submit).width(Fill))
-        .push(Space::new().height(18.0))
-        .push(segmented(ui, languages));
-
-    let card = sheet(ui, form).width(400.0).height(Shrink).padding(32.0);
-    let window = colors.window;
-    container(card)
-        .center(Fill)
-        .style(move |_| container::background(window))
-        .into()
-}
-
-fn label<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
-    let line = Line::new(ui.say(phrase))
-        .size(size::SMALL)
-        .font(MEDIUM)
-        .color(ui.colors.muted);
-    container(line.fill(ui.start()))
-        .padding(iced::Padding::ZERO.bottom(6.0))
-        .into()
-}
-
-/// Lets the user pick the colour of their avatar and name.
-pub(super) fn hues(app: &App, dot: f32) -> Element<'_, Message> {
-    let ui = &app.ui;
-    let own = app.hue(app.me);
-    let nearest = HUES.into_iter().min_by_key(|hue| {
-        let distance = hue.abs_diff(own);
-        distance.min(360 - distance)
+    let input = field(app, FieldName::Name).map(|input| {
+        let input = input.placeholder(ui.say(Phrase::YourNameHint)).size(26.0);
+        container(input).padding([14.0, 0.0]).width(Fill)
     });
-    let dots = HUES.map(|hue| {
-        let is_chosen = nearest == Some(hue);
-        let look = Look {
-            idle: Some(ui.colors.avatar(hue)),
-            radius: dot / 2.0,
-            ..Look::default()
-        };
-        let mark = crate::ui::icons::CHECK;
-        let color = if is_chosen {
-            iced::Color::WHITE
-        } else {
-            iced::Color::TRANSPARENT
-        };
-        let change = Change::Hue(hue);
-        Tile::new(mark.view(dot * 0.6, color), look)
-            .width(dot)
-            .height(dot)
-            .centered()
-            .on_press(Message::Preferences(Action::Change(change)))
-            .into()
-    });
-    container(ui.row(dots).spacing(4.0))
-        .height(HEIGHT)
-        .align_y(Center)
-        .into()
+    let start = button(ui, ui.say(Phrase::GetStarted), submit);
+    let on_the_line = ui
+        .row(
+            [letter.into()]
+                .into_iter()
+                .chain(input.map(Into::into))
+                .chain([start.into()]),
+        )
+        .spacing(if is_small { 18.0 } else { 34.0 })
+        .align_y(Bottom)
+        .padding(ui.pad(0.0, side, 0.0, side));
+    // It comes from outside: everybody else is already on it.
+    let line = container(Space::new().width(Fill).height(WIDTH)).style(filled(colors.line));
+    let line = container(line).padding(ui.pad(0.0, side, 0.0, 0.0));
+
+    let everything = Column::new()
+        .push(container(top).padding(ui.pad(26.0, side, 0.0, side)))
+        .push(Space::new().height(Fill))
+        .push(container(title).padding([0.0, side]))
+        .push(Space::new().height(12.0))
+        .push(container(text).padding([0.0, side]))
+        .push(Space::new().height(Fill))
+        .push(on_the_line)
+        .push(line)
+        .push(Space::new().height(Fill));
+    container(everything).width(Fill).height(Fill).into()
 }

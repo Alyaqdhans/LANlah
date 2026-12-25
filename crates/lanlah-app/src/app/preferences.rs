@@ -1,7 +1,7 @@
 //! The settings window and everything it changes.
 
 use lanlah_engine::settings::{
-    Accent, Adapter, Appearance, Backend, Clock, Density, Language, Settings, Theme,
+    Adapter, Appearance, Backend, Clock, Density, Language, Settings, Sheet, Theme, Wire,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
@@ -48,6 +48,8 @@ impl Page {
 #[derive(Debug)]
 pub(crate) struct Form {
     pub(crate) page: Page,
+    /// In a small window, whether the page is shown and not the list of pages.
+    pub(crate) is_inside: bool,
     pub(crate) name: Draft,
     pub(crate) about: Draft,
     pub(crate) address: Draft,
@@ -59,6 +61,8 @@ pub(crate) struct Form {
 #[derive(Clone, Debug)]
 pub(crate) enum Action {
     Open(Page),
+    /// Goes back to the list of pages, where there is no room for both.
+    Leave,
     Close,
     SaveProfile,
     Change(Change),
@@ -70,20 +74,20 @@ pub(crate) enum Action {
 /// A setting gets another value.
 #[derive(Clone, Debug)]
 pub(crate) enum Change {
-    Hue(u16),
     Theme(Theme),
-    Accent(Accent),
+    Sheet(Sheet),
+    Wire(Wire),
     Language(Language),
     Scale(u16),
     Density(Density),
     Clock(Clock),
+    Motion(bool),
     EnterSends(bool),
     ReadReceipts(bool),
     TypingNotices(bool),
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
-    Antialiasing(bool),
     Visible(bool),
     /// Whether a network is used.
     Network(String, bool),
@@ -93,20 +97,20 @@ pub(crate) enum Change {
 impl Change {
     pub(crate) fn apply(self, settings: &mut Settings) {
         match self {
-            Self::Hue(hue) => settings.profile.hue = Some(hue),
             Self::Theme(theme) => settings.appearance.theme = theme,
-            Self::Accent(accent) => settings.appearance.accent = accent,
+            Self::Sheet(sheet) => settings.appearance.sheet = sheet,
+            Self::Wire(wire) => settings.appearance.wire = wire,
             Self::Language(language) => settings.appearance.language = language,
             Self::Scale(scale) => settings.appearance.scale = scale,
             Self::Density(density) => settings.appearance.density = density,
             Self::Clock(clock) => settings.appearance.clock = clock,
+            Self::Motion(on) => settings.appearance.motion = on,
             Self::EnterSends(on) => settings.chat.enter_sends = on,
             Self::ReadReceipts(on) => settings.chat.read_receipts = on,
             Self::TypingNotices(on) => settings.chat.typing_notices = on,
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,
-            Self::Antialiasing(on) => settings.graphics.antialiasing = on,
             Self::Visible(on) => settings.network.visible = on,
             Self::Network(name, true) => {
                 settings.network.ignored.remove(&name);
@@ -135,6 +139,7 @@ impl Form {
     pub(crate) fn new(page: Page, settings: &Settings) -> Self {
         Self {
             page,
+            is_inside: false,
             name: Draft::with(MAX_NAME, &settings.profile.name),
             about: Draft::with(MAX_ABOUT, &settings.profile.about),
             address: Draft::new(253),

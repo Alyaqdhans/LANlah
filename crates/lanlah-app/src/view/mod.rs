@@ -6,6 +6,7 @@
 mod conversation;
 mod details;
 mod dialogs;
+mod home;
 mod menus;
 mod post;
 mod settings;
@@ -18,24 +19,29 @@ use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
+use crate::app::chat::Chat;
 use crate::app::{App, FieldName, Menu, Message, Tone};
-use crate::ui::avatar::Avatar;
-use crate::ui::controls::sheet;
+use crate::ui::controls::raised;
 use crate::ui::field::Field;
-use crate::ui::floating::{Floating, Place};
+use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
+use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::theme::{MEDIUM, radius, size};
+use crate::ui::switchboard::{Connection, Contact, FOOT, Socket, Switchboard};
+use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::{Element, Ui, icons};
+use crate::ui::wire::WIDTH;
+use crate::ui::{Element, Ui, filled, icons};
 
-/// Below this width, the details of a conversation lie above it.
-const WIDE: f32 = 1020.0;
-/// Below this width, the list and the conversation take turns.
-const NARROW: f32 = 640.0;
-/// Height of the bar above a conversation.
-const HEADER: f32 = 60.0;
+/// Below this width, the list and the page take turns.
+const NARROW: f32 = 680.0;
+/// Height of the row of the conversation that is open.
+const HEAD: f32 = 84.0;
+/// Width of the column letters stand in.
+const COLUMN: f32 = 44.0;
+/// Distance between the line and the text on the page.
+const INDENT: f32 = 36.0;
 
 /// The whole window.
 pub(crate) fn root(app: &App) -> Element<'_, Message> {
@@ -46,15 +52,6 @@ pub(crate) fn root(app: &App) -> Element<'_, Message> {
         main(app)
     };
     let mut layers = vec![main];
-
-    if app.shows_details && app.width() < WIDE && app.current().is_some() {
-        layers.push(
-            Floating::new(details::view(app), Place::Edge, ui.rtl())
-                .scrim(ui.colors.scrim)
-                .on_dismiss(Message::Talk(crate::app::Talk::ToggleDetails))
-                .into(),
-        );
-    }
     if let Some(form) = &app.form {
         layers.push(settings::view(app, form));
     }
@@ -73,13 +70,13 @@ pub(crate) fn root(app: &App) -> Element<'_, Message> {
         .width(Fill)
         .height(Fill)
         .style(move |_| container::Style {
-            background: Some(colors.surface.into()),
-            text_color: Some(colors.text),
+            background: Some(colors.sheet.into()),
+            text_color: Some(colors.ink),
             ..container::Style::default()
         });
     #[cfg(feature = "remote")]
-    let everything = Element::new(crate::remote::Puppet::new(everything.into(), app.window));
-    everything.into()
+    let everything = crate::remote::Puppet::new(everything.into(), app.window);
+    Element::new(everything)
 }
 
 fn is_narrow(app: &App) -> bool {
@@ -88,52 +85,80 @@ fn is_narrow(app: &App) -> bool {
 
 fn main(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
+    let socket = Socket::default();
     if is_narrow(app) {
-        let is_talking = app.current().is_some();
-        return if is_talking {
-            conversation::view(app)
-        } else {
-            sidebar::view(app, Fill)
+        let Some(chat) = app.current() else {
+            return sidebar::view(app, socket);
         };
+        socket.set(Contact::Title(HEAD));
+        let page = conversation::with_title(app, chat);
+        let switchboard = Switchboard::new(ui, None, page, socket);
+        return switchboard.connection(connection(app, chat)).into();
     }
-    let mut parts = vec![sidebar::view(app, sidebar::WIDTH), conversation::view(app)];
-    if app.shows_details && app.width() >= WIDE && app.current().is_some() {
-        parts.push(ui.vertical_divider());
-        parts.push(details::view(app));
-    }
-    ui.row(parts).height(Fill).into()
+    let list = sidebar::view(app, socket.clone());
+    let Some(chat) = app.current() else {
+        let page = home::view(app, socket.clone());
+        return Switchboard::new(ui, Some(list), page, socket).into();
+    };
+    let page = conversation::page(app, chat);
+    Switchboard::new(ui, Some(list), page, socket)
+        .connection(connection(app, chat))
+        .into()
 }
 
-/// Short notes in the corner where reading ends.
+/// Whether anybody hears what the user writes.
+fn connection(app: &App, chat: &Chat) -> Connection {
+    let others = chat.info.members.iter().filter(|peer| **peer != app.me);
+    let is_somebody_there = others
+        .clone()
+        .any(|peer| app.availability_of(*peer).is_some());
+    let is_cut = !is_somebody_there || !chat.info.joined;
+    let last_heard = others
+        .filter_map(|peer| app.people.get(peer))
+        .map(|person| person.last_seen)
+        .max()
+        .unwrap_or_default();
+    let unheard = |post: &&crate::app::chat::Post| {
+        post.entry.author == app.me && post.text().is_some() && post.entry.time > last_heard
+    };
+    Connection {
+        is_cut,
+        waiting: if is_cut {
+            chat.posts.iter().rev().take(20).filter(unheard).count()
+        } else {
+            0
+        },
+        sent: app.sent,
+    }
+}
+
+/// Short notes above the place where reading ends.
 fn toasts(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let toasts = app.toasts.iter().map(|toast| {
         let (icon, color) = match toast.tone {
-            Tone::Good => (icons::CIRCLE_CHECK, colors.success),
-            Tone::Bad => (icons::CIRCLE_ALERT, colors.danger),
+            Tone::Good => (icons::CIRCLE_CHECK, colors.good),
+            Tone::Bad => (icons::CIRCLE_ALERT, colors.bad),
         };
         let content = ui
             .row([
-                icon.view(18.0, color).into(),
+                icon.view(19.0, color).into(),
                 Line::new(&*toast.text).font(MEDIUM).into(),
             ])
-            .spacing(10.0);
-        let look = Look {
-            radius: radius::LARGE,
-            ..Look::default()
-        };
-        let tile = Tile::new(content, look)
-            .padding([11.0, 16.0])
+            .spacing(12.0);
+        let tile = Tile::new(content, Look::row(colors))
+            .padding([12.0, 18.0])
             .on_press(Message::DismissToast(toast.id));
-        sheet(ui, tile).into()
+        let line = container(Space::new().width(Fill).height(WIDTH)).style(filled(color));
+        raised(ui, Column::new().push(tile).push(line).width(Shrink)).into()
     });
     container(Column::with_children(toasts).spacing(8.0).align_x(ui.end()))
         .width(Fill)
         .height(Fill)
         .align_x(ui.end())
         .align_y(iced::Bottom)
-        .padding(18.0)
+        .padding(ui.pad(20.0, 28.0, FOOT + 72.0, 20.0))
         .into()
 }
 
@@ -146,16 +171,6 @@ fn field(app: &App, name: FieldName) -> Option<Field<'_, Message>> {
         .on_submit(Message::Submitted(name))
         .on_menu(move |at| Message::OpenMenu(Menu::Field(name), Place::At(at)));
     Some(field)
-}
-
-/// The colour that stands for an availability.
-fn status_color(ui: &Ui, availability: Option<Availability>) -> Color {
-    match availability {
-        Some(Availability::Online) => ui.colors.success,
-        Some(Availability::Idle) => ui.colors.warning,
-        Some(Availability::Busy) => ui.colors.danger,
-        Some(Availability::Hidden) | None => ui.colors.faint,
-    }
 }
 
 /// The name of an availability.
@@ -198,96 +213,112 @@ const fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
     }
 }
 
-/// Something to do, as a row in a menu or panel.
-fn action<'a>(ui: &Ui, icon: Icon, phrase: Phrase, message: Message) -> Tile<'a, Message> {
-    let colors = &ui.colors;
-    choice(
-        ui,
-        icon.view(17.0, colors.muted),
-        ui.say(phrase),
-        colors.text,
-    )
-    .on_press(message)
-}
-
-/// Something to do that destroys something.
-fn dangerous_action<'a>(
-    ui: &Ui,
+/// Something that can be done.
+struct Deed {
     icon: Icon,
     phrase: Phrase,
     message: Message,
-) -> Tile<'a, Message> {
-    let danger = ui.colors.danger;
-    choice(ui, icon.view(17.0, danger), ui.say(phrase), danger).on_press(message)
+    /// Whether it destroys something.
+    is_bad: bool,
 }
 
-/// A row with something in front of its label.
-fn choice<'a>(
+impl Deed {
+    const fn new(icon: Icon, phrase: Phrase, message: Message) -> Self {
+        Self {
+            icon,
+            phrase,
+            message,
+            is_bad: false,
+        }
+    }
+
+    const fn bad(icon: Icon, phrase: Phrase, message: Message) -> Self {
+        Self {
+            icon,
+            phrase,
+            message,
+            is_bad: true,
+        }
+    }
+
+    /// As a row of a menu.
+    fn in_menu<'a>(self, ui: &Ui) -> Element<'a, Message> {
+        let (mark, text) = self.colors(ui);
+        let icon = self.icon.view(18.0, mark);
+        entry(ui, icon, ui.say(self.phrase), text)
+            .on_press(self.message)
+            .into()
+    }
+
+    /// As a row of the list, where the icon takes the place of a letter.
+    fn in_list<'a>(self, ui: &Ui) -> Element<'a, Message> {
+        let (mark, text) = self.colors(ui);
+        listed(ui, self.icon, ui.say(self.phrase), mark, text)
+            .on_press(self.message)
+            .into()
+    }
+
+    const fn colors(&self, ui: &Ui) -> (Color, Color) {
+        if self.is_bad {
+            (ui.colors.bad, ui.colors.bad)
+        } else {
+            (ui.colors.muted, ui.colors.ink)
+        }
+    }
+}
+
+/// A row of a menu with something in front of its label.
+fn entry<'a>(
     ui: &Ui,
     front: impl Into<Element<'a, Message>>,
     label: &str,
     color: Color,
 ) -> Tile<'a, Message> {
-    let label = Line::new(label).font(MEDIUM).color(color).fill(ui.start());
-    Tile::new(
-        ui.row([front.into(), label.into()]).spacing(11.0),
-        Look::row(&ui.colors),
-    )
-    .height(34.0)
-    .padding([0.0, 10.0])
-    .width(Fill)
+    let label = Line::new(label).color(color).fill(ui.start());
+    let front = container(front).center_x(22.0);
+    let row = ui.row([front.into(), label.into()]).spacing(12.0);
+    Tile::new(row, Look::row(&ui.colors))
+        .height(38.0)
+        .padding([0.0, 18.0])
+        .width(Fill)
 }
 
-/// Somebody's picture.
-fn avatar(app: &App, peer: PeerId, size: f32) -> Avatar {
-    Avatar::person(&app.ui.colors, &app.name(peer), app.hue(peer), size)
+/// A row of the list with an icon in the column of the letters.
+fn listed<'a>(ui: &Ui, icon: Icon, label: &str, mark: Color, text: Color) -> Tile<'a, Message> {
+    let label = Line::new(label).color(text).fill(ui.start());
+    let icon = container(icon.view(18.0, mark)).center_x(COLUMN);
+    let row = ui.row([icon.into(), label.into()]).spacing(14.0);
+    Tile::new(row, Look::row(&ui.colors))
+        .height(38.0)
+        .padding([0.0, 18.0])
+        .width(Fill)
 }
 
-/// Somebody's picture with a dot that says whether they are around. `behind` is
-/// the colour of the surface it lies on.
-fn avatar_with_status(app: &App, peer: PeerId, size: f32, behind: Color) -> Avatar {
-    let availability = if peer == app.me {
-        Some(app.availability)
-    } else {
-        app.people.get(&peer).and_then(Person::availability)
-    };
-    let dot = availability.map(|_| status_color(&app.ui, availability));
-    avatar(app, peer, size).status(dot, behind, app.ui.rtl())
+/// Somebody's letter. On the line if they are around.
+fn standing(app: &App, peer: PeerId, size: f32) -> Letter {
+    let availability = app.availability_of(peer);
+    Letter::person(&app.ui, &app.name(peer), size).standing(&app.ui, availability)
 }
 
-/// The picture of a conversation.
-fn conversation_avatar(app: &App, conversation: &Conversation, size: f32, behind: Color) -> Avatar {
+/// The letter of a conversation, or its emblem.
+fn conversation_letter(app: &App, conversation: &Conversation, size: f32) -> Letter {
     match &conversation.kind {
-        Kind::Direct(peer) => avatar_with_status(app, *peer, size, behind),
-        Kind::Group { name, emblem, .. } => {
-            let hue = group_hue(conversation);
-            Avatar::group(&app.ui.colors, name, emblem, hue, size)
-        }
+        Kind::Direct(peer) => standing(app, *peer, size),
+        Kind::Group { name, emblem, .. } => Letter::group(&app.ui, name, emblem, size).level(),
     }
-}
-
-/// A hue that stays the same for a group.
-fn group_hue(conversation: &Conversation) -> u16 {
-    let bytes = conversation.id.as_bytes();
-    u16::from_le_bytes([bytes[0], bytes[1]]) % 360
 }
 
 /// Says that there is nothing to see, and what to do about it.
-fn nothing<'a>(ui: &Ui, icon: Icon, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
+fn nothing<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
     let colors = &ui.colors;
-    let mut content = Column::new()
-        .push(icon.view(30.0, colors.faint))
-        .push(Space::new().height(6.0))
-        .push(ui.centered(ui.say(title), size::BODY, MEDIUM, colors.muted))
-        .align_x(iced::Center)
-        .spacing(4.0);
+    let title = Line::new(ui.say(title))
+        .size(size::LOUD)
+        .font(DISPLAY)
+        .color(colors.muted)
+        .fill(ui.start());
+    let mut content = Column::new().push(title).spacing(4.0);
     if let Some(hint) = hint {
-        let font = crate::ui::theme::SANS;
-        content = content.push(ui.centered(ui.say(hint), size::SMALL, font, colors.faint));
+        content = content.push(ui.hint(hint));
     }
-    container(content)
-        .center_x(Fill)
-        .height(Shrink)
-        .padding([28.0, 20.0])
-        .into()
+    container(content).padding([16.0, 20.0]).into()
 }

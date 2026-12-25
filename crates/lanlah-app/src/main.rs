@@ -74,7 +74,8 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         id: Some("lanlah".to_owned()),
         default_font: theme::SANS,
         default_text_size: Pixels(theme::size::BODY),
-        antialiasing: settings.graphics.antialiasing,
+        // Everything that is not a rectangle smooths its own edges.
+        antialiasing: false,
         vsync: settings.graphics.vsync,
         ..iced::Settings::default()
     };

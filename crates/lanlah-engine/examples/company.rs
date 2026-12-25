@@ -23,7 +23,6 @@ use tokio::time::sleep;
 struct Character {
     name: &'static str,
     about: &'static str,
-    hue: u16,
     greeting: &'static str,
     answers: [&'static str; 3],
 }
@@ -32,7 +31,6 @@ const CAST: [Character; 4] = [
     Character {
         name: "Salim Al Harthy",
         about: "Building things that spin",
-        hue: 222,
         greeting: "Hey! Good to see you here 👋",
         answers: [
             "Sounds good to me",
@@ -43,21 +41,18 @@ const CAST: [Character; 4] = [
     Character {
         name: "نورة",
         about: "قهوة ثم كل شيء آخر",
-        hue: 335,
         greeting: "أهلًا وسهلًا! كيف حالك اليوم؟",
         answers: ["تمام، اتفقنا", "فكرة جميلة 😍", "سأجرب ذلك الليلة"],
     },
     Character {
         name: "Maya",
         about: "",
-        hue: 140,
         greeting: "hiii",
         answers: ["ok!", "lol same", "on it 🔥"],
     },
     Character {
         name: "عمر البلوشي",
         about: "Backend in the morning, football in the evening",
-        hue: 42,
         greeting: "السلام عليكم، جربت النسخة الجديدة؟",
         answers: ["صحيح، حتى أنا لاحظت", "good point", "دقيقة وأرجع لك"],
     },
@@ -126,7 +121,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut settings = Settings::default();
         character.name.clone_into(&mut settings.profile.name);
         character.about.clone_into(&mut settings.profile.about);
-        settings.profile.hue = Some(character.hue);
         settings.network.ignored.clone_from(&ignored);
         let (engine, mut events) = Engine::start(paths, settings)?;
         let Some(Event::Ready(ready)) = events.blocking_recv() else {

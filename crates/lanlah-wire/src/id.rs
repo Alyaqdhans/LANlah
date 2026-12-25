@@ -95,12 +95,6 @@ impl PeerId {
         let text = self.to_string();
         format!("{}-{}", &text[..4], &text[4..8])
     }
-
-    /// A stable value in `0..360`, handy for picking a default avatar colour.
-    #[must_use]
-    pub fn hue(&self) -> u16 {
-        u16::from_le_bytes([self.0[0], self.0[1]]) % 360
-    }
 }
 
 impl ConversationId {

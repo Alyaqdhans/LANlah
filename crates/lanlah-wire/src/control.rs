@@ -17,8 +17,6 @@ pub struct Profile {
     pub name: String,
     /// Free text about the person.
     pub about: String,
-    /// Accent colour as a hue in degrees.
-    pub hue: u16,
     /// Picture, fetched by hash.
     pub avatar: Option<BlobHash>,
 }
@@ -30,7 +28,6 @@ impl Profile {
     pub fn sanitized(mut self) -> Self {
         self.name = clean(&self.name, MAX_NAME);
         self.about = clean(&self.about, MAX_ABOUT);
-        self.hue %= 360;
         self
     }
 }
@@ -166,12 +163,10 @@ mod tests {
         let profile = Profile {
             name: format!("  a\u{7}b\n{}", "c".repeat(500)),
             about: String::new(),
-            hue: 65_535,
             avatar: None,
         }
         .sanitized();
         assert_eq!(profile.name.chars().count(), MAX_NAME);
         assert!(profile.name.starts_with("abc"));
-        assert!(profile.hue < 360);
     }
 }

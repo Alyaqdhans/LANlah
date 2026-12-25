@@ -505,7 +505,6 @@ impl Actor {
         Profile {
             name: own.name.clone(),
             about: own.about.clone(),
-            hue: own.hue.unwrap_or_else(|| self.me.hue()),
             avatar: None,
         }
         .sanitized()

@@ -2,56 +2,45 @@
 
 use std::time::Duration;
 
-use iced::widget::{Space, container, tooltip};
-use iced::{Border, Center, Fill, Shrink};
+use iced::widget::{container, tooltip};
 
+use super::block::Block;
+use super::choices::Choices;
 use super::field::{Field, Frame};
 use super::icon::Icon;
 use super::line::Line;
-use super::theme::{MEDIUM, SEMIBOLD, radius, size};
+use super::theme::{MEDIUM, size};
 use super::tile::{Look, Tile};
 use super::{Element, Ui, filled};
 
-/// What a button is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tone {
-    /// The thing most people want.
-    Primary,
-    /// Anything else.
-    Plain,
-    /// Destroys something.
-    Danger,
-}
+/// Height of words that can be pressed.
+const WORD: f32 = 36.0;
 
-/// Height of buttons and inputs.
-pub(crate) const HEIGHT: f32 = 36.0;
-
-/// A button with a label. It is inactive without a message.
+/// The one thing to do next. It becomes a solid block once it can be pressed.
 pub(crate) fn button<'a, Message: Clone + 'a>(
     ui: &Ui,
-    tone: Tone,
+    label: impl Into<String>,
+    on_press: Option<Message>,
+) -> Block<'a, Message> {
+    Block::new(ui, Line::new(label).font(MEDIUM), on_press)
+}
+
+/// Something else that can be done.
+pub(crate) fn word<'a, Message: Clone + 'a>(
+    ui: &Ui,
     label: impl Into<String>,
     on_press: Option<Message>,
 ) -> Tile<'a, Message> {
-    let colors = ui.colors;
-    let look = match tone {
-        _ if on_press.is_none() => Look {
-            idle: Some(colors.active),
-            text: Some(colors.faint),
-            radius: radius::MEDIUM,
+    let look = if on_press.is_some() {
+        Look::word(&ui.colors)
+    } else {
+        Look {
+            text: Some(ui.colors.faint),
             ..Look::default()
-        },
-        Tone::Primary => Look::solid(colors.accent, colors.on_accent, colors.dark),
-        Tone::Plain => Look::outlined(&colors),
-        Tone::Danger => Look::solid(
-            colors.danger,
-            super::theme::readable_on(colors.danger),
-            colors.dark,
-        ),
+        }
     };
     Tile::new(Line::new(label).font(MEDIUM), look)
-        .height(HEIGHT)
-        .padding([0.0, 16.0])
+        .height(WORD)
         .centered()
         .on_press_maybe(on_press)
 }
@@ -62,7 +51,8 @@ pub(crate) fn icon_button<'a, Message: Clone + 'a>(
     icon: Icon,
     size: f32,
 ) -> Tile<'a, Message> {
-    Tile::new(icon.inherit((size * 0.55).round()), Look::ghost(&ui.colors))
+    let icon = icon.inherit((size * 0.5).round().min(21.0));
+    Tile::new(icon, Look::ghost(&ui.colors))
         .width(size)
         .height(size)
         .centered()
@@ -78,55 +68,16 @@ pub(crate) fn tip<'a, Message: 'a>(
     explanation: impl Into<String>,
     side: Side,
 ) -> Element<'a, Message> {
-    let bubble = container(
-        Line::new(explanation)
-            .size(size::SMALL)
-            .color(ui.colors.window),
-    )
-    .padding([5.0, 9.0])
-    .style(filled(ui.colors.text, radius::SMALL, None));
+    let text = Line::new(explanation)
+        .size(size::SMALL)
+        .color(ui.colors.sheet);
+    let bubble = container(text)
+        .padding([5.0, 10.0])
+        .style(filled(ui.colors.ink));
     tooltip(content, bubble, side)
         .gap(6.0)
         .padding(0.0)
         .delay(Duration::from_millis(350))
-        .into()
-}
-
-/// Turns something on and off.
-pub(crate) fn switch<'a, Message: Clone + 'a>(
-    ui: &Ui,
-    on: bool,
-    message: Message,
-) -> Element<'a, Message> {
-    let colors = ui.colors;
-    let fill = if on {
-        colors.accent
-    } else {
-        colors.switch_off()
-    };
-    let knob = container(Space::new().width(16.0).height(16.0)).style(filled(
-        if on {
-            colors.on_accent
-        } else {
-            iced::Color::WHITE
-        },
-        8.0,
-        None,
-    ));
-    let (near, far) = (3.0, 19.0);
-    let padding = if on {
-        ui.pad(3.0, near, 3.0, far)
-    } else {
-        ui.pad(3.0, far, 3.0, near)
-    };
-    let look = Look {
-        idle: Some(fill),
-        radius: 11.0,
-        ..Look::default()
-    };
-    Tile::new(knob, look)
-        .padding(padding)
-        .on_press(message)
         .into()
 }
 
@@ -135,105 +86,42 @@ pub(crate) fn segmented<'a, Message: Clone + 'a>(
     ui: &Ui,
     choices: impl IntoIterator<Item = (&'a str, bool, Message)>,
 ) -> Element<'a, Message> {
-    let colors = ui.colors;
-    let segments = choices.into_iter().map(|(label, selected, message)| {
-        let look = Look {
-            pressed: Some(if colors.dark {
-                colors.active
-            } else {
-                colors.surface
-            }),
-            hovered: Some(colors.hover),
-            text: Some(colors.muted),
-            text_hovered: Some(colors.text),
-            border: selected.then_some(colors.border),
-            radius: radius::SMALL,
-            ..Look::default()
-        };
-        Tile::new(Line::new(label).size(size::SMALL + 0.5).font(MEDIUM), look)
-            .height(HEIGHT - 8.0)
-            .padding([0.0, 14.0])
-            .centered()
-            .selected(selected)
-            .on_press(message)
-            .into()
-    });
-    container(ui.row(segments).spacing(2.0))
-        .padding(4.0)
-        .style(filled(colors.raised, radius::MEDIUM, None))
-        .into()
+    let mut chosen = None;
+    let words: Vec<Element<'a, Message>> = choices
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, is_chosen, message))| {
+            if is_chosen {
+                chosen = Some(index);
+            }
+            // The weight stays the same, or everything would shift.
+            Tile::new(Line::new(label).font(MEDIUM), Look::word(&ui.colors))
+                .height(WORD)
+                .centered()
+                .selected(is_chosen)
+                .on_press(message)
+                .into()
+        })
+        .collect();
+    Choices::new(ui.row(words).spacing(24.0), chosen, ui.colors.line).into()
 }
 
-/// A number that wants attention.
-pub(crate) fn badge<'a, Message: 'a>(ui: &Ui, count: u32, quiet: bool) -> Element<'a, Message> {
-    let colors = ui.colors;
-    let label = if count > 99 {
-        "99+".to_owned()
-    } else {
-        count.to_string()
-    };
-    let (fill, text) = if quiet {
-        (colors.active, colors.muted)
-    } else {
-        (colors.accent, colors.on_accent)
-    };
-    container(Line::new(label).size(11.0).font(SEMIBOLD).color(text))
-        .center_y(18.0)
-        .align_x(Center)
-        .width(Shrink)
-        .padding([0.0, 6.0])
-        .style(filled(fill, 9.0, None))
-        .into()
-}
-
-/// Puts a text field into a box that lights up while it is being used.
-pub(crate) fn boxed<'a, Message: Clone + 'a>(
+/// Puts a text field on a line that becomes stronger while it is being used.
+pub(crate) fn lined<'a, Message: Clone + 'a>(
     ui: &Ui,
     field: Field<'a, Message>,
 ) -> Field<'a, Message> {
-    let colors = ui.colors;
     field.framed(Frame {
-        padding: [8.0, 12.0].into(),
-        radius: radius::MEDIUM,
-        fill: colors.raised,
-        border: colors.border,
-        focused: colors.accent,
+        padding: [9.0, 0.0].into(),
+        resting: Some(ui.colors.faint),
+        focused: ui.colors.line,
     })
 }
 
-/// A box around related things.
-pub(crate) fn card<'a, Message: 'a>(
+/// The surface of small things that lie on the sheet.
+pub(crate) fn raised<'a, Message: 'a>(
     ui: &Ui,
     content: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message, iced::Theme, crate::render::Renderer> {
-    let colors = ui.colors;
-    container(content)
-        .width(Fill)
-        .style(move |_| container::Style {
-            background: Some(colors.raised.scale_alpha(0.55).into()),
-            border: Border {
-                color: colors.border,
-                width: 1.0,
-                radius: radius::LARGE.into(),
-            },
-            ..container::Style::default()
-        })
-}
-
-/// The box menus and dialogs are in.
-pub(crate) fn sheet<'a, Message: 'a>(
-    ui: &Ui,
-    content: impl Into<Element<'a, Message>>,
-) -> container::Container<'a, Message, iced::Theme, crate::render::Renderer> {
-    let colors = ui.colors;
-    container(content).style(move |_| container::Style {
-        background: Some(colors.floating.into()),
-        border: Border {
-            color: colors.border,
-            width: 1.0,
-            radius: radius::LARGE.into(),
-        },
-        shadow: colors.shadow(),
-        ..container::Style::default()
-    })
+    container(content).style(filled(ui.colors.raised))
 }

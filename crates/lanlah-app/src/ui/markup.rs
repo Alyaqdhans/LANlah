@@ -89,7 +89,34 @@ fn paragraphs(text: &str, blocks: &mut Vec<Block>) {
 pub(crate) fn inline(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     style(text, &Span::default(), &mut spans);
-    spans
+    close_words(spans)
+}
+
+/// Lets styles end where words do, in text written from right to left. The text
+/// layout puts the pieces of such a word in the wrong order otherwise, for
+/// instance a comma right behind a bold word. Letters are joined there, so a
+/// style for half a word would not look right anyway.
+fn close_words(spans: Vec<Span>) -> Vec<Span> {
+    let mut closed: Vec<Span> = Vec::with_capacity(spans.len());
+    for mut span in spans {
+        if let Some(previous) = closed.last_mut()
+            && previous.text.chars().next_back().is_some_and(is_rtl)
+        {
+            let end = span.text.find(char::is_whitespace);
+            let rest = span.text.split_off(end.unwrap_or(span.text.len()));
+            previous.text.push_str(&span.text);
+            span.text = rest;
+        }
+        if !span.text.is_empty() {
+            closed.push(span);
+        }
+    }
+    closed
+}
+
+/// Whether a character belongs to a script that is written from right to left.
+const fn is_rtl(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
 }
 
 /// Turns a style on.
@@ -307,6 +334,18 @@ mod tests {
         assert_eq!(spell("~~old~~ _new_"), ["s:old", ": ", "i:new"]);
         assert_eq!(spell("**مهم** جدًا"), ["b:مهم", ": جدًا"]);
         assert_eq!(spell("***both***"), ["bi:both"]);
+    }
+
+    #[test]
+    fn arabic_words_have_one_style() {
+        assert_eq!(
+            spell("يوم **الجمعة**، سأحضر"),
+            [":يوم ", "b:الجمعة،", ": سأحضر"]
+        );
+        assert_eq!(spell("ال**مهم** هنا"), [":المهم", ": هنا"]);
+        assert_eq!(spell("**مهم**"), ["b:مهم"]);
+        assert_eq!(spell("**(مهم)**. ثم"), ["b:(مهم)", ":. ثم"]);
+        assert_eq!(spell("`cables`، ثم"), ["c:cables", ":، ثم"]);
     }
 
     #[test]

@@ -104,6 +104,8 @@ pub(crate) enum Row {
         index: usize,
         /// Whether the author and time are shown.
         is_head: bool,
+        /// Whether the next post does not belong to it.
+        is_tail: bool,
     },
 }
 
@@ -123,7 +125,8 @@ pub(crate) struct Chat {
     /// Where the timeline was last told to go.
     pub(crate) steer: (u64, Target),
     pub(crate) sight: Sight,
-    /// Messages after this were unread when the conversation was opened.
+    /// Messages after this were unread when the conversation was opened. This is
+    /// where the user left off, so it stays until they leave again.
     pub(crate) unread_since: Option<Timestamp>,
     /// Messages that arrived below what is in sight.
     pub(crate) missed: u32,
@@ -355,9 +358,6 @@ impl Chat {
             if !is_outside && !is_known {
                 self.posts.insert(position, post);
             }
-            if is_mine && is_last {
-                self.unread_since = None;
-            }
         }
         if self.sight.at_end && !self.has_newer {
             self.drop_oldest();
@@ -452,9 +452,14 @@ impl Chat {
                     && !is_reply(post)
                     && post.entry.time.since(p.entry.time) < TOGETHER
             });
+            let is_head = is_new_day || is_first_unread || !continues;
+            if !is_head && let Some((_, Row::Post { is_tail, .. })) = rows.last_mut() {
+                *is_tail = false;
+            }
             let row = Row::Post {
                 index,
-                is_head: is_new_day || is_first_unread || !continues,
+                is_head,
+                is_tail: true,
             };
             rows.push((key(post.entry.id), row));
             previous = Some(post);
@@ -562,6 +567,11 @@ mod tests {
             })
             .collect();
         assert_eq!(heads, [true, false, true, false, true]);
+        let tails = chat.rows(ME).into_iter().filter_map(|(_, row)| match row {
+            Row::Post { is_tail, .. } => Some(is_tail),
+            _ => None,
+        });
+        assert!(tails.eq([false, true, false, true, true]));
         assert_eq!(chat.rows(ME)[0].1, Row::Day(0));
     }
 
@@ -580,8 +590,10 @@ mod tests {
                 flash: false
             }
         );
-        // Answering makes the line disappear.
+        // It stays while the user answers, or everything would jump.
         chat.take(vec![entry(4, ME, 8)], Vec::new(), ME);
+        assert_eq!(chat.rows(ME)[3].1, Row::New);
+        chat.leave();
         assert!(!chat.rows(ME).iter().any(|(_, row)| *row == Row::New));
     }
 

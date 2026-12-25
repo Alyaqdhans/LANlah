@@ -1,7 +1,8 @@
 //! Colours, sizes and fonts.
 //!
-//! Every colour on screen comes from [`Colors`], so light and dark stay
-//! consistent and nothing is left behind when the theme changes.
+//! There are two colours: what everything is written with and the line. All the
+//! others are mixed from the sheet they lie on, so light and dark stay
+//! consistent. Red and green only appear where something failed or worked.
 
 #![expect(
     clippy::unreadable_literal,
@@ -10,25 +11,31 @@
 
 use iced::font::{Family, Weight};
 use iced::theme::Palette;
-use iced::{Color, Font, Shadow, Theme, Vector, color};
-use lanlah_engine::settings::Accent;
+use iced::{Color, Font, Theme, color};
+use lanlah_engine::settings::{Sheet, Wire};
 
 /// Regular text.
-pub(crate) const SANS: Font = weight(Weight::Normal);
-/// Names and buttons.
-pub(crate) const MEDIUM: Font = weight(Weight::Medium);
-/// Headings.
-pub(crate) const SEMIBOLD: Font = weight(Weight::Semibold);
+pub(crate) const SANS: Font = font("LANlah Sans", Weight::Normal);
+/// Buttons, and whatever is chosen.
+pub(crate) const MEDIUM: Font = font("LANlah Sans", Weight::Medium);
 /// Emphasis inside messages.
-pub(crate) const BOLD: Font = weight(Weight::Bold);
+pub(crate) const BOLD: Font = font("LANlah Sans", Weight::Bold);
+/// Large letters, numbers and titles. The larger they are, the lighter.
+pub(crate) const DISPLAY: Font = font("LANlah Display", Weight::Normal);
+/// Names.
+pub(crate) const NAME: Font = font("LANlah Display", Weight::Medium);
+/// Names that want attention.
+pub(crate) const LOUD: Font = font("LANlah Display", Weight::Semibold);
 /// Code.
 pub(crate) const MONO: Font = Font::with_name("LANlah Mono");
 /// Emoji on their own. In other text they are found without this.
 pub(crate) const EMOJI: Font = Font::with_name(super::fonts::EMOJI);
+/// Emoji in the colour of the text.
+pub(crate) const EMBLEM: Font = Font::with_name(super::fonts::EMBLEM);
 
-const fn weight(weight: Weight) -> Font {
+const fn font(family: &'static str, weight: Weight) -> Font {
     Font {
-        family: Family::Name("LANlah Sans"),
+        family: Family::Name(family),
         weight,
         ..Font::DEFAULT
     }
@@ -36,26 +43,18 @@ const fn weight(weight: Weight) -> Font {
 
 /// Text sizes.
 pub(crate) mod size {
-    /// Times, badges and hints.
-    pub(crate) const TINY: f32 = 11.5;
+    /// Times and remarks.
+    pub(crate) const TINY: f32 = 12.0;
     /// Secondary text.
-    pub(crate) const SMALL: f32 = 12.5;
+    pub(crate) const SMALL: f32 = 13.0;
     /// Everything else.
-    pub(crate) const BODY: f32 = 14.0;
-    /// Titles of panels and dialogs.
-    pub(crate) const TITLE: f32 = 16.0;
-    /// Titles of pages.
-    pub(crate) const HEADING: f32 = 21.0;
-}
-
-/// Corner radii.
-pub(crate) mod radius {
-    /// Badges and small buttons.
-    pub(crate) const SMALL: f32 = 6.0;
-    /// Rows, inputs and buttons.
-    pub(crate) const MEDIUM: f32 = 9.0;
-    /// Cards, menus and dialogs.
-    pub(crate) const LARGE: f32 = 13.0;
+    pub(crate) const BODY: f32 = 15.0;
+    /// Names that want attention.
+    pub(crate) const LOUD: f32 = 17.5;
+    /// The conversation that is open.
+    pub(crate) const TITLE: f32 = 23.0;
+    /// What a dialog or page is about.
+    pub(crate) const LARGE: f32 = 32.0;
 }
 
 /// Every colour of the interface.
@@ -63,137 +62,77 @@ pub(crate) mod radius {
 pub(crate) struct Colors {
     /// Whether this is a dark theme.
     pub(crate) dark: bool,
-    /// Behind the sidebar.
-    pub(crate) window: Color,
-    /// Behind conversations and settings.
-    pub(crate) surface: Color,
-    /// Behind inputs and cards.
+    /// What everything is written on.
+    pub(crate) sheet: Color,
+    /// Menus and dialogs, which lie on the sheet.
     pub(crate) raised: Color,
-    /// Behind menus and dialogs, which float above everything.
-    pub(crate) floating: Color,
     /// Laid over whatever the pointer is on.
     pub(crate) hover: Color,
-    /// Laid over whatever is pressed or selected.
-    pub(crate) active: Color,
-    /// Separates areas.
-    pub(crate) border: Color,
-    /// Primary text.
-    pub(crate) text: Color,
-    /// Secondary text.
+    /// Laid over whatever is pressed, or has its menu open.
+    pub(crate) pressed: Color,
+    /// Laid over what is behind a dialog.
+    pub(crate) veil: Color,
+    /// Text and icons.
+    pub(crate) ink: Color,
+    /// Text and icons that stand back.
     pub(crate) muted: Color,
-    /// Placeholders and disabled controls.
+    /// What cannot be used, and lines nobody has to see.
     pub(crate) faint: Color,
-    /// Buttons and highlights.
-    pub(crate) accent: Color,
-    /// Text and icons on [`Colors::accent`].
-    pub(crate) on_accent: Color,
-    /// Links and selected icons.
-    pub(crate) accent_text: Color,
-    /// Tints selections.
-    pub(crate) accent_soft: Color,
-    /// Good news and people who are online.
-    pub(crate) success: Color,
-    /// People who are idle, and warnings.
-    pub(crate) warning: Color,
-    /// Errors, and buttons that destroy something.
-    pub(crate) danger: Color,
-    /// Dims the window behind a dialog.
-    pub(crate) scrim: Color,
+    /// The line, and whatever hangs on it.
+    pub(crate) line: Color,
+    /// Text and icons on [`Colors::line`].
+    pub(crate) on_line: Color,
+    /// Behind selected text.
+    pub(crate) selection: Color,
+    /// Something worked.
+    pub(crate) good: Color,
+    /// Something failed, or destroys something.
+    pub(crate) bad: Color,
 }
 
 impl Colors {
-    /// The colours for a theme and accent.
-    pub(crate) fn new(dark: bool, accent: Accent) -> Self {
-        let (on_light, on_dark) = accent_colors(accent);
-        let accent = if dark { on_dark } else { on_light };
-        if dark {
-            Self {
-                dark,
-                window: color!(0x111216),
-                surface: color!(0x17181d),
-                raised: color!(0x20222a),
-                floating: color!(0x24262f),
-                hover: Color::from_rgba8(255, 255, 255, 0.045),
-                active: Color::from_rgba8(255, 255, 255, 0.085),
-                border: Color::from_rgba8(255, 255, 255, 0.075),
-                text: color!(0xeceef3),
-                muted: color!(0xa0a5b3),
-                faint: color!(0x6d7281),
-                accent,
-                on_accent: readable_on(accent),
-                accent_text: mix(accent, Color::WHITE, 0.25),
-                accent_soft: accent.scale_alpha(0.22),
-                success: color!(0x3fbf82),
-                warning: color!(0xe6a93c),
-                danger: color!(0xf0565d),
-                scrim: Color::from_rgba8(0, 0, 0, 0.55),
-            }
+    /// The colours for a theme.
+    pub(crate) fn new(dark: bool, sheet: Sheet, wire: Wire) -> Self {
+        let (day, night) = sheet_colors(sheet);
+        // By day the dark sheet writes on the light one, by night the other way
+        // round.
+        let (sheet, ink) = if dark {
+            (night, mix(night, Color::WHITE, 0.9))
         } else {
-            Self {
-                dark,
-                window: color!(0xf1f2f6),
-                surface: color!(0xffffff),
-                raised: color!(0xf4f5f8),
-                floating: color!(0xffffff),
-                hover: Color::from_rgba8(20, 24, 44, 0.045),
-                active: Color::from_rgba8(20, 24, 44, 0.085),
-                border: Color::from_rgba8(20, 24, 44, 0.11),
-                text: color!(0x191b22),
-                muted: color!(0x5a6070),
-                faint: color!(0x8b91a0),
-                accent,
-                on_accent: readable_on(accent),
-                accent_text: mix(accent, Color::BLACK, 0.12),
-                accent_soft: accent.scale_alpha(0.14),
-                success: color!(0x1f9d61),
-                warning: color!(0xb97a0a),
-                danger: color!(0xd93a42),
-                scrim: Color::from_rgba8(20, 22, 34, 0.38),
-            }
-        }
-    }
-
-    /// The colour of somebody's avatar and name.
-    pub(crate) fn person(&self, hue: u16) -> Color {
-        let (saturation, mut lightness, step) = if self.dark {
-            (0.6, 0.62, 0.02)
-        } else {
-            (0.62, 0.44, -0.02)
+            (day, mix(night, Color::BLACK, 0.25))
         };
-        loop {
-            let color = from_hsl(f32::from(hue % 360), saturation, lightness);
-            if !(0.15..0.9).contains(&lightness) || contrast(color, self.surface) >= 4.5 {
-                return color;
-            }
-            lightness += step;
-        }
-    }
-
-    /// The colour behind somebody's initials, which are white.
-    pub(crate) fn avatar(&self, hue: u16) -> Color {
-        let saturation = if self.dark { 0.5 } else { 0.58 };
-        let mut lightness = 0.56;
-        loop {
-            let color = from_hsl(f32::from(hue % 360), saturation, lightness);
-            // Yellow and green look brighter than blue of the same lightness.
-            if lightness < 0.2 || contrast(color, Color::WHITE) >= 3.4 {
-                return color;
-            }
-            lightness -= 0.02;
-        }
-    }
-
-    /// The track of a switch that is off.
-    pub(crate) fn switch_off(&self) -> Color {
-        mix(self.surface, self.muted, if self.dark { 0.4 } else { 0.55 })
-    }
-
-    /// The shadow of menus and dialogs.
-    pub(crate) fn shadow(&self) -> Shadow {
-        Shadow {
-            color: Color::from_rgba8(0, 0, 0, if self.dark { 0.45 } else { 0.18 }),
-            offset: Vector::new(0.0, 6.0),
-            blur_radius: 24.0,
+        let line = if wire == Wire::Silver {
+            ink
+        } else {
+            wire_color(wire, dark)
+        };
+        Self {
+            dark,
+            sheet,
+            raised: if dark {
+                mix(sheet, Color::WHITE, 0.065)
+            } else {
+                mix(sheet, Color::WHITE, 0.62)
+            },
+            hover: ink.scale_alpha(0.06),
+            pressed: ink.scale_alpha(0.115),
+            veil: sheet.scale_alpha(0.7),
+            ink,
+            muted: mix(ink, sheet, if dark { 0.34 } else { 0.3 }),
+            faint: mix(ink, sheet, 0.62),
+            line,
+            on_line: sheet,
+            selection: line.scale_alpha(0.28),
+            good: if dark {
+                color!(0x6fd3a0)
+            } else {
+                color!(0x146b47)
+            },
+            bad: if dark {
+                color!(0xff8590)
+            } else {
+                color!(0xab1235)
+            },
         }
     }
 
@@ -206,29 +145,38 @@ impl Colors {
                 "LANlah light"
             },
             Palette {
-                background: self.surface,
-                text: self.text,
-                primary: self.accent,
-                success: self.success,
-                warning: self.warning,
-                danger: self.danger,
+                background: self.sheet,
+                text: self.ink,
+                primary: self.line,
+                success: self.good,
+                warning: self.line,
+                danger: self.bad,
             },
         )
     }
 }
 
-/// An accent on light and on dark surfaces.
-pub(crate) fn accent_colors(accent: Accent) -> (Color, Color) {
-    match accent {
-        Accent::Indigo => (color!(0x5557e0), color!(0x6c6ef5)),
-        Accent::Blue => (color!(0x1d6fe0), color!(0x3d8bfa)),
-        Accent::Teal => (color!(0x0c8580), color!(0x24b3aa)),
-        Accent::Green => (color!(0x1c8a50), color!(0x35b26f)),
-        Accent::Amber => (color!(0xa9700a), color!(0xe3a63a)),
-        Accent::Orange => (color!(0xc9540f), color!(0xf07f45)),
-        Accent::Rose => (color!(0xcf3563), color!(0xef5f8d)),
-        Accent::Graphite => (color!(0x474d5c), color!(0x9aa2b4)),
+/// A sheet by day and by night.
+fn sheet_colors(sheet: Sheet) -> (Color, Color) {
+    match sheet {
+        Sheet::Verdigris => (color!(0xdfe5e0), color!(0x182120)),
+        Sheet::Night => (color!(0xe2e4ec), color!(0x1b1d26)),
+        Sheet::Umber => (color!(0xeae4db), color!(0x231e1b)),
+        Sheet::Graphite => (color!(0xe5e6e5), color!(0x1c1d1e)),
     }
+}
+
+/// A line on a dark or a light sheet.
+pub(crate) fn wire_color(wire: Wire, dark: bool) -> Color {
+    let (by_day, by_night) = match wire {
+        Wire::Copper => (color!(0x9f4417), color!(0xe98b55)),
+        Wire::Silver => (color!(0x1c2121), color!(0xe8e9e9)),
+        Wire::Brass => (color!(0x735300), color!(0xd9b45b)),
+        Wire::Cobalt => (color!(0x2b46c4), color!(0x93a8ff)),
+        Wire::Jade => (color!(0x0b6644), color!(0x63cb9b)),
+        Wire::Rose => (color!(0xa92158), color!(0xf08aa8)),
+    };
+    if dark { by_night } else { by_day }
 }
 
 /// Blends `amount` of `other` into `base`.
@@ -242,38 +190,19 @@ pub(crate) fn mix(base: Color, other: Color, amount: f32) -> Color {
     }
 }
 
-/// Black or white, whichever is easier to read on `background`.
-pub(crate) fn readable_on(background: Color) -> Color {
-    if contrast(background, Color::WHITE) >= 3.2 {
-        Color::WHITE
-    } else {
-        color!(0x14151a)
-    }
-}
-
-/// The contrast ratio of two opaque colours as defined by WCAG.
-fn contrast(a: Color, b: Color) -> f32 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-fn luminance(color: Color) -> f32 {
-    let [r, g, b, _] = color.into_linear();
-    0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-fn from_hsl(hue: f32, saturation: f32, lightness: f32) -> Color {
-    let chroma = saturation * lightness.min(1.0 - lightness);
-    let channel = |n: f32| {
-        let k = (n + hue / 30.0) % 12.0;
-        lightness - chroma * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
-    };
-    Color::from_rgb(channel(0.0), channel(8.0), channel(4.0))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The contrast ratio of two opaque colours as defined by WCAG.
+    fn contrast(a: Color, b: Color) -> f32 {
+        let luminance = |color: Color| {
+            let [r, g, b, _] = color.into_linear();
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        };
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
 
     fn on(background: Color, overlay: Color) -> Color {
         Color {
@@ -283,46 +212,43 @@ mod tests {
     }
 
     #[test]
-    fn text_is_readable_in_every_theme() {
+    fn everything_is_readable_on_every_sheet() {
         for dark in [false, true] {
-            for accent in Accent::ALL {
-                let c = Colors::new(dark, accent);
-                for surface in [c.window, c.surface, c.raised, c.floating] {
-                    assert!(contrast(c.text, surface) >= 10.0, "text {dark} {accent:?}");
-                    assert!(contrast(c.muted, surface) >= 4.5, "muted {dark} {accent:?}");
-                    assert!(
-                        contrast(c.accent_text, surface) >= 4.0,
-                        "link {dark} {accent:?}"
-                    );
-                    assert!(contrast(c.danger, surface) >= 3.9, "danger {dark}");
-                    let selected = on(surface, c.active);
-                    assert!(contrast(c.text, selected) >= 9.0, "selected {dark}");
+            for sheet in Sheet::ALL {
+                for wire in Wire::ALL {
+                    let c = Colors::new(dark, sheet, wire);
+                    let name = format!("{sheet:?}, {wire:?}, dark: {dark}");
+                    let check = |what: &str, text, behind, least: f32| {
+                        let ratio = contrast(text, behind);
+                        assert!(ratio >= least, "{what} on {name}: {ratio}");
+                    };
+                    for behind in [c.sheet, c.raised] {
+                        check("ink", c.ink, behind, 11.0);
+                        check("ink under the pointer", c.ink, on(behind, c.pressed), 7.0);
+                        check("muted", c.muted, behind, 4.5);
+                        check("muted under the pointer", c.muted, on(behind, c.hover), 4.5);
+                        check("line", c.line, behind, 4.5);
+                        check("good", c.good, behind, 4.5);
+                        check("bad", c.bad, behind, 4.5);
+                        check("selected text", c.ink, on(behind, c.selection), 5.0);
+                    }
+                    check("a button", c.on_line, c.line, 4.5);
                 }
-                assert!(
-                    contrast(c.on_accent, c.accent) >= 3.2,
-                    "button {dark} {accent:?}"
-                );
             }
         }
     }
 
     #[test]
-    fn names_are_readable_in_every_hue() {
+    fn failure_does_not_look_like_the_line() {
         for dark in [false, true] {
-            let c = Colors::new(dark, Accent::Indigo);
-            for hue in 0..360 {
-                let ratio = contrast(c.person(hue), c.surface);
-                assert!(ratio >= 4.4, "hue {hue}, dark {dark}: {ratio}");
-                let initials = contrast(c.avatar(hue), Color::WHITE);
-                assert!(initials >= 3.2, "avatar {hue}, dark {dark}: {initials}");
+            for wire in Wire::ALL {
+                let c = Colors::new(dark, Sheet::default(), wire);
+                let distance = (c.bad.r - c.line.r).abs()
+                    + (c.bad.g - c.line.g).abs()
+                    + (c.bad.b - c.line.b).abs();
+                // Rose is a choice; there, words and icons have to do.
+                assert!(distance > 0.2 || wire == Wire::Rose, "{wire:?}: {distance}");
             }
         }
-    }
-
-    #[test]
-    fn hues_are_converted_correctly() {
-        assert_eq!(from_hsl(0.0, 1.0, 0.5), Color::from_rgb(1.0, 0.0, 0.0));
-        assert_eq!(from_hsl(120.0, 1.0, 0.5), Color::from_rgb(0.0, 1.0, 0.0));
-        assert_eq!(from_hsl(240.0, 1.0, 0.5), Color::from_rgb(0.0, 0.0, 1.0));
     }
 }

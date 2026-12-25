@@ -114,7 +114,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::within(dir.path());
         assert_eq!(load_settings(&paths), Settings::default());
-        fs::write(paths.settings(), "[profile]\nname = \"Rayan\"\nhue = blue").unwrap();
+        fs::write(
+            paths.settings(),
+            "[profile]\nname = \"Rayan\"\nabout = nothing",
+        )
+        .unwrap();
         assert_eq!(load_settings(&paths), Settings::default());
         let kept = fs::read_to_string(dir.path().join("settings.damaged")).unwrap();
         assert!(kept.contains("Rayan"));

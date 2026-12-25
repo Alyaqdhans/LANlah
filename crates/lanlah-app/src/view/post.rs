@@ -1,23 +1,27 @@
 //! A single message, or something that happened in a group.
 
 use iced::widget::{Column, Space, container};
-use iced::{Bottom, Center, Fill, Padding, Shrink, Top};
+use iced::{Bottom, Fill, Shrink, Top};
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::op::Body;
 use lanlah_engine::{Content, Quote, Reaction};
 
-use super::avatar;
+use super::INDENT;
 use crate::app::chat::{Chat, Post};
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
-use crate::ui::controls::{Side, icon_button, sheet, tip};
-use crate::ui::floating::Place;
+use crate::ui::controls::{Side, icon_button, raised, tip};
+use crate::ui::floating::Place as Spot;
+use crate::ui::hook::Hook;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
+use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::markup::{self, Block};
 use crate::ui::prose::Prose;
-use crate::ui::theme::{EMOJI, MEDIUM, SEMIBOLD, radius, size};
+use crate::ui::switchboard::EDGE;
+use crate::ui::theme::{EMOJI, LOUD, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::wire::THIN;
 use crate::ui::{Element, filled, icons};
 
 /// Reactions offered right away.
@@ -25,29 +29,62 @@ pub(super) const QUICK: [&str; 3] = ["👍", "❤️", "😂"];
 /// Size of messages that are nothing but emoji.
 const JUMBO: f32 = 38.0;
 /// Longest line of text.
-const COLUMN: f32 = 860.0;
-/// People whose picture is shown below what they have read.
+const MEASURE: f32 = 640.0;
+/// People whose letter is shown at the message they have read last.
 const READERS: usize = 6;
+/// Size of buttons in the toolbar.
+const TOOL: f32 = 34.0;
+
+/// Where a post is among its neighbours.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Place {
+    /// Whether it is the first one by its author in a row.
+    pub(super) is_head: bool,
+    /// Whether it is the last one.
+    pub(super) is_tail: bool,
+    /// Whether more than two people talk here.
+    pub(super) is_group: bool,
+}
 
 /// Shows an entry of the timeline.
 pub(super) fn view<'a>(
     app: &'a App,
     post: &'a Post,
-    is_head: bool,
+    place: Place,
     readers: &[PeerId],
 ) -> Element<'a, Message> {
+    let author = post.entry.author;
+    if let Content::Event(event) = &post.entry.content {
+        return happening(app, event, author);
+    }
+    let above = match (place.is_head, app.ui.compact) {
+        (true, false) => 20.0,
+        (true, true) => 10.0,
+        (false, false) => 7.0,
+        (false, true) => 3.0,
+    };
+    let body = body(app, post);
+    if author == app.me {
+        own(app, body, place, above, readers)
+    } else {
+        others(app, post, body, place, above, readers)
+    }
+}
+
+/// What was written, and what others think of it.
+fn body<'a>(
+    app: &'a App,
+    post: &'a Post,
+) -> Column<'a, Message, iced::Theme, crate::render::Renderer> {
     let ui = &app.ui;
-    let colors = &ui.colors;
     let entry = &post.entry;
-    let author = entry.author;
-    let mut body = Column::new()
-        .spacing(4.0)
-        .align_x(ui.start())
-        .max_width(COLUMN);
+    let is_mine = entry.author == app.me;
+    let side = if is_mine { ui.end() } else { ui.start() };
+    let mut body = Column::new().spacing(4.0).align_x(side).max_width(MEASURE);
     match &entry.content {
-        Content::Event(event) => return happening(app, event, author),
+        Content::Event(_) => {}
         Content::Deleted => body = body.push(aside(app, Phrase::MessageDeleted)),
-        Content::Message { .. } if app.is_blocked(author) => {
+        Content::Message { .. } if app.is_blocked(entry.author) => {
             body = body.push(aside(app, Phrase::BlockedMessage));
         }
         Content::Message { reply, edited, .. } => {
@@ -60,37 +97,84 @@ pub(super) fn view<'a>(
             }
         }
     }
+    body
+}
 
-    let picture = if ui.compact { 30.0 } else { 40.0 };
-    let gutter: Element<'a, Message> = if is_head {
-        let look = Look {
-            radius: picture / 2.0,
-            ..Look::default()
-        };
-        Tile::new(avatar(app, author, picture), look)
-            .on_press_at(move |area| Message::OpenMenu(Menu::Person(author), Place::Beside(area)))
-            .into()
-    } else {
-        Space::new().width(picture).into()
-    };
+/// Something the user has said. It hangs on a small line of its own.
+fn own<'a>(
+    app: &'a App,
+    body: impl Into<Element<'a, Message>>,
+    place: Place,
+    above: f32,
+    readers: &[PeerId],
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let mut parts = Vec::new();
+    if !readers.is_empty() {
+        parts.push(seen_by(app, readers));
+    }
+    parts.push(body.into());
+    let content = ui
+        .row(parts)
+        .spacing(14.0)
+        .align_y(Bottom)
+        .height(Shrink)
+        // Long messages do not begin at the letters of the others.
+        .padding(ui.pad(0.0, 0.0, 0.0, 60.0));
+    let hook = Hook::new(ui, content, above, place.is_head, place.is_tail);
+    container(hook)
+        .padding(ui.pad(0.0, EDGE, 0.0, INDENT))
+        .into()
+}
+
+/// Something somebody else has said. In a group it begins with their letter.
+fn others<'a>(
+    app: &'a App,
+    post: &'a Post,
+    body: impl Into<Element<'a, Message>>,
+    place: Place,
+    above: f32,
+    readers: &[PeerId],
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let author = post.entry.author;
     let mut content = Column::new().width(Fill).align_x(ui.start());
-    if is_head {
-        let name = Line::new(app.name(author))
-            .font(SEMIBOLD)
-            .color(colors.person(app.hue(author)));
+    if place.is_head && place.is_group {
+        let name = Line::new(app.name(author)).font(LOUD);
         let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
         let mut parts = vec![
             name.into(),
-            Line::new(time).size(size::TINY).color(colors.faint).into(),
+            Line::new(time)
+                .size(size::TINY)
+                .color(ui.colors.muted)
+                .into(),
         ];
-        if entry.pinned {
-            parts.push(icons::PIN.view(12.0, colors.faint).into());
+        if post.entry.pinned {
+            parts.push(icons::PIN.view(13.0, ui.colors.muted).into());
         }
-        content = content.push(ui.row(parts).spacing(8.0));
+        content = content.push(ui.row(parts).spacing(10.0));
     }
     content = content.push(body);
 
-    let mut parts = vec![gutter, content.into()];
+    let mut parts: Vec<Element<'a, Message>> = Vec::new();
+    if place.is_group {
+        let (letter, column) = if ui.compact {
+            (24.0, 34.0)
+        } else {
+            (46.0, 48.0)
+        };
+        parts.push(if place.is_head {
+            let letter = Letter::person(ui, &app.name(author), letter).width(column);
+            let tile = Tile::new(letter, Look::letter(&ui.colors)).on_press_at(move |area| {
+                Message::OpenMenu(Menu::Person(author), Spot::Beside(area))
+            });
+            // It begins where the name does.
+            container(tile).padding(ui.pad(4.0, 0.0, 0.0, 0.0)).into()
+        } else {
+            Space::new().width(column).into()
+        });
+    }
+    parts.push(content.into());
     if !readers.is_empty() {
         parts.push(
             container(seen_by(app, readers))
@@ -99,16 +183,11 @@ pub(super) fn view<'a>(
                 .into(),
         );
     }
-    let above = match (is_head, ui.compact) {
-        (true, false) => 9.0,
-        (true, true) => 5.0,
-        (false, _) => 1.5,
-    };
     ui.row(parts)
-        .spacing(13.0)
+        .spacing(14.0)
         .align_y(Top)
         .height(Shrink)
-        .padding(Padding::from([1.5, 18.0]).top(above))
+        .padding(ui.pad(above, EDGE, 0.0, INDENT))
         .into()
 }
 
@@ -116,11 +195,7 @@ pub(super) fn view<'a>(
 fn text<'a>(app: &'a App, post: &'a Post, edited: bool) -> Vec<Element<'a, Message>> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let text_size = if post.is_jumbo {
-        JUMBO
-    } else {
-        size::BODY + 0.5
-    };
+    let text_size = if post.is_jumbo { JUMBO } else { size::BODY };
     let last = post.blocks.len().saturating_sub(1);
     let blocks = post.blocks.iter().enumerate().map(|(index, block)| {
         let suffix = (edited && index == last).then(|| ui.say(Phrase::Edited));
@@ -136,39 +211,36 @@ fn text<'a>(app: &'a App, post: &'a Post, edited: bool) -> Vec<Element<'a, Messa
                     .color(colors.muted)
                     .on_link(Message::OpenLink)
                     .on_link_menu(link_menu);
-                let bar = container(Space::new().width(3.0).height(Fill)).style(filled(
-                    colors.faint,
-                    1.5,
-                    None,
-                ));
+                let bar =
+                    container(Space::new().width(THIN).height(Fill)).style(filled(colors.faint));
                 ui.row([bar.into(), words.into()])
-                    .spacing(10.0)
+                    .spacing(12.0)
                     .height(Shrink)
                     .into()
             }
-            Block::Code(code) => {
-                container(Prose::code(code, size::BODY - 0.5, colors).suffix(suffix))
-                    .padding([9.0, 13.0])
-                    .style(filled(colors.raised, radius::MEDIUM, Some(colors.border)))
-                    .into()
-            }
+            Block::Code(code) => raised(
+                ui,
+                Prose::code(code, size::SMALL + 0.5, colors).suffix(suffix),
+            )
+            .padding([12.0, 16.0])
+            .into(),
         }
     });
     blocks.collect()
 }
 
 fn link_menu(link: String, at: iced::Point) -> Message {
-    Message::OpenMenu(Menu::Link(link), Place::At(at))
+    Message::OpenMenu(Menu::Link(link), Spot::At(at))
 }
 
 /// Something that takes the place of a message.
 fn aside(app: &App, phrase: Phrase) -> Element<'_, Message> {
     let ui = &app.ui;
     ui.row([
-        icons::BAN.view(14.0, ui.colors.faint).into(),
-        Line::new(ui.say(phrase)).color(ui.colors.faint).into(),
+        icons::BAN.view(15.0, ui.colors.muted).into(),
+        Line::new(ui.say(phrase)).color(ui.colors.muted).into(),
     ])
-    .spacing(7.0)
+    .spacing(8.0)
     .into()
 }
 
@@ -189,38 +261,37 @@ fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
     let Some(original) = known else {
         let missing = Line::new(ui.say(Phrase::MessageMissing))
             .size(small)
-            .color(colors.faint);
+            .color(colors.muted);
         return ui
-            .row([icon.view(14.0, colors.faint).into(), missing.into()])
-            .spacing(7.0)
+            .row([icon.view(15.0, colors.muted).into(), missing.into()])
+            .spacing(8.0)
             .into();
     };
-    let color = colors.person(app.hue(original.author));
     let content = ui
         .row([
-            icon.view(14.0, colors.faint).into(),
+            icon.view(15.0, colors.muted).into(),
             Line::new(app.name(original.author))
                 .size(small)
                 .font(MEDIUM)
-                .color(color)
+                .color(colors.muted)
                 .into(),
             Line::new(markup::plain(&original.text))
                 .size(small)
                 .color(colors.muted)
                 .into(),
         ])
-        .spacing(7.0);
+        .spacing(8.0);
     let look = Look {
         hovered: Some(colors.hover),
-        radius: radius::SMALL,
         ..Look::default()
     };
     Tile::new(content, look)
-        .padding([1.0, 4.0])
+        .padding([2.0, 0.0])
         .on_press(Message::Talk(Talk::GoTo(quote.id, original.time)))
         .into()
 }
 
+/// Emoji others have answered with. The user's own ones stand on the line.
 fn reactions<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     let ui = &app.ui;
     let id = post.entry.id;
@@ -230,64 +301,44 @@ fn reactions<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
         .iter()
         .map(|reaction| chip(app, post, reaction))
         .collect();
-    let more = icon_button(ui, icons::SMILE_PLUS, 26.0).on_press_at(move |area| {
-        Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Place::Beside(area))
+    let more = icon_button(ui, icons::SMILE_PLUS, 28.0).on_press_at(move |area| {
+        Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Spot::Beside(area))
     });
     chips.push(tip(ui, more, ui.say(Phrase::React), Side::Top));
-    container(ui.row(chips).spacing(5.0))
-        .padding([2.0, 0.0])
-        .into()
+    ui.row(chips).spacing(6.0).into()
 }
 
 fn chip<'a>(app: &'a App, post: &Post, reaction: &'a Reaction) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let is_mine = reaction.peers.contains(&app.me);
-    let count = reaction.peers.len().to_string();
-    let color = if is_mine {
-        colors.accent_text
-    } else {
-        colors.muted
-    };
+    let count = Line::new(reaction.peers.len().to_string())
+        .size(size::SMALL)
+        .font(MEDIUM)
+        .color(if is_mine { colors.ink } else { colors.muted });
     let content = ui
         .row([
             Line::new(&*reaction.emoji)
                 .font(EMOJI)
                 .size(size::BODY)
                 .into(),
-            Line::new(count)
-                .size(size::SMALL)
-                .font(MEDIUM)
-                .color(color)
-                .into(),
+            count.into(),
         ])
-        .spacing(5.0);
-    let look = Look {
-        idle: Some(if is_mine {
-            colors.accent_soft
-        } else {
-            colors.raised
-        }),
-        hovered: Some(if is_mine {
-            colors.accent_soft
-        } else {
-            colors.active
-        }),
-        border: Some(if is_mine {
-            colors.accent
-        } else {
-            colors.border
-        }),
-        radius: 13.0,
-        ..Look::default()
-    };
+        .spacing(6.0);
     let message = Talk::React(post.entry.id, reaction.emoji.clone(), !is_mine);
-    let tile = Tile::new(content, look)
+    let tile = Tile::new(content, Look::row(colors))
         .height(26.0)
-        .padding([0.0, 9.0])
+        .padding([0.0, 6.0])
         .centered()
         .on_press(Message::Talk(message));
-    tip(ui, tile, names(app, &reaction.peers), Side::Top)
+    let line = if is_mine {
+        colors.line
+    } else {
+        iced::Color::TRANSPARENT
+    };
+    let line = container(Space::new().width(Fill).height(THIN)).style(filled(line));
+    let chip = Column::new().push(tile).push(line).width(Shrink);
+    tip(ui, chip, names(app, &reaction.peers), Side::Top)
 }
 
 /// The names of some people, the user first.
@@ -305,13 +356,15 @@ fn names(app: &App, peers: &[PeerId]) -> String {
     )
 }
 
-/// Small pictures of everybody who has read this far.
+/// Small letters of everybody who has read this far.
 fn seen_by<'a>(app: &'a App, readers: &[PeerId]) -> Element<'a, Message> {
     let ui = &app.ui;
-    let pictures = readers
-        .iter()
-        .take(READERS)
-        .map(|peer| avatar(app, *peer, 15.0).into());
+    let letters = readers.iter().take(READERS).map(|peer| {
+        Letter::person(ui, &app.name(*peer), 14.0)
+            .grounded()
+            .color(ui.colors.muted)
+            .into()
+    });
     let text = i18n::tell(ui.lang, Phrase::SeenBy, "", "")
         .trim()
         .to_owned();
@@ -321,7 +374,8 @@ fn seen_by<'a>(app: &'a App, readers: &[PeerId]) -> Element<'a, Message> {
         "{} {names}",
         text.replace(['\u{2068}', '\u{2069}'], "").trim()
     );
-    tip(ui, ui.row(pictures).spacing(2.0), label, Side::Top)
+    let letters = container(ui.row(letters).spacing(4.0)).padding([5.0, 0.0]);
+    tip(ui, letters, label, Side::Top)
 }
 
 /// The buttons at the message under the pointer.
@@ -329,7 +383,6 @@ pub(super) fn toolbar<'a>(
     app: &'a App,
     chat: &'a Chat,
     post: &'a Post,
-    is_head: bool,
 ) -> Option<Element<'a, Message>> {
     let ui = &app.ui;
     let colors = &ui.colors;
@@ -338,15 +391,12 @@ pub(super) fn toolbar<'a>(
         return None;
     }
     let act = |icon: Icon, phrase, message| {
-        let button = icon_button(ui, icon, 28.0).on_press(message);
+        let button = icon_button(ui, icon, TOOL).on_press(message);
         tip(ui, button, ui.say(phrase), Side::Top)
     };
-    let mut buttons: Vec<Element<'a, Message>> = Vec::new();
-    if !is_head {
-        let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
-        let time = Line::new(time).size(size::TINY).color(colors.faint);
-        buttons.push(container(time).padding([0.0, 7.0]).into());
-    }
+    let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
+    let time = Line::new(time).size(size::TINY).color(colors.muted);
+    let mut buttons: Vec<Element<'a, Message>> = vec![container(time).padding([0.0, 12.0]).into()];
     if chat.info.joined {
         for emoji in QUICK {
             let is_mine = post
@@ -354,29 +404,24 @@ pub(super) fn toolbar<'a>(
                 .reactions
                 .iter()
                 .any(|known| known.emoji == emoji && known.peers.contains(&app.me));
-            let look = Look {
-                hovered: Some(colors.active),
-                pressed: Some(colors.accent_soft),
-                radius: radius::SMALL,
-                ..Look::default()
-            };
-            let react = Talk::React(id, emoji.to_owned(), !is_mine);
-            let tile = Tile::new(Line::new(emoji).font(EMOJI).size(size::BODY + 1.0), look)
-                .width(28.0)
-                .height(28.0)
+            let reaction = Talk::React(id, emoji.to_owned(), !is_mine);
+            let picture = Line::new(emoji).font(EMOJI).size(size::BODY + 2.0);
+            let quick = Tile::new(picture, Look::row(colors))
+                .width(TOOL)
+                .height(TOOL)
                 .centered()
                 .selected(is_mine)
-                .on_press(Message::Talk(react));
-            buttons.push(tile.into());
+                .on_press(Message::Talk(reaction));
+            buttons.push(quick.into());
         }
-        let more = icon_button(ui, icons::SMILE_PLUS, 28.0)
-            .selected(
-                app.menu
-                    .as_ref()
-                    .is_some_and(|(menu, _)| *menu == Menu::Emoji(EmojiFor::Reaction(id))),
-            )
+        let is_picking = app
+            .menu
+            .as_ref()
+            .is_some_and(|(menu, _)| *menu == Menu::Emoji(EmojiFor::Reaction(id)));
+        let more = icon_button(ui, icons::SMILE_PLUS, TOOL)
+            .selected(is_picking)
             .on_press_at(move |area| {
-                Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Place::Beside(area))
+                Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Spot::Beside(area))
             });
         buttons.push(tip(ui, more, ui.say(Phrase::React), Side::Top));
         if post.entry.author == app.me {
@@ -390,30 +435,29 @@ pub(super) fn toolbar<'a>(
         };
         buttons.push(act(reply, Phrase::Reply, Message::Talk(Talk::Answer(id))));
     }
-    let more = icon_button(ui, icons::ELLIPSIS, 28.0)
-        .selected(
-            app.menu
-                .as_ref()
-                .is_some_and(|(menu, _)| *menu == Menu::Message(id)),
-        )
-        .on_press_at(move |area| Message::OpenMenu(Menu::Message(id), Place::Beside(area)));
+    let is_open = app
+        .menu
+        .as_ref()
+        .is_some_and(|(menu, _)| *menu == Menu::Message(id));
+    let more = icon_button(ui, icons::ELLIPSIS, TOOL)
+        .selected(is_open)
+        .on_press_at(move |area| Message::OpenMenu(Menu::Message(id), Spot::Beside(area)));
     buttons.push(tip(ui, more, ui.say(Phrase::More), Side::Top));
-    Some(sheet(ui, ui.row(buttons).spacing(1.0)).padding(2.0).into())
+    Some(raised(ui, ui.row(buttons)).into())
 }
 
 /// Something that happened to the group.
 fn happening<'a>(app: &'a App, event: &Body, author: PeerId) -> Element<'a, Message> {
     let ui = &app.ui;
-    let colors = &ui.colors;
     let (icon, text) = describe(app, event, author);
-    let line = Line::new(text).size(size::SMALL + 0.5).color(colors.muted);
-    let content = ui
-        .row([icon.view(14.0, colors.faint).into(), line.into()])
-        .spacing(8.0);
-    container(content)
-        .width(Fill)
-        .align_x(Center)
-        .padding([5.0, 18.0])
+    let line = Line::new(text)
+        .size(size::SMALL + 0.5)
+        .color(ui.colors.muted)
+        .fill(ui.start());
+    let icon = container(icon.view(16.0, ui.colors.muted)).center_x(48.0);
+    ui.row([icon.into(), line.into()])
+        .spacing(14.0)
+        .padding(ui.pad(16.0, EDGE, 0.0, INDENT))
         .into()
 }
 

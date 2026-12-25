@@ -36,6 +36,7 @@ use crate::ui::field::Draft;
 use crate::ui::floating::Place;
 use crate::ui::i18n::{Lang, Phrase};
 use crate::ui::list::Sight;
+use crate::ui::motion;
 use crate::ui::theme::Colors;
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
@@ -95,6 +96,8 @@ pub(crate) enum Menu {
     Message(OpId),
     Person(PeerId),
     Conversation(ConversationId),
+    /// A group, or somebody at an address.
+    New,
     Availability,
     Field(FieldName),
     Link(String),
@@ -265,6 +268,8 @@ pub(crate) struct App {
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
+    /// Messages the user has sent since the start.
+    pub(crate) sent: u64,
     pub(crate) search: Draft,
     /// Messages that match the search.
     pub(crate) found: Vec<Entry>,
@@ -291,13 +296,14 @@ fn scale(settings: &Settings) -> f32 {
 
 fn style(settings: &Settings, system_is_dark: bool) -> Ui {
     let look = &settings.appearance;
+    motion::allow(look.motion);
     let is_dark = match look.theme {
         Theme::System => system_is_dark,
         Theme::Light => false,
         Theme::Dark => true,
     };
     Ui {
-        colors: Colors::new(is_dark, look.accent),
+        colors: Colors::new(is_dark, look.sheet, look.wire),
         lang: Lang::resolve(look.language),
         clock: look.clock,
         compact: look.density == Density::Compact,
@@ -348,6 +354,7 @@ impl App {
             adapters: None,
             open: None,
             shows_details: false,
+            sent: 0,
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
             form: None,
@@ -420,14 +427,12 @@ impl App {
             .map_or_else(|| peer.short(), Person::name)
     }
 
-    /// The hue of somebody's avatar and name.
-    pub(crate) fn hue(&self, peer: PeerId) -> u16 {
+    /// Whether somebody wants to be reached, or `None` if they are not there.
+    pub(crate) fn availability_of(&self, peer: PeerId) -> Option<Availability> {
         if peer == self.me {
-            return self.settings.profile.hue.unwrap_or_else(|| self.me.hue());
+            return Some(self.availability);
         }
-        self.people
-            .get(&peer)
-            .map_or_else(|| peer.hue(), |person| person.profile.hue)
+        self.people.get(&peer).and_then(Person::availability)
     }
 
     pub(crate) fn is_blocked(&self, peer: PeerId) -> bool {
@@ -998,6 +1003,9 @@ impl App {
         }
         chat.just_say();
         chat.told_typing = None;
+        if !matches!(purpose, Purpose::Correct(_)) {
+            self.sent += 1;
+        }
         let newest = match purpose {
             Purpose::Correct(_) => None,
             _ => chat.go_to_newest(),
@@ -1268,7 +1276,10 @@ impl App {
         match action {
             Action::Open(page) => {
                 match &mut self.form {
-                    Some(form) => form.page = page,
+                    Some(form) => {
+                        form.page = page;
+                        form.is_inside = true;
+                    }
                     None => self.form = Some(Form::new(page, &self.settings)),
                 }
                 if page == Page::Graphics && self.adapters.is_none() {
@@ -1278,6 +1289,12 @@ impl App {
                         Message::Preferences(Action::AdaptersFound(found))
                     });
                     return Task::batch([search, release_focus()]);
+                }
+                return release_focus();
+            }
+            Action::Leave => {
+                if let Some(form) = &mut self.form {
+                    form.is_inside = false;
                 }
                 return release_focus();
             }

@@ -25,12 +25,14 @@ use iced::keyboard::key::Named;
 use iced::keyboard::{self, Key, Modifiers};
 use iced::time::Instant;
 use iced::{
-    Border, Color, Element, Event, Length, Padding, Pixels, Point, Rectangle, Size, Theme, Vector,
+    Color, Element, Event, Length, Padding, Pixels, Point, Rectangle, Size, Theme, Vector, border,
     window,
 };
 
+use super::motion::{PRESS, Pace, Spring};
 use super::shaped::{self, Pointing, highlight, with_fonts};
 use super::theme::{SANS, size};
+use super::wire::{THIN, WIDTH};
 use crate::render::Renderer;
 
 /// Height of a line relative to the size of the text.
@@ -395,6 +397,7 @@ pub(crate) struct Field<'a, Message> {
     enter: Enter,
     rtl: bool,
     max_lines: u16,
+    text_size: f32,
     colors: FieldColors,
     frame: Option<Frame>,
     on_edit: Option<Message>,
@@ -404,14 +407,14 @@ pub(crate) struct Field<'a, Message> {
     on_menu: Option<Box<dyn Fn(Point) -> Message + 'a>>,
 }
 
-/// A box around a [`Field`].
+/// The line below a [`Field`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Frame {
+    /// Room around the text.
     pub(crate) padding: Padding,
-    pub(crate) radius: f32,
-    pub(crate) fill: Color,
-    pub(crate) border: Color,
-    /// Colour of the border while the field is being used.
+    /// Its colour, if it is there all the time.
+    pub(crate) resting: Option<Color>,
+    /// Its colour while the field is being used.
     pub(crate) focused: Color,
 }
 
@@ -435,6 +438,7 @@ impl<'a, Message> Field<'a, Message> {
             enter: Enter::Submits,
             rtl,
             max_lines: 1,
+            text_size: size::BODY,
             colors,
             frame: None,
             on_edit: None,
@@ -464,7 +468,13 @@ impl<'a, Message> Field<'a, Message> {
         self
     }
 
-    /// Draws a box around the field.
+    /// Changes the size of the text.
+    pub(crate) fn size(mut self, text_size: f32) -> Self {
+        self.text_size = text_size;
+        self
+    }
+
+    /// Puts the field on a line.
     pub(crate) fn framed(mut self, frame: Frame) -> Self {
         self.frame = Some(frame);
         self
@@ -778,6 +788,9 @@ struct State {
     scroll: Vector,
     /// Bring the caret into view with the next picture.
     reveal: bool,
+    /// How strong the line below is, from 0 to 1.
+    strength: Option<Spring>,
+    pace: Pace,
     placeholder: text::paragraph::Plain<<Renderer as text::Renderer>::Paragraph>,
 }
 
@@ -833,14 +846,14 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
         let width = (limits.max().width - padding.x()).max(1.0);
         let mut inner = self.draft.0.borrow_mut();
         let wrap_at = (!self.is_single_line()).then_some(width);
-        let content = inner.arrange(wrap_at, size::BODY, self.rtl);
+        let content = inner.arrange(wrap_at, self.text_size, self.rtl);
         let line_height = inner.line_height();
 
         let state = tree.state.downcast_mut::<State>();
         state.placeholder.update(Text {
             content: &self.placeholder,
             bounds: Size::INFINITE,
-            size: Pixels(size::BODY),
+            size: Pixels(self.text_size),
             line_height: text::LineHeight::Absolute(Pixels(line_height)),
             font: renderer.default_font(),
             align_x: text::Alignment::Default,
@@ -933,7 +946,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
                     state.preedit = Some(input_method::Preedit {
                         content: content.clone(),
                         selection: selection.clone(),
-                        text_size: Some(Pixels(size::BODY)),
+                        text_size: Some(Pixels(self.text_size)),
                     });
                     shell.request_redraw();
                 }
@@ -997,19 +1010,32 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
     ) {
         let state = tree.state.downcast_ref::<State>();
         if let Some(frame) = &self.frame {
-            let is_used = state.focus.is_some() && !state.window_is_unfocused;
-            renderer.fill_quad(
-                renderer::Quad {
-                    bounds: layout.bounds(),
-                    border: Border {
-                        color: if is_used { frame.focused } else { frame.border },
-                        width: if is_used { 1.5 } else { 1.0 },
-                        radius: frame.radius.into(),
+            let area = layout.bounds();
+            let strength = state.strength.map_or(0.0, |strength| strength.value());
+            let is_used = state.focus.is_some();
+            let color = if is_used {
+                Some(frame.focused)
+            } else {
+                frame.resting
+            };
+            // Without a line at rest, it grows from nothing.
+            let least = if frame.resting.is_some() { THIN } else { 0.0 };
+            let height = least + (WIDTH - least) * strength;
+            if let Some(color) = color.filter(|_| height > 0.1) {
+                let line = Rectangle {
+                    y: area.y + area.height - height,
+                    height,
+                    ..area
+                };
+                renderer.fill_quad(
+                    renderer::Quad {
+                        bounds: line,
+                        border: border::rounded(height / 2.0),
+                        ..renderer::Quad::default()
                     },
-                    ..renderer::Quad::default()
-                },
-                frame.fill,
-            );
+                    color,
+                );
+            }
         }
         let bounds = self.inside(layout.bounds());
         // Leaves room for the caret and for letters that reach out of the line.
@@ -1060,9 +1086,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
             }
             if state.caret_is_visible() {
                 let caret = inner.caret();
-                let height = (size::BODY * 1.25).round();
+                let height = (self.text_size * 1.25).round();
                 let y = caret.y + (line_height - height) / 2.0;
-                paint(caret.x.max(0.0), y, 1.5, height, self.colors.caret);
+                paint(caret.x.max(0.0), y, THIN, height, self.colors.caret);
             }
             if let cosmic_text::BufferRef::Arc(buffer) = inner.editor.buffer_ref() {
                 renderer.fill_raw(Raw {
@@ -1087,6 +1113,15 @@ impl<Message> Field<'_, Message> {
         shell: &mut Shell<'_, Message>,
     ) {
         state.now = Some(now);
+        let wanted = if state.focus.is_some() { 1.0 } else { 0.0 };
+        let strength = state.strength.get_or_insert(Spring::at(wanted, PRESS));
+        strength.aim(wanted);
+        if strength.is_moving() {
+            strength.step(state.pace.tick(now));
+            shell.request_redraw();
+        } else {
+            state.pace.rest();
+        }
         let Some(focus) = state.focus else {
             return;
         };

@@ -1,0 +1,153 @@
+//! Who is there, while no conversation is open.
+//!
+//! Everybody who is around stands on the line that begins with the user. Whoever
+//! has left is listed below it.
+
+use iced::Fill;
+use iced::widget::{Column, Space, container};
+use lanlah_engine::Person;
+
+use super::{INDENT, availability_phrase, availability_text, standing};
+use crate::app::{App, Menu, Message, dialog};
+use crate::ui::controls::word;
+use crate::ui::crowd::Crowd;
+use crate::ui::floating::Place;
+use crate::ui::i18n::Phrase;
+use crate::ui::letter::Letter;
+use crate::ui::line::Line;
+use crate::ui::list::List;
+use crate::ui::switchboard::{Contact, FOOT, LIST, Socket};
+use crate::ui::theme::{DISPLAY, NAME, size};
+use crate::ui::tile::{Look, Tile};
+use crate::ui::wire::{BEND, WIDTH};
+use crate::ui::{Element, Ui};
+
+/// Size of the number.
+const NUMBER: f32 = 148.0;
+/// People who are not there that are listed.
+const ABSENT: usize = 12;
+
+pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let around = app.nearby();
+    let mut content = Column::new().width(Fill).align_x(ui.start());
+    if around.is_empty() {
+        // The line goes on, even if nobody stands there yet.
+        socket.set(Contact::Everybody(vec![150.0]));
+        let title = Line::new(ui.say(Phrase::NobodyNearby))
+            .size(size::LARGE)
+            .font(DISPLAY)
+            .fill(ui.start());
+        let add = Message::Dialog(dialog::Action::AddAddress);
+        content = content
+            .push(Space::new().height(178.0))
+            .push(title)
+            .push(Space::new().height(8.0))
+            .push(ui.paragraph(ui.say(Phrase::NobodyNearbyHint), size::BODY, colors.muted))
+            .push(Space::new().height(10.0))
+            .push(word(ui, ui.say(Phrase::AddByAddress), Some(add)));
+    } else {
+        let number = Letter::text(ui, around.len().to_string(), NUMBER).hug();
+        let caption = Line::new(ui.say(Phrase::OnTheLineNow))
+            .size(24.0)
+            .font(DISPLAY)
+            .color(colors.muted);
+        content = content
+            .push(Space::new().height(48.0))
+            .push(number)
+            .push(Space::new().height(12.0))
+            .push(caption)
+            .push(Space::new().height(56.0))
+            .push(crowd(app, &around, socket));
+    }
+
+    let absent: Vec<&Person> = app
+        .acquaintances()
+        .into_iter()
+        .filter(|person| person.availability().is_none())
+        .take(ABSENT)
+        .collect();
+    if !absent.is_empty() {
+        let title = Line::new(ui.say(Phrase::NotNow))
+            .size(size::LOUD)
+            .font(DISPLAY)
+            .color(colors.muted);
+        content = content
+            .push(Space::new().height(48.0))
+            .push(title)
+            .push(Space::new().height(8.0))
+            .extend(absent.into_iter().map(|person| missing(app, person)));
+    }
+    // The first bend of the line lies between the list and the text.
+    let page = container(content).padding(ui.pad(0.0, 28.0, FOOT + 20.0, INDENT + BEND));
+    List::page(ui, 0, page).into()
+}
+
+fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Message> {
+    // A few people share one row, a crowd stands closer together.
+    let width = app.width() - LIST - INDENT - BEND - 28.0;
+    let count = people.len();
+    let columns = match count {
+        0..=5 => count.max(3),
+        6..=10 => 5,
+        _ => 7,
+    };
+    let cell = (width / columns as f32 - 0.5).clamp(96.0, 200.0);
+    let letter = (cell / 1.45).min(128.0);
+    let tiles = people
+        .iter()
+        .map(|person| member(app, person, letter, cell));
+    let stand = Letter::person(&app.ui, "", letter).grounded().height();
+    Crowd::new(tiles.collect(), cell, stand, app.ui.rtl(), socket).into()
+}
+
+/// Somebody on the line, with their name below it.
+fn member<'a>(app: &'a App, person: &Person, letter: f32, cell: f32) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let name = person.name();
+    let availability = person.availability();
+    let picture = Letter::person(ui, &name, letter).grounded().hug();
+    let mut content = Column::new()
+        .push(picture)
+        .push(Space::new().height(WIDTH + 13.0))
+        .push(Line::new(name).font(NAME).fill(ui.start()))
+        .width(Fill)
+        .align_x(ui.start());
+    if availability != Some(lanlah_engine::wire::control::Availability::Online) {
+        content = content.push(note(ui, ui.say(availability_phrase(availability))));
+    }
+    let id = person.id;
+    Tile::new(content, Look::letter(&ui.colors))
+        .width(cell)
+        .padding(ui.pad(0.0, 12.0, 6.0, 0.0))
+        .on_press(Message::Meet(id))
+        .on_menu(move |at| Message::OpenMenu(Menu::Person(id), Place::At(at)))
+        .into()
+}
+
+fn note(ui: &Ui, text: &str) -> Line {
+    Line::new(text)
+        .size(size::SMALL)
+        .color(ui.colors.muted)
+        .fill(ui.start())
+}
+
+/// Somebody who is not there.
+fn missing<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let texts = Column::new()
+        .push(Line::new(person.name()).font(NAME).fill(ui.start()))
+        .push(note(ui, &availability_text(ui, Some(person))));
+    let letter = standing(app, person.id, 34.0).width(40.0);
+    let id = person.id;
+    Tile::new(
+        ui.row([letter.into(), texts.into()]).spacing(16.0),
+        Look::row(&ui.colors),
+    )
+    .width(Fill)
+    .padding(ui.pad(8.0, 12.0, 8.0, 0.0))
+    .on_press(Message::Meet(id))
+    .on_menu(move |at| Message::OpenMenu(Menu::Person(id), Place::At(at)))
+    .into()
+}

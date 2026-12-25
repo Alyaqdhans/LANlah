@@ -1,85 +1,108 @@
-//! Menus and dialogs: content that floats above everything else.
+//! Things that lie above the rest of the window: menus, dialogs and pages.
+//!
+//! A menu or dialog hangs on the line. The line comes down from whatever was
+//! pressed, unrolls the block behind it like a blind and curls under it.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::keyboard::{self, Key, key::Named};
-use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector};
+use iced::{Border, Color, Event, Length, Point, Rectangle, Size, Theme, Vector, border, window};
 
 use super::Element;
+use super::motion::{Pace, Spring, UNROLL};
+use super::theme::Colors;
+use super::wire::{BEND, Path, Pen, WIDTH};
 use crate::render::Renderer;
 
-/// Space that is always left between the content and the edges of the window.
-const MARGIN: f32 = 8.0;
+/// Distance from the edges of the window.
+const MARGIN: f32 = 12.0;
+/// Distance between a menu and what it belongs to.
+const GAP: f32 = 4.0;
+/// Distance of a dialog from the pointer.
+const REACH: f32 = 16.0;
 
-/// Where floating content appears.
+/// Where something floats.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Place {
-    /// In the middle of the window.
-    Center,
-    /// Next to a control, below it if there is room.
+    /// Below something, or above it where there is no room.
     Beside(Rectangle),
-    /// Where the pointer was.
+    /// At a point, such as that of the pointer.
     At(Point),
-    /// Along the edge where reading ends, from top to bottom.
-    Edge,
-    /// Over the whole window.
+    /// Where the pointer was when it opened, so that nobody has to go far.
+    Pointer,
+    /// Everywhere.
     Cover,
 }
 
+/// Where a block is and which way it hangs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Hang {
+    corner: Point,
+    /// Whether the line runs along the right side.
+    is_right: bool,
+    /// Whether it opens upwards.
+    is_up: bool,
+}
+
 impl Place {
-    /// The corner of content of a certain size in a window of a certain size.
-    fn corner(self, content: Size, window: Size, rtl: bool) -> Point {
-        let (x, y) = match self {
-            Self::Center => (
-                (window.width - content.width) / 2.0,
-                (window.height - content.height) / 2.0,
-            ),
-            Self::Beside(anchor) => {
-                let x = if rtl {
-                    anchor.x + anchor.width - content.width
-                } else {
-                    anchor.x
-                };
-                let below = anchor.y + anchor.height + 4.0;
-                let above = anchor.y - content.height - 4.0;
-                let fits = below + content.height + MARGIN <= window.height;
-                (x, if fits || above < MARGIN { below } else { above })
-            }
-            Self::Edge => {
-                let x = if rtl {
-                    0.0
-                } else {
-                    window.width - content.width
-                };
-                return Point::new(x, 0.0);
-            }
-            Self::Cover => return Point::ORIGIN,
-            Self::At(point) => {
-                let x = if rtl {
-                    point.x - content.width
-                } else {
-                    point.x
-                };
-                let above = point.y - content.height;
-                let fits = point.y + content.height + MARGIN <= window.height;
-                (
-                    x,
-                    if fits || above < MARGIN {
-                        point.y
-                    } else {
-                        above
-                    },
-                )
-            }
-        };
+    /// Finds a place inside the window.
+    fn hang(self, content: Size, window: Size, rtl: bool) -> Hang {
         let within = |value: f32, content: f32, window: f32| {
             value.min(window - content - MARGIN).max(MARGIN).round()
         };
-        Point::new(
-            within(x, content.width, window.width),
-            within(y, content.height, window.height),
-        )
+        let (source, gap) = match self {
+            Self::Beside(anchor) => (anchor, GAP),
+            Self::At(point) => (Rectangle::new(point, Size::ZERO), 0.0),
+            Self::Pointer => {
+                // Opened without a pointer.
+                let x = if rtl {
+                    window.width * 0.7
+                } else {
+                    window.width * 0.3
+                };
+                let point = Point::new(x, window.height * 0.14);
+                (Rectangle::new(point, Size::ZERO), REACH)
+            }
+            Self::Cover => {
+                return Hang {
+                    corner: Point::ORIGIN,
+                    is_right: false,
+                    is_up: false,
+                };
+            }
+        };
+        // It opens towards where reading goes, or else towards the room there is.
+        let (left, right) = (source.x, source.x + source.width);
+        let fits_right = left + content.width + MARGIN <= window.width;
+        let fits_left = right - content.width >= MARGIN;
+        let is_right = if rtl {
+            fits_left || !fits_right
+        } else {
+            !fits_right && fits_left
+        };
+        let x = if is_right {
+            right - content.width
+        } else {
+            left
+        };
+        let below = source.y + source.height + gap;
+        let above = source.y - content.height - gap;
+        // A dialog is tall and may cover what it came from, a menu may not.
+        let is_up = !matches!(self, Self::Pointer)
+            && below + content.height + MARGIN > window.height
+            && above >= MARGIN;
+        let y = if is_up { above } else { below };
+        Hang {
+            corner: Point::new(
+                within(x, content.width, window.width),
+                within(y, content.height, window.height),
+            ),
+            is_right,
+            is_up,
+        }
     }
 }
 
@@ -88,25 +111,48 @@ pub(crate) struct Floating<'a, Message> {
     content: Element<'a, Message>,
     place: Place,
     rtl: bool,
-    scrim: Option<Color>,
+    fill: Color,
+    line: Color,
+    veil: Option<Color>,
     on_dismiss: Option<Message>,
+    key: u64,
 }
 
 impl<'a, Message> Floating<'a, Message> {
     /// Shows `content` at a place. `rtl` is the direction of the interface.
-    pub(crate) fn new(content: impl Into<Element<'a, Message>>, place: Place, rtl: bool) -> Self {
+    pub(crate) fn new(
+        content: impl Into<Element<'a, Message>>,
+        place: Place,
+        rtl: bool,
+        colors: &Colors,
+    ) -> Self {
         Self {
             content: content.into(),
             place,
             rtl,
-            scrim: None,
+            fill: if place == Place::Cover {
+                colors.sheet
+            } else {
+                colors.raised
+            },
+            line: colors.line,
+            veil: None,
             on_dismiss: None,
+            key: 0,
         }
     }
 
-    /// Dims everything below.
-    pub(crate) fn scrim(mut self, color: Color) -> Self {
-        self.scrim = Some(color);
+    /// Says what is shown, so that something else unrolls anew.
+    pub(crate) fn key(mut self, identity: impl Hash) -> Self {
+        let mut hasher = DefaultHasher::new();
+        identity.hash(&mut hasher);
+        self.key = hasher.finish();
+        self
+    }
+
+    /// Lets everything below fade.
+    pub(crate) fn veil(mut self, color: Color) -> Self {
+        self.veil = Some(color);
         self
     }
 
@@ -117,9 +163,51 @@ impl<'a, Message> Floating<'a, Message> {
     }
 }
 
+struct State {
+    key: u64,
+    /// How much of the block is unrolled.
+    opening: Spring,
+    pace: Pace,
+    /// Where the pointer was at the beginning.
+    pointer: Option<Point>,
+    has_started: bool,
+    hang: Hang,
+}
+
+/// The part of a block that has been unrolled.
+fn unrolled(block: Rectangle, hang: Hang, share: f32) -> Rectangle {
+    let height = block.height * share;
+    Rectangle {
+        y: if hang.is_up {
+            block.y + block.height - height
+        } else {
+            block.y
+        },
+        height,
+        ..block
+    }
+}
+
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::stateless()
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        let mut opening = Spring::at(0.0, UNROLL);
+        opening.aim(1.0);
+        tree::State::new(State {
+            key: self.key,
+            opening,
+            pace: Pace::default(),
+            pointer: None,
+            has_started: false,
+            hang: Hang {
+                corner: Point::ORIGIN,
+                is_right: self.rtl,
+                is_up: false,
+            },
+        })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -127,6 +215,11 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
     }
 
     fn diff(&self, tree: &mut Tree) {
+        if tree.state.downcast_ref::<State>().key != self.key {
+            tree.state = Widget::state(self);
+            tree.children = Widget::children(self);
+            return;
+        }
         tree.diff_children(std::slice::from_ref(&self.content));
     }
 
@@ -141,7 +234,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         limits: &layout::Limits,
     ) -> layout::Node {
         let window = limits.max();
-        let margin = if matches!(self.place, Place::Edge | Place::Cover) {
+        let margin = if self.place == Place::Cover {
             0.0
         } else {
             MARGIN
@@ -150,8 +243,21 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         let limits = layout::Limits::new(Size::ZERO, room);
         let content = self.content.as_widget_mut();
         let node = content.layout(&mut tree.children[0], renderer, &limits);
-        let corner = self.place.corner(node.size(), window, self.rtl);
-        layout::Node::with_children(window, vec![node.move_to(corner)])
+
+        let state = tree.state.downcast_mut::<State>();
+        let place = match (self.place, state.pointer) {
+            (Place::Pointer, Some(point)) => {
+                let below = Rectangle::new(point, Size::new(0.0, REACH - GAP));
+                Place::Beside(below)
+            }
+            (place, _) => place,
+        };
+        state.hang = place.hang(node.size(), window, self.rtl);
+        if self.place == Place::Pointer {
+            // Tall things move up instead of opening upwards.
+            state.hang.is_up = false;
+        }
+        layout::Node::with_children(window, vec![node.move_to(state.hang.corner)])
     }
 
     fn operate(
@@ -176,6 +282,23 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let state = tree.state.downcast_mut::<State>();
+        if !std::mem::replace(&mut state.has_started, true) {
+            state.pointer = cursor.land().position();
+            if self.place == Place::Pointer {
+                shell.invalidate_layout();
+            }
+            shell.request_redraw();
+        }
+        if let Event::Window(window::Event::RedrawRequested(now)) = event
+            && state.opening.is_moving()
+        {
+            let seconds = state.pace.tick(*now);
+            state.opening.step(seconds);
+            shell.request_redraw();
+        }
+
+        // Everything can be used while it is still unrolling.
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -244,22 +367,76 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        if let Some(scrim) = self.scrim {
+        let state = tree.state.downcast_ref::<State>();
+        if let Some(veil) = self.veil {
             let everything = renderer::Quad {
                 bounds: layout.bounds(),
                 ..renderer::Quad::default()
             };
-            renderer.fill_quad(everything, scrim);
+            renderer.fill_quad(everything, veil);
         }
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout.child(0),
-            cursor,
-            viewport,
+        let block = layout.child(0).bounds();
+        let is_block = self.place != Place::Cover;
+        let hang = state.hang;
+        let visible = if is_block {
+            unrolled(block, hang, state.opening.value())
+        } else {
+            block
+        };
+        if visible.height < 1.0 {
+            return;
+        }
+        let radius = if !is_block {
+            border::Radius::default()
+        } else if hang.is_right {
+            border::Radius::default().bottom_right(BEND)
+        } else {
+            border::Radius::default().bottom_left(BEND)
+        };
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: visible,
+                border: Border {
+                    radius,
+                    ..Border::default()
+                },
+                ..renderer::Quad::default()
+            },
+            self.fill,
         );
+        let Some(clip) = visible.intersection(viewport) else {
+            return;
+        };
+        renderer.with_layer(clip, |renderer| {
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout.child(0),
+                cursor,
+                &clip,
+            );
+        });
+        if is_block {
+            renderer.with_layer(*viewport, |renderer| {
+                let half = WIDTH / 2.0;
+                let (near, far) = if hang.is_right {
+                    (visible.x + visible.width - half, visible.x + half)
+                } else {
+                    (visible.x + half, visible.x + visible.width - half)
+                };
+                let bottom = visible.y + visible.height - half;
+                let corners = [
+                    Point::new(near, visible.y + half),
+                    Point::new(near, bottom),
+                    Point::new(far, bottom),
+                ];
+                let mut pen = Pen::new();
+                pen.line(&Path::through(&corners, BEND), WIDTH, self.line);
+                pen.finish(renderer, *viewport);
+            });
+        }
     }
 
     fn overlay<'b>(
@@ -297,20 +474,54 @@ mod tests {
     fn menus_open_towards_the_reading_direction() {
         let anchor = Rectangle::new(Point::new(400.0, 100.0), Size::new(50.0, 30.0));
         let beside = Place::Beside(anchor);
-        assert_eq!(beside.corner(MENU, WINDOW, false), Point::new(400.0, 134.0));
-        assert_eq!(beside.corner(MENU, WINDOW, true), Point::new(250.0, 134.0));
+        let english = beside.hang(MENU, WINDOW, false);
+        assert_eq!(english.corner, Point::new(400.0, 134.0));
+        assert!(!english.is_right && !english.is_up);
+        let arabic = beside.hang(MENU, WINDOW, true);
+        assert_eq!(arabic.corner, Point::new(250.0, 134.0));
+        assert!(arabic.is_right);
         let at = Place::At(Point::new(400.0, 100.0));
-        assert_eq!(at.corner(MENU, WINDOW, true), Point::new(200.0, 100.0));
+        assert_eq!(at.hang(MENU, WINDOW, true).corner, Point::new(200.0, 100.0));
     }
 
     #[test]
-    fn menus_stay_inside_the_window() {
+    fn menus_open_towards_the_room_there_is() {
         let anchor = Rectangle::new(Point::new(950.0, 650.0), Size::new(40.0, 40.0));
-        let corner = Place::Beside(anchor).corner(MENU, WINDOW, false);
-        assert_eq!(corner, Point::new(792.0, 346.0));
-        let corner = Place::At(Point::new(5.0, 690.0)).corner(MENU, WINDOW, true);
-        assert_eq!(corner, Point::new(8.0, 390.0));
-        let corner = Place::Center.corner(Size::new(2000.0, 2000.0), WINDOW, false);
-        assert_eq!(corner, Point::new(8.0, 8.0));
+        let hang = Place::Beside(anchor).hang(MENU, WINDOW, false);
+        assert_eq!(hang.corner, Point::new(788.0, 346.0));
+        assert!(hang.is_right && hang.is_up);
+        let hang = Place::At(Point::new(5.0, 690.0)).hang(MENU, WINDOW, true);
+        assert_eq!(hang.corner, Point::new(MARGIN, 388.0));
+        assert!(!hang.is_right);
+    }
+
+    #[test]
+    fn nothing_leaves_the_window() {
+        for rtl in [false, true] {
+            for place in [
+                Place::Pointer,
+                Place::At(Point::new(999.0, 699.0)),
+                Place::At(Point::ORIGIN),
+            ] {
+                let tall = Size::new(500.0, 660.0);
+                let corner = place.hang(tall, WINDOW, rtl).corner;
+                assert!(corner.x >= MARGIN && corner.x + tall.width <= WINDOW.width);
+                assert!(corner.y >= MARGIN, "{place:?}: {corner:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_block_unrolls_from_its_source() {
+        let block = Rectangle::new(Point::new(10.0, 100.0), Size::new(50.0, 200.0));
+        let mut hang = Hang {
+            corner: block.position(),
+            is_right: false,
+            is_up: false,
+        };
+        assert_eq!(unrolled(block, hang, 0.25).y, 100.0);
+        hang.is_up = true;
+        let part = unrolled(block, hang, 0.25);
+        assert_eq!((part.y, part.height), (250.0, 50.0));
     }
 }

@@ -1,0 +1,67 @@
+# The look of LANlah
+
+In Arabic, خط (*khatt*) means both line and lettering. The interface of LANlah is made of those two and nothing else.
+
+## One line
+
+There is one line in the window, the colour of the copper in a network cable. It begins below the person you talk to, runs down between the list and the conversation, and curls under the place where you write. That makes it an L, and in the mirrored Arabic interface a ل.
+
+The line is not decoration. It says how the connection is:
+
+| What you see | What it means |
+|---|---|
+| The line is whole | There is a direct connection right now |
+| It is cut and hangs loose | Nobody can be reached |
+| Dots wait on the loose end | Messages that will arrive once somebody is back |
+| A dot runs along it | A message is on its way |
+| A letter stands on a piece of it | This person is online. Half a piece: stepped away. A gap: do not disturb. None: not there |
+| It curls under a menu or dialog | This belongs to what was pressed there |
+| It swells into a solid block | The next step can be taken now |
+| It runs below a word | This is the choice that applies |
+
+## Letters instead of pictures
+
+People are the first letter of their name. There are no frames around them, no circles, no status dots, and no colour per person. Groups have an emoji that is drawn in the colour of the text.
+
+How large something is says how much it wants attention: the open conversation is the largest row, unread ones come next, everything else is a single line. The largest row takes the place of a title, so no name appears twice.
+
+## Two colours
+
+Text and the line. Every other shade is mixed from the sheet they lie on. By day the dark sheet writes on the light one, by night it is the other way round. Red and green only appear where something failed or worked. The colours people send are theirs: emoji stay colourful in messages.
+
+[`theme.rs`](../crates/lanlah-app/src/ui/theme.rs) is the only place with colour values, and a test checks that everything is readable in all combinations of sheet, line and theme.
+
+## Type
+
+| Use | Font | Weight |
+|---|---|---|
+| Large letters, numbers, titles | Kufam | 400, because large type gets lighter |
+| Names | Kufam | 500, unread 600 |
+| Everything that is read | IBM Plex Sans | 400 |
+| Code, addresses, identities | IBM Plex Mono | 400 |
+
+Arabic is one weight heavier than the Latin next to it, or its dots would get lost. Nothing is smaller than 12 pixels.
+
+## Movement
+
+Everything that moves is a spring that can be interrupted at any time and keeps its speed. The numbers are in [`motion.rs`](../crates/lanlah-app/src/ui/motion.rs).
+
+| Moves | Tells |
+|---|---|
+| The line glides to the new row | whom you talk to now |
+| Rows glide to their new places | where something went |
+| A block is unrolled by the line, like a blind | what it belongs to |
+| The send button swells out of the line and sinks back | whether there is something to send |
+| The conversation moves up | something new has arrived below |
+| The wheel pushes the list, and its end gives way | there is more, or there is not |
+
+What never moves: anything when a screen opens, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves.
+
+## Rules for new screens
+
+1. Begin at the start edge. Nothing is centred except the label of a button.
+2. Use distance instead of boxes, dividers and cards. Only what lies above the window has a background of its own.
+3. Put the next step at the end of the line, as a `Block`.
+4. Open menus and dialogs where the pointer is, with `Floating`.
+5. Say it with a word or a shape as well, never with colour alone.
+6. Look at it in English and Arabic, light and dark, and in a small window: `python scripts/tour.py` takes all the pictures.

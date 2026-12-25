@@ -52,13 +52,13 @@ impl<'a, Message> Prose<'a, Message> {
             spans: Cow::Borrowed(spans),
             suffix: None,
             text_size,
-            color: colors.text,
+            color: colors.ink,
             mono: false,
             shades: Shades {
-                link: colors.accent_text,
-                suffix: colors.faint,
-                code: colors.active,
-                selection: colors.accent_soft,
+                link: colors.line,
+                suffix: colors.muted,
+                code: colors.pressed,
+                selection: colors.selection,
             },
             on_link: None,
             on_link_menu: None,
@@ -447,12 +447,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
         let is_code = |span: &Span| span.code;
         self.decorate(editor, is_code, |area, _| {
             let padded = Rectangle {
-                x: area.x - 2.0,
+                x: area.x - 1.0,
                 y: area.y + 2.0,
-                width: area.width + 4.0,
+                width: area.width + 2.0,
                 height: area.height - 4.0,
             };
-            paint(padded, self.shades.code, 4.0);
+            paint(padded, self.shades.code, 0.0);
         });
         if let Some((start, end)) = editor
             .selection_bounds()

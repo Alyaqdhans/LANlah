@@ -68,38 +68,38 @@ macro_rules! phrases {
 
 phrases! {
     // Welcome
-    WelcomeTitle: "Welcome to LANlah", "أهلًا بك في LANlah";
-    WelcomeText: "Chat with everyone on your network. No account, no server.",
-        "تحدث مع كل من على شبكتك، دون حساب ودون خادم.";
+    WelcomeTitle: "Get on the line", "ادخل على الخط";
+    WelcomeText: "One line between you and everyone on your network. No account, no server.",
+        "خط واحد بينك وبين كل من على شبكتك، دون حساب ودون خادم.";
     YourName: "Your name", "اسمك";
     YourNameHint: "What should people call you?", "بماذا يناديك الآخرون؟";
-    YourColor: "Your colour", "لونك";
-    GetStarted: "Get started", "ابدأ";
+    GetStarted: "Start", "ابدأ";
+
+    // Home
+    OnTheLineNow: "on the line right now", "على الخط الآن";
+    NobodyNearby: "Nobody else is on the line yet", "لا أحد غيرك على الخط بعد";
+    NobodyNearbyHint: "Whoever opens LANlah on one of your networks shows up here.",
+        "كل من يفتح LANlah على إحدى شبكاتك يظهر هنا.";
+    NotNow: "Not on the line", "ليسوا على الخط";
 
     // Sidebar
     Search: "Search", "بحث";
-    Chats: "Chats", "المحادثات";
     Nearby: "Nearby", "بالقرب منك";
-    NoChatsHint: "People on your networks show up under Nearby.",
-        "يظهر من على شبكاتك تحت «بالقرب منك».";
-    NobodyNearby: "Looking for people on your networks…", "جارٍ البحث عن أشخاص على شبكاتك…";
     NewGroup: "New group", "مجموعة جديدة";
     AddByAddress: "Add by address", "إضافة بالعنوان";
     Settings: "Settings", "الإعدادات";
     You: "You", "أنت";
 
     // Availability
-    Online: "Online", "متصل";
-    Idle: "Away", "بعيد";
+    Online: "On the line", "على الخط";
+    Idle: "Stepped away", "ابتعد قليلًا";
     Busy: "Do not disturb", "عدم الإزعاج";
     Hidden: "Invisible", "غير مرئي";
-    Offline: "Offline", "غير متصل";
-    LastSeen: "Last seen", "آخر ظهور";
+    Offline: "Off the line", "خارج الخط";
+    LastSeen: "Last here", "آخر ظهور";
 
     // Conversation
-    PickChat: "Pick a chat to start talking", "اختر محادثة لتبدأ";
-    PickChatHint: "Or say hello to somebody nearby.", "أو ألقِ التحية على شخص بالقرب منك.";
-    WriteTo: "Message", "رسالة إلى";
+    WriteTo: "Write to", "اكتب إلى";
     EmptyChat: "Nothing here yet. Say hello!", "لا شيء هنا بعد، ألقِ التحية!";
     NotMember: "You are no longer in this group", "لم تعد عضوًا في هذه المجموعة";
     MessageDeleted: "Message deleted", "حُذفت الرسالة";
@@ -108,8 +108,8 @@ phrases! {
     Edited: "edited", "معدّلة";
     NewMessages: "New messages", "رسائل جديدة";
     JumpToLatest: "Jump to latest", "إلى الأحدث";
-    WillBeDelivered: "Will be delivered when they are back online",
-        "ستصل عندما يعود إلى الاتصال";
+    WillBeDelivered: "Arrives when they are back on the line",
+        "تصل عند العودة إلى الخط";
     ReplyingTo: "Replying to", "رد على";
     EditingMessage: "Editing message", "تعديل الرسالة";
     Attachment: "Attachment", "مرفق";
@@ -159,8 +159,6 @@ phrases! {
     CopyLink: "Copy link", "نسخ الرابط";
 
     // Conversation details
-    Members: "Members", "الأعضاء";
-    Details: "Details", "التفاصيل";
     PinnedMessages: "Pinned messages", "الرسائل المثبتة";
     NothingPinned: "Nothing is pinned here", "لا توجد رسائل مثبتة";
     Owner: "Owner", "المالك";
@@ -189,9 +187,7 @@ phrases! {
     Connection: "Connection", "الاتصال";
 
     // Dialogs
-    GroupName: "Group name", "اسم المجموعة";
     GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
-    ChooseMembers: "Who is in?", "من سيشارك؟";
     NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
     Create: "Create", "إنشاء";
     Add: "Add", "إضافة";
@@ -214,12 +210,11 @@ phrases! {
 
     // Search
     NoResults: "Nothing found", "لا توجد نتائج";
-    PeopleAndGroups: "People and groups", "أشخاص ومجموعات";
     Messages: "Messages", "الرسائل";
 
     // Settings
-    PageProfile: "Profile", "الملف الشخصي";
-    PageAppearance: "Appearance", "المظهر";
+    PageProfile: "You", "أنت";
+    PageAppearance: "Look", "المظهر";
     PageChat: "Chat", "الدردشة";
     PageGraphics: "Graphics", "الرسومات";
     PageNetwork: "Network", "الشبكة";
@@ -233,7 +228,20 @@ phrases! {
     ThemeSystem: "System", "النظام";
     ThemeLight: "Light", "فاتح";
     ThemeDark: "Dark", "داكن";
-    AccentColor: "Accent colour", "لون التمييز";
+    SheetColor: "Background", "الخلفية";
+    SheetVerdigris: "Verdigris", "زنجار";
+    SheetNight: "Night", "ليل";
+    SheetUmber: "Umber", "تراب";
+    SheetGraphite: "Graphite", "رصاص";
+    WireColor: "Colour of the line", "لون الخط";
+    WireCopper: "Copper", "نحاس";
+    WireSilver: "Silver", "فضة";
+    WireBrass: "Brass", "نحاس أصفر";
+    WireCobalt: "Cobalt", "كوبالت";
+    WireJade: "Jade", "يشم";
+    WireRose: "Rose", "ورد";
+    Motion: "Movement", "الحركة";
+    MotionHint: "When off, everything arrives at once", "عند الإيقاف يصل كل شيء فورًا";
     Language: "Language", "اللغة";
     LanguageSystem: "System", "النظام";
     Size: "Size", "الحجم";
@@ -270,7 +278,6 @@ phrases! {
     Vsync: "Vertical sync", "المزامنة الرأسية";
     VsyncHint: "Avoids tearing. Off reduces the delay a little.",
         "تمنع تمزق الصورة، وإيقافها يقلل التأخير قليلًا.";
-    Antialiasing: "Smooth edges", "تنعيم الحواف";
     RestartNeeded: "Takes effect after a restart", "يسري بعد إعادة التشغيل";
     RestartNow: "Restart now", "أعد التشغيل الآن";
     Visible: "Visible to people nearby", "مرئي لمن بالقرب منك";
@@ -298,6 +305,7 @@ phrases! {
     License: "Free software under the MIT license", "برنامج حر برخصة MIT";
     DataFolder: "Data folder", "مجلد البيانات";
     OpenFolder: "Open", "فتح";
+    Thanks: "Made with", "صُنع بمساعدة";
 
     // Toasts
     Copied: "Copied", "تم النسخ";
@@ -340,8 +348,14 @@ impl Counted {
                 ["عضو واحد", "عضوان", "{} أعضاء", "{} عضوًا", "{} عضو"],
             ),
             Self::Online => (
-                ["1 online", "{} online"],
-                ["متصل واحد", "متصلان", "{} متصلين", "{} متصلًا", "{} متصل"],
+                ["1 on the line", "{} on the line"],
+                [
+                    "واحد على الخط",
+                    "اثنان على الخط",
+                    "{} على الخط",
+                    "{} على الخط",
+                    "{} على الخط",
+                ],
             ),
             Self::NewMessages => (
                 ["1 new message", "{} new messages"],
