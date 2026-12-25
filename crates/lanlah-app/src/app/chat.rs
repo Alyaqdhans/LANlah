@@ -1,0 +1,684 @@
+//! What the interface knows about one conversation.
+//!
+//! Only a stretch of the history is in memory. It grows while the user scrolls
+//! and is cut off at the far end, so that even a conversation of many years
+//! stays light.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use iced::time::Instant;
+use jiff::ZonedDateTime;
+use lanlah_engine::wire::id::{OpId, PeerId};
+use lanlah_engine::wire::op::{MAX_TEXT, Timestamp};
+use lanlah_engine::{Content, Conversation, Entry, Part};
+
+use crate::ui::field::Draft;
+use crate::ui::i18n;
+use crate::ui::list::{self, Key, Sight, Target};
+use crate::ui::markup::{self, Block};
+
+/// Entries kept in memory.
+const KEPT: usize = 300;
+/// With more unread messages than this, the conversation opens at the first.
+const MANY: u32 = 40;
+/// Messages by the same person share a header for this long.
+const TOGETHER: Duration = Duration::from_mins(5);
+/// How long somebody counts as writing after the last sign of it.
+const TYPING: Duration = Duration::from_secs(5);
+
+/// A timeline entry, prepared for showing.
+#[derive(Debug)]
+pub(crate) struct Post {
+    pub(crate) entry: Entry,
+    /// When it was written, in the user's time zone.
+    pub(crate) at: ZonedDateTime,
+    /// The text, split at its markup.
+    pub(crate) blocks: Vec<Block>,
+    /// Whether it is nothing but a few emoji.
+    pub(crate) is_jumbo: bool,
+}
+
+impl Post {
+    fn new(entry: Entry) -> Self {
+        let text = match &entry.content {
+            Content::Message { text, .. } => text.as_str(),
+            _ => "",
+        };
+        Self {
+            at: i18n::local(entry.time),
+            blocks: markup::parse(text),
+            is_jumbo: markup::is_emoji_only(text),
+            entry,
+        }
+    }
+
+    /// The text as it was written, if it is a message.
+    pub(crate) fn text(&self) -> Option<&str> {
+        match &self.entry.content {
+            Content::Message { text, .. } => Some(text),
+            _ => None,
+        }
+    }
+
+    fn order(&self) -> (Timestamp, OpId) {
+        (self.entry.time, self.entry.id)
+    }
+}
+
+/// The identity of an entry's row.
+pub(crate) fn key(id: OpId) -> Key {
+    list::key(id.as_bytes())
+}
+
+/// What the text being written is going to be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    /// A new message.
+    #[default]
+    Say,
+    /// The answer to a message.
+    Answer(OpId),
+    /// The new text of a message.
+    Correct(OpId),
+}
+
+/// Where to go once a page has arrived.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Goal {
+    Newest,
+    FirstUnread,
+    Message(OpId),
+}
+
+/// A row of the timeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Row {
+    /// A new day begins, with the post at this position.
+    Day(usize),
+    /// Everything below is new to the user.
+    New,
+    /// The post at this position. A head shows who wrote it.
+    Post {
+        /// Its position.
+        index: usize,
+        /// Whether the author and time are shown.
+        is_head: bool,
+    },
+}
+
+/// One conversation.
+#[derive(Debug)]
+pub(crate) struct Chat {
+    pub(crate) info: Conversation,
+    /// The part of the history that is in memory, oldest first.
+    pub(crate) posts: Vec<Post>,
+    /// Whether there is more before the first post.
+    pub(crate) has_older: bool,
+    /// Whether there is more after the last post.
+    pub(crate) has_newer: bool,
+    pub(crate) is_loaded: bool,
+    loading: Option<Part>,
+    goal: Option<Goal>,
+    /// Where the timeline was last told to go.
+    pub(crate) steer: (u64, Target),
+    pub(crate) sight: Sight,
+    /// Messages after this were unread when the conversation was opened.
+    pub(crate) unread_since: Option<Timestamp>,
+    /// Messages that arrived below what is in sight.
+    pub(crate) missed: u32,
+    pub(crate) draft: Draft,
+    pub(crate) purpose: Purpose,
+    /// What was being written before a message was corrected.
+    set_aside: String,
+    typing: HashMap<PeerId, Instant>,
+    /// How far others have read.
+    pub(crate) seen: HashMap<PeerId, Timestamp>,
+    pub(crate) pinned: Option<Vec<Post>>,
+    /// When others were last told that the user is writing.
+    pub(crate) told_typing: Option<Instant>,
+}
+
+impl Chat {
+    pub(crate) fn new(info: Conversation) -> Self {
+        Self {
+            info,
+            posts: Vec::new(),
+            has_older: false,
+            has_newer: false,
+            is_loaded: false,
+            loading: None,
+            goal: None,
+            steer: (0, Target::End),
+            sight: Sight::default(),
+            unread_since: None,
+            missed: 0,
+            draft: Draft::new(MAX_TEXT),
+            purpose: Purpose::Say,
+            set_aside: String::new(),
+            typing: HashMap::new(),
+            seen: HashMap::new(),
+            pinned: None,
+            told_typing: None,
+        }
+    }
+
+    /// The conversation comes on screen. Returns what has to be loaded.
+    pub(crate) fn enter(&mut self) -> Option<Part> {
+        self.missed = 0;
+        self.sight = Sight::default();
+        let unread = self.info.unread;
+        self.unread_since = (unread > 0).then_some(self.info.read_up_to);
+        if self.is_loaded && !self.has_newer && self.reaches(self.info.read_up_to) {
+            self.go(if unread > 0 {
+                Goal::FirstUnread
+            } else {
+                Goal::Newest
+            });
+            return None;
+        }
+        self.goal = Some(if unread > 0 {
+            Goal::FirstUnread
+        } else {
+            Goal::Newest
+        });
+        Some(self.load(if unread > MANY {
+            Part::Around(self.info.read_up_to)
+        } else {
+            Part::Newest
+        }))
+    }
+
+    /// The conversation leaves the screen.
+    pub(crate) fn leave(&mut self) {
+        self.unread_since = None;
+        self.pinned = None;
+        if !self.has_newer {
+            self.drop_oldest();
+        }
+    }
+
+    /// Whether everything after `time` is in memory.
+    fn reaches(&self, time: Timestamp) -> bool {
+        !self.has_older
+            || self
+                .posts
+                .first()
+                .is_some_and(|first| first.entry.time <= time)
+    }
+
+    fn load(&mut self, part: Part) -> Part {
+        self.loading = Some(part);
+        part
+    }
+
+    /// Loads everything again, for instance because a lot has arrived at once.
+    pub(crate) fn reload(&mut self) -> Part {
+        self.goal = Some(Goal::Newest);
+        self.pinned = None;
+        self.load(Part::Newest)
+    }
+
+    /// Goes to the newest message. Returns what has to be loaded for that.
+    pub(crate) fn go_to_newest(&mut self) -> Option<Part> {
+        self.missed = 0;
+        if self.has_newer {
+            self.goal = Some(Goal::Newest);
+            return Some(self.load(Part::Newest));
+        }
+        self.go(Goal::Newest);
+        None
+    }
+
+    /// Goes to a message. Returns what has to be loaded for that.
+    pub(crate) fn go_to(&mut self, id: OpId, time: Timestamp) -> Option<Part> {
+        if self.post(id).is_some() {
+            self.go(Goal::Message(id));
+            return None;
+        }
+        self.goal = Some(Goal::Message(id));
+        Some(self.load(Part::Around(time)))
+    }
+
+    fn go(&mut self, goal: Goal) {
+        let target = match goal {
+            Goal::Newest => Target::End,
+            Goal::Message(id) => Target::Row {
+                key: key(id),
+                flash: true,
+            },
+            Goal::FirstUnread => Target::Row {
+                key: NEW,
+                flash: false,
+            },
+        };
+        self.steer = (self.steer.0 + 1, target);
+    }
+
+    /// Another part is in sight. Returns what has to be loaded next.
+    pub(crate) fn look_at(&mut self, sight: Sight) -> Option<Part> {
+        self.sight = sight;
+        if sight.at_end && !self.has_newer {
+            self.missed = 0;
+        }
+        if self.loading.is_some() || !self.is_loaded {
+            return None;
+        }
+        let (first, last) = (
+            self.posts.first()?.entry.time,
+            self.posts.last()?.entry.time,
+        );
+        if self.has_newer && sight.near_end.is_some() {
+            return Some(self.load(Part::After(last)));
+        }
+        (self.has_older && sight.near_start.is_some()).then(|| self.load(Part::Before(first)))
+    }
+
+    /// A page that was asked for has arrived.
+    pub(crate) fn take_page(
+        &mut self,
+        part: Part,
+        entries: Vec<Entry>,
+        has_older: bool,
+        has_newer: bool,
+    ) {
+        if self.loading != Some(part) {
+            return;
+        }
+        self.loading = None;
+        let page = entries.into_iter().map(Post::new);
+        match part {
+            Part::Newest | Part::Around(_) => {
+                self.posts = page.collect();
+                self.has_older = has_older;
+                self.has_newer = has_newer;
+                self.is_loaded = true;
+                if let Some(goal) = self.goal.take() {
+                    self.go(goal);
+                }
+            }
+            Part::Before(_) => {
+                self.posts.splice(0..0, page);
+                self.has_older = has_older;
+                if self.posts.len() > KEPT {
+                    self.posts.truncate(KEPT);
+                    self.has_newer = true;
+                }
+            }
+            Part::After(_) => {
+                self.posts.extend(page);
+                self.has_newer = has_newer;
+                self.drop_oldest();
+            }
+        }
+    }
+
+    fn drop_oldest(&mut self) {
+        let surplus = self.posts.len().saturating_sub(KEPT);
+        if surplus > 0 {
+            self.posts.drain(..surplus);
+            self.has_older = true;
+        }
+    }
+
+    /// Entries are new or changed.
+    pub(crate) fn take(&mut self, added: Vec<Entry>, changed: Vec<Entry>, me: PeerId) {
+        for entry in changed {
+            let pinned = self.pinned.iter_mut().flatten();
+            for post in self.posts.iter_mut().chain(pinned) {
+                if post.entry.id == entry.id {
+                    *post = Post::new(entry.clone());
+                }
+            }
+        }
+        for entry in added {
+            self.typing.remove(&entry.author);
+            if !self.is_loaded {
+                continue;
+            }
+            let post = Post::new(entry);
+            let position = self
+                .posts
+                .partition_point(|known| known.order() < post.order());
+            let is_last = position == self.posts.len();
+            let is_mine = post.entry.author == me;
+            if is_last && !is_mine && (self.has_newer || !self.sight.at_end) {
+                self.missed += u32::from(post.text().is_some());
+            }
+            // Beyond the stretch in memory, scrolling there will load it.
+            let is_outside =
+                (is_last && self.has_newer) || (position == 0 && self.has_older && !is_last);
+            let is_known = self
+                .posts
+                .get(position)
+                .is_some_and(|p| p.entry.id == post.entry.id);
+            if !is_outside && !is_known {
+                self.posts.insert(position, post);
+            }
+            if is_mine && is_last {
+                self.unread_since = None;
+            }
+        }
+        if self.sight.at_end && !self.has_newer {
+            self.drop_oldest();
+        }
+    }
+
+    /// The point up to which the user has read by now, if that is news.
+    pub(crate) fn newly_read(&self) -> Option<Timestamp> {
+        let last = self.posts.last()?.entry.time;
+        let is_read = self.is_loaded && !self.has_newer && self.sight.at_end;
+        (is_read && last > self.info.read_up_to).then_some(last)
+    }
+
+    /// A post by its identifier.
+    pub(crate) fn post(&self, id: OpId) -> Option<&Post> {
+        self.posts
+            .iter()
+            .chain(self.pinned.iter().flatten())
+            .find(|post| post.entry.id == id)
+    }
+
+    /// Pinned messages have arrived.
+    pub(crate) fn take_pinned(&mut self, entries: Vec<Entry>) {
+        self.pinned = Some(entries.into_iter().map(Post::new).collect());
+    }
+
+    /// Starts correcting a message.
+    pub(crate) fn correct(&mut self, id: OpId) {
+        let Some(text) = self.post(id).and_then(Post::text).map(str::to_owned) else {
+            return;
+        };
+        if !matches!(self.purpose, Purpose::Correct(_)) {
+            self.set_aside = self.draft.text();
+        }
+        self.purpose = Purpose::Correct(id);
+        self.draft.set(&text);
+    }
+
+    /// The newest message by the user, which the up key corrects.
+    pub(crate) fn latest_by(&self, author: PeerId) -> Option<OpId> {
+        let mut posts = self.posts.iter().rev();
+        let latest = posts.find(|p| p.entry.author == author && p.text().is_some())?;
+        Some(latest.entry.id)
+    }
+
+    /// Goes back to writing a new message.
+    pub(crate) fn just_say(&mut self) {
+        if matches!(self.purpose, Purpose::Correct(_)) {
+            self.draft.set(&std::mem::take(&mut self.set_aside));
+        }
+        self.purpose = Purpose::Say;
+    }
+
+    /// Somebody is writing.
+    pub(crate) fn hear_typing(&mut self, peer: PeerId, now: Instant) {
+        self.typing.insert(peer, now + TYPING);
+    }
+
+    /// Forgets who has stopped writing.
+    pub(crate) fn expire_typing(&mut self, now: Instant) {
+        self.typing.retain(|_, until| *until > now);
+    }
+
+    /// Everybody who is writing, in a stable order.
+    pub(crate) fn writers(&self) -> Vec<PeerId> {
+        let mut writers: Vec<PeerId> = self.typing.keys().copied().collect();
+        writers.sort_unstable();
+        writers
+    }
+
+    /// The rows of the timeline.
+    pub(crate) fn rows(&self, me: PeerId) -> Vec<(Key, Row)> {
+        let mut rows = Vec::with_capacity(self.posts.len() + 8);
+        let mut previous: Option<&Post> = None;
+        let mut is_divided = false;
+        for (index, post) in self.posts.iter().enumerate() {
+            let is_new_day = previous.is_none_or(|p| p.at.date() != post.at.date());
+            if is_new_day {
+                rows.push((day_key(post), Row::Day(index)));
+            }
+            let is_first_unread = !is_divided
+                && post.entry.author != me
+                && self.unread_since.is_some_and(|time| post.entry.time > time);
+            if is_first_unread {
+                rows.push((NEW, Row::New));
+                is_divided = true;
+            }
+            let continues = previous.is_some_and(|p| {
+                p.entry.author == post.entry.author
+                    && is_plain(p)
+                    && is_plain(post)
+                    && !is_reply(post)
+                    && post.entry.time.since(p.entry.time) < TOGETHER
+            });
+            let row = Row::Post {
+                index,
+                is_head: is_new_day || is_first_unread || !continues,
+            };
+            rows.push((key(post.entry.id), row));
+            previous = Some(post);
+        }
+        rows
+    }
+}
+
+/// The row above the first unread message.
+const NEW: Key = Key::MAX;
+
+fn day_key(post: &Post) -> Key {
+    let date = post.at.date();
+    let days = i64::from(date.year()) * 400 + i64::from(date.day_of_year());
+    // Far away from the keys of messages, which are random.
+    Key::MAX / 2 + days.unsigned_abs()
+}
+
+fn is_plain(post: &Post) -> bool {
+    !matches!(post.entry.content, Content::Event(_))
+}
+
+fn is_reply(post: &Post) -> bool {
+    matches!(&post.entry.content, Content::Message { reply: Some(_), .. })
+}
+
+#[cfg(test)]
+mod tests {
+    use lanlah_engine::Kind;
+    use lanlah_engine::wire::id::ConversationId;
+
+    use super::*;
+
+    const ME: PeerId = PeerId::from_bytes([1; 32]);
+    const FRIEND: PeerId = PeerId::from_bytes([2; 32]);
+
+    /// Noon of a day, in milliseconds.
+    const NOON: u64 = 1_766_664_000_000;
+
+    fn entry(number: u16, author: PeerId, minutes: u64) -> Entry {
+        let mut id = [0; 16];
+        id[..2].copy_from_slice(&number.to_be_bytes());
+        Entry {
+            id: OpId::from_bytes(id),
+            conversation: ConversationId::direct(ME, FRIEND),
+            author,
+            time: Timestamp::from_millis(NOON + minutes * 60_000),
+            content: Content::Message {
+                text: number.to_string(),
+                reply: None,
+                attachments: Vec::new(),
+                edited: false,
+            },
+            pinned: false,
+            reactions: Vec::new(),
+        }
+    }
+
+    fn chat(unread: u32) -> Chat {
+        Chat::new(Conversation {
+            id: ConversationId::direct(ME, FRIEND),
+            kind: Kind::Direct(FRIEND),
+            members: vec![ME, FRIEND],
+            joined: true,
+            preview: None,
+            unread,
+            read_up_to: Timestamp::from_millis(NOON + 5 * 60_000),
+            muted: false,
+            hidden: false,
+            latest: Timestamp::default(),
+        })
+    }
+
+    fn numbers(chat: &Chat) -> Vec<&str> {
+        chat.posts.iter().filter_map(Post::text).collect()
+    }
+
+    /// Everything is visible.
+    fn everything() -> Sight {
+        Sight {
+            at_end: true,
+            near_start: Some(1),
+            near_end: Some(2),
+        }
+    }
+
+    #[test]
+    fn messages_are_grouped_by_author_and_time() {
+        let mut chat = chat(0);
+        assert_eq!(chat.enter(), Some(Part::Newest));
+        let entries = vec![
+            entry(1, FRIEND, 0),
+            entry(2, FRIEND, 1),
+            entry(3, ME, 2),
+            entry(4, ME, 3),
+            entry(5, ME, 30),
+        ];
+        chat.take_page(Part::Newest, entries, false, false);
+        let heads: Vec<bool> = chat
+            .rows(ME)
+            .into_iter()
+            .filter_map(|(_, row)| match row {
+                Row::Post { is_head, .. } => Some(is_head),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(heads, [true, false, true, false, true]);
+        assert_eq!(chat.rows(ME)[0].1, Row::Day(0));
+    }
+
+    #[test]
+    fn a_line_marks_the_first_unread_message() {
+        let mut chat = chat(2);
+        assert_eq!(chat.enter(), Some(Part::Newest));
+        let entries = vec![entry(1, FRIEND, 4), entry(2, ME, 6), entry(3, FRIEND, 7)];
+        chat.take_page(Part::Newest, entries, false, false);
+        let rows: Vec<Row> = chat.rows(ME).into_iter().map(|(_, row)| row).collect();
+        assert_eq!(rows[3], Row::New);
+        assert_eq!(
+            chat.steer.1,
+            Target::Row {
+                key: NEW,
+                flash: false
+            }
+        );
+        // Answering makes the line disappear.
+        chat.take(vec![entry(4, ME, 8)], Vec::new(), ME);
+        assert!(!chat.rows(ME).iter().any(|(_, row)| *row == Row::New));
+    }
+
+    #[test]
+    fn long_absences_open_at_the_first_unread_message() {
+        let mut chat = chat(500);
+        assert_eq!(chat.enter(), Some(Part::Around(chat.info.read_up_to)));
+    }
+
+    #[test]
+    fn late_messages_are_sorted_in() {
+        let mut chat = chat(0);
+        chat.enter();
+        chat.take_page(
+            Part::Newest,
+            vec![entry(1, ME, 1), entry(3, ME, 3)],
+            true,
+            false,
+        );
+        chat.take(
+            vec![entry(2, FRIEND, 2), entry(4, FRIEND, 4)],
+            Vec::new(),
+            ME,
+        );
+        // Older than everything in memory, so it belongs to a page not loaded.
+        chat.take(vec![entry(9, FRIEND, 0)], Vec::new(), ME);
+        // Known already.
+        chat.take(vec![entry(4, FRIEND, 4)], Vec::new(), ME);
+        assert_eq!(numbers(&chat), ["1", "2", "3", "4"]);
+    }
+
+    #[test]
+    fn memory_is_limited_in_both_directions() {
+        let mut chat = chat(0);
+        chat.enter();
+        let page = |from: u16, to: u16| -> Vec<Entry> {
+            (from..to).map(|n| entry(n, FRIEND, u64::from(n))).collect()
+        };
+        chat.take_page(Part::Newest, page(900, 1000), true, false);
+        let mut first = 900;
+        while !chat.has_newer {
+            let part = chat.look_at(everything()).unwrap();
+            assert_eq!(chat.look_at(everything()), None, "asked twice");
+            chat.take_page(part, page(first - 60, first), true, true);
+            first -= 60;
+        }
+        assert_eq!(chat.posts.len(), KEPT);
+        assert_eq!(numbers(&chat)[0], first.to_string());
+
+        // Messages that arrive now are beyond what is in memory.
+        chat.take(vec![entry(1000, FRIEND, 1000)], Vec::new(), ME);
+        assert_eq!(chat.posts.len(), KEPT);
+        assert_eq!(chat.missed, 1);
+
+        let last = first + KEPT as u16;
+        let part = chat.look_at(everything()).unwrap();
+        assert_eq!(
+            part,
+            Part::After(entry(last - 1, ME, u64::from(last - 1)).time)
+        );
+        chat.take_page(part, page(last, 1001), true, false);
+        assert_eq!(chat.posts.len(), KEPT);
+        assert_eq!(numbers(&chat).last(), Some(&"1000"));
+        assert!(chat.has_older && !chat.has_newer);
+    }
+
+    #[test]
+    fn corrections_do_not_lose_what_was_being_written() {
+        let mut chat = chat(0);
+        chat.enter();
+        chat.take_page(Part::Newest, vec![entry(7, ME, 1)], false, false);
+        chat.draft.set("half a thought");
+        chat.correct(chat.latest_by(ME).unwrap());
+        assert_eq!(chat.draft.text(), "7");
+        chat.just_say();
+        assert_eq!(chat.draft.text(), "half a thought");
+    }
+
+    #[test]
+    fn only_what_was_in_sight_counts_as_read() {
+        let mut chat = chat(1);
+        chat.enter();
+        chat.take_page(Part::Newest, vec![entry(1, FRIEND, 9)], false, false);
+        assert_eq!(chat.newly_read(), None);
+        chat.look_at(everything());
+        assert_eq!(chat.newly_read(), Some(entry(1, FRIEND, 9).time));
+        chat.info.read_up_to = entry(1, FRIEND, 9).time;
+        assert_eq!(chat.newly_read(), None);
+    }
+
+    #[test]
+    fn writers_are_forgotten() {
+        let mut chat = chat(0);
+        let now = Instant::now();
+        chat.hear_typing(FRIEND, now);
+        assert_eq!(chat.writers(), [FRIEND]);
+        chat.expire_typing(now + TYPING + TYPING);
+        assert_eq!(chat.writers(), []);
+    }
+}

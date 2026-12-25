@@ -24,13 +24,11 @@ lanlah-engine = { path = "crates/lanlah-engine", version = "0.1.0" }
 
 # Foundations
 anyhow = "1.0.105"
-arc-swap = "1.9.5"
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 blake3 = "1.8.9"
 bytes = { version = "1.12.2", features = ["serde"] }
 data-encoding = "2.9"
 directories = "6.0"
-parking_lot = "0.13"
 postcard = { version = "1.2", default-features = false, features = ["use-std"] }
 serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_bytes = "0.11"
@@ -52,9 +50,18 @@ tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "proce
 rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Interface
+emojis = "0.9.1"
 iced = { version = "0.14", default-features = false }
 iced_wgpu = { version = "0.14", default-features = false }
+jiff = "1.1.1"
+lexopt = "0.3.2"
 mimalloc = { version = "3.7", default-features = false }
+open = "5.4.5"
+rfd = "0.18"
+sys-locale = "0.3.2"
+unicode-script = "0.5.8"
+unicode-segmentation = "1.14"
+windows-sys = "0.61"
 
 # Development
 proptest = "1.12"

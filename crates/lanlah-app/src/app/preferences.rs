@@ -1,0 +1,219 @@
+//! The settings window and everything it changes.
+
+use lanlah_engine::settings::{
+    Accent, Adapter, Appearance, Backend, Clock, Density, Language, Settings, Theme,
+};
+use lanlah_engine::wire::control::MAX_ABOUT;
+use lanlah_engine::wire::op::MAX_NAME;
+
+use super::dialog::is_address;
+use crate::render::Gpu;
+use crate::ui::field::Draft;
+use crate::ui::i18n::Phrase;
+
+/// The pages of the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Page {
+    Profile,
+    Appearance,
+    Chat,
+    Graphics,
+    Network,
+    About,
+}
+
+impl Page {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Profile,
+        Self::Appearance,
+        Self::Chat,
+        Self::Graphics,
+        Self::Network,
+        Self::About,
+    ];
+
+    pub(crate) const fn title(self) -> Phrase {
+        match self {
+            Self::Profile => Phrase::PageProfile,
+            Self::Appearance => Phrase::PageAppearance,
+            Self::Chat => Phrase::PageChat,
+            Self::Graphics => Phrase::PageGraphics,
+            Self::Network => Phrase::PageNetwork,
+            Self::About => Phrase::PageAbout,
+        }
+    }
+}
+
+/// The settings window while it is open.
+#[derive(Debug)]
+pub(crate) struct Form {
+    pub(crate) page: Page,
+    pub(crate) name: Draft,
+    pub(crate) about: Draft,
+    pub(crate) address: Draft,
+    pub(crate) port: Draft,
+    pub(crate) discovery_port: Draft,
+}
+
+/// Something the user does in the settings.
+#[derive(Clone, Debug)]
+pub(crate) enum Action {
+    Open(Page),
+    Close,
+    SaveProfile,
+    Change(Change),
+    AdaptersFound(Vec<Gpu>),
+    AddAddress,
+    SavePorts,
+}
+
+/// A setting gets another value.
+#[derive(Clone, Debug)]
+pub(crate) enum Change {
+    Hue(u16),
+    Theme(Theme),
+    Accent(Accent),
+    Language(Language),
+    Scale(u16),
+    Density(Density),
+    Clock(Clock),
+    EnterSends(bool),
+    ReadReceipts(bool),
+    TypingNotices(bool),
+    Adapter(Option<Adapter>),
+    Backend(Backend),
+    Vsync(bool),
+    Antialiasing(bool),
+    Visible(bool),
+    /// Whether a network is used.
+    Network(String, bool),
+    ForgetAddress(String),
+}
+
+impl Change {
+    pub(crate) fn apply(self, settings: &mut Settings) {
+        match self {
+            Self::Hue(hue) => settings.profile.hue = Some(hue),
+            Self::Theme(theme) => settings.appearance.theme = theme,
+            Self::Accent(accent) => settings.appearance.accent = accent,
+            Self::Language(language) => settings.appearance.language = language,
+            Self::Scale(scale) => settings.appearance.scale = scale,
+            Self::Density(density) => settings.appearance.density = density,
+            Self::Clock(clock) => settings.appearance.clock = clock,
+            Self::EnterSends(on) => settings.chat.enter_sends = on,
+            Self::ReadReceipts(on) => settings.chat.read_receipts = on,
+            Self::TypingNotices(on) => settings.chat.typing_notices = on,
+            Self::Adapter(adapter) => settings.graphics.adapter = adapter,
+            Self::Backend(backend) => settings.graphics.backend = backend,
+            Self::Vsync(on) => settings.graphics.vsync = on,
+            Self::Antialiasing(on) => settings.graphics.antialiasing = on,
+            Self::Visible(on) => settings.network.visible = on,
+            Self::Network(name, true) => {
+                settings.network.ignored.remove(&name);
+            }
+            Self::Network(name, false) => {
+                settings.network.ignored.insert(name);
+            }
+            Self::ForgetAddress(address) => settings.network.manual.retain(|a| *a != address),
+        }
+    }
+}
+
+/// The next larger or smaller size, or `None` at the limit.
+pub(crate) fn next_scale(scale: u16, larger: bool) -> Option<u16> {
+    const STEPS: [u16; 10] = [75, 80, 90, 100, 110, 120, 130, 140, 160, 175];
+    let limits = Appearance::SCALES;
+    let step = if larger {
+        STEPS.into_iter().find(|step| *step > scale)
+    } else {
+        STEPS.into_iter().rev().find(|step| *step < scale)
+    };
+    step.filter(|step| limits.contains(step))
+}
+
+impl Form {
+    pub(crate) fn new(page: Page, settings: &Settings) -> Self {
+        Self {
+            page,
+            name: Draft::with(MAX_NAME, &settings.profile.name),
+            about: Draft::with(MAX_ABOUT, &settings.profile.about),
+            address: Draft::new(253),
+            port: Draft::with(5, &settings.network.port.to_string()),
+            discovery_port: Draft::with(5, &settings.network.discovery_port.to_string()),
+        }
+    }
+
+    /// Whether the name or the text about the user differ from the settings.
+    pub(crate) fn has_new_profile(&self, settings: &Settings) -> bool {
+        let name = self.name.text();
+        !name.trim().is_empty()
+            && (name.trim() != settings.profile.name
+                || self.about.text().trim() != settings.profile.about)
+    }
+
+    /// The ports, if they make sense and differ from the settings.
+    pub(crate) fn new_ports(&self, settings: &Settings) -> Option<(u16, u16)> {
+        let port = |draft: &Draft| {
+            draft
+                .text()
+                .trim()
+                .parse()
+                .ok()
+                .filter(|port| *port >= 1024)
+        };
+        let ports: (u16, u16) = (port(&self.port)?, port(&self.discovery_port)?);
+        let current = (settings.network.port, settings.network.discovery_port);
+        (ports != current && ports.0 != ports.1).then_some(ports)
+    }
+
+    /// The address, if it makes sense.
+    pub(crate) fn new_address(&self) -> Option<String> {
+        let address = self.address.text();
+        is_address(&address).then(|| address.trim().to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_go_up_and_down_within_limits() {
+        assert_eq!(next_scale(100, true), Some(110));
+        assert_eq!(next_scale(100, false), Some(90));
+        assert_eq!(next_scale(104, false), Some(100));
+        assert_eq!(next_scale(175, true), None);
+        assert_eq!(next_scale(75, false), None);
+    }
+
+    #[test]
+    fn only_sensible_ports_are_accepted() {
+        let settings = Settings::default();
+        let form = Form::new(Page::Network, &settings);
+        assert_eq!(form.new_ports(&settings), None, "nothing has changed");
+        form.port.set("50000");
+        assert_eq!(
+            form.new_ports(&settings),
+            Some((50000, settings.network.discovery_port))
+        );
+        for wrong in [
+            "",
+            "80",
+            "70000",
+            "abc",
+            &settings.network.discovery_port.to_string(),
+        ] {
+            form.port.set(wrong);
+            assert_eq!(form.new_ports(&settings), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn networks_are_switched_by_name() {
+        let mut settings = Settings::default();
+        Change::Network("VMware".to_owned(), false).apply(&mut settings);
+        assert!(settings.network.ignored.contains("VMware"));
+        Change::Network("VMware".to_owned(), true).apply(&mut settings);
+        assert!(settings.network.ignored.is_empty());
+    }
+}

@@ -1,0 +1,176 @@
+//! LANlah: chat, voice and screen sharing with everyone on your network, without
+//! a server.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod logging;
+mod options;
+#[cfg(feature = "remote")]
+mod remote;
+mod render;
+mod ui;
+mod view;
+
+use std::cell::RefCell;
+use std::process::ExitCode;
+use std::time::{Duration, Instant};
+
+use anyhow::Context;
+use iced::{Pixels, Size, window};
+use lanlah_engine::{Engine, Event, Lock, Paths, StartError, VERSION, load_settings};
+use mimalloc::MiMalloc;
+
+use app::{App, Start};
+use options::{HELP, Options, Request};
+use ui::i18n::{Lang, Phrase};
+use ui::{fonts, theme};
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
+
+/// How long a restarted client waits for the previous one to finish.
+const PATIENCE: Duration = Duration::from_secs(10);
+/// The smallest window everything still fits into.
+const SMALLEST: Size = Size::new(420.0, 480.0);
+
+fn main() -> ExitCode {
+    let options = match Request::parse(std::env::args_os().skip(1)) {
+        Ok(Request::Run(options)) => options,
+        Ok(Request::Version) => return answer(&format!("lanlah {VERSION}"), ExitCode::SUCCESS),
+        Ok(Request::Help) => return answer(HELP, ExitCode::SUCCESS),
+        Err(error) => return answer(&format!("{error}\n\n{HELP}"), ExitCode::from(2)),
+    };
+    let paths = match &options.data {
+        Some(folder) => Some(Paths::within(folder)),
+        None => Paths::system(),
+    };
+    let result = match paths.clone() {
+        Some(paths) => run(options, paths),
+        None => Err(StartError::NoHome.into()),
+    };
+    let Err(error) = result else {
+        return ExitCode::SUCCESS;
+    };
+    tracing::error!("could not start: {error:#}");
+    complain(&error, paths.as_ref());
+    ExitCode::FAILURE
+}
+
+fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
+    let lock = claim(&paths, options.follows)?;
+    logging::start(&paths.logs())?;
+    tracing::info!(VERSION, os = std::env::consts::OS, "starting");
+
+    let settings = load_settings(&paths);
+    render::wish(settings.graphics.clone());
+    let (engine, mut events) = Engine::start(paths.clone(), settings.clone())?;
+    let Some(Event::Ready(ready)) = events.blocking_recv() else {
+        anyhow::bail!("the engine stopped right away");
+    };
+
+    fonts::install();
+    let system = iced::Settings {
+        id: Some("lanlah".to_owned()),
+        default_font: theme::SANS,
+        default_text_size: Pixels(theme::size::BODY),
+        antialiasing: settings.graphics.antialiasing,
+        vsync: settings.graphics.vsync,
+        ..iced::Settings::default()
+    };
+    #[cfg(feature = "remote")]
+    remote::start();
+    let start = RefCell::new(Some(Start {
+        options,
+        paths,
+        lock,
+        settings,
+        engine,
+        events,
+        ready: *ready,
+    }));
+    iced::application(
+        move || App::boot(start.take().expect("the application starts once")),
+        App::update,
+        view::root,
+    )
+    .settings(system)
+    .window(window())
+    .exit_on_close_request(false)
+    .title(App::title)
+    .theme(App::theme)
+    .scale_factor(App::scale)
+    .subscription(App::subscription)
+    .run()
+    .context("the window could not be opened")
+}
+
+/// Claims the data folder. After a restart, the previous client may still be
+/// saying goodbye.
+fn claim(paths: &Paths, follows: bool) -> Result<Lock, StartError> {
+    let start = Instant::now();
+    loop {
+        match Lock::claim(paths) {
+            Err(StartError::AlreadyRunning) if follows && start.elapsed() < PATIENCE => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn window() -> window::Settings {
+    let pixels = include_bytes!("../../../assets/icon/window-64.rgba");
+    window::Settings {
+        size: app::SIZE,
+        min_size: Some(SMALLEST),
+        icon: window::icon::from_rgba(pixels.to_vec(), 64, 64).ok(),
+        #[cfg(target_os = "linux")]
+        platform_specific: window::settings::PlatformSpecific {
+            // Connects the window to its desktop entry and thereby to its icon.
+            application_id: "lanlah".to_owned(),
+            ..Default::default()
+        },
+        ..window::Settings::default()
+    }
+}
+
+/// Prints something for whoever started the application from a terminal.
+#[expect(clippy::print_stdout, reason = "this is what was asked for")]
+fn answer(text: &str, code: ExitCode) -> ExitCode {
+    #[cfg(windows)]
+    // SAFETY: Has no preconditions. It fails without consequences when there is
+    // no terminal, or when the output already goes somewhere.
+    unsafe {
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+        AttachConsole(ATTACH_PARENT_PROCESS)
+    };
+    println!("{text}");
+    code
+}
+
+/// Tells the user why there is no window.
+fn complain(error: &anyhow::Error, paths: Option<&Paths>) {
+    let lang = Lang::resolve(
+        paths
+            .map(load_settings)
+            .unwrap_or_default()
+            .appearance
+            .language,
+    );
+    let is_running = matches!(error.downcast_ref(), Some(StartError::AlreadyRunning));
+    let (title, text) = if is_running {
+        (Phrase::AlreadyRunning.get(lang), String::new())
+    } else {
+        (Phrase::CannotStart.get(lang), format!("{error:#}"))
+    };
+    rfd::MessageDialog::new()
+        .set_level(if is_running {
+            rfd::MessageLevel::Info
+        } else {
+            rfd::MessageLevel::Error
+        })
+        .set_title("LANlah")
+        .set_description(format!("{title}\n\n{text}").trim())
+        .show();
+}
