@@ -45,7 +45,7 @@
 **‏macOS 11 وما بعده**
 
 1. افتح الملف المنتهي بـ `dmg` واسحب LANlah إلى Applications.
-2. افتحه، وسيرفض macOS أول مرة. اذهب إلى **System Settings ← Privacy & Security** واختر **Open Anyway**.
+2. افتحه، وسيرفض macOS أول مرة. اذهب إلى **System Settings → Privacy & Security** واختر **Open Anyway**.
 3. اسمح له بالعثور على الأجهزة في الشبكات المحلية.
 
 **‏Linux**
