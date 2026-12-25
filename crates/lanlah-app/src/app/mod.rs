@@ -734,7 +734,17 @@ impl App {
     fn handle_window(&mut self, id: window::Id, event: WindowEvent) -> Task<Message> {
         self.window = Some(id);
         match event {
-            WindowEvent::Opened(width) | WindowEvent::Resized(width) => {
+            WindowEvent::Opened(width) => {
+                self.full_width = width * self.scale();
+                if self.is_new() {
+                    // Typing replaces the suggestion.
+                    self.introduction.select_all();
+                    operation::focus(FieldName::Name.id())
+                } else {
+                    Task::none()
+                }
+            }
+            WindowEvent::Resized(width) => {
                 self.full_width = width * self.scale();
                 Task::none()
             }

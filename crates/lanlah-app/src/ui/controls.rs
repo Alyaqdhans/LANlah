@@ -114,7 +114,7 @@ pub(crate) fn lined<'a, Message: Clone + 'a>(
     field.framed(Frame {
         padding: [9.0, 0.0].into(),
         resting: Some(ui.colors.faint),
-        focused: ui.colors.line,
+        focused: Some(ui.colors.line),
     })
 }
 

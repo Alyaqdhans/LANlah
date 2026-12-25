@@ -8,6 +8,7 @@ use super::field;
 use crate::app::preferences::{Action, Change};
 use crate::app::{App, FieldName, Message};
 use crate::ui::controls::{button, segmented};
+use crate::ui::field::Frame;
 use crate::ui::i18n::{Lang, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
@@ -60,8 +61,16 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         letter = letter.color(colors.faint);
     }
     let input = field(app, FieldName::Name).map(|input| {
-        let input = input.placeholder(ui.say(Phrase::YourNameHint)).size(26.0);
-        container(input).padding([14.0, 0.0]).width(Fill)
+        // It reaches down to the line, so that nobody misses it.
+        let frame = Frame {
+            padding: [14.0, 0.0].into(),
+            resting: None,
+            focused: None,
+        };
+        input
+            .placeholder(ui.say(Phrase::YourNameHint))
+            .size(26.0)
+            .framed(frame)
     });
     let start = button(ui, ui.say(Phrase::GetStarted), submit);
     let on_the_line = ui

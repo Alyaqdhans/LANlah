@@ -93,11 +93,15 @@ class Walk:
 
 def tour(walk, texts):
     """Every screen once."""
-    # Until everybody has been found.
-    walk.wait(5000)
+    walk.wait(1200)
     walk.size(walk.width, walk.height)
-    walk.say("focus")
-    walk.picture("start")
+    walk.picture("welcome")
+    # The suggested name is selected, so typing replaces it.
+    walk.type(texts["name"])
+    walk.key("Enter")
+    # Until everybody has been found.
+    walk.wait(4500)
+    walk.picture("home")
 
     walk.click(140, 110)
     walk.picture("new-messages")
@@ -219,7 +223,7 @@ def arguments(description):
     return parser
 
 
-def go(walk, options, language, theme, leaves_after=None):
+def go(walk, options, language, theme, has_name=True, leaves_after=None):
     """Takes a walk. The others leave after a while if told to. Returns what the
     application wrote, how it ended and how long it took."""
     pictures = options.pictures.resolve()
@@ -232,7 +236,7 @@ def go(walk, options, language, theme, leaves_after=None):
         data = folder / "own"
         data.mkdir()
         (data / "settings.toml").write_text("\n".join([
-            "[profile]", f'name = "{TEXTS[language]["name"]}"',
+            "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
             "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
             "[network]", ignored, ""]), "utf-8")
         started = time.monotonic()
@@ -258,7 +262,7 @@ def main():
     pictures = options.pictures.resolve()
     walk = Walk(options.language == "arabic", options.size)
     tour(walk, TEXTS[options.language])
-    log, application, took = go(walk, options, options.language, options.theme)
+    log, application, took = go(walk, options, options.language, options.theme, has_name=False)
 
     problems = []
     if application.returncode != 0:

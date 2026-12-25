@@ -337,28 +337,36 @@ impl Inner {
     /// interface, which decides where an empty line begins.
     fn arrange(&mut self, width: Option<f32>, text_size: f32, rtl: bool) -> Size {
         self.blank = width.filter(|_| rtl).map_or(0.0, |width| width - 1.0);
-        with_fonts(|fonts| {
-            self.editor.with_buffer_mut(|buffer| {
-                let wrap = if width.is_some() {
-                    Wrap::WordOrGlyph
-                } else {
-                    Wrap::None
-                };
-                if buffer.wrap() != wrap {
+        let wrap = if width.is_some() {
+            Wrap::WordOrGlyph
+        } else {
+            Wrap::None
+        };
+        let metrics = Metrics::new(text_size, (text_size * LEADING).round());
+        // Changing the text makes a new copy of it, and what has been drawn so
+        // far would point to the old one.
+        let is_arranged = self.editor.with_buffer(|buffer| {
+            buffer.wrap() == wrap
+                && buffer.size() == (width, None)
+                && buffer.metrics() == metrics
+                && buffer.lines.iter().all(|line| line.layout_opt().is_some())
+        });
+        if !is_arranged {
+            with_fonts(|fonts| {
+                self.editor.with_buffer_mut(|buffer| {
                     buffer.set_wrap(fonts, wrap);
-                }
-                let metrics = Metrics::new(text_size, (text_size * LEADING).round());
-                if buffer.size() != (width, None) || buffer.metrics() != metrics {
                     buffer.set_metrics_and_size(fonts, metrics, width, None);
-                }
-                buffer.shape_until_scroll(fonts, false);
-                let (mut lines, mut widest) = (0, 0.0_f32);
-                for run in buffer.layout_runs() {
-                    lines += 1;
-                    widest = widest.max(run.line_w);
-                }
-                Size::new(widest, metrics.line_height * lines.max(1) as f32)
-            })
+                    buffer.shape_until_scroll(fonts, false);
+                });
+            });
+        }
+        self.editor.with_buffer(|buffer| {
+            let (mut lines, mut widest) = (0, 0.0_f32);
+            for run in buffer.layout_runs() {
+                lines += 1;
+                widest = widest.max(run.line_w);
+            }
+            Size::new(widest, metrics.line_height * lines.max(1) as f32)
         })
     }
 
@@ -414,8 +422,8 @@ pub(crate) struct Frame {
     pub(crate) padding: Padding,
     /// Its colour, if it is there all the time.
     pub(crate) resting: Option<Color>,
-    /// Its colour while the field is being used.
-    pub(crate) focused: Color,
+    /// Its colour while the field is being used, unless there is a line already.
+    pub(crate) focused: Option<Color>,
 }
 
 /// Colours of a [`Field`].
@@ -521,22 +529,11 @@ impl<'a, Message> Field<'a, Message> {
     }
 
     /// Where the text begins, relative to the field. Text that does not fill a
-    /// single line sits at the side its direction asks for.
+    /// single line sits where reading starts, next to whatever the field is about.
     fn origin(&self, inner: &Inner, state: &State, bounds: Rectangle) -> Vector {
-        let slack = if self.is_single_line() {
-            let (width, rtl) = inner.editor.with_buffer(|buffer| {
-                buffer.layout_runs().next().map_or((0.0, self.rtl), |run| {
-                    (
-                        run.line_w,
-                        if run.glyphs.is_empty() {
-                            self.rtl
-                        } else {
-                            run.rtl
-                        },
-                    )
-                })
-            });
-            if rtl { bounds.width - width } else { 0.0 }
+        let slack = if self.is_single_line() && self.rtl {
+            let first = |buffer: &Buffer| buffer.layout_runs().next().map(|run| run.line_w);
+            bounds.width - inner.editor.with_buffer(first).unwrap_or(0.0)
         } else {
             0.0
         };
@@ -1014,7 +1011,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
             let strength = state.strength.map_or(0.0, |strength| strength.value());
             let is_used = state.focus.is_some();
             let color = if is_used {
-                Some(frame.focused)
+                frame.focused
             } else {
                 frame.resting
             };
@@ -1251,6 +1248,22 @@ mod tests {
                 .height,
             80.0
         );
+    }
+
+    #[test]
+    fn arranging_again_leaves_the_text_alone() {
+        let draft = Draft::with(100, "one سطر");
+        let place = |draft: &Draft| match draft.0.borrow().editor.buffer_ref() {
+            cosmic_text::BufferRef::Arc(buffer) => Arc::downgrade(buffer),
+            _ => unreachable!("drafts share their text"),
+        };
+        let first = draft.0.borrow_mut().arrange(None, 14.0, false);
+        let drawn = place(&draft);
+        let second = draft.0.borrow_mut().arrange(None, 14.0, false);
+        assert_eq!(first, second);
+        assert!(drawn.upgrade().is_some());
+        typed(&draft, "!");
+        assert!(draft.0.borrow_mut().arrange(None, 14.0, false).width > first.width);
     }
 
     #[test]

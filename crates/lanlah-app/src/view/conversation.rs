@@ -13,7 +13,7 @@ use crate::app::chat::{Chat, Post, Purpose, Row};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk};
 use crate::ui::block::Block;
 use crate::ui::controls::{Side, icon_button, raised, tip, word};
-use crate::ui::field::Enter;
+use crate::ui::field::{Enter, Frame};
 use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
@@ -317,6 +317,11 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
                 i18n::embed(&name)
             ))
             .lines(enter, LINES)
+            .framed(Frame {
+                padding: [17.0, 0.0].into(),
+                resting: None,
+                focused: None,
+            })
             .on_up(Message::Talk(Talk::CorrectLatest));
         if chat.purpose != Purpose::Say {
             field = field.on_escape(Message::Talk(Talk::JustSay));
@@ -338,13 +343,10 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let send = can_send.then_some(Message::Talk(Talk::Send));
     let send = Block::new(ui, icon.inherit(23.0), send).sized(SEND.0, SEND.1);
 
-    let text = container(input.unwrap_or_else(crate::ui::gap))
-        .padding([17.0, 0.0])
-        .width(Fill);
     let emoji = container(tip(ui, emoji, ui.say(Phrase::Emoji), Side::Top)).padding([8.0, 0.0]);
     let line = ui
         .row([
-            text.into(),
+            input.unwrap_or_else(crate::ui::gap),
             emoji.into(),
             tip(ui, send, ui.say(Phrase::Send), Side::Top),
         ])

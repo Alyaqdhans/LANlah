@@ -76,7 +76,7 @@ fn top(app: &App) -> Element<'_, Message> {
         let field = field.placeholder(ui.say(Phrase::Search)).framed(Frame {
             padding: [9.0, 0.0].into(),
             resting: None,
-            focused: ui.colors.line,
+            focused: Some(ui.colors.line),
         });
         Element::from(field)
     });
