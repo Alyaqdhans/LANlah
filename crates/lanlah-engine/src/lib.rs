@@ -25,7 +25,9 @@ use lanlah_wire::identity::IdentityError;
 use tokio::sync::mpsc;
 
 pub use lanlah_net::{Network, NetworkKind, Quality};
-pub use lanlah_store::{Content, Conversation, Entry, Kind, PeerPreferences, Quote, Reaction};
+pub use lanlah_store::{
+    Content, Conversation, Entry, Kind, Original, PeerPreferences, Preview, Quote, Reaction,
+};
 pub use lanlah_wire as wire;
 
 pub use crate::command::{Command, Part};

@@ -95,9 +95,19 @@ pub struct Conversation {
 pub struct Quote {
     /// The quoted message.
     pub id: OpId,
-    /// Its author and the beginning of its text, unless it was deleted or has
-    /// not arrived yet.
-    pub excerpt: Option<(PeerId, String)>,
+    /// What it says, unless it was deleted or has not arrived yet.
+    pub original: Option<Original>,
+}
+
+/// The gist of a quoted message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Original {
+    /// Who said it.
+    pub author: PeerId,
+    /// When.
+    pub time: Timestamp,
+    /// The beginning of the text.
+    pub text: String,
 }
 
 /// One emoji and the people who chose it.
@@ -505,6 +515,7 @@ impl Store {
 
     fn complete(&self, raw: Raw) -> Result<Entry> {
         let id = OpId::from_bytes(raw.id);
+        let conversation = ConversationId::from_bytes(raw.conversation);
         let content = if let Some(event) = raw.event {
             Content::Event(postcard::from_bytes(&event).map_err(|_rejected| StoreError::Damaged)?)
         } else if raw.deleted {
@@ -513,7 +524,7 @@ impl Store {
             Content::Message {
                 text: raw.text,
                 reply: match raw.reply_to {
-                    Some(id) => Some(self.quote(OpId::from_bytes(id))?),
+                    Some(id) => Some(self.quote(conversation, OpId::from_bytes(id))?),
                     None => None,
                 },
                 attachments: decode_attachments(raw.attachments.as_deref())?,
@@ -522,7 +533,7 @@ impl Store {
         };
         Ok(Entry {
             id,
-            conversation: ConversationId::from_bytes(raw.conversation),
+            conversation,
             author: PeerId::from_bytes(raw.author),
             time: Timestamp::from_raw(raw.time as u64),
             content,
@@ -531,18 +542,23 @@ impl Store {
         })
     }
 
-    fn quote(&self, id: OpId) -> Result<Quote> {
-        let excerpt = self
+    /// The quoted message, which must not come from another conversation.
+    fn quote(&self, conversation: ConversationId, id: OpId) -> Result<Quote> {
+        let original = self
             .db
-            .prepare_cached("SELECT author, text FROM message WHERE id = ?1 AND deleted = 0")?
-            .query_row([id.as_bytes()], |row| {
-                Ok((
-                    PeerId::from_bytes(row.get(0)?),
-                    excerpt(&row.get::<_, String>(1)?),
-                ))
+            .prepare_cached(
+                "SELECT author, time, text FROM message
+                 WHERE id = ?1 AND conversation = ?2 AND event IS NULL AND deleted = 0",
+            )?
+            .query_row(params![id.as_bytes(), conversation.as_bytes()], |row| {
+                Ok(Original {
+                    author: PeerId::from_bytes(row.get(0)?),
+                    time: Timestamp::from_raw(row.get::<_, i64>(1)? as u64),
+                    text: excerpt(&row.get::<_, String>(2)?),
+                })
             })
             .optional()?;
-        Ok(Quote { id, excerpt })
+        Ok(Quote { id, original })
     }
 
     fn reactions(&self, message: OpId) -> Result<Vec<Reaction>> {

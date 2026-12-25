@@ -9,8 +9,8 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 
-use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
 use crate::Settings;
+use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 

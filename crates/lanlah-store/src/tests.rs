@@ -251,6 +251,29 @@ fn strangers_and_impostors_are_refused() {
 }
 
 #[test]
+fn quotes_stay_within_their_conversation() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    let private = alice.store.open_direct(bob.id()).unwrap();
+    let secret = alice.say(private, "between us");
+    let chat = group(&mut alice, &[bob.id()]);
+    let public = alice.say(chat, "for everybody");
+    let mut quoted = |target| {
+        let body = Body::Posted(Message {
+            text: "look".into(),
+            reply_to: Some(target),
+            ..Message::default()
+        });
+        let id = alice.write(chat, body).id();
+        match alice.store.entry(id).unwrap().unwrap().content {
+            Content::Message { reply, .. } => reply.unwrap().original,
+            other => panic!("not a message: {other:?}"),
+        }
+    };
+    assert_eq!(quoted(public).unwrap().text, "for everybody");
+    assert_eq!(quoted(secret), None);
+}
+
+#[test]
 fn removed_members_lose_their_voice() {
     let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
     let chat = group(&mut alice, &[bob.id(), carol.id()]);

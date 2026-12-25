@@ -20,7 +20,9 @@ use lanlah_wire::op::{Body, Header, Op, OpError, SignedOp, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-pub use crate::view::{Access, Content, Conversation, Entry, Kind, Preview, Quote, Reaction};
+pub use crate::view::{
+    Access, Content, Conversation, Entry, Kind, Original, Preview, Quote, Reaction,
+};
 
 /// Version stored in the database header, bumped with every migration.
 const SCHEMA_VERSION: i64 = 1;
