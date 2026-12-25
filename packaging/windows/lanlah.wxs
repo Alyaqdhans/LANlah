@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The MSI package for Windows, for computers that somebody looks after.
+  build.ps1 makes it with WiX 3.14.
+
+  It installs for everybody on the computer without asking anything, which needs the
+  rights of an administrator, and opens the firewall for LANlah. Whoever wants to
+  choose, or has no such rights, takes the setup.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:fire="http://schemas.microsoft.com/wix/FirewallExtension">
+  <?define Home = "https://github.com/Alyaqdhans/LANlah" ?>
+  <!-- The way Windows knows what the setup has installed. -->
+  <?define Setup = "Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E3B0B7C-6A0B-4B7E-9E57-2F0B5D1C4A91}_is1" ?>
+
+  <!-- 1256 has room for Arabic. -->
+  <Product Id="*" Name="LANlah" Version="$(var.Version)" Manufacturer="Alyaqdhans"
+           Language="1033" Codepage="1256" UpgradeCode="{F1C0A2B4-6D0E-4F0B-8B0A-6B2D1A7C9E35}">
+    <Package InstallScope="perMachine" InstallerVersion="500" Compressed="yes"
+             Description="LANlah $(var.Version)" SummaryCodepage="1256" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of LANlah is installed already.&#13;&#10;توجد نسخة أحدث من LANlah على هذا الجهاز." />
+
+    <!-- Windows tells packages that it is version 6.3, so the number of its build has to do. -->
+    <Property Id="BUILD">
+      <RegistrySearch Id="Build" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber" Type="raw" Win64="yes" />
+    </Property>
+    <Condition Message="LANlah needs Windows 10 (1809) or newer.&#13;&#10;يحتاج LANlah إلى Windows 10 (1809) أو أحدث.">Installed OR BUILD &gt;= 17763</Condition>
+
+    <!-- Nobody should end up with LANlah twice. -->
+    <Property Id="SETUP">
+      <RegistrySearch Id="SetupForOne" Root="HKCU" Key="$(var.Setup)" Name="DisplayVersion" Type="raw" />
+      <RegistrySearch Id="SetupForAll" Root="HKLM" Key="$(var.Setup)" Name="DisplayVersion" Type="raw" Win64="yes" />
+    </Property>
+    <Condition Message="LANlah was installed with its setup. Update it with the setup, or uninstall it first. Your messages stay.&#13;&#10;ثُبّت LANlah ببرنامج الإعداد. حدّثه ببرنامج الإعداد، أو أزله أولًا. ستبقى رسائلك.">Installed OR NOT SETUP</Condition>
+
+    <Icon Id="lanlah.ico" SourceFile="..\..\assets\icon\lanlah.ico" />
+    <Property Id="ARPPRODUCTICON" Value="lanlah.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="$(var.Home)" />
+    <Property Id="ARPHELPLINK" Value="$(var.Home)/issues" />
+    <Property Id="ARPURLUPDATEINFO" Value="$(var.Home)/releases" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="LANlah">
+          <Component Id="Program" Guid="*" Win64="yes">
+            <File Id="Program" Source="$(var.Program)" Name="lanlah.exe" KeyPath="yes">
+              <fire:FirewallException Id="Firewall" Name="LANlah" Protocol="udp" Profile="all"
+                                      Scope="any" IgnoreFailure="yes" />
+            </File>
+          </Component>
+          <Component Id="Licence" Guid="*" Win64="yes">
+            <File Id="Licence" Source="..\..\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="Start" Guid="*">
+          <Shortcut Id="Start" Name="LANlah" Target="[INSTALLFOLDER]lanlah.exe" WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKCU" Key="Software\LANlah" Name="InStartMenu" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Everything" Title="LANlah" Level="1">
+      <ComponentRef Id="Program" />
+      <ComponentRef Id="Licence" />
+      <ComponentRef Id="Start" />
+    </Feature>
+  </Product>
+</Wix>

@@ -164,7 +164,8 @@ def tour(walk, texts):
         # Looking for graphics adapters takes a while.
         walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
-    # Nothing happens here, so nothing may be drawn.
+    # Once the line has arrived, nothing happens here, so nothing may be drawn.
+    walk.wait(1000)
     walk.say("count")
     walk.wait(1500)
     walk.say("count")
@@ -329,9 +330,9 @@ def main():
         earlier = seen.setdefault(zlib.crc32(pixels), name)
         if earlier != name:
             problems.append(f"the picture of {name} shows the same as {earlier}")
-    drawn = re.search(r"drawing the window.*", log)
-    print(f"{len(walk.pictures)} pictures in {took:.0f} s, {met} people found; "
-          f"{drawn[0] if drawn else 'nothing was drawn'}")
+    adapter = re.search(r"drawing the window.*", log)
+    print(f"{len(walk.pictures)} pictures in {took:.0f} s, {met} people found, "
+          f"drawn at rest: {drawn[-1:]}; {adapter[0] if adapter else 'nothing was drawn'}")
     if problems:
         print(log, file=sys.stderr)
         sys.exit("\n".join(problems))

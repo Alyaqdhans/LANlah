@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Packs the application for Linux: an AppImage, a Debian package and an archive.
+# Packs the application for Linux: an AppImage, a package for Debian and one for
+# Fedora and their relatives, and an archive.
 #
 #   packaging/linux/build.sh <version> <output folder> <program>
 #
@@ -72,6 +73,58 @@ Description: Chat and talk with everyone on your network
  Tailscale and ZeroTier.
 CONTROL
 dpkg-deb --root-owner-group -Zxz --build "$package" "$output/lanlah_${version}_$debian.deb" > /dev/null
+
+# --- The RPM package ---
+# rpmbuild finds out by itself what the program is linked to. Whatever it only
+# opens while it runs has to be named, by the names of the libraries, because
+# every distribution calls its packages differently.
+top="$stage/rpm"
+mkdir -p "$top/SPECS"
+cat > "$top/SPECS/lanlah.spec" <<SPEC
+%global debug_package %{nil}
+%global __os_install_post %{nil}
+%global _build_id_links none
+%global _binary_payload w19.zstdio
+%global _buildhost lanlah
+%global use_source_date_epoch_as_buildtime 1
+%global clamp_mtime_to_source_date_epoch 1
+
+Name: lanlah
+Version: $version
+Release: 1
+Summary: Chat and talk with everyone on your network
+License: MIT
+URL: https://github.com/Alyaqdhans/LANlah
+Requires: libxkbcommon.so.0()(64bit)
+Requires: libxkbcommon-x11.so.0()(64bit)
+Requires: libX11-xcb.so.1()(64bit)
+Requires: libXcursor.so.1()(64bit)
+Requires: libXi.so.6()(64bit)
+Recommends: libvulkan.so.1()(64bit)
+Recommends: xdg-desktop-portal
+
+%description
+LANlah connects people on the same network directly, without a server and
+without an account. It also works over virtual networks such as Radmin VPN,
+Tailscale and ZeroTier.
+
+%install
+mkdir -p %{buildroot}
+cp -r "$usr" %{buildroot}/usr
+install -Dm644 "$root/LICENSE" %{buildroot}/usr/share/licenses/lanlah/LICENSE
+
+%files
+%defattr(-,root,root)
+/usr/bin/lanlah
+/usr/share/applications/lanlah.desktop
+/usr/share/icons/hicolor/*/apps/lanlah.*
+/usr/share/metainfo/$info
+%dir /usr/share/licenses/lanlah
+%license /usr/share/licenses/lanlah/LICENSE
+SPEC
+rpmbuild --quiet -bb --target "$machine" --define "_topdir $top" "$top/SPECS/lanlah.spec"
+cp "$top/RPMS/$machine/"*.rpm "$output/"
+rpm --query --requires --package "$output"/*.rpm
 
 # --- The AppImage ---
 tools="${XDG_CACHE_HOME:-$HOME/.cache}/lanlah-packaging"
