@@ -1,0 +1,3 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+doc-valid-idents = ["LANlah", "NetEq", "OpenH264", "VideoToolbox", "ScreenCaptureKit", "PipeWire", "GStreamer", "WebRTC", "DirectX", "macOS", "ZeroTier", "WireGuard", "SQLite", ".."]
