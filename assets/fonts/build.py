@@ -1,0 +1,191 @@
+"""Builds the fonts LANlah ships with.
+
+    python assets/fonts/build.py <folder with the downloaded fonts>
+
+The folder needs these files:
+
+    Inter.ttf                 google/fonts, ofl/inter/Inter[opsz,wght].ttf
+    PlexArabic-<Weight>.ttf   google/fonts, ofl/ibmplexsansarabic, for Regular,
+                              Medium, SemiBold and Bold
+    JetBrainsMono.ttf         google/fonts, ofl/jetbrainsmono/JetBrainsMono[wght].ttf
+    lucide.ttf                npm lucide-static, font/lucide.ttf
+    lucide-codepoints.json    npm lucide-static, font/codepoints.json
+
+Results: LANlahSans-<Weight>.ttf, LANlahMono.ttf and LANlahIcons.ttf next to
+this script, and the list of icons in the application crate.
+
+Latin and Arabic live in one family because font fallback differs between
+operating systems. One file per weight looks the same everywhere.
+"""
+
+import json
+import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+from fontTools import subset
+from fontTools.merge import Merger
+from fontTools.merge import Options as MergeOptions
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
+from fontTools.ttLib.scaleUpem import scale_upem
+from fontTools.varLib import instancer
+
+HERE = Path(__file__).resolve().parent
+ICONS_RS = HERE.parents[1] / "crates/lanlah-app/src/ui/icons.rs"
+WEIGHTS = {"Regular": 400, "Medium": 500, "SemiBold": 600, "Bold": 700}
+
+LATIN = [
+    (0x20, 0x7E), (0xA0, 0x24F), (0x250, 0x2AF), (0x2B0, 0x2FF), (0x300, 0x36F),
+    (0x370, 0x3FF), (0x400, 0x52F), (0x1E00, 0x1EFF), (0x2010, 0x2027),
+    (0x2030, 0x205E), (0x2070, 0x209C), (0x20A0, 0x20C0), (0x2100, 0x214F),
+    (0x2150, 0x218B), (0x2190, 0x21FF), (0x2200, 0x22FF), (0x2300, 0x23FF),
+    (0x25A0, 0x25FF), (0xFB00, 0xFB06), (0xFFFD, 0xFFFD),
+]
+ARABIC = [
+    (0x600, 0x6FF), (0x750, 0x77F), (0x8A0, 0x8FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFC),
+]
+# Invisible characters that steer line breaking, joining and text direction.
+INVISIBLE = [0x200B, 0x200C, 0x200D, 0x200E, 0x200F, *range(0x202A, 0x202F),
+             0x2060, *range(0x2066, 0x206A), 0xFEFF]
+
+ICONS = """
+a-large-small activity app-window arrow-down arrow-left arrow-right at-sign audio-lines ban
+battery bell bell-off bold bug calendar camera cast check chevron-down chevron-left
+chevron-right chevron-up circle circle-alert circle-check circle-dot circle-minus
+circle-question-mark circle-stop circle-x clipboard clock code copy corner-down-left cpu
+crown download ellipsis ellipsis-vertical ethernet-port external-link eye eye-off file
+file-archive file-code file-headphone file-image file-play file-text files flag folder
+folder-open gauge globe gpu grid-2x2 hard-drive hash headphone-off headphones heart house
+image inbox info italic key-round keyboard languages layout-grid leaf link list lock
+log-out map-pin maximize maximize-2 menu message-circle message-square mic mic-off
+minimize minimize-2 minus monitor monitor-off monitor-up moon mouse-pointer-2 network
+palette panel-left panel-right paperclip pause pencil phone phone-call phone-incoming
+phone-off picture-in-picture-2 pin pin-off play plus power quote radio refresh-cw reply
+rotate-ccw router save screen-share screen-share-off search send-horizontal settings
+share-2 shield shield-check signal signal-high signal-low signal-medium signal-zero
+sliders-horizontal smile smile-plus sparkles square star star-off strikethrough sun
+sun-moon trash-2 triangle-alert type undo-2 upload user user-minus user-plus user-x users
+video video-off volume-1 volume-2 volume-x wifi wifi-off x zap
+""".split()
+
+
+def points(ranges):
+    return [point for first, last in ranges for point in range(first, last + 1)]
+
+
+def cut(font, unicodes, features):
+    options = subset.Options()
+    options.layout_features = features
+    options.hinting = False
+    options.notdef_outline = True
+    options.name_IDs = ["*"]
+    options.glyph_names = False
+    options.drop_tables += ["STAT", "MVAR", "HVAR", "DSIG", "meta", "gasp"]
+    cutter = subset.Subsetter(options)
+    cutter.populate(unicodes=unicodes)
+    cutter.subset(font)
+    return font
+
+
+def rename(font, family, style, notice):
+    names = font["name"]
+    names.names = []
+    full = f"{family} {style}"
+    values = {0: notice, 1: family, 2: style, 3: full, 4: full, 5: "Version 1.000",
+              6: f"{family.replace(' ', '')}-{style}", 13: "SIL Open Font License 1.1",
+              14: "https://openfontlicense.org", 16: family, 17: style}
+    for name_id, text in values.items():
+        names.setName(text, name_id, 3, 1, 0x409)
+
+
+def add_invisible(font):
+    pen = TTGlyphPen(None)
+    font["glyf"]["invisible"] = pen.glyph()
+    font["hmtx"]["invisible"] = (0, 0)
+    order = font.getGlyphOrder()
+    if "invisible" not in order:
+        font.setGlyphOrder([*order, "invisible"])
+    for table in font["cmap"].tables:
+        if table.isUnicode():
+            for point in INVISIBLE:
+                table.cmap[point] = "invisible"
+
+
+def build_sans(source, work, style, weight):
+    latin = TTFont(source / "Inter.ttf")
+    latin = instancer.instantiateVariableFont(latin, {"wght": weight, "opsz": 14})
+    cut(latin, points(LATIN), ["kern", "mark", "mkmk", "ccmp", "locl", "liga", "tnum", "case"])
+    arabic = TTFont(source / f"PlexArabic-{style}.ttf")
+    cut(arabic, points(ARABIC), ["*"])
+    scale_upem(arabic, latin["head"].unitsPerEm)
+    parts = [work / f"latin-{style}.ttf", work / f"arabic-{style}.ttf"]
+    latin.save(parts[0])
+    arabic.save(parts[1])
+
+    metrics = latin["hhea"].ascent, latin["hhea"].descent
+    merged = Merger(options=MergeOptions(drop_tables=["DSIG"])).merge([str(p) for p in parts])
+    add_invisible(merged)
+    merged["hhea"].ascent, merged["hhea"].descent = metrics
+    merged["hhea"].lineGap = 0
+    os2 = merged["OS/2"]
+    os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap = *metrics, 0
+    os2.usWeightClass = weight
+    os2.fsSelection = 0x20 if weight == 700 else 0x40
+    merged["head"].macStyle = 1 if weight == 700 else 0
+    rename(merged, "LANlah Sans", style,
+           "Copyright 2020 The Inter Project Authors. Copyright 2017 IBM Corp.")
+    merged.save(HERE / f"LANlahSans-{style}.ttf")
+
+
+def build_mono(source):
+    font = TTFont(source / "JetBrainsMono.ttf")
+    font = instancer.instantiateVariableFont(font, {"wght": 400})
+    cut(font, points(LATIN) + points([(0x2500, 0x259F)]), ["mark", "mkmk", "ccmp", "locl"])
+    font["OS/2"].usWeightClass = 400
+    rename(font, "LANlah Mono", "Regular", "Copyright 2020 The JetBrains Mono Project Authors")
+    font.save(HERE / "LANlahMono.ttf")
+
+
+def build_icons(source):
+    codepoints = json.loads((source / "lucide-codepoints.json").read_text("utf-8"))
+    missing = [name for name in ICONS if name not in codepoints]
+    if missing:
+        sys.exit(f"unknown icons: {' '.join(missing)}")
+    font = TTFont(source / "lucide.ttf")
+    # Icons are addressed by code point, and the ligature table is malformed.
+    del font["GSUB"]
+    cut(font, [codepoints[name] for name in ICONS], [])
+    rename(font, "LANlah Icons", "Regular", "Copyright Lucide Contributors, ISC License")
+    font.save(HERE / "LANlahIcons.ttf")
+
+    lines = [
+        "//! The icons of the interface.",
+        "//!",
+        "//! Generated by `assets/fonts/build.py`; add new names there.",
+        "",
+        "use super::icon::Icon;",
+        "",
+    ]
+    for name in sorted(set(ICONS)):
+        constant = name.replace("-", "_").upper()
+        lines.append(f"pub(crate) const {constant}: Icon = Icon('\\u{{{codepoints[name]:x}}}');")
+    ICONS_RS.parent.mkdir(parents=True, exist_ok=True)
+    ICONS_RS.write_text("\n".join(lines) + "\n", "utf-8", newline="\n")
+
+
+def main():
+    source = Path(sys.argv[1]).resolve()
+    work = source / "work"
+    work.mkdir(exist_ok=True)
+    with ProcessPoolExecutor() as pool:
+        jobs = [pool.submit(build_sans, source, work, *item) for item in WEIGHTS.items()]
+        jobs += [pool.submit(build_mono, source), pool.submit(build_icons, source)]
+        for job in jobs:
+            job.result()
+    for file in sorted(HERE.glob("*.ttf")):
+        print(f"{file.name}: {file.stat().st_size // 1024} KiB")
+
+
+if __name__ == "__main__":
+    main()

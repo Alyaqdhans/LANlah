@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8587ff"/>
+      <stop offset="1" stop-color="#4a3fdb"/>
+    </linearGradient>
+    <linearGradient id="mesh" gradientUnits="userSpaceOnUse" x1="330" y1="330" x2="690" y2="600">
+      <stop offset="0" stop-color="#6d6cf6"/>
+      <stop offset="1" stop-color="#4a3fdb"/>
+    </linearGradient>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="224" fill="url(#ground)"/>
+  <g transform="translate(512 512) scale(1.14) translate(-512 -512)">
+  <path fill="#fff" d="M392 222h240c94 0 170 76 170 170v120c0 94-76 170-170 170H506L374 800c-14 13-36 3-36-16V674c-68-22-116-86-116-162V392c0-94 76-170 170-170z"/>
+  <g fill="none" stroke="url(#mesh)" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 350 392 548h240z"/>
+  </g>
+  <g fill="url(#mesh)">
+    <circle cx="512" cy="350" r="62"/>
+    <circle cx="392" cy="548" r="62"/>
+    <circle cx="632" cy="548" r="62"/>
+  </g>
+  </g>
+</svg>
