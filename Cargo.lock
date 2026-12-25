@@ -1863,6 +1863,7 @@ dependencies = [
  "if-addrs",
  "lanlah-wire",
  "quinn",
+ "quinn-proto",
  "rustls",
  "serde",
  "serde_json",

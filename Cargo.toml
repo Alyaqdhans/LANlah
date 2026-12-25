@@ -42,6 +42,7 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 # Async and networking
 if-addrs = "0.16"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+quinn-proto = { version = "0.11.19", default-features = false }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 socket2 = { version = "0.6.7", features = ["all"] }
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }

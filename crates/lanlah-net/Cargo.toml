@@ -17,6 +17,7 @@ bytes.workspace = true
 if-addrs.workspace = true
 lanlah-wire.workspace = true
 quinn.workspace = true
+quinn-proto.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

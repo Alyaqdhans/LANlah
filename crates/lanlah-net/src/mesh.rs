@@ -9,14 +9,15 @@ use std::time::Duration;
 
 use lanlah_wire::id::PeerId;
 use lanlah_wire::identity::Identity;
-use quinn::{ClientConfig, Connection, Endpoint, EndpointConfig, RecvStream, TransportConfig};
-use quinn::{IdleTimeout, TokioRuntime, VarInt};
+use quinn::TokioRuntime;
+use quinn::{ClientConfig, Connection, Endpoint, EndpointConfig, RecvStream, ServerConfig};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::discovery::{Discovery, Report};
+use crate::flow::{self, Gauge};
 use crate::link::{self, Closing, Farewell, Link};
 use crate::networks::{self, Network, NetworkKind};
 use crate::{Config, Event, NetError, tls};
@@ -54,6 +55,7 @@ enum Input {
     Configure(Box<Config>),
     Met {
         connection: Connection,
+        gauge: Arc<Gauge>,
         /// The control stream when the other side dialed, `None` when we did.
         incoming: Option<RecvStream>,
     },
@@ -84,15 +86,12 @@ impl Mesh {
         config: Config,
     ) -> Result<(Self, mpsc::Receiver<Event>), NetError> {
         let (server, client) = tls::configs(identity)?;
-        let transport = Arc::new(transport());
-        let mut server = quinn::ServerConfig::with_crypto(server);
-        server.transport_config(Arc::clone(&transport));
-        let mut client = ClientConfig::new(client);
-        client.transport_config(transport);
+        let server = ServerConfig::with_crypto(server);
+        let client = ClientConfig::new(client);
 
         let endpoint = Endpoint::new(
             EndpointConfig::default(),
-            Some(server),
+            Some(server.clone()),
             bind(config.port)?,
             Arc::new(TokioRuntime),
         )?;
@@ -109,7 +108,7 @@ impl Mesh {
             config.subscribe(),
             reports,
         ));
-        tokio::spawn(accept(endpoint.clone(), inputs.clone()));
+        tokio::spawn(accept(endpoint.clone(), server, inputs.clone()));
         let actor = Actor {
             me: identity.peer(),
             endpoint,
@@ -152,20 +151,6 @@ impl Mesh {
         // The actor only ends together with this handle.
         drop(self.inputs.send(input));
     }
-}
-
-fn transport() -> TransportConfig {
-    let mut transport = TransportConfig::default();
-    let idle = IdleTimeout::from(VarInt::from_u32(10_000));
-    transport
-        .keep_alive_interval(Some(Duration::from_secs(2)))
-        .max_idle_timeout(Some(idle))
-        .initial_rtt(Duration::from_millis(50))
-        .max_concurrent_uni_streams(VarInt::from_u32(4))
-        .max_concurrent_bidi_streams(VarInt::from_u32(64))
-        .datagram_receive_buffer_size(Some(4 * 1024 * 1024))
-        .datagram_send_buffer_size(4 * 1024 * 1024);
-    transport
 }
 
 /// Opens the first free port, for both IP versions where possible.
@@ -215,7 +200,7 @@ fn bind_v4(port: u16) -> io::Result<Socket> {
 }
 
 /// Completes the handshakes of people who dial us.
-async fn accept(endpoint: Endpoint, inputs: mpsc::UnboundedSender<Input>) {
+async fn accept(endpoint: Endpoint, server: ServerConfig, inputs: mpsc::UnboundedSender<Input>) {
     let slots = Arc::new(Semaphore::new(HANDSHAKES));
     while let Some(incoming) = endpoint.accept().await {
         let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
@@ -223,10 +208,13 @@ async fn accept(endpoint: Endpoint, inputs: mpsc::UnboundedSender<Input>) {
             continue;
         };
         let inputs = inputs.clone();
+        let gauge = Arc::default();
+        let mut server = server.clone();
+        server.transport_config(Arc::new(flow::transport(&gauge)));
         tokio::spawn(async move {
             let _slot = slot;
             let handshake = async {
-                let connection = incoming.await.ok()?;
+                let connection = incoming.accept_with(Arc::new(server)).ok()?.await.ok()?;
                 let stream = link::control_stream(&connection).await?;
                 Some((connection, stream))
             };
@@ -237,6 +225,7 @@ async fn accept(endpoint: Endpoint, inputs: mpsc::UnboundedSender<Input>) {
                 // Fails only while shutting down.
                 drop(inputs.send(Input::Met {
                     connection,
+                    gauge,
                     incoming,
                 }));
             }
@@ -251,17 +240,19 @@ async fn dial(
     client: ClientConfig,
     peer: PeerId,
     addresses: Vec<SocketAddr>,
-) -> Option<Connection> {
+) -> Option<(Connection, Arc<Gauge>)> {
     let mut attempts = JoinSet::new();
     for (position, address) in addresses.into_iter().enumerate() {
-        let (endpoint, client) = (endpoint.clone(), client.clone());
+        let (endpoint, mut client) = (endpoint.clone(), client.clone());
+        let gauge = Arc::default();
+        client.transport_config(Arc::new(flow::transport(&gauge)));
         attempts.spawn(async move {
             tokio::time::sleep(STAGGER * position as u32).await;
             let connecting = endpoint
                 .connect_with(client, address, &tls::server_name(peer))
                 .ok()?;
             match tokio::time::timeout(DIAL_PATIENCE, connecting).await {
-                Ok(Ok(connection)) => Some(connection),
+                Ok(Ok(connection)) => Some((connection, gauge)),
                 Ok(Err(error)) => {
                     tracing::debug!(%error, %address, ?peer, "an address did not work");
                     None
@@ -271,8 +262,8 @@ async fn dial(
         });
     }
     while let Some(attempt) = attempts.join_next().await {
-        if let Ok(Some(connection)) = attempt {
-            return Some(connection);
+        if let Ok(Some(made)) = attempt {
+            return Some(made);
         }
     }
     None
@@ -382,8 +373,9 @@ impl Actor {
             Input::Configure(config) => self.configure(*config).await,
             Input::Met {
                 connection,
+                gauge,
                 incoming,
-            } => self.meet(connection, incoming).await,
+            } => self.meet(connection, gauge, incoming).await,
             Input::Missed(peer) => {
                 if let Some(route) = self.routes.get_mut(&peer) {
                     route.dialing = false;
@@ -473,8 +465,9 @@ impl Actor {
             tokio::spawn(async move {
                 let input = attempt
                     .await
-                    .map_or(Input::Missed(peer), |connection| Input::Met {
+                    .map_or(Input::Missed(peer), |(connection, gauge)| Input::Met {
                         connection,
+                        gauge,
                         incoming: None,
                     });
                 if let Some(inputs) = inputs.upgrade() {
@@ -489,7 +482,12 @@ impl Actor {
     }
 
     /// Decides what happens with a connection that finished its handshake.
-    async fn meet(&mut self, connection: Connection, incoming: Option<RecvStream>) {
+    async fn meet(
+        &mut self,
+        connection: Connection,
+        gauge: Arc<Gauge>,
+        incoming: Option<RecvStream>,
+    ) {
         let dialed = incoming.is_none();
         let Some(peer) = link::authenticated(&connection) else {
             connection.close(Closing::Misbehaved.code(), b"");
@@ -522,7 +520,7 @@ impl Actor {
 
         let kind = networks::kind_towards(&self.attached, address.ip());
         tracing::info!(?peer, %address, ?kind, dialed, "connected");
-        let (link, queue) = Link::new(peer, connection, kind, dialed);
+        let (link, queue) = Link::new(peer, connection, gauge, kind, dialed);
         if dialed {
             route.learn(address, kind);
         }
