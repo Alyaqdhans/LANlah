@@ -246,8 +246,7 @@ fn controls(app: &App) -> Element<'_, Message> {
     let out = icon_button(ui, icons::PHONE_OFF, 38.0).on_press(act(Action::Leave));
     let out = tip(ui, out, ui.say(leave), Side::Top);
     let screen = super::show::switch(app);
-    let everything = [microphone, headphones].into_iter().chain(screen);
-    ui.row(everything.chain([out])).into()
+    ui.row([microphone, headphones, screen, out]).into()
 }
 
 /// Where the user is talking, while they are.

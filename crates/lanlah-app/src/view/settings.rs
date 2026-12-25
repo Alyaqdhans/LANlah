@@ -10,7 +10,7 @@ use iced::{Bottom, Fill};
 use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
-use super::{HEAD, INDENT, field, is_narrow, menus, network_label, sound};
+use super::{HEAD, INDENT, field, is_narrow, menus, network_label, showing, sound};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
 use crate::render::{self, Gpu, GpuKind};
@@ -130,6 +130,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
         Page::Voice => sound::page(app),
+        Page::Show => showing::page(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
         Page::About => about(app),

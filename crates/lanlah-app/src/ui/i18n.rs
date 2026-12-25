@@ -156,6 +156,11 @@ phrases! {
     // Shows
     Watch: "Watch", "شاهد";
     StopWatching: "Stop watching", "إيقاف المشاهدة";
+    WhatToShow: "What do you want to show?", "ماذا تريد أن تعرض؟";
+    ShowSomething: "Show a screen or a window", "اعرض شاشة أو نافذة";
+    ShowSomethingElse: "Show something else or change how", "غيّر ما تعرضه أو جودته";
+    ScreenNumber: "Screen {a}", "الشاشة {a}";
+    NothingToShow: "Looking for screens and windows", "جارٍ البحث عن الشاشات والنوافذ";
     StopShowing: "Stop showing", "إيقاف العرض";
     ShowsScreen: "Shows a screen", "يعرض شاشته";
     ShowsWindow: "Shows a window", "يعرض نافذة";
@@ -259,9 +264,25 @@ phrases! {
     PageAppearance: "Look", "المظهر";
     PageChat: "Chat", "الدردشة";
     PageVoice: "Voice", "الصوت";
+    PageShow: "Showing", "العرض";
     PageGraphics: "Graphics", "الرسومات";
     PageNetwork: "Network", "الشبكة";
     PageAbout: "About", "حول";
+
+    // How others see the own screen
+    ShowFocus: "Good for", "الأنسب لـ";
+    ShowFocusHint: "Automatic keeps every letter sharp, and changes over when everything moves, as in games",
+        "الوضع التلقائي يُبقي كل حرف واضحًا، ويتحول عندما يتحرك كل شيء كما في الألعاب";
+    FocusText: "Text", "النصوص";
+    FocusMotion: "Movement", "الحركة";
+    ShowHeight: "Height at most", "أقصى ارتفاع";
+    ShowHeightHint: "Whoever watches gets no more than fits into their window", "لا يصل إلى المشاهد أكثر مما تتسع له نافذته";
+    AsItIs: "As it is", "كما هو";
+    ShowRate: "Pictures per second at most", "أقصى عدد صور في الثانية";
+    ShowBitrate: "Megabits per second at most", "أقصى ميغابت في الثانية";
+    ShowBitrateHint: "For each viewer. Less is used where the network has no room for more",
+        "لكل مشاهد، ويُستخدم أقل من ذلك عندما لا تتسع الشبكة لأكثر";
+    ShowPointer: "Show the mouse pointer", "إظهار مؤشر الفأرة";
     MicrophoneTitle: "Microphone", "الميكروفون";
     SpeakersTitle: "Speakers", "السماعات";
     UsualDevice: "The one the system uses", "الجهاز الذي يستخدمه النظام";

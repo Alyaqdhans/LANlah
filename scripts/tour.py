@@ -158,7 +158,7 @@ def tour(walk, texts):
 
     walk.click(278, -42)
     walk.picture("settings-you")
-    pages = ["look", "chat", "voice", "graphics", "network", "about"]
+    pages = ["look", "chat", "voice", "showing", "graphics", "network", "about"]
     for index, page in enumerate(pages):
         walk.click(100, 177 + 46 * index)
         # Looking for graphics adapters takes a while.
@@ -204,6 +204,26 @@ def tour(walk, texts):
     walk.wait(700)
     walk.picture("volume")
     walk.key("Escape")
+
+    # Some of the others show something as soon as they are asked to.
+    walk.type("📺")
+    walk.key("Enter")
+    walk.wait(1500)
+    walk.picture("shows")
+    walk.click(372, 122)
+    walk.wait(2000)
+    walk.picture("watching")
+    walk.hover(650, 250)
+    walk.wait()
+    walk.picture("watching-tools")
+    walk.click(241, -102)
+    walk.wait(1500)
+    walk.picture("what-to-show")
+    walk.click(370, 190)
+    walk.wait(1500)
+    walk.picture("showing")
+    walk.click(241, -102)
+    walk.wait(700)
     walk.click(278, -42)
     walk.click(100, 177 + 46 * 2)
     walk.wait(700)

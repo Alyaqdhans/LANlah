@@ -3,10 +3,12 @@
 use std::sync::Arc;
 
 use iced::Task;
+use iced::futures::stream;
 use lanlah_engine::wire::control::Show;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Command, Event, Shows, Size, Viewer};
+use lanlah_engine::{Catalogue, Command, Event, Shows, Size, Source, Target, Viewer};
 
+use super::dialog::Dialog;
 use super::{App, Message};
 use crate::ui::list;
 use crate::ui::screens::Touch;
@@ -15,8 +17,12 @@ use crate::ui::screens::Touch;
 const GUESS: Size = Size::new(1280, 720);
 
 /// Something the user does about shows.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Action {
+    /// Looks for something to show.
+    Choose,
+    /// Shows it, instead of whatever is shown.
+    Start(Target),
     /// Watches what somebody shows.
     Watch(PeerId),
     /// Does not watch it any more.
@@ -42,6 +48,8 @@ pub(crate) struct State {
     /// The one that fills the screen.
     pub(crate) filled: Option<PeerId>,
     pub(crate) has_numbers: bool,
+    /// What the user has shown last.
+    pub(crate) target: Option<Target>,
 }
 
 impl State {
@@ -75,6 +83,13 @@ impl State {
 impl App {
     pub(super) fn handle_show(&mut self, action: Action) -> Task<Message> {
         match action {
+            Action::Choose => return self.choose(),
+            Action::Start(target) => {
+                self.dialog = None;
+                self.show.target = Some(target.clone());
+                self.send(Command::StartShow(target));
+                return self.refocus();
+            }
             Action::Watch(peer) => {
                 self.menu = None;
                 self.show.large = Some(peer);
@@ -93,6 +108,35 @@ impl App {
             Action::End => self.send(Command::EndShow),
         }
         Task::none()
+    }
+
+    /// Lets the user choose among everything that could be shown.
+    fn choose(&mut self) -> Task<Message> {
+        // Tests must not see what somebody has on their screen.
+        let source = if cfg!(feature = "remote") {
+            Source::Imagination
+        } else {
+            Source::System
+        };
+        let (sender, offers) = tokio::sync::mpsc::unbounded_channel();
+        // Nobody listens any more once the dialog is closed.
+        let report = move |offers| drop(sender.send(offers));
+        let catalogue = match Catalogue::open(source, report) {
+            Ok(catalogue) => catalogue,
+            Err(error) => {
+                tracing::error!(%error, "there is no thread to look for windows");
+                return Task::none();
+            }
+        };
+        self.menu = None;
+        self.dialog = Some(Dialog::Show {
+            _catalogue: catalogue,
+            offers: Vec::new(),
+        });
+        let lists = stream::unfold(offers, |mut offers| async {
+            offers.recv().await.map(|list| (list, offers))
+        });
+        Task::run(lists, Message::Offers)
     }
 
     fn touch(&mut self, touch: Touch) -> Task<Message> {

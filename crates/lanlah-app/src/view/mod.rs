@@ -11,6 +11,7 @@ mod menus;
 mod post;
 mod settings;
 mod show;
+mod showing;
 mod sidebar;
 mod sound;
 mod voice;

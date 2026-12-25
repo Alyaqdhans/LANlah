@@ -65,20 +65,27 @@ pub(super) fn screens<'a>(
     Some(screens.width(Fill).into())
 }
 
-/// Ends what the user shows.
-pub(super) fn switch(app: &App) -> Option<Element<'_, Message>> {
+/// Lets the user show something, or ends it.
+pub(super) fn switch(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
-    app.show.shows.own?;
+    let is_showing = app.show.shows.own.is_some();
+    let (icon, color, phrase, action) = if is_showing {
+        let icon = icons::SCREEN_SHARE_OFF;
+        (icon, ui.colors.line, Phrase::StopShowing, Action::End)
+    } else {
+        let icon = icons::SCREEN_SHARE;
+        (icon, ui.colors.ink, Phrase::ShowSomething, Action::Choose)
+    };
     let look = Look {
-        text: Some(ui.colors.line),
+        text: Some(color),
         ..Look::ghost(&ui.colors)
     };
-    let button = Tile::new(icons::SCREEN_SHARE_OFF.inherit(19.0), look)
+    let button = Tile::new(icon.inherit(19.0), look)
         .width(38.0)
         .height(38.0)
         .centered()
-        .on_press(act(Action::End));
-    Some(tip(ui, button, ui.say(Phrase::StopShowing), Side::Top))
+        .on_press(act(action));
+    tip(ui, button, ui.say(phrase), Side::Top)
 }
 
 /// Who shows it, and how well it arrives if somebody wants to know.
@@ -179,7 +186,9 @@ pub(super) fn rolled_up(app: &App, peer: PeerId) -> Option<Element<'_, Message>>
         } else {
             Counted::Viewers.say(ui.lang, count)
         };
-        return Some(rod(app, text, None));
+        let rod = rod(app, text, Some(act(Action::Choose)));
+        let phrase = ui.say(Phrase::ShowSomethingElse);
+        return Some(tip(ui, rod, phrase, Side::Bottom));
     }
     let show = app.show.of(peer)?;
     let is_with = app.voice.is_with(peer);

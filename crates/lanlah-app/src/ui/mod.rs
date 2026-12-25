@@ -28,6 +28,7 @@ pub(crate) mod markup;
 pub(crate) mod motion;
 pub(crate) mod passage;
 pub(crate) mod prose;
+pub(crate) mod rack;
 pub(crate) mod row;
 pub(crate) mod screens;
 pub(crate) mod shaped;

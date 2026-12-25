@@ -1,0 +1,185 @@
+//! Choosing what to show, and how good it is.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use iced::widget::{Column, Space, container};
+use iced::{Fill, Shrink};
+use lanlah_engine::settings::{Focus, Show};
+use lanlah_engine::{Offer, Target};
+
+use super::settings::{Sections, change, heading, setting, toggle};
+use crate::app::preferences::Change;
+use crate::app::show::Action;
+use crate::app::{App, Message, dialog};
+use crate::ui::controls::segmented;
+use crate::ui::floating::{Floating, Place};
+use crate::ui::i18n::{self, Phrase};
+use crate::ui::line::Line;
+use crate::ui::list::List;
+use crate::ui::rack::{Piece, Rack};
+use crate::ui::theme::{DISPLAY, size};
+use crate::ui::{Element, Ui, gap};
+
+/// Width of the dialog, where the window has room for it.
+const WIDTH: f32 = 672.0;
+/// Room at the sides.
+const SIDE: f32 = 28.0;
+/// What the dialog needs apart from the pictures, and in a narrow window, where
+/// the choices are below their titles.
+const REST: f32 = 260.0;
+const NARROW_REST: f32 = 370.0;
+
+/// Everything that could be shown.
+pub(super) fn picker<'a>(app: &'a App, offers: &'a [Offer]) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let title = ui
+        .paragraph(ui.say(Phrase::WhatToShow), size::LARGE, ui.colors.ink)
+        .font(DISPLAY)
+        .leading(1.25);
+    let body: Element<'a, Message> = if offers.is_empty() {
+        let text = Line::new(ui.say(Phrase::NothingToShow)).color(ui.colors.muted);
+        inset(container(text.fill(ui.start())).height(170.0))
+    } else {
+        let pieces = offers.iter().map(|offer| piece(app, offer)).collect();
+        let rack = Rack::new(ui, pieces);
+        let rest = if super::is_narrow(app) {
+            NARROW_REST
+        } else {
+            REST
+        };
+        let room = (app.height() - rest).clamp(170.0, 360.0);
+        container(List::new(ui, vec![(0, rack.into())]).shrink())
+            .max_height(room)
+            .into()
+    };
+    let options = choices(app).map(|(title, control)| {
+        let title = Line::new(ui.say(title)).color(ui.colors.muted);
+        if super::is_narrow(app) {
+            let content = Column::new().push(title).push(control).align_x(ui.start());
+            return container(content.width(Fill)).padding([4.0, 0.0]).into();
+        }
+        ui.row([title.into(), gap(), control]).into()
+    });
+    let content = Column::new()
+        .push(Space::new().height(24.0))
+        .push(inset(title))
+        .push(Space::new().height(20.0))
+        .push(body)
+        .push(Space::new().height(10.0))
+        .push(inset(Column::with_children(options)))
+        .push(Space::new().height(18.0))
+        .width(WIDTH.min(app.width() - 40.0))
+        .height(Shrink);
+    Floating::new(content, Place::Pointer, ui.rtl(), &ui.colors)
+        .key("showing")
+        .veil(ui.colors.veil)
+        .on_dismiss(Message::Dialog(dialog::Action::Close))
+        .into()
+}
+
+fn inset<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content).padding([0.0, SIDE]).width(Fill).into()
+}
+
+fn piece(app: &App, offer: &Offer) -> Piece<Message> {
+    let mut hasher = DefaultHasher::new();
+    offer.target.hash(&mut hasher);
+    let is_numbered = offer.name.chars().all(|c| c.is_ascii_digit());
+    let name = if is_numbered {
+        i18n::tell(app.ui.lang, Phrase::ScreenNumber, &offer.name, "")
+    } else {
+        i18n::embed(&offer.name)
+    };
+    Piece {
+        key: hasher.finish(),
+        name,
+        size: offer.size,
+        picture: offer.preview.clone(),
+        is_shown: app.show.shows.own.is_some() && app.show.target.as_ref() == Some(&offer.target),
+        message: Message::Show(Action::Start(Target::clone(&offer.target))),
+    }
+}
+
+/// What matters, how large, and how often. Works at once, also during a show.
+fn choices(app: &App) -> [(Phrase, Element<'_, Message>); 3] {
+    let ui = &app.ui;
+    let show = &app.settings.show;
+    [
+        (Phrase::ShowFocus, focus(ui, show)),
+        (Phrase::ShowHeight, height(ui, show)),
+        (Phrase::ShowRate, rate(ui, show)),
+    ]
+}
+
+fn focus<'a>(ui: &Ui, show: &Show) -> Element<'a, Message> {
+    let choices = [
+        (Phrase::Automatic, Focus::Automatic),
+        (Phrase::FocusText, Focus::Text),
+        (Phrase::FocusMotion, Focus::Motion),
+    ];
+    let choices = choices.map(|(phrase, focus)| {
+        let message = change(Change::ShowFocus(focus));
+        (ui.say(phrase), show.focus == focus, message)
+    });
+    segmented(ui, choices)
+}
+
+fn height<'a>(ui: &Ui, show: &Show) -> Element<'a, Message> {
+    let choices = Show::HEIGHTS.map(|height| {
+        let name = if height == 0 {
+            ui.say(Phrase::AsItIs).to_owned()
+        } else {
+            height.to_string()
+        };
+        let message = change(Change::ShowHeight(height));
+        (name, show.height == height, message)
+    });
+    segmented(ui, choices)
+}
+
+fn rate<'a>(ui: &Ui, show: &Show) -> Element<'a, Message> {
+    let choices = Show::RATES.map(|rate| {
+        let message = change(Change::ShowRate(rate));
+        (rate.to_string(), show.rate == rate, message)
+    });
+    segmented(ui, choices)
+}
+
+/// The page of the settings.
+pub(super) fn page(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let show = &app.settings.show;
+    let bitrates = Show::BITRATES.map(|megabits| {
+        let name = if megabits == 0 {
+            ui.say(Phrase::Automatic).to_owned()
+        } else {
+            megabits.to_string()
+        };
+        let message = change(Change::ShowBitrate(megabits));
+        (name, show.bitrate == megabits, message)
+    });
+    vec![
+        heading(ui, Phrase::ShowFocus, Some(Phrase::ShowFocusHint)),
+        ui.row([focus(ui, show), gap()]).into(),
+        setting(
+            app,
+            Phrase::ShowHeight,
+            Some(Phrase::ShowHeightHint),
+            height(ui, show),
+        ),
+        setting(app, Phrase::ShowRate, None, rate(ui, show)),
+        setting(
+            app,
+            Phrase::ShowBitrate,
+            Some(Phrase::ShowBitrateHint),
+            segmented(ui, bitrates),
+        ),
+        toggle(
+            ui,
+            Phrase::ShowPointer,
+            None,
+            show.pointer,
+            Change::ShowPointer,
+        ),
+    ]
+}

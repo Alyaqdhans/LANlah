@@ -27,7 +27,7 @@ use lanlah_engine::wire::control::{Availability, Presence, clean};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
-    Command, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Part, Paths,
+    Command, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Offer, Part, Paths,
     PeerPreferences, Person, Quality, Ready, Settings,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -161,8 +161,8 @@ pub(crate) enum Shortcut {
 /// Something that happened to the window.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum WindowEvent {
-    Opened(f32),
-    Resized(f32),
+    Opened(Size),
+    Resized(Size),
     /// How many pixels a unit has.
     Rescaled(f32),
     Focused(bool),
@@ -206,6 +206,8 @@ pub(crate) enum Message {
     Preferences(preferences::Action),
     Voice(voice::Action),
     Show(show::Action),
+    /// There is something new that could be shown.
+    Offers(Vec<Offer>),
 
     Copy(String),
     OpenLink(String),
@@ -298,8 +300,8 @@ pub(crate) struct App {
     pub(crate) introduction: Draft,
 
     pub(crate) window: Option<window::Id>,
-    /// Width of the window as if the size of everything were 100%.
-    full_width: f32,
+    /// Size of the window as if the size of everything were 100%.
+    full_size: Size,
     /// Pixels per unit, if the size of everything were 100%.
     full_density: f32,
     is_focused: bool,
@@ -392,7 +394,7 @@ impl App {
             next_toast: 0,
             introduction: Draft::with(MAX_NAME, &user_name()),
             window: None,
-            full_width: SIZE.width,
+            full_size: SIZE,
             full_density: 1.0,
             is_focused: true,
             system_is_dark: true,
@@ -421,7 +423,12 @@ impl App {
 
     /// The width of the window in the units of the interface.
     pub(crate) fn width(&self) -> f32 {
-        self.full_width / self.scale()
+        self.full_size.width / self.scale()
+    }
+
+    /// Height of the window.
+    pub(crate) fn height(&self) -> f32 {
+        self.full_size.height / self.scale()
     }
 
     /// Pixels of the screen per unit of the interface.
@@ -623,6 +630,12 @@ impl App {
             Message::Preferences(action) => self.handle_preferences(action),
             Message::Voice(action) => self.handle_voice(action),
             Message::Show(action) => self.handle_show(action),
+            Message::Offers(list) => {
+                if let Some(Dialog::Show { offers, .. }) = &mut self.dialog {
+                    *offers = list;
+                }
+                Task::none()
+            }
 
             Message::Copy(text) => {
                 self.menu = None;
@@ -782,8 +795,8 @@ impl App {
     fn handle_window(&mut self, id: window::Id, event: WindowEvent) -> Task<Message> {
         self.window = Some(id);
         match event {
-            WindowEvent::Opened(width) => {
-                self.full_width = width * self.scale();
+            WindowEvent::Opened(size) => {
+                self.full_size = size * self.scale();
                 let density = window::scale_factor(id)
                     .map(move |factor| Message::Window(id, WindowEvent::Rescaled(factor)));
                 if self.is_new() {
@@ -794,8 +807,8 @@ impl App {
                     density
                 }
             }
-            WindowEvent::Resized(width) => {
-                self.full_width = width * self.scale();
+            WindowEvent::Resized(size) => {
+                self.full_size = size * self.scale();
                 Task::none()
             }
             WindowEvent::Rescaled(factor) => {
@@ -1339,7 +1352,8 @@ impl App {
                     }
                 }
             }
-            None => {}
+            // Something to show is chosen without a button at the end.
+            Some(Dialog::Show { .. }) | None => {}
         }
         Task::batch([task, self.refocus()])
     }
@@ -1510,11 +1524,9 @@ pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) ->
     let about_window = |event| Some(Message::Window(window, event));
     match input {
         Input::Window(window::Event::Opened { size, .. }) => {
-            about_window(WindowEvent::Opened(size.width))
+            about_window(WindowEvent::Opened(size))
         }
-        Input::Window(window::Event::Resized(size)) => {
-            about_window(WindowEvent::Resized(size.width))
-        }
+        Input::Window(window::Event::Resized(size)) => about_window(WindowEvent::Resized(size)),
         Input::Window(window::Event::Rescaled(factor)) => {
             about_window(WindowEvent::Rescaled(factor))
         }

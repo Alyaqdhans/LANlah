@@ -125,7 +125,15 @@ fn preview(target: &Target, room: Size) -> Result<Planes, VideoError> {
         Target::Scenery { seed, has_number } => {
             let mut scenery = Scenery::new(*seed, *has_number);
             let data = scenery.paint(0, 0.0);
-            let small = crate::convert::shrunk(&whole(Scenery::size(), data), room);
+            // The middle of the landscape, in the shape that is wanted.
+            let all = Scenery::size();
+            let part = room.around(all);
+            let mut pixels = whole(all, data);
+            let left = (all.width - part.width) as usize / 2;
+            let top = (all.height - part.height) as usize / 2;
+            pixels.data = &data[top * pixels.stride + left * 4..];
+            pixels.size = part;
+            let small = crate::convert::shrunk(&pixels, room);
             planes(&whole(room, &small))
         }
         #[cfg(windows)]

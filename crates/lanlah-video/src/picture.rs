@@ -35,6 +35,16 @@ impl Size {
         )
     }
 
+    /// The largest size of the same shape that fits into `room`, even if it is
+    /// larger than this one.
+    #[must_use]
+    pub(crate) fn around(self, room: Self) -> Self {
+        let scale = |side: u32, room: u32| f64::from(room) / f64::from(side.max(1));
+        let scale = scale(self.width, room.width).min(scale(self.height, room.height));
+        let side = |side: u32| ((f64::from(side) * scale) as u32).max(1);
+        Self::new(side(self.width), side(self.height))
+    }
+
     /// The part that is inside of both sizes.
     #[must_use]
     pub(crate) fn overlap(self, other: Self) -> Self {
@@ -227,6 +237,8 @@ mod tests {
         assert_eq!((odd.width % 2, odd.height % 2), (0, 0));
         assert_eq!(Size::new(0, 0).within(screen), Size::new(2, 2));
         assert_eq!(screen.in_blocks(), Size::new(1920, 1088));
+        let upright = Size::new(90, 160).around(Size::new(1280, 720));
+        assert_eq!(upright, Size::new(405, 720));
     }
 
     #[test]

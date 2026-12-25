@@ -49,7 +49,7 @@ def main():
     walk.picture("voice")
     walk.click(278, -100)
     walk.click(278, -42)
-    walk.click(100, 177 + 3 * 46)
+    walk.click(100, 177 + 4 * 46)
     walk.wait(3500)
     walk.hover(-200, -20)
     walk.picture("graphics")
