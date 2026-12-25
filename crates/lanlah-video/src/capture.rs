@@ -25,6 +25,19 @@ pub enum Target {
     Window(u64),
 }
 
+impl Target {
+    /// The number of the process that a window belongs to. Its sounds come from
+    /// there.
+    #[must_use]
+    pub fn process(&self) -> Option<u32> {
+        match self {
+            #[cfg(windows)]
+            Self::Window(window) => crate::windows::process(*window),
+            _ => None,
+        }
+    }
+}
+
 /// Takes pictures of a target.
 pub(crate) trait Capture {
     /// Waits until something has changed, but not longer than `patience`.

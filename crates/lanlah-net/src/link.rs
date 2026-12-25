@@ -230,6 +230,12 @@ impl Link {
         }
     }
 
+    /// How many bytes fit into one [`Link::send_quickly`].
+    #[must_use]
+    pub fn room(&self) -> usize {
+        self.0.connection.max_datagram_size().unwrap_or_default()
+    }
+
     /// Waits for the next thing that was sent with [`Link::send_quickly`].
     /// Returns nothing when the connection has ended.
     pub async fn receive_quickly(&self) -> Option<Bytes> {

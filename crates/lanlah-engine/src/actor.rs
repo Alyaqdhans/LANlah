@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
 use lanlah_store::{Access, Change, Entry, Inserted, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
@@ -216,6 +217,7 @@ impl Actor {
                 Some(arrival) = arrivals.recv() => self.arrive(arrival),
                 Some(cue) = cues.recv() => match cue {
                     Cue::Ended(show, error) => self.fail_show(show, error),
+                    Cue::Silent(show, trouble) => self.silence_show(show, trouble),
                     Cue::Unreadable(peer) => {
                         if let Some(session) = self.sessions.get(&peer) {
                             self.theatre.ask_again(&session.link);
@@ -277,6 +279,10 @@ impl Actor {
             Command::SetPreferences(peer, preferences) => {
                 self.store.save_preferences(peer, &preferences)?;
                 self.voices.set_volume(peer, &preferences);
+                if let Some(session) = self.sessions.get(&peer) {
+                    self.theatre
+                        .set_hearing(&session.link, preferences.show() > 0.0);
+                }
                 self.person(peer).preferences = preferences;
                 self.show_person(peer);
                 self.update_mesh()?;
@@ -404,10 +410,11 @@ impl Actor {
             Command::StartShow(target) => self.start_show(target)?,
             Command::EndShow => self.end_show()?,
             Command::WatchShow(peer, room) => {
+                let hears = self.person(peer).preferences.show() > 0.0;
                 if let Some(session) = self.sessions.get(&peer)
                     && self.voices.is_with(peer)
                 {
-                    self.theatre.watch(&session.link, room);
+                    self.theatre.watch(&session.link, room, hears);
                 }
             }
             Command::LeaveShow(peer) => {
@@ -438,6 +445,10 @@ impl Actor {
         }
         if before.show != self.settings.show {
             self.theatre.set_fidelity(self.settings.show.to_video());
+            let sound = self.settings.show.to_sound();
+            if let Some(show) = self.theatre.set_sound(sound) {
+                self.tell_members(show.conversation, &Control::Show(Some(show)))?;
+            }
         }
         Ok(())
     }
@@ -695,12 +706,14 @@ impl Actor {
             has_sound: false,
         };
         let fidelity = self.settings.show.to_video();
-        if let Err(error) = self.theatre.start(show, target, fidelity) {
-            let error = VideoError::Broken(error.to_string());
-            self.emit(Event::Notice(Notice::ShowFailed(error)));
-            return Ok(());
+        match self.theatre.start(show, target, fidelity) {
+            Ok(show) => self.tell_members(own.conversation, &Control::Show(Some(show))),
+            Err(error) => {
+                let error = VideoError::Broken(error.to_string());
+                self.emit(Event::Notice(Notice::ShowFailed(error)));
+                Ok(())
+            }
         }
-        self.tell_members(own.conversation, &Control::Show(Some(show)))
     }
 
     fn end_show(&mut self) -> Result<(), StoreError> {
@@ -717,6 +730,15 @@ impl Actor {
         if self.theatre.own().is_some_and(|own| own.id == show) {
             self.emit(Event::Notice(Notice::ShowFailed(error)));
             self.end_show()?;
+        }
+        Ok(())
+    }
+
+    /// What the user shows goes on without its sound.
+    fn silence_show(&mut self, show: u32, trouble: Trouble) -> Result<(), StoreError> {
+        if let Some(show) = self.theatre.silence(show) {
+            self.emit(Event::Notice(Notice::ShowSilent(trouble)));
+            self.tell_members(show.conversation, &Control::Show(Some(show)))?;
         }
         Ok(())
     }
@@ -797,7 +819,7 @@ impl Actor {
             presence: self.presence.clone(),
             discoverable: self.settings.network.visible,
         }));
-        self.voices.listen(link.clone());
+        self.voices.listen(link.clone(), self.theatre.ear(peer));
         self.theatre.listen(link.clone());
         if let Some(own) = self.voices.participation()
             && self.store.access(own.conversation, peer)? == Access::Full
@@ -1099,6 +1121,7 @@ impl Actor {
         if self.look.is_some_and(|due| due <= now) {
             self.look = Some(now + WATCH_EVERY);
             self.voices.look();
+            self.theatre.look();
         }
         if self.rehearsal.is_some_and(|due| due <= now) {
             self.theatre.direct();

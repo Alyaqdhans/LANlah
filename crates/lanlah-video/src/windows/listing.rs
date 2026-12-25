@@ -18,11 +18,11 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongW, GetWindowRect,
+    EnumWindows, FindWindowExW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic,
     IsWindowVisible, WS_EX_TOOLWINDOW,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, w};
 
 use super::{screen, see_real_pixels, text};
 use crate::capture::Target;
@@ -122,6 +122,23 @@ fn describe(window: HWND) -> Option<Offer> {
             preview: None,
         })
     }
+}
+
+/// The process that a window belongs to.
+pub(crate) fn process(window: u64) -> Option<u32> {
+    let window = HWND(window as *mut c_void);
+    let mut owner = 0;
+    // SAFETY: Any window may be asked about, and the pointers lead to a variable
+    // that outlives the calls.
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&raw mut owner));
+        // Programs from the store live in a window that belongs to Windows itself.
+        let class = w!("Windows.UI.Core.CoreWindow");
+        if let Ok(inner) = FindWindowExW(Some(window), None, class, None) {
+            GetWindowThreadProcessId(inner, Some(&raw mut owner));
+        }
+    }
+    (owner != 0).then_some(owner)
 }
 
 /// Where a window is, without its shadow.

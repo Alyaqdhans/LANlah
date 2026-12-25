@@ -996,6 +996,7 @@ impl App {
                     Notice::NoAnswer(peer) => about(Phrase::NoAnswer, peer),
                     Notice::NoVoice(peer) => about(Phrase::NoVoice, peer),
                     Notice::ShowFailed(_) => self.ui.say(Phrase::ShowFailed).to_owned(),
+                    Notice::ShowSilent(_) => self.ui.say(Phrase::ShowIsSilent).to_owned(),
                     _ => self.ui.say(Phrase::NoticeStorage).to_owned(),
                 };
                 return self.toast(Tone::Bad, text);

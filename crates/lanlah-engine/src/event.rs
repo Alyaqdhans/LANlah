@@ -116,6 +116,8 @@ pub enum Notice {
     NoVoice(PeerId),
     /// What the user shows cannot be shown (any more).
     ShowFailed(VideoError),
+    /// Others see what the user shows, but they do not hear it.
+    ShowSilent(Trouble),
 }
 
 /// Something changed.

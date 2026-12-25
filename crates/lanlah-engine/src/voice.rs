@@ -9,26 +9,24 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use lanlah_audio::{Audio, AudioError, Event as Heard, Hardware, Packet, Sound, Who};
-use lanlah_net::{Link, Quality};
+use lanlah_audio::{Audio, AudioError, Event as Heard, Hardware, Packet, Sound, Track, Who};
+use lanlah_net::Link;
 use lanlah_store::PeerPreferences;
 use lanlah_wire::control::Participation;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::Timestamp;
-use lanlah_wire::voice::{Piece, Voice};
+use lanlah_wire::sound::{Snippet, Source};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::Event;
+use crate::route::{self, Megaphone, Route, who};
 use crate::settings::Settings;
 
 /// How long somebody whose connection broke still counts as being there.
 const GRACE: Duration = Duration::from_secs(12);
 /// How long it rings before the caller gives up.
 const PATIENCE: Duration = Duration::from_secs(45);
-/// Above this share of lost packets, everything is sent twice.
-const LOSSY: f64 = 0.01;
-
 /// Everything there is to know about voices.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Voices {
@@ -44,39 +42,24 @@ pub struct Voices {
     pub calls: Vec<PeerId>,
 }
 
-/// Somebody who hears the user.
-struct Listener {
-    link: Link,
-    /// Whether packets get lost on the way there.
-    is_lossy: AtomicBool,
-    /// Packets that were sent and lost when this was looked at last.
-    before: Mutex<Quality>,
-}
-
 /// Everybody who hears the user and whom the user hears. The threads that work
 /// on voices look here before they send or play anything.
 #[derive(Default)]
 struct Audience {
-    listeners: RwLock<HashMap<PeerId, Listener>>,
+    listeners: RwLock<HashMap<PeerId, Route>>,
     /// Counts the voices the user has joined.
     session: AtomicU8,
 }
 
-/// What the sound calls somebody.
-fn who(peer: PeerId) -> Who {
-    let bytes = peer.as_bytes();
-    Who::from_le_bytes(std::array::from_fn(|position| bytes[position]))
-}
-
 impl Audience {
-    fn with<T>(&self, run: impl FnOnce(&HashMap<PeerId, Listener>) -> T) -> T {
+    fn with<T>(&self, run: impl FnOnce(&HashMap<PeerId, Route>) -> T) -> T {
         run(&self
             .listeners
             .read()
             .unwrap_or_else(PoisonError::into_inner))
     }
 
-    fn change<T>(&self, run: impl FnOnce(&mut HashMap<PeerId, Listener>) -> T) -> T {
+    fn change<T>(&self, run: impl FnOnce(&mut HashMap<PeerId, Route>) -> T) -> T {
         run(&mut self
             .listeners
             .write()
@@ -88,46 +71,9 @@ impl Audience {
     }
 
     /// Sends a piece of the own voice to everybody.
-    fn send(&self, piece: Piece, before: &mut Option<Piece>) {
-        let mut voice = Voice {
-            session: self.session.load(Ordering::Relaxed),
-            piece,
-            before: None,
-        };
-        self.with(|listeners| {
-            let once = voice.encode();
-            let mut twice = None;
-            for listener in listeners.values() {
-                let data = if listener.is_lossy.load(Ordering::Relaxed) {
-                    voice.before.clone_from(before);
-                    twice.get_or_insert_with(|| voice.encode())
-                } else {
-                    &once
-                };
-                listener.link.send_quickly(data.clone());
-            }
-        });
-        *before = Some(voice.piece);
-    }
-
-    /// Finds out on which ways packets get lost.
-    fn look(&self) {
-        self.with(|listeners| {
-            for listener in listeners.values() {
-                let now = listener.link.quality();
-                let mut before = listener
-                    .before
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                let sent = now.sent.saturating_sub(before.sent);
-                if sent >= 100 {
-                    let lost = now.lost.saturating_sub(before.lost);
-                    let is_lossy = lost as f64 / sent as f64 > LOSSY;
-                    listener.is_lossy.store(is_lossy, Ordering::Relaxed);
-                    *before = now;
-                }
-            }
-        });
+    fn speak(&self, megaphone: &mut Megaphone, packet: Packet) {
+        let source = Source::Voice(self.session.load(Ordering::Relaxed));
+        self.with(|listeners| megaphone.send(source, packet, listeners.values()));
     }
 }
 
@@ -188,10 +134,10 @@ impl Switchboard {
             .store(Timestamp::now().as_millis() as u8, Ordering::Relaxed);
         let report = {
             let (audience, events) = (Arc::clone(&audience), events.clone());
-            let before = Mutex::new(None);
+            let megaphone = Mutex::<Megaphone>::default();
             let was_silent = AtomicBool::new(false);
             move |heard| {
-                let Some(event) = report(&audience, &before, heard) else {
+                let Some(event) = report(&audience, &megaphone, heard) else {
                     return;
                 };
                 if let Event::Levels { own, others } = &event {
@@ -222,18 +168,16 @@ impl Switchboard {
         })
     }
 
-    pub(crate) fn audio(&self) -> &Audio {
+    pub(crate) fn audio(&self) -> &Arc<Audio> {
         &self.audio
     }
 
-    /// Changes how loud somebody is for the user.
+    /// Changes how loud somebody is for the user, and what they show.
     pub(crate) fn set_volume(&self, peer: PeerId, preferences: &PeerPreferences) {
-        let volume = if preferences.muted {
-            0.0
-        } else {
-            preferences.volume.clamp(0.0, 2.0)
-        };
-        self.audio.set_volume(who(peer), volume);
+        let who = who(peer);
+        self.audio
+            .set_volume(Track::Voice(who), preferences.voice());
+        self.audio.set_volume(Track::Show(who), preferences.show());
     }
 
     /// Where the user takes part, as others should know it.
@@ -258,26 +202,33 @@ impl Switchboard {
             .min()
     }
 
-    /// Plays the voice of somebody for as long as the connection lasts.
-    pub(crate) fn listen(&self, link: Link) {
+    /// Plays the voice of somebody for as long as the connection lasts, and what
+    /// they show, if `watches` says that the user watches the show with this
+    /// number.
+    pub(crate) fn listen(&self, link: Link, watches: impl Fn(u32) -> bool + Send + 'static) {
         let (audio, audience) = (Arc::clone(&self.audio), Arc::clone(&self.audience));
         let peer = link.peer();
+        let who = who(peer);
         tokio::spawn(async move {
             while let Some(data) = link.receive_quickly().await {
-                // Whoever is not in the same voice has nothing to say here.
-                if !audience.includes(peer) {
-                    continue;
-                }
-                let Some(voice) = Voice::decode(data) else {
+                let Some(snippet) = Snippet::decode(data) else {
                     continue;
                 };
-                for piece in voice.before.into_iter().chain([voice.piece]) {
+                let (track, session) = match snippet.source {
+                    // Whoever is not in the same voice has nothing to say here.
+                    Source::Voice(session) if audience.includes(peer) => {
+                        (Track::Voice(who), session.into())
+                    }
+                    Source::Show(show) if watches(show) => (Track::Show(who), show),
+                    _ => continue,
+                };
+                for piece in snippet.before.into_iter().chain([snippet.piece]) {
                     let packet = Packet {
                         number: piece.number,
                         time: piece.time,
                         data: piece.sound,
                     };
-                    audio.receive(who(peer), voice.session.into(), packet);
+                    audio.receive(track, session, packet);
                 }
             }
         });
@@ -350,7 +301,7 @@ impl Switchboard {
             .audience
             .change(|listeners| listeners.drain().map(|(peer, _)| peer).collect());
         for peer in gone {
-            self.audio.remove(who(peer));
+            self.audio.remove(Track::Voice(who(peer)));
         }
         self.audio.stop(Sound::Wait);
         self.audio.talk(false);
@@ -489,7 +440,7 @@ impl Switchboard {
     /// Somebody left the user.
     fn miss(&mut self, peer: PeerId) -> Vec<Outcome> {
         self.audience.change(|listeners| listeners.remove(&peer));
-        self.audio.remove(who(peer));
+        self.audio.remove(Track::Voice(who(peer)));
         let is_call = self
             .own
             .as_ref()
@@ -544,7 +495,8 @@ impl Switchboard {
 
     /// Finds out on which ways packets get lost.
     pub(crate) fn look(&self) {
-        self.audience.look();
+        self.audience
+            .with(|listeners| listeners.values().for_each(Route::look));
     }
 
     /// Rings or stops to ring, and shows what has changed.
@@ -581,31 +533,19 @@ impl Audience {
     /// Lets somebody hear the user. Returns whether they did not before.
     fn admit(&self, link: Link) -> bool {
         self.change(|listeners| {
-            let before = listeners.insert(
-                link.peer(),
-                Listener {
-                    before: Mutex::new(link.quality()),
-                    is_lossy: AtomicBool::new(false),
-                    link,
-                },
-            );
+            let before = listeners.insert(link.peer(), Route::new(link));
             before.is_none()
         })
     }
 }
 
 /// Sends what was recorded, and translates everything else for the interface.
-fn report(audience: &Audience, before: &Mutex<Option<Piece>>, heard: Heard) -> Option<Event> {
-    let peers = |who: Who| audience.with(|all| all.keys().copied().find(|p| self::who(*p) == who));
+fn report(audience: &Audience, megaphone: &Mutex<Megaphone>, heard: Heard) -> Option<Event> {
+    let peers = |who: Who| audience.with(|all| all.keys().copied().find(|p| route::who(*p) == who));
     Some(match heard {
         Heard::Packet(packet) => {
-            let piece = Piece {
-                number: packet.number,
-                time: packet.time,
-                sound: packet.data,
-            };
-            let mut before = before.lock().unwrap_or_else(PoisonError::into_inner);
-            audience.send(piece, &mut before);
+            let mut megaphone = megaphone.lock().unwrap_or_else(PoisonError::into_inner);
+            audience.speak(&mut megaphone, packet);
             return None;
         }
         Heard::Levels { own, others } => Event::Levels {

@@ -82,6 +82,10 @@ pub enum Inserted {
 /// Local choices about a person. They are never sent to anyone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "all combinations are possible"
+)]
 pub struct PeerPreferences {
     /// A name only this user sees.
     pub nickname: Option<String>,
@@ -91,10 +95,34 @@ pub struct PeerPreferences {
     pub favorite: bool,
     /// Playback volume of their voice, where 1.0 is unchanged.
     pub volume: f32,
-    /// Playback volume of their stream, where 1.0 is unchanged.
-    pub stream_volume: f32,
     /// Do not play their voice.
     pub muted: bool,
+    /// Playback volume of what they show, where 1.0 is unchanged.
+    pub show_volume: f32,
+    /// Do not play what they show.
+    pub show_muted: bool,
+}
+
+impl PeerPreferences {
+    /// How loud their voice is played, from 0 to 2.
+    #[must_use]
+    pub fn voice(&self) -> f32 {
+        if self.muted {
+            0.0
+        } else {
+            self.volume.clamp(0.0, 2.0)
+        }
+    }
+
+    /// How loud the sound of what they show is played, from 0 to 2.
+    #[must_use]
+    pub fn show(&self) -> f32 {
+        if self.show_muted {
+            0.0
+        } else {
+            self.show_volume.clamp(0.0, 2.0)
+        }
+    }
 }
 
 impl Default for PeerPreferences {
@@ -104,8 +132,9 @@ impl Default for PeerPreferences {
             blocked: false,
             favorite: false,
             volume: 1.0,
-            stream_volume: 1.0,
             muted: false,
+            show_volume: 1.0,
+            show_muted: false,
         }
     }
 }

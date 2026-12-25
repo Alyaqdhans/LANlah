@@ -118,6 +118,8 @@ pub(crate) enum Change {
     /// In megabits per second, or zero for a good value.
     ShowBitrate(u16),
     ShowPointer(bool),
+    ShowSound(bool),
+    ShowSoundBitrate(u16),
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
@@ -159,6 +161,8 @@ impl Change {
             Self::ShowRate(rate) => settings.show.rate = rate,
             Self::ShowBitrate(megabits) => settings.show.bitrate = megabits,
             Self::ShowPointer(on) => settings.show.pointer = on,
+            Self::ShowSound(on) => settings.show.sound = on,
+            Self::ShowSoundBitrate(kilobits) => settings.show.sound_bitrate = kilobits,
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,

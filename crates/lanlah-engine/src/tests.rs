@@ -435,9 +435,9 @@ impl Client {
         })
     }
 
-    /// How loud a tone was in the last half second, compared to how loud it is
-    /// hummed.
-    fn hears_tone(&self, name: &str) -> f32 {
+    /// How loud a tone was in the last half second, compared to how loud people
+    /// hum.
+    fn hears_tone(&self, tone: f32) -> f32 {
         let ears = self.ears.lock().unwrap();
         let recent = &ears[ears.len().saturating_sub(24_000)..];
         let mut loudness = 0.0;
@@ -447,7 +447,9 @@ impl Client {
         for piece in pieces {
             let (mut sine, mut cosine) = (0.0, 0.0);
             for (position, sample) in piece.iter().enumerate() {
-                let angle = position as f32 * tone(name) * TAU / 48_000.0;
+                let angle = position as f32 * tone * TAU / 48_000.0;
+                // Fades in and out, so that other tones do not count.
+                let sample = sample * (1.0 - (position as f32 / 2400.0 * TAU).cos());
                 sine += sample * angle.sin();
                 cosine += sample * angle.cos();
             }
@@ -462,7 +464,7 @@ impl Client {
         loop {
             let heard: Vec<(&str, f32)> = ["A", "B", "C"]
                 .into_iter()
-                .map(|name| (name, self.hears_tone(name)))
+                .map(|name| (name, self.hears_tone(tone(name))))
                 .collect();
             let is_right = heard
                 .iter()
@@ -471,6 +473,23 @@ impl Client {
                 return;
             }
             assert!(start.elapsed() < PATIENCE, "expected {names:?}: {heard:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Client {
+    /// Waits until the sound of [`DUNES`] is heard about this loud.
+    fn hears_dunes(&self, loudness: f32) {
+        let start = Instant::now();
+        loop {
+            // The left one of two tones, and the right one, which must not be there.
+            let [left, right] = [525.0, 825.0].map(|tone| self.hears_tone(tone) * 0.2 / 0.05);
+            if (left - loudness).abs() < 0.15 && right < 0.15 {
+                return;
+            }
+            let time = start.elapsed();
+            assert!(time < PATIENCE, "{loudness} is {left}, right {right}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -768,6 +787,62 @@ fn everybody_in_a_voice_can_watch_a_show() {
     anna.send(Command::LeaveVoice);
     anna.shows(|shows| shows.own.is_none() && shows.watched.is_empty());
     bob.shows(|shows| shows.watched.is_empty() && shows.others.is_empty());
+}
+
+#[test]
+fn a_show_is_heard_by_whoever_wants_to() {
+    let (mut anna, mut bob, mut carol, _) = meeting();
+    anna.send(Command::StartShow(DUNES));
+    let has_sound = |has_sound| {
+        move |shows: &Shows| {
+            let mut others = shows.others.iter();
+            others.any(|(_, show)| show.has_sound == has_sound)
+        }
+    };
+    bob.shows(has_sound(true));
+    carol.shows(has_sound(true));
+    // Only whoever watches hears it as well, together with everybody who talks.
+    bob.watch(anna.me, 180);
+    bob.hears_dunes(1.0);
+    bob.hears_only(&["A", "C"]);
+    carol.hears_dunes(0.0);
+    anna.hears_dunes(0.0);
+
+    // Everybody chooses how loud it is. That does not change any voice.
+    let prefer = |show_volume, show_muted| PeerPreferences {
+        show_volume,
+        show_muted,
+        ..PeerPreferences::default()
+    };
+    bob.send(Command::SetPreferences(anna.me, prefer(0.5, false)));
+    bob.hears_dunes(0.5);
+    bob.send(Command::SetPreferences(anna.me, prefer(0.5, true)));
+    bob.hears_dunes(0.0);
+    carol.watch(anna.me, 180);
+    carol.hears_dunes(1.0);
+    bob.send(Command::SetPreferences(anna.me, prefer(1.5, false)));
+    bob.hears_dunes(1.5);
+    bob.hears_only(&["A", "C"]);
+    bob.send(Command::Deafen(true));
+    bob.hears_dunes(0.0);
+    bob.send(Command::Deafen(false));
+    bob.hears_dunes(1.5);
+
+    // It can be switched off and on again while everybody watches.
+    for sound in [false, true] {
+        anna.settings.show.sound = sound;
+        anna.send(Command::Configure(Box::new(anna.settings.clone())));
+        bob.shows(has_sound(sound));
+        let loudness = f32::from(u8::from(sound));
+        carol.hears_dunes(loudness);
+        bob.hears_dunes(loudness * 1.5);
+    }
+    carol.send(Command::LeaveShow(anna.me));
+    carol.hears_dunes(0.0);
+    anna.send(Command::EndShow);
+    bob.hears_dunes(0.0);
+    bob.hears_only(&["A", "C"]);
+    anna.shows(|shows| shows.own.is_none());
 }
 
 #[test]

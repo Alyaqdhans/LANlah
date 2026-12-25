@@ -249,7 +249,11 @@ impl App {
     }
 
     /// Changes what is remembered about somebody, without closing the menu.
-    fn adjust(&mut self, peer: PeerId, change: impl FnOnce(&mut lanlah_engine::PeerPreferences)) {
+    pub(super) fn adjust(
+        &mut self,
+        peer: PeerId,
+        change: impl FnOnce(&mut lanlah_engine::PeerPreferences),
+    ) {
         if let Some(person) = self.people.get_mut(&peer) {
             change(&mut person.preferences);
             let preferences = person.preferences.clone();

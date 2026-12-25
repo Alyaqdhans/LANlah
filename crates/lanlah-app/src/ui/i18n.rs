@@ -168,6 +168,10 @@ phrases! {
     FillScreen: "Fill the screen", "ملء الشاشة";
     LeaveFullScreen: "Back to the window", "العودة إلى النافذة";
     ShowNumbers: "How well it arrives", "جودة الوصول";
+    HearShow: "Hear it", "سماع العرض";
+    SilenceShow: "Do not hear it", "كتم صوت العرض";
+    VolumeOfShow: "Volume of what is shown", "مستوى صوت العرض";
+    ShowIsSilent: "Others see it, but they cannot hear it", "يرى الآخرون العرض لكنهم لا يسمعونه";
     PerSecond: "{a} per second", "{a} في الثانية";
     ShowFailed: "This cannot be shown any more", "لم يعد عرض هذا ممكنًا";
 
@@ -283,6 +287,11 @@ phrases! {
     ShowBitrateHint: "For each viewer. Less is used where the network has no room for more",
         "لكل مشاهد، ويُستخدم أقل من ذلك عندما لا تتسع الشبكة لأكثر";
     ShowPointer: "Show the mouse pointer", "إظهار مؤشر الفأرة";
+    ShowSound: "Let others hear it as well", "إسماع الآخرين صوته أيضًا";
+    ShowSoundHint: "The whole computer, or only the window you show. Never the voices of others",
+        "صوت الجهاز كله، أو صوت النافذة المعروضة فقط، دون أصوات الآخرين";
+    ShowSoundBitrate: "Kilobits per second of the sound", "كيلوبت في الثانية للصوت";
+    WithSound: "With its sound", "مع الصوت";
     MicrophoneTitle: "Microphone", "الميكروفون";
     SpeakersTitle: "Speakers", "السماعات";
     UsualDevice: "The one the system uses", "الجهاز الذي يستخدمه النظام";

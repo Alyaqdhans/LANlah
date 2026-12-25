@@ -372,6 +372,10 @@ pub struct Show {
     pub bitrate: u16,
     /// Whether others see the mouse pointer.
     pub pointer: bool,
+    /// Whether others hear it as well.
+    pub sound: bool,
+    /// Kilobits per second of the sound.
+    pub sound_bitrate: u16,
 }
 
 impl Show {
@@ -381,6 +385,10 @@ impl Show {
     pub const RATES: [u16; 4] = [15, 30, 60, 120];
     /// Limits that are offered, in megabits per second.
     pub const BITRATES: [u16; 6] = [0, 3, 6, 12, 25, 50];
+    /// Bitrates that are offered for the sound, in kilobits per second.
+    pub const SOUND_BITRATES: [u16; 5] = [64, 96, 128, 192, 256];
+    /// Whether this system lets others hear anything.
+    pub const IS_AUDIBLE: bool = lanlah_audio::Origin::IS_AUDIBLE;
 
     /// Puts values that make no sense back into their limits.
     fn restrain(&mut self) {
@@ -389,6 +397,7 @@ impl Show {
         }
         self.rate = self.rate.clamp(1, 240);
         self.bitrate = self.bitrate.min(500);
+        self.sound_bitrate = self.sound_bitrate.clamp(24, 320);
     }
 
     pub(crate) fn to_video(&self) -> Fidelity {
@@ -404,6 +413,11 @@ impl Show {
             has_pointer: self.pointer,
         }
     }
+
+    /// Bits per second of the sound, if there should be any.
+    pub(crate) fn to_sound(&self) -> Option<u32> {
+        self.sound.then(|| u32::from(self.sound_bitrate) * 1000)
+    }
 }
 
 impl Default for Show {
@@ -414,6 +428,8 @@ impl Default for Show {
             rate: 60,
             bitrate: 0,
             pointer: true,
+            sound: true,
+            sound_bitrate: 128,
         }
     }
 }

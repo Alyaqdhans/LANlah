@@ -18,6 +18,7 @@ use crate::ui::line::Line;
 use crate::ui::list::List;
 use crate::ui::rack::{Piece, Rack};
 use crate::ui::theme::{DISPLAY, size};
+use crate::ui::toggle::Toggle;
 use crate::ui::{Element, Ui, gap};
 
 /// Width of the dialog, where the window has room for it.
@@ -26,8 +27,8 @@ const WIDTH: f32 = 672.0;
 const SIDE: f32 = 28.0;
 /// What the dialog needs apart from the pictures, and in a narrow window, where
 /// the choices are below their titles.
-const REST: f32 = 260.0;
-const NARROW_REST: f32 = 370.0;
+const REST: f32 = 296.0;
+const NARROW_REST: f32 = 410.0;
 
 /// Everything that could be shown.
 pub(super) fn picker<'a>(app: &'a App, offers: &'a [Offer]) -> Element<'a, Message> {
@@ -52,6 +53,13 @@ pub(super) fn picker<'a>(app: &'a App, offers: &'a [Offer]) -> Element<'a, Messa
             .max_height(room)
             .into()
     };
+    let sound = HAS_SOUND.then(|| {
+        let on = app.settings.show.sound;
+        let bead = Toggle::new(ui, on, change(Change::ShowSound(!on)));
+        let title = Line::new(ui.say(Phrase::WithSound)).color(ui.colors.muted);
+        let row = ui.row([title.into(), gap(), bead.into()]);
+        container(row).padding([4.0, 0.0]).into()
+    });
     let options = choices(app).map(|(title, control)| {
         let title = Line::new(ui.say(title)).color(ui.colors.muted);
         if super::is_narrow(app) {
@@ -66,7 +74,7 @@ pub(super) fn picker<'a>(app: &'a App, offers: &'a [Offer]) -> Element<'a, Messa
         .push(Space::new().height(20.0))
         .push(body)
         .push(Space::new().height(10.0))
-        .push(inset(Column::with_children(options)))
+        .push(inset(Column::with_children(options).extend(sound)))
         .push(Space::new().height(18.0))
         .width(WIDTH.min(app.width() - 40.0))
         .height(Shrink);
@@ -145,6 +153,9 @@ fn rate<'a>(ui: &Ui, show: &Show) -> Element<'a, Message> {
     segmented(ui, choices)
 }
 
+/// Whether others can hear anything. Tests do not need the system for that.
+const HAS_SOUND: bool = Show::IS_AUDIBLE || cfg!(feature = "remote");
+
 /// The page of the settings.
 pub(super) fn page(app: &App) -> Sections<'_> {
     let ui = &app.ui;
@@ -158,7 +169,24 @@ pub(super) fn page(app: &App) -> Sections<'_> {
         let message = change(Change::ShowBitrate(megabits));
         (name, show.bitrate == megabits, message)
     });
-    vec![
+    let sound = HAS_SOUND.then(|| {
+        let bitrates = Show::SOUND_BITRATES.map(|kilobits| {
+            let message = change(Change::ShowSoundBitrate(kilobits));
+            let is_chosen = show.sound_bitrate == kilobits;
+            (kilobits.to_string(), is_chosen, message)
+        });
+        [
+            toggle(
+                ui,
+                Phrase::ShowSound,
+                Some(Phrase::ShowSoundHint),
+                show.sound,
+                Change::ShowSound,
+            ),
+            setting(app, Phrase::ShowSoundBitrate, None, segmented(ui, bitrates)),
+        ]
+    });
+    let mut sections = vec![
         heading(ui, Phrase::ShowFocus, Some(Phrase::ShowFocusHint)),
         ui.row([focus(ui, show), gap()]).into(),
         setting(
@@ -181,5 +209,7 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             show.pointer,
             Change::ShowPointer,
         ),
-    ]
+    ];
+    sections.extend(sound.into_iter().flatten());
+    sections
 }

@@ -10,6 +10,7 @@ mod command;
 mod event;
 mod files;
 mod paths;
+mod route;
 pub mod settings;
 mod shows;
 mod voice;
@@ -18,6 +19,7 @@ mod voice;
 mod tests;
 
 use std::io;
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -140,7 +142,9 @@ impl Engine {
         let Surroundings { hardware, bell } = surroundings;
         let voices = Switchboard::new(identity.peer(), &settings, hardware, events.clone())?;
         let (stage, cues) = mpsc::unbounded_channel();
-        let theatre = Theatre::new(events.clone(), stage, bell);
+        let audio = Arc::clone(voices.audio());
+        let sound = settings.show.to_sound();
+        let theatre = Theatre::new(events.clone(), stage, bell, audio, sound);
         let actor = actor::Actor::new(
             identity, store, &people, settings, paths, mesh, voices, theatre, events,
         );

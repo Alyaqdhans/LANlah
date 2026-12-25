@@ -33,6 +33,10 @@ pub(crate) enum Action {
     Fill(Option<PeerId>),
     /// Says in numbers how shows arrive, or does not any more.
     Numbers,
+    /// Changes how loud it is what somebody shows, in percent.
+    Volume(PeerId, u16),
+    /// Does not play what somebody shows, or plays it again.
+    Silence(PeerId, bool),
     /// Shows nothing any more.
     End,
 }
@@ -105,6 +109,13 @@ impl App {
             Action::Touch(touch) => return self.touch(touch),
             Action::Fill(peer) => return self.fill(peer),
             Action::Numbers => self.show.has_numbers = !self.show.has_numbers,
+            Action::Volume(peer, percent) => self.adjust(peer, |preferences| {
+                preferences.show_volume = f32::from(percent) / 100.0;
+                preferences.show_muted = false;
+            }),
+            Action::Silence(peer, is_silent) => {
+                self.adjust(peer, |preferences| preferences.show_muted = is_silent);
+            }
             Action::End => self.send(Command::EndShow),
         }
         Task::none()

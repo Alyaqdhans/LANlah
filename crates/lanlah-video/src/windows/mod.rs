@@ -37,7 +37,7 @@ use windows::Win32::UI::HiDpi::{
 pub(crate) use decoder::Decoder;
 pub(crate) use encoder::Encoder;
 pub(crate) use gpu::Texture;
-pub(crate) use listing::{list, preview};
+pub(crate) use listing::{list, preview, process};
 pub(crate) use press::Press;
 
 use crate::capture::{Capture, Target};
@@ -232,6 +232,9 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         };
         assert!(found.0 < 80 && found.1 < 120 && found.2 > 190, "{found:?}");
+        // Its sounds would come from here.
+        assert_eq!(target.process(), Some(std::process::id()));
+        assert_eq!(Target::Window(1).process(), None);
         // Our own windows are not offered to ourselves.
         let offers = list();
         assert!(offers.iter().all(|offer| offer.target != target));

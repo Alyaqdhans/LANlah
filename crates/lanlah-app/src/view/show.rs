@@ -20,6 +20,7 @@ use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::screens::{Hung, Screens};
+use crate::ui::slider::Slider;
 use crate::ui::switchboard::{EDGE, Socket};
 use crate::ui::theme::{NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -128,44 +129,91 @@ fn numbers(app: &App, peer: PeerId, viewer: &Viewer) -> String {
     .join("  ")
 }
 
-/// What can be done with a picture.
+/// Something that can be done with a picture.
+fn tool(app: &App, size: f32, icon: Icon, phrase: Phrase, action: Action) -> Element<'_, Message> {
+    let button = icon_button(&app.ui, icon, size).on_press(act(action));
+    tip(&app.ui, button, app.ui.say(phrase), Side::Top)
+}
+
+/// Everything that can be done with a picture.
 fn tools(app: &App, peer: PeerId) -> Element<'_, Message> {
+    const SIZE: f32 = 36.0;
+
     let ui = &app.ui;
-    let tool = |icon: Icon, phrase, action| {
-        let button = icon_button(ui, icon, 36.0).on_press(act(action));
-        tip(ui, button, ui.say(phrase), Side::Top)
-    };
-    let row = ui.row([
-        tool(icons::GAUGE, Phrase::ShowNumbers, Action::Numbers),
-        tool(
-            icons::MAXIMIZE,
-            Phrase::FillScreen,
-            Action::Fill(Some(peer)),
-        ),
-        tool(
-            icons::CHEVRON_UP,
-            Phrase::StopWatching,
-            Action::RollUp(peer),
-        ),
-    ]);
+    let numbers = tool(
+        app,
+        SIZE,
+        icons::GAUGE,
+        Phrase::ShowNumbers,
+        Action::Numbers,
+    );
+    let action = Action::Fill(Some(peer));
+    let fill = tool(app, SIZE, icons::MAXIMIZE, Phrase::FillScreen, action);
+    let action = Action::RollUp(peer);
+    let end = tool(app, SIZE, icons::CHEVRON_UP, Phrase::StopWatching, action);
+    let sound = sound(app, peer, SIZE);
+    let row = ui.row(sound.into_iter().chain([numbers, fill, end]));
     raised(ui, row).into()
+}
+
+/// How loud somebody wants to hear a show, from 0 to 200 percent, if there is
+/// anything to hear.
+pub(super) fn loudness(app: &App, peer: PeerId) -> Option<f32> {
+    let is_audible = app.show.of(peer).is_some_and(|show| show.has_sound);
+    let preferences = &app.people.get(&peer)?.preferences;
+    is_audible.then(|| (preferences.show() * 100.0).round())
+}
+
+/// Lets a show be heard or not, if there is anything to hear.
+fn sound(app: &App, peer: PeerId, size: f32) -> Option<Element<'_, Message>> {
+    let is_silent = loudness(app, peer)? == 0.0;
+    let (icon, phrase) = if is_silent {
+        (icons::VOLUME_X, Phrase::HearShow)
+    } else {
+        (icons::VOLUME_2, Phrase::SilenceShow)
+    };
+    Some(if app.people.get(&peer)?.preferences.show_volume > 0.0 {
+        tool(app, size, icon, phrase, Action::Silence(peer, !is_silent))
+    } else {
+        tool(app, size, icon, phrase, Action::Volume(peer, 100))
+    })
+}
+
+/// Changes how loud a show is.
+pub(super) fn volume<'a>(app: &App, peer: PeerId) -> Option<Slider<'a, Message>> {
+    let percent = loudness(app, peer)?;
+    let slider = Slider::new(&app.ui, 0.0..=200.0, 5.0, percent, move |percent| {
+        act(Action::Volume(peer, percent as u16))
+    });
+    Some(slider.usual(100.0))
 }
 
 /// The show that fills the screen.
 pub(super) fn filled_screen(app: &App) -> Option<Element<'_, Message>> {
+    const SIZE: f32 = 40.0;
+
     let ui = &app.ui;
     let peer = app.show.filled?;
     let watched = app.show.watched();
     let (_, viewer) = watched.into_iter().find(|(who, _)| *who == peer)?;
     let name = container(caption(app, peer, Some(&viewer))).padding([8.0, 14.0]);
-    let tool = |icon: Icon, phrase, action| {
-        let button = icon_button(ui, icon, 40.0).on_press(act(action));
-        tip(ui, button, ui.say(phrase), Side::Top)
-    };
-    let row = ui.row([
-        tool(icons::GAUGE, Phrase::ShowNumbers, Action::Numbers),
-        tool(icons::MINIMIZE, Phrase::LeaveFullScreen, Action::Fill(None)),
-    ]);
+    let numbers = tool(
+        app,
+        SIZE,
+        icons::GAUGE,
+        Phrase::ShowNumbers,
+        Action::Numbers,
+    );
+    let action = Action::Fill(None);
+    let end = tool(app, SIZE, icons::MINIMIZE, Phrase::LeaveFullScreen, action);
+    let volume = volume(app, peer).map(|slider| {
+        let slider = slider.width(140.0);
+        container(slider)
+            .padding(ui.pad(0.0, 10.0, 0.0, 2.0))
+            .into()
+    });
+    let sound = sound(app, peer, SIZE).into_iter().chain(volume);
+    let row = ui.row(sound.chain([numbers, end]));
     let controls = [raised(ui, name).into(), raised(ui, row).into()];
     let key = list::key(peer.as_bytes());
     let cinema = Cinema::new(ui, key, viewer, controls, app.density(), |touch| {
