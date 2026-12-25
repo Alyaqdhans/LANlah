@@ -280,13 +280,16 @@ mod tests {
             let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
             let mut decoder = decoder(way.1).unwrap();
             let mut scenery = Scenery::new(0, true);
+            let mut spent = Duration::ZERO;
             for number in 0..30 {
                 let picture = scenery.paint(number, number as f32 / 30.0);
                 let wants_start = number == 20;
                 let time = u64::from(number) * 33_333;
+                let begin = Instant::now();
                 let is_taken = encoder.encode(image(picture), time, wants_start).unwrap();
                 assert!(is_taken, "{way:?}, {number}");
                 let result = next(&shelf);
+                spent += begin.elapsed();
                 assert_eq!(result.format, way.1);
                 assert_eq!(
                     result.is_start,
@@ -300,6 +303,7 @@ mod tests {
                 assert_eq!(shown.size(), size, "{way:?}");
                 assert_eq!(Scenery::read(&shown), Some(number), "{way:?}");
             }
+            println!("{way:?}: {:?} for every picture", spent / 30);
         }
     }
 

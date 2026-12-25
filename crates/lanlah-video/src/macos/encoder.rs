@@ -156,12 +156,7 @@ impl Inner {
             waiting: AtomicU32::new(0),
             status: AtomicI32::new(0),
         });
-        // Encoders with a low latency exist since macOS 11.3, which not every encoder
-        // can do. The name is missing before.
-        let session = open(&exit, recipe, codec, true).or_else(|error| {
-            tracing::debug!(%error, "an encoder without low latency");
-            open(&exit, recipe, codec, false)
-        })?;
+        let session = open(&exit, recipe, codec)?;
         let inner = Self { session, exit };
         let rate = CFNumber::new_i32(recipe.rate.max(1).cast_signed());
         let bits = CFNumber::new_i64(recipe.bits.into());
@@ -257,13 +252,14 @@ impl Drop for Inner {
 }
 
 /// Starts a session.
+///
+/// There is a mode with a low latency, but it leaves out most pictures as soon as there
+/// are few bits. Without it, every picture comes out as well before the next one goes in.
 fn open(
     exit: &Exit,
     recipe: Recipe,
     codec: u32,
-    is_quick: bool,
 ) -> Result<CFRetained<VTCompressionSession>, VideoError> {
-    let quick = CFString::from_str("EnableLowLatencyRateControl");
     let yes: &CFType = CFBoolean::new(true).as_ref();
     let mut session = null_mut();
     // SAFETY: Everything outlives the call, and the exit outlives the session.
@@ -273,9 +269,6 @@ fn open(
         // the processor has something better.
         if !cfg!(test) {
             names.push(kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder);
-        }
-        if is_quick {
-            names.push(&quick);
         }
         let values = vec![yes; names.len()];
         let wish = CFDictionary::<CFString, CFType>::from_slices(&names, &values);

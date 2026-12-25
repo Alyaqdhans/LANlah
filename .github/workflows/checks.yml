@@ -93,21 +93,27 @@ jobs:
             mesa-vulkan-drivers libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2
       - run: ${{ matrix.desktop }} cargo test --workspace --all-features --locked
         shell: bash
+      - name: See what this Mac can do
+        if: runner.os == 'macOS' && !cancelled()
+        run: cargo test --package lanlah-video --all-features --locked -- --nocapture --test-threads 1 macos ways pictures_come_out
       - name: Receive pictures like those of a Wayland desktop
         if: runner.os == 'Linux'
         run: ${{ matrix.desktop }} cargo test --package lanlah-video --all-features --locked -- --ignored another_program
 
       # The real application, on a screen nobody looks at.
       - name: Build the application for the walk
+        id: build
+        if: ${{ !cancelled() }}
         run: cargo build --workspace --bins --examples --all-features --locked
       - name: Walk through every screen in English
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: >
           ${{ matrix.walk }}
           target/debug/lanlah${{ matrix.ending }} target/debug/examples/company${{ matrix.ending }}
           pictures/english --language english --theme dark
       - name: Walk through every screen in Arabic
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: >
           ${{ matrix.walk }}
