@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/actions/**
       - packaging/**
       - crates/lanlah-app/build.rs
       - .cargo/**
@@ -61,6 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/tools
       - run: cargo build --release --locked --package lanlah-app
       - name: Pack
         run: packaging\windows\build.ps1 $env:VERSION dist target\release\lanlah.exe
@@ -83,6 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/tools
       - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - run: cargo build --release --locked --package lanlah-app --target aarch64-apple-darwin --target x86_64-apple-darwin
       - name: Pack
@@ -118,8 +121,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the sound library and what makes RPM packages
-        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev rpm
+      - uses: ./.github/actions/tools
+      - name: Install what makes RPM packages
+        run: sudo apt-get install --yes --no-install-recommends rpm
       - run: cargo build --release --locked --package lanlah-app
       - name: Pack
         run: |

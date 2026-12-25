@@ -52,9 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install the sound library
-        if: runner.os == 'Linux'
-        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - uses: ./.github/actions/tools
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       # Releases are built without the features that only tests need.
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -83,9 +81,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install the sound library
-        if: runner.os == 'Linux'
-        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - uses: ./.github/actions/tools
       - run: cargo test --workspace --all-features --locked
 
       # The real application, on a screen nobody looks at.

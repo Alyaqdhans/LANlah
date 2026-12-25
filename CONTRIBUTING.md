@@ -10,7 +10,13 @@ Thank you for wanting to help. Bug reports, ideas, translations and code are all
 
 ## Setting up
 
-You need [Rust](https://rustup.rs), which picks the right version by itself, [CMake](https://cmake.org), and a C compiler: the Visual Studio Build Tools on Windows, the Command Line Tools on macOS, `build-essential` and `libasound2-dev` on Debian and Ubuntu.
+You need [Rust](https://rustup.rs), which picks the right version by itself, [CMake](https://cmake.org), [NASM](https://nasm.us), Perl, and a C compiler:
+
+- **Windows:** the Visual Studio Build Tools. Perl comes with Git; `C:\Program Files\Git\usr\bin` has to be in the `PATH`
+- **macOS:** the Command Line Tools, and `brew install cmake nasm`
+- **Debian and Ubuntu:** `sudo apt install build-essential cmake nasm libasound2-dev`
+
+The first build takes a few minutes, because it builds the video encoder as well.
 
 ```sh
 cargo run                                                    # start LANlah

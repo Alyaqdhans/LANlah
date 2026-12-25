@@ -102,7 +102,7 @@ More in the [user guide](docs/guide.md#virtual-networks).
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs), [CMake](https://cmake.org) and a C compiler, on Windows the Visual Studio Build Tools. On Debian and Ubuntu, install `libasound2-dev` as well.
+You need [Rust](https://rustup.rs), [CMake](https://cmake.org), [NASM](https://nasm.us), Perl and a C compiler. On Windows, that is the Visual Studio Build Tools, and Perl comes with Git. On Debian and Ubuntu, `sudo apt install build-essential cmake nasm libasound2-dev` installs all of it except Rust.
 
 ```sh
 git clone https://github.com/Alyaqdhans/LANlah

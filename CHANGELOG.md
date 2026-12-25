@@ -7,6 +7,7 @@ Every version of LANlah and what is new in it. Version numbers follow [Semantic 
 Not finished yet.
 
 - LANlah is under the GNU General Public License now, version 3 or any later version. Whoever passes it on has to pass on the source code as well, so it stays open for good. Older versions keep the MIT license
+- For contributors: building needs NASM and Perl now
 
 ## 0.2.1
 

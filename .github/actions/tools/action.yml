@@ -1,0 +1,20 @@
+name: Tools for the libraries
+description: Installs what has to be there before the libraries in C can be built
+
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev nasm
+    - if: runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: 1
+      run: brew install --quiet nasm
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        choco install nasm --yes --no-progress --limit-output
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        Add-Content $env:GITHUB_PATH "$env:ProgramFiles\NASM"
