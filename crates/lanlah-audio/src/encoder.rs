@@ -1,0 +1,115 @@
+//! Turns samples into small packets.
+
+use bytes::Bytes;
+use opus::{Application, Bitrate, Channels, Signal};
+
+use crate::{BLOCK, RATE};
+
+/// The largest packet that is ever made.
+const LARGEST: usize = 1000;
+
+/// A piece of a voice, ready to be sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packet {
+    /// Counts the packets.
+    pub number: u16,
+    /// Counts the samples up to the first one of this packet. Goes on while
+    /// nothing is said.
+    pub time: u32,
+    /// The sound, encoded with Opus. A single byte marks the beginning of a
+    /// pause.
+    pub data: Bytes,
+}
+
+/// Turns samples into small packets.
+pub(crate) struct Encoder {
+    opus: opus::Encoder,
+    /// Samples per packet.
+    length: usize,
+    /// Samples that do not fill a packet yet.
+    waiting: Vec<f32>,
+    /// Time of the first one of them.
+    time: u32,
+    number: u16,
+    /// Describes the last packet.
+    kind: u8,
+}
+
+impl Encoder {
+    pub(crate) fn new(bitrate: u32, length: usize) -> Result<Self, opus::Error> {
+        let mut opus = opus::Encoder::new(RATE, Channels::Mono, Application::Voip)?;
+        opus.set_signal(Signal::Voice)?;
+        opus.set_complexity(10)?;
+        opus.set_bitrate(Bitrate::Bits(bitrate as i32))?;
+        Ok(Self {
+            opus,
+            length,
+            waiting: Vec::with_capacity(length),
+            time: 0,
+            number: 0,
+            kind: 0,
+        })
+    }
+
+    pub(crate) fn set(&mut self, bitrate: u32, length: usize) {
+        if let Err(error) = self.opus.set_bitrate(Bitrate::Bits(bitrate as i32)) {
+            tracing::warn!(%error, bitrate, "the bitrate cannot be used");
+        }
+        if self.length != length {
+            // Opus only knows certain lengths, and what waits may not fit any.
+            self.waiting.clear();
+            self.length = length;
+        }
+    }
+
+    /// Adds a block that was recorded at the given time.
+    pub(crate) fn push(&mut self, time: u32, block: &[f32; BLOCK], send: &mut impl FnMut(Packet)) {
+        if self.waiting.is_empty() {
+            self.time = time;
+        }
+        self.waiting.extend_from_slice(block);
+        if self.waiting.len() >= self.length {
+            self.encode(send);
+        }
+    }
+
+    /// Ends what was said. Two packets say so, because one could get lost.
+    pub(crate) fn pause(&mut self, send: &mut impl FnMut(Packet)) {
+        if !self.waiting.is_empty() {
+            self.waiting.resize(self.length, 0.0);
+            self.encode(send);
+        }
+        for _ in 0..2 {
+            // An Opus packet without content: the header of a single frame.
+            let data = Bytes::copy_from_slice(&[self.kind & !3]);
+            self.send(data, send);
+            self.time = self.time.wrapping_add(self.length as u32);
+        }
+        // The next thing that is said has nothing to do with this one.
+        if let Err(error) = self.opus.reset_state() {
+            tracing::warn!(%error, "the encoder could not be reset");
+        }
+    }
+
+    fn encode(&mut self, send: &mut impl FnMut(Packet)) {
+        let mut data = [0; LARGEST];
+        match self.opus.encode_float(&self.waiting, &mut data) {
+            Ok(size) => {
+                self.kind = data[0];
+                self.send(Bytes::copy_from_slice(&data[..size]), send);
+            }
+            Err(error) => tracing::warn!(%error, "a voice could not be encoded"),
+        }
+        self.time = self.time.wrapping_add(self.waiting.len() as u32);
+        self.waiting.clear();
+    }
+
+    fn send(&mut self, data: Bytes, send: &mut impl FnMut(Packet)) {
+        send(Packet {
+            number: self.number,
+            time: self.time,
+            data,
+        });
+        self.number = self.number.wrapping_add(1);
+    }
+}

@@ -8,6 +8,7 @@
 //!   these, so any member can hand it to any other member without being trusted.
 //! - [`control`]: messages exchanged on the control stream of a connection.
 //! - [`frame`]: length-delimited framing for control messages.
+//! - [`voice`]: pieces of voices, which travel next to the control stream.
 //!
 //! Everything is encoded with [`postcard`]. Enums only ever grow at the end, and
 //! a peer that cannot decode a message skips it, so older and newer versions can
@@ -18,6 +19,7 @@ pub mod frame;
 pub mod id;
 pub mod identity;
 pub mod op;
+pub mod voice;
 
 /// Application protocol negotiated during the TLS handshake.
 ///

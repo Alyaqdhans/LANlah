@@ -13,6 +13,7 @@ use quinn::{Connection, ConnectionError, RecvStream, SendStream, VarInt};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use crate::flow::Gauge;
 use crate::networks::NetworkKind;
 use crate::{Event, tls};
 
@@ -95,6 +96,9 @@ impl From<&ConnectionError> for Farewell {
 pub struct Quality {
     /// Time a packet takes to the other side and back.
     pub round_trip: Duration,
+    /// How much of that packets spend waiting in queues while something large is
+    /// being sent.
+    pub queue: Duration,
     /// Packets sent since the connection was made.
     pub sent: u64,
     /// Packets that never arrived.
@@ -104,6 +108,7 @@ pub struct Quality {
 struct Inner {
     peer: PeerId,
     connection: Connection,
+    gauge: Arc<Gauge>,
     kind: NetworkKind,
     dialed: bool,
     since: Instant,
@@ -131,6 +136,7 @@ impl Link {
     pub(crate) fn new(
         peer: PeerId,
         connection: Connection,
+        gauge: Arc<Gauge>,
         kind: NetworkKind,
         dialed: bool,
     ) -> (Self, mpsc::Receiver<Bytes>) {
@@ -138,6 +144,7 @@ impl Link {
         let inner = Inner {
             peer,
             connection,
+            gauge,
             kind,
             dialed,
             since: Instant::now(),
@@ -187,9 +194,24 @@ impl Link {
         let path = self.0.connection.stats().path;
         Quality {
             round_trip: path.rtt,
+            queue: self.0.gauge.read().queue,
             sent: path.sent_packets,
             lost: path.lost_packets,
         }
+    }
+
+    /// Sends something small that is worth nothing when it comes late, such as a
+    /// piece of a voice. It overtakes everything else, and it may get lost.
+    pub fn send_quickly(&self, data: Bytes) {
+        if let Err(error) = self.0.connection.send_datagram(data) {
+            tracing::trace!(%error, peer = ?self.0.peer, "a packet was not sent");
+        }
+    }
+
+    /// Waits for the next thing that was sent with [`Link::send_quickly`].
+    /// Returns nothing when the connection has ended.
+    pub async fn receive_quickly(&self) -> Option<Bytes> {
+        self.0.connection.read_datagram().await.ok()
     }
 
     /// Queues a message. It is dropped silently when the connection has ended.

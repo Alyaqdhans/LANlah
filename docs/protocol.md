@@ -42,10 +42,31 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Typing` | The sender is writing in a conversation |
 | `Seen` | The sender has read a conversation up to a point |
 | `Contacts` | People the sender is connected to and where they can be reached |
+| `Voice` | Where the sender takes part in a voice, since when, and whether they are muted or hear nobody. Nothing when they left |
+| `Decline` | The sender does not want to answer a call |
 
 `Contacts` is how a network without broadcasts becomes a full mesh: it is enough to know one person. Only people who agreed to be found are introduced.
 
 New kinds of messages are only ever added at the end. A client skips what it does not understand, so versions can be mixed.
+
+## Voices
+
+Every conversation has one voice. Whoever joins, leaves, or switches something tells all members with `Voice`, and nobody else. In a private conversation, being there alone is a call.
+
+Everybody sends their own voice to everybody else who is in the same one, as QUIC datagrams ([RFC 9221](https://www.rfc-editor.org/rfc/rfc9221)). Numbers are little-endian:
+
+| Bytes | Content |
+|---|---|
+| 1 | 1, for a piece of a voice |
+| 1 | Session. Changes with every voice the sender joins |
+| 2 | Number of the packet |
+| 4 | Time of its first sample, counted at 48 kHz. Goes on while nothing is said |
+| 2 | Length of the packet before, or 0 |
+| 2 | Only with a packet before: samples between its beginning and this one's |
+| … | The packet before, if there is one |
+| … | This packet: [Opus](https://www.rfc-editor.org/rfc/rfc6716), one channel, 10 to 60 ms |
+
+The packet before is sent along while more than 1 % of the packets get lost. A packet of a single byte marks the beginning of a pause. Datagrams that begin with another number are ignored.
 
 ## Operations
 
@@ -57,6 +78,7 @@ An operation has a header (conversation, author, number, time) and a body, and i
 | `GroupChanged`, `MembersAdded`, `Pinned` | Any member |
 | `MemberRemoved` | The owner, or members themselves when they leave |
 | `Posted`, `Reacted` | Any member |
+| `Called` | Whoever called, in a private conversation, once the call is over |
 | `Edited` | The author |
 | `Deleted` | The author, or the owner of the group |
 

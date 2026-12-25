@@ -4,10 +4,10 @@ use emojis::{Emoji, Group};
 use iced::widget::{Column, Space, container};
 use iced::{Fill, Shrink};
 use jiff::ZonedDateTime;
-use lanlah_engine::Kind;
 use lanlah_engine::settings::Backend;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::{Kind, Person};
 
 use super::{
     Deed, availability_phrase, availability_text, details, entry, field, nothing, standing,
@@ -24,6 +24,7 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::markup;
+use crate::ui::slider::Slider;
 use crate::ui::theme::{DISPLAY, EMBLEM, EMOJI, LOUD, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::{Element, Ui, fonts, icons};
@@ -189,6 +190,12 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
         return items;
     }
 
+    if let Some(person) = person
+        && app.voice.is_with(peer)
+    {
+        items.extend(loudness(app, person));
+        items.push(space());
+    }
     let meet = Message::Meet(peer);
     items.push(Deed::new(icons::MESSAGE_CIRCLE, Phrase::SendMessage, meet).in_menu(ui));
     if let Some(person) = person {
@@ -212,6 +219,58 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     }
     items.push(details::block(app, peer).in_menu(ui));
     items
+}
+
+/// How loud somebody is for the user, and how well they arrive.
+fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
+    use crate::app::voice::Action;
+
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let peer = person.id;
+    let preferences = &person.preferences;
+    let percent = if preferences.muted {
+        0.0
+    } else {
+        (preferences.volume * 100.0).round()
+    };
+    let title = ui.row([
+        Line::new(ui.say(Phrase::VolumeOf))
+            .color(colors.muted)
+            .size(size::SMALL)
+            .fill(ui.start())
+            .into(),
+        Line::new(i18n::isolate(&format!("{percent:.0} %")))
+            .size(size::SMALL)
+            .color(colors.muted)
+            .into(),
+    ]);
+    let slider = Slider::new(ui, 0.0..=200.0, 5.0, percent, move |percent| {
+        Message::Voice(Action::Volume(peer, percent as u16))
+    })
+    .usual(100.0)
+    .width(Fill);
+    let mut content = Column::new().push(title).push(slider);
+    content = content.extend(
+        super::voice::numbers(app, peer)
+            .into_iter()
+            .map(|(name, value)| {
+                let line = |text: String| Line::new(text).size(size::SMALL).color(colors.muted);
+                let name = line(ui.say(name).to_owned()).fill(ui.start());
+                ui.row([name.into(), line(value).into()]).into()
+            }),
+    );
+    content = content.push(space());
+    let (icon, phrase) = if preferences.muted {
+        (icons::VOLUME_2, Phrase::HearSomebody)
+    } else {
+        (icons::VOLUME_X, Phrase::SilenceSomebody)
+    };
+    let silence = Message::Voice(Action::Silence(peer, !preferences.muted));
+    vec![
+        container(content).padding([2.0, 18.0]).into(),
+        Deed::new(icon, phrase, silence).in_menu(ui),
+    ]
 }
 
 fn conversation(app: &App, id: ConversationId) -> Items<'_> {

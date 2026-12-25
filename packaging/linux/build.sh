@@ -62,11 +62,11 @@ Section: net
 Priority: optional
 Architecture: $debian
 Installed-Size: $(du -sk "$package/usr" | cut -f1)
-Depends: libc6 (>= 2.35), libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6
+Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libxkbcommon0, libxkbcommon-x11-0, libx11-xcb1, libxcursor1, libxi6
 Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal
 Maintainer: Alyaqdhans <Alyaqdhans@users.noreply.github.com>
 Homepage: https://github.com/Alyaqdhans/LANlah
-Description: Chat with everyone on your network
+Description: Chat and talk with everyone on your network
  LANlah connects people on the same network directly, without a server and
  without an account. It also works over virtual networks such as Radmin VPN,
  Tailscale and ZeroTier.

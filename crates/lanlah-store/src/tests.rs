@@ -97,6 +97,28 @@ fn direct_messages_reach_the_other_side() {
 }
 
 #[test]
+fn missed_calls_are_unread_and_answered_ones_are_not() {
+    let (mut alice, mut bob) = (Person::new(), Person::new());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    alice.write(chat, Body::Called { seconds: Some(90) });
+    bob.pull(&alice, chat);
+    assert_eq!(bob.store.conversation(chat).unwrap().unwrap().unread, 0);
+    alice.write(chat, Body::Called { seconds: None });
+    bob.pull(&alice, chat);
+    let view = bob.store.conversation(chat).unwrap().unwrap();
+    assert_eq!((view.unread, view.hidden), (1, false));
+    let entries = bob.store.timeline(chat, None, 10).unwrap();
+    let missed = Content::Event(Body::Called { seconds: None });
+    assert_eq!(entries.last().unwrap().content, missed);
+
+    // Groups have no calls.
+    let group = group(&mut alice, &[bob.id()]);
+    let before = alice.store.timeline(group, None, 10).unwrap().len();
+    alice.write(group, Body::Called { seconds: None });
+    assert_eq!(alice.store.timeline(group, None, 10).unwrap().len(), before);
+}
+
+#[test]
 fn history_travels_through_any_member() {
     let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
     let chat = group(&mut alice, &[bob.id(), carol.id()]);

@@ -18,12 +18,21 @@ The line is not decoration. It says how the connection is:
 | It curls under a menu or dialog | This belongs to what was pressed there |
 | It swells into a solid block | The next step can be taken now |
 | It runs below a word | This is the choice that applies |
+| It branches off to the top of the page | People talk to each other here |
+| It swings below a letter | This is who is heard |
+| It is plucked again and again | Somebody is calling, or being called |
 
 ## Letters instead of pictures
 
 People are the first letter of their name. There are no frames around them, no circles, no status dots, and no colour per person. Groups have an emoji that is drawn in the colour of the text.
 
 How large something is says how much it wants attention: the open conversation is the largest row, unread ones come next, everything else is a single line. The largest row takes the place of a title, so no name appears twice.
+
+## Voices
+
+A line that connects people who talk is a string. So it swings, and what it sounds like is a string as well: joining, leaving and ringing are plucked tones. The swinging is drawn the way the eye sees it, as two waves with a haze between them, because a string is too fast to follow. It passes behind the letters, which stay where they are.
+
+People in a voice stand next to each other above the page. The list shows the same in small, so one sees from anywhere who is talking where.
 
 ## Two colours
 
@@ -54,8 +63,9 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | The send button swells out of the line and sinks back | whether there is something to send |
 | The conversation moves up | something new has arrived below |
 | The wheel pushes the list, and its end gives way | there is more, or there is not |
+| The line swings like a string, as far as somebody is loud | who is talking |
 
-What never moves: anything when a screen opens, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves.
+What never moves: anything when a screen opens, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.
 
 ## Rules for new screens
 

@@ -5,6 +5,7 @@
 //! them.
 
 pub(crate) mod block;
+pub(crate) mod bowstring;
 pub(crate) mod choices;
 pub(crate) mod controls;
 pub(crate) mod crowd;
@@ -19,21 +20,22 @@ pub(crate) mod icons;
 pub(crate) mod letter;
 pub(crate) mod line;
 pub(crate) mod list;
+pub(crate) mod logo;
+pub(crate) mod loudness;
 pub(crate) mod markup;
 pub(crate) mod motion;
 pub(crate) mod passage;
 pub(crate) mod prose;
 pub(crate) mod row;
 pub(crate) mod shaped;
+pub(crate) mod slider;
+pub(crate) mod stage;
 pub(crate) mod switchboard;
 pub(crate) mod theme;
 pub(crate) mod tile;
 pub(crate) mod toggle;
 pub(crate) mod wire;
 
-use std::sync::LazyLock;
-
-use iced::advanced::image;
 use iced::alignment::Horizontal;
 use iced::widget::{Space, container};
 use iced::{Color, Fill, Padding};
@@ -139,15 +141,6 @@ impl Ui {
 /// A filled area.
 pub(crate) fn filled(background: Color) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::background(background)
-}
-
-/// The logo, ready to be shown.
-pub(crate) fn logo() -> image::Handle {
-    static LOGO: LazyLock<image::Handle> = LazyLock::new(|| {
-        let pixels = include_bytes!("../../../../assets/icon/logo-128.rgba");
-        image::Handle::from_rgba(128, 128, pixels.as_slice())
-    });
-    LOGO.clone()
 }
 
 /// Takes up all the room between two things.

@@ -12,16 +12,19 @@ use iced::advanced::graphics::text::to_attributes;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Alignment, LineHeight, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
-use iced::advanced::{Renderer as _, Text, mouse, renderer};
+use iced::advanced::{Clipboard, Renderer as _, Shell, Text, mouse, renderer};
 use iced::alignment::Vertical;
-use iced::{Color, Font, Length, Pixels, Point, Rectangle, Size, Theme, border};
+use iced::{Color, Event, Font, Length, Pixels, Point, Rectangle, Size, Theme, border, window};
 use lanlah_engine::wire::control::Availability;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::fonts::has_emblem;
+use super::loudness::Loudness;
+use super::motion::{PRESS, Pace, Spring, keep_swinging};
 use super::shaped::with_fonts;
+use super::switchboard::sway;
 use super::theme::{DISPLAY, EMBLEM, EMOJI, LOUD, NAME};
-use super::wire::{THIN, WIDTH};
+use super::wire::{Pen, THIN, WIDTH};
 use super::{Element, Ui};
 use crate::render::Renderer;
 
@@ -32,6 +35,8 @@ const HEIGHT: f32 = 0.8;
 const LEADING: f32 = 1.6;
 /// Size at which letters are measured.
 const SAMPLE: f32 = 128.0;
+/// How far the line below swings to each side at most.
+const SWAY: f32 = 4.0;
 
 /// Somebody or something as a single letter.
 pub(crate) struct Letter {
@@ -43,6 +48,8 @@ pub(crate) struct Letter {
     color: Option<Color>,
     /// Which part of the line is below, and in which colour.
     line: Option<(Availability, Color)>,
+    /// How loud whoever stands there is.
+    sound: Option<Loudness>,
     footing: Footing,
     rtl: bool,
 }
@@ -86,6 +93,7 @@ impl Letter {
             width: size,
             color: None,
             line: None,
+            sound: None,
             footing: Footing::Hangs,
             rtl: ui.rtl(),
         }
@@ -104,9 +112,20 @@ impl Letter {
         self
     }
 
+    /// The width of its column.
+    pub(crate) const fn wide(&self) -> f32 {
+        self.width
+    }
+
     /// Changes the colour, which is inherited otherwise.
     pub(crate) fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// Lets the line below swing with a voice.
+    pub(crate) fn sound(mut self, loudness: Loudness) -> Self {
+        self.sound = Some(loudness);
         self
     }
 
@@ -246,11 +265,24 @@ impl Ink {
     }
 }
 
-#[derive(Default)]
 struct State {
     /// What the paragraph shows, and the bits of its size.
     shaped: Option<(String, Font, u32)>,
     paragraph: <Renderer as text::Renderer>::Paragraph,
+    /// How far the line swings.
+    swing: Spring,
+    pace: Pace,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            shaped: None,
+            paragraph: <_>::default(),
+            swing: Spring::at(0.0, PRESS),
+            pace: Pace::default(),
+        }
+    }
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Letter {
@@ -294,6 +326,33 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
         layout::Node::new(Size::new(self.width, self.height()))
     }
 
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return;
+        };
+        let state = tree.state.downcast_mut::<State>();
+        let loudness = self.sound.as_ref().map_or(0.0, Loudness::get);
+        state.swing.aim(sway(loudness, SWAY));
+        if state.swing.is_moving() {
+            state.swing.step(state.pace.tick(*now));
+        } else {
+            state.pace.rest();
+        }
+        if loudness > 0.0 || state.swing.is_moving() {
+            keep_swinging(shell, *now);
+        }
+    }
+
     fn draw(
         &self,
         tree: &Tree,
@@ -330,6 +389,20 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
                 .min(self.width)
                 .round();
             let start = (bounds.x + (bounds.width - width) / 2.0).round();
+            let swing = state.swing.value();
+            if swing > 0.15 {
+                let y = bounds.y + bounds.height - thickness / 2.0;
+                let mut pen = Pen::new();
+                pen.swing(
+                    Point::new(start - 3.0, y),
+                    Point::new(start + width + 3.0, y),
+                    swing,
+                    thickness,
+                    color,
+                );
+                pen.finish(renderer, *viewport);
+                return;
+            }
             for (from, to) in pieces(availability) {
                 let (from, to) = if self.rtl {
                     (1.0 - to, 1.0 - from)

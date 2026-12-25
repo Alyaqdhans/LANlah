@@ -1,0 +1,61 @@
+//! Shares a connection between voices, streams and files.
+//!
+//! A voice has to be on time no matter what else is being sent. Three things
+//! make sure of that:
+//!
+//! 1. [`Steady`](steady) keeps the queues of the network short, so there is
+//!    little in front of a voice once it has left the computer. Ordinary
+//!    congestion control does the opposite: it fills them until they overflow.
+//! 2. [`Meter`] hands everything that is large to the connection at the pace
+//!    the network can take. What has to wait waits here, where a voice can
+//!    overtake it, instead of in a queue somewhere on the way.
+//! 3. Voices go out as datagrams, for which the connection always has room.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use quinn::{AckFrequencyConfig, IdleTimeout, TransportConfig, VarInt};
+
+// Streams and files come with the next versions. Until then only the tests use
+// what is made for them.
+#[cfg(test)]
+mod meter;
+#[cfg(test)]
+mod sim;
+mod steady;
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+pub(crate) use meter::Meter;
+#[cfg(test)]
+pub(crate) use steady::Urgency;
+pub(crate) use steady::{Gauge, SteadyConfig};
+
+/// Voice packets that wait for a connection. Older ones are of no use.
+const VOICES: usize = 16 * 1024;
+
+/// The settings of one connection, which reports to its own gauge.
+pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {
+    let mut acknowledgements = AckFrequencyConfig::default();
+    // A late acknowledgement looks like a queue.
+    acknowledgements.max_ack_delay(Some(Duration::from_millis(5)));
+    let controller = SteadyConfig {
+        gauge: Arc::clone(gauge),
+    };
+    let mut transport = TransportConfig::default();
+    transport
+        .keep_alive_interval(Some(Duration::from_secs(2)))
+        .max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(10_000))))
+        .initial_rtt(Duration::from_millis(50))
+        .ack_frequency_config(Some(acknowledgements))
+        .congestion_controller_factory(Arc::new(controller))
+        .max_concurrent_uni_streams(VarInt::from_u32(256))
+        .max_concurrent_bidi_streams(VarInt::from_u32(64))
+        .stream_receive_window(VarInt::from_u32(8 * 1024 * 1024))
+        .receive_window(VarInt::from_u32(32 * 1024 * 1024))
+        .send_window(16 * 1024 * 1024)
+        .datagram_receive_buffer_size(Some(256 * 1024))
+        .datagram_send_buffer_size(VOICES);
+    transport
+}

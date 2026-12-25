@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/lanlah-app"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.93"
 license = "MIT"
@@ -17,10 +17,11 @@ publish = false
 
 [workspace.dependencies]
 # Workspace crates
-lanlah-wire = { path = "crates/lanlah-wire", version = "0.1.0" }
-lanlah-store = { path = "crates/lanlah-store", version = "0.1.0" }
-lanlah-net = { path = "crates/lanlah-net", version = "0.1.0" }
-lanlah-engine = { path = "crates/lanlah-engine", version = "0.1.0" }
+lanlah-wire = { path = "crates/lanlah-wire", version = "0.2.0" }
+lanlah-store = { path = "crates/lanlah-store", version = "0.2.0" }
+lanlah-net = { path = "crates/lanlah-net", version = "0.2.0" }
+lanlah-audio = { path = "crates/lanlah-audio", version = "0.2.0" }
+lanlah-engine = { path = "crates/lanlah-engine", version = "0.2.0" }
 
 # Foundations
 anyhow = "1.0.105"
@@ -34,7 +35,7 @@ serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_bytes = "0.11"
 serde_json = "1.0"
 thiserror = "2.0.24"
-toml = "0.9.8"
+toml = "1.2"
 tracing = "0.1.45"
 tracing-appender = "0.2.6"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
@@ -42,9 +43,18 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 # Async and networking
 if-addrs = "0.16"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+quinn-proto = { version = "0.11.19", default-features = false }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 socket2 = { version = "0.6.7", features = ["all"] }
 tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+
+# Sound
+cpal = { version = "0.18.2", features = ["pulseaudio"] }
+neteq = { version = "1.0.4", default-features = false }
+nnnoiseless = { version = "0.5.2", default-features = false }
+opus = "0.4.0"
+rtrb = "0.3.6"
+sonora = "0.3.0"
 
 # Persistence
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -54,6 +64,7 @@ emojis = "0.9.1"
 iced = { version = "0.14", default-features = false }
 iced_wgpu = { version = "0.14", default-features = false }
 jiff = "1.1.1"
+libc = "0.2.192"
 lexopt = "0.3.2"
 mimalloc = { version = "3.7", default-features = false }
 open = "5.4.5"
@@ -61,7 +72,7 @@ rfd = "0.18"
 sys-locale = "0.3.2"
 unicode-script = "0.5.8"
 unicode-segmentation = "1.14"
-windows-sys = "0.61"
+windows-sys = "0.101"
 
 # Building
 winresource = { version = "0.1.34", default-features = false }

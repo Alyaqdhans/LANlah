@@ -6,9 +6,11 @@
 pub(crate) mod chat;
 pub(crate) mod dialog;
 pub(crate) mod preferences;
+pub(crate) mod voice;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use iced::advanced::widget::Id;
@@ -34,7 +36,7 @@ use crate::render::{self, Gpu};
 use crate::ui::Ui;
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
-use crate::ui::i18n::{Lang, Phrase};
+use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::Colors;
@@ -199,6 +201,7 @@ pub(crate) enum Message {
     ShowEmoji(usize),
     Dialog(dialog::Action),
     Preferences(preferences::Action),
+    Voice(voice::Action),
 
     Copy(String),
     OpenLink(String),
@@ -246,6 +249,10 @@ pub(crate) struct Start {
 }
 
 /// The application.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "all combinations are possible"
+)]
 pub(crate) struct App {
     pub(crate) ui: Ui,
     pub(crate) settings: Settings,
@@ -265,9 +272,12 @@ pub(crate) struct App {
     pub(crate) networks: Vec<Network>,
     pub(crate) quality: HashMap<PeerId, Quality>,
     pub(crate) adapters: Option<Vec<Gpu>>,
+    pub(crate) voice: voice::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
+    /// Whether the engine measures the quality of connections.
+    is_watching: bool,
     /// Messages the user has sent since the start.
     pub(crate) sent: u64,
     pub(crate) search: Draft,
@@ -322,7 +332,8 @@ impl App {
             events,
             ready,
         } = start;
-        let news = Task::run(batches(events), Message::Engine);
+        let ears = Arc::<voice::Ears>::default();
+        let news = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system::theme().map(Message::SystemTheme);
         let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
             let pause = tokio::time::sleep(PICTURE_AFTER);
@@ -352,8 +363,13 @@ impl App {
             networks: Vec::new(),
             quality: HashMap::new(),
             adapters: None,
+            voice: voice::State {
+                ears,
+                ..voice::State::default()
+            },
             open: None,
             shows_details: false,
+            is_watching: false,
             sent: 0,
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
@@ -476,10 +492,16 @@ impl App {
         let is_somebody_writing = self
             .current()
             .is_some_and(|chat| !chat.writers().is_empty());
-        let pause = if is_somebody_writing { 1 } else { 30 };
+        let shows_seconds = self.voice.voices.own.is_some();
+        let pause = if is_somebody_writing || shows_seconds {
+            1
+        } else {
+            30
+        };
         Subscription::batch([
             system::theme_changes().map(Message::SystemTheme),
             event::listen_with(listen),
+            self.key_subscription(),
             time::every(Duration::from_secs(pause)).map(|_| Message::Tick),
         ])
     }
@@ -585,6 +607,7 @@ impl App {
             }
             Message::Dialog(action) => self.handle_dialog(action),
             Message::Preferences(action) => self.handle_preferences(action),
+            Message::Voice(action) => self.handle_voice(action),
 
             Message::Copy(text) => {
                 self.menu = None;
@@ -630,6 +653,15 @@ impl App {
         }
     }
 
+    /// Has the quality of connections measured while somebody might look at it.
+    fn watch(&mut self) {
+        let is_wanted = self.shows_details || self.voice.voices.own.is_some();
+        if self.is_watching != is_wanted {
+            self.is_watching = is_wanted;
+            self.send(Command::Watch(is_wanted));
+        }
+    }
+
     fn load(&self, conversation: ConversationId, part: Option<Part>) {
         if let Some(part) = part {
             self.send(Command::Load(conversation, part));
@@ -659,6 +691,7 @@ impl App {
 
     fn show(&mut self, conversation: ConversationId) -> Task<Message> {
         self.menu = None;
+        self.end_trial();
         self.form = None;
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
             if let Some(previous) = self.current_mut() {
@@ -750,6 +783,7 @@ impl App {
             }
             WindowEvent::Focused(is_focused) => {
                 self.is_focused = is_focused;
+                motion::step_aside(!is_focused);
                 if is_focused {
                     window::request_user_attention(id, None)
                 } else {
@@ -763,6 +797,10 @@ impl App {
     fn handle_shortcut(&mut self, shortcut: Shortcut) -> Task<Message> {
         match shortcut {
             Shortcut::Escape => {
+                if self.voice.is_catching {
+                    self.voice.is_catching = false;
+                    return Task::none();
+                }
                 if self.form.is_some() {
                     return self.handle_preferences(preferences::Action::Close);
                 }
@@ -839,6 +877,10 @@ impl App {
     // --- News from the engine -------------------------------------------------
 
     fn hear(&mut self, event: Event) -> Task<Message> {
+        let event = match self.hear_voice(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
         match event {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
@@ -904,13 +946,17 @@ impl App {
             Event::Networks(networks) => self.networks = networks,
             Event::Quality(quality) => self.quality = quality.into_iter().collect(),
             Event::Notice(notice) => {
-                let phrase = match notice {
-                    Notice::NotMember => Phrase::NoticeNotMember,
-                    Notice::OutOfLimits => Phrase::NoticeLimits,
-                    Notice::SettingsFailed(_) => Phrase::NoticeSettings,
-                    _ => Phrase::NoticeStorage,
+                let about = |phrase, peer| i18n::tell(self.ui.lang, phrase, &self.name(peer), "");
+                let text = match notice {
+                    Notice::NotMember => self.ui.say(Phrase::NoticeNotMember).to_owned(),
+                    Notice::OutOfLimits => self.ui.say(Phrase::NoticeLimits).to_owned(),
+                    Notice::SettingsFailed(_) => self.ui.say(Phrase::NoticeSettings).to_owned(),
+                    Notice::Declined(peer) => about(Phrase::CallDeclined, peer),
+                    Notice::NoAnswer(peer) => about(Phrase::NoAnswer, peer),
+                    Notice::NoVoice(peer) => about(Phrase::NoVoice, peer),
+                    _ => self.ui.say(Phrase::NoticeStorage).to_owned(),
                 };
-                return self.toast(Tone::Bad, self.ui.say(phrase));
+                return self.toast(Tone::Bad, text);
             }
             _ => {}
         }
@@ -979,7 +1025,7 @@ impl App {
             Talk::GoTo(message, time) => wanted = chat.go_to(message, time),
             Talk::ToggleDetails => {
                 self.shows_details = !self.shows_details;
-                self.send(Command::Watch(self.shows_details));
+                self.watch();
             }
         }
         self.load(conversation, wanted);
@@ -1285,6 +1331,11 @@ impl App {
         self.menu = None;
         match action {
             Action::Open(page) => {
+                if page == Page::Voice {
+                    self.send(Command::ListDevices);
+                } else {
+                    self.end_trial();
+                }
                 match &mut self.form {
                     Some(form) => {
                         form.page = page;
@@ -1303,12 +1354,14 @@ impl App {
                 return release_focus();
             }
             Action::Leave => {
+                self.end_trial();
                 if let Some(form) = &mut self.form {
                     form.is_inside = false;
                 }
                 return release_focus();
             }
             Action::Close => {
+                self.end_trial();
                 self.form = None;
                 return self.refocus();
             }
@@ -1398,11 +1451,22 @@ impl App {
 }
 
 /// Turns the events of the engine into a stream that hands over everything that
-/// is waiting at once.
-fn batches(events: UnboundedReceiver<Event>) -> impl stream::Stream<Item = Vec<Event>> {
-    stream::unfold(events, |mut events| async move {
+/// is waiting at once. How loud everybody is goes to the ears.
+fn batches(
+    events: UnboundedReceiver<Event>,
+    ears: Arc<voice::Ears>,
+) -> impl stream::Stream<Item = Vec<Event>> {
+    stream::unfold((events, ears), |(mut events, ears)| async move {
         let mut batch = Vec::new();
-        (events.recv_many(&mut batch, 256).await > 0).then_some((batch, events))
+        loop {
+            if events.recv_many(&mut batch, 256).await == 0 {
+                return None;
+            }
+            batch.retain(|event| !ears.hear(event));
+            if !batch.is_empty() {
+                return Some((batch, (events, ears)));
+            }
+        }
     })
 }
 

@@ -64,7 +64,11 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
 
     let settings = load_settings(&paths);
     render::wish(settings.graphics.clone());
-    let (engine, mut events) = Engine::start(paths.clone(), settings.clone())?;
+    #[cfg(not(feature = "remote"))]
+    let hardware = lanlah_engine::Hardware::Real;
+    #[cfg(feature = "remote")]
+    let hardware = remote::hardware();
+    let (engine, mut events) = Engine::start_with(paths.clone(), settings.clone(), hardware)?;
     let Some(Event::Ready(ready)) = events.blocking_recv() else {
         anyhow::bail!("the engine stopped right away");
     };

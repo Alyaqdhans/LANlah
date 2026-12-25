@@ -9,8 +9,7 @@ use std::sync::{OnceLock, RwLock};
 
 use iced::advanced::graphics::compositor::{self, Display, Information, SurfaceError, Window};
 use iced::advanced::graphics::error::Reason;
-use iced::advanced::graphics::geometry::frame;
-use iced::advanced::graphics::{self, Mesh, Shell, Viewport, geometry, mesh, text as raw};
+use iced::advanced::graphics::{self, Mesh, Shell, Viewport, mesh, text as raw};
 use iced::advanced::{image, renderer, text};
 use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformation};
 use iced_wgpu::{primitive, wgpu};
@@ -61,10 +60,6 @@ pub(crate) fn current() -> Option<Gpu> {
 }
 
 /// Asks for a new picture from any thread, without rebuilding the interface.
-#[cfg_attr(
-    not(feature = "remote"),
-    expect(dead_code, reason = "used by the video player")
-)]
 pub(crate) fn redraw() {
     if let Some(shell) = SHELL.get() {
         shell.request_redraw();
@@ -509,22 +504,6 @@ impl raw::Renderer for Renderer {
     }
 }
 
-impl image::Renderer for Renderer {
-    type Handle = image::Handle;
-
-    fn load_image(&self, handle: &image::Handle) -> Result<image::Allocation, image::Error> {
-        self.0.load_image(handle)
-    }
-
-    fn measure_image(&self, handle: &image::Handle) -> Option<Size<u32>> {
-        self.0.measure_image(handle)
-    }
-
-    fn draw_image(&mut self, image: image::Image, bounds: Rectangle, clip_bounds: Rectangle) {
-        self.0.draw_image(image, bounds, clip_bounds);
-    }
-}
-
 impl mesh::Renderer for Renderer {
     fn draw_mesh(&mut self, mesh: Mesh) {
         self.0.draw_mesh(mesh);
@@ -532,19 +511,6 @@ impl mesh::Renderer for Renderer {
 
     fn draw_mesh_cache(&mut self, cache: mesh::Cache) {
         self.0.draw_mesh_cache(cache);
-    }
-}
-
-impl geometry::Renderer for Renderer {
-    type Geometry = <iced_wgpu::Renderer as geometry::Renderer>::Geometry;
-    type Frame = <iced_wgpu::Renderer as geometry::Renderer>::Frame;
-
-    fn new_frame(&self, bounds: Rectangle) -> Self::Frame {
-        self.0.new_frame(bounds)
-    }
-
-    fn draw_geometry(&mut self, geometry: Self::Geometry) {
-        self.0.draw_geometry(geometry);
     }
 }
 
@@ -578,12 +544,6 @@ impl renderer::Headless for Renderer {
         renderer::Headless::screenshot(&mut self.0, size, scale_factor, background_color)
     }
 }
-
-/// Makes sure the frame type can be drawn on, which the canvas widget requires.
-const _: fn() = || {
-    fn drawable<F: frame::Backend>() {}
-    drawable::<<Renderer as geometry::Renderer>::Frame>();
-};
 
 #[cfg(test)]
 mod tests {

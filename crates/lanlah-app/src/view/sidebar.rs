@@ -12,6 +12,7 @@ use lanlah_engine::{Content, Entry, Kind, Person};
 
 use super::{
     COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, standing,
+    voice,
 };
 use crate::app::chat::{self, Chat};
 use crate::app::preferences::{Action, Page};
@@ -64,6 +65,7 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
     Column::new()
         .push(top(app))
         .push(list)
+        .push(voice::live(app))
         .push(own_card(app))
         .width(Fill)
         .height(Fill)
@@ -106,7 +108,10 @@ fn own_card(app: &App) -> Element<'_, Message> {
         .fill(ui.start());
     let who = ui
         .row([
-            standing(app, app.me, 34.0).width(COLUMN).into(),
+            standing(app, app.me, 34.0)
+                .width(COLUMN)
+                .sound(app.voice.ears.own.clone())
+                .into(),
             Column::new().push(name).push(status).into(),
         ])
         .spacing(14.0);
@@ -198,30 +203,37 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
             )
         }
     };
-    let status = Line::new(status)
-        .size(size::SMALL)
-        .color(colors.muted)
-        .fill(ui.start());
+    let status = Line::new(status).size(size::SMALL).color(colors.muted);
     let unroll = if app.shows_details {
         icons::CHEVRON_UP
     } else {
         icons::CHEVRON_DOWN
     };
+    let status = ui
+        .row([status.into(), unroll.view(15.0, colors.muted).into()])
+        .spacing(4.0);
     let who = ui
         .row([
             conversation_letter(app, info, 42.0).width(COLUMN).into(),
-            Column::new().push(name).push(status).into(),
-            unroll.view(20.0, colors.muted).into(),
+            Column::new()
+                .push(name)
+                .push(status)
+                .align_x(ui.start())
+                .into(),
         ])
         .spacing(14.0);
     let id = info.id;
     let start = if leads_back { 4.0 } else { 18.0 };
     let row = Tile::new(who, Look::row(colors))
-        .padding(ui.pad(0.0, 24.0, 4.0, start))
+        .padding(ui.pad(0.0, 8.0, 4.0, start))
         .height(HEAD)
         .width(Fill)
         .on_press(Message::Talk(Talk::ToggleDetails))
         .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)));
+    let talk = voice::start(app, chat);
+    let row = ui
+        .row([row.into()].into_iter().chain(talk))
+        .padding(ui.pad(0.0, 14.0, 0.0, 0.0));
     if !leads_back {
         return row.into();
     }
@@ -258,10 +270,15 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         end: None,
     };
     let id = info.id;
+    let talks = !app.participants(id).is_empty();
     let tile = if is_loud {
+        parts.end = talks.then(|| voice::gathering(app, id));
         loud(app, parts, info.unread)
     } else {
-        if info.muted {
+        if talks {
+            parts.text = String::new();
+            parts.end = Some(voice::gathering(app, id));
+        } else if info.muted {
             parts.end = Some(icons::BELL_OFF.view(15.0, ui.colors.muted).into());
         }
         quiet(app, parts)
@@ -307,11 +324,11 @@ fn loud<'a>(app: &'a App, parts: Parts<'a>, count: u32) -> Tile<'a, Message> {
         count.to_string()
     };
     let count = Line::new(count).size(29.0).font(DISPLAY).color(colors.line);
-    let row = ui.row([
+    let row = [
         parts.letter.width(COLUMN).into(),
         Column::new().push(name).push(text).into(),
-        count.into(),
-    ]);
+    ];
+    let row = ui.row(row.into_iter().chain(parts.end).chain([count.into()]));
     Tile::new(row.spacing(14.0), Look::row(colors))
         .height(70.0)
         .padding(ui.pad(0.0, 22.0, 0.0, 18.0))

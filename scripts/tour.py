@@ -6,8 +6,9 @@
 
 A company of simulated people joins in, so there is somebody to talk to. The walk
 fails when the application does or warns about something, when it does not find
-everybody, and when a picture is empty or shows the same as an earlier one, which
-means that a click missed. It runs on every change, on Windows, macOS and Linux.
+everybody, when the window is drawn although nothing happens, and when a picture is
+empty or shows the same as an earlier one, which means that a click missed. It runs
+on every change, on Windows, macOS and Linux.
 `pictures.py` uses it for the pictures of the documentation.
 """
 
@@ -28,6 +29,8 @@ WIDTH, HEIGHT = 1000, 640
 # Orders arrive faster than events of a real person, and the screen of a test
 # computer is not a real one.
 EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
+# Orders have to be drawn as well.
+MOST_AT_REST = 8
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
                 "group": "Weekend", "search": "friday", "emoji": "cat"},
@@ -155,12 +158,16 @@ def tour(walk, texts):
 
     walk.click(278, -42)
     walk.picture("settings-you")
-    pages = ["look", "chat", "graphics", "network", "about"]
+    pages = ["look", "chat", "voice", "graphics", "network", "about"]
     for index, page in enumerate(pages):
         walk.click(100, 177 + 46 * index)
         # Looking for graphics adapters takes a while.
         walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
+    # Nothing happens here, so nothing may be drawn.
+    walk.say("count")
+    walk.wait(1500)
+    walk.say("count")
     walk.key("Escape")
 
     walk.click(140, 197)
@@ -170,6 +177,39 @@ def tour(walk, texts):
     walk.picture("direct")
     walk.menu(-80, -120)
     walk.key("Escape")
+
+    # Whoever gets a telephone calls, and in a group they gather in its voice.
+    walk.type("📞")
+    walk.key("Enter")
+    walk.wait(1300)
+    walk.picture("called")
+    walk.click(-78, 52)
+    walk.wait(2200)
+    walk.picture("talking")
+    walk.click(278, -100)
+    walk.wait(900)
+    walk.picture("hung-up")
+    walk.click(140, 184)
+    walk.type("📞")
+    walk.key("Enter")
+    walk.wait(2000)
+    walk.picture("voice")
+    walk.click(-67, 52)
+    walk.wait(2500)
+    walk.click(203, -100)
+    walk.wait(700)
+    walk.picture("voice-muted")
+    walk.click(368, 52)
+    walk.wait(700)
+    walk.picture("volume")
+    walk.key("Escape")
+    walk.click(278, -42)
+    walk.click(100, 177 + 46 * 2)
+    walk.wait(700)
+    walk.scroll(700, 400, -80)
+    walk.picture("numbers")
+    walk.key("Escape")
+
     walk.size(500, walk.height)
     walk.picture("small-window")
     walk.click(200, 40)
@@ -272,6 +312,9 @@ def main():
         problems.append(f"only {met} of 4 people were found")
     problems += [line for line in log.splitlines() if re.search(r"^\S+ +(WARN|ERROR) ", line)
                  and not re.search(EXPECTED, line)]
+    drawn = [int(count) for count in re.findall(r"drawn since the last time pictures=(\d+)", log)]
+    if not drawn or drawn[-1] > MOST_AT_REST:
+        problems.append(f"the window was drawn {drawn[-1:]} times while nothing happened")
     seen = {}
     for number, name in enumerate(walk.pictures, start=1):
         source = pictures / f"{number:02}-{name}.ppm"

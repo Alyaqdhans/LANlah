@@ -95,6 +95,19 @@ pub struct Contact {
     pub address: SocketAddr,
 }
 
+/// How somebody takes part in the voice of a conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Participation {
+    /// The conversation. Others only hear about those they are members of.
+    pub conversation: ConversationId,
+    /// Since when.
+    pub since: Timestamp,
+    /// Whether their microphone is off.
+    pub is_muted: bool,
+    /// Whether they hear nobody.
+    pub is_deafened: bool,
+}
+
 /// A control message. New variants are only ever added at the end; peers skip
 /// variants they do not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +147,11 @@ pub enum Control {
     /// Introduces people the sender is connected to. Networks that do not carry
     /// broadcasts, such as Tailscale, grow into a full mesh this way.
     Contacts(Vec<Contact>),
+    /// The sender joined or left a voice, or changed how they take part. In a
+    /// direct conversation, joining before the other one is a call.
+    Voice(Option<Participation>),
+    /// The sender does not want to answer the call in a direct conversation.
+    Decline(ConversationId),
 }
 
 /// Strips control characters, trims and shortens user-provided text.

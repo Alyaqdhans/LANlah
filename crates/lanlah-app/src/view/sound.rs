@@ -1,0 +1,379 @@
+//! The page of the settings about voices.
+
+use iced::Fill;
+use iced::widget::{Column, Space, container};
+use lanlah_engine::settings::{Activation, Noise, Voice};
+use lanlah_engine::{Device, Side as End, Trouble};
+
+use super::settings::{Sections, change, heading, setting, spaced, texts, toggle};
+use super::voice;
+use crate::app::preferences::Change;
+use crate::app::voice::Action;
+use crate::app::{App, Message};
+use crate::ui::controls::{segmented, word};
+use crate::ui::i18n::{self, Phrase};
+use crate::ui::icons;
+use crate::ui::line::Line;
+use crate::ui::slider::Slider;
+use crate::ui::theme::{MEDIUM, NAME, size};
+use crate::ui::tile::{Look, Tile};
+use crate::ui::{Element, Ui, gap};
+
+/// The threshold to begin with, in decibels.
+const THRESHOLD: i8 = -42;
+/// The buffer to begin with, in milliseconds.
+const BUFFER: u16 = 60;
+
+pub(super) fn page(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let mut sections = vec![heading(ui, Phrase::MicrophoneTitle, None)];
+    sections.extend(microphone(app));
+    sections.push(heading(ui, Phrase::WhenHeard, None));
+    sections.extend(activation(app));
+    sections.push(Space::new().height(18.0).into());
+    sections.extend(cleaning(app));
+    sections.push(heading(ui, Phrase::SpeakersTitle, None));
+    sections.extend(speakers(app));
+    let hint = Some(Phrase::SoundQualityHint);
+    sections.push(heading(ui, Phrase::SoundQuality, hint));
+    sections.extend(quality(app));
+    sections.extend(arrivals(app));
+    sections
+}
+
+fn microphone(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let gain = Slider::new(ui, 0.0..=200.0, 5.0, voice.gain.into(), |percent| {
+        change(Change::Gain(percent as u16))
+    });
+    let gain = gain.usual(100.0).sound(app.voice.ears.microphone.clone());
+    let gain = with_number(ui, gain, &format!("{} %", voice.gain));
+    let phrase = if app.voice.is_trying {
+        Phrase::StopTrial
+    } else {
+        Phrase::StartTrial
+    };
+    let trial = word(ui, ui.say(phrase), Some(Message::Voice(Action::Try)));
+    vec![
+        devices(app, End::Microphone),
+        setting(app, Phrase::HowLoudYouAre, None, gain),
+        setting(
+            app,
+            Phrase::TryMicrophone,
+            Some(Phrase::TryMicrophoneHint),
+            trial.selected(app.voice.is_trying),
+        ),
+    ]
+}
+
+/// What is done to the sound of the microphone.
+fn cleaning(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let noises = [
+        (Phrase::NoiseKept, Noise::Kept),
+        (Phrase::NoiseSteady, Noise::Steady),
+        (Phrase::NoiseEverything, Noise::Everything),
+    ]
+    .map(|(phrase, noise)| {
+        let is_chosen = voice.noise == noise;
+        (ui.say(phrase), is_chosen, change(Change::Noise(noise)))
+    });
+    let title = ui.say(Phrase::NoiseTitle);
+    let hint = Some(ui.say(Phrase::NoiseTitleHint));
+    // Three phrases do not fit next to an explanation.
+    let noise = Column::new()
+        .push(texts(ui, title, hint))
+        .push(segmented(ui, noises))
+        .align_x(ui.start());
+    vec![
+        toggle(
+            ui,
+            Phrase::RemoveEcho,
+            Some(Phrase::RemoveEchoHint),
+            voice.echo,
+            Change::Echo,
+        ),
+        toggle(
+            ui,
+            Phrase::EvenVoice,
+            Some(Phrase::EvenVoiceHint),
+            voice.level,
+            Change::EvenVoice,
+        ),
+        spaced(noise),
+    ]
+}
+
+fn speakers(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let volume = Slider::new(ui, 0.0..=200.0, 5.0, voice.volume.into(), |percent| {
+        change(Change::Volume(percent as u16))
+    });
+    let volume = with_number(ui, volume.usual(100.0), &format!("{} %", voice.volume));
+    vec![
+        devices(app, End::Speakers),
+        setting(app, Phrase::HowLoudOthersAre, None, volume),
+    ]
+}
+
+/// How much of the network a voice takes, and how long it is held back.
+fn quality(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let bitrates = Voice::BITRATES.map(|kilobits| {
+        let is_chosen = voice.bitrate == kilobits;
+        let message = change(Change::Bitrate(kilobits));
+        (kilobits.to_string(), is_chosen, message)
+    });
+    let packets = Voice::PACKETS.map(|milliseconds| {
+        let is_chosen = voice.packet == milliseconds;
+        let message = change(Change::Packet(milliseconds));
+        (milliseconds.to_string(), is_chosen, message)
+    });
+    let mut sections = vec![
+        words(ui, bitrates),
+        setting(
+            app,
+            Phrase::PacketLength,
+            Some(Phrase::PacketLengthHint),
+            segmented(ui, packets),
+        ),
+        toggle(
+            ui,
+            Phrase::AutomaticBuffer,
+            Some(Phrase::AutomaticBufferHint),
+            voice.buffer.is_none(),
+            |on| Change::Buffer((!on).then_some(BUFFER)),
+        ),
+    ];
+    if let Some(buffer) = voice.buffer {
+        let range = Voice::BUFFERS;
+        let range = f32::from(*range.start())..=f32::from(*range.end());
+        let slider = Slider::new(ui, range, 10.0, buffer.into(), |milliseconds| {
+            change(Change::Buffer(Some(milliseconds as u16)))
+        });
+        let slider = with_number(ui, slider, &format!("{buffer} ms"));
+        sections.push(setting(app, Phrase::LeastBuffer, None, slider));
+    }
+    sections
+}
+
+/// Choices on a line of their own.
+fn words<'a>(
+    ui: &Ui,
+    choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
+) -> Element<'a, Message> {
+    ui.row([segmented(ui, choices), gap()]).into()
+}
+
+/// A slider with its value next to it.
+fn with_number<'a>(ui: &Ui, slider: Slider<'a, Message>, number: &str) -> Element<'a, Message> {
+    let number = Line::new(i18n::isolate(number))
+        .color(ui.colors.muted)
+        .fill(ui.end());
+    let number = container(number).width(62.0);
+    ui.row([slider.into(), number.into()]).spacing(12.0).into()
+}
+
+/// The microphones or speakers to choose from.
+fn devices(app: &App, end: End) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let mut rows = Column::new().width(Fill);
+    if let Some(trouble) = app.voice.troubles.get(&end) {
+        let phrase = match trouble {
+            Trouble::Missing => Phrase::TroubleMissing,
+            Trouble::Forbidden => Phrase::TroubleForbidden,
+            Trouble::Busy => Phrase::TroubleBusy,
+            Trouble::Broken => Phrase::TroubleBroken,
+        };
+        let line = Line::new(ui.say(phrase)).color(ui.colors.bad);
+        rows = rows.push(container(line.fill(ui.start())).padding([6.0, 0.0]));
+    }
+    let Some(devices) = &app.voice.devices else {
+        let line = Line::new(ui.say(Phrase::DevicesLoading)).color(ui.colors.muted);
+        return container(line.fill(ui.start())).padding([10.0, 0.0]).into();
+    };
+    let (found, usual, chosen) = match end {
+        End::Microphone => (
+            &devices.microphones,
+            &devices.usual_microphone,
+            &voice.microphone,
+        ),
+        End::Speakers => (&devices.speakers, &devices.usual_speakers, &voice.speakers),
+    };
+    let pick = move |id: Option<String>| {
+        change(match end {
+            End::Microphone => Change::Microphone(id),
+            End::Speakers => Change::Speakers(id),
+        })
+    };
+    let nobody = ui.say(Phrase::NoDevices).to_owned();
+    rows = rows.push(device(
+        ui,
+        ui.say(Phrase::UsualDevice),
+        Some(usual.clone().unwrap_or(nobody)),
+        chosen.is_none(),
+        pick(None),
+    ));
+    let is_chosen = |device: &Device| chosen.as_ref() == Some(&device.id);
+    for one in found {
+        let message = pick(Some(one.id.clone()));
+        rows = rows.push(device(ui, &one.name, None, is_chosen(one), message));
+    }
+    if chosen.is_some() && !found.iter().any(is_chosen) {
+        rows = rows.push(container(ui.hint(Phrase::DeviceAway)).padding([4.0, 0.0]));
+    }
+    rows.into()
+}
+
+/// A microphone or speakers that can be chosen.
+fn device<'a>(
+    ui: &Ui,
+    name: &str,
+    note: Option<String>,
+    is_chosen: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    let colors = &ui.colors;
+    let mark = if is_chosen {
+        colors.line
+    } else {
+        iced::Color::TRANSPARENT
+    };
+    let name = Line::new(i18n::embed(name)).font(NAME).color(if is_chosen {
+        colors.line
+    } else {
+        colors.ink
+    });
+    let note = note.map(|note| {
+        Line::new(i18n::embed(&note))
+            .size(size::SMALL)
+            .color(colors.muted)
+            .fill(ui.start())
+            .into()
+    });
+    let end = icons::CHECK.view(18.0, mark).into();
+    let rest = note.unwrap_or_else(gap);
+    let row = ui.row([name.into(), rest, end]).spacing(14.0);
+    Tile::new(row, Look::row(colors))
+        .height(42.0)
+        .padding(ui.pad(0.0, 14.0, 0.0, 0.0))
+        .width(Fill)
+        .on_press(message)
+        .into()
+}
+
+/// When others hear the user.
+fn activation(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let choices = [
+        (Phrase::WhenTalking, Activation::Voice),
+        (Phrase::WhileHolding, Activation::Key),
+        (Phrase::Always, Activation::Always),
+    ]
+    .map(|(phrase, activation)| {
+        (
+            ui.say(phrase),
+            voice.activation == activation,
+            change(Change::Activation(activation)),
+        )
+    });
+    let mut sections = vec![words(ui, choices)];
+    match voice.activation {
+        Activation::Voice => {
+            sections.push(toggle(
+                ui,
+                Phrase::RecogniseVoice,
+                Some(Phrase::RecogniseVoiceHint),
+                voice.threshold.is_none(),
+                |on| Change::Threshold((!on).then_some(THRESHOLD)),
+            ));
+            if let Some(threshold) = voice.threshold {
+                let range = Voice::THRESHOLDS;
+                let (least, most) = (f32::from(*range.start()), f32::from(*range.end()));
+                let slider = Slider::new(ui, least..=most, 1.0, threshold.into(), |decibels| {
+                    change(Change::Threshold(Some(decibels as i8)))
+                });
+                let slider = slider.meter(app.voice.ears.microphone.clone(), move |loudness| {
+                    // Loudness counts from -60 decibels to 0.
+                    let decibels = (loudness - 1.0) * 60.0;
+                    ((decibels - least) / (most - least)).clamp(0.0, 1.0)
+                });
+                let slider = with_number(ui, slider, &format!("{threshold} dB"));
+                let hint = Some(Phrase::LoudEnoughHint);
+                sections.push(setting(app, Phrase::LoudEnough, hint, slider));
+            }
+        }
+        Activation::Key => {
+            let label = if app.voice.is_catching {
+                Line::new(ui.say(Phrase::PressAnyKey))
+            } else {
+                Line::new(i18n::isolate(voice.key.label()))
+            };
+            let look = Look {
+                text: Some(ui.colors.line),
+                text_hovered: Some(ui.colors.ink),
+                ..Look::default()
+            };
+            let key = Tile::new(label.font(MEDIUM), look)
+                .height(36.0)
+                .centered()
+                .on_press(Message::Voice(Action::Catch));
+            let hint = if cfg!(any(windows, target_os = "macos")) {
+                Phrase::TalkKeyHint
+            } else {
+                Phrase::TalkKeyHintHere
+            };
+            sections.push(setting(app, Phrase::TalkKey, Some(hint), key));
+        }
+        Activation::Always => {}
+    }
+    sections
+}
+
+/// How well everybody in the voice of the user arrives.
+fn arrivals(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let Some(place) = app.voice.place() else {
+        return Vec::new();
+    };
+    let everybody: Vec<_> = app
+        .participants(place)
+        .iter()
+        .map(|one| (one.peer, voice::numbers(app, one.peer)))
+        .filter(|(_, numbers)| !numbers.is_empty())
+        .collect();
+    let Some((_, names)) = everybody.first() else {
+        return Vec::new();
+    };
+    let is_wide = !super::is_narrow(app);
+    let cell = |text: &str, text_size| {
+        let line = Line::new(text)
+            .size(text_size)
+            .color(ui.colors.muted)
+            .fill(ui.end());
+        container(line)
+            .width(if is_wide { 108.0 } else { 74.0 })
+            .into()
+    };
+    let head = names
+        .iter()
+        .map(|(name, _)| cell(ui.say(*name), size::SMALL));
+    let head = ui.row(std::iter::once(gap()).chain(head));
+    let rows = everybody.iter().map(|(peer, numbers)| {
+        let name = Line::new(app.name(*peer)).font(NAME).fill(ui.start());
+        let numbers = numbers.iter().map(|(_, value)| cell(value, size::BODY));
+        ui.row(std::iter::once(name.into()).chain(numbers))
+            .height(36.0)
+            .into()
+    });
+    [heading(ui, Phrase::HowTheyArrive, None), head.into()]
+        .into_iter()
+        .chain(rows)
+        .collect()
+}

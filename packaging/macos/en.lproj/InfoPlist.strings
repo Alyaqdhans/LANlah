@@ -1,1 +1,2 @@
 "NSLocalNetworkUsageDescription" = "LANlah finds people on your networks and talks to them directly.";
+"NSMicrophoneUsageDescription" = "Others hear you when you join a voice or call somebody.";

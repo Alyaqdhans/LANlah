@@ -124,6 +124,35 @@ phrases! {
     Writing: "writing…", "يكتب…";
     SeenBy: "Seen by {a}", "شاهدها {a}";
 
+    // Voices
+    Call: "Call", "اتصال";
+    TalkWithGroup: "Talk with everybody", "تحدث مع الجميع";
+    JoinVoice: "Join", "انضم";
+    Calling: "Calling…", "جارٍ الاتصال…";
+    IsCalling: "is calling you", "يتصل بك";
+    AnswerCall: "Answer", "أجب";
+    DeclineCall: "Decline", "رفض";
+    HangUp: "Hang up", "إنهاء المكالمة";
+    LeaveVoice: "Leave the voice", "مغادرة المحادثة الصوتية";
+    MicrophoneOff: "Turn the microphone off", "إغلاق الميكروفون";
+    MicrophoneOn: "Turn the microphone on", "فتح الميكروفون";
+    HearNobody: "Stop hearing everybody", "إيقاف سماع الجميع";
+    HearEverybody: "Hear everybody again", "سماع الجميع من جديد";
+    LostTheLine: "Lost the line…", "انقطع الخط…";
+    CallDeclined: "{a} cannot talk right now", "لا يستطيع {a} التحدث الآن";
+    NoAnswer: "{a} did not answer", "لم يُجب {a}";
+    NoVoice: "{a} needs a newer version of LANlah to talk",
+        "يحتاج {a} إلى إصدار أحدث من LANlah للتحدث";
+    VolumeOf: "Volume", "مستوى الصوت";
+    SilenceSomebody: "Do not hear this voice", "عدم سماع هذا الصوت";
+    HearSomebody: "Hear this voice again", "سماع هذا الصوت من جديد";
+    TalkedByYou: "You called and talked for {b}", "اتصلت وتحدثتما مدة {b}";
+    Talked: "{a} called and you talked for {b}", "اتصل {a} وتحدثتما مدة {b}";
+    UnansweredByYou: "You called, but nobody answered", "اتصلت ولم يُجب أحد";
+    MissedCall: "Missed call from {a}", "مكالمة فائتة من {a}";
+    MicrophoneTrouble: "The microphone does not work", "الميكروفون لا يعمل";
+    SpeakersTrouble: "The speakers do not work", "السماعات لا تعمل";
+
     // What happened in a group
     CreatedByYou: "You created the group", "أنشأت المجموعة";
     CreatedBy: "{a} created the group", "أنشأ {a} المجموعة";
@@ -216,9 +245,71 @@ phrases! {
     PageProfile: "You", "أنت";
     PageAppearance: "Look", "المظهر";
     PageChat: "Chat", "الدردشة";
+    PageVoice: "Voice", "الصوت";
     PageGraphics: "Graphics", "الرسومات";
     PageNetwork: "Network", "الشبكة";
     PageAbout: "About", "حول";
+    MicrophoneTitle: "Microphone", "الميكروفون";
+    SpeakersTitle: "Speakers", "السماعات";
+    UsualDevice: "The one the system uses", "الجهاز الذي يستخدمه النظام";
+    DevicesLoading: "Looking for devices…", "جارٍ البحث عن الأجهزة…";
+    NoDevices: "There is none", "لا يوجد";
+    DeviceAway: "Not connected. Until it is back, the usual one is used.",
+        "غير موصول، وإلى أن يعود يُستخدم الجهاز المعتاد.";
+    TroubleMissing: "There is none", "لا يوجد جهاز";
+    TroubleForbidden: "The system does not allow LANlah to use it",
+        "لا يسمح النظام لـ LANlah باستخدامه";
+    TroubleBusy: "Another application keeps it for itself", "تطبيق آخر يحتكره";
+    TroubleBroken: "It does not work", "لا يعمل";
+    HowLoudYouAre: "How loud you are", "قوة صوتك";
+    HowLoudOthersAre: "How loud the others are", "قوة صوت الآخرين";
+    TryMicrophone: "Try the microphone", "تجربة الميكروفون";
+    TryMicrophoneHint: "Say something, and hear yourself a moment later.",
+        "قل شيئًا واسمع نفسك بعد لحظة.";
+    StartTrial: "Try it", "جرّب";
+    StopTrial: "Stop", "توقف";
+    WhenHeard: "When others hear you", "متى يسمعك الآخرون";
+    WhenTalking: "When you talk", "عندما تتحدث";
+    WhileHolding: "While you hold a key", "أثناء الضغط على مفتاح";
+    Always: "Always", "دائمًا";
+    RecogniseVoice: "Recognise your voice", "التعرف على صوتك";
+    RecogniseVoiceHint: "Otherwise everything that is loud enough is sent.",
+        "وإلا فسيُرسل كل ما كان عاليًا بما يكفي.";
+    LoudEnough: "Loud enough", "الحد الأدنى";
+    LoudEnoughHint: "Everything beyond the bead is sent.", "يُرسل كل ما يتجاوز الخرزة.";
+    TalkKey: "The key", "المفتاح";
+    TalkKeyHint: "It works while a game is in front, and the game notices it as well.",
+        "يعمل أثناء اللعب، وتستجيب له اللعبة أيضًا.";
+    TalkKeyHintHere: "It works while this window is in front.",
+        "يعمل عندما تكون هذه النافذة في المقدمة.";
+    PressAnyKey: "Press a key…", "اضغط مفتاحًا…";
+    RemoveEcho: "Remove the echo", "إزالة الصدى";
+    RemoveEchoHint: "Others do not hear themselves through your speakers.",
+        "لا يسمع الآخرون أنفسهم من سماعاتك.";
+    NoiseTitle: "Noise around you", "الضجيج من حولك";
+    NoiseTitleHint: "Removing everything also swallows music.",
+        "إزالة كل شيء تحذف الموسيقى أيضًا.";
+    NoiseKept: "Leave it", "إبقاؤه";
+    NoiseSteady: "Remove hum", "إزالة الأزيز";
+    NoiseEverything: "Remove everything", "إزالة كل شيء";
+    EvenVoice: "Even out your volume", "موازنة قوة صوتك";
+    EvenVoiceHint: "Quiet words become louder and loud ones quieter.",
+        "ترتفع الكلمات الخافتة وتنخفض العالية.";
+    SoundQuality: "Quality", "الجودة";
+    SoundQualityHint: "Kilobits per second, for everybody who hears you.",
+        "كيلوبت في الثانية لكل من يسمعك.";
+    PacketLength: "Delay of a packet", "تأخير الحزمة";
+    PacketLengthHint: "In milliseconds. Shorter packets arrive sooner and take a little more of the network.",
+        "بالمللي ثانية. الحزم الأقصر تصل أسرع وتستهلك الشبكة أكثر قليلًا.";
+    AutomaticBuffer: "Bridge gaps automatically", "تجاوز الانقطاعات تلقائيًا";
+    AutomaticBufferHint: "Voices are held back only as long as the network makes it necessary.",
+        "لا تتأخر الأصوات إلا بقدر ما تفرضه الشبكة.";
+    LeastBuffer: "Hold back at least", "أقل مدة للتأخير";
+    HowTheyArrive: "How everybody arrives", "كيف يصلك الجميع";
+    ThereAndBack: "There and back", "ذهابًا وإيابًا";
+    LostPackets: "Lost", "مفقود";
+    HeldBack: "Held back", "تأخير";
+    MadeUp: "Made up", "معوَّض";
     AboutYou: "About you", "نبذة عنك";
     AboutYouHint: "Shown on your profile", "تظهر في ملفك الشخصي";
     YourId: "Your ID", "معرّفك";
@@ -325,6 +416,16 @@ phrases! {
     Today: "Today", "اليوم";
     Yesterday: "Yesterday", "أمس";
     JustNow: "just now", "الآن";
+}
+
+/// How long something took, like on a clock.
+pub(crate) fn duration(seconds: u64) -> String {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    isolate(&if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    })
 }
 
 /// Something that is counted.

@@ -1,0 +1,283 @@
+//! The voice of somebody else.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use neteq::{
+    AudioFrame, Config, NetEq, OutputSpeechType, RtpHeader, RtpPacketInfo, SdpAudioFormat,
+};
+
+use crate::decoder::Decoders;
+use crate::meter::{Level, Meter};
+use crate::{BLOCK, Packet, RATE};
+
+/// What packets call Opus. Any number does.
+const OPUS: u8 = 1;
+
+/// How well a voice arrives.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Reception {
+    /// How long packets are held back so that late ones are not missed.
+    pub buffer: Duration,
+    /// Share of the sound that had to be made up, because packets were lost or
+    /// far too late.
+    pub invented: f32,
+}
+
+/// The voice of somebody else.
+///
+/// Packets arrive too early, too late, in the wrong order or not at all. The
+/// jitter buffer of `WebRTC` makes a steady voice out of that: it holds packets back
+/// just as long as necessary, speaks a little faster or slower to change that
+/// time, and fills gaps.
+pub(crate) struct Speaker {
+    jitter: NetEq,
+    /// What the packets in the buffer belong to.
+    session: Option<u32>,
+    /// How long packets are held back at least, in milliseconds.
+    least: i32,
+    frame: AudioFrame,
+    volume: f32,
+    meter: Meter,
+    /// Samples that were played and made up when the reception was asked for last.
+    before: (u64, u64),
+}
+
+fn milliseconds(buffer: Option<Duration>) -> i32 {
+    buffer.unwrap_or_default().as_millis() as i32
+}
+
+/// An empty jitter buffer that holds packets back for at least this long.
+fn jitter(least: i32) -> NetEq {
+    let config = Config {
+        sample_rate_hz: RATE as i32,
+        enable_muted_state: true,
+        ..Config::default()
+    };
+    let mut jitter = NetEq::builder(config)
+        .decoder_factory(Arc::new(Decoders))
+        .build();
+    let format = SdpAudioFormat::new("opus", RATE as i32, 1);
+    jitter.set_codecs(&BTreeMap::from([(i32::from(OPUS), format)]));
+    jitter.set_base_minimum_delay_ms(least);
+    jitter
+}
+
+impl Speaker {
+    pub(crate) fn new(volume: f32, buffer: Option<Duration>) -> Self {
+        let least = milliseconds(buffer);
+        Self {
+            jitter: jitter(least),
+            session: None,
+            least,
+            frame: AudioFrame::new(),
+            volume,
+            meter: Meter::default(),
+            before: (0, 0),
+        }
+    }
+
+    pub(crate) fn set_volume(&mut self, volume: f32) {
+        self.volume = volume;
+    }
+
+    /// Holds packets back for at least this long.
+    pub(crate) fn set_buffer(&mut self, buffer: Option<Duration>) {
+        self.least = milliseconds(buffer);
+        self.jitter.set_base_minimum_delay_ms(self.least);
+    }
+
+    /// Takes a packet. With a new session, for instance because somebody has
+    /// started LANlah again, the numbers and times have nothing to do with the
+    /// ones before.
+    pub(crate) fn receive(&mut self, session: u32, packet: &Packet) {
+        if self
+            .session
+            .replace(session)
+            .is_some_and(|before| before != session)
+        {
+            self.jitter = jitter(self.least);
+            self.before = (0, 0);
+        }
+        let header = RtpHeader {
+            marker_bit: false,
+            payload_type: OPUS,
+            sequence_number: packet.number,
+            timestamp: packet.time,
+            ssrc: session,
+        };
+        let info = RtpPacketInfo::new(&header, None);
+        if let Err(error) = self.jitter.insert_packet(&header, &packet.data, info) {
+            tracing::debug!(%error, "a voice packet was refused");
+        }
+    }
+
+    /// Adds the next block of the voice to a mix.
+    pub(crate) fn play(&mut self, mix: &mut [f32; BLOCK]) {
+        if let Err(error) = self.jitter.get_audio(&mut self.frame, None) {
+            tracing::debug!(%error, "a voice could not be played");
+            self.meter.add(&[0.0; BLOCK], false);
+            return;
+        }
+        let mut block = [0.0; BLOCK];
+        for (sample, value) in block.iter_mut().zip(self.frame.data()) {
+            *sample = f32::from(*value) / 32768.0;
+        }
+        let is_speech = matches!(
+            self.frame.speech_type,
+            OutputSpeechType::NormalSpeech | OutputSpeechType::Plc
+        );
+        self.meter.add(&block, is_speech);
+        for (sum, sample) in mix.iter_mut().zip(block) {
+            *sum += sample * self.volume;
+        }
+    }
+
+    pub(crate) fn level(&self) -> Level {
+        self.meter.level()
+    }
+
+    /// How well the voice arrived since this was asked for last.
+    pub(crate) fn reception(&mut self) -> Reception {
+        let all = self.jitter.lifetime_statistics();
+        // Silence that fills a pause is not a gap. The counters are corrected
+        // afterwards sometimes, so they can go back a little.
+        let gaps = all
+            .concealed_samples
+            .saturating_sub(all.silent_concealed_samples);
+        let played = all.total_samples_received.saturating_sub(self.before.0);
+        let invented = gaps.saturating_sub(self.before.1);
+        self.before = (all.total_samples_received, gaps);
+        Reception {
+            buffer: Duration::from_millis(self.jitter.filtered_current_delay_ms().max(0) as u64),
+            invented: (invented as f32 / played.max(1) as f32).min(1.0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use opus::{Application, Channels, Encoder};
+
+    use super::*;
+
+    /// Numbers that look random and are the same every time.
+    struct Dice(u64);
+
+    impl Dice {
+        fn roll(&mut self, sides: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0 % sides
+        }
+    }
+
+    /// Real packets of all lengths, for one channel and for two.
+    fn genuine() -> Vec<Vec<u8>> {
+        let mut packets = Vec::new();
+        for channels in [Channels::Mono, Channels::Stereo] {
+            for application in [Application::Voip, Application::LowDelay] {
+                let mut encoder = Encoder::new(RATE, channels, application).unwrap();
+                for length in [120, 240, 480, 960, 1920, 2880] {
+                    let sound: Vec<f32> = (0..length * channels as usize)
+                        .map(|sample| (sample as f32 * 0.05).sin() * 0.4)
+                        .collect();
+                    let mut packet = vec![0; 1500];
+                    let size = encoder.encode_float(&sound, &mut packet).unwrap();
+                    packet.truncate(size);
+                    packets.push(packet);
+                }
+            }
+        }
+        packets
+    }
+
+    /// Sends a tone for two seconds and returns how loud the last second was.
+    fn hum(speaker: &mut Speaker, session: u32) -> f32 {
+        let mut encoder = Encoder::new(RATE, Channels::Mono, Application::Voip).unwrap();
+        let (mut loudest, mut mix) = (0.0_f32, [0.0; BLOCK]);
+        for step in 0..100_u32 {
+            let sound: Vec<f32> = (0..960)
+                .map(|sample| ((step * 960 + sample) as f32 * 0.05).sin() * 0.4)
+                .collect();
+            let packet = Packet {
+                number: step as u16,
+                time: step * 960,
+                data: encoder.encode_vec_float(&sound, 1000).unwrap().into(),
+            };
+            speaker.receive(session, &packet);
+            for _ in 0..2 {
+                mix.fill(0.0);
+                speaker.play(&mut mix);
+                if step >= 50 {
+                    loudest = mix
+                        .iter()
+                        .fold(loudest, |most, sample| most.max(sample.abs()));
+                }
+            }
+        }
+        loudest
+    }
+
+    #[test]
+    fn somebody_who_starts_again_is_heard_at_once() {
+        let mut speaker = Speaker::new(1.0, None);
+        for session in 0..3 {
+            let loudest = hum(&mut speaker, session);
+            assert!((0.2..0.7).contains(&loudest), "{session}: {loudest}");
+        }
+    }
+
+    #[test]
+    fn whatever_arrives_a_voice_is_heard_again_afterwards() {
+        let genuine = genuine();
+        for seed in 1..=40_u64 {
+            let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let mut speaker = Speaker::new(1.0, None);
+            let (mut number, mut time, mut session) = (0_u16, 0_u32, 0);
+            for _ in 0..600 {
+                let mut data = genuine[dice.roll(genuine.len() as u64) as usize].clone();
+                match dice.roll(8) {
+                    0 => data.truncate(dice.roll(data.len() as u64 + 1) as usize),
+                    1 => data = (0..dice.roll(1400)).map(|_| dice.roll(256) as u8).collect(),
+                    2 => {
+                        let place = dice.roll(data.len() as u64) as usize;
+                        data[place] ^= dice.roll(255) as u8 + 1;
+                    }
+                    _ => {}
+                }
+                match dice.roll(12) {
+                    0 => number = dice.roll(1 << 16) as u16,
+                    1 => time = dice.roll(1 << 32) as u32,
+                    2 => (number, time) = (number.wrapping_sub(3), time.wrapping_sub(2880)),
+                    3 => session = dice.roll(4) as u32,
+                    4 => time = time.wrapping_add(1 << 31),
+                    _ => {}
+                }
+                let packet = Packet {
+                    number,
+                    time,
+                    data: Bytes::from(data),
+                };
+                speaker.receive(session, &packet);
+                number = number.wrapping_add(1);
+                time = time.wrapping_add(960);
+                for _ in 0..dice.roll(4) {
+                    let mut mix = [0.0; BLOCK];
+                    speaker.play(&mut mix);
+                    assert!(mix.iter().all(|sample| sample.is_finite()));
+                }
+                if dice.roll(50) == 0 {
+                    speaker.reception();
+                    speaker.set_buffer(Some(Duration::from_millis(dice.roll(400))));
+                }
+            }
+            speaker.set_buffer(None);
+            let loudest = hum(&mut speaker, 77);
+            assert!((0.2..0.7).contains(&loudest), "{seed}: {loudest}");
+        }
+    }
+}

@@ -1,7 +1,8 @@
 //! The settings window and everything it changes.
 
 use lanlah_engine::settings::{
-    Adapter, Appearance, Backend, Clock, Density, Language, Settings, Sheet, Theme, Wire,
+    Activation, Adapter, Appearance, Backend, Clock, Density, Key, Language, Noise, Settings,
+    Sheet, Theme, Wire,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
@@ -17,16 +18,18 @@ pub(crate) enum Page {
     Profile,
     Appearance,
     Chat,
+    Voice,
     Graphics,
     Network,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
+        Self::Voice,
         Self::Graphics,
         Self::Network,
         Self::About,
@@ -37,6 +40,7 @@ impl Page {
             Self::Profile => Phrase::PageProfile,
             Self::Appearance => Phrase::PageAppearance,
             Self::Chat => Phrase::PageChat,
+            Self::Voice => Phrase::PageVoice,
             Self::Graphics => Phrase::PageGraphics,
             Self::Network => Phrase::PageNetwork,
             Self::About => Phrase::PageAbout,
@@ -85,6 +89,25 @@ pub(crate) enum Change {
     EnterSends(bool),
     ReadReceipts(bool),
     TypingNotices(bool),
+    Microphone(Option<String>),
+    Speakers(Option<String>),
+    /// In percent.
+    Gain(u16),
+    /// In percent.
+    Volume(u16),
+    Activation(Activation),
+    /// In decibels, or `None` to recognise voices.
+    Threshold(Option<i8>),
+    TalkKey(Key),
+    Echo(bool),
+    Noise(Noise),
+    EvenVoice(bool),
+    /// In kilobits per second.
+    Bitrate(u16),
+    /// In milliseconds.
+    Packet(u8),
+    /// In milliseconds, or `None` for as little as possible.
+    Buffer(Option<u16>),
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
@@ -108,6 +131,19 @@ impl Change {
             Self::EnterSends(on) => settings.chat.enter_sends = on,
             Self::ReadReceipts(on) => settings.chat.read_receipts = on,
             Self::TypingNotices(on) => settings.chat.typing_notices = on,
+            Self::Microphone(device) => settings.voice.microphone = device,
+            Self::Speakers(device) => settings.voice.speakers = device,
+            Self::Gain(percent) => settings.voice.gain = percent,
+            Self::Volume(percent) => settings.voice.volume = percent,
+            Self::Activation(activation) => settings.voice.activation = activation,
+            Self::Threshold(threshold) => settings.voice.threshold = threshold,
+            Self::TalkKey(key) => settings.voice.key = key,
+            Self::Echo(on) => settings.voice.echo = on,
+            Self::Noise(noise) => settings.voice.noise = noise,
+            Self::EvenVoice(on) => settings.voice.level = on,
+            Self::Bitrate(kilobits) => settings.voice.bitrate = kilobits,
+            Self::Packet(milliseconds) => settings.voice.packet = milliseconds,
+            Self::Buffer(milliseconds) => settings.voice.buffer = milliseconds,
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,

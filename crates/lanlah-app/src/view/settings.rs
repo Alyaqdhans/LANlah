@@ -10,7 +10,7 @@ use iced::{Bottom, Fill};
 use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
-use super::{HEAD, INDENT, field, is_narrow, menus, network_label};
+use super::{HEAD, INDENT, field, is_narrow, menus, network_label, sound};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
 use crate::render::{self, Gpu, GpuKind};
@@ -23,6 +23,7 @@ use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{Key, List};
+use crate::ui::logo::Logo;
 use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size, wire_color};
 use crate::ui::tile::{Look, Tile};
@@ -128,6 +129,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Profile => profile(app),
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
+        Page::Voice => sound::page(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
         Page::About => about(app),
@@ -175,10 +177,10 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
 
 // --- Building blocks ----------------------------------------------------------
 
-type Sections<'a> = Vec<Element<'a, Message>>;
+pub(super) type Sections<'a> = Vec<Element<'a, Message>>;
 
 /// A title above settings that belong together.
-fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
+pub(super) fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
     let line = Line::new(ui.say(title))
         .size(size::TITLE - 2.0)
         .font(DISPLAY)
@@ -193,7 +195,7 @@ fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Mess
 }
 
 /// What a setting is called and does.
-fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
+pub(super) fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
     let mut texts = Column::new()
         .push(Line::new(title).font(MEDIUM).fill(ui.start()))
         .width(Fill);
@@ -204,7 +206,7 @@ fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
 }
 
 /// Room around a setting.
-fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(super) fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .padding([11.0, 0.0])
         .center_y(iced::Shrink)
@@ -212,7 +214,7 @@ fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
 }
 
 /// A setting with the control that changes it.
-fn setting<'a>(
+pub(super) fn setting<'a>(
     app: &App,
     title: Phrase,
     hint: Option<Phrase>,
@@ -231,12 +233,12 @@ fn setting<'a>(
     spaced(ui.row([texts, control.into()]).spacing(24.0))
 }
 
-fn change(change: Change) -> Message {
+pub(super) fn change(change: Change) -> Message {
     Message::Preferences(Action::Change(change))
 }
 
 /// A setting that is on or off.
-fn toggle<'a>(
+pub(super) fn toggle<'a>(
     ui: &Ui,
     title: Phrase,
     hint: Option<Phrase>,
@@ -757,7 +759,8 @@ fn about(app: &App) -> Sections<'_> {
                 .fill(ui.start()),
         )
         .push(Line::new(version).color(colors.muted).fill(ui.start()));
-    let head = ui.row([logo(72.0), names.into()]).spacing(22.0);
+    let head = ui.row([Logo::new(ui, 56.0).into(), names.into()]);
+    let head = head.spacing(20.0);
     let row = |title: Phrase, value: String, message| {
         let open = word(ui, ui.say(Phrase::OpenFolder), Some(message));
         let texts = texts(ui, ui.say(title), Some(&i18n::isolate(&value)));
@@ -781,11 +784,3 @@ fn about(app: &App) -> Sections<'_> {
 /// What others have made. Twemoji asks to be mentioned, the rest deserves it.
 const CREDITS: &str = "\u{2066}IBM Plex (IBM), Kufam (Wael Morcos, Artur Schmal), Noto Emoji \
      (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, quinn, SQLite, Rust\u{2069}";
-
-/// The logo as it is on the desktop.
-fn logo<'a>(size: f32) -> Element<'a, Message> {
-    iced::widget::image(crate::ui::logo())
-        .width(size)
-        .height(size)
-        .into()
-}

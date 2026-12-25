@@ -84,7 +84,7 @@ pub(crate) fn tip<'a, Message: 'a>(
 /// Offers a few choices next to each other.
 pub(crate) fn segmented<'a, Message: Clone + 'a>(
     ui: &Ui,
-    choices: impl IntoIterator<Item = (&'a str, bool, Message)>,
+    choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
 ) -> Element<'a, Message> {
     let mut chosen = None;
     let words: Vec<Element<'a, Message>> = choices

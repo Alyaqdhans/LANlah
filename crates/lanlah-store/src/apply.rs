@@ -171,6 +171,13 @@ pub(crate) fn apply(tx: &Transaction<'_>, me: PeerId, op: &Op) -> Result<Change>
             }
             set_member(tx, header, *peer, false)?;
         }
+        Body::Called { .. } => {
+            if add_call(tx, op, body)? {
+                change.entry = Some(op.id());
+                change.added = true;
+            }
+            return Ok(change);
+        }
         // `Body` is open-ended; anything newer decodes to `None` above.
         _ => return Ok(change),
     }
@@ -223,6 +230,18 @@ fn add_event(tx: &Transaction<'_>, op: &Op, body: &Body) -> Result<()> {
         event
     ])?;
     Ok(())
+}
+
+/// Notes a call. Groups have none, only voices to join.
+fn add_call(tx: &Transaction<'_>, op: &Op, body: &Body) -> Result<bool> {
+    let is_direct = tx
+        .prepare_cached("UPDATE conversation SET hidden = 0 WHERE id = ?1 AND peer IS NOT NULL")?
+        .execute([op.header().conversation.as_bytes()])?
+        > 0;
+    if is_direct {
+        add_event(tx, op, body)?;
+    }
+    Ok(is_direct)
 }
 
 fn add_message(tx: &Transaction<'_>, op: &Op, message: &Message) -> Result<()> {
