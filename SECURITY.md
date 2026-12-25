@@ -1,0 +1,24 @@
+# Security
+
+## Reporting a problem
+
+Please report security problems in private: open the [Security tab](https://github.com/Alyaqdhans/LANlah/security/advisories/new) and choose **Report a vulnerability**. You will get an answer within a week. Please give us the time to publish a fix before you talk about it in public.
+
+The latest release is the only one that gets fixes.
+
+## What LANlah protects, and what it does not
+
+| Protected | How |
+|---|---|
+| Content on the way | QUIC with TLS 1.3 and a key exchange that is meant to resist quantum computers |
+| Who you talk to | Everybody proves that they own the key that is their ID. Compare IDs in person if it matters |
+| History in groups | Every message is signed by its author, so members who pass it on cannot change it |
+
+| Not protected | Why |
+|---|---|
+| History on your disk | It is not encrypted. Use the encryption of your system if you need that |
+| That you use LANlah | Others on the network can see its beacons with your ID. Switch off "Visible to people nearby" to stop them |
+| Your address | Whoever is connected to you knows it, that is how direct connections work |
+| Against members of a group | Whoever may read a message can copy it. Deleting asks other clients to forget it, but cannot force them |
+
+Anything that breaks the first table is a vulnerability, and so is every way to run code on or crash somebody else's client.

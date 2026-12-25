@@ -7,8 +7,8 @@
 A company of simulated people joins in, so there is somebody to talk to. The walk
 fails when the application does or warns about something, when it does not find
 everybody, and when a picture is empty or shows the same as an earlier one, which
-means that a click missed. It runs on every change, on Windows, macOS and Linux,
-and also makes the pictures of the documentation.
+means that a click missed. It runs on every change, on Windows, macOS and Linux.
+`pictures.py` uses it for the pictures of the documentation.
 """
 
 import argparse
@@ -210,32 +210,31 @@ def start_company(program, folder, network):
     return company, ignored
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+def arguments(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("lanlah", type=Path)
     parser.add_argument("company", type=Path)
     parser.add_argument("pictures", type=Path)
-    parser.add_argument("--language", choices=TEXTS, default="english")
-    parser.add_argument("--theme", choices=["dark", "light"], default="dark")
     parser.add_argument("--network", help="stay on this network, by the name of its adapter")
-    parser.add_argument("--size", type=int, nargs=2, default=[WIDTH, HEIGHT],
-                        help="width and height of the window")
-    options = parser.parse_args()
+    return parser
 
+
+def go(walk, options, language, theme, leaves_after=None):
+    """Takes a walk. The others leave after a while if told to. Returns what the
+    application wrote, how it ended and how long it took."""
     pictures = options.pictures.resolve()
     pictures.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="lanlah-tour-"))
-    texts = TEXTS[options.language]
     company, ignored = start_company(options.company.resolve(), folder, options.network)
+    if leaves_after:
+        threading.Timer(leaves_after, company.terminate).start()
     try:
         data = folder / "own"
         data.mkdir()
         (data / "settings.toml").write_text("\n".join([
-            "[profile]", f'name = "{texts["name"]}"',
-            "[appearance]", f'language = "{options.language}"', f'theme = "{options.theme}"',
+            "[profile]", f'name = "{TEXTS[language]["name"]}"',
+            "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
             "[network]", ignored, ""]), "utf-8")
-        walk = Walk(options.language == "arabic", options.size)
-        tour(walk, texts)
         started = time.monotonic()
         application = subprocess.run(
             [options.lanlah.resolve(), "--data", data], input="\n".join(walk.orders) + "\n",
@@ -245,6 +244,21 @@ def main():
     finally:
         company.terminate()
         company.wait()
+    shutil.rmtree(folder, ignore_errors=True)
+    return log, application, took
+
+
+def main():
+    parser = arguments(__doc__.splitlines()[0])
+    parser.add_argument("--language", choices=TEXTS, default="english")
+    parser.add_argument("--theme", choices=["dark", "light"], default="dark")
+    parser.add_argument("--size", type=int, nargs=2, default=[WIDTH, HEIGHT],
+                        help="width and height of the window")
+    options = parser.parse_args()
+    pictures = options.pictures.resolve()
+    walk = Walk(options.language == "arabic", options.size)
+    tour(walk, TEXTS[options.language])
+    log, application, took = go(walk, options, options.language, options.theme)
 
     problems = []
     if application.returncode != 0:
@@ -274,7 +288,6 @@ def main():
     if problems:
         print(log, file=sys.stderr)
         sys.exit("\n".join(problems))
-    shutil.rmtree(folder, ignore_errors=True)
 
 
 if __name__ == "__main__":

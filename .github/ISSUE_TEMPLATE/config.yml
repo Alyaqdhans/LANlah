@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: I have a question
+    url: https://github.com/Alyaqdhans/LANlah/discussions
+    about: Ask in the discussions. The user guide may already have the answer.
+  - name: I found a security problem
+    url: https://github.com/Alyaqdhans/LANlah/security/advisories/new
+    about: Please report it in private.

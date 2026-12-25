@@ -1,0 +1,85 @@
+"""Takes the pictures of the documentation.
+
+    cargo build -p lanlah-app --features remote
+    cargo build -p lanlah-engine --example company
+    python scripts/pictures.py <lanlah> <company> docs/pictures
+
+Needs a screen that is larger than the window. Look at the result before you
+commit it.
+"""
+
+import tour
+
+SIZE = 1100, 720
+
+
+def beginning(walk):
+    walk.wait(5000)
+    walk.size(*SIZE)
+    walk.say("focus")
+
+
+def chat(walk, *messages):
+    """Opens the group and says something in it."""
+    walk.click(140, 110)
+    walk.scroll(700, 300, -80)
+    walk.wait()
+    for message in messages:
+        walk.type(message)
+        walk.key("Enter")
+        walk.wait(900)
+    # Where the pointer is does not matter there.
+    walk.hover(-300, -10)
+
+
+def main():
+    options = tour.arguments(__doc__.splitlines()[0]).parse_args()
+
+    walk = tour.Walk(False, SIZE)
+    beginning(walk)
+    walk.picture("home")
+    chat(walk, "Count me in", "I can host this time, no lag I promise 😄")
+    walk.picture("chat")
+    walk.click(278, -42)
+    walk.click(100, 177 + 2 * 46)
+    walk.wait(3500)
+    walk.hover(-200, -20)
+    walk.picture("graphics")
+    walk.key("Escape")
+    # Meanwhile the others leave, and after a while that is noticed.
+    walk.click(140, 197)
+    walk.wait(26000)
+    walk.type("I will send you the map tonight")
+    walk.key("Enter")
+    walk.wait(1200)
+    walk.type("And the rules")
+    walk.key("Enter")
+    walk.wait(1500)
+    walk.hover(-300, -10)
+    walk.picture("away")
+    walk.say("quit")
+    tour.go(walk, options, "english", "dark", leaves_after=24)
+    save(walk, options.pictures)
+
+    walk = tour.Walk(True, SIZE)
+    beginning(walk)
+    walk.picture("arabic")
+    chat(walk, "احسبوني معكم", "سأستضيف اللعب هذه المرة 😄")
+    walk.picture("arabic-chat")
+    walk.say("quit")
+    tour.go(walk, options, "arabic", "light")
+    save(walk, options.pictures)
+
+
+def save(walk, folder):
+    """Turns what the application saved into files for the documentation."""
+    for number, name in enumerate(walk.pictures, start=1):
+        source = folder / f"{number:02}-{name}.ppm"
+        width, height, pixels = tour.read_ppm(source)
+        tour.write_png(folder / f"{name}.png", width, height, pixels)
+        source.unlink()
+        print(f"{name}.png, {width} x {height}")
+
+
+if __name__ == "__main__":
+    main()

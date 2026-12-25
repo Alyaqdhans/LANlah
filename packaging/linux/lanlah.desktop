@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=LANlah
+GenericName=Chat
+GenericName[ar]=دردشة
+Comment=Chat with everyone on your network, without a server
+Comment[ar]=تحدث مع كل من على شبكتك دون خادم
+Exec=lanlah
+Icon=lanlah
+Terminal=false
+Categories=Network;InstantMessaging;Chat;P2P;
+Keywords=chat;lan;vpn;friends;
+Keywords[ar]=دردشة;شبكة;أصدقاء;
+StartupWMClass=lanlah

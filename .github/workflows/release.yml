@@ -1,0 +1,189 @@
+name: Release
+
+# A tag such as v0.1.0 publishes a release. Changes to the packaging build all
+# packages as well and try them, but publish nothing.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - crates/lanlah-app/build.rs
+      - .cargo/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  version:
+    name: Version and notes
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        name: Compare the tag with the version and cut out the notes
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "lanlah-app").version')
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but this is version $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 packaging/notes.py "$version" > notes.md
+          cat notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+          retention-days: 3
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: windows-2025
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked --package lanlah-app
+      - name: Pack
+        run: |
+          New-Item -ItemType Directory dist, stage | Out-Null
+          Copy-Item target\release\lanlah.exe, LICENSE stage
+          Copy-Item target\release\lanlah.exe dist
+          Compress-Archive stage\* "dist\LANlah-$env:VERSION-windows-x64-portable.zip"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" "/DSource=$PWD\dist" packaging\windows\lanlah.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item dist\lanlah.exe
+      - name: Install it, start it and remove it again
+        run: |
+          $folder = "$env:RUNNER_TEMP\LANlah"
+          $setup = Get-Item dist\*-setup.exe
+          Start-Process -Wait $setup "/VERYSILENT /CURRENTUSER /DIR=`"$folder`""
+          $said = & "$folder\lanlah.exe" --version | Out-String
+          if ($said.Trim() -ne "lanlah $env:VERSION") { throw "it says '$said'" }
+          Start-Process -Wait "$folder\unins000.exe" /VERYSILENT
+          if (Test-Path "$folder\lanlah.exe") { throw "it is still there" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-windows
+          path: dist
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: version
+    runs-on: macos-26
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo build --release --locked --package lanlah-app --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Pack
+        run: >
+          packaging/macos/build.sh "$VERSION" dist
+          target/aarch64-apple-darwin/release/lanlah target/x86_64-apple-darwin/release/lanlah
+      - name: Open the image and start what is inside
+        run: |
+          hdiutil attach -quiet -mountpoint "$RUNNER_TEMP/image" dist/*.dmg
+          program="$RUNNER_TEMP/image/LANlah.app/Contents/MacOS/lanlah"
+          lipo -archs "$program"
+          test "$("$program" --version)" = "lanlah $VERSION"
+          hdiutil detach -quiet "$RUNNER_TEMP/image"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-macos
+          path: dist
+          if-no-files-found: error
+
+  linux:
+    name: Linux (${{ matrix.machine }})
+    needs: version
+    # Whatever is built on an old system runs on newer ones as well.
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { machine: x86_64, runner: ubuntu-22.04 }
+          - { machine: aarch64, runner: ubuntu-22.04-arm }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked --package lanlah-app
+      - name: Pack
+        run: |
+          ldd target/release/lanlah
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          packaging/linux/build.sh "$VERSION" dist target/release/lanlah
+      - name: Try every package
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends desktop-file-utils appstream ./dist/*.deb
+          test "$(lanlah --version)" = "lanlah $VERSION"
+          desktop-file-validate /usr/share/applications/lanlah.desktop
+          appstreamcli validate --no-net /usr/share/metainfo/io.github.alyaqdhans.LANlah.metainfo.xml
+          test "$(dist/*.AppImage --appimage-extract-and-run --version)" = "lanlah $VERSION"
+          tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP"
+          test "$("$RUNNER_TEMP"/LANlah-*/bin/lanlah --version)" = "lanlah $VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-linux-${{ matrix.machine }}
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [windows, macos, linux]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      # Proves that the files were built here, from this commit.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+      - name: Write down the checksums
+        working-directory: dist
+        run: sha256sum -- * | tee SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag
+          --title "LANlah ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          ${{ contains(github.ref_name, '-') && '--prerelease' || '--latest' }}
