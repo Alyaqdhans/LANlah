@@ -1,0 +1,279 @@
+//! Fills the network with a few people who talk, for trying LANlah alone.
+//!
+//! ```text
+//! cargo run -p lanlah-engine --example company -- <folder> [network]
+//! ```
+//!
+//! They greet everybody they meet, start a group with them, and answer when they
+//! are spoken to. Everything they know is kept in the folder. With the name of a
+//! network, they stay away from all others.
+
+use std::collections::{BTreeSet, HashSet};
+use std::error::Error;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use lanlah_engine::settings::Settings;
+use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::{Command, Content, Engine, Event, Kind, Paths};
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::sleep;
+
+struct Character {
+    name: &'static str,
+    about: &'static str,
+    hue: u16,
+    greeting: &'static str,
+    answers: [&'static str; 3],
+}
+
+const CAST: [Character; 4] = [
+    Character {
+        name: "Salim Al Harthy",
+        about: "Building things that spin",
+        hue: 222,
+        greeting: "Hey! Good to see you here 👋",
+        answers: [
+            "Sounds good to me",
+            "Haha, *exactly*",
+            "Let me check and get back to you",
+        ],
+    },
+    Character {
+        name: "نورة",
+        about: "قهوة ثم كل شيء آخر",
+        hue: 335,
+        greeting: "أهلًا وسهلًا! كيف حالك اليوم؟",
+        answers: ["تمام، اتفقنا", "فكرة جميلة 😍", "سأجرب ذلك الليلة"],
+    },
+    Character {
+        name: "Maya",
+        about: "",
+        hue: 140,
+        greeting: "hiii",
+        answers: ["ok!", "lol same", "on it 🔥"],
+    },
+    Character {
+        name: "عمر البلوشي",
+        about: "Backend in the morning, football in the evening",
+        hue: 42,
+        greeting: "السلام عليكم، جربت النسخة الجديدة؟",
+        answers: ["صحيح، حتى أنا لاحظت", "good point", "دقيقة وأرجع لك"],
+    },
+];
+
+/// Who says what in the group, and which line is an answer to which.
+const TALK: [(usize, &str, Option<usize>); 11] = [
+    (0, "Alright, who is in for Friday?", None),
+    (2, "me obviously", None),
+    (1, "أنا معكم، لكن بعد الساعة ٨", None),
+    (
+        3,
+        "Works for me. I can host the server on my PC, **no lag this time**",
+        Some(0),
+    ),
+    (2, "you said that last week 😂", Some(3)),
+    (
+        3,
+        "It is all here: https://github.com/Alyaqdhans/LANlah\n> P2P, no server\nand it starts \
+         with `lanlah --data friday`",
+        None,
+    ),
+    (
+        0,
+        "```\nfn main() {\n    println!(\"see you at 8\");\n}\n```",
+        None,
+    ),
+    (1, "ممتاز، سأحضر القهوة ☕ و snacks للجميع", None),
+    (2, "🔥🔥", None),
+    (
+        0,
+        "Then it is settled. I will send the details tonight, including the map we picked, the \
+         rules, and who plays with whom. If somebody else wants to join, just add them to this \
+         group, there is still room for two more.",
+        None,
+    ),
+    (1, "رائع! نلتقي يوم الجمعة إن شاء الله", Some(9)),
+];
+
+struct Actor {
+    character: &'static Character,
+    engine: Engine,
+    me: PeerId,
+    events: UnboundedReceiver<Event>,
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let mut arguments = std::env::args().skip(1);
+    let folder = PathBuf::from(
+        arguments
+            .next()
+            .ok_or("usage: company <folder> [network]")?,
+    );
+    let only = arguments.next();
+    let ignored: BTreeSet<String> = lanlah_net::attached()?
+        .into_iter()
+        .map(|network| network.name)
+        .filter(|name| only.as_ref().is_some_and(|only| only != name))
+        .collect();
+    let mut company = Vec::new();
+    for (index, character) in CAST.iter().enumerate() {
+        let paths = Paths::within(&folder.join(index.to_string()));
+        paths.create()?;
+        let mut settings = Settings::default();
+        character.name.clone_into(&mut settings.profile.name);
+        character.about.clone_into(&mut settings.profile.about);
+        settings.profile.hue = Some(character.hue);
+        settings.network.ignored.clone_from(&ignored);
+        let (engine, mut events) = Engine::start(paths, settings)?;
+        let Some(Event::Ready(ready)) = events.blocking_recv() else {
+            return Err("the engine stopped right away".into());
+        };
+        println!("{} is {}", character.name, ready.me);
+        company.push(Actor {
+            character,
+            engine,
+            me: ready.me,
+            events,
+        });
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    runtime.block_on(perform(company));
+    Ok(())
+}
+
+async fn perform(mut company: Vec<Actor>) {
+    let everybody: HashSet<PeerId> = company.iter().map(|actor| actor.me).collect();
+    let mut greeted = HashSet::new();
+    let mut turn = 0;
+    loop {
+        for index in 0..company.len() {
+            while let Ok(event) = company[index].events.try_recv() {
+                match event {
+                    Event::Person(person)
+                        if person.connection.is_some()
+                            && !everybody.contains(&person.id)
+                            && !person.profile.name.is_empty()
+                            && greeted.insert((index, person.id)) =>
+                    {
+                        greet(&company[index], person.id).await;
+                        if index == company.len() - 1 {
+                            play(&mut company, person.id).await;
+                        }
+                    }
+                    Event::Entries {
+                        conversation,
+                        added,
+                        ..
+                    } => {
+                        let is_question = added.iter().any(|entry| {
+                            matches!(entry.content, Content::Message { .. })
+                                && !everybody.contains(&entry.author)
+                        });
+                        let is_group = !greeted.iter().any(|(_, peer)| {
+                            conversation == ConversationId::direct(company[index].me, *peer)
+                        });
+                        turn += 1;
+                        if is_question && (!is_group || turn % company.len() == index) {
+                            answer(&company[index], conversation, turn).await;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn greet(actor: &Actor, peer: PeerId) {
+    actor.engine.send(Command::OpenDirect(peer));
+    sleep(Duration::from_millis(150)).await;
+    let conversation = ConversationId::direct(actor.me, peer);
+    actor
+        .engine
+        .send(post(conversation, actor.character.greeting, None));
+}
+
+fn post(conversation: ConversationId, text: &str, reply_to: Option<OpId>) -> Command {
+    Command::Post {
+        conversation,
+        text: text.to_owned(),
+        reply_to,
+    }
+}
+
+async fn answer(actor: &Actor, conversation: ConversationId, turn: usize) {
+    actor.engine.send(Command::Typing(conversation));
+    sleep(Duration::from_millis(900)).await;
+    let answers = &actor.character.answers;
+    actor
+        .engine
+        .send(post(conversation, answers[turn % answers.len()], None));
+}
+
+/// Starts a group with the newcomer and performs the conversation.
+async fn play(company: &mut [Actor], newcomer: PeerId) {
+    let members: Vec<PeerId> = company[1..]
+        .iter()
+        .map(|actor| actor.me)
+        .chain([newcomer])
+        .collect();
+    company[0].engine.send(Command::CreateGroup {
+        name: "Friday gaming".to_owned(),
+        emblem: "🎮".to_owned(),
+        members,
+    });
+    let mut group = None;
+    while group.is_none() {
+        if let Some(Event::Conversation(info)) = company[0].events.recv().await
+            && matches!(info.kind, Kind::Group { .. })
+            && info.preview.is_none()
+        {
+            group = Some(info.id);
+        }
+    }
+    let Some(group) = group else {
+        return;
+    };
+    sleep(Duration::from_millis(600)).await;
+    let mut lines: Vec<OpId> = Vec::new();
+    for (speaker, text, answered) in TALK {
+        let reply_to = answered.and_then(|line| lines.get(line).copied());
+        company[speaker].engine.send(post(group, text, reply_to));
+        let actor = &mut company[speaker];
+        while let Some(event) = actor.events.recv().await {
+            let Event::Entries { added, .. } = event else {
+                continue;
+            };
+            let said = added.iter().find(|entry| {
+                let is_said =
+                    matches!(&entry.content, Content::Message { text: t, .. } if t == text);
+                is_said && entry.author == actor.me && entry.conversation == group
+            });
+            if let Some(said) = said {
+                lines.push(said.id);
+                break;
+            }
+        }
+        sleep(Duration::from_millis(120)).await;
+    }
+    for (peer, line, emoji) in [
+        (0, 1, "👍"),
+        (1, 1, "👍"),
+        (3, 4, "😂"),
+        (0, 4, "😂"),
+        (1, 9, "❤️"),
+        (2, 7, "☕"),
+    ] {
+        company[peer].engine.send(Command::React {
+            conversation: group,
+            message: lines[line],
+            emoji: emoji.to_owned(),
+            on: true,
+        });
+    }
+    company[0].engine.send(Command::Pin(group, lines[5], true));
+}
