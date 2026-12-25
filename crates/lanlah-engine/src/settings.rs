@@ -258,36 +258,44 @@ impl Default for Network {
 }
 
 impl Settings {
-    /// Reads settings, falling back to defaults wherever they make no sense.
+    /// Reads settings, falling back to defaults wherever they make no sense. Also
+    /// returns whether that was necessary.
     #[must_use]
-    pub fn from_toml(text: &str) -> Self {
-        fn table<T: DeserializeOwned + Default>(root: &mut toml::Table, name: &str) -> T {
+    pub fn from_toml(text: &str) -> (Self, bool) {
+        fn table<T: DeserializeOwned + Default>(
+            root: &mut toml::Table,
+            name: &str,
+            is_damaged: &mut bool,
+        ) -> T {
             let Some(value) = root.remove(name) else {
                 return T::default();
             };
             value.try_into().unwrap_or_else(|error| {
                 tracing::warn!(%error, table = name, "some settings were reset");
+                *is_damaged = true;
                 T::default()
             })
         }
 
+        let mut is_damaged = false;
         let mut root: toml::Table = text.parse().unwrap_or_else(|error| {
             tracing::warn!(%error, "the settings file is damaged and was reset");
+            is_damaged = true;
             toml::Table::new()
         });
         let mut settings = Self {
-            profile: table(&mut root, "profile"),
-            appearance: table(&mut root, "appearance"),
-            chat: table(&mut root, "chat"),
-            graphics: table(&mut root, "graphics"),
-            network: table(&mut root, "network"),
+            profile: table(&mut root, "profile", &mut is_damaged),
+            appearance: table(&mut root, "appearance", &mut is_damaged),
+            chat: table(&mut root, "chat", &mut is_damaged),
+            graphics: table(&mut root, "graphics", &mut is_damaged),
+            network: table(&mut root, "network", &mut is_damaged),
         };
         let scales = Appearance::SCALES;
         settings.appearance.scale = settings
             .appearance
             .scale
             .clamp(*scales.start(), *scales.end());
-        settings
+        (settings, is_damaged)
     }
 
     /// Writes the settings as TOML.
@@ -318,7 +326,7 @@ mod tests {
         });
         settings.network.ignored.insert("VMware".to_owned());
         settings.network.manual.push("26.1.2.3".to_owned());
-        assert_eq!(Settings::from_toml(&settings.to_toml()), settings);
+        assert_eq!(Settings::from_toml(&settings.to_toml()), (settings, false));
     }
 
     #[test]
@@ -332,17 +340,21 @@ mod tests {
             [holograms]
             enabled = true
         ";
-        let settings = Settings::from_toml(text);
+        let (settings, is_damaged) = Settings::from_toml(text);
+        assert!(is_damaged);
         assert_eq!(settings.appearance, Appearance::default());
         assert!(!settings.chat.enter_sends);
         assert!(settings.chat.read_receipts);
         assert_eq!(
             Settings::from_toml("not toml at all ["),
-            Settings::default()
+            (Settings::default(), true)
         );
-        assert_eq!(
-            Settings::from_toml("appearance.scale = 9").appearance.scale,
-            75
-        );
+    }
+
+    #[test]
+    fn the_scale_stays_within_its_limits() {
+        let (settings, is_damaged) = Settings::from_toml("appearance.scale = 9");
+        assert_eq!(settings.appearance.scale, 75);
+        assert!(!is_damaged);
     }
 }

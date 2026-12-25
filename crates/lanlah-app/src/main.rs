@@ -124,6 +124,9 @@ fn window() -> window::Settings {
     window::Settings {
         size: app::SIZE,
         min_size: Some(SMALLEST),
+        // Tests stay out of the way of whoever is using the computer.
+        #[cfg(all(feature = "remote", windows))]
+        position: window::Position::Specific(iced::Point::new(-5000.0, 0.0)),
         icon: window::icon::from_rgba(pixels.to_vec(), 64, 64).ok(),
         #[cfg(target_os = "linux")]
         platform_specific: window::settings::PlatformSpecific {

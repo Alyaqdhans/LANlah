@@ -103,11 +103,7 @@ mod tests {
     fn every_emoji_is_one_picture() {
         install();
         for emoji in emojis::iter().filter(|emoji| draws(emoji)) {
-            let tones = emoji
-                .skin_tones()
-                .into_iter()
-                .flatten()
-                .map(|tone| tone.as_str());
+            let tones = emoji.skin_tones().into_iter().flatten().map(Emoji::as_str);
             for text in std::iter::once(emoji.as_str()).chain(tones) {
                 let alone = drawn_with(EMOJI, text);
                 assert_eq!(alone, [Some(EMOJI.to_owned())], "{text} ({})", emoji.name());

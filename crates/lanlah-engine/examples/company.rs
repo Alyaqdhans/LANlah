@@ -6,7 +6,8 @@
 //!
 //! They greet everybody they meet, start a group with them, and answer when they
 //! are spoken to. Everything they know is kept in the folder. With the name of a
-//! network, they stay away from all others.
+//! network, they stay away from all others; the first line they print does the
+//! same for the settings of the application.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
@@ -63,7 +64,7 @@ const CAST: [Character; 4] = [
 ];
 
 /// Who says what in the group, and which line is an answer to which.
-const TALK: [(usize, &str, Option<usize>); 11] = [
+const TALK: [(usize, &str, Option<usize>); 12] = [
     (0, "Alright, who is in for Friday?", None),
     (2, "me obviously", None),
     (1, "أنا معكم، لكن بعد الساعة ٨", None),
@@ -84,6 +85,7 @@ const TALK: [(usize, &str, Option<usize>); 11] = [
         "```\nfn main() {\n    println!(\"see you at 8\");\n}\n```",
         None,
     ),
+    (0, "Do not worry, the real one is *slightly* longer", None),
     (1, "ممتاز، سأحضر القهوة ☕ و snacks للجميع", None),
     (2, "🔥🔥", None),
     (
@@ -93,7 +95,7 @@ const TALK: [(usize, &str, Option<usize>); 11] = [
          group, there is still room for two more.",
         None,
     ),
-    (1, "رائع! نلتقي يوم الجمعة إن شاء الله", Some(9)),
+    (1, "رائع! نلتقي يوم الجمعة إن شاء الله", Some(10)),
 ];
 
 struct Actor {
@@ -116,6 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map(|network| network.name)
         .filter(|name| only.as_ref().is_some_and(|only| only != name))
         .collect();
+    println!("ignored = {:?}", ignored.iter().collect::<Vec<_>>());
     let mut company = Vec::new();
     for (index, character) in CAST.iter().enumerate() {
         let paths = Paths::within(&folder.join(index.to_string()));
@@ -238,7 +241,7 @@ async fn play(company: &mut [Actor], newcomer: PeerId) {
     let Some(group) = group else {
         return;
     };
-    sleep(Duration::from_millis(600)).await;
+    sleep(Duration::from_millis(400)).await;
     let mut lines: Vec<OpId> = Vec::new();
     for (speaker, text, answered) in TALK {
         let reply_to = answered.and_then(|line| lines.get(line).copied());
@@ -258,15 +261,15 @@ async fn play(company: &mut [Actor], newcomer: PeerId) {
                 break;
             }
         }
-        sleep(Duration::from_millis(120)).await;
+        sleep(Duration::from_millis(40)).await;
     }
     for (peer, line, emoji) in [
         (0, 1, "👍"),
         (1, 1, "👍"),
         (3, 4, "😂"),
         (0, 4, "😂"),
-        (1, 9, "❤️"),
-        (2, 7, "☕"),
+        (1, 10, "❤️"),
+        (2, 8, "☕"),
     ] {
         company[peer].engine.send(Command::React {
             conversation: group,

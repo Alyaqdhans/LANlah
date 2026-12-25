@@ -38,11 +38,18 @@ impl Lock {
 }
 
 /// Loads the settings. A missing file means a first start; damaged parts fall
-/// back to their defaults.
+/// back to their defaults, and a copy of a damaged file is kept next to it.
 #[must_use]
 pub fn load_settings(paths: &Paths) -> Settings {
-    match fs::read_to_string(paths.settings()) {
-        Ok(text) => Settings::from_toml(&text),
+    let file = paths.settings();
+    match fs::read_to_string(&file) {
+        Ok(text) => {
+            let (settings, is_damaged) = Settings::from_toml(&text);
+            if is_damaged && let Err(error) = fs::copy(&file, file.with_extension("damaged")) {
+                tracing::warn!(%error, "the damaged settings could not be kept");
+            }
+            settings
+        }
         Err(error) => {
             if error.kind() != io::ErrorKind::NotFound {
                 tracing::warn!(%error, "the settings could not be read");
@@ -100,6 +107,17 @@ mod tests {
         fs::write(&path, b"garbage").unwrap();
         assert!(matches!(load_identity(&path), Err(StartError::Identity(_))));
         assert_eq!(fs::read(&path).unwrap(), b"garbage");
+    }
+
+    #[test]
+    fn damaged_settings_are_kept_next_to_the_new_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::within(dir.path());
+        assert_eq!(load_settings(&paths), Settings::default());
+        fs::write(paths.settings(), "[profile]\nname = \"Rayan\"\nhue = blue").unwrap();
+        assert_eq!(load_settings(&paths), Settings::default());
+        let kept = fs::read_to_string(dir.path().join("settings.damaged")).unwrap();
+        assert!(kept.contains("Rayan"));
     }
 
     #[test]

@@ -156,6 +156,12 @@ def build_icons(source):
     # Icons are addressed by code point, and the ligature table is malformed.
     del font["GSUB"]
     cut(font, [codepoints[name] for name in ICONS], [])
+    # It claims that every icon begins at 0, and renderers would move them there.
+    for name in font.getGlyphOrder():
+        width, _ = font["hmtx"][name]
+        glyph = font["glyf"][name]
+        glyph.expand(font["glyf"])
+        font["hmtx"][name] = width, getattr(glyph, "xMin", 0)
     rename(font, "LANlah Icons", "Regular", "Copyright Lucide Contributors, ISC License")
     font.save(HERE / "LANlahIcons.ttf")
 

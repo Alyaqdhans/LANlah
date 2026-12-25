@@ -134,9 +134,10 @@ def main():
     cmap = {point: name_of((point,)) for point in singles | parts} | {STYLE: "empty"}
     font.setupCharacterMap(cmap)
     font.setupGlyf(glyphs)
-    advance = WIDTH + 2 * GAP
-    font.setupHorizontalMetrics(
-        {name: (advance if name in wide or name == ".notdef" else 0, 0) for name in glyphs})
+    # A shape is moved until it begins at the left edge given here.
+    font.setupHorizontalMetrics({
+        name: (WIDTH + 2 * GAP if name in wide or name == ".notdef" else 0, getattr(glyph, "xMin", 0))
+        for name, glyph in glyphs.items()})
     # The same as the font for text, or lines with emoji would sit lower.
     font.setupHorizontalHeader(ascent=ascent, descent=descent)
     font.setupOS2(sTypoAscender=ascent, sTypoDescender=descent, sTypoLineGap=0,

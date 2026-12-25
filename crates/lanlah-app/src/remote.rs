@@ -57,6 +57,8 @@ pub(crate) enum Order {
 
 /// Starts reading orders.
 pub(crate) fn start() {
+    #[cfg(windows)]
+    FOREGROUND.get_or_init(foreground);
     std::thread::spawn(|| {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
             match parse(line.trim_end()) {
@@ -66,6 +68,27 @@ pub(crate) fn start() {
             render::redraw();
         }
     });
+}
+
+/// The window the user was working in before ours opened.
+#[cfg(windows)]
+static FOREGROUND: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn foreground() -> usize {
+    // SAFETY: Has no preconditions.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as usize }
+}
+
+/// Gives the keyboard back to the window the user was working in.
+fn step_back() {
+    #[cfg(windows)]
+    if let Some(&window) = FOREGROUND.get() {
+        // SAFETY: A window that does not exist any more is ignored.
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(window as _);
+        }
+    }
 }
 
 fn steps_mut<T>(work: impl FnOnce(&mut VecDeque<Step>) -> T) -> T {
@@ -197,6 +220,7 @@ struct State {
     /// Where the pointer has been told to be.
     pointer: Option<Point>,
     waits_until: Option<Instant>,
+    has_started: bool,
 }
 
 impl State {
@@ -275,6 +299,9 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         let Event::Window(window::Event::RedrawRequested(now)) = event else {
             return;
         };
+        if !std::mem::replace(&mut state.has_started, true) {
+            step_back();
+        }
         if let Some(until) = state.waits_until.filter(|until| now < until) {
             shell.request_redraw_at(until);
             return;
