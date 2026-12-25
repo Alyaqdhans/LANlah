@@ -320,6 +320,7 @@ impl Attendant {
         }
         self.generation += 1;
         let generation = self.generation;
+        let known = self.troubles[side as usize];
         let lost = {
             let own = self.own.clone();
             move |error: cpal::Error| match error.kind() {
@@ -342,13 +343,17 @@ impl Attendant {
             }
         }
         .map_err(|error| {
-            tracing::warn!(%error, %device, ?side, "a device cannot be opened");
-            match error.kind() {
+            let trouble = match error.kind() {
                 ErrorKind::PermissionDenied => Trouble::Forbidden,
                 ErrorKind::DeviceBusy => Trouble::Busy,
                 ErrorKind::DeviceNotAvailable => Trouble::Missing,
                 _ => Trouble::Broken,
+            };
+            // It is tried again and again, but it only has to be said once.
+            if known != Some(trouble) {
+                tracing::warn!(%error, %device, ?side, "a device cannot be opened");
             }
+            trouble
         })?;
         tracing::info!(%device, ?side, "a device is open");
         (self.news)(news);
