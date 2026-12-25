@@ -5,6 +5,7 @@ Every version of LANlah and what is new in it. Version numbers follow [Semantic 
 ## 0.2.1
 
 - An RPM package for Fedora, Red Hat Enterprise Linux 10, openSUSE and their relatives, for x86-64 and ARM
+- Emoji that are almost black, such as 📞 and 🖤, can be seen in the dark theme
 
 ## 0.2.0
 
