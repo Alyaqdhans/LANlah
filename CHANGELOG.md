@@ -2,6 +2,13 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.2.1
+
+More ways to install.
+
+- An RPM package for Fedora, Red Hat Enterprise Linux 10, openSUSE and their relatives, for x86-64 and ARM
+- An MSI package for Windows computers that somebody looks after: it installs for everybody, asks nothing, and opens the firewall
+
 ## 0.2.0
 
 Talk to each other.

@@ -1,6 +1,6 @@
-; The installer for Windows.
+; The setup for Windows. build.ps1 makes it.
 ;
-;   iscc /DVersion=0.1.0 /DSource=<folder with lanlah.exe> packaging\windows\lanlah.iss
+;   iscc /DVersion=0.1.0 /DSource=<folder with lanlah.exe> /DOutput=<folder> packaging\windows\lanlah.iss
 ;
 ; It installs for the current user without asking for anything. Whoever installs
 ; for everybody can also open the firewall, so that Windows does not ask later.
@@ -10,6 +10,9 @@
 #endif
 #ifndef Source
   #error "Pass the folder with lanlah.exe with /DSource="
+#endif
+#ifndef Output
+  #error "Pass the folder for the setup with /DOutput="
 #endif
 #define Home "https://github.com/Alyaqdhans/LANlah"
 
@@ -30,7 +33,7 @@ PrivilegesRequiredOverridesAllowed=dialog commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
-OutputDir={#Source}
+OutputDir={#Output}
 OutputBaseFilename=LANlah-{#Version}-windows-x64-setup
 SetupIconFile=..\..\assets\icon\lanlah.ico
 UninstallDisplayIcon={app}\lanlah.exe
@@ -52,6 +55,9 @@ ar.Networks=الشبكات:
 en.Firewall=Let people on your networks connect to you (opens the Windows firewall for LANlah)
 ar.Firewall=السماح لمن على شبكاتك بالاتصال بك (يفتح جدار حماية Windows لبرنامج LANlah)
 
+en.Msi=LANlah was installed with the MSI package. Update it with that, or uninstall it first. Your messages stay.
+ar.Msi=ثُبّت LANlah بحزمة MSI. حدّثه بها، أو أزله أولًا. ستبقى رسائلك.
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "firewall"; Description: "{cm:Firewall}"; GroupDescription: "{cm:Networks}"; Check: IsAdminInstallMode
@@ -71,3 +77,12 @@ Filename: "{app}\lanlah.exe"; Description: "{cm:LaunchProgram,LANlah}"; Flags: n
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LANlah"" program=""{app}\lanlah.exe"""; Flags: runhidden; RunOnceId: "Firewall"; Check: IsAdminInstallMode
+
+[Code]
+// Nobody should end up with LANlah twice.
+function InitializeSetup: Boolean;
+begin
+  Result := not IsMsiProductInstalled('{F1C0A2B4-6D0E-4F0B-8B0A-6B2D1A7C9E35}', 0);
+  if not Result then
+    SuppressibleMsgBox(CustomMessage('Msi'), mbError, MB_OK, IDOK);
+end;
