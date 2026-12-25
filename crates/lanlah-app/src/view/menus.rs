@@ -191,7 +191,7 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     }
 
     if let Some(person) = person
-        && app.voice.levels.contains_key(&peer)
+        && app.voice.is_with(peer)
     {
         items.extend(loudness(app, person));
         items.push(space());

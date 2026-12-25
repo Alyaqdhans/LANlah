@@ -21,6 +21,7 @@ use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list;
+use crate::ui::loudness::Loudness;
 use crate::ui::stage::{Speaker, Stage};
 use crate::ui::switchboard::{EDGE, LIST, Socket};
 use crate::ui::theme::{NAME, size};
@@ -128,7 +129,11 @@ fn somebody<'a>(app: &'a App, one: &Participant, letter: f32) -> Speaker<'a, Mes
         content: tile.into(),
         key: list::key(peer.as_bytes()),
         width,
-        loudness: one.loudness,
+        loudness: if one.peer == app.me {
+            app.voice.ears.own.clone()
+        } else {
+            app.voice.ears.of(one.peer)
+        },
         tune: app.voice.voices.calls.contains(&peer).then_some(Tune::Ring),
     }
 }
@@ -153,7 +158,7 @@ fn expected(app: &App, peer: PeerId, letter: f32) -> Speaker<'_, Message> {
         content: content.into(),
         key: list::key(peer.as_bytes()),
         width,
-        loudness: 0.0,
+        loudness: Loudness::default(),
         tune: Some(Tune::Wait),
     }
 }

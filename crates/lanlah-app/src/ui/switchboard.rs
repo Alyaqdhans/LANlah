@@ -20,7 +20,7 @@ use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::bowstring::Tune;
-use super::motion::{GLIDE, PRESS, Pace, Spring, is_allowed};
+use super::motion::{GLIDE, PRESS, Pace, Spring, is_allowed, keep_swinging};
 use super::wire::{BEND, Path, Pen, WIDTH};
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -108,7 +108,12 @@ impl Socket {
 /// How far a string swings to each side for a loudness from 0 to 1. Nothing
 /// moves for breathing, and nobody has to shout to be seen.
 pub(crate) fn sway(loudness: f32, most: f32) -> f32 {
-    ((loudness - 0.3) / 0.5).clamp(0.0, 1.0) * most
+    let share = ((loudness - 0.3) / 0.5).clamp(0.0, 1.0);
+    if share > 0.0 && !is_allowed() {
+        // It only differs from a line on which nothing happens.
+        return 0.6 * most;
+    }
+    share * most
 }
 
 /// What the line says.
@@ -506,6 +511,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         let people = track.iter().flat_map(|track| &track.people);
         let mut swings = HashMap::new();
         let mut plays = false;
+        let mut is_loud = false;
         for footing in people {
             let known = state.swings.remove(&footing.key);
             let mut swing = known.unwrap_or(Spring::at(0.0, PRESS));
@@ -516,6 +522,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
                 plays = true;
             } else {
                 swing.aim(sway(footing.loudness, SWAY));
+                is_loud |= footing.loudness > 0.0;
             }
             swings.insert(footing.key, swing);
         }
@@ -523,16 +530,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         state.track = track;
         if !plays {
             state.tune = None;
-        } else if is_allowed() {
-            shell.request_redraw();
         }
 
         let is_moving = state.laid.is_moving()
             || state.raised.is_moving()
             || state.cut.is_moving()
-            || !state.running.is_empty()
-            || state.swings.values().any(Spring::is_moving);
-        if !is_moving {
+            || !state.running.is_empty();
+        let is_swinging = is_loud || state.swings.values().any(Spring::is_moving);
+        if is_moving {
+            shell.request_redraw();
+        } else if is_swinging || (plays && is_allowed()) {
+            keep_swinging(shell, *now);
+        }
+        if !is_moving && !is_swinging {
             state.pace.rest();
             return;
         }
@@ -547,7 +557,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             message.step(seconds);
         }
         state.running.retain(Spring::is_moving);
-        shell.request_redraw();
     }
 
     fn mouse_interaction(

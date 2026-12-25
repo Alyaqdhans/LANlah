@@ -12,9 +12,11 @@
 //! type TEXT         type text
 //! key NAME          press a key, for instance Enter or ctrl+shift+z
 //! focus             behave as if the window had the focus
+//! behind            behave as if another window had it
 //! wait MS           do nothing for a while
 //! size W H          resize the window
 //! slow N            let everything move N times slower
+//! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
 //! quit              close the window
 //! ```
@@ -22,6 +24,7 @@
 use std::collections::VecDeque;
 use std::io::BufRead;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -40,6 +43,8 @@ use crate::ui::{Element, motion};
 
 /// What still has to happen.
 static STEPS: Mutex<VecDeque<Step>> = Mutex::new(VecDeque::new());
+/// Pictures drawn since they were counted last.
+static DRAWN: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Debug)]
 enum Step {
@@ -47,6 +52,7 @@ enum Step {
     Input(Event),
     Wait(Duration),
     Slow(u32),
+    Count,
     Order(Order),
 }
 
@@ -157,8 +163,10 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             .collect(),
         "key" => vec![key(rest)?],
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
+        "behind" => vec![Step::Input(Event::Window(window::Event::Unfocused))],
         "wait" => vec![Step::Wait(Duration::from_millis(rest.parse().ok()?))],
         "slow" => vec![Step::Slow(rest.parse().ok()?)],
+        "count" => vec![Step::Count],
         "size" => vec![Step::Order(Order::Resize(Size::new(
             *numbers.first()?,
             *numbers.get(1)?,
@@ -338,6 +346,12 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
                 shell.request_redraw();
                 return;
             }
+            Some(Step::Count) => {
+                let pictures = DRAWN.swap(0, Ordering::Relaxed);
+                tracing::info!(pictures, "drawn since the last time");
+                shell.request_redraw();
+                return;
+            }
             Some(Step::Order(order)) => {
                 shell.publish(Message::Remote(order));
                 shell.request_redraw();
@@ -379,6 +393,7 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        DRAWN.fetch_add(1, Ordering::Relaxed);
         let cursor = tree.state.downcast_ref::<State>().cursor(cursor);
         let content = self.content.as_widget();
         content.draw(

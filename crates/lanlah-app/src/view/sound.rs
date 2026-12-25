@@ -47,7 +47,7 @@ fn microphone(app: &App) -> Sections<'_> {
     let gain = Slider::new(ui, 0.0..=200.0, 5.0, voice.gain.into(), |percent| {
         change(Change::Gain(percent as u16))
     });
-    let gain = gain.usual(100.0).sound(app.voice.own.loudness);
+    let gain = gain.usual(100.0).sound(app.voice.ears.microphone.clone());
     let gain = with_number(ui, gain, &format!("{} %", voice.gain));
     let phrase = if app.voice.is_trying {
         Phrase::StopTrial
@@ -296,12 +296,14 @@ fn activation(app: &App) -> Sections<'_> {
             if let Some(threshold) = voice.threshold {
                 let range = Voice::THRESHOLDS;
                 let (least, most) = (f32::from(*range.start()), f32::from(*range.end()));
-                // Loudness counts from -60 decibels to 0.
-                let decibels = (app.voice.own.loudness - 1.0) * 60.0;
                 let slider = Slider::new(ui, least..=most, 1.0, threshold.into(), |decibels| {
                     change(Change::Threshold(Some(decibels as i8)))
                 });
-                let slider = slider.meter(((decibels - least) / (most - least)).clamp(0.0, 1.0));
+                let slider = slider.meter(app.voice.ears.microphone.clone(), move |loudness| {
+                    // Loudness counts from -60 decibels to 0.
+                    let decibels = (loudness - 1.0) * 60.0;
+                    ((decibels - least) / (most - least)).clamp(0.0, 1.0)
+                });
                 let slider = with_number(ui, slider, &format!("{threshold} dB"));
                 let hint = Some(Phrase::LoudEnoughHint);
                 sections.push(setting(app, Phrase::LoudEnough, hint, slider));

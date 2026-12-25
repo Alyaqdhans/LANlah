@@ -23,6 +23,7 @@ use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{Key, List};
+use crate::ui::logo::Logo;
 use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size, wire_color};
 use crate::ui::tile::{Look, Tile};
@@ -758,7 +759,8 @@ fn about(app: &App) -> Sections<'_> {
                 .fill(ui.start()),
         )
         .push(Line::new(version).color(colors.muted).fill(ui.start()));
-    let head = ui.row([logo(72.0), names.into()]).spacing(22.0);
+    let head = ui.row([Logo::new(ui, 56.0).into(), names.into()]);
+    let head = head.spacing(20.0);
     let row = |title: Phrase, value: String, message| {
         let open = word(ui, ui.say(Phrase::OpenFolder), Some(message));
         let texts = texts(ui, ui.say(title), Some(&i18n::isolate(&value)));
@@ -782,11 +784,3 @@ fn about(app: &App) -> Sections<'_> {
 /// What others have made. Twemoji asks to be mentioned, the rest deserves it.
 const CREDITS: &str = "\u{2066}IBM Plex (IBM), Kufam (Wael Morcos, Artur Schmal), Noto Emoji \
      (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, quinn, SQLite, Rust\u{2069}";
-
-/// The logo as it is on the desktop.
-fn logo<'a>(size: f32) -> Element<'a, Message> {
-    iced::widget::image(crate::ui::logo())
-        .width(size)
-        .height(size)
-        .into()
-}

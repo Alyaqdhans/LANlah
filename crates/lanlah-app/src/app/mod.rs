@@ -10,6 +10,7 @@ pub(crate) mod voice;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use iced::advanced::widget::Id;
@@ -331,7 +332,8 @@ impl App {
             events,
             ready,
         } = start;
-        let news = Task::run(batches(events), Message::Engine);
+        let ears = Arc::<voice::Ears>::default();
+        let news = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system::theme().map(Message::SystemTheme);
         let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
             let pause = tokio::time::sleep(PICTURE_AFTER);
@@ -361,7 +363,10 @@ impl App {
             networks: Vec::new(),
             quality: HashMap::new(),
             adapters: None,
-            voice: voice::State::default(),
+            voice: voice::State {
+                ears,
+                ..voice::State::default()
+            },
             open: None,
             shows_details: false,
             is_watching: false,
@@ -778,6 +783,7 @@ impl App {
             }
             WindowEvent::Focused(is_focused) => {
                 self.is_focused = is_focused;
+                motion::step_aside(!is_focused);
                 if is_focused {
                     window::request_user_attention(id, None)
                 } else {
@@ -1445,11 +1451,22 @@ impl App {
 }
 
 /// Turns the events of the engine into a stream that hands over everything that
-/// is waiting at once.
-fn batches(events: UnboundedReceiver<Event>) -> impl stream::Stream<Item = Vec<Event>> {
-    stream::unfold(events, |mut events| async move {
+/// is waiting at once. How loud everybody is goes to the ears.
+fn batches(
+    events: UnboundedReceiver<Event>,
+    ears: Arc<voice::Ears>,
+) -> impl stream::Stream<Item = Vec<Event>> {
+    stream::unfold((events, ears), |(mut events, ears)| async move {
         let mut batch = Vec::new();
-        (events.recv_many(&mut batch, 256).await > 0).then_some((batch, events))
+        loop {
+            if events.recv_many(&mut batch, 256).await == 0 {
+                return None;
+            }
+            batch.retain(|event| !ears.hear(event));
+            if !batch.is_empty() {
+                return Some((batch, (events, ears)));
+            }
+        }
     })
 }
 

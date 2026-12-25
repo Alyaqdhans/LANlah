@@ -22,12 +22,11 @@ remote = []
 
 [dependencies]
 anyhow.workspace = true
+bytemuck.workspace = true
 emojis.workspace = true
 iced = { workspace = true, features = [
     "advanced",
-    "canvas",
     "crisp",
-    "image-without-codecs",
     "linux-theme-detection",
     "tokio",
     "wayland",
@@ -35,7 +34,7 @@ iced = { workspace = true, features = [
     "wgpu-bare",
     "x11",
 ] }
-iced_wgpu = { workspace = true, features = ["default", "geometry", "image", "web-colors"] }
+iced_wgpu = { workspace = true, features = ["default", "web-colors"] }
 jiff.workspace = true
 lanlah-engine.workspace = true
 lexopt.workspace = true

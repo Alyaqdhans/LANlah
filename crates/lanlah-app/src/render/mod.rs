@@ -4,20 +4,36 @@
 //! computer with two adapters that is a guess at best, so this module opens the
 //! adapter itself and wraps iced's own renderer around it.
 
+mod shapes;
+
 use std::borrow::Cow;
 use std::sync::{OnceLock, RwLock};
 
 use iced::advanced::graphics::compositor::{self, Display, Information, SurfaceError, Window};
 use iced::advanced::graphics::error::Reason;
-use iced::advanced::graphics::geometry::frame;
-use iced::advanced::graphics::{self, Mesh, Shell, Viewport, geometry, mesh, text as raw};
+use iced::advanced::graphics::{self, Mesh, Shell, Viewport, mesh, text as raw};
 use iced::advanced::{image, renderer, text};
 use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformation};
+use iced_wgpu::primitive::Renderer as _;
 use iced_wgpu::{primitive, wgpu};
 use lanlah_engine::settings::{Adapter, Backend, Graphics};
 
+use shapes::Shapes;
+
 /// iced's renderer on an adapter of our choice.
-pub(crate) struct Renderer(iced_wgpu::Renderer);
+pub(crate) struct Renderer {
+    inner: iced_wgpu::Renderer,
+    shapes: Shapes,
+}
+
+impl Renderer {
+    fn new(inner: iced_wgpu::Renderer) -> Self {
+        Self {
+            inner,
+            shapes: Shapes::default(),
+        }
+    }
+}
 
 /// What the user asked for, set once before the window opens.
 static WISH: OnceLock<Graphics> = OnceLock::new();
@@ -61,10 +77,6 @@ pub(crate) fn current() -> Option<Gpu> {
 }
 
 /// Asks for a new picture from any thread, without rebuilding the interface.
-#[cfg_attr(
-    not(feature = "remote"),
-    expect(dead_code, reason = "used by the video player")
-)]
 pub(crate) fn redraw() {
     if let Some(shell) = SHELL.get() {
         shell.request_redraw();
@@ -326,7 +338,7 @@ impl compositor::Compositor for Compositor {
     }
 
     fn create_renderer(&self) -> Renderer {
-        Renderer(iced_wgpu::Renderer::new(
+        Renderer::new(iced_wgpu::Renderer::new(
             self.engine.clone(),
             self.settings.default_font,
             self.settings.default_text_size,
@@ -392,7 +404,7 @@ impl compositor::Compositor for Compositor {
         on_pre_present: impl FnOnce(),
     ) -> Result<(), SurfaceError> {
         iced_wgpu::window::compositor::present(
-            &mut renderer.0,
+            &mut renderer.inner,
             surface,
             viewport,
             background_color,
@@ -406,7 +418,7 @@ impl compositor::Compositor for Compositor {
         viewport: &Viewport,
         background_color: Color,
     ) -> Vec<u8> {
-        renderer.0.screenshot(viewport, background_color)
+        renderer.inner.screenshot(viewport, background_color)
     }
 }
 
@@ -418,27 +430,30 @@ impl compositor::Default for Renderer {
 
 impl renderer::Renderer for Renderer {
     fn start_layer(&mut self, bounds: Rectangle) {
-        self.0.start_layer(bounds);
+        self.inner.start_layer(bounds);
     }
 
     fn end_layer(&mut self) {
-        self.0.end_layer();
+        self.inner.end_layer();
     }
 
     fn start_transformation(&mut self, transformation: Transformation) {
-        self.0.start_transformation(transformation);
+        self.inner.start_transformation(transformation);
+        self.shapes.start_transformation(transformation);
     }
 
     fn end_transformation(&mut self) {
-        self.0.end_transformation();
+        self.inner.end_transformation();
+        self.shapes.end_transformation();
     }
 
     fn fill_quad(&mut self, quad: renderer::Quad, background: impl Into<Background>) {
-        self.0.fill_quad(quad, background);
+        self.inner.fill_quad(quad, background);
     }
 
     fn reset(&mut self, new_bounds: Rectangle) {
-        self.0.reset(new_bounds);
+        self.inner.reset(new_bounds);
+        self.shapes.reset();
     }
 
     fn allocate_image(
@@ -446,7 +461,7 @@ impl renderer::Renderer for Renderer {
         handle: &image::Handle,
         callback: impl FnOnce(Result<image::Allocation, image::Error>) + Send + 'static,
     ) {
-        self.0.allocate_image(handle, callback);
+        self.inner.allocate_image(handle, callback);
     }
 }
 
@@ -465,11 +480,11 @@ impl text::Renderer for Renderer {
     const SCROLL_RIGHT_ICON: char = <iced_wgpu::Renderer as text::Renderer>::SCROLL_RIGHT_ICON;
 
     fn default_font(&self) -> Font {
-        self.0.default_font()
+        self.inner.default_font()
     }
 
     fn default_size(&self) -> Pixels {
-        self.0.default_size()
+        self.inner.default_size()
     }
 
     fn fill_paragraph(
@@ -479,7 +494,8 @@ impl text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
-        self.0.fill_paragraph(text, position, color, clip_bounds);
+        self.inner
+            .fill_paragraph(text, position, color, clip_bounds);
     }
 
     fn fill_editor(
@@ -489,7 +505,7 @@ impl text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
-        self.0.fill_editor(editor, position, color, clip_bounds);
+        self.inner.fill_editor(editor, position, color, clip_bounds);
     }
 
     fn fill_text(
@@ -499,58 +515,40 @@ impl text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
-        self.0.fill_text(text, position, color, clip_bounds);
+        self.inner.fill_text(text, position, color, clip_bounds);
     }
 }
 
 impl raw::Renderer for Renderer {
     fn fill_raw(&mut self, raw: raw::Raw) {
-        self.0.fill_raw(raw);
-    }
-}
-
-impl image::Renderer for Renderer {
-    type Handle = image::Handle;
-
-    fn load_image(&self, handle: &image::Handle) -> Result<image::Allocation, image::Error> {
-        self.0.load_image(handle)
-    }
-
-    fn measure_image(&self, handle: &image::Handle) -> Option<Size<u32>> {
-        self.0.measure_image(handle)
-    }
-
-    fn draw_image(&mut self, image: image::Image, bounds: Rectangle, clip_bounds: Rectangle) {
-        self.0.draw_image(image, bounds, clip_bounds);
+        self.inner.fill_raw(raw);
     }
 }
 
 impl mesh::Renderer for Renderer {
     fn draw_mesh(&mut self, mesh: Mesh) {
-        self.0.draw_mesh(mesh);
+        match mesh {
+            Mesh::Solid {
+                buffers,
+                transformation,
+                clip_bounds,
+            } => {
+                let shape = self.shapes.add(&buffers, transformation);
+                self.inner
+                    .draw_primitive(clip_bounds * transformation, shape);
+            }
+            Mesh::Gradient { .. } => self.inner.draw_mesh(mesh),
+        }
     }
 
     fn draw_mesh_cache(&mut self, cache: mesh::Cache) {
-        self.0.draw_mesh_cache(cache);
-    }
-}
-
-impl geometry::Renderer for Renderer {
-    type Geometry = <iced_wgpu::Renderer as geometry::Renderer>::Geometry;
-    type Frame = <iced_wgpu::Renderer as geometry::Renderer>::Frame;
-
-    fn new_frame(&self, bounds: Rectangle) -> Self::Frame {
-        self.0.new_frame(bounds)
-    }
-
-    fn draw_geometry(&mut self, geometry: Self::Geometry) {
-        self.0.draw_geometry(geometry);
+        self.inner.draw_mesh_cache(cache);
     }
 }
 
 impl primitive::Renderer for Renderer {
     fn draw_primitive(&mut self, bounds: Rectangle, primitive: impl primitive::Primitive) {
-        self.0.draw_primitive(bounds, primitive);
+        self.inner.draw_primitive(bounds, primitive);
     }
 }
 
@@ -562,11 +560,11 @@ impl renderer::Headless for Renderer {
     ) -> Option<Self> {
         type Inner = iced_wgpu::Renderer;
         let inner = <Inner as renderer::Headless>::new(default_font, default_text_size, backend);
-        inner.await.map(Self)
+        inner.await.map(Self::new)
     }
 
     fn name(&self) -> String {
-        renderer::Headless::name(&self.0)
+        renderer::Headless::name(&self.inner)
     }
 
     fn screenshot(
@@ -575,15 +573,9 @@ impl renderer::Headless for Renderer {
         scale_factor: f32,
         background_color: Color,
     ) -> Vec<u8> {
-        renderer::Headless::screenshot(&mut self.0, size, scale_factor, background_color)
+        renderer::Headless::screenshot(&mut self.inner, size, scale_factor, background_color)
     }
 }
-
-/// Makes sure the frame type can be drawn on, which the canvas widget requires.
-const _: fn() = || {
-    fn drawable<F: frame::Backend>() {}
-    drawable::<<Renderer as geometry::Renderer>::Frame>();
-};
 
 #[cfg(test)]
 mod tests {

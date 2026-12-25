@@ -6,7 +6,7 @@ use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, window};
 
-use super::motion::is_allowed;
+use super::motion::{is_allowed, keep_swinging};
 use super::wire::{Path, Pen, WIDTH};
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -117,7 +117,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Bowstring {
             let seconds = now.saturating_duration_since(began).as_secs_f32();
             state.strength = Tune::Ring.strength(seconds);
             if is_allowed() {
-                shell.request_redraw();
+                keep_swinging(shell, *now);
             }
         }
     }

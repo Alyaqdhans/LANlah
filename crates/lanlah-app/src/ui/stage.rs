@@ -7,6 +7,7 @@ use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector};
 
 use super::Element;
 use super::bowstring::Tune;
+use super::loudness::Loudness;
 use super::switchboard::{Footing, Socket, Track};
 use super::wire::WIDTH;
 use crate::render::Renderer;
@@ -25,8 +26,8 @@ pub(crate) struct Speaker<'a, Message> {
     pub(crate) key: u64,
     /// Width of the letter, which stands where reading starts.
     pub(crate) width: f32,
-    /// How loud they are, from 0 to 1.
-    pub(crate) loudness: f32,
+    /// How loud they are while they talk.
+    pub(crate) loudness: Loudness,
     /// What the line plays below them while nobody has answered.
     pub(crate) tune: Option<Tune>,
 }
@@ -35,7 +36,7 @@ pub(crate) struct Speaker<'a, Message> {
 pub(crate) struct Stage<'a, Message> {
     /// Everybody, and last what stands at the end.
     items: Vec<Element<'a, Message>>,
-    footings: Vec<(u64, f32, f32, Option<Tune>)>,
+    footings: Vec<(u64, f32, Loudness, Option<Tune>)>,
     /// Where the line passes, from the top.
     stand: f32,
     rtl: bool,
@@ -166,7 +167,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
             .footings
             .iter()
             .zip(layout.children())
-            .map(|(&(key, width, loudness, tune), layout)| {
+            .map(|((key, width, loudness, tune), layout)| {
                 let place = layout.bounds();
                 let start = if self.rtl {
                     place.x + place.width - width
@@ -174,11 +175,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
                     place.x
                 };
                 Footing {
-                    key,
+                    key: *key,
                     from: start - ROOM,
                     to: start + width + ROOM,
-                    loudness,
-                    tune,
+                    loudness: loudness.get(),
+                    tune: *tune,
                 }
             })
             .collect();

@@ -106,16 +106,11 @@ fn own_card(app: &App) -> Element<'_, Message> {
         .size(size::SMALL)
         .color(ui.colors.muted)
         .fill(ui.start());
-    let loudness = if app.voice.own.is_talking {
-        app.voice.own.loudness
-    } else {
-        0.0
-    };
     let who = ui
         .row([
             standing(app, app.me, 34.0)
                 .width(COLUMN)
-                .sound(loudness)
+                .sound(app.voice.ears.own.clone())
                 .into(),
             Column::new().push(name).push(status).into(),
         ])

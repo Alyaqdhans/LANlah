@@ -65,7 +65,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     let settings = load_settings(&paths);
     render::wish(settings.graphics.clone());
     #[cfg(not(feature = "remote"))]
-    let hardware = Hardware::Real;
+    let hardware = lanlah_engine::Hardware::Real;
     #[cfg(feature = "remote")]
     let hardware = remote::hardware();
     let (engine, mut events) = Engine::start_with(paths.clone(), settings.clone(), hardware)?;

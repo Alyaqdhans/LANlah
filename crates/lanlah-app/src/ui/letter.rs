@@ -19,7 +19,8 @@ use lanlah_engine::wire::control::Availability;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::fonts::has_emblem;
-use super::motion::{PRESS, Pace, Spring};
+use super::loudness::Loudness;
+use super::motion::{PRESS, Pace, Spring, keep_swinging};
 use super::shaped::with_fonts;
 use super::switchboard::sway;
 use super::theme::{DISPLAY, EMBLEM, EMOJI, LOUD, NAME};
@@ -47,8 +48,8 @@ pub(crate) struct Letter {
     color: Option<Color>,
     /// Which part of the line is below, and in which colour.
     line: Option<(Availability, Color)>,
-    /// How loud whoever stands there is, from 0 to 1.
-    sound: f32,
+    /// How loud whoever stands there is.
+    sound: Option<Loudness>,
     footing: Footing,
     rtl: bool,
 }
@@ -92,7 +93,7 @@ impl Letter {
             width: size,
             color: None,
             line: None,
-            sound: 0.0,
+            sound: None,
             footing: Footing::Hangs,
             rtl: ui.rtl(),
         }
@@ -123,8 +124,8 @@ impl Letter {
     }
 
     /// Lets the line below swing with a voice.
-    pub(crate) fn sound(mut self, loudness: f32) -> Self {
-        self.sound = loudness;
+    pub(crate) fn sound(mut self, loudness: Loudness) -> Self {
+        self.sound = Some(loudness);
         self
     }
 
@@ -340,12 +341,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
             return;
         };
         let state = tree.state.downcast_mut::<State>();
-        state.swing.aim(sway(self.sound, SWAY));
+        let loudness = self.sound.as_ref().map_or(0.0, Loudness::get);
+        state.swing.aim(sway(loudness, SWAY));
         if state.swing.is_moving() {
             state.swing.step(state.pace.tick(*now));
-            shell.request_redraw();
         } else {
             state.pace.rest();
+        }
+        if loudness > 0.0 || state.swing.is_moving() {
+            keep_swinging(shell, *now);
         }
     }
 

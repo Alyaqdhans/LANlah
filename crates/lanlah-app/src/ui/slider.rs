@@ -5,7 +5,8 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, window};
 
-use super::motion::{PRESS, Pace, Spring};
+use super::loudness::Loudness;
+use super::motion::{PRESS, Pace, Spring, keep_swinging};
 use super::switchboard::sway;
 use super::wire::{Path, Pen, THIN, WIDTH};
 use super::{Element, Ui};
@@ -27,9 +28,9 @@ pub(crate) struct Slider<'a, Message> {
     value: f32,
     width: Length,
     /// Loudness of what the value is about.
-    sound: f32,
-    /// How far something comes that is compared to the value, from 0 to 1.
-    meter: Option<f32>,
+    sound: Loudness,
+    /// How far a sound comes that is compared to the value, from 0 to 1.
+    meter: Option<Box<dyn Fn(f32) -> f32 + 'a>>,
     /// A value that is easy to find again.
     usual: Option<f32>,
     on_change: Box<dyn Fn(f32) -> Message + 'a>,
@@ -53,7 +54,7 @@ impl<'a, Message> Slider<'a, Message> {
             step,
             value,
             width: Length::Fixed(220.0),
-            sound: 0.0,
+            sound: Loudness::default(),
             meter: None,
             usual: None,
             on_change: Box::new(on_change),
@@ -69,16 +70,17 @@ impl<'a, Message> Slider<'a, Message> {
         self
     }
 
-    /// Lets the wire swing with a loudness from 0 to 1.
-    pub(crate) fn sound(mut self, loudness: f32) -> Self {
+    /// Lets the wire swing with a sound.
+    pub(crate) fn sound(mut self, loudness: Loudness) -> Self {
         self.sound = loudness;
         self
     }
 
-    /// Fills the wire up to where something comes at the moment, instead of up
-    /// to the bead.
-    pub(crate) fn meter(mut self, share: f32) -> Self {
-        self.meter = Some(share);
+    /// Fills the wire up to where a sound comes at the moment, instead of up to
+    /// the bead. `share` translates its loudness to a place on the wire.
+    pub(crate) fn meter(mut self, loudness: Loudness, share: impl Fn(f32) -> f32 + 'a) -> Self {
+        self.sound = loudness;
+        self.meter = Some(Box::new(share));
         self
     }
 
@@ -188,17 +190,25 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
                 } else {
                     state.place.aim(self.share());
                 }
-                state.swing.aim(sway(self.sound, SWAY));
-                state.fill.aim(self.meter.unwrap_or(0.0));
+                let loudness = self.sound.get();
+                if let Some(share) = &self.meter {
+                    state.fill.aim(share(loudness));
+                } else {
+                    state.swing.aim(sway(loudness, SWAY));
+                }
                 let springs = [&mut state.place, &mut state.fill, &mut state.swing];
                 if springs.iter().any(|spring| spring.is_moving()) {
                     let seconds = state.pace.tick(*now);
                     for spring in springs {
                         spring.step(seconds);
                     }
-                    shell.request_redraw();
                 } else {
                     state.pace.rest();
+                }
+                if state.place.is_moving() {
+                    shell.request_redraw();
+                } else if loudness > 0.0 || state.fill.is_moving() || state.swing.is_moving() {
+                    keep_swinging(shell, *now);
                 }
             }
             _ => {}

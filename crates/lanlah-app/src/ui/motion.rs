@@ -7,7 +7,9 @@
 
 use std::f32::consts::TAU;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
+use iced::advanced::Shell;
 use iced::time::Instant;
 
 /// How long it takes to give way under a finger, in seconds.
@@ -24,6 +26,10 @@ const FIRST_STEP: f32 = 1.0 / 60.0;
 /// The longest step between two pictures. After a pause, movement continues
 /// where it was instead of skipping ahead.
 const LONGEST_STEP: f32 = 0.034;
+/// Time between two pictures of something that swings by itself.
+const SWING: Duration = Duration::from_millis(16);
+/// The same while the user is busy with another window.
+const SWING_ASIDE: Duration = Duration::from_millis(66);
 
 /// Whether everything arrives at once.
 static IS_STILL: AtomicBool = AtomicBool::new(false);
@@ -36,6 +42,26 @@ pub(crate) fn allow(on: bool) {
 /// Whether things move.
 pub(crate) fn is_allowed() -> bool {
     !IS_STILL.load(Ordering::Relaxed)
+}
+
+/// Whether the user is busy with another window.
+static IS_ASIDE: AtomicBool = AtomicBool::new(false);
+
+/// Tells everything that swings whether the user is busy with another window.
+pub(crate) fn step_aside(is_aside: bool) {
+    IS_ASIDE.store(is_aside, Ordering::Relaxed);
+}
+
+/// Asks for the next picture of something that may swing for hours. It takes
+/// fewer pictures than something that follows a finger, and leaves the computer
+/// alone while the user is busy with another window, for instance a game.
+pub(crate) fn keep_swinging<Message>(shell: &mut Shell<'_, Message>, now: Instant) {
+    let pause = if IS_ASIDE.load(Ordering::Relaxed) || !is_allowed() {
+        SWING_ASIDE
+    } else {
+        SWING
+    };
+    shell.request_redraw_at(now + pause);
 }
 
 /// How many times slower than usual everything moves, so that tests can look at
@@ -212,11 +238,8 @@ mod tests {
         let now = Instant::now();
         assert_eq!(pace.tick(now), FIRST_STEP);
         assert_eq!(pace.tick(now), 0.0);
-        let later = now + std::time::Duration::from_millis(10);
+        let later = now + Duration::from_millis(10);
         assert!((pace.tick(later) - 0.01).abs() < 1e-6);
-        assert_eq!(
-            pace.tick(later + std::time::Duration::from_secs(9)),
-            LONGEST_STEP
-        );
+        assert_eq!(pace.tick(later + Duration::from_secs(9)), LONGEST_STEP);
     }
 }

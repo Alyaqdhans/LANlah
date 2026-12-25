@@ -2,6 +2,7 @@
 //! about it.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iced::keyboard::{self, key::Physical};
@@ -15,6 +16,8 @@ use lanlah_engine::{Command, Devices, Event, Level, Reception, Side, Trouble, Vo
 
 use super::preferences::{Action as Preference, Change};
 use super::{App, Message};
+use crate::render;
+use crate::ui::loudness::Loudness;
 
 /// Something the user does about voices.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,8 +48,7 @@ pub(crate) enum Action {
 #[derive(Debug, Default)]
 pub(crate) struct State {
     pub(crate) voices: Voices,
-    pub(crate) own: Level,
-    pub(crate) levels: HashMap<PeerId, Level>,
+    pub(crate) ears: Arc<Ears>,
     pub(crate) receptions: HashMap<PeerId, Reception>,
     pub(crate) devices: Option<Devices>,
     pub(crate) troubles: HashMap<Side, Trouble>,
@@ -56,6 +58,59 @@ pub(crate) struct State {
     pub(crate) is_catching: bool,
 }
 
+/// How loud everybody is. It changes many times a second, so whoever receives
+/// the news of the engine writes it here, and the application is not bothered.
+#[derive(Debug, Default)]
+pub(crate) struct Ears {
+    /// Whatever the microphone picks up.
+    pub(crate) microphone: Loudness,
+    /// The user while they talk.
+    pub(crate) own: Loudness,
+    others: Mutex<HashMap<PeerId, Loudness>>,
+}
+
+impl Ears {
+    /// Somebody else while they talk.
+    pub(crate) fn of(&self, peer: PeerId) -> Loudness {
+        let mut others = self.others.lock().unwrap_or_else(PoisonError::into_inner);
+        others.entry(peer).or_default().clone()
+    }
+
+    /// Takes in how loud everybody is. Returns whether this was what the event
+    /// is about.
+    pub(super) fn hear(&self, event: &Event) -> bool {
+        let Event::Levels { own, others } = event else {
+            return false;
+        };
+        let talks = |level: &Level| {
+            if level.is_talking {
+                level.loudness
+            } else {
+                0.0
+            }
+        };
+        let mut has_begun = self.microphone.set(own.loudness);
+        has_begun |= self.own.set(talks(own));
+        for (peer, level) in others {
+            has_begun |= self.of(*peer).set(talks(level));
+        }
+        if has_begun {
+            render::redraw();
+        }
+        true
+    }
+
+    /// Nobody is heard any more.
+    fn close(&self) {
+        self.microphone.set(0.0);
+        self.own.set(0.0);
+        let others = self.others.lock().unwrap_or_else(PoisonError::into_inner);
+        for loudness in others.values() {
+            loudness.set(0.0);
+        }
+    }
+}
+
 /// Somebody who takes part in a voice.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Participant {
@@ -63,14 +118,22 @@ pub(crate) struct Participant {
     pub(crate) participation: Participation,
     /// Whether their connection is gone right now.
     pub(crate) is_lost: bool,
-    /// How loud they are, from 0 to 1. Only known where the user takes part.
-    pub(crate) loudness: f32,
 }
 
 impl State {
     /// Where the user takes part.
     pub(crate) fn place(&self) -> Option<ConversationId> {
         self.voices.own.map(|own| own.conversation)
+    }
+
+    /// Whether the user hears somebody, or would if they said something.
+    pub(crate) fn is_with(&self, peer: PeerId) -> bool {
+        let is_here =
+            |participation: &Participation| self.place() == Some(participation.conversation);
+        self.voices
+            .others
+            .iter()
+            .any(|(other, participation, _)| *other == peer && is_here(participation))
     }
 
     /// How long the user has been there.
@@ -98,17 +161,15 @@ impl App {
             peer: self.me,
             participation,
             is_lost: false,
-            loudness: loudness(self.voice.own),
         });
-        let others = voices.others.iter().map(|&(peer, participation, is_lost)| {
-            let level = self.voice.levels.get(&peer).copied().unwrap_or_default();
-            Participant {
+        let others = voices
+            .others
+            .iter()
+            .map(|&(peer, participation, is_lost)| Participant {
                 peer,
                 participation,
                 is_lost,
-                loudness: loudness(level),
-            }
-        });
+            });
         let mut all: Vec<Participant> = others
             .chain(own)
             .filter(|one| one.participation.conversation == conversation)
@@ -165,8 +226,10 @@ impl App {
             }
             Action::Try => {
                 self.voice.is_trying = !self.voice.is_trying;
-                self.voice.own = Level::default();
                 self.send(Command::TryMicrophone(self.voice.is_trying));
+                if self.voice.voices.own.is_none() {
+                    self.voice.ears.close();
+                }
             }
             Action::Catch => self.voice.is_catching = !self.voice.is_catching,
             Action::Key(key, is_down) if self.voice.is_catching => {
@@ -213,11 +276,8 @@ impl App {
                     .iter()
                     .any(|peer| !state.voices.calls.contains(peer));
                 if voices.own.is_none() {
-                    state.levels.clear();
                     state.receptions.clear();
-                    if !state.is_trying {
-                        state.own = Level::default();
-                    }
+                    state.ears.close();
                 }
                 state.voices = *voices;
                 self.watch();
@@ -225,10 +285,6 @@ impl App {
                     let urgent = Some(UserAttention::Critical);
                     return Ok(window::request_user_attention(window, urgent));
                 }
-            }
-            Event::Levels { own, others } => {
-                state.own = own;
-                state.levels = others.into_iter().collect();
             }
             Event::Receptions(receptions) => {
                 state.receptions = receptions.into_iter().collect();
@@ -243,15 +299,6 @@ impl App {
             other => return Err(other),
         }
         Ok(Task::none())
-    }
-}
-
-/// How loud somebody is while they talk. Everything else is not a voice.
-fn loudness(level: Level) -> f32 {
-    if level.is_talking {
-        level.loudness
-    } else {
-        0.0
     }
 }
 
