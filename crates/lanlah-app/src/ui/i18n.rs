@@ -153,6 +153,19 @@ phrases! {
     MicrophoneTrouble: "The microphone does not work", "الميكروفون لا يعمل";
     SpeakersTrouble: "The speakers do not work", "السماعات لا تعمل";
 
+    // Shows
+    Watch: "Watch", "شاهد";
+    StopWatching: "Stop watching", "إيقاف المشاهدة";
+    StopShowing: "Stop showing", "إيقاف العرض";
+    ShowsScreen: "Shows a screen", "يعرض شاشته";
+    ShowsWindow: "Shows a window", "يعرض نافذة";
+    NobodyWatches: "Nobody watches yet", "لا أحد يشاهد بعد";
+    FillScreen: "Fill the screen", "ملء الشاشة";
+    LeaveFullScreen: "Back to the window", "العودة إلى النافذة";
+    ShowNumbers: "How well it arrives", "جودة الوصول";
+    PerSecond: "{a} per second", "{a} في الثانية";
+    ShowFailed: "This cannot be shown any more", "لم يعد عرض هذا ممكنًا";
+
     // What happened in a group
     CreatedByYou: "You created the group", "أنشأت المجموعة";
     CreatedBy: "{a} created the group", "أنشأ {a} المجموعة";
@@ -433,6 +446,7 @@ pub(crate) fn duration(seconds: u64) -> String {
 pub(crate) enum Counted {
     Members,
     Online,
+    Viewers,
     NewMessages,
     Minutes,
     Hours,
@@ -456,6 +470,16 @@ impl Counted {
                     "{} على الخط",
                     "{} على الخط",
                     "{} على الخط",
+                ],
+            ),
+            Self::Viewers => (
+                ["1 watches", "{} watch"],
+                [
+                    "شخص واحد يشاهد",
+                    "شخصان يشاهدان",
+                    "{} أشخاص يشاهدون",
+                    "{} شخصًا يشاهدون",
+                    "{} شخص يشاهدون",
                 ],
             ),
             Self::NewMessages => (

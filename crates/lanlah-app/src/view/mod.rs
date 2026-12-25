@@ -10,6 +10,7 @@ mod home;
 mod menus;
 mod post;
 mod settings;
+mod show;
 mod sidebar;
 mod sound;
 mod voice;
@@ -65,6 +66,9 @@ pub(crate) fn root(app: &App) -> Element<'_, Message> {
     }
     if let Some((menu, place)) = &app.menu {
         layers.push(menus::view(app, menu, *place));
+    }
+    if let Some(cinema) = show::filled_screen(app) {
+        layers = vec![cinema];
     }
     if !app.toasts.is_empty() {
         layers.push(toasts(app));

@@ -6,6 +6,7 @@
 pub(crate) mod chat;
 pub(crate) mod dialog;
 pub(crate) mod preferences;
+pub(crate) mod show;
 pub(crate) mod voice;
 
 use std::collections::HashMap;
@@ -162,6 +163,8 @@ pub(crate) enum Shortcut {
 pub(crate) enum WindowEvent {
     Opened(f32),
     Resized(f32),
+    /// How many pixels a unit has.
+    Rescaled(f32),
     Focused(bool),
     CloseRequested,
 }
@@ -202,6 +205,7 @@ pub(crate) enum Message {
     Dialog(dialog::Action),
     Preferences(preferences::Action),
     Voice(voice::Action),
+    Show(show::Action),
 
     Copy(String),
     OpenLink(String),
@@ -273,6 +277,7 @@ pub(crate) struct App {
     pub(crate) quality: HashMap<PeerId, Quality>,
     pub(crate) adapters: Option<Vec<Gpu>>,
     pub(crate) voice: voice::State,
+    pub(crate) show: show::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -295,6 +300,8 @@ pub(crate) struct App {
     pub(crate) window: Option<window::Id>,
     /// Width of the window as if the size of everything were 100%.
     full_width: f32,
+    /// Pixels per unit, if the size of everything were 100%.
+    full_density: f32,
     is_focused: bool,
     system_is_dark: bool,
 }
@@ -367,6 +374,7 @@ impl App {
                 ears,
                 ..voice::State::default()
             },
+            show: show::State::default(),
             open: None,
             shows_details: false,
             is_watching: false,
@@ -385,6 +393,7 @@ impl App {
             introduction: Draft::with(MAX_NAME, &user_name()),
             window: None,
             full_width: SIZE.width,
+            full_density: 1.0,
             is_focused: true,
             system_is_dark: true,
             settings,
@@ -413,6 +422,11 @@ impl App {
     /// The width of the window in the units of the interface.
     pub(crate) fn width(&self) -> f32 {
         self.full_width / self.scale()
+    }
+
+    /// Pixels of the screen per unit of the interface.
+    pub(crate) fn density(&self) -> f32 {
+        self.full_density * self.scale()
     }
 
     /// Whether the user still has to introduce themselves.
@@ -608,6 +622,7 @@ impl App {
             Message::Dialog(action) => self.handle_dialog(action),
             Message::Preferences(action) => self.handle_preferences(action),
             Message::Voice(action) => self.handle_voice(action),
+            Message::Show(action) => self.handle_show(action),
 
             Message::Copy(text) => {
                 self.menu = None;
@@ -769,16 +784,22 @@ impl App {
         match event {
             WindowEvent::Opened(width) => {
                 self.full_width = width * self.scale();
+                let density = window::scale_factor(id)
+                    .map(move |factor| Message::Window(id, WindowEvent::Rescaled(factor)));
                 if self.is_new() {
                     // Typing replaces the suggestion.
                     self.introduction.select_all();
-                    operation::focus(FieldName::Name.id())
+                    Task::batch([density, operation::focus(FieldName::Name.id())])
                 } else {
-                    Task::none()
+                    density
                 }
             }
             WindowEvent::Resized(width) => {
                 self.full_width = width * self.scale();
+                Task::none()
+            }
+            WindowEvent::Rescaled(factor) => {
+                self.full_density = factor;
                 Task::none()
             }
             WindowEvent::Focused(is_focused) => {
@@ -797,6 +818,9 @@ impl App {
     fn handle_shortcut(&mut self, shortcut: Shortcut) -> Task<Message> {
         match shortcut {
             Shortcut::Escape => {
+                if let Some(task) = self.leave_full_screen() {
+                    return task;
+                }
                 if self.voice.is_catching {
                     self.voice.is_catching = false;
                     return Task::none();
@@ -881,6 +905,10 @@ impl App {
             Ok(task) => return task,
             Err(event) => event,
         };
+        let event = match self.hear_show(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
         match event {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
@@ -954,6 +982,7 @@ impl App {
                     Notice::Declined(peer) => about(Phrase::CallDeclined, peer),
                     Notice::NoAnswer(peer) => about(Phrase::NoAnswer, peer),
                     Notice::NoVoice(peer) => about(Phrase::NoVoice, peer),
+                    Notice::ShowFailed(_) => self.ui.say(Phrase::ShowFailed).to_owned(),
                     _ => self.ui.say(Phrase::NoticeStorage).to_owned(),
                 };
                 return self.toast(Tone::Bad, text);
@@ -1485,6 +1514,9 @@ pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) ->
         }
         Input::Window(window::Event::Resized(size)) => {
             about_window(WindowEvent::Resized(size.width))
+        }
+        Input::Window(window::Event::Rescaled(factor)) => {
+            about_window(WindowEvent::Rescaled(factor))
         }
         Input::Window(window::Event::Focused) => about_window(WindowEvent::Focused(true)),
         Input::Window(window::Event::Unfocused) => about_window(WindowEvent::Focused(false)),

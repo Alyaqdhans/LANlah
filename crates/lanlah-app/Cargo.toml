@@ -18,7 +18,7 @@ path = "src/main.rs"
 
 [features]
 # Lets tests drive the window through standard input. Never part of a release.
-remote = []
+remote = ["lanlah-engine/software"]
 
 [dependencies]
 anyhow.workspace = true
