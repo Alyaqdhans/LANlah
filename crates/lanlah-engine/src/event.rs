@@ -1,0 +1,172 @@
+//! What the engine tells an interface.
+
+use std::net::SocketAddr;
+
+use lanlah_net::{Network, NetworkKind, Quality};
+use lanlah_store::{Conversation, Entry, PeerPreferences, PeerRecord};
+use lanlah_wire::control::{Availability, Presence, Profile};
+use lanlah_wire::id::{ConversationId, PeerId};
+use lanlah_wire::op::Timestamp;
+
+use crate::Part;
+
+/// How somebody is connected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Connection {
+    /// Where they are.
+    pub address: SocketAddr,
+    /// The kind of network that leads there.
+    pub kind: NetworkKind,
+}
+
+/// Somebody else.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Person {
+    /// Who it is.
+    pub id: PeerId,
+    /// How they present themselves.
+    pub profile: Profile,
+    /// Whether they want to be reached.
+    pub presence: Presence,
+    /// Local choices about them.
+    pub preferences: PeerPreferences,
+    /// How they are connected right now.
+    pub connection: Option<Connection>,
+    /// Version of their client.
+    pub version: Option<String>,
+    /// When they were last connected.
+    pub last_seen: Timestamp,
+}
+
+impl Person {
+    pub(crate) fn stranger(id: PeerId) -> Self {
+        Self {
+            id,
+            profile: Profile {
+                hue: id.hue(),
+                ..Profile::default()
+            },
+            presence: Presence::default(),
+            preferences: PeerPreferences::default(),
+            connection: None,
+            version: None,
+            last_seen: Timestamp::default(),
+        }
+    }
+
+    pub(crate) fn remembered(record: &PeerRecord) -> Self {
+        let mut person = Self::stranger(record.id);
+        if !record.profile.name.is_empty() {
+            person.profile = record.profile.clone();
+        }
+        person.preferences = record.preferences.clone();
+        person.last_seen = record.last_seen;
+        person
+    }
+
+    /// The name to show: the user's own nickname for them, the name they chose,
+    /// or a short form of their identity.
+    #[must_use]
+    pub fn name(&self) -> String {
+        self.preferences
+            .nickname
+            .clone()
+            .filter(|nickname| !nickname.is_empty())
+            .or_else(|| (!self.profile.name.is_empty()).then(|| self.profile.name.clone()))
+            .unwrap_or_else(|| self.id.short())
+    }
+
+    /// Their availability as far as they want it known, or `None` when they
+    /// appear offline.
+    #[must_use]
+    pub fn availability(&self) -> Option<Availability> {
+        (self.connection.is_some() && self.presence.availability != Availability::Hidden)
+            .then_some(self.presence.availability)
+    }
+}
+
+/// Everything an interface needs to get going.
+#[derive(Clone, Debug)]
+pub struct Ready {
+    /// Who the user is.
+    pub me: PeerId,
+    /// Port that accepts connections.
+    pub port: u16,
+    /// Everybody known.
+    pub people: Vec<Person>,
+    /// All conversations, the most recent ones first.
+    pub conversations: Vec<Conversation>,
+}
+
+/// Something worth telling the user in passing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Notice {
+    /// The user is not a member of the conversation (any more).
+    NotMember,
+    /// The text is empty or too long.
+    OutOfLimits,
+    /// The database reported an error.
+    StorageFailed(String),
+    /// The settings could not be stored.
+    SettingsFailed(String),
+}
+
+/// Something changed.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub enum Event {
+    /// The client is running.
+    Ready(Box<Ready>),
+    /// Somebody is new or changed.
+    Person(Box<Person>),
+    /// A conversation is new or changed.
+    Conversation(Box<Conversation>),
+    /// The user asked for this conversation; show it.
+    Opened(ConversationId),
+    /// Entries that were asked for, oldest first.
+    History {
+        /// Where they belong.
+        conversation: ConversationId,
+        /// The entries.
+        entries: Vec<Entry>,
+        /// What was asked for.
+        part: Part,
+        /// Whether there is something older than these entries.
+        older: bool,
+        /// Whether there is something newer than these entries.
+        newer: bool,
+    },
+    /// Entries are new or changed.
+    Entries {
+        /// Where they belong.
+        conversation: ConversationId,
+        /// New ones, oldest first.
+        added: Vec<Entry>,
+        /// Changed ones.
+        changed: Vec<Entry>,
+    },
+    /// So much changed that the conversation should be loaded again.
+    Reload(ConversationId),
+    /// Messages that were pinned, oldest first.
+    Pinned(ConversationId, Vec<Entry>),
+    /// Messages that match a search, newest first.
+    Found {
+        /// What was searched for.
+        query: String,
+        /// Where it was searched.
+        conversation: Option<ConversationId>,
+        /// The matches.
+        entries: Vec<Entry>,
+    },
+    /// Somebody is writing.
+    Typing(ConversationId, PeerId),
+    /// Somebody has read a conversation up to a point in time.
+    Seen(ConversationId, PeerId, Timestamp),
+    /// The networks this computer is attached to.
+    Networks(Vec<Network>),
+    /// How well connections perform.
+    Quality(Vec<(PeerId, Quality)>),
+    /// Something worth telling the user in passing.
+    Notice(Notice),
+}

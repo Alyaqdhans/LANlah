@@ -1,0 +1,141 @@
+//! Everything LANlah does, without its user interface.
+//!
+//! [`Engine::start`] runs the whole client on threads of its own. An interface
+//! sends it [`Command`]s and shows what its [`Event`]s say. Nothing in here
+//! waits for the interface, and the interface never waits for the engine, so
+//! neither a slow network nor a slow disk can make the window stutter.
+
+mod actor;
+mod command;
+mod event;
+mod files;
+mod paths;
+pub mod settings;
+
+#[cfg(test)]
+mod tests;
+
+use std::io;
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use lanlah_net::{Mesh, NetError};
+use lanlah_store::{Store, StoreError};
+use lanlah_wire::identity::IdentityError;
+use tokio::sync::mpsc;
+
+pub use lanlah_net::{Network, NetworkKind, Quality};
+pub use lanlah_store::{Content, Conversation, Entry, Kind, PeerPreferences, Quote, Reaction};
+pub use lanlah_wire as wire;
+
+pub use crate::command::{Command, Part};
+pub use crate::event::{Connection, Event, Notice, Person, Ready};
+pub use crate::files::{Lock, load_settings};
+pub use crate::paths::Paths;
+pub use crate::settings::Settings;
+
+/// Version of the application, as shown to other people.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The client could not be started.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum StartError {
+    /// Another LANlah already uses this data folder.
+    #[error("LANlah is already running")]
+    AlreadyRunning,
+    /// The operating system did not say where application data belongs.
+    #[error("the folder for application data is unknown")]
+    NoHome,
+    /// The data folder cannot be used.
+    #[error("the data folder cannot be used: {0}")]
+    Files(#[from] io::Error),
+    /// The stored identity cannot be used.
+    #[error(transparent)]
+    Identity(#[from] IdentityError),
+    /// The chat history cannot be used.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// The network cannot be used.
+    #[error(transparent)]
+    Net(#[from] NetError),
+}
+
+/// A running client.
+#[derive(Debug)]
+pub struct Engine {
+    commands: mpsc::UnboundedSender<Command>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Engine {
+    /// Starts the client with the data in `paths`.
+    ///
+    /// The first event is always [`Event::Ready`].
+    ///
+    /// # Errors
+    ///
+    /// Fails when the stored data or the network cannot be used.
+    pub fn start(
+        paths: Paths,
+        settings: Settings,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
+        let identity = files::load_identity(&paths.identity())?;
+        let store = Store::open(&paths.history(), identity.peer())?;
+        let people = store.peers()?;
+        let config = actor::mesh_config(&settings, &store, &people)?;
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("lanlah-net")
+            .enable_all()
+            .build()?;
+        let (mesh, arrivals) = {
+            let _entered = runtime.enter();
+            Mesh::start(&identity, config)?
+        };
+
+        let (commands, queue) = mpsc::unbounded_channel();
+        let (events, receiver) = mpsc::unbounded_channel();
+        let actor = actor::Actor::new(identity, store, &people, settings, paths, mesh, events);
+        let thread = std::thread::Builder::new()
+            .name("lanlah-engine".to_owned())
+            .spawn(move || {
+                runtime.block_on(actor.run(queue, arrivals));
+                runtime.shutdown_timeout(Duration::from_secs(1));
+            })?;
+        let engine = Self {
+            commands,
+            thread: Some(thread),
+        };
+        Ok((engine, receiver))
+    }
+
+    /// Asks the client to do something.
+    pub fn send(&self, command: Command) {
+        if self.commands.send(command).is_err() {
+            tracing::error!("the engine has stopped");
+        }
+    }
+
+    /// Says goodbye to everybody and waits until all data is written.
+    pub fn quit(mut self) {
+        self.stop();
+    }
+
+    fn stop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            // The engine may have stopped by itself.
+            drop(self.commands.send(Command::Quit));
+            if thread.join().is_err() {
+                tracing::error!("the engine crashed");
+            }
+        }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
