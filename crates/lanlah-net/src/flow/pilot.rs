@@ -47,7 +47,7 @@ impl View {
 
 /// Decides how much a stream may send.
 #[derive(Clone, Debug, Default)]
-pub struct Pilot {
+pub(crate) struct Pilot {
     rate: f64,
     updated: Option<Instant>,
 }
@@ -55,7 +55,12 @@ pub struct Pilot {
 impl Pilot {
     /// Looks at everybody who watches and returns how many bits per second the
     /// stream may have from now on, but not more than `most`.
-    pub fn steer(&mut self, now: Instant, views: impl IntoIterator<Item = View>, most: f64) -> f64 {
+    pub(crate) fn steer(
+        &mut self,
+        now: Instant,
+        views: impl IntoIterator<Item = View>,
+        most: f64,
+    ) -> f64 {
         let room = views
             .into_iter()
             .map(|view| view.room())

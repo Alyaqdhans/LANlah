@@ -12,10 +12,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lanlah_audio::{Audio, Origin, Packet, Soundtrack, Track, Trouble};
-use lanlah_net::{Link, Parcel, Pilot, View};
+use lanlah_net::{Director, Link, Parcel, Place, View};
 use lanlah_video::{
-    Arrival, Fidelity, Format, Formats, LAYERS, Order, Shot, Size, Studio, StudioEvent, Target,
-    VideoError, Viewer, ViewerEvent, known_formats,
+    Arrival, Fidelity, Format, Formats, Order, Shot, Size, Studio, StudioEvent, Target, VideoError,
+    Viewer, ViewerEvent, known_formats,
 };
 use lanlah_wire::control::{Control, Show, Watching};
 use lanlah_wire::id::PeerId;
@@ -29,15 +29,8 @@ use crate::route::{Megaphone, Route, who};
 
 /// How often the director looks at the connections.
 pub(crate) const REHEARSAL: Duration = Duration::from_millis(100);
-/// Somebody with less than this share of the room of the best connection gets
-/// lighter pictures.
-const FAR_BEHIND: f64 = 0.33;
-/// And with more than this share, they get the good ones again.
-const CLOSE: f64 = 0.5;
-/// How long somebody stays with a layer at least.
-const STAY: Duration = Duration::from_secs(4);
-/// Fresh starts are large, so there is some time between them.
-const FRESH: Duration = Duration::from_millis(300);
+// Everything that the director wants can be made.
+const _: () = assert!(lanlah_net::LAYERS == lanlah_video::LAYERS);
 
 /// What people in a voice show each other.
 #[derive(Clone, Debug, Default)]
@@ -107,11 +100,7 @@ impl fmt::Debug for Bell {
 struct Seat {
     route: Route,
     watching: Watching,
-    layer: usize,
-    /// Since when they get pictures of this layer.
-    since: Instant,
-    /// Whether they cannot do anything with a picture that builds on others.
-    needs_start: bool,
+    place: Place,
 }
 
 /// Everybody who watches what the user shows.
@@ -139,10 +128,9 @@ impl Audience {
         }
         .encode();
         for seat in self.seats().values_mut() {
-            if seat.layer != picture.layer || (seat.needs_start && !picture.is_start) {
+            if !seat.place.takes(picture.layer, picture.is_start) {
                 continue;
             }
-            seat.needs_start = false;
             let parcel = Parcel {
                 label: label.clone(),
                 content: picture.data.clone(),
@@ -175,11 +163,7 @@ struct Production {
     /// Records the sound while somebody hears it.
     soundtrack: Option<Soundtrack>,
     audience: Arc<Audience>,
-    pilots: [Pilot; LAYERS],
-    /// When a layer got a fresh start.
-    fresh: [Option<Instant>; LAYERS],
-    /// Layers that need one.
-    wants_start: [bool; LAYERS],
+    director: Director,
 }
 
 /// Where the sound of something comes from.
@@ -331,9 +315,7 @@ impl Theatre {
             origin,
             soundtrack: None,
             audience,
-            pilots: <_>::default(),
-            fresh: [None; LAYERS],
-            wants_start: [false; LAYERS],
+            director: Director::default(),
         });
         self.announce();
         Ok(show)
@@ -437,12 +419,9 @@ impl Theatre {
                     let seat = Seat {
                         route: Route::new(link.clone()),
                         watching,
-                        layer: 0,
-                        since: Instant::now(),
-                        needs_start: true,
+                        place: Place::new(Instant::now().into_std()),
                     };
                     seats.insert(peer, seat);
-                    own.wants_start[0] = true;
                 }
                 !is_known
             }
@@ -464,8 +443,7 @@ impl Theatre {
         if let Some(own) = self.own.as_mut().filter(|own| own.show.id == show)
             && let Some(seat) = own.audience.seats().get_mut(&peer)
         {
-            seat.needs_start = true;
-            own.wants_start[seat.layer] = true;
+            seat.place.restart();
         }
     }
 
@@ -481,66 +459,43 @@ impl Theatre {
         let Some(own) = &mut self.own else {
             return;
         };
-        let now = Instant::now();
         let mut seats = own.audience.seats();
+        let mut everybody: Vec<_> = seats
+            .values_mut()
+            .map(|seat| {
+                let link = &seat.route.link;
+                let view = View {
+                    rate: link.rate(),
+                    backlog: link.backlog(),
+                };
+                if view.is_hopeless() {
+                    link.clear_pictures(own.show.id);
+                }
+                (&mut seat.place, view)
+            })
+            .collect();
+        let now = Instant::now().into_std();
         let most = f64::from(own.studio.most());
-        let mut views = Vec::with_capacity(seats.len());
-        for seat in seats.values_mut() {
-            let link = &seat.route.link;
-            let view = View {
-                rate: link.rate(),
-                backlog: link.backlog(),
-            };
-            if view.is_hopeless() {
-                link.clear_pictures(own.show.id);
-                seat.needs_start = true;
-                own.wants_start[seat.layer] = true;
-            }
-            views.push(view);
-        }
-        let best = views
-            .iter()
-            .map(|view| view.rate)
-            .fold(0.0, f64::max)
-            .min(most / 8.0);
-        for (seat, view) in seats.values_mut().zip(&views) {
-            let layer = arrange(seat.layer, view.rate / best.max(1.0));
-            if layer != seat.layer && now - seat.since > STAY {
-                seat.layer = layer;
-                seat.since = now;
-                seat.needs_start = true;
-                own.wants_start[layer] = true;
-            }
-        }
-        for layer in 0..LAYERS {
-            let watching = seats.values().zip(&views);
-            let watching: Vec<_> = watching.filter(|(seat, _)| seat.layer == layer).collect();
-            if watching.is_empty() {
+        let cuts = own.director.direct(now, &mut everybody, most);
+        for (layer, cut) in cuts.into_iter().enumerate() {
+            let Some(cut) = cut else {
                 own.studio.order(layer, None);
-                own.pilots[layer] = Pilot::default();
                 continue;
-            }
+            };
+            let watching = seats.values().filter(|seat| seat.place.layer() == layer);
+            let watching: Vec<_> = watching.map(|seat| seat.watching).collect();
             let side = |side: fn(&Watching) -> u16| {
-                let sides = watching.iter().map(|(seat, _)| side(&seat.watching));
+                let sides = watching.iter().map(side);
                 sides.max().map_or(0, u32::from)
             };
-            let room = Size::new(side(|w| w.width), side(|w| w.height));
-            let formats = watching
-                .iter()
-                .map(|(seat, _)| formats(seat.watching.codecs))
-                .reduce(Formats::shared)
-                .unwrap_or_default();
-            let views = watching.iter().map(|(_, view)| **view);
-            let bits = own.pilots[layer].steer(now.into_std(), views, most) as u32;
+            let known = watching.iter().map(|watching| formats(watching.codecs));
             let order = Order {
-                bits,
-                room,
-                formats,
+                bits: cut.bits as u32,
+                room: Size::new(side(|w| w.width), side(|w| w.height)),
+                formats: known.reduce(Formats::shared).unwrap_or_default(),
             };
             own.studio.order(layer, Some(order));
-            let is_due = own.fresh[layer].is_none_or(|time| now - time > FRESH);
-            if is_due && std::mem::take(&mut own.wants_start[layer]) {
-                own.fresh[layer] = Some(now);
+            if cut.is_start {
                 own.studio.refresh(layer);
             }
         }
@@ -701,16 +656,6 @@ impl Theatre {
     }
 }
 
-/// The layer for somebody whose connection has this share of the room that the
-/// best one has.
-fn arrange(layer: usize, share: f64) -> usize {
-    match layer {
-        0 if share < FAR_BEHIND => 1,
-        1 if share > CLOSE => 0,
-        _ => layer,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,15 +667,5 @@ mod tests {
         let some = [Codec::Av1, Codec::H264].into_iter().collect();
         let names: Vec<_> = formats(some).iter().map(Format::name).collect();
         assert_eq!(names, ["AV1", "H.264"]);
-    }
-
-    #[test]
-    fn whoever_is_far_behind_gets_lighter_pictures() {
-        assert_eq!(arrange(0, 0.9), 0);
-        assert_eq!(arrange(0, 0.4), 0);
-        assert_eq!(arrange(0, 0.2), 1);
-        // Nobody goes back and forth.
-        assert_eq!(arrange(1, 0.4), 1);
-        assert_eq!(arrange(1, 0.6), 0);
     }
 }

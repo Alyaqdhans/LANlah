@@ -17,6 +17,7 @@ use std::time::Duration;
 use quinn::{AckFrequencyConfig, IdleTimeout, TransportConfig, VarInt};
 
 mod courier;
+mod director;
 mod meter;
 mod pilot;
 #[cfg(test)]
@@ -27,8 +28,10 @@ mod tests;
 
 pub use courier::{Backlog, Parcel};
 pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Order, PARCEL};
+pub use director::{Cut, Director, LAYERS, Place};
 pub(crate) use meter::Meter;
-pub use pilot::{Pilot, View};
+pub(crate) use pilot::Pilot;
+pub use pilot::View;
 pub(crate) use steady::{Gauge, SteadyConfig, Urgency};
 
 /// Voice packets that wait for a connection. Older ones are of no use.
