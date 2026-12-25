@@ -19,12 +19,10 @@ impl Precision {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Precision {
     fn drop(&mut self) {
-        #[cfg(windows)]
         // SAFETY: Takes back what `new` asked for.
-        unsafe {
-            windows_sys::Win32::Media::timeEndPeriod(1)
-        };
+        unsafe { windows_sys::Win32::Media::timeEndPeriod(1) };
     }
 }
