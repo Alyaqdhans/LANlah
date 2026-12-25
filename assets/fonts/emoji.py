@@ -8,9 +8,6 @@ The files are in `assets/svg` of https://github.com/jdecked/twemoji.
 Result: LANlahEmoji.ttf next to this script. Every emoji is a stack of shapes with
 one colour each (COLR version 0), which every text renderer can draw. Shapes that
 occur more than once are stored once.
-
-The artwork was made for white pages, and whatever is almost black disappears on a
-dark one. Such emoji get a thin light rim, which nobody notices on a light page.
 """
 
 import sys
@@ -25,8 +22,8 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.svgLib.path import parse_path
 from fontTools.ttLib import TTFont
-from pathops import LineCap, LineJoin, PathOpsError, union
 from pathops import Path as Shape
+from pathops import PathOpsError, union
 from picosvg.svg import SVG
 
 HERE = Path(__file__).resolve().parent
@@ -38,15 +35,6 @@ GAP = 40
 MIDDLE = 360
 # Largest deviation of a curve, in font units.
 TOLERANCE = 1.0
-
-# White, a little see-through.
-RIM = (1.0, 1.0, 1.0, 0.72)
-# Its width, where an emoji is 36 wide.
-RIM_WIDTH = 1.0
-# Whatever is not twice as bright as a dark page counts as dark.
-DARK = 0.077
-# An emoji gets a rim when at least this share of its edge is dark.
-SHARE = 0.18
 
 JOINER = 0x200D
 STYLE = 0xFE0F
@@ -78,52 +66,6 @@ def merge(outlines):
     return merged
 
 
-def brightness(color):
-    """How much light a colour reflects, from 0 to 1."""
-    red, green, blue = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-                        for c in color[:3])
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-
-
-def along(outline):
-    """Points along an outline, with their distance to the next one and a direction
-    that leads inside or outside."""
-    for contour in outline.contours:
-        spots = [spot for _, spots in contour.segments for spot in spots]
-        for (ax, ay), (bx, by) in zip(spots, spots[1:] + spots[:1]):
-            length = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
-            steps = int(length / 0.8) + 1
-            for step in range(steps if length > 0.01 else 0):
-                share = (step + 0.5) / steps
-                yield (ax + (bx - ax) * share, ay + (by - ay) * share, length / steps,
-                       (by - ay) / length, (ax - bx) / length)
-
-
-def is_dark(silhouette, layers):
-    """Whether a good part of the edge would not be seen on a dark page."""
-    dark = total = 0.0
-    for x, y, length, dx, dy in along(silhouette):
-        inside = next(((x + dx * side, y + dy * side) for side in (0.6, -0.6)
-                       if silhouette.contains((x + dx * side, y + dy * side))), None)
-        if inside is None:
-            continue
-        color = next((color for color, shape in reversed(layers)
-                      if color[3] > 0.5 and shape.contains(inside)), None)
-        if color is None:
-            continue
-        total += length
-        dark += length if brightness(color) < DARK else 0
-    return total > 0 and dark / total >= SHARE
-
-
-def rim(silhouette):
-    """The silhouette with a little more all around it."""
-    edge = Shape(silhouette)
-    edge.stroke(2 * RIM_WIDTH, LineCap.ROUND_CAP, LineJoin.ROUND_JOIN, 4)
-    edge.convertConicsToQuads(0.05)
-    return merge([silhouette, edge])
-
-
 def trace(path):
     """Reads one file: its code points, and its layers from back to front."""
     picture = SVG.parse(str(path)).topicosvg()
@@ -140,13 +82,9 @@ def trace(path):
         else:
             layers.append((color, [outline]))
 
-    layers = [(color, merge(outlines)) for color, outlines in layers]
-    silhouette = merge([shape for color, shape in layers if color[3] > 0.5])
-    if is_dark(silhouette, layers):
-        layers.insert(0, (RIM, rim(silhouette)))
-
     results = []
-    for color, merged in layers:
+    for color, outlines in layers:
+        merged = merge(outlines)
         pen = TTGlyphPen(None)
         place = (scale, 0, 0, -scale, GAP, MIDDLE + WIDTH / 2)
         merged.draw(TransformPen(Cu2QuPen(pen, TOLERANCE, reverse_direction=True), place))
@@ -233,8 +171,7 @@ def main():
     ]))
     target = HERE / "LANlahEmoji.ttf"
     font.save(target)
-    rims = sum(1 for stack in emoji.values() if stack and stack[0][0] == RIM)
-    print(f"{len(emoji)} emoji, {rims} with a rim, {len(shapes)} shapes, {len(palette)} colours, "
+    print(f"{len(emoji)} emoji, {len(shapes)} shapes, {len(palette)} colours, "
           f"{target.stat().st_size // 1024} KiB")
 
 
