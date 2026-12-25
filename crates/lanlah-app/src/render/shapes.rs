@@ -1,9 +1,9 @@
 //! Draws the shapes of a picture without interrupting the graphics adapter.
 //!
 //! For every layer that contains triangles, iced ends what it is doing, draws
-//! them, and begins again. Each time takes the processor as long as drawing
-//! dozens of letters, and every icon is made of triangles. Here, all shapes of a
-//! picture are handed over at once and drawn in between everything else.
+//! them, and begins again. Every icon and every line is made of triangles, so that
+//! adds up. Here, all shapes of a picture are handed over at once and drawn in
+//! between everything else.
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -126,8 +126,9 @@ impl primitive::Primitive for Shape {
         render_pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
         render_pass.set_pipeline(&pipeline.pipeline);
         render_pass.set_bind_group(0, &pipeline.window, &[]);
-        render_pass.set_vertex_buffer(0, pipeline.corners.slice(..));
-        render_pass.set_index_buffer(pipeline.indices.slice(..), wgpu::IndexFormat::Uint32);
+        render_pass.set_vertex_buffer(0, pipeline.data.slice(..pipeline.middle));
+        let indices = pipeline.data.slice(pipeline.middle..);
+        render_pass.set_index_buffer(indices, wgpu::IndexFormat::Uint32);
         render_pass.draw_indexed(self.indices.clone(), self.first, 0..1);
         true
     }
@@ -136,8 +137,11 @@ impl primitive::Primitive for Shape {
 /// What the graphics adapter needs to draw shapes.
 pub(super) struct Press {
     pipeline: wgpu::RenderPipeline,
-    corners: wgpu::Buffer,
-    indices: wgpu::Buffer,
+    /// All corners and after them all indices, because handing over one thing
+    /// takes half as long as handing over two.
+    data: wgpu::Buffer,
+    /// Where the indices begin.
+    middle: u64,
     /// How the units of the window relate to those of the adapter.
     transform: wgpu::Buffer,
     window: wgpu::BindGroup,
@@ -146,14 +150,19 @@ pub(super) struct Press {
     size: (f32, f32),
 }
 
-/// Memory for data of one kind. It is made larger when that is necessary.
-fn buffer(device: &wgpu::Device, kind: wgpu::BufferUsages, bytes: usize) -> wgpu::Buffer {
+fn buffer(device: &wgpu::Device, kind: wgpu::BufferUsages, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("shapes"),
-        size: (bytes as u64).next_power_of_two().max(16 << 10),
+        size,
         usage: kind | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
+}
+
+/// Room for this many bytes of corners and indices, and a few more.
+fn room(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    let kind = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX;
+    buffer(device, kind, size.next_power_of_two().max(64 << 10))
 }
 
 impl Press {
@@ -164,16 +173,20 @@ impl Press {
         sheet: &Sheet,
         viewport: &Viewport,
     ) {
-        let hand_over = |own: &mut wgpu::Buffer, kind, data: &[u8]| {
-            if own.size() < data.len() as u64 {
-                *own = buffer(device, kind, data.len());
-            }
-            queue.write_buffer(own, 0, data);
-        };
-        let corners = bytemuck::cast_slice(&sheet.corners);
-        hand_over(&mut self.corners, wgpu::BufferUsages::VERTEX, corners);
-        let indices = bytemuck::cast_slice(&sheet.indices);
-        hand_over(&mut self.indices, wgpu::BufferUsages::INDEX, indices);
+        let corners: &[u8] = bytemuck::cast_slice(&sheet.corners);
+        let indices: &[u8] = bytemuck::cast_slice(&sheet.indices);
+        self.middle = corners.len() as u64;
+        let size = self.middle + indices.len() as u64;
+        if self.data.size() < size {
+            self.data = room(device, size);
+        }
+        if let Some(size) = wgpu::BufferSize::new(size)
+            && let Some(mut target) = queue.write_buffer_with(&self.data, 0, size)
+        {
+            let (first, second) = target.split_at_mut(corners.len());
+            first.copy_from_slice(corners);
+            second.copy_from_slice(indices);
+        }
         let projection = viewport.projection() * Transformation::scale(viewport.scale_factor());
         if self.projection.replace(projection) != Some(projection) {
             let matrix: [f32; 16] = projection.into();
@@ -216,7 +229,8 @@ impl primitive::Pipeline for Press {
             multiview: None,
             cache: None,
         });
-        let transform = buffer(device, wgpu::BufferUsages::UNIFORM, size_of::<[f32; 16]>());
+        let size = size_of::<[f32; 16]>() as u64;
+        let transform = buffer(device, wgpu::BufferUsages::UNIFORM, size);
         let window = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shapes"),
             layout: &pipeline.get_bind_group_layout(0),
@@ -227,8 +241,8 @@ impl primitive::Pipeline for Press {
         });
         Self {
             pipeline,
-            corners: buffer(device, wgpu::BufferUsages::VERTEX, 0),
-            indices: buffer(device, wgpu::BufferUsages::INDEX, 0),
+            data: room(device, 0),
+            middle: 0,
             transform,
             window,
             projection: None,

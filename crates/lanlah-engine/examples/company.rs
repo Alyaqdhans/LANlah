@@ -5,10 +5,10 @@
 //! ```
 //!
 //! They greet everybody they meet, start a group with them, and answer when they
-//! are spoken to or called. Whoever sends them a 📞 is called, or finds them in the
-//! voice of the group. Everything they know is kept in the folder. With the name of a
-//! network, they stay away from all others; the first line they print does the
-//! same for the settings of the application.
+//! are spoken to or called. Whoever sends them a 📞 or asks "Shall we talk?" is
+//! called, or finds them in the voice of the group. Everything they know is kept in
+//! the folder. With the name of a network, they stay away from all others; the first
+//! line they print does the same for the settings of the application.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
@@ -176,7 +176,7 @@ async fn perform(mut company: Vec<Actor>) {
                         let is_invited = added.iter().any(|entry| {
                             !everybody.contains(&entry.author)
                                 && matches!(&entry.content, Content::Message { text, .. }
-                                    if text.contains('📞'))
+                                    if text.contains('📞') || text == "Shall we talk?")
                         });
                         let is_direct = greeted.iter().any(|(_, peer)| {
                             conversation == ConversationId::direct(company[index].me, *peer)

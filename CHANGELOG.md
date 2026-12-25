@@ -4,9 +4,19 @@ Every version of LANlah and what is new in it. Version numbers follow [Semantic 
 
 ## 0.2.0
 
-Not finished yet.
+Talk to each other.
 
-- Voices stay on time, no matter what else is being sent: LANlah keeps the queues of the network short instead of filling them
+- Every group has a voice that members join and leave as they like, and a single person can be called
+- People in a voice stand on the line, which swings below whoever is talking
+- Echo, noise and differences in volume are removed, each of them only if you want
+- Heard when you talk, while you hold a key, or always. The key works while a game is in front (Windows and macOS)
+- Voices stay on time no matter what else uses the connection: LANlah keeps the queues of the network short instead of filling them. Lost and late packets are hidden
+- How loud every single person is, and how well they arrive in numbers
+- Microphone and speakers can be changed while talking, and an unplugged one is replaced at once
+- Missed calls are noted in the conversation
+- A page in the settings for all of this
+- Light enough to stay next to a game: in a voice with four people, LANlah takes about 5 % of a single processor core, and less than 2 % while it is minimised
+- For contributors: building needs CMake now, and `libasound2-dev` on Debian and Ubuntu
 
 ## 0.1.0
 

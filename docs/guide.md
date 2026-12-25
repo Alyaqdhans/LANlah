@@ -3,6 +3,7 @@
 - [The line](#the-line)
 - [Finding people](#finding-people)
 - [Virtual networks](#virtual-networks)
+- [Talking](#talking)
 - [Writing](#writing)
 - [Groups](#groups)
 - [Keyboard](#keyboard)
@@ -23,6 +24,8 @@ One line runs from the person you talk to down to the place where you write. It 
 | Half a line | They stepped away |
 | A line with a gap | They do not want to be disturbed |
 | No line and a grey letter | They are not there |
+| The line also runs along the top | People talk to each other here |
+| It swings below somebody | This is who you hear |
 
 Press the name of the open conversation to unroll everything about it: members, pinned messages, the connection, muting, blocking.
 
@@ -43,6 +46,27 @@ People you have met are remembered with the address they had, so they are found 
 **WireGuard, OpenVPN and others.** Most of them do not carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They find it in LANlah under **Settings → Network**. It is enough if one of you does this. As soon as two people are connected, they introduce the others they know, so everybody finds everybody.
 
 Networks you do not want to use can be switched off one by one in **Settings → Network**.
+
+## Talking
+
+**In a group,** press the sound waves next to its name to open its voice. Whoever is there stands on the line at the top. Others see that in their list and join with one press, whenever they like. Nobody is rung out of bed for that.
+
+**To call one person,** press the telephone next to their name. It rings on their side until they answer, decline, or 45 seconds have passed. A missed call is noted in the conversation and counts as unread.
+
+While you talk, a row above your own name shows where, no matter what else you look at. Switch off your microphone there, stop hearing the others, or hang up.
+
+Press a letter on the line to change how loud that person is for you, from nothing to twice as loud. LANlah remembers it. The numbers below say how they reach you:
+
+| Number | Meaning |
+|---|---|
+| There and back | How long a packet takes to them and back |
+| Lost | Packets that never arrive. Above 1 %, LANlah sends everything twice |
+| Held back | How long their voice waits so that late packets are not missed |
+| Made up | How much of the sound had to be filled in |
+
+LANlah notices when you talk and sends nothing in between. If it cuts you off, or if it sends your keyboard as well, **Settings → Voice** has everything for that: a volume from which on you are heard, a key to hold while you talk, and stronger removal of noise. The key also works while a game is in front, on Windows and macOS. On Linux it works while LANlah is in front.
+
+Your microphone is only open while you are in a voice or try it out in the settings.
 
 ## Writing
 
@@ -89,6 +113,8 @@ On a Mac, use Command instead of Ctrl. Just start typing to write, there is no n
 
 **Chat.** What Enter does, and whether others see that you have read or are writing something.
 
+**Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes. New devices are used at once, and when one is unplugged, the usual one takes over.
+
 **Graphics.** Which graphics adapter draws the window. Laptops usually have two: the integrated one saves battery, the dedicated one is fast. Chat needs little, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
 
 **Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other.
@@ -117,6 +143,14 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 2. Is a firewall in the way? On Windows, open **Allow an app through Windows Firewall** and tick both boxes for LANlah. Elsewhere, allow UDP on the ports 47101 and 47110 to 47119.
 3. Guest networks and some hotspots keep devices apart on purpose. A virtual network such as Radmin VPN or Tailscale gets around that.
 4. Add the address of the other computer by hand.
+
+**Nobody hears me.** Look at your own letter at the bottom of the list. The line below it swings when you are heard. If it does not:
+
+1. Is the microphone switched off, in the row above your name or on the headset itself?
+2. **Settings → Voice → Try it** lets you hear yourself. If you hear nothing, choose another microphone.
+3. The system may forbid it. On Windows, allow desktop apps to use the microphone in **Settings → Privacy → Microphone**. On macOS, allow LANlah in **System Settings → Privacy & Security → Microphone**.
+
+**Voices break up.** Press a letter and look at the numbers. If a lot is lost or made up, the network is the reason, often a weak Wi-Fi. If somebody else in your home fills the connection, voices arrive late, and there is little LANlah can do about that.
 
 **It says that LANlah is already running.** Two copies cannot share a folder. Look for the other window.
 

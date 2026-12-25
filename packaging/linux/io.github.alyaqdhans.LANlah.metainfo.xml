@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.alyaqdhans.LANlah</id>
   <name>LANlah</name>
-  <summary>Chat with everyone on your network</summary>
+  <summary>Talk and chat with everyone on your network</summary>
   <summary xml:lang="ar">تحدث مع كل من على شبكتك</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
@@ -20,11 +20,13 @@
   <categories>
     <category>Network</category>
     <category>InstantMessaging</category>
+    <category>Telephony</category>
   </categories>
   <url type="homepage">https://github.com/Alyaqdhans/LANlah</url>
   <url type="bugtracker">https://github.com/Alyaqdhans/LANlah/issues</url>
   <content_rating type="oars-1.1">
     <content_attribute id="social-chat">intense</content_attribute>
+    <content_attribute id="social-audio">intense</content_attribute>
   </content_rating>
   <releases>
     <release version="@VERSION@" date="@DATE@"/>

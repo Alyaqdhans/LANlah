@@ -5,7 +5,7 @@
 # LANlah
 
 **One line between you and everyone on your network.**<br>
-Chat without a server, without an account and without the internet.
+Talk and chat without a server, without an account and without the internet.
 
 [Download](https://github.com/Alyaqdhans/LANlah/releases/latest) ·
 [User guide](docs/guide.md) ·
@@ -16,11 +16,12 @@ Chat without a server, without an account and without the internet.
 
 ![A group conversation in LANlah](docs/pictures/chat.png)
 
-LANlah finds the people on your network and connects you to them directly. That can be the network at home, at a LAN party or in the office, and just as well a virtual one such as Radmin VPN, Tailscale or ZeroTier. Nothing you write passes a computer that does not belong to you or the people you talk to.
+LANlah finds the people on your network and connects you to them directly. That can be the network at home, at a LAN party or in the office, and just as well a virtual one such as Radmin VPN, Tailscale or ZeroTier. Nothing you say or write passes a computer that does not belong to you or the people you talk to.
 
 ## What it does
 
 - **Finds people on its own.** Open it, and whoever else has it open appears.
+- **Talk to each other.** Every group has a voice to join and leave, and a single person can be called. Echo and noise are removed, and voices stay clear no matter what else uses the network.
 - **Groups and private chats** with replies, reactions, editing, deleting, pinned messages, search, read receipts, code and links.
 - **Waits for people who are away.** Messages arrive as soon as both of you are online, and any member of a group can pass on what others have missed.
 - **Arabic and English**, including a fully mirrored layout and text that mixes both.
@@ -29,7 +30,11 @@ LANlah finds the people on your network and connects you to them directly. That 
 - **Light.** The installer is 9 MB, and while nothing happens LANlah uses no processor time. It can stay open next to a game.
 - Runs on **Windows, macOS and Linux**.
 
-[Voice](https://github.com/Alyaqdhans/LANlah/milestone/2), [screen sharing](https://github.com/Alyaqdhans/LANlah/milestone/3) and [files](https://github.com/Alyaqdhans/LANlah/milestone/4) come next, one version at a time.
+[Screen sharing](https://github.com/Alyaqdhans/LANlah/milestone/3) and [files](https://github.com/Alyaqdhans/LANlah/milestone/4) come next, one version at a time.
+
+![Four people talk to each other, and the line swings below the one who is heard](docs/pictures/voice.png)
+
+Whoever is in a voice stands on the line, and it swings below the one who is talking.
 
 <table>
 <tr>
@@ -68,7 +73,7 @@ The portable version is a single program that needs no installation.
 
 1. Open `LANlah-…-macos-universal.dmg` and drag LANlah into Applications.
 2. Open it. macOS refuses the first time. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
-3. Allow it to find devices on local networks.
+3. Allow it to find devices on local networks, and to use the microphone when you want to talk.
 </details>
 
 <details>
@@ -92,7 +97,7 @@ More in the [user guide](docs/guide.md#virtual-networks).
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) and a C compiler, on Windows the Visual Studio Build Tools.
+You need [Rust](https://rustup.rs), [CMake](https://cmake.org) and a C compiler, on Windows the Visual Studio Build Tools. On Debian and Ubuntu, install `libasound2-dev` as well.
 
 ```sh
 git clone https://github.com/Alyaqdhans/LANlah
