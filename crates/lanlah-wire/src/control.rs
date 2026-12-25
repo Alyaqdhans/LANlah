@@ -1,0 +1,177 @@
+//! Messages exchanged on the control stream of a connection.
+
+use std::net::SocketAddr;
+
+use serde::{Deserialize, Serialize};
+
+use crate::id::{BlobHash, ConversationId, PeerId};
+use crate::op::{MAX_NAME, SignedOp, Timestamp};
+
+/// Longest "about me" text and status note, in characters.
+pub const MAX_ABOUT: usize = 190;
+
+/// How someone presents themselves.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    /// Display name.
+    pub name: String,
+    /// Free text about the person.
+    pub about: String,
+    /// Accent colour as a hue in degrees.
+    pub hue: u16,
+    /// Picture, fetched by hash.
+    pub avatar: Option<BlobHash>,
+}
+
+impl Profile {
+    /// Trims fields to the protocol limits so that a careless or hostile peer
+    /// cannot disturb the interface.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.name = clean(&self.name, MAX_NAME);
+        self.about = clean(&self.about, MAX_ABOUT);
+        self.hue %= 360;
+        self
+    }
+}
+
+/// Whether someone wants to be reached.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Availability {
+    /// At the computer.
+    #[default]
+    Online,
+    /// Away for a while.
+    Idle,
+    /// Does not want to be disturbed.
+    Busy,
+    /// Connected, but wishes to be shown as offline.
+    Hidden,
+}
+
+/// Availability plus an optional note.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Presence {
+    /// Whether the person wants to be reached.
+    pub availability: Availability,
+    /// Free text shown next to the name.
+    pub note: String,
+}
+
+impl Presence {
+    /// Trims the note to the protocol limits.
+    #[must_use]
+    pub fn sanitized(mut self) -> Self {
+        self.note = clean(&self.note, MAX_ABOUT);
+        self
+    }
+}
+
+/// First message in both directions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    /// Version of the application, for display.
+    pub version: String,
+    /// Who is speaking.
+    pub profile: Profile,
+    /// Whether they want to be reached.
+    pub presence: Presence,
+    /// Whether others may be told where to find them.
+    pub discoverable: bool,
+}
+
+/// What one side holds of a conversation: the highest sequence number per author.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holdings {
+    /// The conversation.
+    pub conversation: ConversationId,
+    /// Highest contiguous sequence number held, per author.
+    pub heads: Vec<(PeerId, u64)>,
+}
+
+/// Where a mutual contact can be reached.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contact {
+    /// The person.
+    pub peer: PeerId,
+    /// Address their client currently answers on.
+    pub address: SocketAddr,
+}
+
+/// A control message. New variants are only ever added at the end; peers skip
+/// variants they do not know.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum Control {
+    /// Opens the conversation between two clients.
+    Hello(Hello),
+    /// The sender changed their profile.
+    Profile(Profile),
+    /// The sender changed their presence.
+    Presence(Presence),
+    /// Compares logs. The receiver answers with whatever the sender lacks.
+    Sync {
+        /// What the sender holds of the conversations both sides share.
+        holdings: Vec<Holdings>,
+        /// Set when this answers another `Sync`, so that two peers never
+        /// bounce comparisons back and forth.
+        reply: bool,
+    },
+    /// Hands over operations.
+    Ops {
+        /// The operations, in an order that can be applied one by one.
+        ops: Vec<SignedOp>,
+        /// Set when there is more to come. The receiver asks for the rest by
+        /// comparing logs again, so nobody is flooded with old history.
+        more: bool,
+    },
+    /// The sender is writing in a conversation.
+    Typing(ConversationId),
+    /// The sender has read a conversation up to a point.
+    Seen {
+        /// The conversation.
+        conversation: ConversationId,
+        /// Time of the newest message they have read.
+        up_to: Timestamp,
+    },
+    /// Introduces people the sender is connected to. Networks that do not carry
+    /// broadcasts, such as Tailscale, grow into a full mesh this way.
+    Contacts(Vec<Contact>),
+}
+
+/// Strips control characters, trims and shortens user-provided text.
+#[must_use]
+pub fn clean(text: &str, limit: usize) -> String {
+    text.trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(limit)
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame;
+
+    #[test]
+    fn unknown_messages_are_skipped() {
+        assert_eq!(frame::decode::<Control>(&[250, 1, 2, 3]), None);
+    }
+
+    #[test]
+    fn hostile_profiles_are_tamed() {
+        let profile = Profile {
+            name: format!("  a\u{7}b\n{}", "c".repeat(500)),
+            about: String::new(),
+            hue: 65_535,
+            avatar: None,
+        }
+        .sanitized();
+        assert_eq!(profile.name.chars().count(), MAX_NAME);
+        assert!(profile.name.starts_with("abc"));
+        assert!(profile.hue < 360);
+    }
+}

@@ -1,0 +1,25 @@
+//! The language LANlah peers speak to each other.
+//!
+//! This crate performs no I/O. It defines:
+//!
+//! - [`id`]: identifiers for people, conversations, operations and files.
+//! - [`identity`]: the Ed25519 key that *is* a person's identity.
+//! - [`op`]: signed, append-only operations. Chat history is a replicated log of
+//!   these, so any member can hand it to any other member without being trusted.
+//! - [`control`]: messages exchanged on the control stream of a connection.
+//! - [`frame`]: length-delimited framing for control messages.
+//!
+//! Everything is encoded with [`postcard`]. Enums only ever grow at the end, and
+//! a peer that cannot decode a message skips it, so older and newer versions can
+//! talk to each other.
+
+pub mod control;
+pub mod frame;
+pub mod id;
+pub mod identity;
+pub mod op;
+
+/// Application protocol negotiated during the TLS handshake.
+///
+/// Bump the number only for changes that older versions cannot skip over.
+pub const ALPN: &[u8] = b"lanlah/1";
