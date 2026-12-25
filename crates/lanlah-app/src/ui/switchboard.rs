@@ -4,16 +4,23 @@
 //! below what was picked, runs down between the two sides and curls under the
 //! page: an L, and in Arabic a ل. Where there is no connection it is cut, and
 //! what has been written meanwhile waits on it.
+//!
+//! While people talk to each other, the line also leads up and along the top of
+//! the page, like a track behind a switch. They stand on it, and it swings below
+//! whoever is heard.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
+use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
-use super::motion::{GLIDE, Pace, Spring};
+use super::bowstring::Tune;
+use super::motion::{GLIDE, PRESS, Pace, Spring, is_allowed};
 use super::wire::{BEND, Path, Pen, WIDTH};
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -35,6 +42,8 @@ const RUN: f32 = 0.6;
 const WAITING: usize = 6;
 /// Distance between them.
 const APART: f32 = 17.0;
+/// How far the line swings to each side at most.
+const SWAY: f32 = 7.0;
 
 /// What the line is plugged into.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -50,19 +59,56 @@ pub(crate) enum Contact {
     Everybody(Vec<f32>),
 }
 
+/// The part of the line somebody stands on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Footing {
+    /// Tells people apart.
+    pub(crate) key: u64,
+    /// From where to where, from the left side of the window.
+    pub(crate) from: f32,
+    pub(crate) to: f32,
+    /// How loud they are, from 0 to 1.
+    pub(crate) loudness: f32,
+    /// What the line plays below them while nobody has answered.
+    pub(crate) tune: Option<Tune>,
+}
+
+/// The line above the page, where people talk.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Track {
+    /// Its height.
+    pub(crate) y: f32,
+    pub(crate) people: Vec<Footing>,
+}
+
 /// Tells the line where it is plugged in. Whoever draws that place sets it.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Socket(Rc<RefCell<Contact>>);
+pub(crate) struct Socket(Rc<RefCell<(Contact, Option<Track>)>>);
 
 impl Socket {
     /// Plugs the line in.
     pub(crate) fn set(&self, contact: Contact) {
-        *self.0.borrow_mut() = contact;
+        self.0.borrow_mut().0 = contact;
+    }
+
+    /// Leads the line along the top of the page as well.
+    pub(crate) fn lay(&self, track: Track) {
+        self.0.borrow_mut().1 = Some(track);
     }
 
     fn contact(&self) -> Contact {
-        self.0.borrow().clone()
+        self.0.borrow().0.clone()
     }
+
+    fn track(&self) -> Option<Track> {
+        self.0.borrow().1.clone()
+    }
+}
+
+/// How far a string swings to each side for a loudness from 0 to 1. Nothing
+/// moves for breathing, and nobody has to shout to be seen.
+pub(crate) fn sway(loudness: f32, most: f32) -> f32 {
+    ((loudness - 0.3) / 0.5).clamp(0.0, 1.0) * most
 }
 
 /// What the line says.
@@ -116,8 +162,15 @@ impl<'a, Message> Switchboard<'a, Message> {
 
 struct State {
     contact: Contact,
+    track: Option<Track>,
     /// How much of the line has been laid.
     laid: Spring,
+    /// How much of the track above the page has been laid.
+    raised: Spring,
+    /// How far the line swings below everybody.
+    swings: HashMap<u64, Spring>,
+    /// When a tune began.
+    tune: Option<Instant>,
     /// How far the line is cut open.
     cut: Spring,
     /// Messages on their way, from 0 to 1.
@@ -162,6 +215,25 @@ fn corners(contact: &Contact, size: Size) -> Vec<Point> {
             }
             points
         }
+    }
+}
+
+/// The corners of the way to the track above the page.
+fn branch(contact: &Contact, y: f32, size: Size) -> Vec<Point> {
+    let end = Point::new(size.width - EDGE, y);
+    match contact {
+        Contact::Row(row) => vec![
+            Point::new(LIST - 2.0 * BEND, *row),
+            Point::new(LIST, *row),
+            Point::new(LIST, y),
+            end,
+        ],
+        Contact::Title(title) => vec![
+            Point::new(NARROW, title.midpoint(y)),
+            Point::new(NARROW, y),
+            end,
+        ],
+        Contact::Nowhere | Contact::Everybody(_) => Vec::new(),
     }
 }
 
@@ -237,6 +309,52 @@ impl<Message> Switchboard<'_, Message> {
         }
     }
 
+    /// Draws the track above the page, which swings below whoever talks.
+    fn draw_track(&self, state: &State, bounds: Rectangle, pen: &mut Pen) {
+        let Some(track) = &state.track else {
+            return;
+        };
+        let place = |point: Point| {
+            let x = if self.rtl {
+                bounds.width - point.x
+            } else {
+                point.x
+            };
+            Point::new(bounds.x + x, bounds.y + point.y)
+        };
+        let corners: Vec<Point> = branch(&state.contact, track.y, bounds.size())
+            .into_iter()
+            .map(place)
+            .collect();
+        let whole = Path::through(&corners, BEND);
+        let Some(end) = corners.last().filter(|_| whole.length() > 1.0) else {
+            return;
+        };
+        let laid = whole.length() * state.raised.value();
+        // Its last part is straight, so distances can be counted from the end.
+        let distance = |x: f32| whole.length() - (end.x - x).abs();
+        let mut swinging: Vec<(f32, f32, f32)> = track
+            .people
+            .iter()
+            .filter_map(|footing| {
+                let sway = state.swings.get(&footing.key)?.value();
+                let (a, b) = (distance(footing.from), distance(footing.to));
+                (sway > 0.15).then_some((a.min(b), a.max(b), sway))
+            })
+            .collect();
+        swinging.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut done = 0.0;
+        for (from, to, sway) in swinging {
+            if to > laid || from < done {
+                continue;
+            }
+            pen.strip(&whole.part(done, from), WIDTH, self.line);
+            pen.swing(whole.at(from), whole.at(to), sway, WIDTH, self.line);
+            done = to;
+        }
+        pen.line(&whole.part(done, laid), WIDTH, self.line);
+    }
+
     fn draw_message(&self, pen: &mut Pen, at: Point, size: f32) {
         if size > 0.05 {
             pen.dot(at, 8.0 * size, self.sheet);
@@ -253,7 +371,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             contact: Contact::Nowhere,
+            track: None,
             laid: Spring::at(0.0, GLIDE),
+            raised: Spring::at(0.0, GLIDE),
+            swings: HashMap::new(),
+            tune: None,
             cut: Spring::at(if self.connection.is_cut { 1.0 } else { 0.0 }, GLIDE),
             running: Vec::new(),
             sent: self.connection.sent,
@@ -376,15 +498,51 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             state.running.push(message);
         }
 
-        let is_moving =
-            state.laid.is_moving() || state.cut.is_moving() || !state.running.is_empty();
+        let track = self.socket.track();
+        if track.is_none() {
+            state.raised.jump(0.0);
+        }
+        state.raised.aim(if track.is_some() { 1.0 } else { 0.0 });
+        let people = track.iter().flat_map(|track| &track.people);
+        let mut swings = HashMap::new();
+        let mut plays = false;
+        for footing in people {
+            let known = state.swings.remove(&footing.key);
+            let mut swing = known.unwrap_or(Spring::at(0.0, PRESS));
+            if let Some(tune) = footing.tune {
+                let began = *state.tune.get_or_insert(*now);
+                let seconds = now.saturating_duration_since(began).as_secs_f32();
+                swing.jump(tune.strength(seconds) * SWAY);
+                plays = true;
+            } else {
+                swing.aim(sway(footing.loudness, SWAY));
+            }
+            swings.insert(footing.key, swing);
+        }
+        state.swings = swings;
+        state.track = track;
+        if !plays {
+            state.tune = None;
+        } else if is_allowed() {
+            shell.request_redraw();
+        }
+
+        let is_moving = state.laid.is_moving()
+            || state.raised.is_moving()
+            || state.cut.is_moving()
+            || !state.running.is_empty()
+            || state.swings.values().any(Spring::is_moving);
         if !is_moving {
             state.pace.rest();
             return;
         }
         let seconds = state.pace.tick(*now);
         state.laid.step(seconds);
+        state.raised.step(seconds);
         state.cut.step(seconds);
+        for swing in state.swings.values_mut() {
+            swing.step(seconds);
+        }
         for message in &mut state.running {
             message.step(seconds);
         }
@@ -422,11 +580,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        for ((side, tree), layout) in self.sides.iter().zip(&tree.children).zip(layout.children()) {
-            side.as_widget()
-                .draw(tree, renderer, theme, style, layout, cursor, viewport);
-        }
+        // A string swings behind the letters that stand on it.
         let state = tree.state.downcast_ref::<State>();
+        let mut pen = Pen::new();
+        self.draw_track(state, layout.bounds(), &mut pen);
+        pen.finish(renderer, *viewport);
+        renderer.with_layer(*viewport, |renderer| {
+            for ((side, tree), layout) in
+                self.sides.iter().zip(&tree.children).zip(layout.children())
+            {
+                side.as_widget()
+                    .draw(tree, renderer, theme, style, layout, cursor, viewport);
+            }
+        });
         let mut pen = Pen::new();
         self.draw_line(state, layout.bounds(), &mut pen);
         renderer.with_layer(*viewport, |renderer| pen.finish(renderer, *viewport));
@@ -483,6 +649,26 @@ mod tests {
                 "{y}"
             );
         }
+    }
+
+    #[test]
+    fn the_track_branches_off_wherever_the_row_is() {
+        for row in [80.0, 140.0, 150.0, 152.0, 600.0] {
+            for contact in [Contact::Row(row), Contact::Title(84.0)] {
+                let line = Path::through(&branch(&contact, 150.0, WINDOW), BEND);
+                let end = line.at(line.length());
+                assert_eq!(end, Point::new(WINDOW.width - EDGE, 150.0), "{row}");
+                // Its last part is straight.
+                assert_eq!(line.at(line.length() - 600.0).y, 150.0, "{row}");
+            }
+        }
+        assert_eq!(branch(&Contact::Nowhere, 150.0, WINDOW), []);
+    }
+
+    #[test]
+    fn only_voices_make_the_line_swing() {
+        assert!(sway(0.2, 7.0) <= 0.0);
+        assert!((sway(1.0, 7.0) - 7.0).abs() < 1e-6);
     }
 
     #[test]

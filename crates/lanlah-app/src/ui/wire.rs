@@ -4,7 +4,7 @@
 //! The pen puts a thin transparent rim around everything instead, which looks
 //! the same and costs nothing.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use iced::advanced::graphics::color::pack;
 use iced::advanced::graphics::mesh::{Indexed, Mesh, Renderer as _, SolidVertex2D};
@@ -19,6 +19,8 @@ pub(crate) const THIN: f32 = 2.0;
 /// Radius of its bends.
 pub(crate) const BEND: f32 = 20.0;
 
+/// Distance between two points of a swinging string that stay where they are.
+const LOBE: f32 = 27.0;
 /// Half the width of the rim.
 const RIM: f32 = 0.45;
 /// Points on a quarter of a circle.
@@ -206,6 +208,44 @@ impl Pen {
         }
     }
 
+    /// A string that swings between two points, as the eye sees it: too fast to
+    /// follow, so there are two of it, with a haze between them.
+    pub(crate) fn swing(&mut self, from: Point, to: Point, sway: f32, width: f32, color: Color) {
+        let length = from.distance(to);
+        if length < 1.0 {
+            return;
+        }
+        let along = unit(to - from);
+        let across = Vector::new(-along.y, along.x);
+        let lobes = (length / LOBE).round().max(1.0);
+        let steps = (length / 2.5).ceil().max(2.0) as usize;
+        let curve = |side: f32| {
+            let mut path = Path::default();
+            for step in 0..=steps {
+                let share = step as f32 / steps as f32;
+                let height = (share * lobes * PI).sin() * sway * side;
+                path.add(from + along * (share * length) + across * height);
+            }
+            path
+        };
+        let (one, other) = (curve(1.0), curve(-1.0));
+        let first = self.vertices.len() as u32;
+        for path in [&one, &other] {
+            for step in 0..=steps {
+                let distance = path.length() * step as f32 / steps as f32;
+                self.vertex(path.at(distance), color.scale_alpha(0.16));
+            }
+        }
+        let count = steps as u32;
+        for step in first..first + count {
+            self.quad(step, step + 1, step + count + 1, step + count + 2);
+        }
+        // Two strings are as much copper as one.
+        let thin = width * (1.0 - 0.4 * (sway / width).min(1.0));
+        self.strip(&one, thin, color);
+        self.strip(&other, thin, color);
+    }
+
     /// A round dot.
     pub(crate) fn dot(&mut self, middle: Point, radius: f32, color: Color) {
         self.ring(middle, 0.0, radius, color);
@@ -328,6 +368,9 @@ mod tests {
         let mut pen = Pen::new();
         pen.line(&corner(), WIDTH, Color::WHITE);
         pen.ring(Point::ORIGIN, 4.0, 8.0, Color::WHITE);
+        let (from, to) = (Point::new(10.0, 50.0), Point::new(90.0, 50.0));
+        pen.swing(from, to, 6.0, WIDTH, Color::WHITE);
+        pen.swing(from, from, 6.0, WIDTH, Color::WHITE);
         let count = pen.vertices.len() as u32;
         assert!(pen.indices.len().is_multiple_of(3));
         assert!(pen.indices.iter().all(|index| *index < count));

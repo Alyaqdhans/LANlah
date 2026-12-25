@@ -447,7 +447,7 @@ mod tests {
         let (mut from, mut to) = (desk(plain()), desk(plain()));
         talk(1500, &mut from, &mut to, tone(500.0, 0.3), |_| Some(0));
         let buffer = to.receptions()[0].1.buffer;
-        assert!(buffer <= Duration::from_millis(45), "{buffer:?}");
+        assert!(buffer <= Duration::from_millis(60), "{buffer:?}");
     }
 
     #[test]

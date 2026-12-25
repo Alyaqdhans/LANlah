@@ -26,7 +26,7 @@ use lanlah_store::{Store, StoreError};
 use lanlah_wire::identity::IdentityError;
 use tokio::sync::mpsc;
 
-pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Trouble};
+pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Trouble, babble};
 pub use lanlah_net::{Network, NetworkKind, Quality};
 pub use lanlah_store::{
     Content, Conversation, Entry, Kind, Original, PeerPreferences, Preview, Quote, Reaction,

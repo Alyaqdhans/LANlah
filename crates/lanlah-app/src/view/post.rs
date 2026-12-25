@@ -506,6 +506,19 @@ fn describe(app: &App, event: &Body, author: PeerId) -> (Icon, String) {
                 tell(pick(Phrase::RemovedByYou, Phrase::Removed), &about),
             )
         }
+        Body::Called {
+            seconds: Some(seconds),
+        } => {
+            let time = i18n::duration((*seconds).into());
+            (
+                icons::PHONE,
+                tell(pick(Phrase::TalkedByYou, Phrase::Talked), &time),
+            )
+        }
+        Body::Called { seconds: None } => (
+            icons::PHONE_OFF,
+            tell(pick(Phrase::UnansweredByYou, Phrase::MissedCall), ""),
+        ),
         _ => (icons::INFO, String::new()),
     }
 }

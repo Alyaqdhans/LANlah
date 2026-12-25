@@ -397,7 +397,13 @@ impl Attendant {
                     period,
                     shortages: Arc::clone(&shortages),
                 })));
+                let mut is_running = false;
                 Box::new(move || {
+                    let is_short = samples.slots() < BLOCK * 2;
+                    if is_short && is_running {
+                        shortages.fetch_add(1, Ordering::Relaxed);
+                    }
+                    is_running = !is_short;
                     let block: [f32; BLOCK * 2] =
                         std::array::from_fn(|_| samples.pop().unwrap_or_default());
                     speakers(&block);

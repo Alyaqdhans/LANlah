@@ -11,6 +11,8 @@ mod menus;
 mod post;
 mod settings;
 mod sidebar;
+mod sound;
+mod voice;
 mod welcome;
 
 use iced::widget::{Column, Space, Stack, container};
@@ -55,6 +57,9 @@ pub(crate) fn root(app: &App) -> Element<'_, Message> {
     if let Some(form) = &app.form {
         layers.push(settings::view(app, form));
     }
+    if !app.voice.voices.calls.is_empty() {
+        layers.push(voice::calls(app));
+    }
     if let Some(dialog) = &app.dialog {
         layers.push(dialogs::view(app, dialog));
     }
@@ -91,7 +96,7 @@ fn main(app: &App) -> Element<'_, Message> {
             return sidebar::view(app, socket);
         };
         socket.set(Contact::Title(HEAD));
-        let page = conversation::with_title(app, chat);
+        let page = conversation::with_title(app, chat, socket.clone());
         let switchboard = Switchboard::new(ui, None, page, socket);
         return switchboard.connection(connection(app, chat)).into();
     }
@@ -100,7 +105,7 @@ fn main(app: &App) -> Element<'_, Message> {
         let page = home::view(app, socket.clone());
         return Switchboard::new(ui, Some(list), page, socket).into();
     };
-    let page = conversation::page(app, chat);
+    let page = conversation::page(app, chat, socket.clone());
     Switchboard::new(ui, Some(list), page, socket)
         .connection(connection(app, chat))
         .into()

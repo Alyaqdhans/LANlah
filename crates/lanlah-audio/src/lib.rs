@@ -6,6 +6,7 @@
 //! operating system calls only copy samples.
 
 mod audio;
+mod babble;
 mod cleaner;
 mod decoder;
 mod desk;
@@ -21,6 +22,7 @@ mod sounds;
 mod speaker;
 
 pub use audio::{Audio, AudioError, Event};
+pub use babble::babble;
 pub use cleaner::{Cleaning, Noise};
 pub use desk::{Settings, Who};
 pub use devices::{Device, Devices, Ear, Hardware, Side, Trouble, Voice};

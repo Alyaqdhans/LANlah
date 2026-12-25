@@ -219,7 +219,7 @@ fn member(app: &App, peer: PeerId, is_owner: bool) -> Tile<'_, Message> {
 }
 
 /// A delay as people read it.
-fn milliseconds(delay: Duration) -> String {
+pub(super) fn milliseconds(delay: Duration) -> String {
     let milliseconds = delay.as_secs_f32() * 1000.0;
     if milliseconds < 9.95 {
         format!("{milliseconds:.1} ms")

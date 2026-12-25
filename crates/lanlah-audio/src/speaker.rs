@@ -116,16 +116,17 @@ impl Speaker {
     /// How well the voice arrived since this was asked for last.
     pub(crate) fn reception(&mut self) -> Reception {
         let all = self.jitter.lifetime_statistics();
-        // Silence that fills a pause is not a gap.
-        let invented = all.concealed_samples - all.silent_concealed_samples;
-        let (played, before) = (
-            all.total_samples_received - self.before.0,
-            invented - self.before.1.min(invented),
-        );
-        self.before = (all.total_samples_received, invented);
+        // Silence that fills a pause is not a gap. The counters are corrected
+        // afterwards sometimes, so they can go back a little.
+        let gaps = all
+            .concealed_samples
+            .saturating_sub(all.silent_concealed_samples);
+        let played = all.total_samples_received.saturating_sub(self.before.0);
+        let invented = gaps.saturating_sub(self.before.1);
+        self.before = (all.total_samples_received, gaps);
         Reception {
             buffer: Duration::from_millis(self.jitter.filtered_current_delay_ms().max(0) as u64),
-            invented: before as f32 / played.max(1) as f32,
+            invented: (invented as f32 / played.max(1) as f32).min(1.0),
         }
     }
 }

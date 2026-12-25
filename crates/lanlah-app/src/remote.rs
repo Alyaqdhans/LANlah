@@ -22,7 +22,7 @@
 use std::collections::VecDeque;
 use std::io::BufRead;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iced::advanced::layout::{Layout, Limits, Node};
@@ -32,6 +32,7 @@ use iced::keyboard::key::{Named, NativeCode, Physical};
 use iced::keyboard::{self, Key, Location, Modifiers};
 use iced::time::Instant;
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
+use lanlah_engine::{Hardware, babble};
 
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
@@ -71,6 +72,15 @@ pub(crate) fn start() {
             render::redraw();
         }
     });
+}
+
+/// Devices that only exist in memory. A test must neither listen to whoever is
+/// using the computer nor make a sound.
+pub(crate) fn hardware() -> Hardware {
+    Hardware::Imagined {
+        microphone: babble(0),
+        speakers: Arc::new(|_| {}),
+    }
 }
 
 /// The window the user was working in before ours opened.

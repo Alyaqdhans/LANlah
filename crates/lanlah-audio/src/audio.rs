@@ -490,16 +490,25 @@ mod tests {
             audio.talk(true);
             *slots[me].lock().expect("nobody panics") = Some(audio);
         }
-        thread::sleep(Duration::from_millis(1500));
+        // Slow computers need a moment to find out how much they have to hold
+        // ready.
+        let began = Instant::now();
         for (me, frequency) in [(0, 700.0), (1, 400.0)] {
-            let samples = heard[me].lock().expect("nobody panics").clone();
-            let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
-            assert!(left.len() > 48_000, "{} samples", left.len());
-            // How often the wave crosses zero tells its frequency.
-            let end = &left[left.len() - 24_000..];
-            let crossings = end.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
-            let measured = crossings as f32 * 2.0;
-            assert!((measured - frequency).abs() < 12.0, "{measured} Hz");
+            loop {
+                let left: Vec<f32> = {
+                    let samples = heard[me].lock().expect("nobody panics");
+                    samples.iter().step_by(2).copied().collect()
+                };
+                // How often the wave crosses zero tells its frequency.
+                let end = &left[left.len().saturating_sub(24_000)..];
+                let crossings = end.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+                let measured = crossings as f32 * 2.0;
+                if left.len() > 48_000 && (measured - frequency).abs() < 12.0 {
+                    break;
+                }
+                assert!(began.elapsed() < Duration::from_secs(20), "{measured} Hz");
+                thread::sleep(Duration::from_millis(50));
+            }
         }
         for slot in slots {
             drop(slot.lock().expect("nobody panics").take());

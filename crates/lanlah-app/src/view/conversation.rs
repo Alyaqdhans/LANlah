@@ -8,7 +8,7 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Kind};
 
-use super::{INDENT, conversation_letter, details, field, post, sidebar};
+use super::{INDENT, conversation_letter, details, field, post, sidebar, voice};
 use crate::app::chat::{Chat, Post, Purpose, Row};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk};
 use crate::ui::block::Block;
@@ -19,7 +19,7 @@ use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::markup;
-use crate::ui::switchboard::{EDGE, FOOT};
+use crate::ui::switchboard::{EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::WIDTH;
@@ -33,8 +33,9 @@ const LINES: u16 = 9;
 const SEND: (f32, f32) = (64.0, 56.0);
 
 /// What lies next to the list.
-pub(super) fn page<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
+pub(super) fn page<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
     Column::new()
+        .push(voice::stage(app, chat, socket))
         .push(timeline(app, chat))
         .push(footer(app, chat))
         .width(Fill)
@@ -43,7 +44,7 @@ pub(super) fn page<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
 }
 
 /// The same with the name above it, where there is no room for the list.
-pub(super) fn with_title<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
+pub(super) fn with_title<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
     let title = sidebar::head(app, chat, true);
     let content = if app.shows_details {
         let details = details::view(app, chat);
@@ -51,7 +52,7 @@ pub(super) fn with_title<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Messag
         let page = container(details).padding(app.ui.pad(12.0, 0.0, FOOT + 8.0, 10.0));
         List::page(&app.ui, scope, page).into()
     } else {
-        page(app, chat)
+        page(app, chat, socket)
     };
     Column::new()
         .push(title)

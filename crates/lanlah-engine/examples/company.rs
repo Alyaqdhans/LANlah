@@ -5,18 +5,20 @@
 //! ```
 //!
 //! They greet everybody they meet, start a group with them, and answer when they
-//! are spoken to. Everything they know is kept in the folder. With the name of a
+//! are spoken to or called. Whoever sends them a 📞 is called, or finds them in the
+//! voice of the group. Everything they know is kept in the folder. With the name of a
 //! network, they stay away from all others; the first line they print does the
 //! same for the settings of the application.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use lanlah_engine::settings::Settings;
+use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::{Command, Content, Engine, Event, Kind, Paths};
+use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
 
@@ -122,7 +124,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         character.name.clone_into(&mut settings.profile.name);
         character.about.clone_into(&mut settings.profile.about);
         settings.network.ignored.clone_from(&ignored);
-        let (engine, mut events) = Engine::start(paths, settings)?;
+        settings.voice.activation = Activation::Always;
+        // They babble and hear nothing, whatever this computer has.
+        let hardware = Hardware::Imagined {
+            microphone: babble(index as u32 + 1),
+            speakers: Arc::new(|_| {}),
+        };
+        let (engine, mut events) = Engine::start_with(paths, settings, hardware)?;
         let Some(Event::Ready(ready)) = events.blocking_recv() else {
             return Err("the engine stopped right away".into());
         };
@@ -165,16 +173,36 @@ async fn perform(mut company: Vec<Actor>) {
                         added,
                         ..
                     } => {
+                        let is_invited = added.iter().any(|entry| {
+                            !everybody.contains(&entry.author)
+                                && matches!(&entry.content, Content::Message { text, .. }
+                                    if text.contains('📞'))
+                        });
+                        let is_direct = greeted.iter().any(|(_, peer)| {
+                            conversation == ConversationId::direct(company[index].me, *peer)
+                        });
+                        // One of them prefers to listen from afar.
+                        if is_invited && (is_direct || index != company.len() - 1) {
+                            let actor = &company[index];
+                            sleep(Duration::from_millis(250)).await;
+                            actor.engine.send(Command::JoinVoice(conversation));
+                            continue;
+                        }
                         let is_question = added.iter().any(|entry| {
                             matches!(entry.content, Content::Message { .. })
                                 && !everybody.contains(&entry.author)
                         });
-                        let is_group = !greeted.iter().any(|(_, peer)| {
-                            conversation == ConversationId::direct(company[index].me, *peer)
-                        });
                         turn += 1;
-                        if is_question && (!is_group || turn % company.len() == index) {
+                        if is_question && (is_direct || turn % company.len() == index) {
                             answer(&company[index], conversation, turn).await;
+                        }
+                    }
+                    Event::Voices(voices) => {
+                        if let Some(caller) = voices.calls.first() {
+                            let conversation = ConversationId::direct(company[index].me, *caller);
+                            sleep(Duration::from_millis(1500)).await;
+                            let answer = Command::JoinVoice(conversation);
+                            company[index].engine.send(answer);
                         }
                     }
                     _ => {}

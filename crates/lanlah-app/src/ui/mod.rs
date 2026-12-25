@@ -5,6 +5,7 @@
 //! them.
 
 pub(crate) mod block;
+pub(crate) mod bowstring;
 pub(crate) mod choices;
 pub(crate) mod controls;
 pub(crate) mod crowd;
@@ -25,6 +26,8 @@ pub(crate) mod passage;
 pub(crate) mod prose;
 pub(crate) mod row;
 pub(crate) mod shaped;
+pub(crate) mod slider;
+pub(crate) mod stage;
 pub(crate) mod switchboard;
 pub(crate) mod theme;
 pub(crate) mod tile;

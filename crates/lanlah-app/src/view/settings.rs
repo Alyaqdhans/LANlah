@@ -10,7 +10,7 @@ use iced::{Bottom, Fill};
 use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
-use super::{HEAD, INDENT, field, is_narrow, menus, network_label};
+use super::{HEAD, INDENT, field, is_narrow, menus, network_label, sound};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
 use crate::render::{self, Gpu, GpuKind};
@@ -128,6 +128,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Profile => profile(app),
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
+        Page::Voice => sound::page(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
         Page::About => about(app),
@@ -175,10 +176,10 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
 
 // --- Building blocks ----------------------------------------------------------
 
-type Sections<'a> = Vec<Element<'a, Message>>;
+pub(super) type Sections<'a> = Vec<Element<'a, Message>>;
 
 /// A title above settings that belong together.
-fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
+pub(super) fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
     let line = Line::new(ui.say(title))
         .size(size::TITLE - 2.0)
         .font(DISPLAY)
@@ -193,7 +194,7 @@ fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Mess
 }
 
 /// What a setting is called and does.
-fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
+pub(super) fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
     let mut texts = Column::new()
         .push(Line::new(title).font(MEDIUM).fill(ui.start()))
         .width(Fill);
@@ -204,7 +205,7 @@ fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
 }
 
 /// Room around a setting.
-fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(super) fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .padding([11.0, 0.0])
         .center_y(iced::Shrink)
@@ -212,7 +213,7 @@ fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
 }
 
 /// A setting with the control that changes it.
-fn setting<'a>(
+pub(super) fn setting<'a>(
     app: &App,
     title: Phrase,
     hint: Option<Phrase>,
@@ -231,12 +232,12 @@ fn setting<'a>(
     spaced(ui.row([texts, control.into()]).spacing(24.0))
 }
 
-fn change(change: Change) -> Message {
+pub(super) fn change(change: Change) -> Message {
     Message::Preferences(Action::Change(change))
 }
 
 /// A setting that is on or off.
-fn toggle<'a>(
+pub(super) fn toggle<'a>(
     ui: &Ui,
     title: Phrase,
     hint: Option<Phrase>,
