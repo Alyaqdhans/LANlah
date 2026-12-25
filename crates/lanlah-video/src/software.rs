@@ -163,13 +163,8 @@ impl Encode for Encoder {
             iLayer: openh264_sys2::SPATIAL_LAYER_ALL,
             iBitrate: bits as i32,
         };
-        for option in [
-            openh264_sys2::ENCODER_OPTION_MAX_BITRATE,
-            openh264_sys2::ENCODER_OPTION_BITRATE,
-        ] {
-            set(&mut self.inner, option, &mut wish)?;
-        }
-        Ok(())
+        let option = openh264_sys2::ENCODER_OPTION_BITRATE;
+        set(&mut self.inner, option, &mut wish)
     }
 }
 

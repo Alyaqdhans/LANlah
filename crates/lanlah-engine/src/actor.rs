@@ -11,7 +11,7 @@ use lanlah_net::{Config, Event as Arrival, Link, Mesh};
 use lanlah_store::{Access, Change, Entry, Inserted, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
 use lanlah_wire::control::{Availability, Contact, Control, Hello, Holdings, Participation};
-use lanlah_wire::control::{Presence, Profile};
+use lanlah_wire::control::{Presence, Profile, Show, Subject};
 use lanlah_wire::frame;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::Identity;
@@ -20,8 +20,10 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::settings::Settings;
+use crate::shows::{REHEARSAL, Theatre};
 use crate::voice::{Outcome, Switchboard};
-use crate::{Command, Connection, Event, Notice, Part, Paths, Person, Ready, VERSION, files};
+use crate::{Command, Connection, Event, Fidelity, Notice, Part, Paths, Person, Ready};
+use crate::{Target, VERSION, VideoError, files};
 
 /// Entries loaded at a time.
 const PAGE: usize = 60;
@@ -58,6 +60,8 @@ struct Session {
     asked: HashMap<ConversationId, Instant>,
     /// Where they say they take part, whether or not they may.
     voice: Option<Participation>,
+    /// What they say they show, whether or not they may.
+    show: Option<Show>,
 }
 
 /// Entries that changed while handling a batch of operations.
@@ -86,6 +90,9 @@ pub(crate) struct Actor {
     voices: Switchboard,
     /// When the ways of voices are looked at next.
     look: Option<Instant>,
+    theatre: Theatre,
+    /// When the director looks at the viewers next.
+    rehearsal: Option<Instant>,
 }
 
 /// How the mesh should behave given the settings and everybody known.
@@ -139,6 +146,7 @@ impl Actor {
         paths: Paths,
         mesh: Mesh,
         voices: Switchboard,
+        theatre: Theatre,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
         // Whoever was reachable last time probably still is.
@@ -170,6 +178,8 @@ impl Actor {
             watch: None,
             voices,
             look: None,
+            theatre,
+            rehearsal: None,
         }
     }
 
@@ -177,6 +187,7 @@ impl Actor {
         mut self,
         mut commands: mpsc::UnboundedReceiver<Command>,
         mut arrivals: mpsc::Receiver<Arrival>,
+        mut endings: mpsc::UnboundedReceiver<(u32, VideoError)>,
     ) {
         let conversations = self.store.conversations();
         let conversations = self.check(conversations).unwrap_or_default();
@@ -194,6 +205,7 @@ impl Actor {
                 .chain(self.unsaved)
                 .chain(self.watch)
                 .chain(self.look)
+                .chain(self.rehearsal)
                 .chain(self.voices.wake())
                 .min();
             let result = tokio::select! {
@@ -202,6 +214,7 @@ impl Actor {
                     Some(command) => self.handle(command),
                 },
                 Some(arrival) = arrivals.recv() => self.arrive(arrival),
+                Some((show, error)) = endings.recv() => self.fail_show(show, error),
                 () = sleep_until(wake) => self.tick(),
             };
             self.check(result);
@@ -380,6 +393,20 @@ impl Actor {
             Command::PressToTalk(is_held) => self.voices.audio().press(is_held),
             Command::TryMicrophone(is_trying) => self.voices.audio().test(is_trying),
             Command::ListDevices => self.voices.audio().list(),
+            Command::StartShow(target, fidelity) => self.start_show(target, fidelity)?,
+            Command::ChangeShow(fidelity) => self.theatre.set_fidelity(fidelity),
+            Command::EndShow => self.end_show()?,
+            Command::WatchShow(peer, room) => {
+                if let Some(session) = self.sessions.get(&peer)
+                    && self.voices.is_with(peer)
+                {
+                    self.theatre.watch(&session.link, room);
+                }
+            }
+            Command::LeaveShow(peer) => {
+                let link = self.sessions.get(&peer).map(|session| &session.link);
+                self.theatre.look_away(peer, link);
+            }
             Command::Watch(on) => self.watch = on.then(Instant::now),
             Command::Quit => {}
         }
@@ -557,9 +584,20 @@ impl Actor {
                 }
             }
         }
-        if self.voices.participation().is_none() {
+        let own = self.voices.participation();
+        if own.is_none() {
             self.look = None;
         }
+        // What the user shows belongs to a voice, and so does what they watch.
+        let place = own.map(|own| own.conversation);
+        if self
+            .theatre
+            .own()
+            .is_some_and(|show| place != Some(show.conversation))
+        {
+            self.end_show()?;
+        }
+        self.leave_shows();
         Ok(())
     }
 
@@ -586,6 +624,9 @@ impl Actor {
                 .conversation(ConversationId::direct(self.me, peer))?
                 .is_some_and(|conversation| conversation.muted);
         let outcomes = self.voices.moved(link, allowed, is_quiet);
+        if !self.voices.is_with(peer) {
+            self.theatre.seat(link, None);
+        }
         self.follow(outcomes)
     }
 
@@ -596,6 +637,9 @@ impl Actor {
         if let Some(own) = self.voices.participation().filter(is_here) {
             if self.store.access(conversation, self.me)? == Access::Full {
                 self.tell_members(conversation, &Control::Voice(Some(own)))?;
+                if let Some(show) = self.theatre.own() {
+                    self.tell_members(conversation, &Control::Show(Some(show)))?;
+                }
             } else {
                 let outcomes = self.voices.leave();
                 self.follow(outcomes)?;
@@ -609,7 +653,88 @@ impl Actor {
         for (link, participation) in others {
             self.move_voice(&link, Some(participation))?;
         }
+        let shows: Vec<_> = self
+            .sessions
+            .values()
+            .filter_map(|session| Some((session.link.clone(), session.show?)))
+            .filter(|(_, show)| show.conversation == conversation)
+            .collect();
+        for (link, show) in shows {
+            self.hear_show(&link, Some(show))?;
+        }
         Ok(())
+    }
+
+    // --- Shows ----------------------------------------------------------------
+
+    fn start_show(&mut self, target: Target, fidelity: Fidelity) -> Result<(), StoreError> {
+        let Some(own) = self.voices.participation() else {
+            return Ok(());
+        };
+        self.end_show()?;
+        let subject = match target {
+            Target::Scenery { .. } => Subject::Screen,
+            _ => Subject::Window,
+        };
+        let since = Timestamp::now();
+        let show = Show {
+            id: since.as_millis() as u32,
+            conversation: own.conversation,
+            since,
+            subject,
+            has_sound: false,
+        };
+        if let Err(error) = self.theatre.start(show, target, fidelity) {
+            let error = VideoError::Broken(error.to_string());
+            self.emit(Event::Notice(Notice::ShowFailed(error)));
+            return Ok(());
+        }
+        self.tell_members(own.conversation, &Control::Show(Some(show)))
+    }
+
+    fn end_show(&mut self) -> Result<(), StoreError> {
+        let Some(show) = self.theatre.own() else {
+            return Ok(());
+        };
+        self.theatre.end();
+        self.rehearsal = None;
+        self.tell_members(show.conversation, &Control::Show(None))
+    }
+
+    /// What the user shows cannot go on.
+    fn fail_show(&mut self, show: u32, error: VideoError) -> Result<(), StoreError> {
+        if self.theatre.own().is_some_and(|own| own.id == show) {
+            self.emit(Event::Notice(Notice::ShowFailed(error)));
+            self.end_show()?;
+        }
+        Ok(())
+    }
+
+    /// Somebody shows something, or nothing any more.
+    fn hear_show(&mut self, link: &Link, show: Option<Show>) -> Result<(), StoreError> {
+        let peer = link.peer();
+        if let Some(session) = self.sessions.get_mut(&peer) {
+            session.show = show;
+        }
+        let mut allowed = None;
+        if let Some(show) = show {
+            let id = show.conversation;
+            let is_shared = self.store.access(id, peer)? == Access::Full
+                && self.store.access(id, self.me)? == Access::Full;
+            allowed = is_shared.then_some(show);
+        }
+        self.theatre.hear(link, allowed);
+        Ok(())
+    }
+
+    /// Stops watching everybody who is not in the voice of the user any more.
+    fn leave_shows(&self) {
+        for peer in self.theatre.watched() {
+            if !self.voices.is_with(peer) {
+                let link = self.sessions.get(&peer).map(|session| &session.link);
+                self.theatre.look_away(peer, link);
+            }
+        }
     }
 
     // --- The network ----------------------------------------------------------
@@ -624,6 +749,7 @@ impl Actor {
                     .is_some_and(|session| session.greeted)
                 {
                     self.voices.lose(peer);
+                    self.theatre.lose(peer);
                     self.remember(peer)?;
                     let person = self.person(peer);
                     person.connection = None;
@@ -661,10 +787,14 @@ impl Actor {
             discoverable: self.settings.network.visible,
         }));
         self.voices.listen(link.clone());
+        self.theatre.listen(link.clone());
         if let Some(own) = self.voices.participation()
             && self.store.access(own.conversation, peer)? == Access::Full
         {
             link.send(&Control::Voice(Some(own)));
+            if let Some(show) = self.theatre.own() {
+                link.send(&Control::Show(Some(show)));
+            }
         }
         let session = Session {
             link,
@@ -672,11 +802,13 @@ impl Actor {
             discoverable: false,
             asked: HashMap::new(),
             voice: None,
+            show: None,
         };
         if self.sessions.insert(peer, session).is_some() {
             // They have started again. Whether they still take part in a voice is
             // for them to say.
             self.voices.lose(peer);
+            self.theatre.lose(peer);
         }
         let shared = self.store.shared_with(peer)?;
         self.compare(peer, &shared)
@@ -733,6 +865,13 @@ impl Actor {
                 }
                 self.follow(outcomes)?;
             }
+            Control::Show(show) => self.hear_show(link, show)?,
+            Control::Watch(watching) => {
+                self.theatre
+                    .seat(link, watching.filter(|_| self.voices.is_with(peer)));
+                self.rehearse();
+            }
+            Control::Refresh(show) => self.theatre.refresh(peer, show),
             Control::Contacts(contacts) => {
                 for contact in contacts.into_iter().take(MAX_CONTACTS) {
                     self.mesh.learn(contact.peer, contact.address);
@@ -926,6 +1065,14 @@ impl Actor {
         Ok(())
     }
 
+    /// Plans the next look at the viewers, if there are any.
+    fn rehearse(&mut self) {
+        self.rehearsal = self
+            .theatre
+            .is_watched()
+            .then(|| Instant::now() + REHEARSAL);
+    }
+
     // --- Timers ---------------------------------------------------------------
 
     fn tick(&mut self) -> Result<(), StoreError> {
@@ -941,6 +1088,10 @@ impl Actor {
         if self.look.is_some_and(|due| due <= now) {
             self.look = Some(now + WATCH_EVERY);
             self.voices.look();
+        }
+        if self.rehearsal.is_some_and(|due| due <= now) {
+            self.theatre.direct();
+            self.rehearse();
         }
         if self.voices.wake().is_some_and(|due| due <= now) {
             let (outcomes, silent) = self.voices.tick();

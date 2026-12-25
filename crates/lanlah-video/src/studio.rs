@@ -15,8 +15,8 @@ use bytes::Bytes;
 
 use crate::capture::{self, Capture, Target};
 use crate::codec::{self, Encode, Encoded, Outlet, Recipe, VideoError};
+use crate::fidelity::{Fidelity, Tailor};
 use crate::picture::Size;
-use crate::quality::{Quality, Tailor};
 
 /// How many layers there can be.
 pub const LAYERS: usize = 2;
@@ -27,6 +27,8 @@ const PATIENCE: Duration = Duration::from_millis(40);
 const TOUCHES: u32 = 6;
 /// Time between these.
 const TOUCH: Duration = Duration::from_millis(120);
+/// Bits per second until it is known what is shown.
+const ANYTHING: u32 = 20_000_000;
 /// An encoder is told about a new number of bits when it differs by this share.
 const NOTICEABLE: f64 = 0.06;
 
@@ -69,7 +71,7 @@ pub enum StudioEvent {
 }
 
 enum Message {
-    Quality(Quality),
+    Fidelity(Fidelity),
     Order(usize, Option<Order>),
     Refresh(usize),
     Quit,
@@ -82,6 +84,7 @@ type Report = Arc<dyn Fn(StudioEvent) + Send + Sync>;
 #[derive(Debug)]
 pub struct Studio {
     inbox: Sender<Message>,
+    most: Arc<AtomicU32>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -93,19 +96,22 @@ impl Studio {
     /// Fails when the system does not have a thread to spare.
     pub fn open(
         target: Target,
-        quality: Quality,
+        fidelity: Fidelity,
         report: impl Fn(StudioEvent) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let (inbox, messages) = mpsc::channel();
+        let most = Arc::new(AtomicU32::new(fidelity.bits.unwrap_or(ANYTHING)));
+        let limit = Arc::clone(&most);
         let thread = thread::Builder::new()
             .name("studio".to_owned())
             .spawn(move || {
                 // What captures and encodes never leaves the thread.
                 let worker = Worker {
                     target,
-                    quality,
+                    fidelity,
                     inbox: messages,
                     report: Arc::new(report),
+                    most: limit,
                     capture: None,
                     layers: [None, None],
                     start: Instant::now(),
@@ -116,6 +122,7 @@ impl Studio {
             })?;
         Ok(Self {
             inbox,
+            most,
             thread: Some(thread),
         })
     }
@@ -125,9 +132,15 @@ impl Studio {
         drop(self.inbox.send(message));
     }
 
+    /// How many bits per second make sense for this show.
+    #[must_use]
+    pub fn most(&self) -> u32 {
+        self.most.load(Ordering::Relaxed)
+    }
+
     /// Changes how good it should be.
-    pub fn set_quality(&self, quality: Quality) {
-        self.tell(Message::Quality(quality));
+    pub fn set_fidelity(&self, fidelity: Fidelity) {
+        self.tell(Message::Fidelity(fidelity));
     }
 
     /// Changes what a layer has to look like, or ends it.
@@ -165,9 +178,11 @@ struct Layer {
 
 struct Worker {
     target: Target,
-    quality: Quality,
+    fidelity: Fidelity,
     inbox: Receiver<Message>,
     report: Report,
+    /// How many bits per second make sense.
+    most: Arc<AtomicU32>,
     capture: Option<Box<dyn Capture>>,
     layers: [Option<Layer>; LAYERS],
     start: Instant,
@@ -211,7 +226,7 @@ impl Worker {
 
     fn handle(&mut self, message: &Message) {
         match message {
-            Message::Quality(quality) => self.quality = *quality,
+            Message::Fidelity(fidelity) => self.fidelity = *fidelity,
             Message::Order(number, order) => {
                 let Some(layer) = self.layers.get_mut(*number) else {
                     return;
@@ -268,6 +283,8 @@ impl Worker {
             self.touches += 1;
         }
         let source = capture.size();
+        let most = self.fidelity.most(source);
+        self.most.store(most, Ordering::Relaxed);
         for (number, layer) in self.layers.iter_mut().enumerate() {
             let Some(layer) = layer.as_mut().filter(|layer| layer.due <= now) else {
                 continue;
@@ -276,8 +293,8 @@ impl Worker {
                 now,
                 source,
                 layer.order.room,
-                &self.quality,
-                layer.order.bits,
+                &self.fidelity,
+                layer.order.bits.min(most),
             );
             let interval = Duration::from_secs(1) / recipe.rate.max(1);
             // Late pictures do not make the next ones late as well.
@@ -309,11 +326,17 @@ impl Layer {
         let is_same = self.recipe.size == recipe.size && self.recipe.rate == recipe.rate;
         if let Some(encoder) = self.encoder.as_mut().filter(|_| is_same) {
             let (old, new) = (f64::from(self.recipe.bits), f64::from(recipe.bits));
-            if (new / old - 1.0).abs() > NOTICEABLE {
-                encoder.set_bits(recipe.bits)?;
-                self.recipe.bits = recipe.bits;
+            if (new / old - 1.0).abs() <= NOTICEABLE {
+                return Ok(());
             }
-            return Ok(());
+            match encoder.set_bits(recipe.bits) {
+                Ok(()) => {
+                    self.recipe.bits = recipe.bits;
+                    return Ok(());
+                }
+                // A new encoder starts with the right number.
+                Err(error) => tracing::debug!(%error, "an encoder is stubborn"),
+            }
         }
         tracing::debug!(layer, ?recipe, "a new encoder");
         // The old one has to say everything before the new one begins.

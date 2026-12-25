@@ -371,7 +371,7 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::capture::Target;
-    use crate::quality::Quality;
+    use crate::fidelity::Fidelity;
     use crate::scenery::Scenery;
     use crate::studio::{Order, Shot, Studio, StudioEvent};
 
@@ -396,16 +396,16 @@ mod tests {
             seed: 0,
             has_number: true,
         };
-        let quality = Quality {
+        let fidelity = Fidelity {
             height: Some(height),
             rate: 30,
-            ..Quality::default()
+            ..Fidelity::default()
         };
         let report = move |event| match event {
             StudioEvent::Shot(shot) => drop(sender.lock().unwrap().send(shot)),
             StudioEvent::Ended(error) => panic!("{error}"),
         };
-        (Studio::open(target, quality, report).unwrap(), shots)
+        (Studio::open(target, fidelity, report).unwrap(), shots)
     }
 
     const fn order(bits: u32) -> Order {
@@ -444,10 +444,10 @@ mod tests {
         assert!(figures.bits > 5_000, "{figures:?}");
 
         // Another size begins with a picture that stands alone.
-        studio.set_quality(Quality {
+        studio.set_fidelity(Fidelity {
             height: Some(180),
             rate: 30,
-            ..Quality::default()
+            ..Fidelity::default()
         });
         loop {
             let shot = shots.recv_timeout(PATIENCE).unwrap();

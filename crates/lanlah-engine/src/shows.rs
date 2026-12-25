@@ -1,0 +1,513 @@
+//! What people in a voice show each other.
+//!
+//! Whoever shows something tells everybody in the conversation about it. A
+//! picture is only made once somebody has asked to watch, and it goes straight
+//! from the thread that encodes to the connections of everybody who does. Ten
+//! times a second, the director looks at how these connections are doing.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use lanlah_net::{Link, Parcel, Pilot, View};
+use lanlah_video::{
+    Arrival, Fidelity, LAYERS, Order, Shot, Size, Studio, StudioEvent, Target, VideoError, Viewer,
+    ViewerEvent,
+};
+use lanlah_wire::control::{Control, Show, Watching};
+use lanlah_wire::id::PeerId;
+use lanlah_wire::show::{Caption, Codec};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use crate::Event;
+
+/// How often the director looks at the connections.
+pub(crate) const REHEARSAL: Duration = Duration::from_millis(100);
+/// Somebody with less than this share of the room of the best connection gets
+/// lighter pictures.
+const FAR_BEHIND: f64 = 0.33;
+/// And with more than this share, they get the good ones again.
+const CLOSE: f64 = 0.5;
+/// How long somebody stays with a layer at least.
+const STAY: Duration = Duration::from_secs(4);
+/// Fresh starts are large, so there is some time between them.
+const FRESH: Duration = Duration::from_millis(300);
+
+/// What people in a voice show each other.
+#[derive(Clone, Debug, Default)]
+pub struct Shows {
+    /// What the user shows.
+    pub own: Option<Show>,
+    /// Who watches that.
+    pub audience: Vec<PeerId>,
+    /// What others show, in any voice the user may join.
+    pub others: Vec<(PeerId, Show)>,
+    /// What the user watches. Every viewer always has the newest picture.
+    pub watched: Vec<(PeerId, Arc<Viewer>)>,
+}
+
+/// Tells an interface that there is a new picture.
+#[derive(Clone)]
+pub struct Bell(Arc<dyn Fn() + Send + Sync>);
+
+impl Bell {
+    /// Calls `ring` whenever a viewer has a new picture.
+    pub fn new(ring: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(ring))
+    }
+}
+
+impl Default for Bell {
+    fn default() -> Self {
+        Self::new(|| {})
+    }
+}
+
+impl fmt::Debug for Bell {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Bell").finish_non_exhaustive()
+    }
+}
+
+/// Somebody who watches what the user shows.
+struct Seat {
+    link: Link,
+    watching: Watching,
+    layer: usize,
+    /// Since when they get pictures of this layer.
+    since: Instant,
+    /// Whether they cannot do anything with a picture that builds on others.
+    needs_start: bool,
+}
+
+/// Everybody who watches what the user shows.
+struct Audience {
+    show: u32,
+    seats: Mutex<HashMap<PeerId, Seat>>,
+}
+
+impl Audience {
+    fn seats(&self) -> MutexGuard<'_, HashMap<PeerId, Seat>> {
+        self.seats.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sends a picture to everybody it was made for.
+    fn deliver(&self, picture: &Shot) {
+        let label = Caption {
+            show: self.show,
+            number: picture.number,
+            layer: picture.layer as u8,
+            is_start: picture.is_start,
+            time: picture.time.as_micros() as u64,
+            width: picture.size.width as u16,
+            height: picture.size.height as u16,
+            codec: Codec::H264,
+        }
+        .encode();
+        for seat in self.seats().values_mut() {
+            if seat.layer != picture.layer || (seat.needs_start && !picture.is_start) {
+                continue;
+            }
+            seat.needs_start = false;
+            let parcel = Parcel {
+                label: label.clone(),
+                content: picture.data.clone(),
+            };
+            seat.link.send_picture(self.show, parcel, picture.is_start);
+        }
+    }
+}
+
+/// What the user shows.
+struct Production {
+    show: Show,
+    studio: Studio,
+    audience: Arc<Audience>,
+    pilots: [Pilot; LAYERS],
+    /// When a layer got a fresh start.
+    fresh: [Option<Instant>; LAYERS],
+    /// Layers that need one.
+    wants_start: [bool; LAYERS],
+}
+
+/// Everybody who shows something to the user, by who they are. Pictures go
+/// straight from the network to their viewer.
+#[derive(Default)]
+struct Gallery(Mutex<HashMap<PeerId, Exhibit>>);
+
+/// A show that the user watches.
+struct Exhibit {
+    watching: Watching,
+    viewer: Arc<Viewer>,
+}
+
+impl Gallery {
+    fn exhibits(&self) -> MutexGuard<'_, HashMap<PeerId, Exhibit>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn receive(&self, peer: PeerId, parcel: Parcel) {
+        let Some(caption) = Caption::decode(parcel.label) else {
+            return;
+        };
+        // Pictures that nobody has asked for are not even looked at.
+        if let Some(exhibit) = self.exhibits().get(&peer)
+            && exhibit.watching.show == caption.show
+        {
+            exhibit.viewer.receive(Arrival {
+                layer: caption.layer,
+                number: caption.number,
+                is_start: caption.is_start,
+                time: Duration::from_micros(caption.time),
+                data: parcel.content,
+            });
+        }
+    }
+}
+
+/// What people in a voice show each other.
+pub(crate) struct Theatre {
+    events: mpsc::UnboundedSender<Event>,
+    /// Tells the engine that a show cannot go on.
+    ended: mpsc::UnboundedSender<(u32, VideoError)>,
+    bell: Bell,
+    own: Option<Production>,
+    gallery: Arc<Gallery>,
+    others: HashMap<PeerId, Show>,
+}
+
+impl Theatre {
+    pub(crate) fn new(
+        events: mpsc::UnboundedSender<Event>,
+        ended: mpsc::UnboundedSender<(u32, VideoError)>,
+        bell: Bell,
+    ) -> Self {
+        Self {
+            events,
+            ended,
+            bell,
+            own: None,
+            gallery: Arc::default(),
+            others: HashMap::new(),
+        }
+    }
+
+    /// What the user shows.
+    pub(crate) fn own(&self) -> Option<Show> {
+        self.own.as_ref().map(|own| own.show)
+    }
+
+    /// Takes the pictures of somebody for as long as the connection lasts.
+    pub(crate) fn listen(&self, link: Link) {
+        let gallery = Arc::clone(&self.gallery);
+        tokio::spawn(async move {
+            while let Some(parcel) = link.receive_parcel().await {
+                gallery.receive(link.peer(), parcel);
+            }
+        });
+    }
+
+    /// Starts to show something.
+    pub(crate) fn start(
+        &mut self,
+        show: Show,
+        target: Target,
+        fidelity: Fidelity,
+    ) -> std::io::Result<()> {
+        let audience = Arc::new(Audience {
+            show: show.id,
+            seats: Mutex::default(),
+        });
+        let (seats, ended) = (Arc::clone(&audience), self.ended.clone());
+        let studio = Studio::open(target, fidelity, move |event| match event {
+            StudioEvent::Shot(picture) => seats.deliver(&picture),
+            // The engine may already be gone while quitting.
+            StudioEvent::Ended(error) => drop(ended.send((show.id, error))),
+            _ => {}
+        })?;
+        self.own = Some(Production {
+            show,
+            studio,
+            audience,
+            pilots: <_>::default(),
+            fresh: [None; LAYERS],
+            wants_start: [false; LAYERS],
+        });
+        self.announce();
+        Ok(())
+    }
+
+    /// Shows nothing any more. Returns whether something was shown.
+    pub(crate) fn end(&mut self) -> bool {
+        let is_over = self.own.take().is_some();
+        if is_over {
+            self.announce();
+        }
+        is_over
+    }
+
+    pub(crate) fn set_fidelity(&self, fidelity: Fidelity) {
+        if let Some(own) = &self.own {
+            own.studio.set_fidelity(fidelity);
+        }
+    }
+
+    /// Somebody wants to watch what the user shows, or does not any more.
+    pub(crate) fn seat(&mut self, link: &Link, watching: Option<Watching>) {
+        let Some(own) = &mut self.own else {
+            return;
+        };
+        let peer = link.peer();
+        let mut seats = own.audience.seats();
+        let is_change = match watching.filter(|watching| watching.show == own.show.id) {
+            Some(watching) => {
+                let is_known = seats
+                    .get_mut(&peer)
+                    .filter(|seat| seat.link.id() == link.id())
+                    .map(|seat| seat.watching = watching)
+                    .is_some();
+                if !is_known {
+                    let seat = Seat {
+                        link: link.clone(),
+                        watching,
+                        layer: 0,
+                        since: Instant::now(),
+                        needs_start: true,
+                    };
+                    seats.insert(peer, seat);
+                    own.wants_start[0] = true;
+                }
+                !is_known
+            }
+            None => seats.remove(&peer).is_some_and(|seat| {
+                seat.link.clear_pictures(own.show.id);
+                true
+            }),
+        };
+        drop(seats);
+        if is_change {
+            self.direct();
+            self.announce();
+        }
+    }
+
+    /// Somebody has missed pictures.
+    pub(crate) fn refresh(&mut self, peer: PeerId, show: u32) {
+        if let Some(own) = self.own.as_mut().filter(|own| own.show.id == show)
+            && let Some(seat) = own.audience.seats().get_mut(&peer)
+        {
+            seat.needs_start = true;
+            own.wants_start[seat.layer] = true;
+        }
+    }
+
+    /// Whether the director has something to do.
+    pub(crate) fn is_watched(&self) -> bool {
+        self.own
+            .as_ref()
+            .is_some_and(|own| !own.audience.seats().is_empty())
+    }
+
+    /// Looks at everybody who watches and decides what they get from now on.
+    pub(crate) fn direct(&mut self) {
+        let Some(own) = &mut self.own else {
+            return;
+        };
+        let now = Instant::now();
+        let mut seats = own.audience.seats();
+        let most = f64::from(own.studio.most());
+        let mut views = Vec::with_capacity(seats.len());
+        for seat in seats.values_mut() {
+            let view = View {
+                rate: seat.link.rate(),
+                backlog: seat.link.backlog(),
+            };
+            if view.is_hopeless() {
+                seat.link.clear_pictures(own.show.id);
+                seat.needs_start = true;
+                own.wants_start[seat.layer] = true;
+            }
+            views.push(view);
+        }
+        let best = views
+            .iter()
+            .map(|view| view.rate)
+            .fold(0.0, f64::max)
+            .min(most / 8.0);
+        for (seat, view) in seats.values_mut().zip(&views) {
+            let layer = arrange(seat.layer, view.rate / best.max(1.0));
+            if layer != seat.layer && now - seat.since > STAY {
+                seat.layer = layer;
+                seat.since = now;
+                seat.needs_start = true;
+                own.wants_start[layer] = true;
+            }
+        }
+        for layer in 0..LAYERS {
+            let watching = seats.values().zip(&views);
+            let watching: Vec<_> = watching.filter(|(seat, _)| seat.layer == layer).collect();
+            if watching.is_empty() {
+                own.studio.order(layer, None);
+                own.pilots[layer] = Pilot::default();
+                continue;
+            }
+            let side = |side: fn(&Watching) -> u16| {
+                let sides = watching.iter().map(|(seat, _)| side(&seat.watching));
+                sides.max().map_or(0, u32::from)
+            };
+            let room = Size::new(side(|w| w.width), side(|w| w.height));
+            let views = watching.iter().map(|(_, view)| **view);
+            let bits = own.pilots[layer].steer(now.into_std(), views, most) as u32;
+            own.studio.order(layer, Some(Order { bits, room }));
+            let is_due = own.fresh[layer].is_none_or(|time| now - time > FRESH);
+            if is_due && std::mem::take(&mut own.wants_start[layer]) {
+                own.fresh[layer] = Some(now);
+                own.studio.refresh(layer);
+            }
+        }
+    }
+
+    /// Somebody shows something, or nothing any more.
+    pub(crate) fn hear(&mut self, link: &Link, show: Option<Show>) {
+        let peer = link.peer();
+        let before = match show {
+            Some(show) => self.others.insert(peer, show),
+            None => self.others.remove(&peer),
+        };
+        let mut exhibits = self.gallery.exhibits();
+        if let Some(exhibit) = exhibits.get(&peer) {
+            if show.is_some_and(|show| show.id == exhibit.watching.show) {
+                // They have forgotten who watches, for instance because the
+                // connection is a new one.
+                link.send(&Control::Watch(Some(exhibit.watching)));
+            } else {
+                exhibits.remove(&peer);
+            }
+        }
+        drop(exhibits);
+        if before != show {
+            self.announce();
+        }
+    }
+
+    /// Starts to watch what somebody shows, or says how large it is shown now.
+    pub(crate) fn watch(&self, link: &Link, room: Size) {
+        let peer = link.peer();
+        let Some(show) = self.others.get(&peer) else {
+            return;
+        };
+        let side = |side: u32| side.clamp(16, u32::from(u16::MAX)) as u16;
+        let watching = Watching {
+            show: show.id,
+            width: side(room.width),
+            height: side(room.height),
+            hears: true,
+        };
+        let mut exhibits = self.gallery.exhibits();
+        if let Some(exhibit) = exhibits.get_mut(&peer) {
+            if exhibit.watching != watching {
+                exhibit.watching = watching;
+                link.send(&Control::Watch(Some(watching)));
+            }
+            return;
+        }
+        let (bell, answer, id) = (self.bell.clone(), link.clone(), show.id);
+        let viewer = Viewer::open(move |event| match event {
+            ViewerEvent::Painted => (bell.0)(),
+            ViewerEvent::Lost => answer.send(&Control::Refresh(id)),
+            _ => {}
+        });
+        match viewer {
+            Ok(viewer) => {
+                let viewer = Arc::new(viewer);
+                exhibits.insert(peer, Exhibit { watching, viewer });
+                drop(exhibits);
+                link.send(&Control::Watch(Some(watching)));
+                self.announce();
+            }
+            Err(error) => tracing::error!(%error, "there is no thread for a show"),
+        }
+    }
+
+    /// Does not watch what somebody shows any more.
+    pub(crate) fn look_away(&self, peer: PeerId, link: Option<&Link>) {
+        if self.gallery.exhibits().remove(&peer).is_some() {
+            if let Some(link) = link {
+                link.send(&Control::Watch(None));
+            }
+            self.announce();
+        }
+    }
+
+    /// Everybody whose show the user watches.
+    pub(crate) fn watched(&self) -> Vec<PeerId> {
+        self.gallery.exhibits().keys().copied().collect()
+    }
+
+    /// The connection to somebody is gone.
+    pub(crate) fn lose(&mut self, peer: PeerId) {
+        let was_showing = self.others.remove(&peer).is_some();
+        let was_watched = self.gallery.exhibits().remove(&peer).is_some();
+        let was_watching = self
+            .own
+            .as_ref()
+            .is_some_and(|own| own.audience.seats().remove(&peer).is_some());
+        if was_showing || was_watched || was_watching {
+            self.announce();
+        }
+    }
+
+    /// Tells the interface how things are.
+    fn announce(&self) {
+        let sorted = |mut peers: Vec<PeerId>| {
+            peers.sort_unstable();
+            peers
+        };
+        let audience = self.own.as_ref().map_or_else(Vec::new, |own| {
+            sorted(own.audience.seats().keys().copied().collect())
+        });
+        let mut others: Vec<_> = self.others.iter().map(|(p, show)| (*p, *show)).collect();
+        others.sort_unstable_by_key(|(peer, show)| (show.since, *peer));
+        let exhibits = self.gallery.exhibits();
+        let watched = others
+            .iter()
+            .filter_map(|(peer, _)| Some((*peer, Arc::clone(&exhibits.get(peer)?.viewer))))
+            .collect();
+        drop(exhibits);
+        let shows = Shows {
+            own: self.own(),
+            audience,
+            others,
+            watched,
+        };
+        // The interface may already be gone while quitting.
+        drop(self.events.send(Event::Shows(Box::new(shows))));
+    }
+}
+
+/// The layer for somebody whose connection has this share of the room that the
+/// best one has.
+fn arrange(layer: usize, share: f64) -> usize {
+    match layer {
+        0 if share < FAR_BEHIND => 1,
+        1 if share > CLOSE => 0,
+        _ => layer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_is_far_behind_gets_lighter_pictures() {
+        assert_eq!(arrange(0, 0.9), 0);
+        assert_eq!(arrange(0, 0.4), 0);
+        assert_eq!(arrange(0, 0.2), 1);
+        // Nobody goes back and forth.
+        assert_eq!(arrange(1, 0.4), 1);
+        assert_eq!(arrange(1, 0.6), 0);
+    }
+}

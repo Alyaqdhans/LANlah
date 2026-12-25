@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths, babble};
+use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths, Surroundings, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
 
@@ -126,11 +126,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         settings.network.ignored.clone_from(&ignored);
         settings.voice.activation = Activation::Always;
         // They babble and hear nothing, whatever this computer has.
-        let hardware = Hardware::Imagined {
-            microphone: babble(index as u32 + 1),
-            speakers: Arc::new(|_| {}),
+        let surroundings = Surroundings {
+            hardware: Hardware::Imagined {
+                microphone: babble(index as u32 + 1),
+                speakers: Arc::new(|_| {}),
+            },
+            ..Surroundings::default()
         };
-        let (engine, mut events) = Engine::start_with(paths, settings, hardware)?;
+        let (engine, mut events) = Engine::start_in(paths, settings, surroundings)?;
         let Some(Event::Ready(ready)) = events.blocking_recv() else {
             return Err("the engine stopped right away".into());
         };

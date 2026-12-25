@@ -9,7 +9,7 @@ use lanlah_wire::control::{Availability, Presence, Profile};
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::Timestamp;
 
-use crate::{Part, Voices};
+use crate::{Part, Shows, VideoError, Voices};
 
 /// How somebody is connected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +114,8 @@ pub enum Notice {
     NoAnswer(PeerId),
     /// Somebody uses a version of LANlah without voices.
     NoVoice(PeerId),
+    /// What the user shows cannot be shown (any more).
+    ShowFailed(VideoError),
 }
 
 /// Something changed.
@@ -187,6 +189,8 @@ pub enum Event {
     Devices(Devices),
     /// A microphone or speakers do not work, or work again.
     SoundTrouble(Side, Option<Trouble>),
+    /// Somebody shows something or watches it, or does not any more.
+    Shows(Box<Shows>),
     /// Something worth telling the user in passing.
     Notice(Notice),
 }

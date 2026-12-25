@@ -241,6 +241,13 @@ impl Switchboard {
         self.own.as_ref().map(|own| own.participation)
     }
 
+    /// Whether somebody is in the same voice as the user.
+    pub(crate) fn is_with(&self, peer: PeerId) -> bool {
+        let here = self.own.as_ref().map(|own| own.participation.conversation);
+        let there = self.others.get(&peer).map(|o| o.participation.conversation);
+        here.is_some() && here == there
+    }
+
     /// When something has to be looked at again.
     pub(crate) fn wake(&self) -> Option<Instant> {
         let deadline = self.own.as_ref().and_then(|own| own.deadline);

@@ -1976,6 +1976,7 @@ dependencies = [
  "lanlah-audio",
  "lanlah-net",
  "lanlah-store",
+ "lanlah-video",
  "lanlah-wire",
  "serde",
  "tempfile",

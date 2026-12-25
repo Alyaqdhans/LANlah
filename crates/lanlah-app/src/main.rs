@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use iced::{Pixels, Size, window};
-use lanlah_engine::{Engine, Event, Lock, Paths, StartError, VERSION, load_settings};
+use lanlah_engine::load_settings;
+use lanlah_engine::{Bell, Engine, Event, Lock, Paths, StartError, Surroundings, VERSION};
 use mimalloc::MiMalloc;
 
 use app::{App, Start};
@@ -64,11 +65,14 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
 
     let settings = load_settings(&paths);
     render::wish(settings.graphics.clone());
-    #[cfg(not(feature = "remote"))]
-    let hardware = lanlah_engine::Hardware::Real;
-    #[cfg(feature = "remote")]
-    let hardware = remote::hardware();
-    let (engine, mut events) = Engine::start_with(paths.clone(), settings.clone(), hardware)?;
+    let surroundings = Surroundings {
+        #[cfg(feature = "remote")]
+        hardware: remote::hardware(),
+        #[cfg(not(feature = "remote"))]
+        hardware: lanlah_engine::Hardware::Real,
+        bell: Bell::new(render::redraw),
+    };
+    let (engine, mut events) = Engine::start_in(paths.clone(), settings.clone(), surroundings)?;
     let Some(Event::Ready(ready)) = events.blocking_recv() else {
         anyhow::bail!("the engine stopped right away");
     };

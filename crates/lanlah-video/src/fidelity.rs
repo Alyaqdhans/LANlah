@@ -18,7 +18,7 @@ pub enum Focus {
 
 /// How good a show should be at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Quality {
+pub struct Fidelity {
     /// Height in pixels at most. Nothing leaves it as it is.
     pub height: Option<u32>,
     /// Pictures per second at most.
@@ -29,7 +29,7 @@ pub struct Quality {
     pub focus: Focus,
 }
 
-impl Default for Quality {
+impl Default for Fidelity {
     fn default() -> Self {
         Self {
             height: Some(1080),
@@ -57,7 +57,7 @@ const SIZES: [f64; 5] = [1.0, 0.75, 0.5, 0.375, 0.25];
 /// Pictures per second compared to the wish.
 const RATES: [f64; 5] = [1.0, 0.75, 0.5, 0.25, 0.125];
 
-impl Quality {
+impl Fidelity {
     /// Bits per second at most for something of this size.
     #[must_use]
     pub fn most(&self, source: Size) -> u32 {
@@ -90,12 +90,12 @@ impl Tailor {
         now: Instant,
         source: Size,
         room: Size,
-        quality: &Quality,
+        fidelity: &Fidelity,
         bits: u32,
     ) -> Recipe {
-        let full = quality.size(source, room);
+        let full = fidelity.size(source, room);
         let needs = |step: usize| {
-            let (size, rate, poor) = Self::leave_out(step, full, quality);
+            let (size, rate, poor) = Self::leave_out(step, full, fidelity);
             size.pixels() as f64 * f64::from(rate) * poor
         };
         let bits_now = f64::from(bits);
@@ -112,19 +112,19 @@ impl Tailor {
         } else {
             self.better = None;
         }
-        let (size, rate, _) = Self::leave_out(self.step, full, quality);
+        let (size, rate, _) = Self::leave_out(self.step, full, fidelity);
         Recipe { size, rate, bits }
     }
 
-    fn leave_out(step: usize, full: Size, quality: &Quality) -> (Size, u32, f64) {
-        match quality.focus {
+    fn leave_out(step: usize, full: Size, fidelity: &Fidelity) -> (Size, u32, f64) {
+        match fidelity.focus {
             Focus::Motion => {
                 let shrink = |side: u32| (f64::from(side) * SIZES[step]).round() as u32;
                 let size = full.within(Size::new(shrink(full.width), shrink(full.height)));
-                (size, quality.rate, POOR)
+                (size, fidelity.rate, POOR)
             }
             Focus::Sharpness => {
-                let rate = (f64::from(quality.rate) * RATES[step]).round() as u32;
+                let rate = (f64::from(fidelity.rate) * RATES[step]).round() as u32;
                 (full, rate.clamp(1, 240), POOR_STILL)
             }
         }
@@ -139,22 +139,22 @@ mod tests {
     const ANYWHERE: Size = Size::new(9999, 9999);
 
     fn fit(focus: Focus, bits: u32, room: Size) -> Recipe {
-        let quality = Quality {
+        let fidelity = Fidelity {
             focus,
-            ..Quality::default()
+            ..Fidelity::default()
         };
-        Tailor::default().fit(Instant::now(), SCREEN, room, &quality, bits)
+        Tailor::default().fit(Instant::now(), SCREEN, room, &fidelity, bits)
     }
 
     #[test]
     fn there_is_a_good_number_of_bits_for_every_size() {
         let most = |height, rate| {
-            let quality = Quality {
+            let fidelity = Fidelity {
                 height,
                 rate,
-                ..Quality::default()
+                ..Fidelity::default()
             };
-            quality.most(SCREEN) / 1_000_000
+            fidelity.most(SCREEN) / 1_000_000
         };
         assert_eq!(most(Some(1080), 60), 19);
         assert_eq!(most(Some(720), 30), 4);
@@ -184,14 +184,14 @@ mod tests {
     fn it_does_not_go_back_and_forth() {
         let start = Instant::now();
         let mut tailor = Tailor::default();
-        let quality = Quality {
+        let fidelity = Fidelity {
             focus: Focus::Motion,
-            ..Quality::default()
+            ..Fidelity::default()
         };
         let mut fit = |seconds: f32, bits| {
             let now = start + Duration::from_secs_f32(seconds);
             tailor
-                .fit(now, SCREEN, ANYWHERE, &quality, bits)
+                .fit(now, SCREEN, ANYWHERE, &fidelity, bits)
                 .size
                 .height
         };
