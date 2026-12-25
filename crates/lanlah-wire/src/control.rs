@@ -108,6 +108,43 @@ pub struct Participation {
     pub is_deafened: bool,
 }
 
+/// What somebody can show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Subject {
+    /// A whole screen.
+    Screen,
+    /// The window of a program.
+    Window,
+}
+
+/// Something that somebody shows to everybody in the same voice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Show {
+    /// Tells it apart from what the same person has shown before.
+    pub id: u32,
+    /// The conversation whose voice it belongs to.
+    pub conversation: ConversationId,
+    /// Since when.
+    pub since: Timestamp,
+    /// What it shows.
+    pub subject: Subject,
+    /// Whether there is something to hear as well.
+    pub has_sound: bool,
+}
+
+/// How somebody watches a show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watching {
+    /// Which show.
+    pub show: u32,
+    /// Width of the place it is shown in, in pixels. More would be wasted.
+    pub width: u16,
+    /// Height of that place.
+    pub height: u16,
+    /// Whether they want to hear it as well.
+    pub hears: bool,
+}
+
 /// A control message. New variants are only ever added at the end; peers skip
 /// variants they do not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +189,14 @@ pub enum Control {
     Voice(Option<Participation>),
     /// The sender does not want to answer the call in a direct conversation.
     Decline(ConversationId),
+    /// The sender shows something, or nothing any more.
+    Show(Option<Show>),
+    /// The sender watches what the receiver shows, or does not any more. Nobody
+    /// gets a picture without asking for it.
+    Watch(Option<Watching>),
+    /// The sender has missed pictures of this show and needs one that does not
+    /// build on them.
+    Refresh(u32),
 }
 
 /// Strips control characters, trims and shortens user-provided text.

@@ -1,0 +1,344 @@
+//! Shows something to others.
+//!
+//! One thread takes pictures of a screen and has them encoded. Everybody who
+//! watches gets the same pictures, unless some have much less room than others:
+//! then there are two layers, a good one and a light one. While nobody watches,
+//! nothing is captured and nothing is encoded.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+
+use crate::capture::{self, Capture, Target};
+use crate::codec::{self, Encode, Encoded, Outlet, Recipe, VideoError};
+use crate::picture::Size;
+use crate::quality::{Quality, Tailor};
+
+/// How many layers there can be.
+pub const LAYERS: usize = 2;
+/// How long to wait for a change. Messages have to wait as long.
+const PATIENCE: Duration = Duration::from_millis(40);
+/// A picture that does not change any more is sent again a few times, because
+/// it gets better each time.
+const TOUCHES: u32 = 6;
+/// Time between these.
+const TOUCH: Duration = Duration::from_millis(120);
+/// An encoder is told about a new number of bits when it differs by this share.
+const NOTICEABLE: f64 = 0.06;
+
+/// What a layer has to look like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Order {
+    /// Bits per second.
+    pub bits: u32,
+    /// The largest place it is shown in.
+    pub room: Size,
+}
+
+/// An encoded picture on its way to those who watch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shot {
+    /// The layer it belongs to.
+    pub layer: usize,
+    /// Counts the pictures of the layer.
+    pub number: u32,
+    /// Whether it does not build on the one before.
+    pub is_start: bool,
+    /// When it was taken, since the beginning of the show.
+    pub time: Duration,
+    /// How long encoding took.
+    pub spent: Duration,
+    /// Its size.
+    pub size: Size,
+    /// The picture itself.
+    pub data: Bytes,
+}
+
+/// Something happened in a studio.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StudioEvent {
+    /// There is a new picture.
+    Shot(Shot),
+    /// The show cannot go on.
+    Ended(VideoError),
+}
+
+enum Message {
+    Quality(Quality),
+    Order(usize, Option<Order>),
+    Refresh(usize),
+    Quit,
+}
+
+/// Who hears about everything that happens.
+type Report = Arc<dyn Fn(StudioEvent) + Send + Sync>;
+
+/// Shows something to others until it is dropped.
+#[derive(Debug)]
+pub struct Studio {
+    inbox: Sender<Message>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Studio {
+    /// Prepares a show. It begins as soon as there is an [`Order`].
+    ///
+    /// # Errors
+    ///
+    /// Fails when the system does not have a thread to spare.
+    pub fn open(
+        target: Target,
+        quality: Quality,
+        report: impl Fn(StudioEvent) + Send + Sync + 'static,
+    ) -> std::io::Result<Self> {
+        let (inbox, messages) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("studio".to_owned())
+            .spawn(move || {
+                // What captures and encodes never leaves the thread.
+                let worker = Worker {
+                    target,
+                    quality,
+                    inbox: messages,
+                    report: Arc::new(report),
+                    capture: None,
+                    layers: [None, None],
+                    start: Instant::now(),
+                    changed: None,
+                    touches: 0,
+                };
+                worker.run();
+            })?;
+        Ok(Self {
+            inbox,
+            thread: Some(thread),
+        })
+    }
+
+    fn tell(&self, message: Message) {
+        // The thread ends by itself when the show cannot go on.
+        drop(self.inbox.send(message));
+    }
+
+    /// Changes how good it should be.
+    pub fn set_quality(&self, quality: Quality) {
+        self.tell(Message::Quality(quality));
+    }
+
+    /// Changes what a layer has to look like, or ends it.
+    pub fn order(&self, layer: usize, order: Option<Order>) {
+        self.tell(Message::Order(layer, order));
+    }
+
+    /// Makes the next picture of a layer one that does not build on others.
+    pub fn refresh(&self, layer: usize) {
+        self.tell(Message::Refresh(layer));
+    }
+}
+
+impl Drop for Studio {
+    fn drop(&mut self) {
+        self.tell(Message::Quit);
+        if let Some(thread) = self.thread.take() {
+            drop(thread.join());
+        }
+    }
+}
+
+/// Pictures for some of those who watch.
+struct Layer {
+    order: Order,
+    tailor: Tailor,
+    recipe: Recipe,
+    encoder: Option<Box<dyn Encode>>,
+    /// When the next picture is due.
+    due: Instant,
+    wants_start: bool,
+    /// Counts the pictures over all encoders.
+    number: Arc<AtomicU32>,
+}
+
+struct Worker {
+    target: Target,
+    quality: Quality,
+    inbox: Receiver<Message>,
+    report: Report,
+    capture: Option<Box<dyn Capture>>,
+    layers: [Option<Layer>; LAYERS],
+    start: Instant,
+    /// When something changed last.
+    changed: Option<Instant>,
+    /// How often the last picture was sent again.
+    touches: u32,
+}
+
+impl Worker {
+    fn run(mut self) {
+        if let Err(error) = self.work() {
+            tracing::warn!(%error, target = ?self.target, "a show has ended");
+            (self.report)(StudioEvent::Ended(error));
+        }
+    }
+
+    fn work(&mut self) -> Result<(), VideoError> {
+        loop {
+            // Until the next picture is due, there is time for messages.
+            let due = self.layers.iter().flatten().map(|layer| layer.due).min();
+            let message = match due {
+                None => {
+                    self.capture = None;
+                    self.inbox
+                        .recv()
+                        .map_err(|_gone| RecvTimeoutError::Disconnected)
+                }
+                Some(due) => {
+                    let wait = due.saturating_duration_since(Instant::now());
+                    self.inbox.recv_timeout(wait)
+                }
+            };
+            match message {
+                Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Ok(message) => self.handle(&message),
+                Err(RecvTimeoutError::Timeout) => self.shoot()?,
+            }
+        }
+    }
+
+    fn handle(&mut self, message: &Message) {
+        match message {
+            Message::Quality(quality) => self.quality = *quality,
+            Message::Order(number, order) => {
+                let Some(layer) = self.layers.get_mut(*number) else {
+                    return;
+                };
+                match (layer.as_mut(), *order) {
+                    (Some(layer), Some(order)) => layer.order = order,
+                    (None, Some(order)) => {
+                        *layer = Some(Layer {
+                            order,
+                            tailor: Tailor::default(),
+                            recipe: Recipe {
+                                size: Size::default(),
+                                rate: 1,
+                                bits: order.bits,
+                            },
+                            encoder: None,
+                            due: Instant::now(),
+                            wants_start: true,
+                            number: Arc::default(),
+                        });
+                    }
+                    (_, None) => *layer = None,
+                }
+            }
+            Message::Refresh(number) => {
+                if let Some(Some(layer)) = self.layers.get_mut(*number) {
+                    layer.wants_start = true;
+                }
+            }
+            Message::Quit => {}
+        }
+    }
+
+    /// Takes a picture and has it encoded for every layer that is due.
+    fn shoot(&mut self) -> Result<(), VideoError> {
+        if self.capture.is_none() {
+            self.capture = Some(capture::open(&self.target)?);
+        }
+        let Some(capture) = &mut self.capture else {
+            return Ok(());
+        };
+        let is_new = capture.next(PATIENCE)?;
+        let now = Instant::now();
+        if is_new {
+            self.changed = Some(now);
+            self.touches = 0;
+        }
+        let Some(image) = capture.image() else {
+            return Ok(());
+        };
+        let since = self.changed.map_or(Duration::ZERO, |time| now - time);
+        let is_touch = self.touches < TOUCHES && since >= TOUCH * (self.touches + 1);
+        if is_touch {
+            self.touches += 1;
+        }
+        let source = capture.size();
+        for (number, layer) in self.layers.iter_mut().enumerate() {
+            let Some(layer) = layer.as_mut().filter(|layer| layer.due <= now) else {
+                continue;
+            };
+            let recipe = layer.tailor.fit(
+                now,
+                source,
+                layer.order.room,
+                &self.quality,
+                layer.order.bits,
+            );
+            let interval = Duration::from_secs(1) / recipe.rate.max(1);
+            // Late pictures do not make the next ones late as well.
+            layer.due = (layer.due + interval).max(now);
+            if !(is_new || is_touch || layer.wants_start) {
+                continue;
+            }
+            layer.adapt(recipe, number, self.start, &self.report)?;
+            let Some(encoder) = &mut layer.encoder else {
+                continue;
+            };
+            let time = (now - self.start).as_micros() as u64;
+            encoder.encode(image, time, layer.wants_start)?;
+            layer.wants_start = false;
+        }
+        Ok(())
+    }
+}
+
+impl Layer {
+    /// Makes sure that there is an encoder for the recipe.
+    fn adapt(
+        &mut self,
+        recipe: Recipe,
+        layer: usize,
+        start: Instant,
+        report: &Report,
+    ) -> Result<(), VideoError> {
+        let is_same = self.recipe.size == recipe.size && self.recipe.rate == recipe.rate;
+        if let Some(encoder) = self.encoder.as_mut().filter(|_| is_same) {
+            let (old, new) = (f64::from(self.recipe.bits), f64::from(recipe.bits));
+            if (new / old - 1.0).abs() > NOTICEABLE {
+                encoder.set_bits(recipe.bits)?;
+                self.recipe.bits = recipe.bits;
+            }
+            return Ok(());
+        }
+        tracing::debug!(layer, ?recipe, "a new encoder");
+        // The old one has to say everything before the new one begins.
+        self.encoder = None;
+        let (number, report) = (Arc::clone(&self.number), Arc::clone(report));
+        let outlet: Outlet = Box::new(move |encoded| {
+            let Encoded {
+                data,
+                is_start,
+                time,
+            } = encoded;
+            let time = Duration::from_micros(time);
+            report(StudioEvent::Shot(Shot {
+                layer,
+                number: number.fetch_add(1, Ordering::Relaxed),
+                is_start,
+                time,
+                spent: start.elapsed().saturating_sub(time),
+                size: recipe.size,
+                data,
+            }));
+        });
+        self.encoder = Some(codec::encoder(recipe, outlet)?);
+        self.recipe = recipe;
+        self.wants_start = true;
+        Ok(())
+    }
+}

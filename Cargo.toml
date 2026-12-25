@@ -21,6 +21,7 @@ lanlah-wire = { path = "crates/lanlah-wire", version = "0.3.0" }
 lanlah-store = { path = "crates/lanlah-store", version = "0.3.0" }
 lanlah-net = { path = "crates/lanlah-net", version = "0.3.0" }
 lanlah-audio = { path = "crates/lanlah-audio", version = "0.3.0" }
+lanlah-video = { path = "crates/lanlah-video", version = "0.3.0" }
 lanlah-engine = { path = "crates/lanlah-engine", version = "0.3.0" }
 
 # Foundations
@@ -55,6 +56,10 @@ nnnoiseless = { version = "0.5.2", default-features = false }
 opus = "0.4.0"
 rtrb = "0.3.6"
 sonora = "0.3.0"
+
+# Video
+openh264 = "0.9.10"
+openh264-sys2 = "0.9.10"
 
 # Persistence
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -141,6 +146,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+[profile.dev.package.lanlah-video]
+opt-level = 2
 
 [profile.release]
 opt-level = 3

@@ -1,0 +1,32 @@
+[package]
+name = "lanlah-video"
+description = "Captures, encodes, decodes and paces the screens that LANlah shares"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+[features]
+# Encodes and decodes with the processor where the system cannot do it. Always on
+# where there is no other way.
+software = ["dep:openh264", "dep:openh264-sys2"]
+
+[dependencies]
+bytes.workspace = true
+openh264 = { workspace = true, optional = true }
+openh264-sys2 = { workspace = true, optional = true }
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+openh264.workspace = true
+openh264-sys2.workspace = true
+
+[lints]
+workspace = true
