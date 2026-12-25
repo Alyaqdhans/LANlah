@@ -13,6 +13,7 @@ mod foundation;
 mod gpu;
 mod header;
 mod judge;
+mod listing;
 mod pointer;
 mod press;
 mod scaler;
@@ -21,11 +22,11 @@ mod screen;
 mod stage;
 mod window;
 
-use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
+use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{E_ACCESSDENIED, VARIANT_BOOL};
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::Variant::{
     VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BOOL, VT_UI4,
 };
@@ -36,6 +37,7 @@ use windows::Win32::UI::HiDpi::{
 pub(crate) use decoder::Decoder;
 pub(crate) use encoder::Encoder;
 pub(crate) use gpu::Texture;
+pub(crate) use listing::{list, preview};
 pub(crate) use press::Press;
 
 use crate::capture::{Capture, Target};
@@ -82,28 +84,15 @@ impl From<windows::core::Error> for VideoError {
     }
 }
 
-/// Keeps the system libraries for media ready while it exists. Every thread that
-/// works with them needs one.
-pub(crate) struct Library(PhantomData<*const ()>);
-
-impl Library {
-    pub(crate) fn open() -> Result<Self, VideoError> {
-        // SAFETY: Is undone on the same thread when the value below is dropped.
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
-        foundation::start_up().inspect_err(|_| {
-            // SAFETY: See above.
-            unsafe { CoUninitialize() };
-        })?;
-        Ok(Self(PhantomData))
-    }
-}
-
-impl Drop for Library {
-    fn drop(&mut self) {
-        foundation::shut_down();
-        // SAFETY: Takes back what `open` has asked for.
-        unsafe { CoUninitialize() };
-    }
+/// Lets every thread use objects of the system from now on.
+///
+/// This is never taken back. Objects are given back at any moment, also on the way
+/// out of a failure, and none of them survives the end of its library.
+fn get_ready() -> Result<(), VideoError> {
+    static READY: OnceLock<windows::core::Result<()>> = OnceLock::new();
+    // SAFETY: A plain call.
+    let ready = READY.get_or_init(|| unsafe { CoIncrementMTAUsage() }.map(|_| ()));
+    Ok(ready.clone()?)
 }
 
 /// A number the way properties of codecs want it.
@@ -216,6 +205,47 @@ mod tests {
         let end = (0..50).find_map(|_| capture.next(Duration::from_millis(50)).err());
         assert_eq!(end, Some(VideoError::Gone));
         assert!(matches!(open(&Target::Window(1)), Err(VideoError::Gone)));
+    }
+
+    #[test]
+    fn previews_show_what_is_there() {
+        let _turn = STAGE.lock().unwrap_or_else(PoisonError::into_inner);
+        let stage = Stage::open(200, 120);
+        stage.paint([200, 30, 10]);
+        let target = Target::Window(stage.number());
+        let start = Instant::now();
+        let is_red = |planes: &crate::picture::Planes| {
+            let colour = planes.colour();
+            let middle = colour.len() / 4;
+            (
+                planes.brightness()[middle],
+                colour[middle & !1],
+                colour[middle | 1],
+            )
+        };
+        let found = loop {
+            let found = is_red(&preview(&target, Size::new(80, 48)).unwrap());
+            // Red has little brightness and little blue.
+            if found.2 > 190 || start.elapsed() > Duration::from_secs(3) {
+                break found;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(found.0 < 80 && found.1 < 120 && found.2 > 190, "{found:?}");
+        // Our own windows are not offered to ourselves.
+        let offers = list();
+        assert!(offers.iter().all(|offer| offer.target != target));
+        for offer in offers.iter().take(8) {
+            let is_screen = matches!(offer.target, Target::Screen(_));
+            let start = Instant::now();
+            let room = offer.size.within(Size::new(320, 180));
+            let result = preview(&offer.target, room).map(|planes| planes.size());
+            let spent = start.elapsed();
+            println!(
+                "screen {is_screen}, {:?}: {result:?} in {spent:?}",
+                offer.size
+            );
+        }
     }
 
     #[test]

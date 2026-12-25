@@ -1,5 +1,6 @@
 //! A graphics adapter.
 
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use windows::Win32::Foundation::{HMODULE, LUID};
@@ -29,8 +30,8 @@ use crate::picture::{Pixels, Size};
 pub(crate) struct Gpu {
     pub(super) device: ID3D11Device,
     pub(super) context: ID3D11DeviceContext,
-    /// Lets codecs use the adapter.
-    pub(super) manager: IMFDXGIDeviceManager,
+    /// Lets codecs use the adapter, once they have asked for it.
+    manager: OnceCell<IMFDXGIDeviceManager>,
     /// Which adapter it is.
     pub(super) luid: LUID,
 }
@@ -53,38 +54,58 @@ impl std::fmt::Debug for Texture {
 impl Gpu {
     /// Gets an adapter ready.
     pub(super) fn open(adapter: &IDXGIAdapter1) -> Result<Rc<Self>, VideoError> {
-        let (mut device, mut context) = (None, None);
-        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-        // SAFETY: All pointers lead to variables that outlive the calls.
+        super::get_ready()?;
+        let create = |flags| {
+            let (mut device, mut context) = (None, None);
+            // SAFETY: All pointers lead to variables that outlive the call.
+            unsafe {
+                D3D11CreateDevice(
+                    adapter,
+                    D3D_DRIVER_TYPE_UNKNOWN,
+                    HMODULE::default(),
+                    flags,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&raw mut device),
+                    None,
+                    Some(&raw mut context),
+                )?;
+            }
+            Ok((device, context))
+        };
+        // The adapter that Windows has for computers without a real one knows
+        // nothing about videos, but everything else.
+        let everything = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        let made: windows::core::Result<(Option<ID3D11Device>, Option<ID3D11DeviceContext>)> =
+            create(everything).or_else(|_| create(D3D11_CREATE_DEVICE_BGRA_SUPPORT));
+        let (device, context) = made?;
+        let missing = || VideoError::Unsupported("there is no device".to_owned());
+        let (device, context) = device.zip(context).ok_or_else(missing)?;
+        // SAFETY: Plain calls.
         unsafe {
-            D3D11CreateDevice(
-                adapter,
-                D3D_DRIVER_TYPE_UNKNOWN,
-                HMODULE::default(),
-                flags,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&raw mut device),
-                None,
-                Some(&raw mut context),
-            )?;
-            let missing = || VideoError::Unsupported("there is no device".to_owned());
-            let device: ID3D11Device = device.ok_or_else(missing)?;
-            let context: ID3D11DeviceContext = context.ok_or_else(missing)?;
             // Codecs use the device from threads of their own.
             let _ = context
                 .cast::<ID3D11Multithread>()?
                 .SetMultithreadProtected(true);
-            let (manager, token) = foundation::manager()?;
-            manager.ResetDevice(&device, token)?;
             let luid = adapter.GetDesc1()?.AdapterLuid;
             Ok(Rc::new(Self {
                 device,
                 context,
-                manager,
+                manager: OnceCell::new(),
                 luid,
             }))
         }
+    }
+
+    /// Lends the adapter to codecs.
+    pub(super) fn manager(&self) -> Result<&IMFDXGIDeviceManager, VideoError> {
+        if let Some(manager) = self.manager.get() {
+            return Ok(manager);
+        }
+        let (manager, token) = foundation::manager()?;
+        // SAFETY: A plain call. The manager keeps the device alive.
+        unsafe { manager.ResetDevice(&self.device, token)? };
+        Ok(self.manager.get_or_init(|| manager))
     }
 
     /// The adapter that the system uses first.

@@ -29,7 +29,7 @@ use windows::core::{Interface, factory};
 
 use super::gpu::{Gpu, Texture};
 use super::judge::Judge;
-use super::{Library, screen, text};
+use super::{screen, text};
 use crate::capture::Capture;
 use crate::codec::{Image, VideoError};
 use crate::picture::Size;
@@ -83,8 +83,6 @@ pub(super) struct Feed {
     gpu: Rc<Gpu>,
     /// Says when the window is closed, as long as it is kept.
     _item: GraphicsCaptureItem,
-    /// Is dropped last.
-    _library: Library,
 }
 
 /// Our own copy of what the window shows.
@@ -127,7 +125,7 @@ fn interop() -> Result<IGraphicsCaptureItemInterop, VideoError> {
 
 impl Feed {
     pub(super) fn of_window(number: u64) -> Result<Self, VideoError> {
-        let library = Library::open()?;
+        super::get_ready()?;
         super::see_real_pixels();
         let window = HWND(number as *mut std::ffi::c_void);
         if is_closed(window) {
@@ -135,11 +133,11 @@ impl Feed {
         }
         // SAFETY: A plain call.
         let item = unsafe { interop()?.CreateForWindow(window)? };
-        Self::start(library, Gpu::usual()?, item, Some(window))
+        Self::start(Gpu::usual()?, item, Some(window))
     }
 
     pub(super) fn of_screen(name: &str) -> Result<Self, VideoError> {
-        let library = Library::open()?;
+        super::get_ready()?;
         super::see_real_pixels();
         for (adapter, output) in screen::outputs()? {
             // SAFETY: Plain calls.
@@ -147,7 +145,7 @@ impl Feed {
                 let description = output.GetDesc()?;
                 if text(&description.DeviceName) == name {
                     let item = interop()?.CreateForMonitor(description.Monitor)?;
-                    return Self::start(library, Gpu::open(&adapter)?, item, None);
+                    return Self::start(Gpu::open(&adapter)?, item, None);
                 }
             }
         }
@@ -155,7 +153,6 @@ impl Feed {
     }
 
     fn start(
-        library: Library,
         gpu: Rc<Gpu>,
         item: GraphicsCaptureItem,
         window: Option<HWND>,
@@ -194,7 +191,6 @@ impl Feed {
             changed: Instant::now(),
             gpu,
             _item: item,
-            _library: library,
         })
     }
 

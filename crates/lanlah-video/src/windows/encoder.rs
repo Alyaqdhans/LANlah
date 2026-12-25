@@ -39,7 +39,7 @@ use windows::core::{GUID, Interface};
 use super::gpu::{Gpu, Texture};
 use super::header::Header;
 use super::scaler::Scaler;
-use super::{Free, Library, flag, foundation, number, pack};
+use super::{Free, flag, foundation, number, pack};
 use crate::codec::{Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 
@@ -60,24 +60,17 @@ pub(crate) struct Encoder {
     inner: Option<Inner>,
     /// Pictures from memory go here first.
     desk: Option<Texture>,
-    /// Is dropped last.
-    _library: Library,
 }
 
 impl Encoder {
-    pub(crate) fn new(
-        recipe: Recipe,
-        formats: Formats,
-        outlet: Outlet,
-    ) -> Result<Self, VideoError> {
-        Ok(Self {
+    pub(crate) fn new(recipe: Recipe, formats: Formats, outlet: Outlet) -> Self {
+        Self {
             recipe,
             formats,
             outlet,
             inner: None,
             desk: None,
-            _library: Library::open()?,
-        })
+        }
     }
 
     /// The encoder for pictures of an adapter, in the newest format that works.
@@ -399,7 +392,7 @@ impl Inner {
             let attributes = transform.GetAttributes()?;
             attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
             let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
-            let manager = gpu.manager.as_raw() as usize;
+            let manager = gpu.manager()?.as_raw() as usize;
             transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager)?;
         }
         let api: ICodecAPI = transform.cast()?;
@@ -444,8 +437,7 @@ impl Inner {
             .spawn(move || {
                 let ear = ear;
                 let Free((events, mut exit, shared)) = ear;
-                let result =
-                    Library::open().and_then(|_library| listen(&events, &mut exit, &shared));
+                let result = listen(&events, &mut exit, &shared);
                 let mut news = shared.news();
                 news.is_over = true;
                 news.error = result.err();

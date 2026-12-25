@@ -26,7 +26,7 @@ use windows_numerics::Matrix3x2;
 use super::easel::{Easel, Sheet};
 use super::gpu::{Gpu, Texture};
 use super::pointer::Pointer;
-use super::{Library, text};
+use super::text;
 use crate::capture::Capture;
 use crate::codec::{Image, VideoError};
 use crate::picture::Size;
@@ -46,8 +46,6 @@ pub(super) struct Screen {
     gpu: Rc<Gpu>,
     easel: Easel,
     failures: u32,
-    /// Is dropped last.
-    _library: Library,
 }
 
 struct Source {
@@ -125,7 +123,7 @@ fn find(name: &str) -> Result<(IDXGIAdapter1, IDXGIOutput5), VideoError> {
 
 impl Screen {
     pub(super) fn open(name: &str) -> Result<Self, VideoError> {
-        let library = Library::open()?;
+        super::get_ready()?;
         super::see_real_pixels();
         let (adapter, output) = find(name)?;
         let gpu = Gpu::open(&adapter)?;
@@ -139,7 +137,6 @@ impl Screen {
             easel: Easel::new(&gpu)?,
             gpu,
             failures: 0,
-            _library: library,
         })
     }
 

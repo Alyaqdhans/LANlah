@@ -20,7 +20,7 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::core::Interface;
 
 use super::gpu::{Desk, Gpu};
-use super::{Library, foundation, number, pack};
+use super::{foundation, number, pack};
 use crate::codec::{Decode, VideoError};
 use crate::format::Format;
 use crate::picture::{Colours, Layout, Planes, Pool, Size};
@@ -43,8 +43,6 @@ pub(crate) struct Decoder {
     pool: Pool,
     /// Counts pictures, because every one needs a time of its own.
     count: i64,
-    /// Is dropped last.
-    _library: Library,
 }
 
 /// Starts a decoder of the system.
@@ -77,7 +75,7 @@ fn prepare(transform: &IMFTransform, format: Format, gpu: Option<&Gpu>) -> Resul
             let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
         }
         if let Some(gpu) = gpu {
-            let manager = gpu.manager.as_raw() as usize;
+            let manager = gpu.manager()?.as_raw() as usize;
             transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager)?;
         }
         let kind = foundation::kind(&foundation::name(format))?;
@@ -91,7 +89,6 @@ fn prepare(transform: &IMFTransform, format: Format, gpu: Option<&Gpu>) -> Resul
 
 impl Decoder {
     pub(crate) fn new(format: Format) -> Result<Self, VideoError> {
-        let library = Library::open()?;
         let hardware = || {
             let gpu = Gpu::usual()?;
             if !gpu.decodes(format)? {
@@ -117,7 +114,6 @@ impl Decoder {
             size: Size::default(),
             pool: Pool::default(),
             count: 0,
-            _library: library,
         };
         decoder.agree()?;
         // SAFETY: Plain calls.

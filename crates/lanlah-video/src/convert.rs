@@ -47,6 +47,13 @@ fn parts(from: u32, to: u32) -> impl Iterator<Item = (usize, usize)> {
     (0..to).map(move |step| (edge(step), edge(step + 1).max(edge(step) + 1)))
 }
 
+/// Makes a picture smaller.
+pub(crate) fn shrunk(pixels: &Pixels<'_>, size: Size) -> Vec<u8> {
+    let mut converter = Converter::default();
+    converter.shrink(pixels, size);
+    converter.small
+}
+
 impl Converter {
     /// Fills `tables` with a picture, wherever it is.
     pub(crate) fn take(&mut self, image: Image<'_>, tables: &mut Tables) -> Result<(), VideoError> {
@@ -58,7 +65,7 @@ impl Converter {
                     Some(press) if press.fits(texture, tables.size) => press,
                     _ => crate::windows::Press::new(texture, tables.size)?,
                 };
-                let result = press.run(texture, |pixels| separate(pixels, tables));
+                let result = press.run(texture, |pixels| self.run(pixels, tables));
                 self.press = Some(press);
                 result??;
             }

@@ -2,6 +2,7 @@
 
 mod av1;
 mod capture;
+mod catalogue;
 mod codec;
 mod convert;
 mod fidelity;
@@ -15,6 +16,7 @@ mod viewer;
 mod windows;
 
 pub use capture::Target;
+pub use catalogue::{Catalogue, Offer, Source};
 pub use codec::{VideoError, known_formats};
 pub use fidelity::{Fidelity, Focus};
 pub use format::{Format, Formats};

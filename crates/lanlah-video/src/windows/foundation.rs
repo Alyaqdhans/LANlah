@@ -22,7 +22,6 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::core::{BOOL, Error, GUID, HRESULT, Interface, PCSTR, Result, w};
 
-use crate::codec::VideoError;
 use crate::format::Format;
 
 type Raw = *mut c_void;
@@ -60,7 +59,6 @@ macro_rules! functions {
 
 functions! {
     MFStartup(u32, u32);
-    MFShutdown();
     MFCreateAttributes(*mut Raw, u32);
     MFCreateDXGIDeviceManager(*mut u32, *mut Raw);
     MFCreateDXGISurfaceBuffer(*const GUID, Raw, u32, BOOL, *mut Raw);
@@ -78,16 +76,22 @@ functions! {
     );
 }
 
+/// Gets everything ready the first time. See [`super::get_ready`] for why it stays
+/// like that.
 fn functions() -> Result<&'static Functions> {
     static FUNCTIONS: OnceLock<Option<Functions>> = OnceLock::new();
+    let start = || {
+        super::get_ready().ok()?;
+        let library = Functions::find()?;
+        // SAFETY: A plain call.
+        let started = unsafe { (library.MFStartup)(MF_VERSION, MFSTARTUP_LITE) };
+        started.is_ok().then_some(library)
+    };
     let missing = || {
         let code = ERROR_MOD_NOT_FOUND.to_hresult();
         Error::new(code, "Windows has come without Media Foundation")
     };
-    FUNCTIONS
-        .get_or_init(Functions::find)
-        .as_ref()
-        .ok_or_else(missing)
+    FUNCTIONS.get_or_init(start).as_ref().ok_or_else(missing)
 }
 
 /// Lets a function make an object.
@@ -100,21 +104,6 @@ fn made<T: Interface>(make: impl FnOnce(&Functions, *mut Raw) -> HRESULT) -> Res
     // SAFETY: Every caller asks for the kind of object that its function makes,
     // and what it makes belongs to us.
     Ok(unsafe { T::from_raw(object) })
-}
-
-/// Gets everything ready. Has to be undone with [`shut_down`].
-pub(super) fn start_up() -> std::result::Result<(), VideoError> {
-    // SAFETY: A plain call.
-    functions()
-        .and_then(|library| unsafe { (library.MFStartup)(MF_VERSION, MFSTARTUP_LITE) }.ok())
-        .map_err(|error| VideoError::Unsupported(error.to_string()))
-}
-
-pub(super) fn shut_down() {
-    if let Ok(library) = functions() {
-        // SAFETY: A plain call. Nothing can be done about it when it fails.
-        let _ = unsafe { (library.MFShutdown)() };
-    }
 }
 
 fn attributes() -> Result<IMFAttributes> {

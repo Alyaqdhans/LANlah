@@ -26,6 +26,7 @@ impl Size {
 
     /// The size of all blocks of 16 pixels that a picture touches. Graphics
     /// adapters encode nothing smaller.
+    #[cfg(any(windows, test))]
     #[must_use]
     pub(crate) const fn in_blocks(self) -> Self {
         Self::new(
@@ -86,6 +87,7 @@ pub struct Planes {
 }
 
 /// How a picture for codecs lies in memory that somebody else has made.
+#[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Layout {
     /// Bytes from one row to the next.
@@ -141,6 +143,7 @@ impl Planes {
     }
 
     /// Takes over a part of a picture that may be larger. Both have shared colours.
+    #[cfg(any(windows, test))]
     pub(crate) fn cut(&mut self, data: &[u8], layout: Layout) {
         debug_assert_eq!(self.colours, Colours::Shared);
         let width = self.size.width as usize;

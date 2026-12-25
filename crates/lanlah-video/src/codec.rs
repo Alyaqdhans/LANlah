@@ -162,12 +162,13 @@ fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
 }
 
 #[cfg(windows)]
+#[expect(clippy::unnecessary_wraps, reason = "other systems have no encoder")]
 fn system_encoder(
     recipe: Recipe,
     formats: Formats,
     outlet: Outlet,
 ) -> Result<Box<dyn Encode>, VideoError> {
-    let encoder = crate::windows::Encoder::new(recipe, formats, outlet)?;
+    let encoder = crate::windows::Encoder::new(recipe, formats, outlet);
     Ok(Box::new(encoder))
 }
 

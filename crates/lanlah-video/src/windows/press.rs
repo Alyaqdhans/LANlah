@@ -31,18 +31,18 @@ struct Small {
 impl Press {
     pub(crate) fn new(like: &Texture, to: Size) -> Result<Self, VideoError> {
         let (gpu, from) = (Rc::clone(&like.gpu), like.size);
-        let small = if from == to {
-            None
-        } else {
+        let small = || -> Result<Small, VideoError> {
             let format = DXGI_FORMAT_B8G8R8A8_UNORM;
             let texture = gpu.texture(to, format, D3D11_BIND_RENDER_TARGET.0)?;
             let scaler = Scaler::new(&gpu, from, to, to, format)?;
-            Some(Small {
+            Ok(Small {
                 view: scaler.target(&texture)?,
                 scaler,
                 texture,
             })
         };
+        // An adapter that cannot do it hands over the picture as it is.
+        let small = if from == to { None } else { small().ok() };
         let model = small.as_ref().map_or(&like.inner, |small| &small.texture);
         Ok(Self {
             desk: Desk::new(&gpu, model)?,
@@ -58,7 +58,8 @@ impl Press {
         Rc::ptr_eq(&self.gpu, &picture.gpu) && (self.from, self.to) == (picture.size, to)
     }
 
-    /// Lets `read` have a look at the picture.
+    /// Lets `read` have a look at the picture. It has the right size unless the
+    /// adapter cannot change sizes.
     pub(crate) fn run<T>(
         &self,
         picture: &Texture,
@@ -71,12 +72,13 @@ impl Press {
             }
             None => &picture.inner,
         };
+        let size = if self.small.is_some() {
+            self.to
+        } else {
+            self.from
+        };
         self.desk.read(texture, 0, |data, stride| {
-            read(&Pixels {
-                size: self.to,
-                stride,
-                data,
-            })
+            read(&Pixels { size, stride, data })
         })
     }
 }
