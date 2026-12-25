@@ -2,6 +2,12 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.2.0
+
+Not finished yet.
+
+- Voices stay on time, no matter what else is being sent: LANlah keeps the queues of the network short instead of filling them
+
 ## 0.1.0
 
 The first release. LANlah finds everybody on your networks and lets you chat, without a server and without an account.
