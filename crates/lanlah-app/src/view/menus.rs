@@ -1,0 +1,558 @@
+//! Menus that open next to what they are about.
+
+use emojis::{Emoji, Group};
+use iced::widget::{Column, Space, container};
+use iced::{Fill, Shrink};
+use jiff::ZonedDateTime;
+use lanlah_engine::Kind;
+use lanlah_engine::settings::Backend;
+use lanlah_engine::wire::control::Availability;
+use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+
+use super::{
+    Deed, availability_phrase, availability_text, details, entry, field, nothing, standing,
+};
+use crate::app::chat::Post;
+use crate::app::dialog::{self, Dialog, Question};
+use crate::app::preferences::{self, Change, Page};
+use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk};
+use crate::ui::choices::Choices;
+use crate::ui::controls::{Side, icon_button, lined, tip};
+use crate::ui::floating::{Floating, Place};
+use crate::ui::i18n::{self, Phrase};
+use crate::ui::letter::Letter;
+use crate::ui::line::Line;
+use crate::ui::list::{self, List};
+use crate::ui::markup;
+use crate::ui::theme::{DISPLAY, EMBLEM, EMOJI, LOUD, NAME, size};
+use crate::ui::tile::{Look, Tile};
+use crate::ui::{Element, Ui, fonts, icons};
+
+/// Width of ordinary menus.
+const WIDTH: f32 = 250.0;
+/// Reactions at the top of the menu of a message.
+const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
+/// Emoji next to each other.
+const COLUMNS: usize = 8;
+/// Room for one emoji.
+const CELL: f32 = 42.0;
+/// Results of a search for emoji.
+const MATCHES: usize = 160;
+
+type Items<'a> = Vec<Element<'a, Message>>;
+
+pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let items = match menu {
+        Menu::Message(id) => message(app, *id),
+        Menu::Person(peer) => person(app, *peer),
+        Menu::Conversation(id) => conversation(app, *id),
+        Menu::New => vec![
+            Deed::new(
+                icons::USERS,
+                Phrase::NewGroup,
+                Message::Dialog(dialog::Action::NewGroup),
+            )
+            .in_menu(ui),
+            Deed::new(
+                icons::USER_PLUS,
+                Phrase::AddByAddress,
+                Message::Dialog(dialog::Action::AddAddress),
+            )
+            .in_menu(ui),
+        ],
+        Menu::Availability => availability(app),
+        Menu::Field(name) => editing(app, *name),
+        Menu::Link(link) => vec![
+            Deed::new(
+                icons::EXTERNAL_LINK,
+                Phrase::OpenLink,
+                Message::OpenLink(link.clone()),
+            )
+            .in_menu(ui),
+            Deed::new(icons::COPY, Phrase::CopyLink, Message::Copy(link.clone())).in_menu(ui),
+        ],
+        Menu::Emoji(purpose) => vec![emoji(app, *purpose)],
+        Menu::Pinned => vec![pinned(app)],
+        Menu::Backend => backends(app),
+    };
+    let width = match menu {
+        Menu::Emoji(_) | Menu::Pinned => Shrink,
+        _ => WIDTH.into(),
+    };
+    let content = Column::with_children(items).width(width);
+    let menu_ = container(content).padding(iced::Padding::ZERO.top(8.0).bottom(14.0));
+    Floating::new(menu_, place, ui.rtl(), &ui.colors)
+        .key(format!("{menu:?}"))
+        .on_dismiss(Message::CloseMenu)
+        .into()
+}
+
+/// Room between things that do not belong together.
+fn space<'a>() -> Element<'a, Message> {
+    Space::new().height(10.0).into()
+}
+
+fn message(app: &App, id: OpId) -> Items<'_> {
+    let ui = &app.ui;
+    let Some((chat, post)) = app.current().and_then(|chat| Some((chat, chat.post(id)?))) else {
+        return Vec::new();
+    };
+    let message = &post.entry;
+    let is_mine = message.author == app.me;
+    let may_delete =
+        is_mine || matches!(chat.info.kind, Kind::Group { owner, .. } if owner == app.me);
+    let talk = Message::Talk;
+
+    let mut items = Vec::new();
+    if chat.info.joined {
+        let quick = REACTIONS.map(|emoji| {
+            let mut reactions = message.reactions.iter();
+            let is_chosen = reactions.any(|r| r.emoji == emoji && r.peers.contains(&app.me));
+            let react = Talk::React(id, emoji.to_owned(), !is_chosen);
+            cell(ui, emoji, 38.0, talk(react))
+                .selected(is_chosen)
+                .into()
+        });
+        items.push(ui.row(quick).padding([0.0, 11.0]).into());
+        items.push(space());
+        let reply = if ui.rtl() {
+            icons::UNDO_2
+        } else {
+            icons::REPLY
+        };
+        items.push(Deed::new(reply, Phrase::Reply, talk(Talk::Answer(id))).in_menu(ui));
+        if is_mine {
+            let edit = Deed::new(icons::PENCIL, Phrase::Edit, talk(Talk::Correct(id)));
+            items.push(edit.in_menu(ui));
+        }
+        let (icon, phrase) = if message.pinned {
+            (icons::PIN_OFF, Phrase::Unpin)
+        } else {
+            (icons::PIN, Phrase::Pin)
+        };
+        let pin = Deed::new(icon, phrase, talk(Talk::Pin(id, !message.pinned)));
+        items.push(pin.in_menu(ui));
+    }
+    let text = post.text().unwrap_or_default().to_owned();
+    items.push(Deed::new(icons::COPY, Phrase::CopyText, Message::Copy(text)).in_menu(ui));
+    if may_delete && chat.info.joined {
+        let ask = dialog::Action::Ask(Question::DeleteMessage(chat.info.id, id));
+        let delete = Deed::bad(icons::TRASH_2, Phrase::Delete, Message::Dialog(ask));
+        items.push(delete.in_menu(ui));
+    }
+    items
+}
+
+fn person(app: &App, peer: PeerId) -> Items<'_> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let person = app.people.get(&peer);
+    let is_me = peer == app.me;
+    let status = if is_me {
+        ui.say(availability_phrase(Some(app.availability)))
+            .to_owned()
+    } else {
+        availability_text(ui, person)
+    };
+    let texts = Column::new()
+        .push(
+            Line::new(app.name(peer))
+                .size(size::LOUD)
+                .font(LOUD)
+                .fill(ui.start()),
+        )
+        .push(
+            Line::new(status)
+                .size(size::SMALL)
+                .color(colors.muted)
+                .fill(ui.start()),
+        );
+    let head = ui
+        .row([standing(app, peer, 44.0).into(), texts.into()])
+        .spacing(14.0)
+        .padding([8.0, 18.0]);
+    let mut items: Items<'_> = vec![head.into()];
+    let about = if is_me {
+        app.settings.profile.about.as_str()
+    } else {
+        person.map_or("", |person| &person.profile.about)
+    };
+    if !about.is_empty() {
+        let text = ui.paragraph(about, size::SMALL, colors.muted);
+        items.push(container(text).padding([2.0, 18.0]).into());
+    }
+    items.push(space());
+    if is_me {
+        let open = Message::Preferences(preferences::Action::Open(Page::Profile));
+        items.push(Deed::new(icons::PENCIL, Phrase::Edit, open).in_menu(ui));
+        return items;
+    }
+
+    let meet = Message::Meet(peer);
+    items.push(Deed::new(icons::MESSAGE_CIRCLE, Phrase::SendMessage, meet).in_menu(ui));
+    if let Some(person) = person {
+        let nickname = Message::Dialog(dialog::Action::Nickname(peer));
+        items.push(Deed::new(icons::PENCIL, Phrase::Nickname, nickname).in_menu(ui));
+        items.push(details::favorite(person).in_menu(ui));
+    }
+    let copy = Message::Copy(peer.to_string());
+    items.push(Deed::new(icons::KEY_ROUND, Phrase::CopyId, copy).in_menu(ui));
+    items.push(space());
+    if let Some(chat) = app.current()
+        && matches!(chat.info.kind, Kind::Group { owner, .. } if owner == app.me)
+        && chat.info.members.contains(&peer)
+    {
+        let ask = Message::Dialog(dialog::Action::Ask(Question::RemoveMember(
+            chat.info.id,
+            peer,
+        )));
+        let remove = Deed::bad(icons::USER_MINUS, Phrase::RemoveFromGroup, ask);
+        items.push(remove.in_menu(ui));
+    }
+    items.push(details::block(app, peer).in_menu(ui));
+    items
+}
+
+fn conversation(app: &App, id: ConversationId) -> Items<'_> {
+    let ui = &app.ui;
+    let Some(chat) = app.chats.get(&id) else {
+        return Vec::new();
+    };
+    let info = &chat.info;
+    let mut items: Items<'_> = Vec::new();
+    match info.kind {
+        Kind::Direct(peer) => {
+            if let Some(person) = app.people.get(&peer) {
+                let nickname = Message::Dialog(dialog::Action::Nickname(peer));
+                items.push(Deed::new(icons::PENCIL, Phrase::Nickname, nickname).in_menu(ui));
+                items.push(details::favorite(person).in_menu(ui));
+            }
+        }
+        Kind::Group { .. } if info.joined => {
+            items.extend(details::change(info).map(|deed| deed.in_menu(ui)));
+        }
+        Kind::Group { .. } => {}
+    }
+    items.push(details::mute(info).in_menu(ui));
+    items.push(space());
+    items.push(details::clear(info).in_menu(ui));
+    match info.kind {
+        Kind::Direct(peer) => items.push(details::block(app, peer).in_menu(ui)),
+        Kind::Group { .. } if info.joined => items.push(details::leave(info).in_menu(ui)),
+        Kind::Group { .. } => {}
+    }
+    items
+}
+
+/// A row that shows whether it is the one that applies.
+fn option<'a>(ui: &Ui, label: &str, is_chosen: bool, message: Message) -> Element<'a, Message> {
+    let colors = &ui.colors;
+    let mark = if is_chosen {
+        colors.line
+    } else {
+        iced::Color::TRANSPARENT
+    };
+    entry(ui, icons::CHECK.view(18.0, mark), label, colors.ink)
+        .on_press(message)
+        .into()
+}
+
+/// The user's own letter in every state it can be in.
+fn availability(app: &App) -> Items<'_> {
+    let ui = &app.ui;
+    let offered = [
+        Availability::Online,
+        Availability::Idle,
+        Availability::Busy,
+        Availability::Hidden,
+    ];
+    let name = app.name(app.me);
+    let rows = offered.map(|availability| {
+        let letter = Letter::person(ui, &name, 21.0)
+            .width(24.0)
+            .standing(ui, Some(availability));
+        let label = ui.say(availability_phrase(Some(availability)));
+        entry(ui, letter, label, ui.colors.ink)
+            .height(42.0)
+            .selected(app.availability == availability)
+            .on_press(Message::SetAvailability(availability))
+            .into()
+    });
+    rows.into()
+}
+
+fn editing(app: &App, name: FieldName) -> Items<'_> {
+    let ui = &app.ui;
+    let edit = |icon, phrase, editing| {
+        Deed::new(icon, phrase, Message::Editing(name, editing)).in_menu(ui)
+    };
+    let mut items: Items<'_> = Vec::new();
+    if app
+        .draft(name)
+        .is_some_and(|draft| draft.selected().is_some())
+    {
+        items.push(edit(icons::SCISSORS, Phrase::Cut, Editing::Cut));
+        items.push(edit(icons::COPY, Phrase::Copy, Editing::Copy));
+    }
+    items.push(edit(icons::CLIPBOARD, Phrase::Paste, Editing::Paste));
+    items.push(edit(icons::TYPE, Phrase::SelectAll, Editing::SelectAll));
+    items
+}
+
+/// The interfaces that can draw the window on this system.
+fn backends(app: &App) -> Items<'_> {
+    let ui = &app.ui;
+    let current = app.settings.graphics.backend;
+    let offered = available_backends().into_iter().map(|backend| {
+        let change = preferences::Action::Change(Change::Backend(backend));
+        let label = backend_label(ui, backend);
+        option(ui, label, backend == current, Message::Preferences(change))
+    });
+    offered.collect()
+}
+
+fn available_backends() -> Vec<Backend> {
+    if cfg!(windows) {
+        vec![
+            Backend::Automatic,
+            Backend::Direct3D,
+            Backend::Vulkan,
+            Backend::OpenGl,
+        ]
+    } else if cfg!(target_os = "macos") {
+        vec![Backend::Automatic, Backend::Metal]
+    } else {
+        vec![Backend::Automatic, Backend::Vulkan, Backend::OpenGl]
+    }
+}
+
+pub(super) const fn backend_label(ui: &Ui, backend: Backend) -> &'static str {
+    match backend {
+        Backend::Automatic => ui.say(Phrase::Automatic),
+        Backend::Vulkan => "Vulkan",
+        Backend::Direct3D => "Direct3D 12",
+        Backend::Metal => "Metal",
+        Backend::OpenGl => "OpenGL",
+    }
+}
+
+// --- Emoji --------------------------------------------------------------------
+
+/// One emoji to pick.
+fn cell<'a>(ui: &Ui, emoji: &str, size: f32, message: Message) -> Tile<'a, Message> {
+    let picture = Line::new(emoji).font(EMOJI).size((size * 0.56).round());
+    Tile::new(picture, Look::row(&ui.colors))
+        .width(size)
+        .height(size)
+        .centered()
+        .on_press(message)
+}
+
+fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let query = app.picker.query.text().trim().to_lowercase();
+    let group = Group::iter().nth(app.picker.group);
+    let found: Vec<&'static Emoji> = if query.is_empty() {
+        let emojis = group.into_iter().flat_map(|group| group.emojis());
+        emojis.filter(|emoji| fonts::draws(emoji)).collect()
+    } else {
+        let emojis = emojis::iter().filter(|emoji| fonts::draws(emoji));
+        emojis
+            .filter(|emoji| matches(emoji, &query))
+            .take(MATCHES)
+            .collect()
+    };
+
+    let pick = |emoji: &str| Message::PickEmoji(purpose, emoji.to_owned());
+    // Emblems are drawn with the ink of the interface, and shown like that.
+    let font = |emoji: &str| {
+        if purpose == EmojiFor::Emblem && fonts::has_emblem(emoji) {
+            EMBLEM
+        } else {
+            EMOJI
+        }
+    };
+    let rows: Vec<_> = found
+        .chunks(COLUMNS)
+        .zip(0..)
+        .map(|(emojis, key)| {
+            let cells = emojis.iter().map(|emoji| {
+                let picture = Line::new(emoji.as_str())
+                    .font(font(emoji.as_str()))
+                    .size(24.0);
+                Tile::new(picture, Look::row(&ui.colors))
+                    .width(CELL)
+                    .height(CELL)
+                    .centered()
+                    .on_press(pick(emoji.as_str()))
+                    .into()
+            });
+            (key, ui.row(cells).padding([0.0, 12.0]).into())
+        })
+        .collect();
+    let width = CELL * COLUMNS as f32 + 24.0;
+    let list: Element<'_, Message> = if rows.is_empty() {
+        nothing(ui, Phrase::NoResults, None)
+    } else {
+        let scope = if query.is_empty() {
+            app.picker.group as u64
+        } else {
+            u64::MAX
+        };
+        List::new(ui, rows).scope(scope).into()
+    };
+
+    let tabs = Group::iter().enumerate().map(|(index, group)| {
+        let sample = group.emojis().next().map_or("", Emoji::as_str);
+        let picture = Line::new(sample).font(EMBLEM).size(19.0);
+        Tile::new(picture, Look::word(&ui.colors))
+            .width((width - 40.0) / 9.0 - 6.0)
+            .height(36.0)
+            .centered()
+            .selected(query.is_empty() && index == app.picker.group)
+            .on_press(Message::ShowEmoji(index))
+            .into()
+    });
+    let chosen = query.is_empty().then_some(app.picker.group);
+    let tabs = Choices::new(ui.row(tabs).spacing(6.0), chosen, ui.colors.line);
+    let mut content = Column::new().width(width);
+    if let Some(search) = field(app, FieldName::Emoji) {
+        let search = lined(ui, search.placeholder(ui.say(Phrase::Search)));
+        content = content.push(container(search).padding([0.0, 20.0]));
+    }
+    let emblem = app.dialog.as_ref().map(|dialog| match dialog {
+        Dialog::NewGroup { emblem, .. } | Dialog::EditGroup { emblem, .. } => emblem.as_str(),
+        _ => "",
+    });
+    if purpose == EmojiFor::Emblem && emblem.is_some_and(|emblem| !emblem.is_empty()) {
+        content = content.push(Deed::new(icons::X, Phrase::Remove, pick("")).in_menu(ui));
+    }
+    content
+        .push(container(tabs).padding([6.0, 20.0]))
+        .push(container(list).height(268.0))
+        .into()
+}
+
+/// Whether every word of a search is part of what an emoji is called.
+fn matches(emoji: &Emoji, query: &str) -> bool {
+    let is_known = |word: &str| {
+        emoji.name().to_lowercase().contains(word)
+            || emoji.shortcodes().any(|shortcode| shortcode.contains(word))
+    };
+    emoji.as_str() == query || query.split_whitespace().all(is_known)
+}
+
+// --- Pinned messages ----------------------------------------------------------
+
+fn pinned(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let title = Line::new(ui.say(Phrase::PinnedMessages))
+        .size(size::TITLE)
+        .font(DISPLAY)
+        .fill(ui.start());
+    let mut content = Column::new()
+        .push(container(title).padding([8.0, 20.0]))
+        .width(380.0);
+    let Some(chat) = app.current() else {
+        return content.into();
+    };
+    // Until they have arrived, saying that there are none would be wrong.
+    let Some(posts) = &chat.pinned else {
+        return content.push(Space::new().height(60.0)).into();
+    };
+    let now = ZonedDateTime::now();
+    let rows: Vec<_> = posts
+        .iter()
+        .filter(|post| post.text().is_some() && !app.is_blocked(post.entry.author))
+        .map(|post| {
+            (
+                list::key(post.entry.id.as_bytes()),
+                excerpt(app, post, chat.info.joined, &now),
+            )
+        })
+        .collect();
+    content = content.push(if rows.is_empty() {
+        let text = ui.paragraph(ui.say(Phrase::NothingPinned), size::BODY, ui.colors.muted);
+        Element::from(container(text).padding([2.0, 20.0]))
+    } else {
+        container(List::new(ui, rows).shrink())
+            .max_height(380.0)
+            .into()
+    });
+    content.into()
+}
+
+fn excerpt<'a>(
+    app: &'a App,
+    post: &'a Post,
+    may_unpin: bool,
+    now: &ZonedDateTime,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let (id, author) = (post.entry.id, post.entry.author);
+    let time = i18n::short_time(ui.lang, ui.clock, &post.at, now);
+    let mut first = vec![
+        Line::new(app.name(author)).font(NAME).into(),
+        Line::new(time)
+            .size(size::TINY)
+            .color(colors.muted)
+            .fill(ui.start())
+            .into(),
+    ];
+    if may_unpin {
+        let unpin =
+            icon_button(ui, icons::PIN_OFF, 28.0).on_press(Message::Talk(Talk::Pin(id, false)));
+        first.push(tip(ui, unpin, ui.say(Phrase::Unpin), Side::Top));
+    }
+    let text = markup::plain(post.text().unwrap_or_default());
+    let text: String = text.chars().take(280).collect();
+    let texts = Column::new()
+        .push(ui.row(first).spacing(10.0).height(28.0))
+        .push(ui.paragraph(text, size::BODY, colors.ink))
+        .width(Fill);
+    let letter = Letter::person(ui, &app.name(author), 34.0).width(36.0);
+    let letter = container(letter).padding([7.0, 0.0]);
+    let content = ui
+        .row([letter.into(), texts.into()])
+        .spacing(14.0)
+        .align_y(iced::Top);
+    Tile::new(content, Look::row(colors))
+        .padding([8.0, 20.0])
+        .width(Fill)
+        .on_press(Message::Talk(Talk::GoTo(id, post.entry.time)))
+        .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emoji_are_found_by_name() {
+        let found = |query| {
+            emojis::iter()
+                .filter(|emoji| matches(emoji, query))
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            found("thumbs up")
+                .iter()
+                .any(|emoji| emoji.as_str() == "👍")
+        );
+        assert!(found("+1").iter().any(|emoji| emoji.as_str() == "👍"));
+        assert_eq!(found("😂").len(), 1);
+        assert_eq!(found("no such emoji").len(), 0);
+    }
+
+    #[test]
+    fn quick_reactions_exist() {
+        for emoji in REACTIONS.into_iter().chain(crate::view::post::QUICK) {
+            assert!(
+                emojis::get(emoji).is_some_and(|known| known.as_str() == emoji),
+                "{emoji}"
+            );
+        }
+    }
+}

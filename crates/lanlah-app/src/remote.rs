@@ -1,0 +1,424 @@
+//! Drives the window through standard input, so that tests can use the real
+//! application without a mouse.
+//!
+//! Only compiled with the `remote` feature, which releases never have. Every line
+//! is an order; positions are in the units of the interface:
+//!
+//! ```text
+//! move X Y          move the pointer
+//! click X Y         press the left button (also: double, menu for the right one)
+//! drag X Y X Y      press, move and release
+//! wheel X Y LINES   scroll
+//! type TEXT         type text
+//! key NAME          press a key, for instance Enter or ctrl+shift+z
+//! focus             behave as if the window had the focus
+//! wait MS           do nothing for a while
+//! size W H          resize the window
+//! slow N            let everything move N times slower
+//! shot FILE         save a picture (PPM)
+//! quit              close the window
+//! ```
+
+use std::collections::VecDeque;
+use std::io::BufRead;
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use iced::advanced::layout::{Layout, Limits, Node};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
+use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
+use iced::keyboard::key::{Named, NativeCode, Physical};
+use iced::keyboard::{self, Key, Location, Modifiers};
+use iced::time::Instant;
+use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
+
+use crate::app::{self, Message};
+use crate::render::{self, Renderer};
+use crate::ui::{Element, motion};
+
+/// What still has to happen.
+static STEPS: Mutex<VecDeque<Step>> = Mutex::new(VecDeque::new());
+
+#[derive(Clone, Debug)]
+enum Step {
+    Move(Point),
+    Input(Event),
+    Wait(Duration),
+    Slow(u32),
+    Order(Order),
+}
+
+/// Something only the application can do.
+#[derive(Clone, Debug)]
+pub(crate) enum Order {
+    Shot(PathBuf),
+    Resize(Size),
+    Quit,
+}
+
+/// Starts reading orders.
+pub(crate) fn start() {
+    #[cfg(windows)]
+    FOREGROUND.get_or_init(foreground);
+    std::thread::spawn(|| {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if let Some(steps) = parse(line.trim_end()) {
+                steps_mut(|queue| queue.extend(steps));
+            } else {
+                tracing::error!(line, "unknown order");
+            }
+            render::redraw();
+        }
+    });
+}
+
+/// The window the user was working in before ours opened.
+#[cfg(windows)]
+static FOREGROUND: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn foreground() -> usize {
+    // SAFETY: Has no preconditions.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as usize }
+}
+
+/// Gives the keyboard back to the window the user was working in.
+fn step_back() {
+    #[cfg(windows)]
+    if let Some(&window) = FOREGROUND.get() {
+        // SAFETY: A window that does not exist any more is ignored.
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(window as _);
+        }
+    }
+}
+
+fn steps_mut<T>(work: impl FnOnce(&mut VecDeque<Step>) -> T) -> T {
+    work(&mut STEPS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+fn parse(line: &str) -> Option<Vec<Step>> {
+    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+    let numbers: Vec<f32> = rest
+        .split_whitespace()
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    let point = |at: usize| Some(Point::new(*numbers.get(at)?, *numbers.get(at + 1)?));
+    let mouse = |event| Step::Input(Event::Mouse(event));
+    let click = |at, button| {
+        [
+            Step::Move(at),
+            mouse(mouse::Event::ButtonPressed(button)),
+            mouse(mouse::Event::ButtonReleased(button)),
+        ]
+    };
+    Some(match name {
+        "" => Vec::new(),
+        "move" => vec![Step::Move(point(0)?)],
+        "click" => click(point(0)?, mouse::Button::Left).into(),
+        "double" => vec![click(point(0)?, mouse::Button::Left); 2].concat(),
+        "menu" => click(point(0)?, mouse::Button::Right).into(),
+        "drag" => vec![
+            Step::Move(point(0)?),
+            mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Step::Move(point(2)?),
+            mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ],
+        "wheel" => {
+            let delta = mouse::ScrollDelta::Lines {
+                x: 0.0,
+                y: *numbers.get(2)?,
+            };
+            vec![
+                Step::Move(point(0)?),
+                mouse(mouse::Event::WheelScrolled { delta }),
+            ]
+        }
+        "type" => rest
+            .chars()
+            .map(|c| {
+                press(
+                    Key::Character(c.to_string().into()),
+                    Modifiers::empty(),
+                    Some(c),
+                )
+            })
+            .collect(),
+        "key" => vec![key(rest)?],
+        "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
+        "wait" => vec![Step::Wait(Duration::from_millis(rest.parse().ok()?))],
+        "slow" => vec![Step::Slow(rest.parse().ok()?)],
+        "size" => vec![Step::Order(Order::Resize(Size::new(
+            *numbers.first()?,
+            *numbers.get(1)?,
+        )))],
+        // The picture is taken after this frame, which must stay as it is.
+        "shot" => {
+            vec![
+                Step::Order(Order::Shot(rest.into())),
+                Step::Wait(Duration::from_millis(150)),
+            ]
+        }
+        "quit" => vec![Step::Order(Order::Quit)],
+        _ => return None,
+    })
+}
+
+fn press(key: Key, modifiers: Modifiers, text: Option<char>) -> Step {
+    Step::Input(Event::Keyboard(keyboard::Event::KeyPressed {
+        modified_key: key.clone(),
+        key,
+        physical_key: Physical::Unidentified(NativeCode::Unidentified),
+        location: Location::Standard,
+        modifiers,
+        text: text.map(|c| c.to_string().into()),
+        repeat: false,
+    }))
+}
+
+fn key(combination: &str) -> Option<Step> {
+    let mut modifiers = Modifiers::empty();
+    let mut parts = combination.split('+').rev();
+    let name = parts.next()?;
+    for modifier in parts {
+        modifiers |= match modifier {
+            "ctrl" => Modifiers::COMMAND,
+            "shift" => Modifiers::SHIFT,
+            "alt" => Modifiers::ALT,
+            _ => return None,
+        };
+    }
+    let named = match name {
+        "Enter" => Named::Enter,
+        "Escape" => Named::Escape,
+        "Backspace" => Named::Backspace,
+        "Delete" => Named::Delete,
+        "Up" => Named::ArrowUp,
+        "Down" => Named::ArrowDown,
+        "Left" => Named::ArrowLeft,
+        "Right" => Named::ArrowRight,
+        "Home" => Named::Home,
+        "End" => Named::End,
+        "PageUp" => Named::PageUp,
+        "PageDown" => Named::PageDown,
+        character => return Some(press(Key::Character(character.into()), modifiers, None)),
+    };
+    Some(press(Key::Named(named), modifiers, None))
+}
+
+/// Performs the orders on whatever it contains.
+pub(crate) struct Puppet<'a> {
+    content: Element<'a, Message>,
+    window: Option<window::Id>,
+}
+
+impl<'a> Puppet<'a> {
+    pub(crate) fn new(content: Element<'a, Message>, window: Option<window::Id>) -> Self {
+        Self { content, window }
+    }
+}
+
+#[derive(Default)]
+struct State {
+    /// Where the pointer has been told to be.
+    pointer: Option<Point>,
+    waits_until: Option<Instant>,
+    has_started: bool,
+}
+
+impl State {
+    fn cursor(&self, real: mouse::Cursor) -> mouse::Cursor {
+        self.pointer.map_or(real, mouse::Cursor::Available)
+    }
+}
+
+impl Widget<Message, Theme, Renderer> for Puppet<'_> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+        self.content
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        let Tree {
+            state, children, ..
+        } = tree;
+        let state = state.downcast_mut::<State>();
+        // The real mouse must not interfere.
+        if state.pointer.is_some() && matches!(event, Event::Mouse(_)) {
+            return;
+        }
+        let content = self.content.as_widget_mut();
+        let mut forward = |event: &Event, cursor, shell: &mut Shell<'_, Message>| {
+            let child = &mut children[0];
+            content.update(
+                child, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+        };
+        forward(event, state.cursor(cursor), shell);
+
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return;
+        };
+        if !std::mem::replace(&mut state.has_started, true) {
+            step_back();
+        }
+        if let Some(until) = state.waits_until.filter(|until| now < until) {
+            shell.request_redraw_at(until);
+            return;
+        }
+        state.waits_until = None;
+        let input = match steps_mut(VecDeque::pop_front) {
+            None => return,
+            Some(Step::Move(position)) => {
+                state.pointer = Some(position);
+                Event::Mouse(mouse::Event::CursorMoved { position })
+            }
+            Some(Step::Input(input)) => input,
+            Some(Step::Wait(duration)) => {
+                state.waits_until = Some(*now + duration);
+                shell.request_redraw();
+                return;
+            }
+            Some(Step::Slow(times)) => {
+                motion::slow_down(times);
+                shell.request_redraw();
+                return;
+            }
+            Some(Step::Order(order)) => {
+                shell.publish(Message::Remote(order));
+                shell.request_redraw();
+                return;
+            }
+        };
+        let mut messages = Vec::new();
+        let mut inner = Shell::new(&mut messages);
+        forward(&input, state.cursor(cursor), &mut inner);
+        if let Some(window) = self.window
+            && let Some(message) = app::listen(input, inner.event_status(), window)
+        {
+            inner.publish(message);
+        }
+        shell.merge(inner, |message| message);
+        shell.request_redraw();
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let cursor = tree.state.downcast_ref::<State>().cursor(cursor);
+        let content = self.content.as_widget();
+        content.mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let cursor = tree.state.downcast_ref::<State>().cursor(cursor);
+        let content = self.content.as_widget();
+        content.draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let content = self.content.as_widget_mut();
+        content.overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orders_are_understood() {
+        assert_eq!(parse("click 10 20").map(|steps| steps.len()), Some(3));
+        assert_eq!(parse("type مرحبا").map(|steps| steps.len()), Some(5));
+        assert!(matches!(
+            parse("key ctrl+k").as_deref(),
+            Some([Step::Input(Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }))])
+                if modifiers.command()
+        ));
+        assert!(matches!(
+            parse("size 640 480").as_deref(),
+            Some([Step::Order(Order::Resize(_))])
+        ));
+        assert!(parse("dance").is_none());
+        assert!(parse("click 10").is_none());
+    }
+}

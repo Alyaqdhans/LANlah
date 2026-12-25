@@ -6,3 +6,4 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+__pycache__/

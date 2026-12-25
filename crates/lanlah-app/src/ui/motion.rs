@@ -1,0 +1,222 @@
+//! Movement that can be interrupted at any time.
+//!
+//! Everything that moves is a [`Spring`]. It starts in the picture after the
+//! touch, and a new target takes over from the current place and speed, so
+//! nothing ever jumps or has to finish first. Nothing is drawn while nothing
+//! moves.
+
+use std::f32::consts::TAU;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use iced::time::Instant;
+
+/// How long it takes to give way under a finger, in seconds.
+pub(crate) const PRESS: f32 = 0.14;
+/// How long the scroll wheel takes to arrive.
+pub(crate) const SCROLL: f32 = 0.18;
+/// How long something takes to change its place or size.
+pub(crate) const GLIDE: f32 = 0.32;
+/// How long something takes to unroll.
+pub(crate) const UNROLL: f32 = 0.28;
+
+/// The first step, so that the first picture after a touch already differs.
+const FIRST_STEP: f32 = 1.0 / 60.0;
+/// The longest step between two pictures. After a pause, movement continues
+/// where it was instead of skipping ahead.
+const LONGEST_STEP: f32 = 0.034;
+
+/// Whether everything arrives at once.
+static IS_STILL: AtomicBool = AtomicBool::new(false);
+
+/// Turns movement on and off everywhere.
+pub(crate) fn allow(on: bool) {
+    IS_STILL.store(!on, Ordering::Relaxed);
+}
+
+/// Whether things move.
+pub(crate) fn is_allowed() -> bool {
+    !IS_STILL.load(Ordering::Relaxed)
+}
+
+/// How many times slower than usual everything moves, so that tests can look at
+/// every step.
+#[cfg(feature = "remote")]
+static SLOWNESS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+/// Makes all movement slower.
+#[cfg(feature = "remote")]
+pub(crate) fn slow_down(times: u32) {
+    SLOWNESS.store(times.max(1), Ordering::Relaxed);
+}
+
+/// A value that is pulled to its target and keeps its speed when that changes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Spring {
+    value: f32,
+    speed: f32,
+    target: f32,
+    /// How long it takes, in seconds.
+    response: f32,
+}
+
+impl Spring {
+    /// A spring at rest.
+    pub(crate) const fn at(value: f32, response: f32) -> Self {
+        Self {
+            value,
+            speed: 0.0,
+            target: value,
+            response,
+        }
+    }
+
+    /// Where it is.
+    pub(crate) const fn value(&self) -> f32 {
+        self.value
+    }
+
+    /// Whether another picture is needed.
+    #[expect(clippy::float_cmp, reason = "it is set to the target on arrival")]
+    pub(crate) fn is_moving(&self) -> bool {
+        self.value != self.target || self.speed != 0.0
+    }
+
+    /// Whether it goes to about this place already.
+    pub(crate) fn aims_at(&self, target: f32) -> bool {
+        (self.target - target).abs() < 0.01
+    }
+
+    /// Goes there from now on, or keeps going there.
+    pub(crate) fn aim(&mut self, target: f32) {
+        self.target = target;
+        if !is_allowed() {
+            self.jump(target);
+        }
+    }
+
+    /// Is somewhere else at once.
+    pub(crate) const fn jump(&mut self, value: f32) {
+        self.value = value;
+        self.target = value;
+        self.speed = 0.0;
+    }
+
+    /// Is put somewhere else, but still goes to its target.
+    pub(crate) fn displace(&mut self, by: f32) {
+        self.value += by;
+        self.aim(self.target);
+    }
+
+    /// Moves on. The result does not depend on how many pictures there are.
+    pub(crate) fn step(&mut self, seconds: f32) {
+        if !self.is_moving() || seconds <= 0.0 {
+            return;
+        }
+        // The exact solution for a spring that arrives without swinging.
+        let omega = TAU / self.response;
+        let distance = self.value - self.target;
+        let pull = self.speed + omega * distance;
+        let decay = (-omega * seconds).exp();
+        self.value = self.target + (distance + pull * seconds) * decay;
+        self.speed = (self.speed - pull * omega * seconds) * decay;
+        let scale = self.target.abs().max(distance.abs()).max(1.0);
+        if (self.value - self.target).abs() < scale * 0.0005 && self.speed.abs() < scale * 0.02 {
+            self.jump(self.target);
+        }
+    }
+}
+
+/// Measures the time between pictures.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Pace(Option<Instant>);
+
+impl Pace {
+    /// Seconds since the previous picture. A picture can be prepared several
+    /// times; only the first time counts.
+    pub(crate) fn tick(&mut self, now: Instant) -> f32 {
+        let before = self.0.replace(now);
+        let since = before.map_or(FIRST_STEP, |before| {
+            now.saturating_duration_since(before).as_secs_f32()
+        });
+        let seconds = since.min(LONGEST_STEP);
+        #[cfg(feature = "remote")]
+        let seconds = seconds / SLOWNESS.load(Ordering::Relaxed) as f32;
+        seconds
+    }
+
+    /// Nothing moves. The time until something does will not count.
+    pub(crate) const fn rest(&mut self) {
+        self.0 = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(spring: &mut Spring, seconds: f32, pictures: u32) {
+        for _ in 0..pictures {
+            spring.step(seconds / pictures as f32);
+        }
+    }
+
+    #[test]
+    fn it_arrives_without_passing_its_target() {
+        let mut spring = Spring::at(0.0, GLIDE);
+        spring.aim(100.0);
+        let mut before = 0.0;
+        for _ in 0..60 {
+            spring.step(1.0 / 60.0);
+            assert!(spring.value() >= before && spring.value() <= 100.0);
+            before = spring.value();
+        }
+        assert_eq!(spring.value(), 100.0);
+        assert!(!spring.is_moving());
+    }
+
+    #[test]
+    fn the_first_picture_already_differs() {
+        let mut spring = Spring::at(0.0, GLIDE);
+        spring.aim(100.0);
+        spring.step(1.0 / 60.0);
+        assert!(spring.value() > 2.0, "{}", spring.value());
+    }
+
+    #[test]
+    fn it_looks_the_same_at_any_frame_rate() {
+        let mut slow = Spring::at(0.0, GLIDE);
+        let mut fast = slow;
+        slow.aim(100.0);
+        fast.aim(100.0);
+        run(&mut slow, 0.1, 3);
+        run(&mut fast, 0.1, 24);
+        assert!((slow.value() - fast.value()).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_change_of_mind_does_not_jump() {
+        let mut spring = Spring::at(0.0, GLIDE);
+        spring.aim(100.0);
+        run(&mut spring, 0.08, 5);
+        let before = spring.value();
+        spring.aim(0.0);
+        spring.step(0.001);
+        assert!((spring.value() - before).abs() < 1.5);
+        // It still carries on a little before it turns.
+        assert!(spring.value() > before);
+    }
+
+    #[test]
+    fn the_same_picture_takes_no_time() {
+        let mut pace = Pace::default();
+        let now = Instant::now();
+        assert_eq!(pace.tick(now), FIRST_STEP);
+        assert_eq!(pace.tick(now), 0.0);
+        let later = now + std::time::Duration::from_millis(10);
+        assert!((pace.tick(later) - 0.01).abs() < 1e-6);
+        assert_eq!(
+            pace.tick(later + std::time::Duration::from_secs(9)),
+            LONGEST_STEP
+        );
+    }
+}

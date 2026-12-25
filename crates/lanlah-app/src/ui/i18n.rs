@@ -1,0 +1,701 @@
+//! English and Arabic.
+//!
+//! Every phrase is declared once with both translations, so a missing one is a
+//! compile error rather than something a user finds.
+
+use jiff::civil::Weekday;
+use jiff::{Timestamp as Instant, ZonedDateTime, tz::TimeZone};
+use lanlah_engine::settings::{Clock, Language};
+use lanlah_engine::wire::op::Timestamp;
+
+/// A language of the interface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Lang {
+    #[default]
+    En,
+    Ar,
+}
+
+impl Lang {
+    /// Resolves the setting, asking the operating system if necessary.
+    pub(crate) fn resolve(setting: Language) -> Self {
+        match setting {
+            Language::English => Self::En,
+            Language::Arabic => Self::Ar,
+            Language::System => sys_locale::get_locales()
+                .find_map(|locale| match locale.get(..2) {
+                    Some("ar") => Some(Self::Ar),
+                    Some("en") => Some(Self::En),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether the language is written from right to left.
+    pub(crate) const fn is_rtl(self) -> bool {
+        matches!(self, Self::Ar)
+    }
+
+    /// Picks one of two texts.
+    pub(crate) const fn pick<T: Copy>(self, en: T, ar: T) -> T {
+        match self {
+            Self::En => en,
+            Self::Ar => ar,
+        }
+    }
+}
+
+macro_rules! phrases {
+    ($($name:ident: $en:literal, $ar:literal;)*) => {
+        /// A phrase of the interface.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum Phrase { $($name),* }
+
+        impl Phrase {
+            /// The phrase in a language.
+            pub(crate) const fn get(self, lang: Lang) -> &'static str {
+                match (lang, self) {
+                    $((Lang::En, Self::$name) => $en, (Lang::Ar, Self::$name) => $ar,)*
+                }
+            }
+
+            #[cfg(test)]
+            const ALL: &'static [Self] = &[$(Self::$name),*];
+        }
+    };
+}
+
+phrases! {
+    // Welcome
+    WelcomeTitle: "Get on the line", "ادخل على الخط";
+    WelcomeText: "One line between you and everyone on your network. No account, no server.",
+        "خط واحد بينك وبين كل من على شبكتك، دون حساب ودون خادم.";
+    YourName: "Your name", "اسمك";
+    YourNameHint: "What should people call you?", "بماذا يناديك الآخرون؟";
+    GetStarted: "Start", "ابدأ";
+
+    // Home
+    OnTheLineNow: "on the line right now", "على الخط الآن";
+    NobodyNearby: "Nobody else is on the line yet", "لا أحد غيرك على الخط بعد";
+    NobodyNearbyHint: "Whoever opens LANlah on one of your networks shows up here.",
+        "كل من يفتح LANlah على إحدى شبكاتك يظهر هنا.";
+    NotNow: "Not on the line", "ليسوا على الخط";
+
+    // Sidebar
+    Search: "Search", "بحث";
+    Nearby: "Nearby", "بالقرب منك";
+    NewGroup: "New group", "مجموعة جديدة";
+    AddByAddress: "Add by address", "إضافة بالعنوان";
+    Settings: "Settings", "الإعدادات";
+    You: "You", "أنت";
+
+    // Availability
+    Online: "On the line", "على الخط";
+    Idle: "Stepped away", "ابتعد قليلًا";
+    Busy: "Do not disturb", "عدم الإزعاج";
+    Hidden: "Invisible", "غير مرئي";
+    Offline: "Off the line", "خارج الخط";
+    LastSeen: "Last here", "آخر ظهور";
+
+    // Conversation
+    WriteTo: "Write to", "اكتب إلى";
+    EmptyChat: "Nothing here yet. Say hello!", "لا شيء هنا بعد، ألقِ التحية!";
+    NotMember: "You are no longer in this group", "لم تعد عضوًا في هذه المجموعة";
+    MessageDeleted: "Message deleted", "حُذفت الرسالة";
+    MessageMissing: "The original message is not here", "الرسالة الأصلية غير موجودة";
+    BlockedMessage: "Message from somebody you blocked", "رسالة من شخص حظرته";
+    Edited: "edited", "معدّلة";
+    NewMessages: "New messages", "رسائل جديدة";
+    JumpToLatest: "Jump to latest", "إلى الأحدث";
+    WillBeDelivered: "Arrives when they are back on the line",
+        "تصل عند العودة إلى الخط";
+    ReplyingTo: "Replying to", "رد على";
+    EditingMessage: "Editing message", "تعديل الرسالة";
+    Attachment: "Attachment", "مرفق";
+
+    BeginningDirect: "This is the beginning of your conversation with {a}.",
+        "هذه بداية محادثتك مع {a}.";
+    BeginningGroup: "This is the beginning of {a}.", "هذه بداية {a}.";
+    YouBlocked: "You have blocked this person", "لقد حظرت هذا الشخص";
+    IsWriting: "{a} is writing…", "{a} يكتب…";
+    TwoWriting: "{a} and {b} are writing…", "{a} و{b} يكتبان…";
+    ManyWriting: "Several people are writing…", "عدة أشخاص يكتبون…";
+    Writing: "writing…", "يكتب…";
+    SeenBy: "Seen by {a}", "شاهدها {a}";
+
+    // What happened in a group
+    CreatedByYou: "You created the group", "أنشأت المجموعة";
+    CreatedBy: "{a} created the group", "أنشأ {a} المجموعة";
+    AddedByYou: "You added {b}", "أضفت إلى المجموعة: {b}";
+    AddedYou: "{a} added you", "أضافك {a} إلى المجموعة";
+    Added: "{a} added {b}", "أضاف {a} إلى المجموعة: {b}";
+    YouLeft: "You left the group", "غادرت المجموعة";
+    Left: "{a} left the group", "غادر {a} المجموعة";
+    RemovedByYou: "You removed {b}", "أزلت من المجموعة: {b}";
+    RemovedYou: "{a} removed you from the group", "أزالك {a} من المجموعة";
+    Removed: "{a} removed {b}", "أزال {a} من المجموعة: {b}";
+    NamedByYou: "You named the group {b}", "غيّرت اسم المجموعة إلى {b}";
+    Named: "{a} named the group {b}", "غيّر {a} اسم المجموعة إلى {b}";
+    NewEmblemByYou: "You changed the group picture", "غيّرت صورة المجموعة";
+    NewEmblem: "{a} changed the group picture", "غيّر {a} صورة المجموعة";
+
+    // Message actions
+    Reply: "Reply", "رد";
+    React: "React", "تفاعل";
+    Edit: "Edit", "تعديل";
+    Copy: "Copy", "نسخ";
+    CopyText: "Copy text", "نسخ النص";
+    Cut: "Cut", "قص";
+    Paste: "Paste", "لصق";
+    SelectAll: "Select all", "تحديد الكل";
+    Pin: "Pin", "تثبيت";
+    Unpin: "Unpin", "إلغاء التثبيت";
+    Delete: "Delete", "حذف";
+    More: "More", "المزيد";
+    Send: "Send", "إرسال";
+    Emoji: "Emoji", "رموز تعبيرية";
+    OpenLink: "Open link", "فتح الرابط";
+    CopyLink: "Copy link", "نسخ الرابط";
+
+    // Conversation details
+    PinnedMessages: "Pinned messages", "الرسائل المثبتة";
+    NothingPinned: "Nothing is pinned here", "لا توجد رسائل مثبتة";
+    Owner: "Owner", "المالك";
+    AddPeople: "Add people", "إضافة أشخاص";
+    RemoveFromGroup: "Remove from group", "إزالة من المجموعة";
+    LeaveGroup: "Leave group", "مغادرة المجموعة";
+    EditGroup: "Edit group", "تعديل المجموعة";
+    ClearHistory: "Clear history", "مسح السجل";
+    ClearHistoryHint: "Clears this chat on your device. Others keep theirs.",
+        "تُمسح المحادثة من جهازك فقط وتبقى لدى الآخرين.";
+    Mute: "Mute", "كتم";
+    Unmute: "Unmute", "إلغاء الكتم";
+    SendMessage: "Send message", "إرسال رسالة";
+    Block: "Block", "حظر";
+    Unblock: "Unblock", "إلغاء الحظر";
+    BlockHint: "They cannot connect to you, and their messages in groups are hidden.",
+        "لن يتمكن من الاتصال بك، وستُخفى رسائله في المجموعات.";
+    Nickname: "Nickname", "اسم مستعار";
+    NicknameHint: "Only you see it", "لا يراه سواك";
+    CopyId: "Copy ID", "نسخ المعرّف";
+    AddFavorite: "Add to favourites", "إضافة إلى المفضلة";
+    RemoveFavorite: "Remove from favourites", "إزالة من المفضلة";
+    About: "About", "نبذة";
+    Name: "Name", "الاسم";
+    Identity: "ID", "المعرّف";
+    Connection: "Connection", "الاتصال";
+
+    // Dialogs
+    GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
+    NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
+    Create: "Create", "إنشاء";
+    Add: "Add", "إضافة";
+    Save: "Save", "حفظ";
+    Cancel: "Cancel", "إلغاء";
+    Close: "Close", "إغلاق";
+    Back: "Back", "رجوع";
+    Remove: "Remove", "إزالة";
+    AddressHint: "IP address or host name", "عنوان IP أو اسم الجهاز";
+    AddressText: "For networks that do not find people on their own. Your friend's address is in their network settings.",
+        "للشبكات التي لا تعثر على الأشخاص تلقائيًا. ستجد عنوان صديقك في إعدادات الشبكة لديه.";
+    DeleteMessageTitle: "Delete this message?", "حذف هذه الرسالة؟";
+    DeleteMessageText: "It disappears for everyone.", "ستختفي لدى الجميع.";
+    LeaveGroupTitle: "Leave this group?", "مغادرة هذه المجموعة؟";
+    LeaveGroupText: "You need an invitation to come back.", "ستحتاج إلى دعوة للعودة.";
+    ClearHistoryTitle: "Clear this chat?", "مسح هذه المحادثة؟";
+    BlockTitle: "Block this person?", "حظر هذا الشخص؟";
+    RemoveMemberTitle: "Remove this person from the group?", "إزالة هذا الشخص من المجموعة؟";
+    RemoveMemberText: "They keep the messages they already have.", "يحتفظ بالرسائل التي وصلته.";
+
+    // Search
+    NoResults: "Nothing found", "لا توجد نتائج";
+    Messages: "Messages", "الرسائل";
+
+    // Settings
+    PageProfile: "You", "أنت";
+    PageAppearance: "Look", "المظهر";
+    PageChat: "Chat", "الدردشة";
+    PageGraphics: "Graphics", "الرسومات";
+    PageNetwork: "Network", "الشبكة";
+    PageAbout: "About", "حول";
+    AboutYou: "About you", "نبذة عنك";
+    AboutYouHint: "Shown on your profile", "تظهر في ملفك الشخصي";
+    YourId: "Your ID", "معرّفك";
+    YourIdHint: "It proves it is really you. There is no password to forget.",
+        "يثبت أنك أنت فعلًا، ولا توجد كلمة مرور لتنساها.";
+    Theme: "Theme", "السمة";
+    ThemeSystem: "System", "النظام";
+    ThemeLight: "Light", "فاتح";
+    ThemeDark: "Dark", "داكن";
+    SheetColor: "Background", "الخلفية";
+    SheetVerdigris: "Verdigris", "زنجار";
+    SheetNight: "Night", "ليل";
+    SheetUmber: "Umber", "تراب";
+    SheetGraphite: "Graphite", "رصاص";
+    WireColor: "Colour of the line", "لون الخط";
+    WireCopper: "Copper", "نحاس";
+    WireSilver: "Silver", "فضة";
+    WireBrass: "Brass", "نحاس أصفر";
+    WireCobalt: "Cobalt", "كوبالت";
+    WireJade: "Jade", "يشم";
+    WireRose: "Rose", "ورد";
+    Motion: "Movement", "الحركة";
+    MotionHint: "When off, everything arrives at once", "عند الإيقاف يصل كل شيء فورًا";
+    Language: "Language", "اللغة";
+    LanguageSystem: "System", "النظام";
+    Size: "Size", "الحجم";
+    SizeHint: "Makes everything larger or smaller", "يكبّر كل شيء أو يصغّره";
+    Density: "Message spacing", "تباعد الرسائل";
+    DensityComfortable: "Comfortable", "مريح";
+    DensityCompact: "Compact", "مضغوط";
+    ClockSetting: "Time format", "صيغة الوقت";
+    Clock12: "12 hours", "12 ساعة";
+    Clock24: "24 hours", "24 ساعة";
+    EnterSends: "Enter sends the message", "زر Enter يرسل الرسالة";
+    EnterSendsHint: "Shift+Enter starts a new line. When off, Ctrl+Enter sends.",
+        "يبدأ Shift+Enter سطرًا جديدًا. عند الإيقاف يرسل Ctrl+Enter.";
+    ReadReceipts: "Read receipts", "إشعارات القراءة";
+    ReadReceiptsHint: "Lets others see that you have read their messages",
+        "تتيح للآخرين معرفة أنك قرأت رسائلهم";
+    TypingNotices: "Typing notices", "إشعارات الكتابة";
+    TypingNoticesHint: "Lets others see that you are writing", "تتيح للآخرين معرفة أنك تكتب";
+    GraphicsAdapter: "Graphics adapter", "بطاقة الرسومات";
+    GraphicsAdapterHint: "Draws the window. On a laptop, the integrated one saves battery.",
+        "ترسم النافذة. في الحاسوب المحمول توفّر المدمجة طاقة البطارية.";
+    AdapterAutomatic: "Automatic", "تلقائي";
+    AdapterAutomaticHint: "Prefers the one that saves power", "يفضّل البطاقة الموفرة للطاقة";
+    AdapterDedicated: "High performance", "أداء عالٍ";
+    AdapterIntegrated: "Power saving", "توفير الطاقة";
+    AdapterVirtual: "Virtual", "افتراضية";
+    AdapterSoftware: "Software, no graphics card", "برمجية دون بطاقة رسومات";
+    AdapterInUse: "In use", "قيد الاستخدام";
+    AdaptersLoading: "Looking for graphics adapters…", "جارٍ البحث عن بطاقات الرسومات…";
+    GraphicsBackend: "Graphics interface", "واجهة الرسومات";
+    GraphicsBackendHint: "Try another one if the window flickers or stays black",
+        "جرّب غيرها إذا ومضت النافذة أو بقيت سوداء";
+    Automatic: "Automatic", "تلقائي";
+    Vsync: "Vertical sync", "المزامنة الرأسية";
+    VsyncHint: "Avoids tearing. Off reduces the delay a little.",
+        "تمنع تمزق الصورة، وإيقافها يقلل التأخير قليلًا.";
+    RestartNeeded: "Takes effect after a restart", "يسري بعد إعادة التشغيل";
+    RestartNow: "Restart now", "أعد التشغيل الآن";
+    Visible: "Visible to people nearby", "مرئي لمن بالقرب منك";
+    VisibleHint: "When off, only people you already know can find you",
+        "عند الإيقاف لا يعثر عليك إلا من تعرفهم";
+    Networks: "Networks", "الشبكات";
+    NetworksHint: "LANlah looks for people on every network that is switched on",
+        "يبحث LANlah عن الأشخاص في كل شبكة مفعّلة";
+    NoNetworks: "This computer is not connected to any network",
+        "هذا الحاسوب غير متصل بأي شبكة";
+    KnownAddresses: "Addresses to look for", "عناوين للبحث عنها";
+    KnownAddressesHint: "For networks that do not find people on their own",
+        "للشبكات التي لا تعثر على الأشخاص تلقائيًا";
+    Ports: "Ports", "المنافذ";
+    ConnectionPort: "Connection port", "منفذ الاتصال";
+    DiscoveryPort: "Discovery port", "منفذ الاكتشاف";
+    DiscoveryPortHint: "Must be the same for everybody", "يجب أن يكون نفسه لدى الجميع";
+    ListeningOn: "Listening on port", "يستمع على المنفذ";
+    KindLocal: "Local network", "شبكة محلية";
+    KindVirtual: "Virtual machines", "أجهزة افتراضية";
+    KindTunnel: "VPN", "VPN";
+    KindLoopback: "This computer", "هذا الحاسوب";
+    Version: "Version", "الإصدار";
+    SourceCode: "Source code", "الشيفرة المصدرية";
+    License: "Free software under the MIT license", "برنامج حر برخصة MIT";
+    DataFolder: "Data folder", "مجلد البيانات";
+    OpenFolder: "Open", "فتح";
+    Thanks: "Made with", "صُنع بمساعدة";
+
+    // Toasts
+    Copied: "Copied", "تم النسخ";
+    Saved: "Saved", "تم الحفظ";
+    AddressAdded: "LANlah looks for that address now", "يبحث LANlah عن هذا العنوان الآن";
+    CannotOpen: "That could not be opened", "تعذر فتح ذلك";
+    NoticeNotMember: "You are not a member of this group", "لست عضوًا في هذه المجموعة";
+    NoticeLimits: "That is empty or too long", "النص فارغ أو طويل جدًا";
+    NoticeStorage: "Your data could not be stored", "تعذر حفظ بياناتك";
+    NoticeSettings: "Your settings could not be stored", "تعذر حفظ إعداداتك";
+
+    // Start
+    AlreadyRunning: "LANlah is already running", "برنامج LANlah يعمل بالفعل";
+    CannotStart: "LANlah could not start", "تعذر تشغيل LANlah";
+
+    // Dates
+    Today: "Today", "اليوم";
+    Yesterday: "Yesterday", "أمس";
+    JustNow: "just now", "الآن";
+}
+
+/// Something that is counted.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Counted {
+    Members,
+    Online,
+    NewMessages,
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl Counted {
+    /// The forms English and Arabic need: one, many; and one, two, few (3 to
+    /// 10), many (11 to 99), other (100 and up).
+    const fn forms(self) -> ([&'static str; 2], [&'static str; 5]) {
+        match self {
+            Self::Members => (
+                ["1 member", "{} members"],
+                ["عضو واحد", "عضوان", "{} أعضاء", "{} عضوًا", "{} عضو"],
+            ),
+            Self::Online => (
+                ["1 on the line", "{} on the line"],
+                [
+                    "واحد على الخط",
+                    "اثنان على الخط",
+                    "{} على الخط",
+                    "{} على الخط",
+                    "{} على الخط",
+                ],
+            ),
+            Self::NewMessages => (
+                ["1 new message", "{} new messages"],
+                [
+                    "رسالة جديدة",
+                    "رسالتان جديدتان",
+                    "{} رسائل جديدة",
+                    "{} رسالة جديدة",
+                    "{} رسالة جديدة",
+                ],
+            ),
+            Self::Minutes => (
+                ["1 minute ago", "{} minutes ago"],
+                [
+                    "قبل دقيقة",
+                    "قبل دقيقتين",
+                    "قبل {} دقائق",
+                    "قبل {} دقيقة",
+                    "قبل {} دقيقة",
+                ],
+            ),
+            Self::Hours => (
+                ["1 hour ago", "{} hours ago"],
+                [
+                    "قبل ساعة",
+                    "قبل ساعتين",
+                    "قبل {} ساعات",
+                    "قبل {} ساعة",
+                    "قبل {} ساعة",
+                ],
+            ),
+            Self::Days => (
+                ["1 day ago", "{} days ago"],
+                [
+                    "قبل يوم",
+                    "قبل يومين",
+                    "قبل {} أيام",
+                    "قبل {} يومًا",
+                    "قبل {} يوم",
+                ],
+            ),
+        }
+    }
+
+    /// The number together with what is counted.
+    pub(crate) fn say(self, lang: Lang, n: usize) -> String {
+        let (en, ar) = self.forms();
+        let form = match (lang, n) {
+            (Lang::En, 1) => en[0],
+            (Lang::En, _) => en[1],
+            (Lang::Ar, 1) => ar[0],
+            (Lang::Ar, 2) => ar[1],
+            (Lang::Ar, _) => match n % 100 {
+                3..=10 => ar[2],
+                11..=99 => ar[3],
+                _ => ar[4],
+            },
+        };
+        form.replace("{}", &n.to_string())
+    }
+}
+
+/// Fills names into a phrase, whatever direction they are written in.
+pub(crate) fn tell(lang: Lang, phrase: Phrase, a: &str, b: &str) -> String {
+    phrase
+        .get(lang)
+        .replace("{a}", &embed(a))
+        .replace("{b}", &embed(b))
+}
+
+/// Protects text of unknown direction from the text around it.
+pub(crate) fn embed(text: &str) -> String {
+    format!("\u{2068}{text}\u{2069}")
+}
+
+/// Somebody and what they say, in the reading order of what is said. Otherwise
+/// an ellipsis would end up between the two.
+pub(crate) fn attribute(lang: Lang, name: &str, text: &str) -> String {
+    let is_rtl = reads_rtl(text)
+        .or_else(|| reads_rtl(name))
+        .unwrap_or(lang == Lang::Ar);
+    let mark = if is_rtl { '\u{200f}' } else { '\u{200e}' };
+    format!("{mark}{}: {}", embed(name), embed(text))
+}
+
+/// Whether a text starts with a letter that is written from right to left.
+fn reads_rtl(text: &str) -> Option<bool> {
+    let letter = text.chars().find(|c| c.is_alphabetic())?;
+    let hebrew_to_arabic = '\u{0590}'..='\u{08ff}';
+    let presentation_forms = '\u{fb1d}'..='\u{fefc}';
+    Some(hebrew_to_arabic.contains(&letter) || presentation_forms.contains(&letter))
+}
+
+/// Names in a row, separated like in the language of the interface.
+pub(crate) fn list(lang: Lang, names: &[String]) -> String {
+    let names: Vec<String> = names.iter().map(|name| embed(name)).collect();
+    names.join(lang.pick(", ", "، "))
+}
+
+/// Keeps a value such as `192.168.1.5` or `25 MB` in left-to-right order inside
+/// Arabic text.
+pub(crate) fn isolate(text: &str) -> String {
+    format!("\u{2066}{text}\u{2069}")
+}
+
+const MONTHS: ([&str; 12], [&str; 12]) = (
+    [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ],
+    [
+        "يناير",
+        "فبراير",
+        "مارس",
+        "أبريل",
+        "مايو",
+        "يونيو",
+        "يوليو",
+        "أغسطس",
+        "سبتمبر",
+        "أكتوبر",
+        "نوفمبر",
+        "ديسمبر",
+    ],
+);
+
+fn weekday(lang: Lang, day: Weekday) -> &'static str {
+    let index = day.to_monday_zero_offset() as usize;
+    let names = lang.pick(
+        [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+        ],
+        [
+            "الاثنين",
+            "الثلاثاء",
+            "الأربعاء",
+            "الخميس",
+            "الجمعة",
+            "السبت",
+            "الأحد",
+        ],
+    );
+    names[index]
+}
+
+/// A point in time in the user's time zone.
+pub(crate) fn local(time: Timestamp) -> ZonedDateTime {
+    let millis = i64::try_from(time.as_millis()).unwrap_or(i64::MAX);
+    Instant::from_millisecond(millis)
+        .unwrap_or(Instant::UNIX_EPOCH)
+        .to_zoned_datetime(TimeZone::system())
+}
+
+/// The time of day.
+pub(crate) fn time_of_day(lang: Lang, clock: Clock, time: &ZonedDateTime) -> String {
+    let (hour, minute) = (time.hour(), time.minute());
+    match clock {
+        Clock::TwentyFourHours => format!("{hour:02}:{minute:02}"),
+        Clock::TwelveHours => {
+            let shown = match hour % 12 {
+                0 => 12,
+                other => other,
+            };
+            let half = match (lang, hour < 12) {
+                (Lang::En, true) => "AM",
+                (Lang::En, false) => "PM",
+                (Lang::Ar, true) => "ص",
+                (Lang::Ar, false) => "م",
+            };
+            format!("{shown}:{minute:02} {half}")
+        }
+    }
+}
+
+/// The day, relative to today where that is shorter.
+pub(crate) fn day(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> String {
+    let (date, today) = (time.date(), now.date());
+    if date == today {
+        return Phrase::Today.get(lang).to_owned();
+    }
+    if today.yesterday().is_ok_and(|yesterday| yesterday == date) {
+        return Phrase::Yesterday.get(lang).to_owned();
+    }
+    let days = (today - date).get_days();
+    let name = weekday(lang, date.weekday());
+    if (0..7).contains(&days) {
+        return name.to_owned();
+    }
+    let month = lang.pick(MONTHS.0, MONTHS.1)[usize::from(date.month().unsigned_abs()) - 1];
+    let comma = lang.pick(",", "،");
+    if date.year() == today.year() {
+        format!("{name}{comma} {} {month}", date.day())
+    } else {
+        format!("{} {month} {}", date.day(), date.year())
+    }
+}
+
+/// When something happened, as short as possible: the time today, otherwise the
+/// day.
+pub(crate) fn short_time(
+    lang: Lang,
+    clock: Clock,
+    time: &ZonedDateTime,
+    now: &ZonedDateTime,
+) -> String {
+    let (date, today) = (time.date(), now.date());
+    let days = (today - date).get_days();
+    if date == today {
+        time_of_day(lang, clock, time)
+    } else if (1..7).contains(&days) {
+        day(lang, time, now)
+    } else {
+        format!("{}/{}/{}", date.day(), date.month(), date.year() % 100)
+    }
+}
+
+/// How long ago something happened.
+pub(crate) fn ago(lang: Lang, time: Timestamp) -> String {
+    let minutes = (Timestamp::now().since(time).as_secs() / 60) as usize;
+    match minutes {
+        0 => Phrase::JustNow.get(lang).to_owned(),
+        1..60 => Counted::Minutes.say(lang, minutes),
+        60..1440 => Counted::Hours.say(lang, minutes / 60),
+        _ => Counted::Days.say(lang, minutes / 1440),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_arabic(c: char) -> bool {
+        ('\u{600}'..='\u{6ff}').contains(&c)
+    }
+
+    #[test]
+    fn every_phrase_is_translated() {
+        for phrase in Phrase::ALL {
+            let (en, ar) = (phrase.get(Lang::En), phrase.get(Lang::Ar));
+            assert!(
+                !en.trim().is_empty() && !ar.trim().is_empty(),
+                "{phrase:?} is empty"
+            );
+            assert!(
+                !en.chars().any(is_arabic),
+                "{phrase:?} has Arabic in the English text"
+            );
+            // VPN is VPN everywhere.
+            assert!(
+                ar.chars().any(is_arabic) || en == ar,
+                "{phrase:?} is not translated"
+            );
+            assert!(
+                !en.contains('\u{2014}') && !ar.contains('\u{2014}'),
+                "{phrase:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn arabic_counts_use_the_right_form() {
+        let say = |n| Counted::Members.say(Lang::Ar, n);
+        assert_eq!(say(1), "عضو واحد");
+        assert_eq!(say(2), "عضوان");
+        assert_eq!(say(3), "3 أعضاء");
+        assert_eq!(say(11), "11 عضوًا");
+        assert_eq!(say(100), "100 عضو");
+        assert_eq!(say(103), "103 أعضاء");
+        assert_eq!(Counted::Members.say(Lang::En, 1), "1 member");
+        assert_eq!(Counted::Members.say(Lang::En, 5), "5 members");
+    }
+
+    #[test]
+    fn placeholders_are_the_same_in_both_languages() {
+        for phrase in Phrase::ALL {
+            let (en, ar) = (phrase.get(Lang::En), phrase.get(Lang::Ar));
+            for name in ["{a}", "{b}"] {
+                assert_eq!(en.contains(name), ar.contains(name), "{phrase:?} {name}");
+            }
+        }
+        let told = tell(Lang::Ar, Phrase::Added, "Ali", "سالم");
+        assert_eq!(
+            told,
+            "أضاف \u{2068}Ali\u{2069} إلى المجموعة: \u{2068}سالم\u{2069}"
+        );
+    }
+
+    #[test]
+    fn what_is_said_decides_the_reading_order() {
+        let is_rtl = |name, text| attribute(Lang::En, name, text).starts_with('\u{200f}');
+        assert!(is_rtl("Maya", "أهلًا"));
+        assert!(!is_rtl("نورة", "hello"));
+        assert!(is_rtl("نورة", "🔥🔥"));
+        assert!(!is_rtl("Maya", "🔥🔥"));
+        assert!(attribute(Lang::Ar, "1", "2").starts_with('\u{200f}'));
+    }
+
+    #[test]
+    fn dates_are_relative_when_close() {
+        let zone = TimeZone::UTC;
+        let at = |y, m, d, h| {
+            jiff::civil::date(y, m, d)
+                .at(h, 5, 0, 0)
+                .to_zoned_datetime(zone.clone())
+                .unwrap()
+        };
+        let now = at(2026, 12, 25, 20);
+        assert_eq!(day(Lang::En, &at(2026, 12, 25, 1), &now), "Today");
+        assert_eq!(day(Lang::Ar, &at(2026, 12, 24, 23), &now), "أمس");
+        assert_eq!(day(Lang::En, &at(2026, 12, 21, 8), &now), "Monday");
+        assert_eq!(
+            day(Lang::En, &at(2026, 11, 2, 8), &now),
+            "Monday, 2 November"
+        );
+        assert_eq!(day(Lang::Ar, &at(2025, 3, 9, 8), &now), "9 مارس 2025");
+        assert_eq!(time_of_day(Lang::En, Clock::TwelveHours, &now), "8:05 PM");
+        assert_eq!(
+            time_of_day(Lang::Ar, Clock::TwelveHours, &at(2026, 1, 1, 0)),
+            "12:05 ص"
+        );
+        assert_eq!(time_of_day(Lang::En, Clock::TwentyFourHours, &now), "20:05");
+        assert_eq!(
+            short_time(Lang::En, Clock::TwelveHours, &at(2026, 11, 2, 8), &now),
+            "2/11/26"
+        );
+    }
+}

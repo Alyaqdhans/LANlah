@@ -1,0 +1,19 @@
+name: I have an idea
+description: Something LANlah should be able to do, or do better
+labels: [feature]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: What are you trying to do?
+      description: Tell us about the situation, not only about the button you miss. English and Arabic are both fine.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: How should it work?
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you get by today?

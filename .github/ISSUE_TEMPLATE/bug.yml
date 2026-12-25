@@ -1,0 +1,46 @@
+name: Something does not work
+description: LANlah crashes, looks wrong or does something you did not expect
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: And what did you expect instead? Pictures help. English and Arabic are both fine.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Open ...
+        2. Click on ...
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: You find it in Settings, About.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows 11, Windows 10, macOS, Linux]
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: How are you connected?
+      multiple: true
+      options: [Local network, Radmin VPN, Tailscale, ZeroTier, Hamachi, Another VPN, Not about the network]
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Settings, About, Data folder, then `logs`. The newest file is enough. It contains addresses of your networks but no messages. Remove what you do not want to share.
+      render: text

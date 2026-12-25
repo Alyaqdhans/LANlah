@@ -1,0 +1,298 @@
+"""Walks through LANlah like a person would and saves pictures of every screen.
+
+    cargo build -p lanlah-app --features remote
+    cargo build -p lanlah-engine --example company
+    python scripts/tour.py <lanlah> <company> <folder for the pictures>
+
+A company of simulated people joins in, so there is somebody to talk to. The walk
+fails when the application does or warns about something, when it does not find
+everybody, and when a picture is empty or shows the same as an earlier one, which
+means that a click missed. It runs on every change, on Windows, macOS and Linux.
+`pictures.py` uses it for the pictures of the documentation.
+"""
+
+import argparse
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zlib
+from pathlib import Path
+
+# Small enough for every screen the walk takes place on.
+WIDTH, HEIGHT = 1000, 640
+# Orders arrive faster than events of a real person, and the screen of a test
+# computer is not a real one.
+EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
+TEXTS = {
+    "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
+                "group": "Weekend", "search": "friday", "emoji": "cat"},
+    "arabic": {"name": "ريان", "message": "أراكم يوم **الجمعة**، سأحضر الـ cables",
+               "group": "ألعاب نهاية الأسبوع", "search": "friday", "emoji": "cat"},
+}
+
+
+class Walk:
+    """A list of orders for the application. Everything is described for left to
+    right and mirrored for Arabic. Negative numbers count from the far edge."""
+
+    def __init__(self, is_mirrored, size):
+        self.orders = []
+        self.pictures = []
+        self.is_mirrored = is_mirrored
+        self.width, self.height = size
+
+    def place(self, x, y):
+        x = x if x >= 0 else self.width + x
+        y = y if y >= 0 else self.height + y
+        return f"{self.width - x if self.is_mirrored else x} {y}"
+
+    def say(self, *orders):
+        self.orders += orders
+
+    def wait(self, milliseconds=450):
+        self.say(f"wait {milliseconds}")
+
+    def click(self, x, y):
+        self.say(f"click {self.place(x, y)}")
+        self.wait()
+
+    def hover(self, x, y):
+        self.say(f"move {self.place(x, y)}")
+        self.wait()
+
+    def menu(self, x, y):
+        self.say(f"menu {self.place(x, y)}")
+        self.wait()
+
+    def scroll(self, x, y, lines):
+        self.say(f"wheel {self.place(x, y)} {lines}")
+        self.wait()
+
+    def type(self, text):
+        self.say("focus", f"type {text}")
+        self.wait()
+
+    def key(self, name):
+        self.say(f"key {name}")
+        self.wait(120)
+
+    def size(self, width, height):
+        self.say(f"size {width} {height}")
+        self.width, self.height = width, height
+        self.wait(700)
+
+    def picture(self, name):
+        self.pictures.append(name)
+        self.say(f"shot {len(self.pictures):02}-{name}.ppm")
+
+
+def tour(walk, texts):
+    """Every screen once."""
+    walk.wait(1200)
+    walk.size(walk.width, walk.height)
+    walk.picture("welcome")
+    # The suggested name is selected, so typing replaces it.
+    walk.type(texts["name"])
+    walk.key("Enter")
+    # Until everybody has been found.
+    walk.wait(4500)
+    walk.picture("home")
+
+    walk.click(140, 110)
+    walk.picture("new-messages")
+    walk.scroll(700, 300, -80)
+    walk.wait()
+    walk.hover(700, 460)
+    walk.picture("group")
+    walk.menu(560, 420)
+    walk.picture("message-menu")
+    walk.key("Escape")
+    walk.click(140, 118)
+    walk.hover(-200, -20)
+    walk.picture("details")
+    walk.click(140, 257)
+    walk.picture("pinned")
+    walk.key("Escape")
+    walk.click(140, 118)
+
+    walk.click(-120, -63)
+    walk.picture("emoji")
+    walk.type(texts["emoji"])
+    walk.picture("emoji-search")
+    walk.key("Escape")
+    walk.type(texts["message"])
+    walk.key("shift+Enter")
+    walk.type("🎮 👍🏽 🇴🇲")
+    walk.picture("writing")
+    walk.key("ctrl+a")
+    walk.key("Backspace")
+
+    walk.click(278, 37)
+    walk.picture("new")
+    walk.click(370, 88)
+    walk.type(texts["group"])
+    walk.click(500, 275)
+    walk.click(500, 333)
+    walk.picture("new-group")
+    walk.key("Escape")
+    walk.click(278, 37)
+    walk.click(370, 126)
+    walk.picture("add-by-address")
+    walk.key("Escape")
+    walk.click(120, -42)
+    walk.picture("availability")
+    walk.key("Escape")
+    walk.key("ctrl+k")
+    walk.type(texts["search"])
+    walk.wait()
+    walk.picture("search")
+    walk.key("Escape")
+
+    walk.click(278, -42)
+    walk.picture("settings-you")
+    pages = ["look", "chat", "graphics", "network", "about"]
+    for index, page in enumerate(pages):
+        walk.click(100, 177 + 46 * index)
+        # Looking for graphics adapters takes a while.
+        walk.wait(3000 if page == "graphics" else 300)
+        walk.picture(f"settings-{page}")
+    walk.key("Escape")
+
+    walk.click(140, 197)
+    walk.type(texts["message"])
+    walk.key("Enter")
+    walk.wait(1800)
+    walk.picture("direct")
+    walk.menu(-80, -120)
+    walk.key("Escape")
+    walk.size(500, walk.height)
+    walk.picture("small-window")
+    walk.click(200, 40)
+    walk.picture("small-window-details")
+    walk.click(34, 40)
+    walk.picture("small-window-list")
+    walk.say("quit")
+
+
+def read_ppm(path):
+    """Width, height and pixels of a picture."""
+    data = path.read_bytes()
+    header = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+    if not header:
+        sys.exit(f"{path.name} is not a picture")
+    return int(header[1]), int(header[2]), data[header.end():]
+
+
+def write_png(path, width, height, pixels):
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    stride = width * 3
+    rows = b"".join(b"\0" + pixels[at:at + stride] for at in range(0, stride * height, stride))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n"
+                     + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
+
+
+def is_empty(pixels):
+    """Whether there are next to no different colours."""
+    return len({pixels[at:at + 3] for at in range(0, len(pixels) - 2, 3 * 37)}) < 12
+
+
+def start_company(program, folder, network):
+    """Starts the others and returns them with the networks they stay away from."""
+    command = [program, folder / "company"] + ([network] if network else [])
+    company = subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8")
+    ignored = company.stdout.readline().strip()
+    # Nobody else reads what they print.
+    threading.Thread(target=company.stdout.read, daemon=True).start()
+    return company, ignored
+
+
+def arguments(description):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("lanlah", type=Path)
+    parser.add_argument("company", type=Path)
+    parser.add_argument("pictures", type=Path)
+    parser.add_argument("--network", help="stay on this network, by the name of its adapter")
+    return parser
+
+
+def go(walk, options, language, theme, has_name=True, leaves_after=None):
+    """Takes a walk. The others leave after a while if told to. Returns what the
+    application wrote, how it ended and how long it took."""
+    pictures = options.pictures.resolve()
+    pictures.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="lanlah-tour-"))
+    company, ignored = start_company(options.company.resolve(), folder, options.network)
+    if leaves_after:
+        threading.Timer(leaves_after, company.terminate).start()
+    try:
+        data = folder / "own"
+        data.mkdir()
+        (data / "settings.toml").write_text("\n".join([
+            "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
+            "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
+            "[network]", ignored, ""]), "utf-8")
+        started = time.monotonic()
+        application = subprocess.run(
+            [options.lanlah.resolve(), "--data", data], input="\n".join(walk.orders) + "\n",
+            encoding="utf-8", cwd=pictures, timeout=150, stderr=subprocess.PIPE, check=False)
+        took = time.monotonic() - started
+        log = "\n".join(file.read_text("utf-8") for file in sorted((data / "logs").glob("*.log")))
+    finally:
+        company.terminate()
+        company.wait()
+    shutil.rmtree(folder, ignore_errors=True)
+    return log, application, took
+
+
+def main():
+    parser = arguments(__doc__.splitlines()[0])
+    parser.add_argument("--language", choices=TEXTS, default="english")
+    parser.add_argument("--theme", choices=["dark", "light"], default="dark")
+    parser.add_argument("--size", type=int, nargs=2, default=[WIDTH, HEIGHT],
+                        help="width and height of the window")
+    options = parser.parse_args()
+    pictures = options.pictures.resolve()
+    walk = Walk(options.language == "arabic", options.size)
+    tour(walk, TEXTS[options.language])
+    log, application, took = go(walk, options, options.language, options.theme, has_name=False)
+
+    problems = []
+    if application.returncode != 0:
+        problems.append(f"the application ended with {application.returncode}\n{application.stderr}")
+    met = len(set(re.findall(r"connected peer=(\S+)", log)))
+    if met < 4:
+        problems.append(f"only {met} of 4 people were found")
+    problems += [line for line in log.splitlines() if re.search(r"^\S+ +(WARN|ERROR) ", line)
+                 and not re.search(EXPECTED, line)]
+    seen = {}
+    for number, name in enumerate(walk.pictures, start=1):
+        source = pictures / f"{number:02}-{name}.ppm"
+        if not source.exists():
+            problems.append(f"there is no picture of {name}")
+            continue
+        width, height, pixels = read_ppm(source)
+        write_png(source.with_suffix(".png"), width, height, pixels)
+        source.unlink()
+        if is_empty(pixels):
+            problems.append(f"the picture of {name} is empty")
+        earlier = seen.setdefault(zlib.crc32(pixels), name)
+        if earlier != name:
+            problems.append(f"the picture of {name} shows the same as {earlier}")
+    drawn = re.search(r"drawing the window.*", log)
+    print(f"{len(walk.pictures)} pictures in {took:.0f} s, {met} people found; "
+          f"{drawn[0] if drawn else 'nothing was drawn'}")
+    if problems:
+        print(log, file=sys.stderr)
+        sys.exit("\n".join(problems))
+
+
+if __name__ == "__main__":
+    main()

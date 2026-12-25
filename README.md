@@ -1,6 +1,107 @@
+<div align="center">
+
+<img src="assets/icon/lanlah-256.png" width="112" alt="">
+
 # LANlah
 
-Chat, voice and screen sharing for people on the same network. No server, no
-account, no internet required.
+**One line between you and everyone on your network.**<br>
+Chat without a server, without an account and without the internet.
 
-Under construction. The first release is on its way.
+[Download](https://github.com/Alyaqdhans/LANlah/releases/latest) ·
+[User guide](docs/guide.md) ·
+[Roadmap](https://github.com/Alyaqdhans/LANlah/issues/33) ·
+[العربية](README.ar.md)
+
+</div>
+
+![A group conversation in LANlah](docs/pictures/chat.png)
+
+LANlah finds the people on your network and connects you to them directly. That can be the network at home, at a LAN party or in the office, and just as well a virtual one such as Radmin VPN, Tailscale or ZeroTier. Nothing you write passes a computer that does not belong to you or the people you talk to.
+
+## What it does
+
+- **Finds people on its own.** Open it, and whoever else has it open appears.
+- **Groups and private chats** with replies, reactions, editing, deleting, pinned messages, search, read receipts, code and links.
+- **Waits for people who are away.** Messages arrive as soon as both of you are online, and any member of a group can pass on what others have missed.
+- **Arabic and English**, including a fully mirrored layout and text that mixes both.
+- **Private.** Every connection is encrypted, also against future quantum computers, and everybody proves who they are with a key that never leaves their computer.
+- **Lets you choose the graphics adapter**, like a game does. On a laptop, the integrated one saves battery.
+- **Light.** The installer is 9 MB, and while nothing happens LANlah uses no processor time. It can stay open next to a game.
+- Runs on **Windows, macOS and Linux**.
+
+[Voice](https://github.com/Alyaqdhans/LANlah/milestone/2), [screen sharing](https://github.com/Alyaqdhans/LANlah/milestone/3) and [files](https://github.com/Alyaqdhans/LANlah/milestone/4) come next, one version at a time.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/home.png" alt="Everybody who is online stands on the line"></td>
+<td width="50%"><img src="docs/pictures/arabic.png" alt="The same in Arabic, mirrored, in the light theme"></td>
+</tr>
+<tr>
+<td>Whoever is online stands on the line.</td>
+<td>In Arabic everything is mirrored.</td>
+</tr>
+<tr>
+<td><img src="docs/pictures/away.png" alt="The line is cut, two messages wait on it"></td>
+<td><img src="docs/pictures/graphics.png" alt="The list of graphics adapters"></td>
+</tr>
+<tr>
+<td>Omar is away: the line is cut, and two messages wait on it.</td>
+<td>Choose which graphics adapter is used.</td>
+</tr>
+</table>
+
+## Install
+
+Get the file for your system from the [latest release](https://github.com/Alyaqdhans/LANlah/releases/latest). The files are not signed with a paid certificate, which is why Windows and macOS ask once before they open them.
+
+<details open>
+<summary><b>Windows 10 and 11</b></summary>
+
+1. Run `LANlah-…-windows-x64-setup.exe`. If Windows says that it protected your PC, choose **More info** and **Run anyway**.
+2. When the Windows firewall asks, allow **private and public** networks. Windows counts most virtual networks as public.
+
+The portable version is a single program that needs no installation.
+</details>
+
+<details>
+<summary><b>macOS 11 and later</b></summary>
+
+1. Open `LANlah-…-macos-universal.dmg` and drag LANlah into Applications.
+2. Open it. macOS refuses the first time. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+3. Allow it to find devices on local networks.
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+
+- **Any distribution:** make the AppImage executable and run it.
+- **Debian and Ubuntu:** `sudo apt install ./lanlah_…_amd64.deb`
+
+If a firewall is active, allow UDP on the ports 47101 and 47110 to 47119.
+</details>
+
+## Virtual networks
+
+| Network | What to do |
+|---|---|
+| Radmin VPN, Hamachi, ZeroTier | Join the same network there and open LANlah. That is all |
+| Tailscale | Nothing. LANlah asks Tailscale who is online |
+| Anything else | Add your friend's address with the plus sign. One of you is enough |
+
+More in the [user guide](docs/guide.md#virtual-networks).
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs) and a C compiler, on Windows the Visual Studio Build Tools.
+
+```sh
+git clone https://github.com/Alyaqdhans/LANlah
+cd LANlah
+cargo run --release
+```
+
+[How LANlah works inside](docs/architecture.md), [its protocol](docs/protocol.md) and [why it looks the way it does](docs/design.md) are written down as well. [Contributions are welcome](CONTRIBUTING.md).
+
+## License
+
+LANlah is free software under the [MIT license](LICENSE). The fonts and icons it comes with have [licenses of their own](assets/fonts/licenses). The emoji are [Twemoji](https://github.com/jdecked/twemoji), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

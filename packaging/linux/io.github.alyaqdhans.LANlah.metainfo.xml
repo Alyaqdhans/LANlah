@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.alyaqdhans.LANlah</id>
+  <name>LANlah</name>
+  <summary>Chat with everyone on your network</summary>
+  <summary xml:lang="ar">تحدث مع كل من على شبكتك</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.alyaqdhans">
+    <name>Alyaqdhans</name>
+  </developer>
+  <description>
+    <p>LANlah connects people on the same network directly, without a server and without an account. It also works over virtual networks such as Radmin VPN, Tailscale and ZeroTier.</p>
+    <p xml:lang="ar">يصل LANlah بين من على الشبكة نفسها مباشرة، دون خادم ودون حساب. ويعمل أيضًا على الشبكات الافتراضية مثل Radmin VPN وTailscale وZeroTier.</p>
+  </description>
+  <launchable type="desktop-id">lanlah.desktop</launchable>
+  <provides>
+    <binary>lanlah</binary>
+  </provides>
+  <categories>
+    <category>Network</category>
+    <category>InstantMessaging</category>
+  </categories>
+  <url type="homepage">https://github.com/Alyaqdhans/LANlah</url>
+  <url type="bugtracker">https://github.com/Alyaqdhans/LANlah/issues</url>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

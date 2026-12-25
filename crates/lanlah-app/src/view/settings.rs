@@ -1,0 +1,791 @@
+//! The settings.
+//!
+//! They work like the conversations: the page that is open is the largest word in
+//! the list, the line leads from there to what can be changed, and what has to be
+//! confirmed stands at its end.
+
+use iced::alignment::Horizontal;
+use iced::widget::{Column, Space, Stack, container};
+use iced::{Bottom, Fill};
+use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
+use lanlah_engine::{Network, VERSION};
+
+use super::{HEAD, INDENT, field, is_narrow, menus, network_label};
+use crate::app::preferences::{Action, Change, Form, Page, next_scale};
+use crate::app::{App, FieldName, Menu, Message};
+use crate::render::{self, Gpu, GpuKind};
+use crate::ui::block::HEIGHT;
+use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word};
+use crate::ui::field::{Draft, Enter};
+use crate::ui::floating::{Floating, Place};
+use crate::ui::i18n::{self, Phrase};
+use crate::ui::icon::Icon;
+use crate::ui::letter::Letter;
+use crate::ui::line::Line;
+use crate::ui::list::{Key, List};
+use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
+use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size, wire_color};
+use crate::ui::tile::{Look, Tile};
+use crate::ui::toggle::Toggle;
+use crate::ui::wire::WIDTH;
+use crate::ui::{Element, Ui, filled, gap, icons};
+
+const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+
+pub(super) fn view<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let close = Message::Preferences(Action::Close);
+    let socket = Socket::default();
+    let is_small = is_narrow(app);
+    let everything: Element<'a, Message> = if !is_small {
+        let pages = navigation(app, form.page, socket.clone());
+        Switchboard::new(ui, Some(pages), page(app, form), socket).into()
+    } else if form.is_inside {
+        socket.set(Contact::Title(HEAD));
+        let title = Line::new(ui.say(form.page.title()))
+            .size(size::LARGE)
+            .font(DISPLAY);
+        let back = Message::Preferences(Action::Leave);
+        let content = Column::new()
+            .push(leading(ui, back, Phrase::Back, title.fill(ui.start())))
+            .push(page(app, form));
+        Switchboard::new(ui, None, content.into(), socket).into()
+    } else {
+        navigation(app, form.page, socket)
+    };
+    let back = if is_small && form.is_inside {
+        Message::Preferences(Action::Leave)
+    } else {
+        close
+    };
+    Floating::new(everything, Place::Cover, ui.rtl(), &ui.colors)
+        .on_dismiss(back)
+        .into()
+}
+
+/// A title with a button in front of it that leads back.
+fn leading<'a>(ui: &Ui, back: Message, phrase: Phrase, title: Line) -> Element<'a, Message> {
+    let icon = match (phrase, ui.rtl()) {
+        (Phrase::Back, false) => icons::ARROW_LEFT,
+        (Phrase::Back, true) => icons::ARROW_RIGHT,
+        _ => icons::X,
+    };
+    let button = icon_button(ui, icon, 40.0).on_press(back);
+    ui.row([tip(ui, button, ui.say(phrase), Side::Bottom), title.into()])
+        .spacing(8.0)
+        .height(HEAD)
+        .padding(ui.pad(0.0, 24.0, 4.0, 14.0))
+        .into()
+}
+
+/// The pages as words. The one that is open is the title of what is next to it.
+fn navigation(app: &App, current: Page, socket: Socket) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let is_small = is_narrow(app);
+    let rows = Page::ALL.into_iter().map(|page| {
+        let is_current = page == current && !is_small;
+        let label = Line::new(ui.say(page.title())).font(DISPLAY);
+        let (label, height) = if is_current {
+            (label.size(size::LARGE + 4.0), 66.0)
+        } else {
+            (label.size(size::TITLE - 1.0), 46.0)
+        };
+        let look = Look {
+            text: Some(if is_current {
+                ui.colors.ink
+            } else {
+                ui.colors.muted
+            }),
+            text_hovered: Some(ui.colors.ink),
+            ..Look::row(&ui.colors)
+        };
+        let row = Tile::new(label.fill(ui.start()), look)
+            .height(height)
+            .padding([0.0, 22.0])
+            .width(Fill)
+            .on_press(Message::Preferences(Action::Open(page)));
+        (page as Key, row.into())
+    });
+    let plug = (!is_small).then_some(current as Key);
+    let list = List::new(ui, rows.collect())
+        .margin(4.0)
+        .glides()
+        .plug(plug, socket);
+    let title = Line::new(ui.say(Phrase::Settings)).color(ui.colors.muted);
+    let close = Message::Preferences(Action::Close);
+    Column::new()
+        .push(leading(ui, close, Phrase::Close, title.fill(ui.start())))
+        .push(list)
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// What can be changed, and at the end of the line what has to be confirmed.
+fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let sections = match form.page {
+        Page::Profile => profile(app),
+        Page::Appearance => appearance(app),
+        Page::Chat => chat(app),
+        Page::Graphics => graphics(app),
+        Page::Network => network(app, form),
+        Page::About => about(app),
+    };
+    let sections = Column::with_children(sections).max_width(720.0);
+    let content = container(sections)
+        .width(Fill)
+        .align_x(ui.start())
+        .padding(ui.pad(30.0, EDGE, 80.0, INDENT));
+    let list = List::page(ui, form.page as Key, content);
+
+    let next = match form.page {
+        Page::Profile => {
+            let is_new = form.has_new_profile(&app.settings);
+            let save = is_new.then_some(Message::Preferences(Action::SaveProfile));
+            Some((Phrase::Save, save))
+        }
+        Page::Network => {
+            let ports = form.new_ports(&app.settings);
+            let save = ports.map(|_| Message::Preferences(Action::SavePorts));
+            save.map(|save| (Phrase::Save, Some(save)))
+        }
+        Page::Graphics if app.needs_restart() => Some((Phrase::RestartNow, Some(Message::Restart))),
+        _ => None,
+    };
+    let foot = ui.row(next.map(|(phrase, message)| {
+        let mut parts = vec![gap()];
+        if phrase == Phrase::RestartNow {
+            let why = Line::new(ui.say(Phrase::RestartNeeded)).color(ui.colors.muted);
+            parts.push(why.into());
+        }
+        parts.push(button(ui, ui.say(phrase), message).into());
+        ui.row(parts).spacing(22.0).into()
+    }));
+    let foot = container(foot)
+        .width(Fill)
+        .height(HEIGHT)
+        .padding(ui.pad(0.0, EDGE, 0.0, INDENT));
+    let content = Column::new()
+        .push(list)
+        .push(foot)
+        .push(Space::new().height(FOOT - WIDTH / 2.0));
+    Stack::new().push(content).width(Fill).height(Fill).into()
+}
+
+// --- Building blocks ----------------------------------------------------------
+
+type Sections<'a> = Vec<Element<'a, Message>>;
+
+/// A title above settings that belong together.
+fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
+    let line = Line::new(ui.say(title))
+        .size(size::TITLE - 2.0)
+        .font(DISPLAY)
+        .fill(ui.start());
+    let mut content = Column::new().push(line).spacing(2.0);
+    if let Some(hint) = hint {
+        content = content.push(ui.hint(hint));
+    }
+    container(content)
+        .padding(iced::Padding::ZERO.top(30.0).bottom(8.0))
+        .into()
+}
+
+/// What a setting is called and does.
+fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
+    let mut texts = Column::new()
+        .push(Line::new(title).font(MEDIUM).fill(ui.start()))
+        .width(Fill);
+    if let Some(hint) = hint {
+        texts = texts.push(ui.paragraph(hint.to_owned(), size::SMALL, ui.colors.muted));
+    }
+    texts.into()
+}
+
+/// Room around a setting.
+fn spaced<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .padding([11.0, 0.0])
+        .center_y(iced::Shrink)
+        .into()
+}
+
+/// A setting with the control that changes it.
+fn setting<'a>(
+    app: &App,
+    title: Phrase,
+    hint: Option<Phrase>,
+    control: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let texts = texts(ui, ui.say(title), hint.map(|hint| ui.say(hint)));
+    if is_narrow(app) {
+        let content = Column::new()
+            .push(texts)
+            .push(control)
+            .spacing(6.0)
+            .align_x(ui.start());
+        return spaced(content);
+    }
+    spaced(ui.row([texts, control.into()]).spacing(24.0))
+}
+
+fn change(change: Change) -> Message {
+    Message::Preferences(Action::Change(change))
+}
+
+/// A setting that is on or off.
+fn toggle<'a>(
+    ui: &Ui,
+    title: Phrase,
+    hint: Option<Phrase>,
+    on: bool,
+    changed: fn(bool) -> Change,
+) -> Element<'a, Message> {
+    let texts = texts(ui, ui.say(title), hint.map(|hint| ui.say(hint)));
+    let bead = Toggle::new(ui, on, change(changed(!on)));
+    spaced(ui.row([texts, bead.into()]).spacing(24.0))
+}
+
+/// A text field with its name above it.
+fn labelled<'a>(
+    ui: &Ui,
+    title: Phrase,
+    control: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let label = Line::new(ui.say(title))
+        .size(size::SMALL)
+        .color(ui.colors.muted);
+    Column::new()
+        .push(label.fill(ui.start()))
+        .push(control)
+        .width(Fill)
+        .into()
+}
+
+// --- Pages --------------------------------------------------------------------
+
+fn profile(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let input = |name, placeholder: Phrase, lines, text_size| {
+        field(app, name).map_or_else(gap, |field| {
+            let field = field.placeholder(ui.say(placeholder)).size(text_size);
+            let field = if lines > 1 {
+                field.lines(Enter::Breaks, lines)
+            } else {
+                field
+            };
+            lined(ui, field).into()
+        })
+    };
+    let written = app.draft(FieldName::Name).map(Draft::text);
+    let letter = Letter::person(ui, &written.unwrap_or_default(), 104.0)
+        .standing(ui, Some(app.availability))
+        .hug();
+    let name = input(FieldName::Name, Phrase::YourNameHint, 1, size::TITLE);
+    let head = ui
+        .row([letter.into(), labelled(ui, Phrase::YourName, name)])
+        .spacing(28.0)
+        .align_y(Bottom);
+    let about = input(FieldName::About, Phrase::AboutYouHint, 4, size::BODY);
+
+    let id = app.me.to_string();
+    let copy = icon_button(ui, icons::COPY, 32.0).on_press(Message::Copy(id.clone()));
+    let id = ui
+        .row([
+            Line::new(id)
+                .font(MONO)
+                .size(size::SMALL)
+                .fill(ui.start())
+                .into(),
+            tip(ui, copy, ui.say(Phrase::CopyId), Side::Top),
+        ])
+        .spacing(8.0);
+    vec![
+        head.into(),
+        Space::new().height(26.0).into(),
+        labelled(ui, Phrase::AboutYou, about),
+        heading(ui, Phrase::YourId, Some(Phrase::YourIdHint)),
+        id.into(),
+    ]
+}
+
+fn appearance(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let look = &app.settings.appearance;
+    let themes = [
+        (Phrase::ThemeSystem, Theme::System),
+        (Phrase::ThemeLight, Theme::Light),
+        (Phrase::ThemeDark, Theme::Dark),
+    ]
+    .map(|(phrase, theme)| {
+        (
+            ui.say(phrase),
+            look.theme == theme,
+            change(Change::Theme(theme)),
+        )
+    });
+    // A language is always written in itself, so that everybody finds theirs.
+    let languages = [
+        (ui.say(Phrase::LanguageSystem), Language::System),
+        ("English", Language::English),
+        ("العربية", Language::Arabic),
+    ]
+    .map(|(label, language)| {
+        (
+            label,
+            look.language == language,
+            change(Change::Language(language)),
+        )
+    });
+    let densities = [
+        (Phrase::DensityComfortable, Density::Comfortable),
+        (Phrase::DensityCompact, Density::Compact),
+    ]
+    .map(|(phrase, density)| {
+        (
+            ui.say(phrase),
+            look.density == density,
+            change(Change::Density(density)),
+        )
+    });
+    let clocks = [
+        (Phrase::Clock12, Clock::TwelveHours),
+        (Phrase::Clock24, Clock::TwentyFourHours),
+    ]
+    .map(|(phrase, clock)| {
+        (
+            ui.say(phrase),
+            look.clock == clock,
+            change(Change::Clock(clock)),
+        )
+    });
+
+    vec![
+        setting(app, Phrase::Language, None, segmented(ui, languages)),
+        setting(app, Phrase::Theme, None, segmented(ui, themes)),
+        setting(app, Phrase::SheetColor, None, sheets(app)),
+        setting(app, Phrase::WireColor, None, wires(app)),
+        Space::new().height(18.0).into(),
+        setting(app, Phrase::Size, Some(Phrase::SizeHint), stepper(app)),
+        setting(app, Phrase::Density, None, segmented(ui, densities)),
+        setting(app, Phrase::ClockSetting, None, segmented(ui, clocks)),
+        toggle(
+            ui,
+            Phrase::Motion,
+            Some(Phrase::MotionHint),
+            look.motion,
+            Change::Motion,
+        ),
+    ]
+}
+
+/// A piece of a colour. The chosen one is thicker.
+fn sample<'a>(
+    app: &App,
+    name: Phrase,
+    color: iced::Color,
+    is_chosen: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let height = if is_chosen { 12.0 } else { 4.0 };
+    let piece = container(Space::new().width(34.0).height(height)).style(filled(color));
+    let piece = container(piece).center_y(36.0);
+    let tile = Tile::new(piece, Look::default()).on_press(message);
+    tip(ui, tile, ui.say(name), Side::Top)
+}
+
+fn wires(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let pieces = Wire::ALL.map(|wire| {
+        let name = match wire {
+            Wire::Copper => Phrase::WireCopper,
+            Wire::Silver => Phrase::WireSilver,
+            Wire::Brass => Phrase::WireBrass,
+            Wire::Cobalt => Phrase::WireCobalt,
+            Wire::Jade => Phrase::WireJade,
+            Wire::Rose => Phrase::WireRose,
+        };
+        let color = wire_color(wire, ui.colors.dark);
+        let is_chosen = app.settings.appearance.wire == wire;
+        sample(app, name, color, is_chosen, change(Change::Wire(wire)))
+    });
+    ui.row(pieces).spacing(10.0).into()
+}
+
+/// The sheets are too much alike for samples, so they are chosen by name.
+fn sheets(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let names = Sheet::ALL.map(|sheet| {
+        let name = match sheet {
+            Sheet::Verdigris => Phrase::SheetVerdigris,
+            Sheet::Night => Phrase::SheetNight,
+            Sheet::Umber => Phrase::SheetUmber,
+            Sheet::Graphite => Phrase::SheetGraphite,
+        };
+        let is_chosen = app.settings.appearance.sheet == sheet;
+        (ui.say(name), is_chosen, change(Change::Sheet(sheet)))
+    });
+    segmented(ui, names)
+}
+
+/// Makes everything larger or smaller.
+fn stepper(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let scale = app.settings.appearance.scale;
+    let step = |icon, larger| {
+        let next = next_scale(scale, larger).map(|scale| change(Change::Scale(scale)));
+        icon_button(ui, icon, 36.0).on_press_maybe(next).into()
+    };
+    let label = Line::new(format!("{scale}%"))
+        .size(size::LOUD)
+        .font(DISPLAY)
+        .fill(Horizontal::Center);
+    ui.row([
+        step(icons::MINUS, false),
+        container(label).width(62.0).into(),
+        step(icons::PLUS, true),
+    ])
+    .into()
+}
+
+fn chat(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let chat = &app.settings.chat;
+    vec![
+        toggle(
+            ui,
+            Phrase::EnterSends,
+            Some(Phrase::EnterSendsHint),
+            chat.enter_sends,
+            Change::EnterSends,
+        ),
+        toggle(
+            ui,
+            Phrase::ReadReceipts,
+            Some(Phrase::ReadReceiptsHint),
+            chat.read_receipts,
+            Change::ReadReceipts,
+        ),
+        toggle(
+            ui,
+            Phrase::TypingNotices,
+            Some(Phrase::TypingNoticesHint),
+            chat.typing_notices,
+            Change::TypingNotices,
+        ),
+    ]
+}
+
+fn graphics(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let graphics = &app.settings.graphics;
+    let mut sections = vec![heading(
+        ui,
+        Phrase::GraphicsAdapter,
+        Some(Phrase::GraphicsAdapterHint),
+    )];
+
+    let current = render::current();
+    let hint = ui.say(Phrase::AdapterAutomaticHint).to_owned();
+    let automatic = adapter(
+        ui,
+        icons::SPARKLES,
+        ui.say(Phrase::AdapterAutomatic).to_owned(),
+        hint,
+        graphics.adapter.is_none(),
+        false,
+        change(Change::Adapter(None)),
+    );
+    let mut choices = Column::new().push(automatic);
+    match &app.adapters {
+        None => {
+            let text = Line::new(ui.say(Phrase::AdaptersLoading)).color(ui.colors.muted);
+            choices = choices.push(container(text.fill(ui.start())).padding([12.0, 0.0]));
+        }
+        Some(adapters) => {
+            choices = choices.extend(adapters.iter().map(|gpu| {
+                let is_used = current
+                    .as_ref()
+                    .is_some_and(|c| render::same_adapter(&c.adapter, &gpu.adapter));
+                let is_chosen = graphics
+                    .adapter
+                    .as_ref()
+                    .is_some_and(|chosen| render::same_adapter(chosen, &gpu.adapter));
+                offered(ui, gpu, is_chosen, is_used)
+            }));
+        }
+    }
+    sections.push(choices.into());
+
+    let label = menus::backend_label(ui, graphics.backend);
+    let backend = ui
+        .row([
+            Line::new(label).font(MEDIUM).into(),
+            icons::CHEVRON_DOWN.inherit(17.0).into(),
+        ])
+        .spacing(8.0);
+    let backend = Tile::new(backend, Look::word(&ui.colors))
+        .height(36.0)
+        .centered()
+        .selected(matches!(app.menu, Some((Menu::Backend, _))))
+        .on_press_at(|area| Message::OpenMenu(Menu::Backend, Place::Beside(area)));
+    sections.extend([
+        Space::new().height(18.0).into(),
+        setting(
+            app,
+            Phrase::GraphicsBackend,
+            Some(Phrase::GraphicsBackendHint),
+            backend,
+        ),
+        toggle(
+            ui,
+            Phrase::Vsync,
+            Some(Phrase::VsyncHint),
+            graphics.vsync,
+            Change::Vsync,
+        ),
+    ]);
+    sections
+}
+
+fn offered<'a>(ui: &Ui, gpu: &Gpu, is_chosen: bool, is_used: bool) -> Element<'a, Message> {
+    let (icon, kind) = match gpu.kind {
+        GpuKind::Dedicated => (icons::ZAP, Phrase::AdapterDedicated),
+        GpuKind::Integrated => (icons::LEAF, Phrase::AdapterIntegrated),
+        GpuKind::Virtual => (icons::APP_WINDOW, Phrase::AdapterVirtual),
+        GpuKind::Software => (icons::CPU, Phrase::AdapterSoftware),
+    };
+    let choose = change(Change::Adapter(Some(gpu.adapter.clone())));
+    let name = i18n::isolate(&gpu.adapter.name);
+    adapter(
+        ui,
+        icon,
+        name,
+        ui.say(kind).to_owned(),
+        is_chosen,
+        is_used,
+        choose,
+    )
+}
+
+/// A graphics adapter that can be chosen.
+fn adapter<'a>(
+    ui: &Ui,
+    icon: Icon,
+    name: String,
+    kind: String,
+    is_chosen: bool,
+    is_used: bool,
+    message: Message,
+) -> Element<'a, Message> {
+    let colors = &ui.colors;
+    let kind = if is_used {
+        format!("{kind} · {}", ui.say(Phrase::AdapterInUse))
+    } else {
+        kind
+    };
+    let (name_color, icon_color) = if is_chosen {
+        (colors.line, colors.line)
+    } else {
+        (colors.ink, colors.muted)
+    };
+    let texts = Column::new()
+        .push(
+            Line::new(name)
+                .size(size::LOUD)
+                .font(NAME)
+                .color(name_color)
+                .fill(ui.start()),
+        )
+        .push(
+            Line::new(kind)
+                .size(size::SMALL)
+                .color(colors.muted)
+                .fill(ui.start()),
+        );
+    let mark = if is_chosen {
+        colors.line
+    } else {
+        iced::Color::TRANSPARENT
+    };
+    let row = ui.row([
+        container(icon.view(21.0, icon_color)).center_x(30.0).into(),
+        texts.into(),
+        icons::CHECK.view(21.0, mark).into(),
+    ]);
+    Tile::new(row.spacing(16.0), Look::row(colors))
+        .height(62.0)
+        .padding(ui.pad(0.0, 14.0, 0.0, 0.0))
+        .width(Fill)
+        .on_press(message)
+        .into()
+}
+
+fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
+    let ui = &app.ui;
+    let settings = &app.settings.network;
+    let mut sections = vec![
+        toggle(
+            ui,
+            Phrase::Visible,
+            Some(Phrase::VisibleHint),
+            settings.visible,
+            Change::Visible,
+        ),
+        heading(ui, Phrase::Networks, Some(Phrase::NetworksHint)),
+    ];
+    if app.networks.is_empty() {
+        let text = Line::new(ui.say(Phrase::NoNetworks))
+            .color(ui.colors.muted)
+            .fill(ui.start());
+        sections.push(text.into());
+    } else {
+        sections.extend(app.networks.iter().map(|network| attached(app, network)));
+    }
+
+    sections.push(heading(
+        ui,
+        Phrase::KnownAddresses,
+        Some(Phrase::KnownAddressesHint),
+    ));
+    let add = form
+        .new_address()
+        .map(|_| Message::Preferences(Action::AddAddress));
+    let input = field(app, FieldName::Address).map_or_else(gap, |field| {
+        lined(ui, field.placeholder(ui.say(Phrase::AddressHint))).into()
+    });
+    let entry = ui
+        .row([input, word(ui, ui.say(Phrase::Add), add).into()])
+        .spacing(18.0);
+    sections.extend(settings.manual.iter().map(|address| {
+        let forget = change(Change::ForgetAddress(address.clone()));
+        let remove = icon_button(ui, icons::TRASH_2, 32.0).on_press(forget);
+        ui.row([
+            Line::new(i18n::isolate(address))
+                .font(MEDIUM)
+                .fill(ui.start())
+                .into(),
+            tip(ui, remove, ui.say(Phrase::Remove), Side::Top),
+        ])
+        .height(44.0)
+        .into()
+    }));
+    sections.push(entry.into());
+
+    sections.push(heading(ui, Phrase::Ports, None));
+    sections.push(ports(app));
+    sections
+}
+
+/// A network this computer is attached to.
+fn attached<'a>(app: &App, network: &Network) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let is_used = !app.settings.network.ignored.contains(&network.name);
+    let icon = match network.kind {
+        lanlah_engine::NetworkKind::Local | lanlah_engine::NetworkKind::Loopback => icons::ROUTER,
+        lanlah_engine::NetworkKind::Virtual => icons::APP_WINDOW,
+        _ => icons::GLOBE,
+    };
+    let address = i18n::isolate(&network.address.to_string());
+    let label = network_label(ui, network.kind);
+    let about = if label == network.name {
+        address
+    } else {
+        format!("{label} · {address}")
+    };
+    let texts = Column::new()
+        .push(
+            Line::new(i18n::embed(&network.name))
+                .font(MEDIUM)
+                .fill(ui.start()),
+        )
+        .push(
+            Line::new(about)
+                .size(size::SMALL)
+                .color(ui.colors.muted)
+                .fill(ui.start()),
+        );
+    let flip = change(Change::Network(network.name.clone(), !is_used));
+    let row = ui.row([
+        container(icon.view(20.0, ui.colors.muted))
+            .center_x(30.0)
+            .into(),
+        texts.into(),
+        Toggle::new(ui, is_used, flip).into(),
+    ]);
+    spaced(row.spacing(16.0))
+}
+
+fn ports(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let input = |name, title| {
+        let field = field(app, name).map_or_else(gap, |field| lined(ui, field).into());
+        labelled(ui, title, field)
+    };
+    let listening = format!("{} {}", ui.say(Phrase::ListeningOn), app.port);
+    let fields = [
+        input(FieldName::Port, Phrase::ConnectionPort),
+        input(FieldName::DiscoveryPort, Phrase::DiscoveryPort),
+    ];
+    let hints = Column::new()
+        .push(
+            Line::new(listening)
+                .size(size::SMALL)
+                .color(ui.colors.muted)
+                .fill(ui.start()),
+        )
+        .push(ui.hint(Phrase::DiscoveryPortHint));
+    Column::new()
+        .push(ui.row(fields).spacing(28.0))
+        .push(hints)
+        .spacing(12.0)
+        .into()
+}
+
+fn about(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let version = format!("{} {}", ui.say(Phrase::Version), i18n::isolate(VERSION));
+    let names = Column::new()
+        .push(
+            Line::new("LANlah")
+                .size(size::LARGE)
+                .font(DISPLAY)
+                .fill(ui.start()),
+        )
+        .push(Line::new(version).color(colors.muted).fill(ui.start()));
+    let head = ui.row([logo(72.0), names.into()]).spacing(22.0);
+    let row = |title: Phrase, value: String, message| {
+        let open = word(ui, ui.say(Phrase::OpenFolder), Some(message));
+        let texts = texts(ui, ui.say(title), Some(&i18n::isolate(&value)));
+        spaced(ui.row([texts, open.into()]).spacing(24.0))
+    };
+    let folder = app.paths.data().display().to_string();
+    let source = Message::OpenLink(REPOSITORY.to_owned());
+    vec![
+        head.into(),
+        Space::new().height(20.0).into(),
+        ui.paragraph(ui.say(Phrase::License), size::BODY, colors.muted)
+            .into(),
+        Space::new().height(14.0).into(),
+        row(Phrase::SourceCode, REPOSITORY.to_owned(), source),
+        row(Phrase::DataFolder, folder, Message::OpenDataFolder),
+        heading(ui, Phrase::Thanks, None),
+        ui.paragraph(CREDITS, size::SMALL, colors.muted).into(),
+    ]
+}
+
+/// What others have made. Twemoji asks to be mentioned, the rest deserves it.
+const CREDITS: &str = "\u{2066}IBM Plex (IBM), Kufam (Wael Morcos, Artur Schmal), Noto Emoji \
+     (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, quinn, SQLite, Rust\u{2069}";
+
+/// The logo as it is on the desktop.
+fn logo<'a>(size: f32) -> Element<'a, Message> {
+    iced::widget::image(crate::ui::logo())
+        .width(size)
+        .height(size)
+        .into()
+}

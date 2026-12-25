@@ -1,0 +1,47 @@
+# Contributing
+
+Thank you for wanting to help. Bug reports, ideas, translations and code are all welcome, in English or Arabic.
+
+## Before you start
+
+- **Something is broken or missing:** [open an issue](https://github.com/Alyaqdhans/LANlah/issues/new/choose). Look through the existing ones first.
+- **You want to build something larger:** say so in an issue before you begin. The [roadmap](https://github.com/Alyaqdhans/LANlah/issues/33) shows what is planned, and `good first issue` marks what is easy to begin with.
+- **You found a security problem:** please do not open an issue, see [SECURITY.md](SECURITY.md).
+
+## Setting up
+
+You need [Rust](https://rustup.rs), which picks the right version by itself, and a C compiler: the Visual Studio Build Tools on Windows, the Command Line Tools on macOS, `build-essential` on Debian and Ubuntu.
+
+```sh
+cargo run                                                    # start LANlah
+cargo run --package lanlah-engine --example company friends  # four simulated people to talk to
+cargo run -- --data second                                   # another client next to the first one
+```
+
+[How LANlah works inside](docs/architecture.md) explains where things are.
+
+## Before you send a pull request
+
+```sh
+cargo fmt --all
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+```
+
+If you changed something on screen, look at it in English and Arabic, light and dark, and in a small window. [`scripts/tour.py`](scripts/tour.py) walks through all screens and takes pictures. [The design](docs/design.md) explains the rules everything on screen follows.
+
+GitHub runs all of this again on Windows, macOS and Linux.
+
+## Conventions
+
+- One pull request does one thing. Its title is a plain sentence that says what changes for whoever uses or reads the code, for example "Keep the place in a conversation while older messages load".
+- Comments explain why, not what. Names and comments are in English.
+- Every phrase on screen exists in English and Arabic. If you do not speak one of them, say so and somebody will help.
+- New dependencies need a reason and a license that [`deny.toml`](deny.toml) allows.
+- Errors in libraries have types, and nothing outside of tests calls `unwrap`.
+
+## Releases
+
+Work on a version happens on its branch, `release/0.2.0` for example. When its milestone is complete, the branch is merged into `main` and tagged `v0.2.0`. The tag builds all packages and publishes them. The branch stays.
+
+By contributing you agree that your work is published under the [MIT license](LICENSE), and to treat others as described in the [code of conduct](CODE_OF_CONDUCT.md).

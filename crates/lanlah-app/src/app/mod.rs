@@ -1,0 +1,1485 @@
+//! The state of the application and everything that changes it.
+//!
+//! Views only read the [`App`] and describe what the user did with a
+//! [`Message`]. [`App::update`] is the single place where anything happens.
+
+pub(crate) mod chat;
+pub(crate) mod dialog;
+pub(crate) mod preferences;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use iced::advanced::widget::Id;
+use iced::futures::stream;
+use iced::keyboard::key::Named;
+use iced::keyboard::{self, Key, Modifiers};
+use iced::theme::Mode;
+use iced::widget::operation;
+use iced::window::{self, Screenshot, UserAttention};
+use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
+use lanlah_engine::settings::{Density, Graphics, Theme};
+use lanlah_engine::wire::control::{Availability, Presence, clean};
+use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
+use lanlah_engine::{
+    Command, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Part, Paths,
+    PeerPreferences, Person, Quality, Ready, Settings,
+};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::options::Options;
+use crate::render::{self, Gpu};
+use crate::ui::Ui;
+use crate::ui::field::Draft;
+use crate::ui::floating::Place;
+use crate::ui::i18n::{Lang, Phrase};
+use crate::ui::list::Sight;
+use crate::ui::motion;
+use crate::ui::theme::Colors;
+use chat::{Chat, Purpose};
+use dialog::{Dialog, Question};
+use preferences::{Form, Page};
+
+/// How often others are told that the user is writing.
+const TELL_TYPING: Duration = Duration::from_secs(3);
+/// How long a toast stays.
+const TOAST: Duration = Duration::from_secs(4);
+/// Toasts on screen at once.
+const TOASTS: usize = 4;
+/// Longest search that is accepted, in characters.
+const MAX_QUERY: usize = 100;
+/// The window when it is opened for the first time.
+pub(crate) const SIZE: Size = Size::new(1100.0, 720.0);
+/// Wait this long before taking the picture for `--screenshot`.
+const PICTURE_AFTER: Duration = Duration::from_secs(4);
+
+/// The text fields of the application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FieldName {
+    /// Where messages are written.
+    Composer,
+    /// Above the list of conversations.
+    Search,
+    /// The one field a dialog can have.
+    Dialog,
+    /// Above the emoji.
+    Emoji,
+    Name,
+    About,
+    Address,
+    Port,
+    DiscoveryPort,
+}
+
+impl FieldName {
+    /// Its identity among the widgets.
+    pub(crate) const fn id(self) -> Id {
+        Id::new(match self {
+            Self::Composer => "composer",
+            Self::Search => "search",
+            Self::Dialog => "dialog",
+            Self::Emoji => "emoji",
+            Self::Name => "name",
+            Self::About => "about",
+            Self::Address => "address",
+            Self::Port => "port",
+            Self::DiscoveryPort => "discovery port",
+        })
+    }
+}
+
+/// What a menu is about.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Menu {
+    Message(OpId),
+    Person(PeerId),
+    Conversation(ConversationId),
+    /// A group, or somebody at an address.
+    New,
+    Availability,
+    Field(FieldName),
+    Link(String),
+    Emoji(EmojiFor),
+    Pinned,
+    Backend,
+}
+
+/// What an emoji is picked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EmojiFor {
+    Writing,
+    Reaction(OpId),
+    Emblem,
+}
+
+/// What can be done with the text of a field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Editing {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+
+/// Something about the open conversation.
+#[derive(Clone, Debug)]
+pub(crate) enum Talk {
+    Send,
+    Answer(OpId),
+    Correct(OpId),
+    CorrectLatest,
+    JustSay,
+    React(OpId, String, bool),
+    Pin(OpId, bool),
+    See(Sight),
+    GoToNewest,
+    GoTo(OpId, Timestamp),
+    ToggleDetails,
+}
+
+/// A key combination that works everywhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shortcut {
+    Escape,
+    Search,
+    Settings,
+    Larger,
+    Smaller,
+    NormalSize,
+    Quit,
+    /// The conversation above or below in the list.
+    Neighbour {
+        below: bool,
+    },
+}
+
+/// Something that happened to the window.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WindowEvent {
+    Opened(f32),
+    Resized(f32),
+    Focused(bool),
+    CloseRequested,
+}
+
+/// Everything that can happen.
+#[derive(Clone, Debug)]
+pub(crate) enum Message {
+    /// The engine has news.
+    Engine(Vec<Event>),
+    Window(window::Id, WindowEvent),
+    SystemTheme(Mode),
+    Tick,
+    Shortcut(Shortcut),
+
+    Open(ConversationId),
+    OpenAt(ConversationId, OpId, Timestamp),
+    /// Goes back to the list, where there is no room for both.
+    Leave,
+    /// Shows the conversation with somebody, starting it if necessary.
+    Meet(PeerId),
+    Talk(Talk),
+    SetAvailability(Availability),
+    SetMuted(ConversationId, bool),
+    SetFavorite(PeerId, bool),
+    Unblock(PeerId),
+
+    /// Text that no field was interested in.
+    Typed(String),
+    Edited(FieldName),
+    Submitted(FieldName),
+    Editing(FieldName, Editing),
+    Pasted(FieldName, Option<String>),
+
+    OpenMenu(Menu, Place),
+    CloseMenu,
+    PickEmoji(EmojiFor, String),
+    ShowEmoji(usize),
+    Dialog(dialog::Action),
+    Preferences(preferences::Action),
+
+    Copy(String),
+    OpenLink(String),
+    OpenDataFolder,
+    DismissToast(u64),
+    Restart,
+    TakePicture(PathBuf),
+    Picture(PathBuf, Screenshot),
+    #[cfg(feature = "remote")]
+    Remote(crate::remote::Order),
+}
+
+/// Whether a toast is about something good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tone {
+    Good,
+    Bad,
+}
+
+/// A short note in the corner.
+#[derive(Debug)]
+pub(crate) struct Toast {
+    pub(crate) id: u64,
+    pub(crate) tone: Tone,
+    pub(crate) text: String,
+}
+
+/// What the emoji menu shows.
+#[derive(Debug)]
+pub(crate) struct Picker {
+    pub(crate) query: Draft,
+    /// Position of the group on screen.
+    pub(crate) group: usize,
+}
+
+/// Everything the application needs to begin.
+pub(crate) struct Start {
+    pub(crate) options: Options,
+    pub(crate) paths: Paths,
+    pub(crate) lock: Lock,
+    pub(crate) settings: Settings,
+    pub(crate) engine: Engine,
+    pub(crate) events: UnboundedReceiver<Event>,
+    pub(crate) ready: Ready,
+}
+
+/// The application.
+pub(crate) struct App {
+    pub(crate) ui: Ui,
+    pub(crate) settings: Settings,
+    /// How the window is being drawn, which only changes with a restart.
+    drawn_with: Graphics,
+    options: Options,
+    pub(crate) paths: Paths,
+    /// Given up before a restart.
+    lock: Option<Lock>,
+    engine: Option<Engine>,
+
+    pub(crate) me: PeerId,
+    pub(crate) port: u16,
+    pub(crate) availability: Availability,
+    pub(crate) people: HashMap<PeerId, Person>,
+    pub(crate) chats: HashMap<ConversationId, Chat>,
+    pub(crate) networks: Vec<Network>,
+    pub(crate) quality: HashMap<PeerId, Quality>,
+    pub(crate) adapters: Option<Vec<Gpu>>,
+
+    pub(crate) open: Option<ConversationId>,
+    pub(crate) shows_details: bool,
+    /// Messages the user has sent since the start.
+    pub(crate) sent: u64,
+    pub(crate) search: Draft,
+    /// Messages that match the search.
+    pub(crate) found: Vec<Entry>,
+    pub(crate) form: Option<Form>,
+    pub(crate) dialog: Option<Dialog>,
+    pub(crate) menu: Option<(Menu, Place)>,
+    pub(crate) picker: Picker,
+    pub(crate) toasts: Vec<Toast>,
+    next_toast: u64,
+    /// The field of the first start.
+    pub(crate) introduction: Draft,
+
+    pub(crate) window: Option<window::Id>,
+    /// Width of the window as if the size of everything were 100%.
+    full_width: f32,
+    is_focused: bool,
+    system_is_dark: bool,
+}
+
+/// The size of everything as a factor.
+fn scale(settings: &Settings) -> f32 {
+    f32::from(settings.appearance.scale) / 100.0
+}
+
+fn style(settings: &Settings, system_is_dark: bool) -> Ui {
+    let look = &settings.appearance;
+    motion::allow(look.motion);
+    let is_dark = match look.theme {
+        Theme::System => system_is_dark,
+        Theme::Light => false,
+        Theme::Dark => true,
+    };
+    Ui {
+        colors: Colors::new(is_dark, look.sheet, look.wire),
+        lang: Lang::resolve(look.language),
+        clock: look.clock,
+        compact: look.density == Density::Compact,
+    }
+}
+
+impl App {
+    /// The application as it is when the window opens.
+    pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
+        let Start {
+            options,
+            paths,
+            lock,
+            settings,
+            engine,
+            events,
+            ready,
+        } = start;
+        let news = Task::run(batches(events), Message::Engine);
+        let theme = system::theme().map(Message::SystemTheme);
+        let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
+            let pause = tokio::time::sleep(PICTURE_AFTER);
+            Task::perform(pause, move |()| Message::TakePicture(path.clone()))
+        });
+        let chats = ready
+            .conversations
+            .into_iter()
+            .map(|info| (info.id, Chat::new(info)));
+        let app = Self {
+            // The answer to what the system prefers arrives a moment later.
+            ui: style(&settings, true),
+            drawn_with: settings.graphics.clone(),
+            options,
+            paths,
+            lock: Some(lock),
+            engine: Some(engine),
+            me: ready.me,
+            port: ready.port,
+            availability: Availability::Online,
+            people: ready
+                .people
+                .into_iter()
+                .map(|person| (person.id, person))
+                .collect(),
+            chats: chats.collect(),
+            networks: Vec::new(),
+            quality: HashMap::new(),
+            adapters: None,
+            open: None,
+            shows_details: false,
+            sent: 0,
+            search: Draft::new(MAX_QUERY),
+            found: Vec::new(),
+            form: None,
+            dialog: None,
+            menu: None,
+            picker: Picker {
+                query: Draft::new(MAX_QUERY),
+                group: 0,
+            },
+            toasts: Vec::new(),
+            next_toast: 0,
+            introduction: Draft::with(MAX_NAME, &user_name()),
+            window: None,
+            full_width: SIZE.width,
+            is_focused: true,
+            system_is_dark: true,
+            settings,
+        };
+        (app, Task::batch([news, theme, picture]))
+    }
+
+    // --- For the views --------------------------------------------------------
+
+    /// The title of the window, with the number of unread messages.
+    pub(crate) fn title(&self) -> String {
+        match self.unread() {
+            0 => "LANlah".to_owned(),
+            unread => format!("({unread}) LANlah"),
+        }
+    }
+
+    pub(crate) fn theme(&self) -> iced::Theme {
+        self.ui.colors.theme()
+    }
+
+    pub(crate) fn scale(&self) -> f32 {
+        scale(&self.settings)
+    }
+
+    /// The width of the window in the units of the interface.
+    pub(crate) fn width(&self) -> f32 {
+        self.full_width / self.scale()
+    }
+
+    /// Whether the user still has to introduce themselves.
+    pub(crate) fn is_new(&self) -> bool {
+        self.settings.profile.name.is_empty()
+    }
+
+    pub(crate) fn current(&self) -> Option<&Chat> {
+        self.chats.get(&self.open?)
+    }
+
+    fn current_mut(&mut self) -> Option<&mut Chat> {
+        self.chats.get_mut(&self.open?)
+    }
+
+    fn unread(&self) -> u32 {
+        let counted = self.chats.values().filter(|chat| !chat.info.muted);
+        counted.map(|chat| chat.info.unread).sum()
+    }
+
+    /// What to call somebody, possibly the user.
+    pub(crate) fn name(&self, peer: PeerId) -> String {
+        if peer == self.me {
+            return self.settings.profile.name.clone();
+        }
+        self.people
+            .get(&peer)
+            .map_or_else(|| peer.short(), Person::name)
+    }
+
+    /// Whether somebody wants to be reached, or `None` if they are not there.
+    pub(crate) fn availability_of(&self, peer: PeerId) -> Option<Availability> {
+        if peer == self.me {
+            return Some(self.availability);
+        }
+        self.people.get(&peer).and_then(Person::availability)
+    }
+
+    pub(crate) fn is_blocked(&self, peer: PeerId) -> bool {
+        self.people
+            .get(&peer)
+            .is_some_and(|person| person.preferences.blocked)
+    }
+
+    /// The name of a conversation.
+    pub(crate) fn conversation_name(&self, conversation: &Conversation) -> String {
+        match &conversation.kind {
+            Kind::Direct(peer) => self.name(*peer),
+            Kind::Group { name, .. } => name.clone(),
+        }
+    }
+
+    /// Whether the graphics settings only take effect after a restart.
+    pub(crate) fn needs_restart(&self) -> bool {
+        self.settings.graphics != self.drawn_with
+    }
+
+    /// The text of a field.
+    pub(crate) fn draft(&self, field: FieldName) -> Option<&Draft> {
+        match field {
+            FieldName::Composer => self.current().map(|chat| &chat.draft),
+            FieldName::Search => Some(&self.search),
+            FieldName::Dialog => self.dialog.as_ref().and_then(Dialog::draft),
+            FieldName::Emoji => Some(&self.picker.query),
+            FieldName::Name if self.is_new() => Some(&self.introduction),
+            FieldName::Name => self.form.as_ref().map(|form| &form.name),
+            FieldName::About => self.form.as_ref().map(|form| &form.about),
+            FieldName::Address => self.form.as_ref().map(|form| &form.address),
+            FieldName::Port => self.form.as_ref().map(|form| &form.port),
+            FieldName::DiscoveryPort => self.form.as_ref().map(|form| &form.discovery_port),
+        }
+    }
+
+    // --- Changes --------------------------------------------------------------
+
+    pub(crate) fn subscription(&self) -> Subscription<Message> {
+        let is_somebody_writing = self
+            .current()
+            .is_some_and(|chat| !chat.writers().is_empty());
+        let pause = if is_somebody_writing { 1 } else { 30 };
+        Subscription::batch([
+            system::theme_changes().map(Message::SystemTheme),
+            event::listen_with(listen),
+            time::every(Duration::from_secs(pause)).map(|_| Message::Tick),
+        ])
+    }
+
+    pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        self.mark_read();
+        task
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per message is easiest to follow"
+    )]
+    fn handle(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Engine(events) => Task::batch(
+                events
+                    .into_iter()
+                    .map(|event| self.hear(event))
+                    .collect::<Vec<_>>(),
+            ),
+            Message::Window(id, event) => self.handle_window(id, event),
+            Message::SystemTheme(mode) => {
+                self.system_is_dark = mode != Mode::Light;
+                self.ui = style(&self.settings, self.system_is_dark);
+                Task::none()
+            }
+            Message::Tick => {
+                let now = time::Instant::now();
+                self.chats
+                    .values_mut()
+                    .for_each(|chat| chat.expire_typing(now));
+                Task::none()
+            }
+            Message::Shortcut(shortcut) => self.handle_shortcut(shortcut),
+
+            Message::Open(conversation) => self.show(conversation),
+            Message::OpenAt(conversation, message, time) => {
+                let shown = self.show(conversation);
+                Task::batch([shown, self.talk(Talk::GoTo(message, time))])
+            }
+            Message::Leave => {
+                if let Some(chat) = self.current_mut() {
+                    chat.leave();
+                }
+                self.open = None;
+                self.refocus()
+            }
+            Message::Meet(peer) => {
+                self.menu = None;
+                let conversation = ConversationId::direct(self.me, peer);
+                if self.chats.contains_key(&conversation) {
+                    return self.show(conversation);
+                }
+                self.send(Command::OpenDirect(peer));
+                Task::none()
+            }
+            Message::Talk(talk) => self.talk(talk),
+            Message::SetAvailability(availability) => {
+                self.menu = None;
+                self.availability = availability;
+                self.send(Command::SetPresence(Presence {
+                    availability,
+                    note: String::new(),
+                }));
+                Task::none()
+            }
+            Message::SetMuted(conversation, muted) => {
+                self.menu = None;
+                self.send(Command::SetMuted(conversation, muted));
+                Task::none()
+            }
+            Message::SetFavorite(peer, favorite) => {
+                self.prefer(peer, |preferences| preferences.favorite = favorite);
+                Task::none()
+            }
+            Message::Unblock(peer) => {
+                self.prefer(peer, |preferences| preferences.blocked = false);
+                Task::none()
+            }
+
+            Message::Typed(text) => self.type_anywhere(&text),
+            Message::Edited(field) => self.edited(field),
+            Message::Submitted(field) => self.submitted(field),
+            Message::Editing(field, editing) => self.edit(field, editing),
+            Message::Pasted(field, text) => {
+                if let (Some(draft), Some(text)) = (self.draft(field), text) {
+                    draft.insert(&text);
+                }
+                self.edited(field)
+            }
+
+            Message::OpenMenu(menu, place) => self.open_menu(menu, place),
+            Message::CloseMenu => {
+                self.menu = None;
+                self.refocus()
+            }
+            Message::PickEmoji(purpose, emoji) => self.pick_emoji(purpose, &emoji),
+            Message::ShowEmoji(group) => {
+                self.picker.group = group;
+                Task::none()
+            }
+            Message::Dialog(action) => self.handle_dialog(action),
+            Message::Preferences(action) => self.handle_preferences(action),
+
+            Message::Copy(text) => {
+                self.menu = None;
+                let copied = self.toast(Tone::Good, self.ui.say(Phrase::Copied));
+                Task::batch([clipboard::write(text), copied])
+            }
+            Message::OpenLink(link) => {
+                self.menu = None;
+                self.open_outside(link)
+            }
+            Message::OpenDataFolder => self.open_outside(self.paths.data().to_owned()),
+            Message::DismissToast(id) => {
+                self.toasts.retain(|toast| toast.id != id);
+                Task::none()
+            }
+            Message::Restart => self.restart(),
+            Message::TakePicture(path) => self.window.map_or_else(Task::none, |window| {
+                window::screenshot(window)
+                    .map(move |picture| Message::Picture(path.clone(), picture))
+            }),
+            Message::Picture(path, picture) => {
+                if let Err(error) = save_picture(&path, &picture) {
+                    tracing::error!(%error, "the picture could not be saved");
+                }
+                if self.options.screenshot.is_some() {
+                    self.quit()
+                } else {
+                    Task::none()
+                }
+            }
+            #[cfg(feature = "remote")]
+            Message::Remote(order) => match (order, self.window) {
+                (crate::remote::Order::Shot(path), _) => self.handle(Message::TakePicture(path)),
+                (crate::remote::Order::Resize(size), Some(id)) => window::resize(id, size),
+                _ => self.quit(),
+            },
+        }
+    }
+
+    fn send(&self, command: Command) {
+        if let Some(engine) = &self.engine {
+            engine.send(command);
+        }
+    }
+
+    fn load(&self, conversation: ConversationId, part: Option<Part>) {
+        if let Some(part) = part {
+            self.send(Command::Load(conversation, part));
+        }
+    }
+
+    /// Lets the user type where they most likely want to, and nowhere else: a
+    /// field below a dialog must not react to what is typed.
+    fn refocus(&self) -> Task<Message> {
+        if self
+            .dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.draft().is_some())
+        {
+            operation::focus(FieldName::Dialog.id())
+        } else if self.is_talking() {
+            operation::focus(FieldName::Composer.id())
+        } else {
+            release_focus()
+        }
+    }
+
+    /// Whether a conversation is in front of everything else.
+    fn is_talking(&self) -> bool {
+        self.open.is_some() && self.dialog.is_none() && self.form.is_none() && self.menu.is_none()
+    }
+
+    fn show(&mut self, conversation: ConversationId) -> Task<Message> {
+        self.menu = None;
+        self.form = None;
+        if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
+            if let Some(previous) = self.current_mut() {
+                previous.leave();
+            }
+            self.open = Some(conversation);
+            let part = self.current_mut().and_then(Chat::enter);
+            self.load(conversation, part);
+        }
+        self.refocus()
+    }
+
+    /// The user has read what is in sight, provided that they are looking.
+    fn mark_read(&mut self) {
+        if !self.is_focused || self.form.is_some() {
+            return;
+        }
+        let Some(chat) = self.current_mut() else {
+            return;
+        };
+        if let Some(time) = chat.newly_read() {
+            chat.info.read_up_to = time;
+            let conversation = chat.info.id;
+            self.send(Command::MarkRead(conversation, time));
+        }
+    }
+
+    fn prefer(&mut self, peer: PeerId, change: impl FnOnce(&mut PeerPreferences)) {
+        self.menu = None;
+        if let Some(person) = self.people.get(&peer) {
+            let mut preferences = person.preferences.clone();
+            change(&mut preferences);
+            self.send(Command::SetPreferences(peer, preferences));
+        }
+    }
+
+    fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
+        change(&mut self.settings);
+        self.ui = style(&self.settings, self.system_is_dark);
+        self.send(Command::Configure(Box::new(self.settings.clone())));
+    }
+
+    fn toast(&mut self, tone: Tone, text: impl Into<String>) -> Task<Message> {
+        let id = self.next_toast;
+        self.next_toast += 1;
+        self.toasts.push(Toast {
+            id,
+            tone,
+            text: text.into(),
+        });
+        if self.toasts.len() > TOASTS {
+            self.toasts.remove(0);
+        }
+        Task::perform(tokio::time::sleep(TOAST), move |()| {
+            Message::DismissToast(id)
+        })
+    }
+
+    /// Opens a link or folder with whatever the system uses for it.
+    fn open_outside(&mut self, target: impl Into<PathBuf>) -> Task<Message> {
+        let target = target.into();
+        match open::that_detached(&target) {
+            Ok(()) => Task::none(),
+            Err(error) => {
+                tracing::warn!(%error, ?target, "could not be opened");
+                self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen))
+            }
+        }
+    }
+
+    // --- The window -----------------------------------------------------------
+
+    fn handle_window(&mut self, id: window::Id, event: WindowEvent) -> Task<Message> {
+        self.window = Some(id);
+        match event {
+            WindowEvent::Opened(width) => {
+                self.full_width = width * self.scale();
+                if self.is_new() {
+                    // Typing replaces the suggestion.
+                    self.introduction.select_all();
+                    operation::focus(FieldName::Name.id())
+                } else {
+                    Task::none()
+                }
+            }
+            WindowEvent::Resized(width) => {
+                self.full_width = width * self.scale();
+                Task::none()
+            }
+            WindowEvent::Focused(is_focused) => {
+                self.is_focused = is_focused;
+                if is_focused {
+                    window::request_user_attention(id, None)
+                } else {
+                    Task::none()
+                }
+            }
+            WindowEvent::CloseRequested => self.quit(),
+        }
+    }
+
+    fn handle_shortcut(&mut self, shortcut: Shortcut) -> Task<Message> {
+        match shortcut {
+            Shortcut::Escape => {
+                if self.form.is_some() {
+                    return self.handle_preferences(preferences::Action::Close);
+                }
+                if !self.search.is_blank() {
+                    self.search.set("");
+                    self.found.clear();
+                } else if self.shows_details {
+                    return self.talk(Talk::ToggleDetails);
+                }
+                self.refocus()
+            }
+            Shortcut::Search | Shortcut::Settings | Shortcut::Neighbour { .. }
+                if self.is_new() || self.dialog.is_some() =>
+            {
+                Task::none()
+            }
+            Shortcut::Search => {
+                self.form = None;
+                self.search.select_all();
+                operation::focus(FieldName::Search.id())
+            }
+            Shortcut::Settings => self.handle_preferences(preferences::Action::Open(Page::Profile)),
+            Shortcut::Larger | Shortcut::Smaller => {
+                let larger = shortcut == Shortcut::Larger;
+                if let Some(scale) = preferences::next_scale(self.settings.appearance.scale, larger)
+                {
+                    self.configure(|settings| settings.appearance.scale = scale);
+                }
+                Task::none()
+            }
+            Shortcut::NormalSize => {
+                self.configure(|settings| settings.appearance.scale = 100);
+                Task::none()
+            }
+            Shortcut::Quit => self.quit(),
+            Shortcut::Neighbour { below } => {
+                let list = self.conversations();
+                let current = list.iter().position(|chat| Some(chat.info.id) == self.open);
+                let next = match current {
+                    None => Some(0),
+                    Some(position) if below => Some(position + 1),
+                    Some(position) => position.checked_sub(1),
+                };
+                let next = next
+                    .and_then(|position| list.get(position))
+                    .map(|chat| chat.info.id);
+                next.map_or_else(Task::none, |conversation| self.show(conversation))
+            }
+        }
+    }
+
+    /// Says goodbye and closes the window.
+    fn quit(&mut self) -> Task<Message> {
+        if let Some(engine) = self.engine.take() {
+            engine.quit();
+        }
+        self.lock = None;
+        iced::exit()
+    }
+
+    fn restart(&mut self) -> Task<Message> {
+        let quit = self.quit();
+        let started = std::env::current_exe().and_then(|program| {
+            std::process::Command::new(program)
+                .args(self.options.again())
+                .spawn()
+        });
+        if let Err(error) = started {
+            tracing::error!(%error, "could not start again");
+        }
+        quit
+    }
+
+    // --- News from the engine -------------------------------------------------
+
+    fn hear(&mut self, event: Event) -> Task<Message> {
+        match event {
+            Event::Person(person) => {
+                self.people.insert(person.id, *person);
+            }
+            Event::Conversation(info) => match self.chats.get_mut(&info.id) {
+                Some(chat) => chat.info = *info,
+                None => {
+                    self.chats.insert(info.id, Chat::new(*info));
+                }
+            },
+            Event::Opened(conversation) => return self.show(conversation),
+            Event::History {
+                conversation,
+                entries,
+                part,
+                older,
+                newer,
+            } => {
+                if let Some(chat) = self.chats.get_mut(&conversation) {
+                    chat.take_page(part, entries, older, newer);
+                }
+            }
+            Event::Entries {
+                conversation,
+                added,
+                changed,
+            } => return self.hear_entries(conversation, added, changed),
+            Event::Reload(conversation) => {
+                let is_open = self.open == Some(conversation);
+                if let Some(chat) = self.chats.get_mut(&conversation) {
+                    if is_open {
+                        let part = chat.reload();
+                        self.load(conversation, Some(part));
+                    } else {
+                        chat.is_loaded = false;
+                        chat.posts.clear();
+                    }
+                }
+            }
+            Event::Pinned(conversation, entries) => {
+                if let Some(chat) = self.chats.get_mut(&conversation) {
+                    chat.take_pinned(entries);
+                }
+            }
+            Event::Found { query, entries, .. } => {
+                if query == self.search.text().trim() {
+                    self.found = entries;
+                }
+            }
+            Event::Typing(conversation, peer) => {
+                if !self.is_blocked(peer)
+                    && let Some(chat) = self.chats.get_mut(&conversation)
+                {
+                    chat.hear_typing(peer, time::Instant::now());
+                }
+            }
+            Event::Seen(conversation, peer, up_to) => {
+                if let Some(chat) = self.chats.get_mut(&conversation) {
+                    let seen = chat.seen.entry(peer).or_default();
+                    *seen = up_to.max(*seen);
+                }
+            }
+            Event::Networks(networks) => self.networks = networks,
+            Event::Quality(quality) => self.quality = quality.into_iter().collect(),
+            Event::Notice(notice) => {
+                let phrase = match notice {
+                    Notice::NotMember => Phrase::NoticeNotMember,
+                    Notice::OutOfLimits => Phrase::NoticeLimits,
+                    Notice::SettingsFailed(_) => Phrase::NoticeSettings,
+                    _ => Phrase::NoticeStorage,
+                };
+                return self.toast(Tone::Bad, self.ui.say(phrase));
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn hear_entries(
+        &mut self,
+        conversation: ConversationId,
+        added: Vec<Entry>,
+        changed: Vec<Entry>,
+    ) -> Task<Message> {
+        let me = self.me;
+        let is_news = added.iter().any(|entry| {
+            entry.author != me
+                && !self.is_blocked(entry.author)
+                && matches!(entry.content, lanlah_engine::Content::Message { .. })
+        });
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Task::none();
+        };
+        chat.take(added, changed, me);
+        let is_quiet = chat.info.muted || self.availability == Availability::Busy;
+        match self.window {
+            Some(window) if is_news && !is_quiet && !self.is_focused => {
+                window::request_user_attention(window, Some(UserAttention::Informational))
+            }
+            _ => Task::none(),
+        }
+    }
+
+    // --- The open conversation ------------------------------------------------
+
+    fn talk(&mut self, talk: Talk) -> Task<Message> {
+        let Some(conversation) = self.open else {
+            return Task::none();
+        };
+        let me = self.me;
+        let is_sight = matches!(talk, Talk::See(_));
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Task::none();
+        };
+        let mut wanted = None;
+        match talk {
+            Talk::Send => return self.say(conversation),
+            Talk::Answer(message) => {
+                chat.just_say();
+                chat.purpose = Purpose::Answer(message);
+            }
+            Talk::Correct(message) => chat.correct(message),
+            Talk::CorrectLatest => {
+                if let Some(message) = chat.latest_by(me) {
+                    chat.correct(message);
+                }
+            }
+            Talk::JustSay => chat.just_say(),
+            Talk::React(message, emoji, on) => self.send(Command::React {
+                conversation,
+                message,
+                emoji,
+                on,
+            }),
+            Talk::Pin(message, on) => self.send(Command::Pin(conversation, message, on)),
+            Talk::See(sight) => wanted = chat.look_at(sight),
+            Talk::GoToNewest => wanted = chat.go_to_newest(),
+            Talk::GoTo(message, time) => wanted = chat.go_to(message, time),
+            Talk::ToggleDetails => {
+                self.shows_details = !self.shows_details;
+                self.send(Command::Watch(self.shows_details));
+            }
+        }
+        self.load(conversation, wanted);
+        if is_sight {
+            return Task::none();
+        }
+        self.menu = None;
+        self.refocus()
+    }
+
+    /// Sends what has been written.
+    fn say(&mut self, conversation: ConversationId) -> Task<Message> {
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Task::none();
+        };
+        let text = chat.draft.text().trim().to_owned();
+        let purpose = chat.purpose;
+        if text.is_empty() {
+            if let Purpose::Correct(message) = purpose {
+                let question = Question::DeleteMessage(conversation, message);
+                return self.handle_dialog(dialog::Action::Ask(question));
+            }
+            return Task::none();
+        }
+        let is_unchanged = match purpose {
+            Purpose::Correct(id) => chat.post(id).and_then(chat::Post::text) == Some(&text),
+            _ => false,
+        };
+        if !matches!(purpose, Purpose::Correct(_)) {
+            chat.draft.set("");
+        }
+        chat.just_say();
+        chat.told_typing = None;
+        if !matches!(purpose, Purpose::Correct(_)) {
+            self.sent += 1;
+        }
+        let newest = match purpose {
+            Purpose::Correct(_) => None,
+            _ => chat.go_to_newest(),
+        };
+        match purpose {
+            Purpose::Correct(_) if is_unchanged => {}
+            Purpose::Correct(message) => self.send(Command::Edit(conversation, message, text)),
+            Purpose::Say | Purpose::Answer(_) => self.send(Command::Post {
+                conversation,
+                text,
+                reply_to: match purpose {
+                    Purpose::Answer(message) => Some(message),
+                    _ => None,
+                },
+            }),
+        }
+        self.load(conversation, newest);
+        self.refocus()
+    }
+
+    // --- Text fields ----------------------------------------------------------
+
+    /// Starts a message without having to click into the field first.
+    fn type_anywhere(&mut self, text: &str) -> Task<Message> {
+        if !self.is_talking() || self.current().is_none_or(|chat| !chat.info.joined) {
+            return Task::none();
+        }
+        if let Some(chat) = self.current_mut() {
+            chat.draft.insert(text);
+        }
+        Task::batch([self.edited(FieldName::Composer), self.refocus()])
+    }
+
+    fn edited(&mut self, field: FieldName) -> Task<Message> {
+        match field {
+            FieldName::Composer => {
+                let tells = self.settings.chat.typing_notices;
+                let now = time::Instant::now();
+                if let Some(chat) = self.current_mut()
+                    && tells
+                    && !chat.draft.is_blank()
+                    && !matches!(chat.purpose, Purpose::Correct(_))
+                    && chat.told_typing.is_none_or(|told| now - told > TELL_TYPING)
+                {
+                    chat.told_typing = Some(now);
+                    let conversation = chat.info.id;
+                    self.send(Command::Typing(conversation));
+                }
+            }
+            FieldName::Search => {
+                let query = self.search.text().trim().to_owned();
+                if query.is_empty() {
+                    self.found.clear();
+                } else {
+                    self.send(Command::Search(query, None));
+                }
+            }
+            _ => {}
+        }
+        Task::none()
+    }
+
+    fn submitted(&mut self, field: FieldName) -> Task<Message> {
+        match field {
+            FieldName::Composer => self.talk(Talk::Send),
+            FieldName::Dialog => self.handle_dialog(dialog::Action::Submit),
+            FieldName::Name if self.is_new() => {
+                let name = clean(&self.introduction.text(), MAX_NAME);
+                if !name.is_empty() {
+                    self.configure(|settings| settings.profile.name = name);
+                }
+                Task::none()
+            }
+            FieldName::Name | FieldName::About => {
+                self.handle_preferences(preferences::Action::SaveProfile)
+            }
+            FieldName::Address => self.handle_preferences(preferences::Action::AddAddress),
+            FieldName::Port | FieldName::DiscoveryPort => {
+                self.handle_preferences(preferences::Action::SavePorts)
+            }
+            FieldName::Search | FieldName::Emoji => Task::none(),
+        }
+    }
+
+    fn edit(&mut self, field: FieldName, editing: Editing) -> Task<Message> {
+        self.menu = None;
+        let focus = operation::focus(field.id());
+        let Some(draft) = self.draft(field) else {
+            return Task::none();
+        };
+        let task = match editing {
+            Editing::Cut => {
+                let text = draft.cut();
+                let edited = self.edited(field);
+                text.map_or_else(Task::none, clipboard::write).chain(edited)
+            }
+            Editing::Copy => draft.selected().map_or_else(Task::none, clipboard::write),
+            Editing::Paste => clipboard::read().map(move |text| Message::Pasted(field, text)),
+            Editing::SelectAll => {
+                draft.select_all();
+                Task::none()
+            }
+        };
+        Task::batch([focus, task])
+    }
+
+    // --- Menus and dialogs ----------------------------------------------------
+
+    fn open_menu(&mut self, menu: Menu, place: Place) -> Task<Message> {
+        let focus = match menu {
+            Menu::Emoji(_) => {
+                self.picker.query.set("");
+                operation::focus(FieldName::Emoji.id())
+            }
+            Menu::Pinned => {
+                if let Some(conversation) = self.open {
+                    self.send(Command::LoadPinned(conversation));
+                }
+                release_focus()
+            }
+            // The selection that the menu is about has to stay visible.
+            Menu::Field(_) => Task::none(),
+            _ => release_focus(),
+        };
+        self.menu = Some((menu, place));
+        focus
+    }
+
+    fn pick_emoji(&mut self, purpose: EmojiFor, emoji: &str) -> Task<Message> {
+        self.menu = None;
+        match purpose {
+            EmojiFor::Writing => {
+                if let Some(chat) = self.current_mut() {
+                    chat.draft.insert(emoji);
+                }
+                let edited = self.edited(FieldName::Composer);
+                Task::batch([edited, self.refocus()])
+            }
+            EmojiFor::Reaction(message) => self.talk(Talk::React(message, emoji.to_owned(), true)),
+            EmojiFor::Emblem => self.handle_dialog(dialog::Action::Emblem(emoji.to_owned())),
+        }
+    }
+
+    fn handle_dialog(&mut self, action: dialog::Action) -> Task<Message> {
+        use dialog::Action;
+
+        self.menu = None;
+        match action {
+            Action::NewGroup => self.dialog = Some(Dialog::new_group()),
+            Action::EditGroup(group) => {
+                if let Some(chat) = self.chats.get(&group)
+                    && let Kind::Group { name, emblem, .. } = &chat.info.kind
+                {
+                    self.dialog = Some(Dialog::edit_group(group, name, emblem));
+                }
+            }
+            Action::AddPeople(group) => self.dialog = Some(Dialog::add_people(group)),
+            Action::AddAddress => self.dialog = Some(Dialog::add_address()),
+            Action::Nickname(peer) => {
+                let current = self
+                    .people
+                    .get(&peer)
+                    .and_then(|p| p.preferences.nickname.clone());
+                self.dialog = Some(Dialog::nickname(peer, &current.unwrap_or_default()));
+            }
+            Action::Ask(question) => self.dialog = Some(Dialog::Confirm(question)),
+            Action::Toggle(peer) => {
+                if let Some(members) = self.dialog.as_mut().and_then(Dialog::members_mut)
+                    && !members.remove(&peer)
+                {
+                    members.insert(peer);
+                }
+                return Task::none();
+            }
+            Action::Emblem(emoji) => {
+                if let Some(emblem) = self.dialog.as_mut().and_then(Dialog::emblem_mut) {
+                    *emblem = emoji;
+                }
+            }
+            Action::Submit => return self.finish_dialog(),
+            Action::Close => self.dialog = None,
+        }
+        self.refocus()
+    }
+
+    fn finish_dialog(&mut self) -> Task<Message> {
+        if !self.dialog.as_ref().is_some_and(Dialog::is_ready) {
+            return Task::none();
+        }
+        let mut task = Task::none();
+        match self.dialog.take() {
+            Some(Dialog::NewGroup {
+                name,
+                emblem,
+                members,
+            }) => self.send(Command::CreateGroup {
+                name: clean(&name.text(), MAX_NAME),
+                emblem,
+                members: members.into_iter().collect(),
+            }),
+            Some(Dialog::EditGroup {
+                group,
+                name,
+                emblem,
+            }) => {
+                let name = clean(&name.text(), MAX_NAME);
+                let current = self.chats.get(&group).map(|chat| chat.info.kind.clone());
+                if let Some(Kind::Group {
+                    name: old_name,
+                    emblem: old_emblem,
+                    ..
+                }) = current
+                    && (name != old_name || emblem != old_emblem)
+                {
+                    self.send(Command::ChangeGroup {
+                        conversation: group,
+                        name: (name != old_name).then_some(name),
+                        emblem: (emblem != old_emblem).then_some(emblem),
+                    });
+                }
+            }
+            Some(Dialog::AddPeople { group, members }) => {
+                self.send(Command::AddMembers(group, members.into_iter().collect()));
+            }
+            Some(Dialog::AddAddress { address }) => {
+                task = self.look_for(address.text().trim().to_owned());
+            }
+            Some(Dialog::Nickname { peer, name }) => {
+                let name = clean(&name.text(), MAX_NAME);
+                self.prefer(peer, |preferences| {
+                    preferences.nickname = Some(name).filter(|name| !name.is_empty());
+                });
+            }
+            Some(Dialog::Confirm(question)) => {
+                if let Question::DeleteMessage(..) = question
+                    && let Some(chat) = self.current_mut()
+                {
+                    chat.just_say();
+                }
+                match question {
+                    Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
+                    other => {
+                        if let Some(command) = other.command(self.me) {
+                            self.send(command);
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+        Task::batch([task, self.refocus()])
+    }
+
+    /// Adds an address where people are looked for.
+    fn look_for(&mut self, address: String) -> Task<Message> {
+        if !self.settings.network.manual.contains(&address) {
+            self.configure(|settings| settings.network.manual.push(address));
+        }
+        self.toast(Tone::Good, self.ui.say(Phrase::AddressAdded))
+    }
+
+    // --- Settings -------------------------------------------------------------
+
+    fn handle_preferences(&mut self, action: preferences::Action) -> Task<Message> {
+        use preferences::Action;
+
+        self.menu = None;
+        match action {
+            Action::Open(page) => {
+                match &mut self.form {
+                    Some(form) => {
+                        form.page = page;
+                        form.is_inside = true;
+                    }
+                    None => self.form = Some(Form::new(page, &self.settings)),
+                }
+                if page == Page::Graphics && self.adapters.is_none() {
+                    let search = tokio::task::spawn_blocking(render::adapters);
+                    let search = Task::perform(search, |found| {
+                        let found = found.unwrap_or_default();
+                        Message::Preferences(Action::AdaptersFound(found))
+                    });
+                    return Task::batch([search, release_focus()]);
+                }
+                return release_focus();
+            }
+            Action::Leave => {
+                if let Some(form) = &mut self.form {
+                    form.is_inside = false;
+                }
+                return release_focus();
+            }
+            Action::Close => {
+                self.form = None;
+                return self.refocus();
+            }
+            Action::SaveProfile => {
+                if let Some(form) = &self.form
+                    && form.has_new_profile(&self.settings)
+                {
+                    let (name, about) = (form.name.text(), form.about.text());
+                    self.configure(|settings| {
+                        settings.profile.name = clean(&name, MAX_NAME);
+                        about.trim().clone_into(&mut settings.profile.about);
+                    });
+                    return self.toast(Tone::Good, self.ui.say(Phrase::Saved));
+                }
+            }
+            Action::Change(change) => self.configure(|settings| change.apply(settings)),
+            Action::AdaptersFound(found) => self.adapters = Some(found),
+            Action::AddAddress => {
+                if let Some(form) = &self.form
+                    && let Some(address) = form.new_address()
+                {
+                    form.address.set("");
+                    return self.look_for(address);
+                }
+            }
+            Action::SavePorts => {
+                if let Some(form) = &self.form
+                    && let Some((port, discovery)) = form.new_ports(&self.settings)
+                {
+                    self.configure(|settings| {
+                        settings.network.port = port;
+                        settings.network.discovery_port = discovery;
+                    });
+                    return self.toast(Tone::Good, self.ui.say(Phrase::Saved));
+                }
+            }
+        }
+        Task::none()
+    }
+
+    // --- Lists ----------------------------------------------------------------
+
+    /// Conversations as they are listed, the most recent one first.
+    pub(crate) fn conversations(&self) -> Vec<&Chat> {
+        let mut chats: Vec<&Chat> = self
+            .chats
+            .values()
+            .filter(|chat| {
+                let is_forgotten =
+                    matches!(chat.info.kind, Kind::Direct(peer) if self.is_blocked(peer));
+                !chat.info.hidden && (!is_forgotten || self.open == Some(chat.info.id))
+            })
+            .collect();
+        chats.sort_by_key(|chat| std::cmp::Reverse((chat.info.latest, chat.info.id)));
+        chats
+    }
+
+    /// Everybody who is around and not blocked, by name.
+    pub(crate) fn nearby(&self) -> Vec<&Person> {
+        let around =
+            |person: &&Person| person.availability().is_some() && !person.preferences.blocked;
+        let mut people: Vec<&Person> = self.people.values().filter(around).collect();
+        people.sort_by_cached_key(|person| {
+            (
+                !person.preferences.favorite,
+                person.name().to_lowercase(),
+                person.id,
+            )
+        });
+        people
+    }
+
+    /// Everybody who can be brought into a group.
+    pub(crate) fn acquaintances(&self) -> Vec<&Person> {
+        let known =
+            |person: &&Person| !person.preferences.blocked && !person.profile.name.is_empty();
+        let mut people: Vec<&Person> = self.people.values().filter(known).collect();
+        people.sort_by_cached_key(|person| {
+            (
+                person.availability().is_none(),
+                person.name().to_lowercase(),
+                person.id,
+            )
+        });
+        people
+    }
+}
+
+/// Turns the events of the engine into a stream that hands over everything that
+/// is waiting at once.
+fn batches(events: UnboundedReceiver<Event>) -> impl stream::Stream<Item = Vec<Event>> {
+    stream::unfold(events, |mut events| async move {
+        let mut batch = Vec::new();
+        (events.recv_many(&mut batch, 256).await > 0).then_some((batch, events))
+    })
+}
+
+/// The name the user has on this computer, as a first suggestion.
+fn user_name() -> String {
+    let name = std::env::var("USERNAME").or_else(|_missing| std::env::var("USER"));
+    name.unwrap_or_default()
+}
+
+/// Picks the events the application cares about.
+pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) -> Option<Message> {
+    let about_window = |event| Some(Message::Window(window, event));
+    match input {
+        Input::Window(window::Event::Opened { size, .. }) => {
+            about_window(WindowEvent::Opened(size.width))
+        }
+        Input::Window(window::Event::Resized(size)) => {
+            about_window(WindowEvent::Resized(size.width))
+        }
+        Input::Window(window::Event::Focused) => about_window(WindowEvent::Focused(true)),
+        Input::Window(window::Event::Unfocused) => about_window(WindowEvent::Focused(false)),
+        Input::Window(window::Event::CloseRequested) => about_window(WindowEvent::CloseRequested),
+        Input::Keyboard(keyboard::Event::KeyPressed {
+            key,
+            physical_key,
+            modifiers,
+            text,
+            ..
+        }) if status == event::Status::Ignored => {
+            let shortcut = shortcut(&key, key.to_latin(physical_key), modifiers);
+            shortcut.map(Message::Shortcut).or_else(|| {
+                // Right Alt arrives as Control and Alt and does produce text.
+                let writes = !modifiers.command() || modifiers.alt();
+                let text = text.filter(|text| writes && !text.chars().any(char::is_control))?;
+                Some(Message::Typed(text.into()))
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Takes the keyboard away from all fields.
+fn release_focus() -> Task<Message> {
+    operation::focus(Id::new("nothing"))
+}
+
+fn shortcut(key: &Key, latin: Option<char>, modifiers: Modifiers) -> Option<Shortcut> {
+    match key {
+        Key::Named(Named::Escape) => return Some(Shortcut::Escape),
+        Key::Named(Named::ArrowDown) if modifiers.alt() => {
+            return Some(Shortcut::Neighbour { below: true });
+        }
+        Key::Named(Named::ArrowUp) if modifiers.alt() => {
+            return Some(Shortcut::Neighbour { below: false });
+        }
+        _ => {}
+    }
+    if !modifiers.command() {
+        return None;
+    }
+    match latin? {
+        'k' | 'f' => Some(Shortcut::Search),
+        ',' => Some(Shortcut::Settings),
+        '+' | '=' => Some(Shortcut::Larger),
+        '-' => Some(Shortcut::Smaller),
+        '0' => Some(Shortcut::NormalSize),
+        // Windows has Alt+F4 instead.
+        'q' if !cfg!(windows) => Some(Shortcut::Quit),
+        _ => None,
+    }
+}
+
+/// Writes a picture in the simplest format there is.
+fn save_picture(path: &std::path::Path, picture: &Screenshot) -> std::io::Result<()> {
+    let mut content =
+        format!("P6 {} {} 255\n", picture.size.width, picture.size.height).into_bytes();
+    let (pixels, _) = picture.rgba.as_chunks::<4>();
+    content.extend(pixels.iter().flat_map(|pixel| &pixel[..3]));
+    std::fs::write(path, content)
+}

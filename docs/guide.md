@@ -1,0 +1,125 @@
+# User guide
+
+- [The line](#the-line)
+- [Finding people](#finding-people)
+- [Virtual networks](#virtual-networks)
+- [Writing](#writing)
+- [Groups](#groups)
+- [Keyboard](#keyboard)
+- [Settings](#settings)
+- [Your data](#your-data)
+- [When something does not work](#when-something-does-not-work)
+
+## The line
+
+One line runs from the person you talk to down to the place where you write. It shows how things are:
+
+| You see | It means |
+|---|---|
+| The line is whole | You are connected directly |
+| The line is cut | Nobody in this conversation can be reached |
+| Dots on the loose end | Messages that will be delivered later |
+| A line below somebody's letter | They are online |
+| Half a line | They stepped away |
+| A line with a gap | They do not want to be disturbed |
+| No line and a grey letter | They are not there |
+
+Press the name of the open conversation to unroll everything about it: members, pinned messages, the connection, muting, blocking.
+
+## Finding people
+
+LANlah looks for people on every network your computer is attached to. Whoever has it open on the same network shows up within a few seconds. You do not need an address, a name or an invitation.
+
+If you do not want strangers to find you, for instance on a public Wi-Fi, switch off **Settings → Network → Visible to people nearby**. People you already know still can.
+
+People you have met are remembered with the address they had, so they are found again even on networks that carry no announcements.
+
+## Virtual networks
+
+**Radmin VPN, Hamachi, ZeroTier.** They behave like a local network. Join the same network there, open LANlah, and you see each other. On Windows, let the firewall allow public networks for LANlah, because Windows counts these adapters as public.
+
+**Tailscale.** It does not carry announcements, so LANlah asks the Tailscale program for the computers that are online and calls them directly. There is nothing to set up.
+
+**WireGuard, OpenVPN and others.** Most of them do not carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They find it in LANlah under **Settings → Network**. It is enough if one of you does this. As soon as two people are connected, they introduce the others they know, so everybody finds everybody.
+
+Networks you do not want to use can be switched off one by one in **Settings → Network**.
+
+## Writing
+
+Enter sends, Shift+Enter starts a new line. You can swap that in **Settings → Chat**.
+
+| You write | You get |
+|---|---|
+| `**bold**` | **bold** |
+| `*italic*` or `_italic_` | *italic* |
+| `~~struck~~` | ~~struck~~ |
+| `` `code` `` | `code` |
+| three backticks before and after | a block of code |
+| `> ` at the beginning of a line | a quote |
+
+Point at a message to react to it, answer, or see more. Right-click works as well. The up key in an empty field corrects your last message.
+
+If somebody is not there, write anyway. The message waits on your computer and is delivered when both of you are online. In a group, any member who already has it can pass it on, and nobody can change it on the way because every message is signed by its author.
+
+## Groups
+
+Press the plus sign, choose **New group**, give it a name and pick people. Everybody in a group can rename it, add people and pin messages. The person who started it can remove people and delete any message. Deleting removes a message for everybody.
+
+A group has up to 100 members. New members see what was written before they came.
+
+## Keyboard
+
+| Keys | What happens |
+|---|---|
+| Ctrl+K or Ctrl+F | Search people, groups and messages |
+| Alt+Up, Alt+Down | The conversation above or below |
+| Page Up, Page Down | Scroll through the conversation |
+| Up in an empty field | Correct your last message |
+| Escape | Close whatever is open |
+| Ctrl+, | Settings |
+| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Larger, smaller, normal size |
+
+On a Mac, use Command instead of Ctrl. Just start typing to write, there is no need to click into the field first.
+
+## Settings
+
+**You.** Your name, a line about you, and your ID, which is how others can be sure that it is you.
+
+**Look.** Language, light or dark, background, the colour of the line, the size of everything, time format, and whether things move.
+
+**Chat.** What Enter does, and whether others see that you have read or are writing something.
+
+**Graphics.** Which graphics adapter draws the window. Laptops usually have two: the integrated one saves battery, the dedicated one is fast. Chat needs little, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
+
+**Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other.
+
+## Your data
+
+Everything is on your computer and nowhere else. **Settings → About** opens the folder.
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\LANlah\data`, settings in `%APPDATA%\LANlah\config` |
+| macOS | `~/Library/Application Support/LANlah` |
+| Linux | `~/.local/share/lanlah`, settings in `~/.config/lanlah` |
+
+`identity.key` is your identity. Whoever has this file can pretend to be you, so do not give it to anybody. Copy it to a new computer if you want to stay the same person there, but do not use it on two computers at once.
+
+Connections are encrypted. The history on your disk is not, so anybody who can use your account on the computer can read it.
+
+`lanlah --data <folder>` keeps everything in a folder of your choice, for instance on a USB stick. With a folder each, several people or several copies can run side by side.
+
+## When something does not work
+
+**Nobody shows up.**
+
+1. Are you on the same network? Both computers should list it under **Settings → Network**, with addresses that begin alike.
+2. Is a firewall in the way? On Windows, open **Allow an app through Windows Firewall** and tick both boxes for LANlah. Elsewhere, allow UDP on the ports 47101 and 47110 to 47119.
+3. Guest networks and some hotspots keep devices apart on purpose. A virtual network such as Radmin VPN or Tailscale gets around that.
+4. Add the address of the other computer by hand.
+
+**It says that LANlah is already running.** Two copies cannot share a folder. Look for the other window.
+
+**The window stays black or flickers.** Start it with another graphics interface: open `settings.toml` in the settings folder and write `backend = "open-gl"` below `[graphics]`.
+
+Still stuck? [Open an issue](https://github.com/Alyaqdhans/LANlah/issues/new/choose) and add the newest file from the `logs` folder. It contains addresses of your networks and names of adapters, but no messages.

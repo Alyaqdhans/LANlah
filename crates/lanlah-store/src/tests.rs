@@ -1,0 +1,443 @@
+use lanlah_wire::op::Message;
+
+use super::*;
+
+struct Person {
+    identity: Identity,
+    store: Store,
+}
+
+impl Person {
+    fn new() -> Self {
+        let identity = Identity::generate().unwrap();
+        let store = Store::in_memory(identity.peer()).unwrap();
+        Self { identity, store }
+    }
+
+    fn id(&self) -> PeerId {
+        self.identity.peer()
+    }
+
+    fn write(&mut self, conversation: ConversationId, body: Body) -> Op {
+        self.store
+            .append(&self.identity, conversation, body)
+            .unwrap()
+            .0
+    }
+
+    fn say(&mut self, conversation: ConversationId, text: &str) -> OpId {
+        self.write(conversation, posted(text)).id()
+    }
+
+    /// Pulls everything `other` has that this person lacks.
+    fn pull(&mut self, other: &Self, conversation: ConversationId) {
+        loop {
+            let theirs = self.store.holdings(conversation).unwrap();
+            let missing = other.store.missing(&theirs, 3).unwrap();
+            if missing.is_empty() {
+                return;
+            }
+            for (_, signed) in missing {
+                let op = signed.verify().unwrap();
+                assert!(matches!(
+                    self.store.insert(&op).unwrap(),
+                    Inserted::Applied(_)
+                ));
+            }
+        }
+    }
+
+    fn texts(&self, conversation: ConversationId) -> Vec<String> {
+        let timeline = self.store.timeline(conversation, None, 100).unwrap();
+        timeline
+            .into_iter()
+            .filter_map(|entry| match entry.content {
+                Content::Message { text, .. } => Some(text),
+                Content::Deleted => Some("<deleted>".into()),
+                Content::Event(_) => None,
+            })
+            .collect()
+    }
+}
+
+fn posted(text: &str) -> Body {
+    Body::Posted(Message {
+        text: text.into(),
+        ..Message::default()
+    })
+}
+
+fn group(owner: &mut Person, members: &[PeerId]) -> ConversationId {
+    let (op, _) = owner
+        .store
+        .create_group(
+            &owner.identity,
+            "Friends".into(),
+            "🎮".into(),
+            members.to_vec(),
+        )
+        .unwrap();
+    op.header().conversation
+}
+
+#[test]
+fn direct_messages_reach_the_other_side() {
+    let (mut alice, mut bob) = (Person::new(), Person::new());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    alice.say(chat, "hi");
+    alice.say(chat, "are you there?");
+    bob.pull(&alice, chat);
+    bob.say(chat, "yes");
+    alice.pull(&bob, chat);
+
+    assert_eq!(alice.texts(chat), ["hi", "are you there?", "yes"]);
+    assert_eq!(alice.texts(chat), bob.texts(chat));
+    assert_eq!(alice.store.conversation(chat).unwrap().unwrap().unread, 1);
+    assert_eq!(bob.store.conversation(chat).unwrap().unwrap().unread, 0);
+}
+
+#[test]
+fn history_travels_through_any_member() {
+    let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id(), carol.id()]);
+    alice.say(chat, "from alice");
+    bob.pull(&alice, chat);
+    bob.say(chat, "from bob");
+
+    // Carol never talks to Alice, yet receives and verifies her messages.
+    carol.pull(&bob, chat);
+    assert_eq!(carol.texts(chat), ["from alice", "from bob"]);
+    let view = carol.store.conversation(chat).unwrap().unwrap();
+    assert_eq!(view.members.len(), 3);
+    assert!(view.joined);
+}
+
+#[test]
+fn views_converge_regardless_of_arrival_order() {
+    let (mut alice, mut bob) = (Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id()]);
+    let first = alice.say(chat, "first");
+    bob.pull(&alice, chat);
+
+    // Both sides change the same things while apart.
+    alice.write(
+        chat,
+        Body::Edited {
+            target: first,
+            text: "first, edited".into(),
+        },
+    );
+    alice.write(
+        chat,
+        Body::GroupChanged {
+            name: Some("Alice's name".into()),
+            emblem: None,
+        },
+    );
+    let reply = alice.say(chat, "second");
+    bob.write(
+        chat,
+        Body::Reacted {
+            target: first,
+            emoji: "👍".into(),
+            on: true,
+        },
+    );
+    bob.write(
+        chat,
+        Body::GroupChanged {
+            name: Some("Bob's name".into()),
+            emblem: None,
+        },
+    );
+    bob.write(
+        chat,
+        Body::Pinned {
+            target: first,
+            on: true,
+        },
+    );
+    alice.pull(&bob, chat);
+    bob.pull(&alice, chat);
+    alice.write(chat, Body::Deleted { target: reply });
+    bob.pull(&alice, chat);
+
+    assert_eq!(alice.texts(chat), ["first, edited", "<deleted>"]);
+    assert_eq!(
+        alice.store.timeline(chat, None, 100).unwrap(),
+        bob.store.timeline(chat, None, 100).unwrap()
+    );
+    let kind = |person: &Person| person.store.conversation(chat).unwrap().unwrap().kind;
+    assert_eq!(kind(&alice), kind(&bob));
+}
+
+#[test]
+fn changes_that_overtake_their_message_are_not_lost() {
+    let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id(), carol.id()]);
+    bob.pull(&alice, chat);
+    carol.pull(&alice, chat);
+    let message = alice.write(chat, posted("hello"));
+    bob.pull(&alice, chat);
+    let reaction = bob.write(
+        chat,
+        Body::Reacted {
+            target: message.id(),
+            emoji: "🎉".into(),
+            on: true,
+        },
+    );
+
+    // Carol hears about the reaction before the message.
+    assert!(matches!(
+        carol.store.insert(&reaction).unwrap(),
+        Inserted::Applied(_)
+    ));
+    assert!(matches!(
+        carol.store.insert(&message).unwrap(),
+        Inserted::Applied(_)
+    ));
+    let entry = carol.store.entry(message.id()).unwrap().unwrap();
+    assert_eq!(
+        entry.reactions,
+        [Reaction {
+            emoji: "🎉".into(),
+            peers: vec![bob.id()]
+        }]
+    );
+}
+
+#[test]
+fn strangers_and_impostors_are_refused() {
+    let (mut alice, mut bob, mut mallory) = (Person::new(), Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id()]);
+    let other = group(&mut mallory, &[]);
+    bob.pull(&alice, chat);
+
+    // An operation by someone who was never invited.
+    let header = Header {
+        conversation: chat,
+        author: mallory.id(),
+        seq: 1,
+        time: Timestamp::now(),
+    };
+    let op = Op::sign(header, posted("let me in"), &mallory.identity).unwrap();
+    assert_eq!(bob.store.insert(&op).unwrap(), Inserted::Refused);
+
+    // A forged creation of somebody else's group.
+    let forged = Body::GroupCreated {
+        nonce: [0; 16],
+        name: "Mine now".into(),
+        emblem: String::new(),
+        members: vec![],
+    };
+    let op = Op::sign(header, forged, &mallory.identity).unwrap();
+    assert_eq!(alice.store.insert(&op).unwrap(), Inserted::Refused);
+
+    // Changing someone else's message has no effect.
+    let target = alice.say(chat, "original");
+    bob.pull(&alice, chat);
+    bob.write(
+        chat,
+        Body::Edited {
+            target,
+            text: "changed".into(),
+        },
+    );
+    bob.write(chat, Body::Deleted { target });
+    alice.pull(&bob, chat);
+    assert_eq!(alice.texts(chat), ["original"]);
+    assert_eq!(mallory.texts(other), Vec::<String>::new());
+}
+
+#[test]
+fn quotes_stay_within_their_conversation() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    let private = alice.store.open_direct(bob.id()).unwrap();
+    let secret = alice.say(private, "between us");
+    let chat = group(&mut alice, &[bob.id()]);
+    let public = alice.say(chat, "for everybody");
+    let mut quoted = |target| {
+        let body = Body::Posted(Message {
+            text: "look".into(),
+            reply_to: Some(target),
+            ..Message::default()
+        });
+        let id = alice.write(chat, body).id();
+        match alice.store.entry(id).unwrap().unwrap().content {
+            Content::Message { reply, .. } => reply.unwrap().original,
+            other => panic!("not a message: {other:?}"),
+        }
+    };
+    assert_eq!(quoted(public).unwrap().text, "for everybody");
+    assert_eq!(quoted(secret), None);
+}
+
+#[test]
+fn removed_members_lose_their_voice() {
+    let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id(), carol.id()]);
+    bob.pull(&alice, chat);
+    carol.pull(&alice, chat);
+    bob.say(chat, "before");
+    alice.pull(&bob, chat);
+
+    // Only the owner can remove others.
+    carol.write(chat, Body::MemberRemoved { peer: bob.id() });
+    alice.pull(&carol, chat);
+    assert_eq!(
+        alice
+            .store
+            .conversation(chat)
+            .unwrap()
+            .unwrap()
+            .members
+            .len(),
+        3
+    );
+
+    alice.write(chat, Body::MemberRemoved { peer: bob.id() });
+    std::thread::sleep(Duration::from_millis(2));
+    bob.say(chat, "after");
+    alice.pull(&bob, chat);
+    assert_eq!(alice.texts(chat), ["before"]);
+
+    bob.pull(&alice, chat);
+    assert!(!bob.store.conversation(chat).unwrap().unwrap().joined);
+    let refused = bob.store.append(&bob.identity, chat, posted("hello?"));
+    assert!(matches!(refused, Err(StoreError::NotMember)));
+}
+
+#[test]
+fn access_ends_with_membership() {
+    let (mut alice, bob, carol) = (Person::new(), Person::new(), Person::new());
+    let direct = alice.store.open_direct(bob.id()).unwrap();
+    let access = |alice: &Person, chat, who: &Person| alice.store.access(chat, who.id()).unwrap();
+    assert_eq!(access(&alice, direct, &bob), Access::Full);
+    assert_eq!(access(&alice, direct, &alice), Access::Full);
+    assert_eq!(access(&alice, direct, &carol), Access::Nothing);
+
+    let chat = group(&mut alice, &[bob.id()]);
+    assert_eq!(access(&alice, chat, &bob), Access::Full);
+    assert_eq!(access(&alice, chat, &carol), Access::Nothing);
+    let removal = alice.write(chat, Body::MemberRemoved { peer: bob.id() });
+    let left = removal.header().time;
+    assert_eq!(access(&alice, chat, &bob), Access::Until(left));
+    assert!(access(&alice, chat, &bob).covers(left));
+    assert!(!access(&alice, chat, &bob).covers(Timestamp::after(left)));
+    assert_eq!(alice.store.shared_with(bob.id()).unwrap(), [direct, chat]);
+}
+
+#[test]
+fn gaps_are_reported_instead_of_stored() {
+    let (mut alice, mut bob) = (Person::new(), Person::new());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    let first = alice.write(chat, posted("one"));
+    let second = alice.write(chat, posted("two"));
+    assert_eq!(bob.store.insert(&second).unwrap(), Inserted::Gap);
+    assert!(matches!(
+        bob.store.insert(&first).unwrap(),
+        Inserted::Applied(_)
+    ));
+    assert!(matches!(
+        bob.store.insert(&second).unwrap(),
+        Inserted::Applied(_)
+    ));
+    assert_eq!(bob.store.insert(&second).unwrap(), Inserted::Known);
+}
+
+#[test]
+fn search_finds_arabic_and_english() {
+    let mut alice = Person::new();
+    let chat = alice
+        .store
+        .open_direct(PeerId::from_bytes([1; 32]))
+        .unwrap();
+    alice.say(chat, "السلام عليكم يا أَحْمَد");
+    alice.say(chat, "Dinner at Eight?");
+    let edited = alice.say(chat, "obsolete wording");
+    alice.write(
+        chat,
+        Body::Edited {
+            target: edited,
+            text: "current wording".into(),
+        },
+    );
+    let hits = |query: &str| alice.store.search(query, Some(chat), 10).unwrap().len();
+
+    assert_eq!(hits("احمد"), 1);
+    assert_eq!(hits("سلام"), 1);
+    assert_eq!(hits("dinner eight"), 1);
+    assert_eq!(hits("at"), 1);
+    assert_eq!(hits("obsolete"), 0);
+    assert_eq!(hits("wording"), 1);
+    assert_eq!(hits("\" OR 1"), 0);
+    assert_eq!(hits(""), 0);
+}
+
+#[test]
+fn clearing_hides_history_until_something_new_arrives() {
+    let (mut alice, mut bob) = (Person::new(), Person::new());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    alice.say(chat, "old");
+    bob.pull(&alice, chat);
+    alice.store.clear(chat).unwrap();
+    assert!(alice.store.conversation(chat).unwrap().unwrap().hidden);
+    assert_eq!(alice.texts(chat), [""; 0]);
+
+    bob.say(chat, "new");
+    alice.pull(&bob, chat);
+    assert!(!alice.store.conversation(chat).unwrap().unwrap().hidden);
+    assert_eq!(alice.texts(chat), ["new"]);
+}
+
+#[test]
+fn data_survives_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.db");
+    let identity = Identity::generate().unwrap();
+    let peer = PeerId::from_bytes([5; 32]);
+    let chat = {
+        let mut store = Store::open(&path, identity.peer()).unwrap();
+        let profile = Profile {
+            name: "سالم".into(),
+            ..Profile::default()
+        };
+        store
+            .save_peer(peer, &profile, "26.1.2.3:47100".parse().ok())
+            .unwrap();
+        store
+            .save_preferences(
+                peer,
+                &PeerPreferences {
+                    volume: 1.5,
+                    ..PeerPreferences::default()
+                },
+            )
+            .unwrap();
+        let chat = store.open_direct(peer).unwrap();
+        store.append(&identity, chat, posted("kept")).unwrap();
+        chat
+    };
+    let store = Store::open(&path, identity.peer()).unwrap();
+    assert_eq!(store.timeline(chat, None, 10).unwrap().len(), 1);
+    let known = store.peers().unwrap();
+    assert_eq!(known[0].profile.name, "سالم");
+    assert!((known[0].preferences.volume - 1.5).abs() < f32::EPSILON);
+    assert_eq!(known[0].address, "26.1.2.3:47100".parse().ok());
+}
+
+#[test]
+fn history_can_be_read_in_both_directions() {
+    let mut alice = Person::new();
+    let chat = alice.store.open_direct(Person::new().id()).unwrap();
+    for number in 0..10 {
+        alice.say(chat, &number.to_string());
+    }
+    let all = alice.store.timeline(chat, None, 100).unwrap();
+    let older = alice.store.timeline(chat, Some(all[5].time), 3).unwrap();
+    assert_eq!(older, all[2..5]);
+    let newer = alice.store.newer(chat, all[5].time, 3).unwrap();
+    assert_eq!(newer, all[6..9]);
+    assert_eq!(alice.store.newer(chat, all[9].time, 3).unwrap(), []);
+}

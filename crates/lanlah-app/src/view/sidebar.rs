@@ -1,0 +1,466 @@
+//! The list of conversations and people.
+//!
+//! How large a row is says how much it wants attention. The conversation that is
+//! open is the largest one. It takes the place of a title above the messages,
+//! and everything about it unrolls below it.
+
+use iced::Fill;
+use iced::widget::{Column, container};
+use jiff::ZonedDateTime;
+use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::{Content, Entry, Kind, Person};
+
+use super::{
+    COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, standing,
+};
+use crate::app::chat::{self, Chat};
+use crate::app::preferences::{Action, Page};
+use crate::app::{App, FieldName, Menu, Message, Talk};
+use crate::ui::controls::{Side, icon_button, tip};
+use crate::ui::field::Frame;
+use crate::ui::floating::Place;
+use crate::ui::i18n::{self, Counted, Phrase};
+use crate::ui::line::Line;
+use crate::ui::list::{self, Key, List};
+use crate::ui::markup;
+use crate::ui::switchboard::{Contact, Socket};
+use crate::ui::theme::{DISPLAY, LOUD, NAME, size};
+use crate::ui::tile::{Look, Tile};
+use crate::ui::{Element, icons};
+
+type Row<'a> = (Key, Element<'a, Message>);
+
+/// Height of the part above the list.
+const TOP: f32 = 74.0;
+/// The row with everything about the open conversation.
+const DETAILS: Key = Key::MAX - 7;
+/// The heading above people without a conversation.
+const NEARBY: Key = Key::MAX - 8;
+
+pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let query = app.search.text();
+    let query = query.trim();
+    let is_searching = !query.is_empty();
+    let rows = if is_searching {
+        results(app, query)
+    } else {
+        everything(app)
+    };
+    let open = app.current().map(|chat| list::key(chat.info.id.as_bytes()));
+    let is_listed = |key: &Key| rows.iter().any(|(known, _)| known == key);
+    let head = open.filter(is_listed);
+    let plug = head.map(|head| if is_listed(&DETAILS) { DETAILS } else { head });
+    if app.current().is_some() && plug.is_none() {
+        // While searching, the line begins at what is being looked for.
+        socket.set(Contact::Row(TOP - 8.0));
+    }
+    let list = List::new(ui, rows)
+        .scope(u64::from(is_searching))
+        .margin(4.0)
+        .glides()
+        .keep(head)
+        .plug(plug, socket);
+    Column::new()
+        .push(top(app))
+        .push(list)
+        .push(own_card(app))
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+fn top(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let search = field(app, FieldName::Search).map(|field| {
+        let field = field.placeholder(ui.say(Phrase::Search)).framed(Frame {
+            padding: [9.0, 0.0].into(),
+            resting: None,
+            focused: Some(ui.colors.line),
+        });
+        Element::from(field)
+    });
+    let is_open = matches!(app.menu, Some((Menu::New, _)));
+    let new = icon_button(ui, icons::PLUS, 40.0)
+        .selected(is_open)
+        .on_press_at(|area| Message::OpenMenu(Menu::New, Place::Beside(area)));
+    ui.row([
+        icons::SEARCH.view(19.0, ui.colors.muted).into(),
+        search.unwrap_or_else(crate::ui::gap),
+        tip(ui, new, ui.say(Phrase::Add), Side::Bottom),
+    ])
+    .spacing(14.0)
+    .height(TOP)
+    .padding(ui.pad(0.0, 14.0, 0.0, 22.0))
+    .into()
+}
+
+/// The user, whether they want to be reached, and the way to the settings.
+fn own_card(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let availability = Some(app.availability);
+    let name = Line::new(app.name(app.me)).font(NAME).fill(ui.start());
+    let status = Line::new(ui.say(availability_phrase(availability)))
+        .size(size::SMALL)
+        .color(ui.colors.muted)
+        .fill(ui.start());
+    let who = ui
+        .row([
+            standing(app, app.me, 34.0).width(COLUMN).into(),
+            Column::new().push(name).push(status).into(),
+        ])
+        .spacing(14.0);
+    let card = Tile::new(who, Look::row(&ui.colors))
+        .padding(ui.pad(8.0, 8.0, 8.0, 18.0))
+        .width(Fill)
+        .selected(matches!(app.menu, Some((Menu::Availability, _))))
+        .on_press_at(|area| Message::OpenMenu(Menu::Availability, Place::Beside(area)));
+    let open = Message::Preferences(Action::Open(Page::Profile));
+    let settings = icon_button(ui, icons::SLIDERS_HORIZONTAL, 40.0).on_press(open);
+    ui.row([
+        card.into(),
+        tip(ui, settings, ui.say(Phrase::Settings), Side::Top),
+    ])
+    .spacing(2.0)
+    .padding(ui.pad(6.0, 14.0, 14.0, 0.0))
+    .into()
+}
+
+fn everything(app: &App) -> Vec<Row<'_>> {
+    let chats = app.conversations();
+    let mut rows: Vec<Row<'_>> = Vec::new();
+    for chat in &chats {
+        let key = list::key(chat.info.id.as_bytes());
+        if app.open == Some(chat.info.id) {
+            rows.push((key, head(app, chat, false)));
+            if app.shows_details {
+                rows.push((DETAILS, details::view(app, chat)));
+            }
+        } else {
+            rows.push((key, conversation(app, chat)));
+        }
+    }
+    let is_listed = |peer: PeerId| {
+        chats
+            .iter()
+            .any(|chat| matches!(chat.info.kind, Kind::Direct(other) if other == peer))
+    };
+    let others: Vec<&Person> = app
+        .nearby()
+        .into_iter()
+        .filter(|person| !is_listed(person.id))
+        .collect();
+    if !others.is_empty() && !chats.is_empty() {
+        rows.push((NEARBY, heading(app, Phrase::Nearby)));
+    }
+    rows.extend(
+        others
+            .into_iter()
+            .map(|person| (list::key(person.id.as_bytes()), nearby(app, person))),
+    );
+    rows
+}
+
+fn heading(app: &App, phrase: Phrase) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let line = Line::new(ui.say(phrase))
+        .size(size::LOUD)
+        .font(DISPLAY)
+        .color(ui.colors.muted);
+    container(line.fill(ui.start()))
+        .padding(ui.pad(16.0, 20.0, 6.0, 20.0))
+        .into()
+}
+
+/// The conversation that is open. In a small window it lies above the messages
+/// and leads back to the list.
+pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let info = &chat.info;
+    let name = app.conversation_name(info);
+    // Long names are smaller instead of being cut off early.
+    let text_size = match name.chars().count() {
+        0..=15 => size::TITLE,
+        16..=19 => 20.0,
+        _ => size::LOUD,
+    };
+    let name = Line::new(name).size(text_size).font(LOUD).fill(ui.start());
+    let status = match &info.kind {
+        Kind::Direct(peer) => super::availability_text(ui, app.people.get(peer)),
+        Kind::Group { .. } => {
+            let is_around = |peer: &&PeerId| app.availability_of(**peer).is_some();
+            let around = info.members.iter().filter(is_around).count();
+            format!(
+                "{} · {}",
+                Counted::Members.say(ui.lang, info.members.len()),
+                Counted::Online.say(ui.lang, around)
+            )
+        }
+    };
+    let status = Line::new(status)
+        .size(size::SMALL)
+        .color(colors.muted)
+        .fill(ui.start());
+    let unroll = if app.shows_details {
+        icons::CHEVRON_UP
+    } else {
+        icons::CHEVRON_DOWN
+    };
+    let who = ui
+        .row([
+            conversation_letter(app, info, 42.0).width(COLUMN).into(),
+            Column::new().push(name).push(status).into(),
+            unroll.view(20.0, colors.muted).into(),
+        ])
+        .spacing(14.0);
+    let id = info.id;
+    let start = if leads_back { 4.0 } else { 18.0 };
+    let row = Tile::new(who, Look::row(colors))
+        .padding(ui.pad(0.0, 24.0, 4.0, start))
+        .height(HEAD)
+        .width(Fill)
+        .on_press(Message::Talk(Talk::ToggleDetails))
+        .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)));
+    if !leads_back {
+        return row.into();
+    }
+    let icon = if ui.rtl() {
+        icons::ARROW_RIGHT
+    } else {
+        icons::ARROW_LEFT
+    };
+    let back = icon_button(ui, icon, 40.0).on_press(Message::Leave);
+    ui.row([
+        tip(ui, back, ui.say(Phrase::Back), Side::Bottom),
+        row.into(),
+    ])
+    .spacing(6.0)
+    .padding(ui.pad(0.0, 0.0, 0.0, 14.0))
+    .into()
+}
+
+fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let info = &chat.info;
+    let is_loud = info.unread > 0 && !info.muted;
+    let is_somebody_writing = !chat.writers().is_empty();
+    let text = if is_somebody_writing {
+        ui.say(Phrase::Writing).to_owned()
+    } else {
+        summary(app, chat)
+    };
+    let mut parts = Parts {
+        letter: conversation_letter(app, info, letter_size(is_loud)),
+        name: app.conversation_name(info),
+        text,
+        is_live: is_somebody_writing,
+        end: None,
+    };
+    let id = info.id;
+    let tile = if is_loud {
+        loud(app, parts, info.unread)
+    } else {
+        if info.muted {
+            parts.end = Some(icons::BELL_OFF.view(15.0, ui.colors.muted).into());
+        }
+        quiet(app, parts)
+    };
+    tile.on_press(Message::Open(id))
+        .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)))
+        .into()
+}
+
+const fn letter_size(is_loud: bool) -> f32 {
+    if is_loud { 38.0 } else { 24.0 }
+}
+
+/// What a row consists of.
+struct Parts<'a> {
+    letter: crate::ui::letter::Letter,
+    name: String,
+    text: String,
+    /// Whether the text says what is happening right now.
+    is_live: bool,
+    end: Option<Element<'a, Message>>,
+}
+
+/// Something that wants attention.
+fn loud<'a>(app: &'a App, parts: Parts<'a>, count: u32) -> Tile<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let name = Line::new(parts.name)
+        .size(size::LOUD)
+        .font(LOUD)
+        .fill(ui.start());
+    let text = Line::new(parts.text)
+        .size(size::SMALL + 0.5)
+        .color(if parts.is_live {
+            colors.line
+        } else {
+            colors.ink
+        })
+        .fill(ui.start());
+    let count = if count > 99 {
+        "99+".to_owned()
+    } else {
+        count.to_string()
+    };
+    let count = Line::new(count).size(29.0).font(DISPLAY).color(colors.line);
+    let row = ui.row([
+        parts.letter.width(COLUMN).into(),
+        Column::new().push(name).push(text).into(),
+        count.into(),
+    ]);
+    Tile::new(row.spacing(14.0), Look::row(colors))
+        .height(70.0)
+        .padding(ui.pad(0.0, 22.0, 0.0, 18.0))
+        .width(Fill)
+}
+
+/// Something that can wait.
+fn quiet<'a>(app: &'a App, parts: Parts<'a>) -> Tile<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let name = container(Line::new(parts.name).font(NAME)).max_width(158.0);
+    let text = Line::new(parts.text)
+        .size(size::SMALL + 0.5)
+        .color(if parts.is_live {
+            colors.line
+        } else {
+            colors.muted
+        })
+        .fill(ui.start());
+    let texts = ui.row([name.into(), text.into()]).spacing(12.0);
+    let row = [parts.letter.width(COLUMN).into(), texts.into()];
+    let row = ui.row(row.into_iter().chain(parts.end)).spacing(14.0);
+    Tile::new(row, Look::row(colors))
+        .height(48.0)
+        .padding(ui.pad(0.0, 22.0, 0.0, 18.0))
+        .width(Fill)
+}
+
+/// The newest message in a few words.
+fn summary(app: &App, chat: &Chat) -> String {
+    let ui = &app.ui;
+    let info = &chat.info;
+    let Some(preview) = &info.preview else {
+        return match &info.kind {
+            Kind::Direct(peer) => {
+                let availability = app.availability_of(*peer);
+                ui.say(availability_phrase(availability)).to_owned()
+            }
+            Kind::Group { .. } => Counted::Members.say(ui.lang, info.members.len()),
+        };
+    };
+    let text = if preview.text.trim().is_empty() && preview.attachments > 0 {
+        ui.say(Phrase::Attachment).to_owned()
+    } else {
+        markup::plain(&preview.text)
+    };
+    if preview.author == app.me {
+        i18n::attribute(ui.lang, ui.say(Phrase::You), &text)
+    } else if app.is_blocked(preview.author) {
+        ui.say(Phrase::BlockedMessage).to_owned()
+    } else if matches!(info.kind, Kind::Group { .. }) {
+        i18n::attribute(ui.lang, &app.name(preview.author), &text)
+    } else {
+        text
+    }
+}
+
+/// Somebody without a conversation.
+fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let is_favorite = person.preferences.favorite;
+    let parts = Parts {
+        letter: standing(app, person.id, letter_size(false)),
+        name: person.name(),
+        text: ui
+            .say(availability_phrase(person.availability()))
+            .to_owned(),
+        is_live: false,
+        end: is_favorite.then(|| icons::STAR.view(15.0, ui.colors.muted).into()),
+    };
+    let id = person.id;
+    quiet(app, parts)
+        .on_press(Message::Meet(id))
+        .on_menu(move |at| Message::OpenMenu(Menu::Person(id), Place::At(at)))
+        .into()
+}
+
+fn results<'a>(app: &'a App, query: &str) -> Vec<Row<'a>> {
+    let query = query.to_lowercase();
+    let matches = |name: &str| name.to_lowercase().contains(&query);
+
+    let mut rows: Vec<Row<'a>> = Vec::new();
+    let chats = app.conversations();
+    let mut listed = Vec::new();
+    for chat in chats
+        .iter()
+        .filter(|chat| matches(&app.conversation_name(&chat.info)))
+    {
+        if let Kind::Direct(peer) = chat.info.kind {
+            listed.push(peer);
+        }
+        rows.push((list::key(chat.info.id.as_bytes()), conversation(app, chat)));
+    }
+    let people = app.acquaintances();
+    let people = people
+        .iter()
+        .filter(|p| matches(&p.name()) && !listed.contains(&p.id));
+    rows.extend(people.map(|person| (list::key(person.id.as_bytes()), nearby(app, person))));
+
+    let now = ZonedDateTime::now();
+    let hits: Vec<Row<'a>> = app
+        .found
+        .iter()
+        .filter(|entry| !app.is_blocked(entry.author))
+        .filter_map(|entry| Some((chat::key(entry.id), hit(app, entry, &now)?)))
+        .collect();
+    if !hits.is_empty() {
+        rows.push((2, heading(app, Phrase::Messages)));
+        rows.extend(hits);
+    }
+    if rows.is_empty() {
+        rows.push((3, nothing(&app.ui, Phrase::NoResults, None)));
+    }
+    rows
+}
+
+/// A message that matches the search.
+fn hit<'a>(app: &'a App, entry: &Entry, now: &ZonedDateTime) -> Option<Element<'a, Message>> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let chat = app.chats.get(&entry.conversation)?;
+    let Content::Message { text, .. } = &entry.content else {
+        return None;
+    };
+    let time = i18n::short_time(ui.lang, ui.clock, &i18n::local(entry.time), now);
+    let first = ui
+        .row([
+            Line::new(app.conversation_name(&chat.info))
+                .font(NAME)
+                .fill(ui.start())
+                .into(),
+            Line::new(time).size(size::TINY).color(colors.muted).into(),
+        ])
+        .spacing(8.0);
+    let author = if entry.author == app.me {
+        ui.say(Phrase::You).to_owned()
+    } else {
+        app.name(entry.author)
+    };
+    let second = Line::new(i18n::attribute(ui.lang, &author, &markup::plain(text)))
+        .size(size::SMALL + 0.5)
+        .color(colors.muted)
+        .fill(ui.start());
+    let row = Tile::new(
+        Column::new().push(first).push(second).spacing(1.0),
+        Look::row(colors),
+    )
+    .padding(ui.pad(8.0, 22.0, 8.0, 22.0))
+    .width(Fill)
+    .on_press(Message::OpenAt(entry.conversation, entry.id, entry.time));
+    Some(row.into())
+}

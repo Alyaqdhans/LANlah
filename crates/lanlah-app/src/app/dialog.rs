@@ -1,0 +1,228 @@
+//! Dialogs: forms and questions in the middle of the window.
+
+use std::collections::BTreeSet;
+
+use lanlah_engine::Command;
+use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::wire::op::MAX_NAME;
+
+use crate::ui::field::Draft;
+use crate::ui::i18n::Phrase;
+
+/// Longest address that is accepted, in characters.
+const MAX_ADDRESS: usize = 253;
+
+/// What is being asked.
+#[derive(Debug)]
+pub(crate) enum Dialog {
+    /// Start a group.
+    NewGroup {
+        name: Draft,
+        emblem: String,
+        members: BTreeSet<PeerId>,
+    },
+    /// Change how a group looks.
+    EditGroup {
+        group: ConversationId,
+        name: Draft,
+        emblem: String,
+    },
+    /// Bring people into a group.
+    AddPeople {
+        group: ConversationId,
+        members: BTreeSet<PeerId>,
+    },
+    /// Look for somebody at an address.
+    AddAddress { address: Draft },
+    /// Give somebody another name.
+    Nickname { peer: PeerId, name: Draft },
+    /// Make sure.
+    Confirm(Question),
+}
+
+/// Something that cannot be taken back easily.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Question {
+    DeleteMessage(ConversationId, OpId),
+    Leave(ConversationId),
+    Clear(ConversationId),
+    Block(PeerId),
+    RemoveMember(ConversationId, PeerId),
+}
+
+impl Question {
+    /// The question, what happens, and the label of the button.
+    pub(crate) const fn phrases(self) -> (Phrase, Phrase, Phrase) {
+        match self {
+            Self::DeleteMessage(..) => (
+                Phrase::DeleteMessageTitle,
+                Phrase::DeleteMessageText,
+                Phrase::Delete,
+            ),
+            Self::Leave(_) => (
+                Phrase::LeaveGroupTitle,
+                Phrase::LeaveGroupText,
+                Phrase::LeaveGroup,
+            ),
+            Self::Clear(_) => (
+                Phrase::ClearHistoryTitle,
+                Phrase::ClearHistoryHint,
+                Phrase::ClearHistory,
+            ),
+            Self::Block(_) => (Phrase::BlockTitle, Phrase::BlockHint, Phrase::Block),
+            Self::RemoveMember(..) => (
+                Phrase::RemoveMemberTitle,
+                Phrase::RemoveMemberText,
+                Phrase::Remove,
+            ),
+        }
+    }
+}
+
+/// Something the user does in a dialog.
+#[derive(Clone, Debug)]
+pub(crate) enum Action {
+    NewGroup,
+    EditGroup(ConversationId),
+    AddPeople(ConversationId),
+    AddAddress,
+    Nickname(PeerId),
+    Ask(Question),
+    /// Pick or unpick somebody.
+    Toggle(PeerId),
+    Emblem(String),
+    Submit,
+    Close,
+}
+
+impl Dialog {
+    pub(crate) fn new_group() -> Self {
+        Self::NewGroup {
+            name: Draft::new(MAX_NAME),
+            emblem: String::new(),
+            members: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn edit_group(group: ConversationId, name: &str, emblem: &str) -> Self {
+        Self::EditGroup {
+            group,
+            name: Draft::with(MAX_NAME, name),
+            emblem: emblem.to_owned(),
+        }
+    }
+
+    pub(crate) const fn add_people(group: ConversationId) -> Self {
+        Self::AddPeople {
+            group,
+            members: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn add_address() -> Self {
+        Self::AddAddress {
+            address: Draft::new(MAX_ADDRESS),
+        }
+    }
+
+    pub(crate) fn nickname(peer: PeerId, current: &str) -> Self {
+        Self::Nickname {
+            peer,
+            name: Draft::with(MAX_NAME, current),
+        }
+    }
+
+    /// The text field of the dialog.
+    pub(crate) const fn draft(&self) -> Option<&Draft> {
+        match self {
+            Self::NewGroup { name, .. }
+            | Self::EditGroup { name, .. }
+            | Self::Nickname { name, .. }
+            | Self::AddAddress { address: name } => Some(name),
+            Self::AddPeople { .. } | Self::Confirm(_) => None,
+        }
+    }
+
+    /// The people that can be picked and are.
+    pub(crate) const fn members_mut(&mut self) -> Option<&mut BTreeSet<PeerId>> {
+        match self {
+            Self::NewGroup { members, .. } | Self::AddPeople { members, .. } => Some(members),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn emblem_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::NewGroup { emblem, .. } | Self::EditGroup { emblem, .. } => Some(emblem),
+            _ => None,
+        }
+    }
+
+    /// Whether everything necessary has been filled in.
+    pub(crate) fn is_ready(&self) -> bool {
+        match self {
+            Self::NewGroup { name, .. } | Self::EditGroup { name, .. } => !name.is_blank(),
+            Self::AddPeople { members, .. } => !members.is_empty(),
+            Self::AddAddress { address } => is_address(&address.text()),
+            Self::Nickname { .. } | Self::Confirm(_) => true,
+        }
+    }
+}
+
+impl Question {
+    /// What the engine has to do once the user agrees. Blocking somebody is not
+    /// a command of its own.
+    pub(crate) fn command(self, me: PeerId) -> Option<Command> {
+        match self {
+            Self::DeleteMessage(conversation, message) => {
+                Some(Command::Delete(conversation, message))
+            }
+            Self::Leave(group) => Some(Command::RemoveMember(group, me)),
+            Self::Clear(conversation) => Some(Command::Clear(conversation)),
+            Self::RemoveMember(group, peer) => Some(Command::RemoveMember(group, peer)),
+            Self::Block(_) => None,
+        }
+    }
+}
+
+/// Whether text can be an address: a host name or IP address, with or without a
+/// port.
+pub(crate) fn is_address(text: &str) -> bool {
+    let text = text.trim();
+    let is_allowed =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']');
+    !text.is_empty()
+        && text.chars().all(is_allowed)
+        && text.chars().any(|c| c.is_ascii_alphanumeric())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_are_checked() {
+        for good in [
+            "26.1.2.3",
+            " 192.168.1.5:47110 ",
+            "ahmed-pc",
+            "[fd7a::1]:47110",
+            "pc.lan",
+        ] {
+            assert!(is_address(good), "{good}");
+        }
+        for bad in ["", "  ", "hello there", "جهاز", "http://x/", "..."] {
+            assert!(!is_address(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_group_needs_a_name() {
+        let dialog = Dialog::new_group();
+        assert!(!dialog.is_ready());
+        dialog.draft().unwrap().set("  ");
+        assert!(!dialog.is_ready());
+        dialog.draft().unwrap().set("Friends");
+        assert!(dialog.is_ready());
+    }
+}

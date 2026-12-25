@@ -1,0 +1,147 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/lanlah-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+license = "MIT"
+authors = ["Alyaqdhans"]
+repository = "https://github.com/Alyaqdhans/LANlah"
+keywords = ["lan", "chat", "voip", "screen-sharing", "p2p"]
+categories = ["network-programming", "multimedia"]
+readme = "README.md"
+publish = false
+
+[workspace.dependencies]
+# Workspace crates
+lanlah-wire = { path = "crates/lanlah-wire", version = "0.1.0" }
+lanlah-store = { path = "crates/lanlah-store", version = "0.1.0" }
+lanlah-net = { path = "crates/lanlah-net", version = "0.1.0" }
+lanlah-engine = { path = "crates/lanlah-engine", version = "0.1.0" }
+
+# Foundations
+anyhow = "1.0.105"
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+blake3 = "1.8.9"
+bytes = { version = "1.12.2", features = ["serde"] }
+data-encoding = "2.9"
+directories = "6.0"
+postcard = { version = "1.2", default-features = false, features = ["use-std"] }
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_bytes = "0.11"
+serde_json = "1.0"
+thiserror = "2.0.24"
+toml = "0.9.8"
+tracing = "0.1.45"
+tracing-appender = "0.2.6"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+# Async and networking
+if-addrs = "0.16"
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+socket2 = { version = "0.6.7", features = ["all"] }
+tokio = { version = "1.55", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+
+# Persistence
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+# Interface
+emojis = "0.9.1"
+iced = { version = "0.14", default-features = false }
+iced_wgpu = { version = "0.14", default-features = false }
+jiff = "1.1.1"
+lexopt = "0.3.2"
+mimalloc = { version = "3.7", default-features = false }
+open = "5.4.5"
+rfd = "0.18"
+sys-locale = "0.3.2"
+unicode-script = "0.5.8"
+unicode-segmentation = "1.14"
+windows-sys = "0.61"
+
+# Building
+winresource = { version = "0.1.34", default-features = false }
+
+# Development
+proptest = "1.12"
+tempfile = "3.20"
+
+[workspace.lints.rust]
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+cargo = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+
+allow_attributes_without_reason = "warn"
+as_pointer_underscore = "warn"
+assertions_on_result_states = "warn"
+clone_on_ref_ptr = "warn"
+dbg_macro = "warn"
+empty_drop = "warn"
+empty_enum_variants_with_brackets = "warn"
+empty_structs_with_brackets = "warn"
+fn_to_numeric_cast_any = "warn"
+if_then_some_else_none = "warn"
+map_err_ignore = "warn"
+redundant_type_annotations = "warn"
+renamed_function_params = "warn"
+semicolon_outside_block = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+unneeded_field_pattern = "warn"
+unused_result_ok = "warn"
+unwrap_used = "warn"
+
+# Signal processing and pixel maths convert between numeric types constantly;
+# the ranges are bounded by construction there.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+# Transitive duplicates are tracked by cargo-deny instead.
+multiple_crate_versions = "allow"
+# Structured log templates use braces on purpose.
+literal_string_with_formatting_args = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Codecs and signal processing are unusable without optimisation.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Release behaviour without the long link step, for local measurements.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = "none"
+debug = "line-tables-only"

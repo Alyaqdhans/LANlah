@@ -1,0 +1,324 @@
+//! What is on screen.
+//!
+//! Every function in here turns a part of the [`App`] into widgets. Nothing in
+//! here changes anything.
+
+mod conversation;
+mod details;
+mod dialogs;
+mod home;
+mod menus;
+mod post;
+mod settings;
+mod sidebar;
+mod welcome;
+
+use iced::widget::{Column, Space, Stack, container};
+use iced::{Color, Fill, Shrink};
+use lanlah_engine::wire::control::Availability;
+use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
+
+use crate::app::chat::Chat;
+use crate::app::{App, FieldName, Menu, Message, Tone};
+use crate::ui::controls::raised;
+use crate::ui::field::Field;
+use crate::ui::floating::Place;
+use crate::ui::i18n::{self, Phrase};
+use crate::ui::icon::Icon;
+use crate::ui::letter::Letter;
+use crate::ui::line::Line;
+use crate::ui::switchboard::{Connection, Contact, FOOT, Socket, Switchboard};
+use crate::ui::theme::{DISPLAY, MEDIUM, size};
+use crate::ui::tile::{Look, Tile};
+use crate::ui::wire::WIDTH;
+use crate::ui::{Element, Ui, filled, icons};
+
+/// Below this width, the list and the page take turns.
+const NARROW: f32 = 680.0;
+/// Height of the row of the conversation that is open.
+const HEAD: f32 = 84.0;
+/// Width of the column letters stand in.
+const COLUMN: f32 = 44.0;
+/// Distance between the line and the text on the page.
+const INDENT: f32 = 36.0;
+
+/// The whole window.
+pub(crate) fn root(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let main = if app.is_new() {
+        welcome::view(app)
+    } else {
+        main(app)
+    };
+    let mut layers = vec![main];
+    if let Some(form) = &app.form {
+        layers.push(settings::view(app, form));
+    }
+    if let Some(dialog) = &app.dialog {
+        layers.push(dialogs::view(app, dialog));
+    }
+    if let Some((menu, place)) = &app.menu {
+        layers.push(menus::view(app, menu, *place));
+    }
+    if !app.toasts.is_empty() {
+        layers.push(toasts(app));
+    }
+
+    let colors = ui.colors;
+    let everything = container(Stack::with_children(layers))
+        .width(Fill)
+        .height(Fill)
+        .style(move |_| container::Style {
+            background: Some(colors.sheet.into()),
+            text_color: Some(colors.ink),
+            ..container::Style::default()
+        });
+    #[cfg(feature = "remote")]
+    let everything = crate::remote::Puppet::new(everything.into(), app.window);
+    Element::new(everything)
+}
+
+fn is_narrow(app: &App) -> bool {
+    app.width() < NARROW
+}
+
+fn main(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let socket = Socket::default();
+    if is_narrow(app) {
+        let Some(chat) = app.current() else {
+            return sidebar::view(app, socket);
+        };
+        socket.set(Contact::Title(HEAD));
+        let page = conversation::with_title(app, chat);
+        let switchboard = Switchboard::new(ui, None, page, socket);
+        return switchboard.connection(connection(app, chat)).into();
+    }
+    let list = sidebar::view(app, socket.clone());
+    let Some(chat) = app.current() else {
+        let page = home::view(app, socket.clone());
+        return Switchboard::new(ui, Some(list), page, socket).into();
+    };
+    let page = conversation::page(app, chat);
+    Switchboard::new(ui, Some(list), page, socket)
+        .connection(connection(app, chat))
+        .into()
+}
+
+/// Whether anybody hears what the user writes.
+fn connection(app: &App, chat: &Chat) -> Connection {
+    let others = chat.info.members.iter().filter(|peer| **peer != app.me);
+    let is_somebody_there = others
+        .clone()
+        .any(|peer| app.availability_of(*peer).is_some());
+    let is_cut = !is_somebody_there || !chat.info.joined;
+    let last_heard = others
+        .filter_map(|peer| app.people.get(peer))
+        .map(|person| person.last_seen)
+        .max()
+        .unwrap_or_default();
+    let unheard = |post: &&crate::app::chat::Post| {
+        post.entry.author == app.me && post.text().is_some() && post.entry.time > last_heard
+    };
+    Connection {
+        is_cut,
+        waiting: if is_cut {
+            chat.posts.iter().rev().take(20).filter(unheard).count()
+        } else {
+            0
+        },
+        sent: app.sent,
+    }
+}
+
+/// Short notes above the place where reading ends.
+fn toasts(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let toasts = app.toasts.iter().map(|toast| {
+        let (icon, color) = match toast.tone {
+            Tone::Good => (icons::CIRCLE_CHECK, colors.good),
+            Tone::Bad => (icons::CIRCLE_ALERT, colors.bad),
+        };
+        let content = ui
+            .row([
+                icon.view(19.0, color).into(),
+                Line::new(&*toast.text).font(MEDIUM).into(),
+            ])
+            .spacing(12.0);
+        let tile = Tile::new(content, Look::row(colors))
+            .padding([12.0, 18.0])
+            .on_press(Message::DismissToast(toast.id));
+        let line = container(Space::new().width(Fill).height(WIDTH)).style(filled(color));
+        raised(ui, Column::new().push(tile).push(line).width(Shrink)).into()
+    });
+    container(Column::with_children(toasts).spacing(8.0).align_x(ui.end()))
+        .width(Fill)
+        .height(Fill)
+        .align_x(ui.end())
+        .align_y(iced::Bottom)
+        .padding(ui.pad(20.0, 28.0, FOOT + 72.0, 20.0))
+        .into()
+}
+
+/// A text field with what all of them have in common. Without a draft there is
+/// nothing to edit and nothing is shown.
+fn field(app: &App, name: FieldName) -> Option<Field<'_, Message>> {
+    let field = Field::new(app.draft(name)?, app.ui.rtl(), app.ui.field())
+        .id(name.id())
+        .on_edit(Message::Edited(name))
+        .on_submit(Message::Submitted(name))
+        .on_menu(move |at| Message::OpenMenu(Menu::Field(name), Place::At(at)));
+    Some(field)
+}
+
+/// The name of an availability.
+const fn availability_phrase(availability: Option<Availability>) -> Phrase {
+    match availability {
+        Some(Availability::Online) => Phrase::Online,
+        Some(Availability::Idle) => Phrase::Idle,
+        Some(Availability::Busy) => Phrase::Busy,
+        Some(Availability::Hidden) => Phrase::Hidden,
+        None => Phrase::Offline,
+    }
+}
+
+/// Whether somebody can be reached, or when that was last the case.
+fn availability_text(ui: &Ui, person: Option<&Person>) -> String {
+    let availability = person.and_then(Person::availability);
+    match person {
+        Some(person) if availability.is_none() && person.last_seen.as_millis() > 0 => {
+            format!(
+                "{} {}",
+                ui.say(Phrase::LastSeen),
+                i18n::ago(ui.lang, person.last_seen)
+            )
+        }
+        _ => ui.say(availability_phrase(availability)).to_owned(),
+    }
+}
+
+/// What a kind of network is called.
+const fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
+    match kind {
+        NetworkKind::Loopback => ui.say(Phrase::KindLoopback),
+        NetworkKind::Local => ui.say(Phrase::KindLocal),
+        NetworkKind::Tailscale => "Tailscale",
+        NetworkKind::ZeroTier => "ZeroTier",
+        NetworkKind::Tunnel => ui.say(Phrase::KindTunnel),
+        NetworkKind::Radmin => "Radmin VPN",
+        NetworkKind::Hamachi => "Hamachi",
+        NetworkKind::Virtual => ui.say(Phrase::KindVirtual),
+    }
+}
+
+/// Something that can be done.
+struct Deed {
+    icon: Icon,
+    phrase: Phrase,
+    message: Message,
+    /// Whether it destroys something.
+    is_bad: bool,
+}
+
+impl Deed {
+    const fn new(icon: Icon, phrase: Phrase, message: Message) -> Self {
+        Self {
+            icon,
+            phrase,
+            message,
+            is_bad: false,
+        }
+    }
+
+    const fn bad(icon: Icon, phrase: Phrase, message: Message) -> Self {
+        Self {
+            icon,
+            phrase,
+            message,
+            is_bad: true,
+        }
+    }
+
+    /// As a row of a menu.
+    fn in_menu<'a>(self, ui: &Ui) -> Element<'a, Message> {
+        let (mark, text) = self.colors(ui);
+        let icon = self.icon.view(18.0, mark);
+        entry(ui, icon, ui.say(self.phrase), text)
+            .on_press(self.message)
+            .into()
+    }
+
+    /// As a row of the list, where the icon takes the place of a letter.
+    fn in_list<'a>(self, ui: &Ui) -> Element<'a, Message> {
+        let (mark, text) = self.colors(ui);
+        listed(ui, self.icon, ui.say(self.phrase), mark, text)
+            .on_press(self.message)
+            .into()
+    }
+
+    const fn colors(&self, ui: &Ui) -> (Color, Color) {
+        if self.is_bad {
+            (ui.colors.bad, ui.colors.bad)
+        } else {
+            (ui.colors.muted, ui.colors.ink)
+        }
+    }
+}
+
+/// A row of a menu with something in front of its label.
+fn entry<'a>(
+    ui: &Ui,
+    front: impl Into<Element<'a, Message>>,
+    label: &str,
+    color: Color,
+) -> Tile<'a, Message> {
+    let label = Line::new(label).color(color).fill(ui.start());
+    let front = container(front).center_x(22.0);
+    let row = ui.row([front.into(), label.into()]).spacing(12.0);
+    Tile::new(row, Look::row(&ui.colors))
+        .height(38.0)
+        .padding([0.0, 18.0])
+        .width(Fill)
+}
+
+/// A row of the list with an icon in the column of the letters.
+fn listed<'a>(ui: &Ui, icon: Icon, label: &str, mark: Color, text: Color) -> Tile<'a, Message> {
+    let label = Line::new(label).color(text).fill(ui.start());
+    let icon = container(icon.view(18.0, mark)).center_x(COLUMN);
+    let row = ui.row([icon.into(), label.into()]).spacing(14.0);
+    Tile::new(row, Look::row(&ui.colors))
+        .height(38.0)
+        .padding([0.0, 18.0])
+        .width(Fill)
+}
+
+/// Somebody's letter. On the line if they are around.
+fn standing(app: &App, peer: PeerId, size: f32) -> Letter {
+    let availability = app.availability_of(peer);
+    Letter::person(&app.ui, &app.name(peer), size).standing(&app.ui, availability)
+}
+
+/// The letter of a conversation, or its emblem.
+fn conversation_letter(app: &App, conversation: &Conversation, size: f32) -> Letter {
+    match &conversation.kind {
+        Kind::Direct(peer) => standing(app, *peer, size),
+        Kind::Group { name, emblem, .. } => Letter::group(&app.ui, name, emblem, size).level(),
+    }
+}
+
+/// Says that there is nothing to see, and what to do about it.
+fn nothing<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Element<'a, Message> {
+    let colors = &ui.colors;
+    let title = Line::new(ui.say(title))
+        .size(size::LOUD)
+        .font(DISPLAY)
+        .color(colors.muted)
+        .fill(ui.start());
+    let mut content = Column::new().push(title).spacing(4.0);
+    if let Some(hint) = hint {
+        content = content.push(ui.hint(hint));
+    }
+    container(content).padding([16.0, 20.0]).into()
+}
