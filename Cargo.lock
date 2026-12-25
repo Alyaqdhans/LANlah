@@ -1930,7 +1930,6 @@ name = "lanlah-app"
 version = "0.2.0"
 dependencies = [
  "anyhow",
- "bytemuck",
  "emojis",
  "iced",
  "iced_wgpu",

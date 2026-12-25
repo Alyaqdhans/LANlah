@@ -22,7 +22,6 @@ remote = []
 
 [dependencies]
 anyhow.workspace = true
-bytemuck.workspace = true
 emojis.workspace = true
 iced = { workspace = true, features = [
     "advanced",

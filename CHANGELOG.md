@@ -15,7 +15,7 @@ Talk to each other.
 - Microphone and speakers can be changed while talking, and an unplugged one is replaced at once
 - Missed calls are noted in the conversation
 - A page in the settings for all of this
-- Light enough to stay next to a game: in a voice with four people, LANlah takes about 5 % of a single processor core, and less than 2 % while it is minimised
+- Light enough to stay next to a game: in a voice with four people, LANlah takes about 6 % of a single processor core, and half of that while another window is in front
 - For contributors: building needs CMake now, and `libasound2-dev` on Debian and Ubuntu
 
 ## 0.1.0

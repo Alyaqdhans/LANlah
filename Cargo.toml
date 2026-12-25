@@ -60,7 +60,6 @@ sonora = "0.3.0"
 rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Interface
-bytemuck = "1.25"
 emojis = "0.9.1"
 iced = { version = "0.14", default-features = false }
 iced_wgpu = { version = "0.14", default-features = false }

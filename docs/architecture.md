@@ -70,8 +70,7 @@ LANlah uses [iced](https://iced.rs), which redraws on the graphics adapter and o
 - mirrored layouts ([`row.rs`](../crates/lanlah-app/src/ui/row.rs))
 - a list that keeps its place while messages arrive above and below ([`list.rs`](../crates/lanlah-app/src/ui/list.rs))
 - the line and everything that hangs on it ([`switchboard.rs`](../crates/lanlah-app/src/ui/switchboard.rs), [`wire.rs`](../crates/lanlah-app/src/ui/wire.rs))
-- opening exactly the graphics adapter the user picked ([`render`](../crates/lanlah-app/src/render/mod.rs))
-- drawing all icons and lines of a picture in one go instead of interrupting the graphics adapter for every layer, which takes up to a fifth less work ([`shapes.rs`](../crates/lanlah-app/src/render/shapes.rs))
+- opening exactly the graphics adapter the user picked ([`render.rs`](../crates/lanlah-app/src/render.rs))
 
 How loud somebody is changes twenty times a second. That does not go through the application. The thread that receives it writes it down, and whatever swings with the voice reads it when the next picture is drawn ([`loudness.rs`](../crates/lanlah-app/src/ui/loudness.rs)).
 
