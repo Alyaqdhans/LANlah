@@ -56,6 +56,8 @@ struct Session {
     discoverable: bool,
     /// When they were last asked about a conversation.
     asked: HashMap<ConversationId, Instant>,
+    /// Where they say they take part, whether or not they may.
+    voice: Option<Participation>,
 }
 
 /// Entries that changed while handling a batch of operations.
@@ -568,6 +570,9 @@ impl Actor {
         participation: Option<Participation>,
     ) -> Result<(), StoreError> {
         let peer = link.peer();
+        if let Some(session) = self.sessions.get_mut(&peer) {
+            session.voice = participation;
+        }
         let mut allowed = None;
         if let Some(participation) = participation {
             let id = participation.conversation;
@@ -582,6 +587,29 @@ impl Actor {
                 .is_some_and(|conversation| conversation.muted);
         let outcomes = self.voices.moved(link, allowed, is_quiet);
         self.follow(outcomes)
+    }
+
+    /// The members of a conversation may have changed. Whoever is gone leaves its
+    /// voice as well, and whoever is new learns who is there.
+    fn check_voice(&mut self, conversation: ConversationId) -> Result<(), StoreError> {
+        let is_here = |participation: &Participation| participation.conversation == conversation;
+        if let Some(own) = self.voices.participation().filter(is_here) {
+            if self.store.access(conversation, self.me)? == Access::Full {
+                self.tell_members(conversation, &Control::Voice(Some(own)))?;
+            } else {
+                let outcomes = self.voices.leave();
+                self.follow(outcomes)?;
+            }
+        }
+        let others: Vec<_> = self
+            .sessions
+            .values()
+            .filter_map(|session| Some((session.link.clone(), session.voice.filter(is_here)?)))
+            .collect();
+        for (link, participation) in others {
+            self.move_voice(&link, Some(participation))?;
+        }
+        Ok(())
     }
 
     // --- The network ----------------------------------------------------------
@@ -643,6 +671,7 @@ impl Actor {
             greeted: false,
             discoverable: false,
             asked: HashMap::new(),
+            voice: None,
         };
         self.sessions.insert(peer, session);
         let shared = self.store.shared_with(peer)?;
@@ -985,8 +1014,11 @@ impl Actor {
         Ok(())
     }
 
-    fn show_touched(&self, id: ConversationId, touched: Touched) -> Result<(), StoreError> {
+    fn show_touched(&mut self, id: ConversationId, touched: Touched) -> Result<(), StoreError> {
         self.show_conversation(id)?;
+        if touched.membership {
+            self.check_voice(id)?;
+        }
         if touched.added.len() > RELOAD {
             self.emit(Event::Reload(id));
             return Ok(());

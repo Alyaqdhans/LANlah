@@ -55,8 +55,11 @@ impl Encoder {
         if let Err(error) = self.opus.set_bitrate(Bitrate::Bits(bitrate as i32)) {
             tracing::warn!(%error, bitrate, "the bitrate cannot be used");
         }
-        // Takes effect with the next packet.
-        self.length = length;
+        if self.length != length {
+            // Opus only knows certain lengths, and what waits may not fit any.
+            self.waiting.clear();
+            self.length = length;
+        }
     }
 
     /// Adds a block that was recorded at the given time.

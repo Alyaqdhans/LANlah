@@ -451,6 +451,26 @@ mod tests {
     }
 
     #[test]
+    fn everything_can_be_changed_while_talking() {
+        let (mut from, mut to) = (desk(plain()), desk(plain()));
+        let mut voice = tone(500.0, 0.3);
+        let mut heard = Vec::new();
+        for step in 0..600 {
+            if step % 7 == 0 {
+                from.configure(Settings {
+                    packet: Duration::from_millis([10, 20, 40, 60][step / 7 % 4]),
+                    bitrate: [16_000, 64_000, 128_000][step / 7 % 3],
+                    ..plain()
+                });
+            }
+            from.record(voice(), &mut |packet| to.receive(1, 1, &packet));
+            heard.push(to.play());
+        }
+        let quiet = heard[100..].iter().filter(|b| decibels(b) < -30.0).count();
+        assert!(quiet < 25, "{quiet} blocks are missing");
+    }
+
+    #[test]
     fn nothing_is_sent_while_muted() {
         let mut desk = desk(plain());
         let mut voice = tone(500.0, 0.3);

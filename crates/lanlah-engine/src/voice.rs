@@ -189,10 +189,20 @@ impl Switchboard {
         let report = {
             let (audience, events) = (Arc::clone(&audience), events.clone());
             let before = Mutex::new(None);
+            let was_silent = AtomicBool::new(false);
             move |heard| {
                 let Some(event) = report(&audience, &before, heard) else {
                     return;
                 };
+                if let Event::Levels { own, others } = &event {
+                    // Nobody has to hear again and again that nothing is heard.
+                    let is_silent = std::iter::once(own)
+                        .chain(others.iter().map(|(_, level)| level))
+                        .all(|level| level.loudness < 0.02 && !level.is_talking);
+                    if was_silent.swap(is_silent, Ordering::Relaxed) && is_silent {
+                        return;
+                    }
+                }
                 // The interface may already be gone while quitting.
                 drop(events.send(event));
             }

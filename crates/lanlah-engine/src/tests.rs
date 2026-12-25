@@ -546,16 +546,18 @@ fn a_group_has_a_voice_to_join_and_leave() {
     anna.send(Command::CreateGroup {
         name: "Band".to_owned(),
         emblem: String::new(),
-        members: vec![bob.me, carol.me],
+        members: vec![bob.me],
     });
     let group = anna.opened();
-    for member in [&mut bob, &mut carol] {
-        member.conversation(|conversation| conversation.id == group);
-    }
+    bob.conversation(|conversation| conversation.id == group);
 
     anna.send(Command::JoinVoice(group));
     bob.voices(|voices| voices.others.len() == 1 && voices.calls.is_empty());
     bob.send(Command::JoinVoice(group));
+    anna.voices(|voices| voices.others.len() == 1);
+    // Whoever is new in the group learns who is already talking.
+    anna.send(Command::AddMembers(group, vec![carol.me]));
+    carol.voices(|voices| voices.others.len() == 2 && voices.calls.is_empty());
     carol.send(Command::JoinVoice(group));
     anna.hears_only(&["B", "C"]);
     bob.hears_only(&["A", "C"]);
@@ -568,10 +570,10 @@ fn a_group_has_a_voice_to_join_and_leave() {
     carol.send(Command::Deafen(false));
     anna.hears_only(&["B", "C"]);
 
-    // Somebody whose client dies disappears after a while; until then they are
-    // shown as gone for the moment.
+    // Whoever is removed from the group leaves its voice as well.
     let gone = bob.me;
-    drop(bob.engine.take());
+    anna.send(Command::RemoveMember(group, gone));
+    bob.voices(|voices| voices.own.is_none() && voices.others.is_empty());
     anna.voices(|voices| voices.others.iter().all(|(peer, ..)| *peer != gone));
     anna.hears_only(&["C"]);
     anna.send(Command::LeaveVoice);
