@@ -10,7 +10,7 @@ Thank you for wanting to help. Bug reports, ideas, translations and code are all
 
 ## Setting up
 
-You need [Rust](https://rustup.rs), which picks the right version by itself, and a C compiler: the Visual Studio Build Tools on Windows, the Command Line Tools on macOS, `build-essential` on Debian and Ubuntu.
+You need [Rust](https://rustup.rs), which picks the right version by itself, [CMake](https://cmake.org), and a C compiler: the Visual Studio Build Tools on Windows, the Command Line Tools on macOS, `build-essential` and `libasound2-dev` on Debian and Ubuntu.
 
 ```sh
 cargo run                                                    # start LANlah

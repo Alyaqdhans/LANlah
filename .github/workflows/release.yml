@@ -132,6 +132,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the sound library
+        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev
       - run: cargo build --release --locked --package lanlah-app
       - name: Pack
         run: |
@@ -140,7 +142,6 @@ jobs:
           packaging/linux/build.sh "$VERSION" dist target/release/lanlah
       - name: Try every package
         run: |
-          sudo apt-get update --quiet
           sudo apt-get install --yes --no-install-recommends desktop-file-utils appstream ./dist/*.deb
           test "$(lanlah --version)" = "lanlah $VERSION"
           desktop-file-validate /usr/share/applications/lanlah.desktop

@@ -37,6 +37,8 @@
 	<string>Copyright (c) 2026 Alyaqdhans</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>LANlah finds people on your networks and talks to them directly.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Others hear you when you join a voice or call somebody.</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 </dict>
