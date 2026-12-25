@@ -124,6 +124,8 @@ struct Shape {
 #[derive(Default)]
 pub(super) struct Pointer {
     shape: Option<Shape>,
+    /// Whether anybody may see it.
+    pub(super) is_shown: bool,
     /// Where it is, unless it is hidden.
     pub(super) place: Option<(i32, i32)>,
     /// Where it is painted at the moment.
@@ -165,7 +167,8 @@ impl Pointer {
         canvas: &Sheet,
         easel: &Easel,
     ) -> Result<(), VideoError> {
-        let (Some(shape), Some(place)) = (&self.shape, self.place) else {
+        let place = self.place.filter(|_| self.is_shown);
+        let (Some(shape), Some(place)) = (&self.shape, place) else {
             return Ok(());
         };
         let Some(area) = overlap(place, shape.size, picture.size) else {
@@ -221,6 +224,12 @@ impl Pointer {
                 Some(&raw const part),
             );
         }
+    }
+
+    /// Everything belongs to another graphics adapter now.
+    pub(super) fn reset(&mut self) {
+        self.shape = None;
+        self.painted = None;
     }
 
     /// The picture was replaced, so the pointer is not painted any more.

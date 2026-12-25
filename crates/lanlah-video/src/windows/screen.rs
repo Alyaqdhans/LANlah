@@ -43,6 +43,8 @@ pub(super) struct Screen {
     source: Option<Source>,
     picture: Option<Picture>,
     pointer: Pointer,
+    /// Whether the picture is another one although the screen has not changed.
+    is_retouched: bool,
     gpu: Rc<Gpu>,
     easel: Easel,
     failures: u32,
@@ -134,6 +136,7 @@ impl Screen {
             source,
             picture: None,
             pointer: Pointer::default(),
+            is_retouched: false,
             easel: Easel::new(&gpu)?,
             gpu,
             failures: 0,
@@ -147,7 +150,7 @@ impl Screen {
             self.gpu = Gpu::open(&adapter)?;
             self.easel = Easel::new(&self.gpu)?;
             self.picture = None;
-            self.pointer = Pointer::default();
+            self.pointer.reset();
         }
         self.source = Source::open(&self.gpu, &output)?;
         Ok(())
@@ -205,7 +208,8 @@ impl Screen {
         }
         self.pointer
             .paint(&picture.texture, &picture.canvas, &self.easel)?;
-        Ok(true)
+        // Nobody has to know that it moves if nobody can see it.
+        Ok(has_changed || self.pointer.is_shown)
     }
 }
 
@@ -290,6 +294,9 @@ impl Picture {
 
 impl Capture for Screen {
     fn next(&mut self, patience: Duration) -> Result<bool, VideoError> {
+        if std::mem::take(&mut self.is_retouched) {
+            return Ok(true);
+        }
         let Some(source) = self.source.take() else {
             match self.reopen() {
                 Ok(()) if self.source.is_some() => self.failures = 0,
@@ -332,6 +339,20 @@ impl Capture for Screen {
         let _ = unsafe { source.duplication.ReleaseFrame() };
         self.source = Some(source);
         result
+    }
+
+    fn show_pointer(&mut self, is_shown: bool) {
+        let was_shown = std::mem::replace(&mut self.pointer.is_shown, is_shown);
+        if let Some(picture) = self.picture.as_ref().filter(|_| was_shown != is_shown) {
+            self.pointer.wipe(&picture.texture);
+            let result = self
+                .pointer
+                .paint(&picture.texture, &picture.canvas, &self.easel);
+            if let Err(error) = result {
+                tracing::debug!(%error, "the pointer cannot be painted");
+            }
+            self.is_retouched = true;
+        }
     }
 
     fn image(&self) -> Option<Image<'_>> {

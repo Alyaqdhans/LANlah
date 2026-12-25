@@ -241,7 +241,12 @@ impl Worker {
 
     fn handle(&mut self, message: &Message) {
         match message {
-            Message::Fidelity(fidelity) => self.fidelity = *fidelity,
+            Message::Fidelity(fidelity) => {
+                self.fidelity = *fidelity;
+                if let Some(capture) = &mut self.capture {
+                    capture.show_pointer(fidelity.has_pointer);
+                }
+            }
             Message::Order(number, order) => {
                 let Some(layer) = self.layers.get_mut(*number) else {
                     return;
@@ -280,7 +285,9 @@ impl Worker {
     /// Takes a picture and has it encoded for every layer that is due.
     fn shoot(&mut self) -> Result<(), VideoError> {
         if self.capture.is_none() {
-            self.capture = Some(capture::open(&self.target)?);
+            let mut capture = capture::open(&self.target)?;
+            capture.show_pointer(self.fidelity.has_pointer);
+            self.capture = Some(capture);
         }
         let Some(capture) = &mut self.capture else {
             return Ok(());

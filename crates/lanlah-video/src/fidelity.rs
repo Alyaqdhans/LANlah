@@ -29,6 +29,8 @@ pub struct Fidelity {
     pub bits: Option<u32>,
     /// What to keep when there is not enough room.
     pub focus: Focus,
+    /// Whether the mouse pointer can be seen.
+    pub has_pointer: bool,
 }
 
 impl Default for Fidelity {
@@ -38,6 +40,7 @@ impl Default for Fidelity {
             rate: 60,
             bits: None,
             focus: Focus::default(),
+            has_pointer: true,
         }
     }
 }

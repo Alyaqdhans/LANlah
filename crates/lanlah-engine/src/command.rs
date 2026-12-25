@@ -8,7 +8,7 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::Timestamp;
 
 use crate::settings::Settings;
-use crate::{Fidelity, Size, Target};
+use crate::{Size, Target};
 
 /// Which part of a conversation to load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,10 +117,9 @@ pub enum Command {
     TryMicrophone(bool),
     /// Look for microphones and speakers.
     ListDevices,
-    /// Show something to everybody in the voice of the user.
-    StartShow(Target, Fidelity),
-    /// Change how good that is at most.
-    ChangeShow(Fidelity),
+    /// Show something to everybody in the voice of the user, instead of whatever
+    /// is shown. The settings say how good it is.
+    StartShow(Target),
     /// Show nothing any more.
     EndShow,
     /// Watch what somebody shows. Says how large it is shown, in pixels, and can

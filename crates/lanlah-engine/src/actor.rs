@@ -22,7 +22,7 @@ use tokio::time::Instant;
 use crate::settings::Settings;
 use crate::shows::{Cue, REHEARSAL, Theatre};
 use crate::voice::{Outcome, Switchboard};
-use crate::{Command, Connection, Event, Fidelity, Notice, Part, Paths, Person, Ready};
+use crate::{Command, Connection, Event, Notice, Part, Paths, Person, Ready};
 use crate::{Target, VERSION, VideoError, files};
 
 /// Entries loaded at a time.
@@ -401,8 +401,7 @@ impl Actor {
             Command::PressToTalk(is_held) => self.voices.audio().press(is_held),
             Command::TryMicrophone(is_trying) => self.voices.audio().test(is_trying),
             Command::ListDevices => self.voices.audio().list(),
-            Command::StartShow(target, fidelity) => self.start_show(target, fidelity)?,
-            Command::ChangeShow(fidelity) => self.theatre.set_fidelity(fidelity),
+            Command::StartShow(target) => self.start_show(target)?,
             Command::EndShow => self.end_show()?,
             Command::WatchShow(peer, room) => {
                 if let Some(session) = self.sessions.get(&peer)
@@ -436,6 +435,9 @@ impl Actor {
         if before.voice != self.settings.voice {
             let voice = self.settings.voice.to_audio();
             self.voices.audio().configure(voice);
+        }
+        if before.show != self.settings.show {
+            self.theatre.set_fidelity(self.settings.show.to_video());
         }
         Ok(())
     }
@@ -675,14 +677,14 @@ impl Actor {
 
     // --- Shows ----------------------------------------------------------------
 
-    fn start_show(&mut self, target: Target, fidelity: Fidelity) -> Result<(), StoreError> {
+    fn start_show(&mut self, target: Target) -> Result<(), StoreError> {
         let Some(own) = self.voices.participation() else {
             return Ok(());
         };
         self.end_show()?;
         let subject = match target {
-            Target::Scenery { .. } => Subject::Screen,
-            _ => Subject::Window,
+            Target::Window(_) => Subject::Window,
+            _ => Subject::Screen,
         };
         let since = Timestamp::now();
         let show = Show {
@@ -692,6 +694,7 @@ impl Actor {
             subject,
             has_sound: false,
         };
+        let fidelity = self.settings.show.to_video();
         if let Err(error) = self.theatre.start(show, target, fidelity) {
             let error = VideoError::Broken(error.to_string());
             self.emit(Event::Notice(Notice::ShowFailed(error)));

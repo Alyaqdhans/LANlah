@@ -9,6 +9,7 @@ use std::time::Duration;
 
 pub use lanlah_audio::Key;
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
+use lanlah_video::Fidelity;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +25,8 @@ pub struct Settings {
     pub chat: Chat,
     /// How voices are recorded and played.
     pub voice: Voice,
+    /// How good it is what others see of the own screen.
+    pub show: Show,
     /// How the window is drawn.
     pub graphics: Graphics,
     /// How other people are found.
@@ -342,6 +345,79 @@ impl Default for Voice {
     }
 }
 
+/// What a show has to be good at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Focus {
+    /// Whatever suits what is shown at the moment.
+    #[default]
+    Automatic,
+    /// Everything can be read.
+    Text,
+    /// Everything moves smoothly.
+    Motion,
+}
+
+/// How good it is what others see of the own screen.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Show {
+    /// What it has to be good at.
+    pub focus: Focus,
+    /// Height of the pictures at most. Zero leaves it as it is.
+    pub height: u16,
+    /// Pictures per second at most.
+    pub rate: u16,
+    /// Megabits per second at most. Zero finds a good value.
+    pub bitrate: u16,
+    /// Whether others see the mouse pointer.
+    pub pointer: bool,
+}
+
+impl Show {
+    /// Heights that are offered.
+    pub const HEIGHTS: [u16; 4] = [720, 1080, 1440, 0];
+    /// Rates that are offered, in pictures per second.
+    pub const RATES: [u16; 4] = [15, 30, 60, 120];
+    /// Limits that are offered, in megabits per second.
+    pub const BITRATES: [u16; 6] = [0, 3, 6, 12, 25, 50];
+
+    /// Puts values that make no sense back into their limits.
+    fn restrain(&mut self) {
+        if self.height != 0 {
+            self.height = self.height.clamp(180, 4320);
+        }
+        self.rate = self.rate.clamp(1, 240);
+        self.bitrate = self.bitrate.min(500);
+    }
+
+    pub(crate) fn to_video(&self) -> Fidelity {
+        Fidelity {
+            height: (self.height != 0).then(|| self.height.into()),
+            rate: self.rate.into(),
+            bits: (self.bitrate != 0).then(|| u32::from(self.bitrate) * 1_000_000),
+            focus: match self.focus {
+                Focus::Automatic => lanlah_video::Focus::Automatic,
+                Focus::Text => lanlah_video::Focus::Sharpness,
+                Focus::Motion => lanlah_video::Focus::Motion,
+            },
+            has_pointer: self.pointer,
+        }
+    }
+}
+
+impl Default for Show {
+    fn default() -> Self {
+        Self {
+            focus: Focus::default(),
+            height: 1080,
+            rate: 60,
+            bitrate: 0,
+            pointer: true,
+        }
+    }
+}
+
 /// A graphics adapter as the user picked it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Adapter {
@@ -451,6 +527,7 @@ impl Settings {
             appearance: table(&mut root, "appearance", &mut is_damaged),
             chat: table(&mut root, "chat", &mut is_damaged),
             voice: table(&mut root, "voice", &mut is_damaged),
+            show: table(&mut root, "show", &mut is_damaged),
             graphics: table(&mut root, "graphics", &mut is_damaged),
             network: table(&mut root, "network", &mut is_damaged),
         };
@@ -460,6 +537,7 @@ impl Settings {
             .scale
             .clamp(*scales.start(), *scales.end());
         settings.voice.restrain();
+        settings.show.restrain();
         (settings, is_damaged)
     }
 
@@ -492,6 +570,8 @@ mod tests {
         settings.voice.microphone = Some("wasapi:{0.0.1}".to_owned());
         settings.voice.threshold = Some(-45);
         settings.voice.activation = Activation::Key;
+        settings.show.height = 0;
+        settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
         settings.network.manual.push("26.1.2.3".to_owned());
         assert_eq!(Settings::from_toml(&settings.to_toml()), (settings, false));
@@ -524,5 +604,19 @@ mod tests {
         let (settings, is_damaged) = Settings::from_toml("appearance.scale = 9");
         assert_eq!(settings.appearance.scale, 75);
         assert!(!is_damaged);
+    }
+
+    #[test]
+    fn shows_are_as_good_as_the_settings_say() {
+        let usual = Show::default().to_video();
+        assert_eq!(
+            (usual.height, usual.rate, usual.bits),
+            (Some(1080), 60, None)
+        );
+        let (settings, _) = Settings::from_toml("show = { height = 0, rate = 9999, bitrate = 3 }");
+        let video = settings.show.to_video();
+        assert_eq!((video.height, video.rate), (None, 240));
+        assert_eq!(video.bits, Some(3_000_000));
+        assert!(video.has_pointer);
     }
 }

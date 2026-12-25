@@ -14,7 +14,7 @@ use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::settings::{Activation, Noise};
 use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
-use crate::{Fidelity, Hardware, Notice, PeerPreferences, Scenery, Settings, Shows, Size};
+use crate::{Hardware, Notice, PeerPreferences, Scenery, Settings, Shows, Size};
 use crate::{Surroundings, Target, Viewer, Voices};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -721,12 +721,12 @@ fn meeting() -> (Client, Client, Client, ConversationId) {
 #[test]
 fn everybody_in_a_voice_can_watch_a_show() {
     let (mut anna, mut bob, mut carol, group) = meeting();
-    let fidelity = Fidelity {
-        height: Some(720),
-        rate: 30,
-        ..Fidelity::default()
-    };
-    anna.send(Command::StartShow(DUNES, fidelity));
+    for client in [&mut anna, &mut bob] {
+        client.settings.show.height = 720;
+        client.settings.show.rate = 30;
+        client.send(Command::Configure(Box::new(client.settings.clone())));
+    }
+    anna.send(Command::StartShow(DUNES));
     let own = anna.shows(|shows| shows.own.is_some()).own.unwrap();
     assert_eq!(own.conversation, group);
     let shown = [(anna.me, own)];
@@ -757,7 +757,7 @@ fn everybody_in_a_voice_can_watch_a_show() {
     anna.shows(|shows| shows.audience.is_empty());
 
     // Two people can show something at the same time.
-    bob.send(Command::StartShow(DUNES, fidelity));
+    bob.send(Command::StartShow(DUNES));
     anna.shows(|shows| shows.others.len() == 1);
     let on_annas_screen = anna.watch(bob.me, 180);
     let on_bobs_screen = bob.watch(anna.me, 180);
@@ -777,7 +777,7 @@ fn a_show_survives_a_new_connection() {
     bob.voices(|voices| !voices.calls.is_empty());
     bob.send(Command::JoinVoice(chat));
     bob.voices(|voices| voices.own.is_some());
-    anna.send(Command::StartShow(DUNES, Fidelity::default()));
+    anna.send(Command::StartShow(DUNES));
     bob.shows(|shows| shows.others.len() == 1);
     let viewer = bob.watch(anna.me, 180);
     next_picture(&viewer, 180, 0);

@@ -33,7 +33,8 @@ pub use lanlah_store::{
     Content, Conversation, Entry, Kind, Original, PeerPreferences, Preview, Quote, Reaction,
 };
 pub use lanlah_video::{
-    Colours, Fidelity, Figures, Focus, Format, Planes, Scenery, Size, Target, VideoError, Viewer,
+    Catalogue, Colours, Figures, Format, Offer, Planes, Scenery, Size, Source, Target, VideoError,
+    Viewer,
 };
 pub use lanlah_wire as wire;
 

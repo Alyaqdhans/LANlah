@@ -31,6 +31,9 @@ pub(crate) trait Capture {
     /// Returns whether it has.
     fn next(&mut self, patience: Duration) -> Result<bool, VideoError>;
 
+    /// Shows or hides the mouse pointer, where there is one.
+    fn show_pointer(&mut self, _is_shown: bool) {}
+
     /// The newest picture, if there has been any.
     fn image(&self) -> Option<Image<'_>>;
 

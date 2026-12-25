@@ -176,7 +176,6 @@ impl Feed {
         }))?;
         let session = pool.CreateCaptureSession(&item)?;
         // Older versions of Windows do not know these.
-        let _ = session.SetIsCursorCaptureEnabled(true);
         let _ = session.SetIsBorderRequired(false);
         let _ = session.SetIncludeSecondaryWindows(true);
         session.StartCapture()?;
@@ -312,6 +311,10 @@ impl Capture for Feed {
                 return Ok(false);
             }
         }
+    }
+
+    fn show_pointer(&mut self, is_shown: bool) {
+        let _ = self.session.SetIsCursorCaptureEnabled(is_shown);
     }
 
     fn image(&self) -> Option<Image<'_>> {
