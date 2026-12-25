@@ -39,14 +39,15 @@ pub(crate) fn start(folder: &Path) -> anyhow::Result<()> {
         .init();
 
     let report = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |panic| {
+    lanlah_shield::install(move |panic| {
         let place = panic.location().map(ToString::to_string);
-        tracing::error!(
-            place,
-            "crashed: {}",
-            panic.payload_as_str().unwrap_or("no reason given")
-        );
-        report(panic);
-    }));
+        let reason = panic.payload_as_str().unwrap_or("no reason given");
+        if lanlah_shield::is_shielded() {
+            tracing::warn!(place, "somebody has sent something strange: {reason}");
+        } else {
+            tracing::error!(place, "crashed: {reason}");
+            report(panic);
+        }
+    });
     Ok(())
 }

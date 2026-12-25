@@ -13,6 +13,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use lanlah_shield::shielded;
 
 use crate::codec::{self, Decode, VideoError};
 use crate::format::Format;
@@ -331,9 +332,14 @@ impl Worker {
                 }
             },
         };
-        let picture = match decoder.decode(&arrival.data, is_last.then_some(arrival.size)) {
+        let shown = is_last.then_some(arrival.size);
+        let panicked = || VideoError::Broken("the decoder has panicked".to_owned());
+        let result = shielded(|| decoder.decode(&arrival.data, shown));
+        let picture = match result.unwrap_or_else(|| Err(panicked())) {
             Ok(picture) => picture,
             Err(error) => {
+                // Nobody knows what state it is in.
+                shielded(|| drop(decoder));
                 tracing::debug!(%error, number = arrival.number, "a picture is damaged");
                 // The next ones build on it.
                 self.last = None;

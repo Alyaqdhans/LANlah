@@ -17,6 +17,7 @@ publish = false
 
 [workspace.dependencies]
 # Workspace crates
+lanlah-shield = { path = "crates/lanlah-shield", version = "0.3.0" }
 lanlah-wire = { path = "crates/lanlah-wire", version = "0.3.0" }
 lanlah-store = { path = "crates/lanlah-store", version = "0.3.0" }
 lanlah-net = { path = "crates/lanlah-net", version = "0.3.0" }
@@ -175,7 +176,8 @@ opt-level = 2
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+# Panics end the program, except where decoders work, see `lanlah-shield`.
+panic = "unwind"
 strip = "symbols"
 
 # Release behaviour without the long link step, for local measurements.

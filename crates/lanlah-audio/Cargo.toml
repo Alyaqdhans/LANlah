@@ -15,6 +15,7 @@ publish.workspace = true
 [dependencies]
 bytes.workspace = true
 cpal.workspace = true
+lanlah-shield.workspace = true
 neteq.workspace = true
 nnnoiseless.workspace = true
 opus.workspace = true

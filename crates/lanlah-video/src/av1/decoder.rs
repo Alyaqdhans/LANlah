@@ -1,7 +1,6 @@
 //! Decodes with rav1d.
 
 use std::sync::Arc;
-use std::thread;
 
 use rav1d::{PixelLayout, PlanarImageComponent, Rav1dError, Settings};
 
@@ -25,9 +24,10 @@ fn broken(error: Rav1dError) -> VideoError {
 
 impl Decoder {
     pub(crate) fn new() -> Result<Self, VideoError> {
-        let cores = thread::available_parallelism().map_or(1, |count| count.get() / 2);
         let mut settings = Settings::new();
-        settings.set_n_threads(cores.clamp(1, 4) as u32);
+        // Threads of its own could end without anybody noticing. One is fast enough: it
+        // takes three milliseconds for a picture that takes two with four of them.
+        settings.set_n_threads(1);
         // Pictures come out at once instead of waiting for others.
         settings.set_max_frame_delay(1);
         settings.set_frame_size_limit(MOST_PIXELS);

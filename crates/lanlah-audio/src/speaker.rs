@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use lanlah_shield::shielded;
 use neteq::{
     AudioFrame, Config, NetEq, OutputSpeechType, RtpHeader, RtpPacketInfo, SdpAudioFormat,
 };
@@ -125,8 +126,7 @@ impl Speaker {
             .replace(session)
             .is_some_and(|before| before != session)
         {
-            self.jitter = jitter(self.channels, self.least);
-            self.before = (0, 0);
+            self.begin_again();
         }
         let header = RtpHeader {
             marker_bit: false,
@@ -136,16 +136,30 @@ impl Speaker {
             ssrc: session,
         };
         let info = RtpPacketInfo::new(&header, None);
-        if let Err(error) = self.jitter.insert_packet(&header, &packet.data, info) {
-            tracing::debug!(%error, "a piece of sound was refused");
+        match shielded(|| self.jitter.insert_packet(&header, &packet.data, info)) {
+            Some(Ok(())) => {}
+            Some(Err(error)) => tracing::debug!(%error, "a piece of sound was refused"),
+            None => self.begin_again(),
         }
+    }
+
+    /// Forgets everything that has arrived.
+    fn begin_again(&mut self) {
+        let old = std::mem::replace(&mut self.jitter, jitter(self.channels, self.least));
+        // After a failure, nobody knows what state it is in.
+        shielded(|| drop(old));
+        self.before = (0, 0);
     }
 
     /// Adds the next block to a mix.
     pub(crate) fn play(&mut self, mix: &mut Mix) {
-        if let Err(error) = self.jitter.get_audio(&mut self.frame, None) {
-            tracing::debug!(%error, "a sound could not be played");
+        let played = shielded(|| self.jitter.get_audio(&mut self.frame, None));
+        if !matches!(played, Some(Ok(_))) {
+            tracing::debug!("a sound could not be played");
             self.meter.add(&[0.0; BLOCK], false);
+            if played.is_none() {
+                self.begin_again();
+            }
             return;
         }
         // One channel is in the middle. The first one also stands for how loud

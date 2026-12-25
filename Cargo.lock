@@ -1986,6 +1986,7 @@ dependencies = [
  "iced_wgpu",
  "jiff",
  "lanlah-engine",
+ "lanlah-shield",
  "lexopt",
  "mimalloc",
  "open",
@@ -2009,6 +2010,7 @@ dependencies = [
  "bytes",
  "cpal",
  "dispatch2",
+ "lanlah-shield",
  "libc",
  "neteq",
  "nnnoiseless",
@@ -2068,6 +2070,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lanlah-shield"
+version = "0.3.0"
+
+[[package]]
 name = "lanlah-store"
 version = "0.3.0"
 dependencies = [
@@ -2088,6 +2094,7 @@ dependencies = [
  "bytes",
  "dispatch2",
  "futures-util",
+ "lanlah-shield",
  "libaom-sys",
  "libc",
  "objc2 0.6.5",

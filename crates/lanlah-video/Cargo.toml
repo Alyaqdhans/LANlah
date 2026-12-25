@@ -14,6 +14,7 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
+lanlah-shield.workspace = true
 libaom-sys.workspace = true
 rav1d.workspace = true
 thiserror.workspace = true
