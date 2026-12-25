@@ -152,6 +152,8 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 
 **Voices break up.** Press a letter and look at the numbers. If a lot is lost or made up, the network is the reason, often a weak Wi-Fi. If somebody else in your home fills the connection, voices arrive late, and there is little LANlah can do about that.
 
+**I hear both, but they do not hear each other.** Voices go straight from one computer to the other. Two people who have no network in common do not reach each other, even if you reach both. Meet on the same virtual network.
+
 **It says that LANlah is already running.** Two copies cannot share a folder. Look for the other window.
 
 **The window stays black or flickers.** Start it with another graphics interface: open `settings.toml` in the settings folder and write `backend = "open-gl"` below `[graphics]`.
