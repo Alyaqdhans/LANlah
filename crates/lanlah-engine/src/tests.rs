@@ -104,6 +104,18 @@ impl Client {
         Self::open(self.home, self.settings)
     }
 
+    /// Another client of the same person, as if this one had crashed.
+    fn reborn(&self) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let identity = |home: &TempDir| Paths::within(home.path()).identity();
+        let place = identity(&home);
+        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+        std::fs::copy(identity(&self.home), place).unwrap();
+        let again = Self::open(home, self.settings.clone());
+        assert_eq!(again.me, self.me);
+        again
+    }
+
     fn send(&self, command: Command) {
         self.engine.as_ref().unwrap().send(command);
     }
@@ -514,6 +526,31 @@ fn a_call_is_answered_and_ends_for_both() {
         entry.content,
         Content::Event(Body::Called { seconds: Some(_) })
     ));
+}
+
+#[test]
+fn whoever_crashes_in_a_call_can_come_back() {
+    let (mut anna, mut bob, chat) = acquaintances();
+    anna.send(Command::JoinVoice(chat));
+    bob.voices(|voices| !voices.calls.is_empty());
+    bob.send(Command::JoinVoice(chat));
+    anna.hears_only(&["B"]);
+
+    // For Anna, the old connection is still fine when the new client appears.
+    std::thread::sleep(Duration::from_secs(5));
+    let mut again = bob.reborn();
+    again.send(Command::OpenDirect(anna.me));
+    again.meet(&anna);
+    again.online(anna.me);
+    drop(bob);
+    let is_lost = |voices: &Voices| voices.others.iter().any(|(_, _, is_lost)| *is_lost);
+    anna.voices(is_lost);
+    let friend = anna.me;
+    again.voices(|voices| voices.calls == [friend]);
+    again.send(Command::JoinVoice(chat));
+    anna.voices(|voices| voices.others.len() == 1 && !is_lost(voices));
+    anna.hears_only(&["B"]);
+    again.hears_only(&["A"]);
 }
 
 #[test]

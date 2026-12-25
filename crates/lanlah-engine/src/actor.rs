@@ -673,7 +673,11 @@ impl Actor {
             asked: HashMap::new(),
             voice: None,
         };
-        self.sessions.insert(peer, session);
+        if self.sessions.insert(peer, session).is_some() {
+            // They have started again. Whether they still take part in a voice is
+            // for them to say.
+            self.voices.lose(peer);
+        }
         let shared = self.store.shared_with(peer)?;
         self.compare(peer, &shared)
     }

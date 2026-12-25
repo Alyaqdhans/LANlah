@@ -27,7 +27,7 @@ LANlah finds the people on your network and connects you to them directly. That 
 - **Arabic and English**, including a fully mirrored layout and text that mixes both.
 - **Private.** Every connection is encrypted, also against future quantum computers, and everybody proves who they are with a key that never leaves their computer.
 - **Lets you choose the graphics adapter**, like a game does. On a laptop, the integrated one saves battery.
-- **Light.** The installer is 9 MB, and while nothing happens LANlah uses no processor time. It can stay open next to a game.
+- **Light.** The installer is 10 MB, and while nothing happens LANlah uses no processor time. It can stay open next to a game.
 - Runs on **Windows, macOS and Linux**.
 
 [Screen sharing](https://github.com/Alyaqdhans/LANlah/milestone/3) and [files](https://github.com/Alyaqdhans/LANlah/milestone/4) come next, one version at a time.
