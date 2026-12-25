@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::time::Duration;
 
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_foundation::{
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
+};
 use objc2_core_media::{
     CMFormatDescription, CMSampleBuffer, CMTime,
     CMVideoFormatDescriptionGetH264ParameterSetAtIndex,
@@ -20,11 +22,12 @@ use objc2_core_video::{
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
-    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_ExpectedFrameRate,
-    kVTCompressionPropertyKey_MaxKeyFrameInterval, kVTCompressionPropertyKey_ProfileLevel,
-    kVTCompressionPropertyKey_RealTime, kVTCompressionPropertyKey_TransferFunction,
-    kVTCompressionPropertyKey_YCbCrMatrix, kVTEncodeFrameOptionKey_ForceKeyFrame,
-    kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
+    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_DataRateLimits,
+    kVTCompressionPropertyKey_ExpectedFrameRate, kVTCompressionPropertyKey_MaxKeyFrameInterval,
+    kVTCompressionPropertyKey_ProfileLevel, kVTCompressionPropertyKey_RealTime,
+    kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix,
+    kVTEncodeFrameOptionKey_ForceKeyFrame, kVTProfileLevel_H264_High_AutoLevel,
+    kVTProfileLevel_HEVC_Main_AutoLevel,
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
 
@@ -102,12 +105,10 @@ impl Encode for Encoder {
 
     fn set_bits(&mut self, bits: u32) -> Result<(), VideoError> {
         self.recipe.bits = bits;
-        let Some(inner) = &self.inner else {
-            return Ok(());
-        };
-        // SAFETY: A plain constant.
-        let key = unsafe { kVTCompressionPropertyKey_AverageBitRate };
-        inner.set(key, &CFNumber::new_i64(bits.into()))
+        match &self.inner {
+            Some(inner) => inner.set_bits(bits),
+            None => Ok(()),
+        }
     }
 }
 
@@ -159,12 +160,11 @@ impl Inner {
         let session = open(&exit, recipe, codec)?;
         let inner = Self { session, exit };
         let rate = CFNumber::new_i32(recipe.rate.max(1).cast_signed());
-        let bits = CFNumber::new_i64(recipe.bits.into());
         // SAFETY: Plain constants. All values are of the kinds that the names ask for.
         unsafe {
             inner.set(kVTCompressionPropertyKey_RealTime, CFBoolean::new(true))?;
             inner.set(kVTCompressionPropertyKey_ProfileLevel, profile)?;
-            inner.set(kVTCompressionPropertyKey_AverageBitRate, &bits)?;
+            inner.set_bits(recipe.bits)?;
             for (name, value) in [
                 (
                     kVTCompressionPropertyKey_AllowFrameReordering,
@@ -201,6 +201,26 @@ impl Inner {
         // SAFETY: Whoever calls this gives a value of the right kind.
         let status = unsafe { VTSessionSetProperty(&self.session, name, Some(value)) };
         check(status, &name.to_string())
+    }
+
+    /// Says how many bits there are in a second on average, and that no second may have
+    /// more than half as many again.
+    fn set_bits(&self, bits: u32) -> Result<(), VideoError> {
+        let bits = i64::from(bits);
+        let most = [bits * 3 / 2 / 8, 1].map(CFNumber::new_i64);
+        let most = CFArray::from_retained_objects(&most);
+        // SAFETY: Plain constants.
+        let (average, limits) = unsafe {
+            (
+                kVTCompressionPropertyKey_AverageBitRate,
+                kVTCompressionPropertyKey_DataRateLimits,
+            )
+        };
+        self.set(average, &CFNumber::new_i64(bits))?;
+        if let Err(error) = self.set(limits, most.as_opaque()) {
+            tracing::debug!(%error, "an encoder knows no limits");
+        }
+        Ok(())
     }
 
     fn encode(&self, surface: &Surface, time: u64, is_start: bool) -> Result<bool, VideoError> {

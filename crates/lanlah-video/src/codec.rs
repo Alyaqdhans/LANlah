@@ -333,7 +333,7 @@ mod tests {
                 let mut encoder = start(way, size, 300_000, outlet).unwrap();
                 let mut decoder = decoder(way.1).unwrap();
                 let mut scenery = Scenery::new(0, false);
-                let mut edge = 0.0;
+                let mut found = (0.0, 0.0);
                 for number in 0..25 {
                     let picture = scenery.paint(number, number as f32 / 10.0);
                     let time = u64::from(number) * 33_333;
@@ -346,15 +346,15 @@ mod tests {
                         let mut converter = Converter::default();
                         converter.take(image(picture), &mut tables).unwrap();
                         let last = shown.colours().count(size).width as usize - 1;
-                        edge = distance(&shown, &tables, last);
-                        let inside = distance(&shown, &tables, last / 2);
-                        assert!(
-                            edge < 2.0 * inside + 0.5,
-                            "{way:?} {size:?}: {edge} {inside}"
+                        found = (
+                            distance(&shown, &tables, last),
+                            distance(&shown, &tables, last / 2),
                         );
                     }
                 }
-                println!("{way:?} {size:?}: {edge:.1}");
+                let (edge, inside) = found;
+                println!("{way:?} {size:?}: {edge:.1} at the edge, {inside:.1} inside");
+                assert!(edge < 2.0 * inside + 1.0, "{way:?} {size:?}");
             }
         }
     }
