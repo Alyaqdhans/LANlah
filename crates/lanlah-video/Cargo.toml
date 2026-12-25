@@ -12,21 +12,38 @@ categories.workspace = true
 readme.workspace = true
 publish.workspace = true
 
-[features]
-# Encodes and decodes with the processor where the system cannot do it. Always on
-# where there is no other way.
-software = ["dep:openh264", "dep:openh264-sys2"]
-
 [dependencies]
 bytes.workspace = true
-openh264 = { workspace = true, optional = true }
-openh264-sys2 = { workspace = true, optional = true }
+libaom-sys.workspace = true
+rav1d.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+yuv.workspace = true
 
-[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
-openh264.workspace = true
-openh264-sys2.workspace = true
+[target.'cfg(windows)'.dependencies]
+windows-numerics.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Foundation",
+    "Graphics_Capture",
+    "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+]
 
 [lints]
 workspace = true

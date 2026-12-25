@@ -12,12 +12,12 @@ use std::time::Duration;
 
 use lanlah_net::{Link, Parcel, Pilot, View};
 use lanlah_video::{
-    Arrival, Fidelity, LAYERS, Order, Shot, Size, Studio, StudioEvent, Target, VideoError, Viewer,
-    ViewerEvent,
+    Arrival, Fidelity, Format, Formats, LAYERS, Order, Shot, Size, Studio, StudioEvent, Target,
+    VideoError, Viewer, ViewerEvent, known_formats,
 };
 use lanlah_wire::control::{Control, Show, Watching};
 use lanlah_wire::id::PeerId;
-use lanlah_wire::show::{Caption, Codec};
+use lanlah_wire::show::{Caption, Codec, Codecs};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -46,6 +46,32 @@ pub struct Shows {
     pub others: Vec<(PeerId, Show)>,
     /// What the user watches. Every viewer always has the newest picture.
     pub watched: Vec<(PeerId, Arc<Viewer>)>,
+}
+
+/// Something that the engine has to take care of.
+#[derive(Debug)]
+pub(crate) enum Cue {
+    /// A show of the user cannot go on.
+    Ended(u32, VideoError),
+    /// What somebody shows cannot be decoded.
+    Unreadable(PeerId),
+}
+
+/// The name that a format has on the network.
+const fn codec(format: Format) -> Codec {
+    match format {
+        Format::Av1 => Codec::Av1,
+        Format::Hevc => Codec::Hevc,
+        Format::H264 => Codec::H264,
+    }
+}
+
+/// The formats among some codecs.
+fn formats(codecs: Codecs) -> Formats {
+    let formats = Format::ALL.into_iter();
+    formats
+        .filter(|format| codecs.has(codec(*format)))
+        .collect()
 }
 
 /// Tells an interface that there is a new picture.
@@ -103,7 +129,7 @@ impl Audience {
             time: picture.time.as_micros() as u64,
             width: picture.size.width as u16,
             height: picture.size.height as u16,
-            codec: Codec::H264,
+            codec: codec(picture.format),
         }
         .encode();
         for seat in self.seats().values_mut() {
@@ -152,6 +178,10 @@ impl Gallery {
         let Some(caption) = Caption::decode(parcel.label) else {
             return;
         };
+        let known = |format: &Format| codec(*format) == caption.codec;
+        let Some(format) = Format::ALL.into_iter().find(known) else {
+            return;
+        };
         // Pictures that nobody has asked for are not even looked at.
         if let Some(exhibit) = self.exhibits().get(&peer)
             && exhibit.watching.show == caption.show
@@ -161,6 +191,8 @@ impl Gallery {
                 number: caption.number,
                 is_start: caption.is_start,
                 time: Duration::from_micros(caption.time),
+                size: Size::new(caption.width.into(), caption.height.into()),
+                format,
                 data: parcel.content,
             });
         }
@@ -170,8 +202,8 @@ impl Gallery {
 /// What people in a voice show each other.
 pub(crate) struct Theatre {
     events: mpsc::UnboundedSender<Event>,
-    /// Tells the engine that a show cannot go on.
-    ended: mpsc::UnboundedSender<(u32, VideoError)>,
+    /// Tells the engine about everything it has to take care of.
+    stage: mpsc::UnboundedSender<Cue>,
     bell: Bell,
     own: Option<Production>,
     gallery: Arc<Gallery>,
@@ -181,12 +213,12 @@ pub(crate) struct Theatre {
 impl Theatre {
     pub(crate) fn new(
         events: mpsc::UnboundedSender<Event>,
-        ended: mpsc::UnboundedSender<(u32, VideoError)>,
+        stage: mpsc::UnboundedSender<Cue>,
         bell: Bell,
     ) -> Self {
         Self {
             events,
-            ended,
+            stage,
             bell,
             own: None,
             gallery: Arc::default(),
@@ -220,11 +252,11 @@ impl Theatre {
             show: show.id,
             seats: Mutex::default(),
         });
-        let (seats, ended) = (Arc::clone(&audience), self.ended.clone());
+        let (seats, stage) = (Arc::clone(&audience), self.stage.clone());
         let studio = Studio::open(target, fidelity, move |event| match event {
             StudioEvent::Shot(picture) => seats.deliver(&picture),
             // The engine may already be gone while quitting.
-            StudioEvent::Ended(error) => drop(ended.send((show.id, error))),
+            StudioEvent::Ended(error) => drop(stage.send(Cue::Ended(show.id, error))),
             _ => {}
         })?;
         self.own = Some(Production {
@@ -358,9 +390,19 @@ impl Theatre {
                 sides.max().map_or(0, u32::from)
             };
             let room = Size::new(side(|w| w.width), side(|w| w.height));
+            let formats = watching
+                .iter()
+                .map(|(seat, _)| formats(seat.watching.codecs))
+                .reduce(Formats::shared)
+                .unwrap_or_default();
             let views = watching.iter().map(|(_, view)| **view);
             let bits = own.pilots[layer].steer(now.into_std(), views, most) as u32;
-            own.studio.order(layer, Some(Order { bits, room }));
+            let order = Order {
+                bits,
+                room,
+                formats,
+            };
+            own.studio.order(layer, Some(order));
             let is_due = own.fresh[layer].is_none_or(|time| now - time > FRESH);
             if is_due && std::mem::take(&mut own.wants_start[layer]) {
                 own.fresh[layer] = Some(now);
@@ -404,6 +446,7 @@ impl Theatre {
             width: side(room.width),
             height: side(room.height),
             hears: true,
+            codecs: known_formats().iter().map(codec).collect(),
         };
         let mut exhibits = self.gallery.exhibits();
         if let Some(exhibit) = exhibits.get_mut(&peer) {
@@ -413,10 +456,13 @@ impl Theatre {
             }
             return;
         }
-        let (bell, answer, id) = (self.bell.clone(), link.clone(), show.id);
+        let (bell, stage) = (self.bell.clone(), self.stage.clone());
+        let (answer, id) = (link.clone(), show.id);
         let viewer = Viewer::open(move |event| match event {
             ViewerEvent::Painted => (bell.0)(),
             ViewerEvent::Lost => answer.send(&Control::Refresh(id)),
+            // The engine may already be gone while quitting.
+            ViewerEvent::Broken(_) => drop(stage.send(Cue::Unreadable(peer))),
             _ => {}
         });
         match viewer {
@@ -428,6 +474,15 @@ impl Theatre {
                 self.announce();
             }
             Err(error) => tracing::error!(%error, "there is no thread for a show"),
+        }
+    }
+
+    /// Tells somebody again which formats the user can watch, because one of them
+    /// has turned out not to work.
+    pub(crate) fn ask_again(&self, link: &Link) {
+        if let Some(exhibit) = self.gallery.exhibits().get_mut(&link.peer()) {
+            exhibit.watching.codecs = known_formats().iter().map(codec).collect();
+            link.send(&Control::Watch(Some(exhibit.watching)));
         }
     }
 
@@ -500,6 +555,15 @@ fn arrange(layer: usize, share: f64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_format_has_a_name_on_the_network() {
+        let all: Codecs = Format::ALL.into_iter().map(codec).collect();
+        assert_eq!(formats(all).iter().count(), Format::ALL.len());
+        let some = [Codec::Av1, Codec::H264].into_iter().collect();
+        let names: Vec<_> = formats(some).iter().map(Format::name).collect();
+        assert_eq!(names, ["AV1", "H.264"]);
+    }
 
     #[test]
     fn whoever_is_far_behind_gets_lighter_pictures() {

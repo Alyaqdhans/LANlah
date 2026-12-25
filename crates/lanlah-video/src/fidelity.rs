@@ -3,14 +3,16 @@
 
 use std::time::{Duration, Instant};
 
-use crate::codec::Recipe;
+use crate::codec::{Content, Recipe};
 use crate::picture::Size;
 
 /// What matters most in a show.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Focus {
-    /// Everything can be read, even if it moves less often.
+    /// Whatever suits what is shown at the moment.
     #[default]
+    Automatic,
+    /// Everything can be read, even if it moves less often.
     Sharpness,
     /// Everything moves smoothly, even if it is less sharp.
     Motion,
@@ -46,8 +48,8 @@ const PLENTY: f64 = 0.16;
 const MOST: f64 = 60e6;
 /// Below this many bits for every pixel, movement falls apart.
 const POOR: f64 = 0.035;
-/// Letters do not move, so they need fewer bits.
-const POOR_STILL: f64 = 0.02;
+/// Letters do not move, so they need far fewer bits.
+const POOR_STILL: f64 = 0.006;
 /// How much better things must be before more is tried.
 const MARGIN: f64 = 1.5;
 /// How long they have to be better.
@@ -91,11 +93,12 @@ impl Tailor {
         source: Size,
         room: Size,
         fidelity: &Fidelity,
+        content: Content,
         bits: u32,
     ) -> Recipe {
         let full = fidelity.size(source, room);
         let needs = |step: usize| {
-            let (size, rate, poor) = Self::leave_out(step, full, fidelity);
+            let (size, rate, poor) = Self::leave_out(step, full, fidelity, content);
             size.pixels() as f64 * f64::from(rate) * poor
         };
         let bits_now = f64::from(bits);
@@ -112,18 +115,28 @@ impl Tailor {
         } else {
             self.better = None;
         }
-        let (size, rate, _) = Self::leave_out(self.step, full, fidelity);
-        Recipe { size, rate, bits }
+        let (size, rate, _) = Self::leave_out(self.step, full, fidelity, content);
+        Recipe {
+            size,
+            rate,
+            bits,
+            content,
+        }
     }
 
-    fn leave_out(step: usize, full: Size, fidelity: &Fidelity) -> (Size, u32, f64) {
-        match fidelity.focus {
-            Focus::Motion => {
+    fn leave_out(
+        step: usize,
+        full: Size,
+        fidelity: &Fidelity,
+        content: Content,
+    ) -> (Size, u32, f64) {
+        match content {
+            Content::Lively => {
                 let shrink = |side: u32| (f64::from(side) * SIZES[step]).round() as u32;
                 let size = full.within(Size::new(shrink(full.width), shrink(full.height)));
                 (size, fidelity.rate, POOR)
             }
-            Focus::Sharpness => {
+            Content::Still => {
                 let rate = (f64::from(fidelity.rate) * RATES[step]).round() as u32;
                 (full, rate.clamp(1, 240), POOR_STILL)
             }
@@ -138,12 +151,9 @@ mod tests {
     const SCREEN: Size = Size::new(2560, 1440);
     const ANYWHERE: Size = Size::new(9999, 9999);
 
-    fn fit(focus: Focus, bits: u32, room: Size) -> Recipe {
-        let fidelity = Fidelity {
-            focus,
-            ..Fidelity::default()
-        };
-        Tailor::default().fit(Instant::now(), SCREEN, room, &fidelity, bits)
+    fn fit(content: Content, bits: u32, room: Size) -> Recipe {
+        let fidelity = Fidelity::default();
+        Tailor::default().fit(Instant::now(), SCREEN, room, &fidelity, content, bits)
     }
 
     #[test]
@@ -163,20 +173,20 @@ mod tests {
 
     #[test]
     fn nobody_gets_more_than_they_can_show() {
-        let recipe = fit(Focus::Motion, 20_000_000, Size::new(1000, 600));
+        let recipe = fit(Content::Lively, 20_000_000, Size::new(1000, 600));
         assert_eq!(recipe.size, Size::new(1000, 562));
-        let recipe = fit(Focus::Motion, 20_000_000, ANYWHERE);
+        let recipe = fit(Content::Lively, 20_000_000, ANYWHERE);
         assert_eq!((recipe.size, recipe.rate), (Size::new(1920, 1080), 60));
     }
 
     #[test]
     fn text_stays_sharp_and_games_stay_fluid() {
-        let motion = fit(Focus::Motion, 2_000_000, ANYWHERE);
+        let motion = fit(Content::Lively, 2_000_000, ANYWHERE);
         assert_eq!((motion.size, motion.rate), (Size::new(960, 540), 60));
-        let text = fit(Focus::Sharpness, 1_000_000, ANYWHERE);
-        assert_eq!((text.size, text.rate), (Size::new(1920, 1080), 15));
+        let text = fit(Content::Still, 400_000, ANYWHERE);
+        assert_eq!((text.size, text.rate), (Size::new(1920, 1080), 30));
         // Even next to nothing leads to something.
-        let least = fit(Focus::Motion, 1, ANYWHERE);
+        let least = fit(Content::Lively, 1, ANYWHERE);
         assert_eq!(least.size, Size::new(480, 270));
     }
 
@@ -184,14 +194,11 @@ mod tests {
     fn it_does_not_go_back_and_forth() {
         let start = Instant::now();
         let mut tailor = Tailor::default();
-        let fidelity = Fidelity {
-            focus: Focus::Motion,
-            ..Fidelity::default()
-        };
+        let fidelity = Fidelity::default();
         let mut fit = |seconds: f32, bits| {
             let now = start + Duration::from_secs_f32(seconds);
             tailor
-                .fit(now, SCREEN, ANYWHERE, &fidelity, bits)
+                .fit(now, SCREEN, ANYWHERE, &fidelity, Content::Lively, bits)
                 .size
                 .height
         };

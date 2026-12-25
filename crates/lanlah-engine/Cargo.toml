@@ -12,10 +12,6 @@ categories.workspace = true
 readme.workspace = true
 publish.workspace = true
 
-[features]
-# Encodes and decodes video with the processor where the system cannot do it.
-software = ["lanlah-video/software"]
-
 [dependencies]
 directories.workspace = true
 lanlah-audio.workspace = true
@@ -30,7 +26,6 @@ toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-lanlah-video = { workspace = true, features = ["software"] }
 tempfile.workspace = true
 
 [lints]

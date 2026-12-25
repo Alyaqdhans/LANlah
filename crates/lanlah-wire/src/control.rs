@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::id::{BlobHash, ConversationId, PeerId};
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
+use crate::show::Codecs;
 
 /// Longest "about me" text and status note, in characters.
 pub const MAX_ABOUT: usize = 190;
@@ -143,6 +144,8 @@ pub struct Watching {
     pub height: u16,
     /// Whether they want to hear it as well.
     pub hears: bool,
+    /// The codecs that they can show without effort.
+    pub codecs: Codecs,
 }
 
 /// A control message. New variants are only ever added at the end; peers skip

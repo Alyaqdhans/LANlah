@@ -1,3 +1,5 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 doc-valid-idents = ["LANlah", "NetEq", "OpenH264", "VideoToolbox", "ScreenCaptureKit", "PipeWire", "GStreamer", "WebRTC", "DirectX", "macOS", "ZeroTier", "WireGuard", "SQLite", ".."]
+# A block over several lines looks better when all of its lines end the same way.
+semicolon-outside-block-ignore-multiline = true

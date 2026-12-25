@@ -58,8 +58,13 @@ rtrb = "0.3.6"
 sonora = "0.3.0"
 
 # Video
-openh264 = "0.9.10"
-openh264-sys2 = "0.9.10"
+libaom-sys = { version = "0.18.1", default-features = false, features = ["av1_encoder"] }
+# Version 1.1.0 ends the whole process when a picture is damaged. The repair and the
+# safe interface are waiting for 1.2.0: https://github.com/memorysafety/rav1d/pull/1536
+rav1d = { version = "1.1.1", git = "https://github.com/memorysafety/rav1d", rev = "570ea3be127c0ab01793c4da04ec409e56333ba6" }
+windows = "0.101"
+windows-numerics = "0.101"
+yuv = "0.8.23"
 
 # Persistence
 rusqlite = { version = "0.44", features = ["bundled"] }

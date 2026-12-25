@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::settings::Settings;
-use crate::shows::{REHEARSAL, Theatre};
+use crate::shows::{Cue, REHEARSAL, Theatre};
 use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, Fidelity, Notice, Part, Paths, Person, Ready};
 use crate::{Target, VERSION, VideoError, files};
@@ -187,7 +187,7 @@ impl Actor {
         mut self,
         mut commands: mpsc::UnboundedReceiver<Command>,
         mut arrivals: mpsc::Receiver<Arrival>,
-        mut endings: mpsc::UnboundedReceiver<(u32, VideoError)>,
+        mut cues: mpsc::UnboundedReceiver<Cue>,
     ) {
         let conversations = self.store.conversations();
         let conversations = self.check(conversations).unwrap_or_default();
@@ -214,7 +214,15 @@ impl Actor {
                     Some(command) => self.handle(command),
                 },
                 Some(arrival) = arrivals.recv() => self.arrive(arrival),
-                Some((show, error)) = endings.recv() => self.fail_show(show, error),
+                Some(cue) = cues.recv() => match cue {
+                    Cue::Ended(show, error) => self.fail_show(show, error),
+                    Cue::Unreadable(peer) => {
+                        if let Some(session) = self.sessions.get(&peer) {
+                            self.theatre.ask_again(&session.link);
+                        }
+                        Ok(())
+                    }
+                },
                 () = sleep_until(wake) => self.tick(),
             };
             self.check(result);

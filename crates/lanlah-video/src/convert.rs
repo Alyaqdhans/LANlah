@@ -1,12 +1,40 @@
-//! Turns pictures of screens into pictures for codecs, with the processor.
-//!
-//! This is only used where the graphics adapter does not do it.
+//! Turns pictures of screens into what the AV1 encoder wants, with the processor.
 
-use crate::picture::{Pixels, Planes, Size};
+use yuv::{BufferStoreMut, YuvConversionMode, YuvPlanarImageMut, YuvRange, YuvStandardMatrix};
+
+use crate::codec::{Image, VideoError};
+use crate::picture::{Colours, Pixels, Size};
+
+/// Brightness and both values of the colours, each in a table of its own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tables {
+    pub(crate) size: Size,
+    pub(crate) colours: Colours,
+    pub(crate) brightness: Vec<u8>,
+    pub(crate) blue: Vec<u8>,
+    pub(crate) red: Vec<u8>,
+}
+
+impl Tables {
+    /// Room for a picture with even sides.
+    pub(crate) fn new(size: Size, colours: Colours) -> Self {
+        let count = colours.count(size).pixels() as usize;
+        Self {
+            size,
+            colours,
+            brightness: vec![16; size.pixels() as usize],
+            blue: vec![128; count],
+            red: vec![128; count],
+        }
+    }
+}
 
 /// Shrinks pictures and changes their colours.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Converter {
+    /// Fetches pictures from the graphics adapter.
+    #[cfg(windows)]
+    press: Option<crate::windows::Press>,
     /// The picture in its new size.
     small: Vec<u8>,
     /// Which columns of the source belong to a column of the result.
@@ -20,12 +48,29 @@ fn parts(from: u32, to: u32) -> impl Iterator<Item = (usize, usize)> {
 }
 
 impl Converter {
-    /// Fills `planes` with the picture, however large it is.
-    pub(crate) fn run(&mut self, pixels: &Pixels<'_>, planes: &mut Planes) {
-        let size = planes.size();
+    /// Fills `tables` with a picture, wherever it is.
+    pub(crate) fn take(&mut self, image: Image<'_>, tables: &mut Tables) -> Result<(), VideoError> {
+        match image {
+            Image::Memory(pixels) => self.run(&pixels, tables)?,
+            #[cfg(windows)]
+            Image::Texture(texture) => {
+                let press = match self.press.take() {
+                    Some(press) if press.fits(texture, tables.size) => press,
+                    _ => crate::windows::Press::new(texture, tables.size)?,
+                };
+                let result = press.run(texture, |pixels| separate(pixels, tables));
+                self.press = Some(press);
+                result??;
+            }
+        }
+        Ok(())
+    }
+
+    /// Fills `tables` with the picture, however large it is.
+    fn run(&mut self, pixels: &Pixels<'_>, tables: &mut Tables) -> Result<(), VideoError> {
+        let size = tables.size;
         if pixels.size == size {
-            colour(pixels, planes);
-            return;
+            return separate(pixels, tables);
         }
         self.shrink(pixels, size);
         let small = Pixels {
@@ -33,7 +78,7 @@ impl Converter {
             stride: size.width as usize * 4,
             data: &self.small,
         };
-        colour(&small, planes);
+        separate(&small, tables)
     }
 
     /// Every pixel becomes the average of those it stands for.
@@ -70,45 +115,32 @@ impl Converter {
     }
 }
 
-/// Weights of blue, green and red, in 256ths (BT.709).
-const BRIGHTNESS: [i32; 3] = [16, 157, 47];
-const BLUE: [i32; 3] = [112, -87, -25];
-const RED: [i32; 3] = [-10, -102, 112];
-
-fn weigh(pixel: [i32; 3], weights: [i32; 3]) -> i32 {
-    pixel[0] * weights[0] + pixel[1] * weights[1] + pixel[2] * weights[2]
-}
-
 /// Changes the colours of a picture that has the right size already.
-fn colour(pixels: &Pixels<'_>, planes: &mut Planes) {
-    let size = planes.size();
-    let width = size.width as usize;
-    let (brightness, colours) = planes.split_mut();
-    for (row, target) in brightness.chunks_exact_mut(width).enumerate() {
-        let (source, _) = pixels.row(row).as_chunks::<4>();
-        for (target, pixel) in target.iter_mut().zip(source) {
-            let pixel = [pixel[0].into(), pixel[1].into(), pixel[2].into()];
-            *target = (16 + ((weigh(pixel, BRIGHTNESS) + 128) >> 8)) as u8;
-        }
-    }
-    for (row, target) in colours.chunks_exact_mut(width).enumerate() {
-        let (upper, _) = pixels.row(2 * row).as_chunks::<8>();
-        let (lower, _) = pixels.row(2 * row + 1).as_chunks::<8>();
-        let (target, _) = target.as_chunks_mut::<2>();
-        for ((target, a), b) in target.iter_mut().zip(upper).zip(lower) {
-            let sum = |channel: usize| {
-                i32::from(a[channel])
-                    + i32::from(a[channel + 4])
-                    + i32::from(b[channel])
-                    + i32::from(b[channel + 4])
-            };
-            let pixel = [sum(0), sum(1), sum(2)];
-            *target = [
-                (128 + ((weigh(pixel, BLUE) + 512) >> 10)) as u8,
-                (128 + ((weigh(pixel, RED) + 512) >> 10)) as u8,
-            ];
-        }
-    }
+fn separate(pixels: &Pixels<'_>, tables: &mut Tables) -> Result<(), VideoError> {
+    let half = tables.colours.count(tables.size).width;
+    let mut target = YuvPlanarImageMut {
+        y_plane: BufferStoreMut::Borrowed(&mut tables.brightness),
+        y_stride: tables.size.width,
+        u_plane: BufferStoreMut::Borrowed(&mut tables.blue),
+        u_stride: half,
+        v_plane: BufferStoreMut::Borrowed(&mut tables.red),
+        v_stride: half,
+        width: tables.size.width,
+        height: tables.size.height,
+    };
+    let convert = match tables.colours {
+        Colours::Shared => yuv::bgra_to_yuv420,
+        Colours::Full => yuv::bgra_to_yuv444,
+    };
+    convert(
+        &mut target,
+        pixels.data,
+        pixels.stride as u32,
+        YuvRange::Limited,
+        YuvStandardMatrix::Bt709,
+        YuvConversionMode::Balanced,
+    )
+    .map_err(|error| VideoError::Broken(error.to_string()))
 }
 
 #[cfg(test)]
@@ -119,15 +151,15 @@ mod tests {
         pixel.repeat(size.pixels() as usize)
     }
 
-    fn converted(size: Size, data: &[u8], to: Size) -> Planes {
-        let mut planes = Planes::new(to);
+    fn converted(size: Size, data: &[u8], to: Size, colours: Colours) -> Tables {
+        let mut tables = Tables::new(to, colours);
         let pixels = Pixels {
             size,
             stride: size.width as usize * 4,
             data,
         };
-        Converter::default().run(&pixels, &mut planes);
-        planes
+        Converter::default().run(&pixels, &mut tables).unwrap();
+        tables
     }
 
     #[test]
@@ -135,26 +167,32 @@ mod tests {
         let size = Size::new(8, 4);
         // Blue, green and red come first in memory.
         for (pixel, expected) in [
-            ([0, 0, 0, 0], (16, 128, 128)),
-            ([255, 255, 255, 0], (235, 128, 128)),
-            ([0, 0, 255, 0], (63, 103, 240)),
-            ([0, 255, 0, 0], (172, 41, 26)),
-            ([255, 0, 0, 0], (32, 240, 118)),
+            ([0, 0, 0, 0], [16, 128, 128]),
+            ([255, 255, 255, 0], [235, 128, 128]),
+            ([0, 0, 255, 0], [63, 103, 240]),
+            ([0, 255, 0, 0], [172, 41, 26]),
+            ([255, 0, 0, 0], [32, 240, 118]),
         ] {
-            let planes = converted(size, &filled(size, pixel), size);
-            let found = (
-                planes.brightness()[5],
-                planes.colour()[2],
-                planes.colour()[3],
-            );
-            for (found, expected) in [
-                (found.0, expected.0),
-                (found.1, expected.1),
-                (found.2, expected.2),
-            ] {
-                assert!(i32::abs(i32::from(found) - expected) <= 1, "{pixel:?}");
+            for colours in [Colours::Shared, Colours::Full] {
+                let tables = converted(size, &filled(size, pixel), size, colours);
+                let found = [tables.brightness[5], tables.blue[3], tables.red[3]];
+                for (found, expected) in found.into_iter().zip(expected) {
+                    assert!(i32::abs(i32::from(found) - expected) <= 1, "{pixel:?}");
+                }
             }
         }
+    }
+
+    #[test]
+    fn small_letters_keep_their_colour_only_when_every_pixel_has_one() {
+        let size = Size::new(4, 2);
+        let mut data = filled(size, [0, 0, 0, 0]);
+        // One red pixel on black.
+        data[4..8].copy_from_slice(&[0, 0, 255, 0]);
+        let full = converted(size, &data, size, Colours::Full);
+        assert_eq!(full.red, [128, 240, 128, 128, 128, 128, 128, 128]);
+        let shared = converted(size, &data, size, Colours::Shared);
+        assert_eq!(shared.red, [156, 128]);
     }
 
     #[test]
@@ -168,9 +206,9 @@ mod tests {
                 pixel.fill(255);
             }
         }
-        let planes = converted(size, &data, Size::new(4, 2));
-        let brightness = planes.brightness();
+        let tables = converted(size, &data, Size::new(4, 2), Colours::Shared);
         // Five of the nine squares are white.
+        let brightness = tables.brightness;
         assert!((136..=138).contains(&brightness[0]), "{}", brightness[0]);
         assert_eq!(brightness[3], 235);
     }

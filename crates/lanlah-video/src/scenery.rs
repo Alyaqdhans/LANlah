@@ -175,25 +175,28 @@ fn place(bit: u32) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::convert::Converter;
-    use crate::picture::Pixels;
+    use crate::codec::Image;
+    use crate::convert::{Converter, Tables};
+    use crate::picture::{Colours, Pixels};
 
     #[test]
     fn numbers_can_be_read_in_any_size() {
         let mut scenery = Scenery::new(1, true);
         for number in [0, 1, 0x00ab_cdef, 0x00ff_ffff] {
-            let pixels = Pixels {
+            let image = Image::Memory(Pixels {
                 size: SIZE,
                 stride: SIZE.width as usize * 4,
                 data: scenery.paint(number, 0.0),
-            };
+            });
             for height in [720, 480, 360] {
                 let size = SIZE.within(Size::new(9999, height));
-                let mut planes = Planes::new(size);
-                Converter::default().run(&pixels, &mut planes);
+                let mut tables = Tables::new(size, Colours::Shared);
+                Converter::default().take(image, &mut tables).unwrap();
+                let mut planes = Planes::new(size, Colours::Shared);
+                planes.split_mut().0.copy_from_slice(&tables.brightness);
                 assert_eq!(Scenery::read(&planes), Some(number), "{height}");
             }
         }
-        assert_eq!(Scenery::read(&Planes::new(SIZE)), None);
+        assert_eq!(Scenery::read(&Planes::new(SIZE, Colours::Full)), None);
     }
 }

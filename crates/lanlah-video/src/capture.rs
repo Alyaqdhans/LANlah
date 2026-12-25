@@ -19,6 +19,10 @@ pub enum Target {
         /// Whether a number says which picture it is.
         has_number: bool,
     },
+    /// Everything on a screen, by the name that the system has for it.
+    Screen(String),
+    /// A window, by the number that the system has for it.
+    Window(u64),
 }
 
 /// Takes pictures of a target.
@@ -35,7 +39,6 @@ pub(crate) trait Capture {
 }
 
 /// Starts to take pictures of a target.
-#[expect(clippy::unnecessary_wraps, reason = "real screens can be missing")]
 pub(crate) fn open(target: &Target) -> Result<Box<dyn Capture>, VideoError> {
     match target {
         Target::Scenery { seed, has_number } => Ok(Box::new(Imagined {
@@ -44,6 +47,13 @@ pub(crate) fn open(target: &Target) -> Result<Box<dyn Capture>, VideoError> {
             number: 0,
             pixels: None,
         })),
+        #[cfg(windows)]
+        Target::Screen(_) | Target::Window(_) => crate::windows::open(target),
+        #[cfg(not(windows))]
+        Target::Screen(_) | Target::Window(_) => {
+            let reason = "screens cannot be captured on this system yet".to_owned();
+            Err(VideoError::Unsupported(reason))
+        }
     }
 }
 

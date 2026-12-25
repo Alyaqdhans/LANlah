@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 
 use crate::capture::{self, Capture, Target};
-use crate::codec::{self, Encode, Encoded, Outlet, Recipe, VideoError};
+use crate::codec::{self, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::fidelity::{Fidelity, Tailor};
+use crate::format::{Format, Formats};
+use crate::mood::Mood;
 use crate::picture::Size;
 
 /// How many layers there can be.
@@ -31,6 +33,8 @@ const TOUCH: Duration = Duration::from_millis(120);
 const ANYTHING: u32 = 20_000_000;
 /// An encoder is told about a new number of bits when it differs by this share.
 const NOTICEABLE: f64 = 0.06;
+/// How often the graphics adapter may fail before the processor does everything.
+const CHANCES: u32 = 3;
 
 /// What a layer has to look like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +43,8 @@ pub struct Order {
     pub bits: u32,
     /// The largest place it is shown in.
     pub room: Size,
+    /// The formats that everybody who gets it can show.
+    pub formats: Formats,
 }
 
 /// An encoded picture on its way to those who watch.
@@ -56,6 +62,8 @@ pub struct Shot {
     pub spent: Duration,
     /// Its size.
     pub size: Size,
+    /// How it is encoded.
+    pub format: Format,
     /// The picture itself.
     pub data: Bytes,
 }
@@ -114,6 +122,8 @@ impl Studio {
                     most: limit,
                     capture: None,
                     layers: [None, None],
+                    mood: Mood::default(),
+                    failures: 0,
                     start: Instant::now(),
                     changed: None,
                     touches: 0,
@@ -168,6 +178,8 @@ struct Layer {
     order: Order,
     tailor: Tailor,
     recipe: Recipe,
+    /// What the encoder was chosen for.
+    formats: Formats,
     encoder: Option<Box<dyn Encode>>,
     /// When the next picture is due.
     due: Instant,
@@ -185,6 +197,9 @@ struct Worker {
     most: Arc<AtomicU32>,
     capture: Option<Box<dyn Capture>>,
     layers: [Option<Layer>; LAYERS],
+    mood: Mood,
+    /// How often the graphics adapter has failed to encode.
+    failures: u32,
     start: Instant,
     /// When something changed last.
     changed: Option<Instant>,
@@ -241,7 +256,9 @@ impl Worker {
                                 size: Size::default(),
                                 rate: 1,
                                 bits: order.bits,
+                                content: Content::default(),
                             },
+                            formats: order.formats,
                             encoder: None,
                             due: Instant::now(),
                             wants_start: true,
@@ -285,6 +302,9 @@ impl Worker {
         let source = capture.size();
         let most = self.fidelity.most(source);
         self.most.store(most, Ordering::Relaxed);
+        let content = self.mood.content(self.fidelity.focus);
+        let has_help = self.failures < CHANCES;
+        let mut spent = Duration::ZERO;
         for (number, layer) in self.layers.iter_mut().enumerate() {
             let Some(layer) = layer.as_mut().filter(|layer| layer.due <= now) else {
                 continue;
@@ -294,6 +314,7 @@ impl Worker {
                 source,
                 layer.order.room,
                 &self.fidelity,
+                content,
                 layer.order.bits.min(most),
             );
             let interval = Duration::from_secs(1) / recipe.rate.max(1);
@@ -302,31 +323,57 @@ impl Worker {
             if !(is_new || is_touch || layer.wants_start) {
                 continue;
             }
-            layer.adapt(recipe, number, self.start, &self.report)?;
-            let Some(encoder) = &mut layer.encoder else {
-                continue;
-            };
+            let begin = Instant::now();
             let time = (now - self.start).as_micros() as u64;
-            encoder.encode(image, time, layer.wants_start)?;
-            layer.wants_start = false;
+            let result = layer
+                .adapt(recipe, has_help, number, self.start, &self.report)
+                .and_then(|()| layer.encode(image, time));
+            match result {
+                Ok(true) => {}
+                // Nothing may stay the way it was because of that.
+                Ok(false) => self.touches = 0,
+                Err(error) if has_help && codec::needs_help(recipe.content, layer.formats) => {
+                    tracing::warn!(%error, "the graphics adapter does not encode");
+                    layer.encoder = None;
+                    self.failures += 1;
+                }
+                Err(error) => return Err(error),
+            }
+            spent += begin.elapsed();
         }
+        let spent = is_new.then_some(spent);
+        self.mood.learn(now, spent, self.fidelity.rate);
         Ok(())
     }
 }
 
 impl Layer {
+    /// Returns whether there was time for the picture.
+    fn encode(&mut self, image: Image<'_>, time: u64) -> Result<bool, VideoError> {
+        let Some(encoder) = &mut self.encoder else {
+            return Ok(false);
+        };
+        let is_taken = encoder.encode(image, time, self.wants_start)?;
+        if is_taken {
+            self.wants_start = false;
+        }
+        Ok(is_taken)
+    }
+
     /// Makes sure that there is an encoder for the recipe.
     fn adapt(
         &mut self,
         recipe: Recipe,
+        has_help: bool,
         layer: usize,
         start: Instant,
         report: &Report,
     ) -> Result<(), VideoError> {
-        let is_same = self.recipe.size == recipe.size && self.recipe.rate == recipe.rate;
+        let bits = self.recipe.bits;
+        let is_same =
+            Recipe { bits, ..recipe } == self.recipe && self.formats == self.order.formats;
         if let Some(encoder) = self.encoder.as_mut().filter(|_| is_same) {
-            let (old, new) = (f64::from(self.recipe.bits), f64::from(recipe.bits));
-            if (new / old - 1.0).abs() <= NOTICEABLE {
+            if (f64::from(recipe.bits) / f64::from(bits) - 1.0).abs() <= NOTICEABLE {
                 return Ok(());
             }
             match encoder.set_bits(recipe.bits) {
@@ -341,9 +388,11 @@ impl Layer {
         tracing::debug!(layer, ?recipe, "a new encoder");
         // The old one has to say everything before the new one begins.
         self.encoder = None;
+        self.formats = self.order.formats;
         let (number, report) = (Arc::clone(&self.number), Arc::clone(report));
-        let outlet: Outlet = Box::new(move |encoded| {
+        let outlet: Outlet = Arc::new(move |encoded| {
             let Encoded {
+                format,
                 data,
                 is_start,
                 time,
@@ -356,12 +405,13 @@ impl Layer {
                 time,
                 spent: start.elapsed().saturating_sub(time),
                 size: recipe.size,
+                format,
                 data,
             }));
         });
-        self.encoder = Some(codec::encoder(recipe, outlet)?);
         self.recipe = recipe;
         self.wants_start = true;
+        self.encoder = Some(codec::encoder(recipe, self.formats, has_help, outlet)?);
         Ok(())
     }
 }

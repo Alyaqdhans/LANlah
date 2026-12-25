@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use iced::Fill;
 use iced::widget::{Column, container};
-use lanlah_engine::Viewer;
 use lanlah_engine::wire::control::Subject;
 use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::{Format, Viewer};
 
 use super::INDENT;
 use crate::app::chat::Chat;
@@ -49,9 +49,11 @@ pub(super) fn screens<'a>(
     }
     let hung = watched
         .into_iter()
-        .map(|(peer, viewer)| Hung {
+        .enumerate()
+        .map(|(position, (peer, viewer))| Hung {
             key: list::key(peer.as_bytes()),
-            caption: caption(app, peer, &viewer),
+            // Only the first one is large enough for the figures.
+            caption: caption(app, peer, (position == 0).then_some(&viewer)),
             tools: tools(app, peer),
             viewer,
         })
@@ -79,11 +81,12 @@ pub(super) fn switch(app: &App) -> Option<Element<'_, Message>> {
     Some(tip(ui, button, ui.say(Phrase::StopShowing), Side::Top))
 }
 
-/// Who shows it, and how well it arrives.
-fn caption<'a>(app: &'a App, peer: PeerId, viewer: &Arc<Viewer>) -> Element<'a, Message> {
+/// Who shows it, and how well it arrives if somebody wants to know.
+fn caption<'a>(app: &'a App, peer: PeerId, viewer: Option<&Arc<Viewer>>) -> Element<'a, Message> {
     let ui = &app.ui;
     let name = Line::new(app.name(peer)).size(size::SMALL + 0.5).font(NAME);
-    let numbers = app.show.has_numbers.then(|| {
+    let viewer = viewer.filter(|_| app.show.has_numbers);
+    let numbers = viewer.map(|viewer| {
         Line::new(numbers(app, peer, viewer))
             .size(size::SMALL)
             .color(ui.colors.muted)
@@ -94,7 +97,7 @@ fn caption<'a>(app: &'a App, peer: PeerId, viewer: &Arc<Viewer>) -> Element<'a, 
         .into()
 }
 
-/// Size, pictures and bits per second, and how far behind it is.
+/// Size, pictures and bits per second, the format, and how far behind it is.
 fn numbers(app: &App, peer: PeerId, viewer: &Viewer) -> String {
     let figures = viewer.figures();
     let way = app
@@ -112,6 +115,7 @@ fn numbers(app: &App, peer: PeerId, viewer: &Viewer) -> String {
         i18n::isolate(&format!("{} × {}", figures.size.width, figures.size.height)),
         rate,
         i18n::isolate(&format!("{:.1} Mbit/s", f64::from(figures.bits) / 1e6)),
+        i18n::isolate(figures.format.map_or("", Format::name)),
         i18n::isolate(&super::details::milliseconds(behind)),
     ]
     .join("  ")
@@ -146,7 +150,7 @@ pub(super) fn filled_screen(app: &App) -> Option<Element<'_, Message>> {
     let peer = app.show.filled?;
     let watched = app.show.watched();
     let (_, viewer) = watched.into_iter().find(|(who, _)| *who == peer)?;
-    let name = container(caption(app, peer, &viewer)).padding([8.0, 14.0]);
+    let name = container(caption(app, peer, Some(&viewer))).padding([8.0, 14.0]);
     let tool = |icon: Icon, phrase, action| {
         let button = icon_button(ui, icon, 40.0).on_press(act(action));
         tip(ui, button, ui.say(phrase), Side::Top)

@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 
 use crate::codec::{self, Decode, VideoError};
+use crate::format::Format;
 use crate::picture::{Planes, Size};
 
 /// How long a missing picture may take before a fresh start is asked for.
@@ -23,6 +24,8 @@ const PATIENCE: Duration = Duration::from_millis(120);
 const AGAIN: Duration = Duration::from_millis(400);
 /// Pictures that may wait for a missing one.
 const SHELF: usize = 240;
+/// How many starts in a row have to fail before a format is given up.
+const CHANCES: u32 = 3;
 /// How long the figures look back.
 const WINDOW: Duration = Duration::from_secs(1);
 
@@ -37,6 +40,10 @@ pub struct Arrival {
     pub is_start: bool,
     /// When it was taken, since the beginning of the show.
     pub time: Duration,
+    /// Its size. What is encoded may be larger.
+    pub size: Size,
+    /// How it is encoded.
+    pub format: Format,
     /// The picture itself.
     pub data: Bytes,
 }
@@ -49,7 +56,8 @@ pub enum ViewerEvent {
     Painted,
     /// Pictures are missing, and only one that builds on no other helps.
     Lost,
-    /// The pictures cannot be decoded.
+    /// The pictures cannot be decoded. [`crate::known_formats`] does not name their
+    /// format any more, unless there is no other.
     Broken(VideoError),
 }
 
@@ -58,6 +66,8 @@ pub enum ViewerEvent {
 pub struct Figures {
     /// Size of the pictures.
     pub size: Size,
+    /// How they are encoded.
+    pub format: Option<Format>,
     /// Pictures per second.
     pub rate: f32,
     /// Bits per second.
@@ -111,6 +121,7 @@ impl Viewer {
                     shared: own,
                     report: Box::new(report),
                     decoder: None,
+                    failures: 0,
                     shelf: Vec::new(),
                     last: None,
                     missing: None,
@@ -171,7 +182,10 @@ struct Worker {
     inbox: Receiver<Message>,
     shared: Arc<Mutex<Shared>>,
     report: Box<dyn Fn(ViewerEvent) + Send>,
-    decoder: Option<Box<dyn Decode>>,
+    /// Only knows one format.
+    decoder: Option<(Format, Box<dyn Decode>)>,
+    /// How many starts have failed since the last one that was fine.
+    failures: u32,
     /// Pictures that have arrived too early.
     shelf: Vec<Arrival>,
     /// Layer, number and time of the last picture that was decoded.
@@ -304,31 +318,43 @@ impl Worker {
     /// Returns whether there is a new picture to look at.
     fn decode(&mut self, arrival: &Arrival, is_last: bool) -> bool {
         let begin = Instant::now();
-        let decoder = match &mut self.decoder {
-            Some(decoder) => decoder,
-            None => match codec::decoder() {
-                Ok(decoder) => self.decoder.insert(decoder),
+        let format = arrival.format;
+        let mut decoder = match self.decoder.take() {
+            Some((known, decoder)) if known == format => decoder,
+            _ => match codec::decoder(format) {
+                Ok(decoder) => decoder,
                 Err(error) => {
                     tracing::warn!(%error, "a show cannot be watched");
+                    codec::distrust(format);
                     (self.report)(ViewerEvent::Broken(error));
                     return false;
                 }
             },
         };
-        let picture = match decoder.decode(&arrival.data, is_last) {
+        let picture = match decoder.decode(&arrival.data, is_last.then_some(arrival.size)) {
             Ok(picture) => picture,
             Err(error) => {
                 tracing::debug!(%error, number = arrival.number, "a picture is damaged");
                 // The next ones build on it.
-                self.decoder = None;
                 self.last = None;
                 self.shelf.clear();
+                self.failures += u32::from(arrival.is_start);
+                if self.failures == CHANCES {
+                    self.failures = 0;
+                    codec::distrust(format);
+                    (self.report)(ViewerEvent::Broken(error));
+                    return false;
+                }
                 if self.asked.is_none_or(|asked| begin - asked >= AGAIN) {
                     self.lose(begin);
                 }
                 return false;
             }
         };
+        self.decoder = Some((format, decoder));
+        if arrival.is_start {
+            self.failures = 0;
+        }
         if let Some(mark) = self.history.back_mut() {
             mark.decoding = begin.elapsed();
         }
@@ -337,6 +363,7 @@ impl Worker {
         };
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         shared.figures.size = picture.size();
+        shared.figures.format = Some(format);
         shared.picture = Some(picture);
         true
     }
@@ -359,6 +386,7 @@ impl Worker {
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         shared.figures = Figures {
             size: shared.figures.size,
+            format: shared.figures.format,
             rate: self.history.len() as f32 / WINDOW.as_secs_f32(),
             bits: (bytes * 8) as u32,
             delay,
@@ -384,6 +412,8 @@ mod tests {
                 number: shot.number,
                 is_start: shot.is_start,
                 time: shot.time,
+                size: shot.size,
+                format: shot.format,
                 data: shot.data,
             }
         }
@@ -408,9 +438,10 @@ mod tests {
         (Studio::open(target, fidelity, report).unwrap(), shots)
     }
 
-    const fn order(bits: u32) -> Order {
+    fn order(bits: u32) -> Order {
         Order {
             bits,
+            formats: codec::known_formats(),
             room: Size::new(9999, 9999),
         }
     }

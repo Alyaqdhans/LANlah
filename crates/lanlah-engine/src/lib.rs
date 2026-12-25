@@ -33,7 +33,7 @@ pub use lanlah_store::{
     Content, Conversation, Entry, Kind, Original, PeerPreferences, Preview, Quote, Reaction,
 };
 pub use lanlah_video::{
-    Fidelity, Figures, Focus, Planes, Scenery, Size, Target, VideoError, Viewer,
+    Colours, Fidelity, Figures, Focus, Format, Planes, Scenery, Size, Target, VideoError, Viewer,
 };
 pub use lanlah_wire as wire;
 
@@ -138,15 +138,15 @@ impl Engine {
         let (events, receiver) = mpsc::unbounded_channel();
         let Surroundings { hardware, bell } = surroundings;
         let voices = Switchboard::new(identity.peer(), &settings, hardware, events.clone())?;
-        let (ended, endings) = mpsc::unbounded_channel();
-        let theatre = Theatre::new(events.clone(), ended, bell);
+        let (stage, cues) = mpsc::unbounded_channel();
+        let theatre = Theatre::new(events.clone(), stage, bell);
         let actor = actor::Actor::new(
             identity, store, &people, settings, paths, mesh, voices, theatre, events,
         );
         let thread = std::thread::Builder::new()
             .name("lanlah-engine".to_owned())
             .spawn(move || {
-                runtime.block_on(actor.run(queue, arrivals, endings));
+                runtime.block_on(actor.run(queue, arrivals, cues));
                 runtime.shutdown_timeout(Duration::from_secs(1));
             })?;
         let engine = Self {

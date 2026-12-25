@@ -1,9 +1,16 @@
 //! What encoders and decoders have in common.
+//!
+//! There are two kinds. The graphics adapter encodes games and films without taking
+//! time from anything else. The processor encodes programs and documents, because
+//! it can look much closer, see [`crate::av1`].
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
 
+use crate::av1;
+use crate::format::{Format, Formats};
 use crate::picture::{Pixels, Planes, Size};
 
 /// Why a picture cannot be captured, encoded or decoded.
@@ -24,6 +31,16 @@ pub enum VideoError {
     Broken(String),
 }
 
+/// What pictures show. No encoder is good at both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Content {
+    /// Programs and documents: little changes, and every letter counts.
+    #[default]
+    Still,
+    /// Games and films: everything moves.
+    Lively,
+}
+
 /// How an encoder should work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Recipe {
@@ -32,11 +49,13 @@ pub(crate) struct Recipe {
     pub(crate) rate: u32,
     /// Bits per second.
     pub(crate) bits: u32,
+    pub(crate) content: Content,
 }
 
 /// An encoded picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Encoded {
+    pub(crate) format: Format,
     pub(crate) data: Bytes,
     /// Whether it does not build on any other.
     pub(crate) is_start: bool,
@@ -44,20 +63,25 @@ pub(crate) struct Encoded {
     pub(crate) time: u64,
 }
 
-/// Where encoded pictures go. They can come a little later than they were given.
-pub(crate) type Outlet = Box<dyn FnMut(Encoded) + Send>;
+/// Where encoded pictures go. They can come a little later than they were given,
+/// and from another thread.
+pub(crate) type Outlet = Arc<dyn Fn(Encoded) + Send + Sync>;
 
 /// A picture wherever it is.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Image<'a> {
     /// In memory.
     Memory(Pixels<'a>),
+    /// On a graphics adapter.
+    #[cfg(windows)]
+    Texture(&'a crate::windows::Texture),
 }
 
 /// Encodes pictures. When it is dropped, it hands over everything it still has.
 pub(crate) trait Encode {
-    /// Takes a picture. Shrinks it if necessary.
-    fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<(), VideoError>;
+    /// Takes a picture. Shrinks it if necessary. Returns whether there was time
+    /// for it.
+    fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError>;
 
     /// Changes how many bits per second there are.
     fn set_bits(&mut self, bits: u32) -> Result<(), VideoError>;
@@ -65,30 +89,322 @@ pub(crate) trait Encode {
 
 /// Decodes pictures.
 pub(crate) trait Decode {
-    /// Takes the next encoded picture. Returns it unless `is_shown` says that
+    /// Takes the next encoded picture. Returns the part that is `shown`, unless
     /// nobody will look at it.
-    fn decode(&mut self, data: &[u8], is_shown: bool) -> Result<Option<Arc<Planes>>, VideoError>;
+    fn decode(
+        &mut self,
+        data: &[u8],
+        shown: Option<Size>,
+    ) -> Result<Option<Arc<Planes>>, VideoError>;
 }
 
-/// Makes the best decoder there is.
-pub(crate) fn decoder() -> Result<Box<dyn Decode>, VideoError> {
-    #[cfg(any(feature = "software", not(any(windows, target_os = "macos"))))]
-    return Ok(Box::new(crate::software::Decoder::new()?));
-    #[cfg(not(any(feature = "software", not(any(windows, target_os = "macos")))))]
-    Err(VideoError::Unsupported("there is no decoder".to_owned()))
+/// Formats that should have worked and did not.
+static DISTRUSTED: AtomicU8 = AtomicU8::new(0);
+
+/// A format does not work, whatever the system says. The one that LANlah brings
+/// along is never given up.
+pub(crate) fn distrust(format: Format) {
+    if format != Format::Av1 {
+        tracing::warn!(name = format.name(), "it cannot be decoded after all");
+        let marked = Formats::default().with(format);
+        DISTRUSTED.fetch_or(marked.bits(), Ordering::Relaxed);
+    }
 }
 
-/// Makes the best encoder there is.
-#[cfg_attr(
-    not(any(feature = "software", not(any(windows, target_os = "macos")))),
-    expect(clippy::needless_pass_by_value, reason = "encoders keep the outlet")
-)]
-pub(crate) fn encoder(recipe: Recipe, outlet: Outlet) -> Result<Box<dyn Encode>, VideoError> {
-    #[cfg(any(feature = "software", not(any(windows, target_os = "macos"))))]
-    return Ok(Box::new(crate::software::Encoder::new(recipe, outlet)?));
-    #[cfg(not(any(feature = "software", not(any(windows, target_os = "macos")))))]
-    {
-        let _ = (recipe, outlet);
-        Err(VideoError::Unsupported("there is no encoder".to_owned()))
+/// The formats that this computer can show without effort.
+#[must_use]
+pub fn known_formats() -> Formats {
+    static KNOWN: OnceLock<Formats> = OnceLock::new();
+    let known = *KNOWN.get_or_init(|| {
+        let system = |format: &Format| system_decoder(*format).is_ok();
+        let formats: Formats = [Format::Hevc, Format::H264]
+            .into_iter()
+            .filter(system)
+            .collect();
+        formats.with(Format::Av1)
+    });
+    known.without(DISTRUSTED.load(Ordering::Relaxed))
+}
+
+/// Makes a decoder for a format.
+pub(crate) fn decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
+    match format {
+        Format::Av1 => Ok(Box::new(av1::Decoder::new()?)),
+        _ => system_decoder(format),
+    }
+}
+
+/// Whether the graphics adapter does this better than the processor.
+pub(crate) const fn needs_help(content: Content, formats: Formats) -> bool {
+    matches!(content, Content::Lively) || !formats.has(Format::Av1)
+}
+
+/// Makes the best encoder for something that everybody who watches can show.
+/// `has_help` says whether the graphics adapter can be of use.
+pub(crate) fn encoder(
+    recipe: Recipe,
+    formats: Formats,
+    has_help: bool,
+    outlet: Outlet,
+) -> Result<Box<dyn Encode>, VideoError> {
+    if has_help && needs_help(recipe.content, formats) {
+        return system_encoder(recipe, formats, outlet);
+    }
+    if formats.has(Format::Av1) {
+        return Ok(Box::new(av1::Encoder::new(recipe, outlet)?));
+    }
+    Err(VideoError::Unsupported("nobody could watch".to_owned()))
+}
+
+#[cfg(windows)]
+fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
+    Ok(Box::new(crate::windows::Decoder::new(format)?))
+}
+
+#[cfg(windows)]
+fn system_encoder(
+    recipe: Recipe,
+    formats: Formats,
+    outlet: Outlet,
+) -> Result<Box<dyn Encode>, VideoError> {
+    let encoder = crate::windows::Encoder::new(recipe, formats, outlet)?;
+    Ok(Box::new(encoder))
+}
+
+#[cfg(not(windows))]
+fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
+    Err(VideoError::Unsupported(format!("no {}", format.name())))
+}
+
+#[cfg(not(windows))]
+fn system_encoder(
+    _recipe: Recipe,
+    _formats: Formats,
+    _outlet: Outlet,
+) -> Result<Box<dyn Encode>, VideoError> {
+    Err(VideoError::Unsupported(
+        "no help from the system".to_owned(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::convert::{Converter, Tables};
+    use crate::scenery::Scenery;
+
+    type Shelf = Arc<Mutex<Vec<Encoded>>>;
+
+    /// Every way to encode that works on this computer: what it is good for, the
+    /// format, and whether the graphics adapter does it.
+    fn ways() -> Vec<(Content, Format, bool)> {
+        let own = [Content::Still, Content::Lively].map(|content| (content, Format::Av1, false));
+        let helped = Format::ALL.map(|format| (Content::Lively, format, true));
+        let works = |way: &(Content, Format, bool)| {
+            let (outlet, _) = outlet();
+            let encoder = start(*way, Size::new(640, 360), 1_000_000, outlet);
+            let mut scenery = Scenery::new(0, false);
+            let result = encoder.and_then(|mut encoder| {
+                let picture = scenery.paint(0, 0.0);
+                encoder.encode(image(picture), 0, true)
+            });
+            println!("{way:?}: {result:?}");
+            result.is_ok()
+        };
+        own.into_iter()
+            .chain(helped.into_iter().filter(works))
+            .collect()
+    }
+
+    fn start(
+        (content, format, has_help): (Content, Format, bool),
+        size: Size,
+        bits: u32,
+        outlet: Outlet,
+    ) -> Result<Box<dyn Encode>, VideoError> {
+        let recipe = Recipe {
+            size,
+            rate: 30,
+            bits,
+            content,
+        };
+        encoder(recipe, Formats::default().with(format), has_help, outlet)
+    }
+
+    fn outlet() -> (Outlet, Shelf) {
+        let shelf = Shelf::default();
+        let outlet = Arc::clone(&shelf);
+        let outlet = Arc::new(move |encoded| outlet.lock().unwrap().push(encoded));
+        (outlet, shelf)
+    }
+
+    /// Waits for an encoded picture.
+    fn next(shelf: &Shelf) -> Encoded {
+        let start = Instant::now();
+        loop {
+            let mut shelf = shelf.lock().unwrap();
+            if !shelf.is_empty() {
+                return shelf.remove(0);
+            }
+            drop(shelf);
+            assert!(start.elapsed() < Duration::from_secs(5), "nothing came out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn image(data: &[u8]) -> Image<'_> {
+        Image::Memory(Pixels {
+            size: Scenery::size(),
+            stride: Scenery::size().width as usize * 4,
+            data,
+        })
+    }
+
+    #[test]
+    fn pictures_come_out_as_they_went_in() {
+        let size = Size::new(640, 360);
+        for way in ways() {
+            let (outlet, shelf) = outlet();
+            let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
+            let mut decoder = decoder(way.1).unwrap();
+            let mut scenery = Scenery::new(0, true);
+            for number in 0..30 {
+                let picture = scenery.paint(number, number as f32 / 30.0);
+                let wants_start = number == 20;
+                let time = u64::from(number) * 33_333;
+                let is_taken = encoder.encode(image(picture), time, wants_start).unwrap();
+                assert!(is_taken, "{way:?}, {number}");
+                let result = next(&shelf);
+                assert_eq!(result.format, way.1);
+                assert_eq!(
+                    result.is_start,
+                    number == 0 || wants_start,
+                    "{way:?}, {number}"
+                );
+                assert_eq!(result.time, time, "{way:?}");
+                // Nothing may be held back.
+                let shown = decoder.decode(&result.data, Some(size)).unwrap();
+                let shown = shown.unwrap_or_else(|| panic!("{way:?}, {number}"));
+                assert_eq!(shown.size(), size, "{way:?}");
+                assert_eq!(Scenery::read(&shown), Some(number), "{way:?}");
+            }
+        }
+    }
+
+    /// How far apart the colours of two pictures are in a column, on average.
+    fn distance(shown: &Planes, wished: &Tables, column: usize) -> f32 {
+        let size = shown.colours().count(shown.size());
+        let width = size.width as usize;
+        let differences = (0..size.height as usize).flat_map(|row| {
+            let place = row * width + column;
+            let [blue, red] = [0, 1].map(|value| shown.colour()[2 * place + value]);
+            [
+                blue.abs_diff(wished.blue[place]),
+                red.abs_diff(wished.red[place]),
+            ]
+        });
+        differences.map(f32::from).sum::<f32>() / (2 * size.height) as f32
+    }
+
+    #[test]
+    fn edges_stay_clean() {
+        // Graphics adapters work with blocks of 16 pixels, and most sizes do not
+        // consist of whole ones. What is beyond must not shine through, even when
+        // there are few bits.
+        for way in ways() {
+            for size in [Size::new(1100, 618), Size::new(1270, 712)] {
+                let (outlet, shelf) = outlet();
+                let mut encoder = start(way, size, 300_000, outlet).unwrap();
+                let mut decoder = decoder(way.1).unwrap();
+                let mut scenery = Scenery::new(0, false);
+                let mut edge = 0.0;
+                for number in 0..25 {
+                    let picture = scenery.paint(number, number as f32 / 10.0);
+                    let time = u64::from(number) * 33_333;
+                    encoder.encode(image(picture), time, false).unwrap();
+                    let data = next(&shelf).data;
+                    let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
+                    assert_eq!(shown.size(), size);
+                    if number == 24 {
+                        let mut tables = Tables::new(size, shown.colours());
+                        let mut converter = Converter::default();
+                        converter.take(image(picture), &mut tables).unwrap();
+                        let last = shown.colours().count(size).width as usize - 1;
+                        edge = distance(&shown, &tables, last);
+                        let inside = distance(&shown, &tables, last / 2);
+                        assert!(
+                            edge < 2.0 * inside + 0.5,
+                            "{way:?} {size:?}: {edge} {inside}"
+                        );
+                    }
+                }
+                println!("{way:?} {size:?}: {edge:.1}");
+            }
+        }
+    }
+
+    #[test]
+    fn everybody_can_join_later() {
+        for way in ways() {
+            let (outlet, shelf) = outlet();
+            let size = Size::new(640, 360);
+            let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
+            let mut scenery = Scenery::new(0, true);
+            for number in 0..10 {
+                let picture = scenery.paint(number, 0.0);
+                let time = u64::from(number) * 33_333;
+                encoder.encode(image(picture), time, number == 6).unwrap();
+                let result = next(&shelf);
+                if number == 6 {
+                    let mut decoder = decoder(way.1).unwrap();
+                    let shown = decoder.decode(&result.data, Some(size)).unwrap().unwrap();
+                    assert_eq!(Scenery::read(&shown), Some(number), "{way:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fewer_bits_make_smaller_pictures() {
+        // Something that is hard to encode, and that jumps around.
+        let mut noise = 1_u32;
+        let pixels: Vec<u8> = (0..Scenery::size().pixels() * 8)
+            .map(|place| {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (noise >> 25) as u8 + (place / 64 % 128) as u8
+            })
+            .collect();
+        for way in ways() {
+            let (outlet, shelf) = outlet();
+            let mut encoder = start(way, Size::new(1280, 720), 4_000_000, outlet).unwrap();
+            let mut count = 0;
+            let mut run = |encoder: &mut Box<dyn Encode>| {
+                for number in 0..30 {
+                    let row = number * 37 % 64;
+                    let shift = row * Scenery::size().width as usize * 4;
+                    let time = count * 33_333;
+                    encoder
+                        .encode(image(&pixels[shift..]), time, false)
+                        .unwrap();
+                    count += 1;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                let pictures = std::mem::take(&mut *shelf.lock().unwrap());
+                pictures.iter().map(|p| p.data.len()).sum::<usize>()
+            };
+            // The first picture is larger than all others.
+            run(&mut encoder);
+            let many = run(&mut encoder);
+            encoder.set_bits(1_000_000).unwrap();
+            run(&mut encoder);
+            let few = run(&mut encoder);
+            // In one second.
+            println!("{way:?}: {many} bytes, then {few}");
+            assert!((250_000..700_000).contains(&many), "{way:?}: {many}");
+            assert!((25_000..260_000).contains(&few), "{way:?}: {few}");
+        }
     }
 }

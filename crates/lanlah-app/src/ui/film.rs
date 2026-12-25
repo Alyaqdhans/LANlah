@@ -13,7 +13,7 @@ use iced::Rectangle;
 use iced::advanced::graphics::Viewport;
 use iced_wgpu::primitive::{Pipeline, Primitive, Renderer as _};
 use iced_wgpu::wgpu;
-use lanlah_engine::{Planes, Size};
+use lanlah_engine::{Colours, Planes, Size};
 
 use crate::render::Renderer;
 
@@ -68,6 +68,7 @@ pub(crate) struct Projector {
 /// Pictures that replace each other.
 struct Reel {
     size: Size,
+    colours: Colours,
     brightness: wgpu::Texture,
     colour: wgpu::Texture,
     textures: wgpu::BindGroup,
@@ -87,14 +88,14 @@ struct Buffer {
 }
 
 /// Bytes from one row to the next, as the graphics adapter wants it.
-const fn stride(size: Size) -> u64 {
-    (size.width as u64).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64)
+const fn stride(row: u32) -> u64 {
+    (row as u64).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64)
 }
 
 /// Where the colours begin. Direct3D wants a multiple of 512 here, and wgpu
 /// makes up for anything else with memory that it never frees.
 const fn middle(size: Size) -> u64 {
-    (stride(size) * size.height as u64).next_multiple_of(512)
+    (stride(size.width) * size.height as u64).next_multiple_of(512)
 }
 
 fn texture(device: &wgpu::Device, size: Size, format: wgpu::TextureFormat) -> wgpu::Texture {
@@ -115,10 +116,10 @@ fn texture(device: &wgpu::Device, size: Size, format: wgpu::TextureFormat) -> wg
 }
 
 impl Projector {
-    fn reel(&self, device: &wgpu::Device, size: Size) -> Reel {
+    fn reel(&self, device: &wgpu::Device, size: Size, colours: Colours) -> Reel {
         let brightness = texture(device, size, wgpu::TextureFormat::R8Unorm);
-        let half = Size::new(size.width / 2, size.height / 2);
-        let colour = texture(device, half, wgpu::TextureFormat::Rg8Unorm);
+        let count = colours.count(size);
+        let colour = texture(device, count, wgpu::TextureFormat::Rg8Unorm);
         let view = |texture: &wgpu::Texture| texture.create_view(&<_>::default());
         let textures = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("a show"),
@@ -138,7 +139,7 @@ impl Projector {
                 },
             ],
         });
-        let bytes = middle(size) + stride(size) * u64::from(size.height / 2);
+        let bytes = middle(size) + stride(2 * count.width) * u64::from(count.height);
         let buffers = std::array::from_fn(|_| Buffer {
             buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("a show"),
@@ -150,6 +151,7 @@ impl Projector {
         });
         Reel {
             size,
+            colours,
             brightness,
             colour,
             textures,
@@ -161,10 +163,10 @@ impl Projector {
 
     /// Makes sure that the textures contain the picture.
     fn load(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, slide: &Slide) {
-        let size = slide.planes.size();
-        let is_fitting = |reel: &Reel| reel.size == size;
+        let (size, colours) = (slide.planes.size(), slide.planes.colours());
+        let is_fitting = |reel: &Reel| (reel.size, reel.colours) == (size, colours);
         if !self.reels.get(&slide.key).is_some_and(is_fitting) {
-            let reel = self.reel(device, size);
+            let reel = self.reel(device, size, colours);
             self.reels.insert(slide.key, reel);
         }
         let Some(reel) = self.reels.get_mut(&slide.key) else {
@@ -187,27 +189,31 @@ impl Reel {
             return false;
         };
         is_free.store(false, Ordering::Relaxed);
-        let (stride, middle) = (stride(self.size), middle(self.size));
-        let width = self.size.width as usize;
+        let middle = middle(self.size);
+        // There are two values for every colour.
+        let rows = [self.size.width, 2 * self.colours.count(self.size).width];
         {
             let mut memory = buffer.slice(..).get_mapped_range_mut();
             let (brightness, colour) = memory.split_at_mut(middle as usize);
-            for (target, source) in [(brightness, planes.brightness()), (colour, planes.colour())] {
-                let rows = target.chunks_mut(stride as usize);
-                for (target, source) in rows.zip(source.chunks_exact(width)) {
+            let targets = [(brightness, planes.brightness()), (colour, planes.colour())];
+            for ((target, source), width) in targets.into_iter().zip(rows) {
+                let targets = target.chunks_mut(stride(width) as usize);
+                let width = width as usize;
+                for (target, source) in targets.zip(source.chunks_exact(width)) {
                     target[..width].copy_from_slice(source);
                 }
             }
         }
         buffer.unmap();
         let mut encoder = device.create_command_encoder(&<_>::default());
-        for (offset, texture) in [(0, &self.brightness), (middle, &self.colour)] {
+        let textures = [(0, &self.brightness), (middle, &self.colour)];
+        for ((offset, texture), width) in textures.into_iter().zip(rows) {
             encoder.copy_buffer_to_texture(
                 wgpu::TexelCopyBufferInfo {
                     buffer,
                     layout: wgpu::TexelCopyBufferLayout {
                         offset,
-                        bytes_per_row: Some(stride as u32),
+                        bytes_per_row: Some(stride(width) as u32),
                         rows_per_image: None,
                     },
                 },
@@ -287,9 +293,9 @@ mod tests {
     fn rows_and_colours_begin_where_every_adapter_accepts_it() {
         for (width, height) in [(1920, 1080), (1366, 768), (2, 2), (1000, 562)] {
             let size = Size::new(width, height);
-            assert_eq!(stride(size) % 256, 0);
+            assert_eq!(stride(width) % 256, 0);
             assert_eq!(middle(size) % 512, 0);
-            assert!(middle(size) >= stride(size) * u64::from(height));
+            assert!(middle(size) >= stride(width) * u64::from(height));
         }
     }
 }
