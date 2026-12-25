@@ -81,6 +81,8 @@ The portable version is a single program that needs no installation.
 
 - **Any distribution:** make the AppImage executable and run it.
 - **Debian and Ubuntu:** `sudo apt install ./lanlah_…_amd64.deb`
+- **Fedora, RHEL 10 and relatives:** `sudo dnf install ./lanlah-….x86_64.rpm`
+- **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./lanlah-….x86_64.rpm`
 
 If a firewall is active, allow UDP on the ports 47101 and 47110 to 47119.
 </details>

@@ -132,8 +132,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the sound library
-        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - name: Install the sound library and what makes RPM packages
+        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev rpm
       - run: cargo build --release --locked --package lanlah-app
       - name: Pack
         run: |
@@ -149,6 +149,17 @@ jobs:
           test "$(dist/*.AppImage --appimage-extract-and-run --version)" = "lanlah $VERSION"
           tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP"
           test "$("$RUNNER_TEMP"/LANlah-*/bin/lanlah --version)" = "lanlah $VERSION"
+      - name: Try the RPM package where it belongs
+        run: |
+          try() {
+            echo "::group::$1"
+            docker run --rm --volume "$PWD/dist:/dist:ro" "$1" sh -c "$2 /dist/*.rpm && lanlah --version" | tee said
+            echo "::endgroup::"
+            test "$(tail -1 said)" = "lanlah $VERSION"
+          }
+          try fedora:latest "dnf --assumeyes install"
+          try almalinux:10 "dnf --assumeyes install"
+          try opensuse/tumbleweed:latest "zypper --non-interactive install --allow-unsigned-rpm"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux-${{ matrix.machine }}

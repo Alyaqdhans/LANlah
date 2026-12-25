@@ -53,6 +53,8 @@
 
 - كل التوزيعات: اجعل ملف AppImage قابلًا للتنفيذ ثم شغّله.
 - ‏Debian وUbuntu: ثبّت ملف `deb` بالأمر `sudo apt install`.
+- ‏Fedora وRHEL 10 وما يشبههما: ثبّت ملف `rpm` بالأمر `sudo dnf install`.
+- ‏openSUSE: ثبّت ملف `rpm` بالأمر `sudo zypper install --allow-unsigned-rpm`.
 - إن كان لديك جدار حماية، فاسمح ببروتوكول UDP على المنفذ 47101 والمنافذ من 47110 إلى 47119.
 
 ## الشبكات الافتراضية
