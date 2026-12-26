@@ -15,8 +15,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: "true"
-      - run: "true"
+      - run: cargo test -p lanlah-keys
+      - run: cargo build -p lanlah-keys --example listen
       - if: runner.os == 'Windows'
         timeout-minutes: 3
         shell: pwsh
