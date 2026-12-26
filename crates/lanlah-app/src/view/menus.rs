@@ -10,13 +10,13 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::{Content, Kind, Person};
 
 use super::{
-    Deed, availability_phrase, availability_text, connections, details, entry, field, keeping,
-    nothing, standing,
+    Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
+    keeping, nothing, standing,
 };
 use crate::app::chat::Post;
 use crate::app::dialog::{self, Dialog, Question};
 use crate::app::preferences::{self, Change, Page};
-use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk};
+use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk, files};
 use crate::ui::choices::Choices;
 use crate::ui::controls::{Side, icon_button, lined, tip};
 use crate::ui::floating::{Floating, Place};
@@ -81,10 +81,19 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
             let table = |columns, rows| Message::Talk(Talk::Format(Format::Table(columns, rows)));
             vec![container(Grid::new(ui, table)).padding([6.0, 18.0]).into()]
         }
+        Menu::Attach => {
+            let look = |folder| Message::Files(files::Action::Search { folder });
+            vec![
+                Deed::new(icons::FILES, Phrase::AttachFiles, look(false)).in_menu(ui),
+                Deed::new(icons::FOLDER, Phrase::AttachFolder, look(true)).in_menu(ui),
+            ]
+        }
+        Menu::File(of) => file::deeds(app, *of),
         Menu::Pinned => vec![pinned(app)],
         Menu::Versions(message) => vec![keeping::versions(app, *message)],
         Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
         Menu::Keep(conversation) => keeping::times(app, *conversation),
+        Menu::Files(conversation) => filing::menu(app, *conversation),
         Menu::Backend => backends(app),
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
@@ -141,7 +150,7 @@ fn message(app: &App, id: OpId) -> Items<'_> {
             icons::REPLY
         };
         items.push(Deed::new(reply, Phrase::Reply, talk(Talk::Answer(id))).in_menu(ui));
-        if is_mine {
+        if is_mine && post.text().is_some_and(|text| !text.is_empty()) {
             let edit = Deed::new(icons::PENCIL, Phrase::Edit, talk(Talk::Correct(id)));
             items.push(edit.in_menu(ui));
         }
@@ -154,7 +163,9 @@ fn message(app: &App, id: OpId) -> Items<'_> {
         items.push(pin.in_menu(ui));
     }
     let text = post.text().unwrap_or_default().to_owned();
-    items.push(Deed::new(icons::COPY, Phrase::CopyText, Message::Copy(text)).in_menu(ui));
+    if !text.is_empty() {
+        items.push(Deed::new(icons::COPY, Phrase::CopyText, Message::Copy(text)).in_menu(ui));
+    }
     if matches!(message.content, Content::Message { edited: true, .. }) {
         let place = app
             .menu
@@ -562,7 +573,7 @@ fn pinned(app: &App) -> Element<'_, Message> {
     let Some(posts) = &chat.pinned else {
         return content.push(Space::new().height(60.0)).into();
     };
-    let now = ZonedDateTime::now();
+    let now = ui.now();
     let rows: Vec<_> = posts
         .iter()
         .filter(|post| post.text().is_some() && !app.is_blocked(post.entry.author))
@@ -622,7 +633,7 @@ fn excerpt<'a>(
     Tile::new(content, Look::row(colors))
         .padding([8.0, 20.0])
         .width(Fill)
-        .on_press(Message::Talk(Talk::GoTo(id, post.entry.time)))
+        .on_press(Message::Talk(Talk::GoTo(id, post.entry.place)))
         .into()
 }
 

@@ -11,11 +11,11 @@ use lanlah_engine::Person;
 use lanlah_engine::wire::id::PeerId;
 
 use super::{availability_text, field, keeping, nothing, showing, standing};
-use crate::app::dialog::{Action, Dialog};
+use crate::app::dialog::{Action, Dialog, Question, Topic};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message};
 use crate::ui::controls::{button, lined, word};
 use crate::ui::floating::{Floating, Place};
-use crate::ui::i18n::Phrase;
+use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
@@ -28,6 +28,10 @@ const PEOPLE: f32 = 288.0;
 /// Room at the sides.
 const SIDE: f32 = 28.0;
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one short arm per dialog reads best in one place"
+)]
 pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
     if let Dialog::Show { catalogue, offers } = dialog {
         return showing::picker(app, catalogue.as_ref().map(|_| offers.as_slice()));
@@ -75,19 +79,36 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                 .push(inset(ui.hint(Phrase::NicknameHint)));
             (Phrase::Nickname, body, Phrase::Save)
         }
-        Dialog::Propose { keep, current, .. } => {
-            let text = ui.paragraph(ui.say(Phrase::ProposeHint), size::BODY, ui.colors.muted);
+        Dialog::Propose {
+            topic,
+            rule,
+            current,
+            ..
+        } => {
+            let (title, text) = match topic {
+                Topic::Keep => (Phrase::ProposeTitle, Phrase::ProposeHint),
+                Topic::Room => (Phrase::ProposeRoomTitle, Phrase::ProposeRoomHint),
+                Topic::Large => (Phrase::ProposeLargeTitle, Phrase::ProposeLargeHint),
+            };
+            let text = ui.paragraph(ui.say(text), size::BODY, ui.colors.muted);
             let body = body
                 .push(inset(text))
                 .push(Space::new().height(12.0))
-                .push(keeping::proposals(ui, *keep, *current));
-            (Phrase::ProposeTitle, body, Phrase::Propose)
+                .push(keeping::proposals(ui, *topic, *rule, *current));
+            (title, body, Phrase::Propose)
         }
         // It has no foot, because choosing is all there is to do.
         Dialog::Show { .. } => (Phrase::WhatToShow, body, Phrase::ShowSomething),
         Dialog::Confirm(question) => {
             let (title, text, submit) = question.phrases();
-            let text = ui.paragraph(ui.say(text), size::BODY, ui.colors.muted);
+            let text = match question {
+                Question::FetchAnyway { taken, most, .. } => {
+                    let (taken, most) = (i18n::bytes(*taken), i18n::bytes(*most));
+                    i18n::tell(ui.lang, text, &taken, &most)
+                }
+                _ => ui.say(text).to_owned(),
+            };
+            let text = ui.paragraph(text, size::BODY, ui.colors.muted);
             (title, body.push(inset(text)), submit)
         }
     };

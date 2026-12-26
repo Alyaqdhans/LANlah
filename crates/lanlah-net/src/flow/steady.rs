@@ -15,6 +15,10 @@
 //! for what the network needs from now on. When that does not last, there is a
 //! rival who fills the queue no matter what, and the only way to keep a share is
 //! to do the same for a while.
+//!
+//! Files get a share of all this. It shrinks as soon as even the quickest packets find
+//! a queue, because then it is there all the time and not only behind a picture.
+//! Next to a show, a very short one is enough for that.
 
 use std::any::Any;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -68,14 +72,18 @@ const GROWTH: f64 = 0.06;
 const CONFIDENCE: f64 = 1.3;
 /// How much it grows in a round at most.
 const GROWTH_MOST: f64 = 0.5;
+/// How much it grows in a round at most when only files need more. The seconds that a packet
+/// takes there and back are added, because a long way leaves time for few rounds.
+const GROWTH_PATIENT: f64 = 0.1;
 /// How much more may be on its way than there was before.
 const LEAP: f64 = 1.5;
-/// Files make way as soon as the queue reaches this share of the target.
-const TARGET_PATIENT: f64 = 0.5;
-/// What is left of the share of files when they make way.
-const PATIENT_YIELD: f64 = 0.7;
+/// Next to a show, files make way as soon as the queue reaches this share of the target.
+const TARGET_GENTLE: f64 = 0.25;
 /// The smallest share of the window that files get.
-const PATIENT_LEAST: f64 = 0.05;
+const PATIENT_LEAST: f64 = 0.1;
+/// And the largest one that they begin with again after a break, as others may have taken the
+/// room meanwhile.
+const PATIENT_AGAIN: f64 = 0.3;
 /// How long a rival is taken for granted.
 const RIVALRY: Duration = Duration::from_secs(6);
 /// Less than this share of lost packets is the noise of a wireless network.
@@ -108,6 +116,8 @@ pub(crate) struct Figures {
     spent: u64,
     /// What had to wait since then.
     waiting: Option<Urgency>,
+    /// Whether files hold back, because somebody shows something.
+    gently: bool,
 }
 
 impl Figures {
@@ -155,6 +165,11 @@ impl Gauge {
             figures.spent += bytes as u64;
             figures.peak = figures.peak.max(in_flight);
         });
+    }
+
+    /// Says whether files hold back from now on.
+    pub(crate) fn set_gently(&self, gently: bool) {
+        self.with(|figures| figures.gently = gently);
     }
 
     pub(super) fn want(&self, urgency: Urgency) {
@@ -366,6 +381,27 @@ impl Steady {
         });
     }
 
+    /// Decides how large the share of files is from now on. Even the quickest packets have
+    /// waited for `queue` seconds.
+    fn share_out(&mut self, queue: f64, gently: bool, waiting: Option<Urgency>) {
+        let target = self.target() - self.usual;
+        let limit = if gently {
+            TARGET_GENTLE * target
+        } else {
+            target
+        };
+        self.patient = if queue > limit {
+            let share = 1.0 - YIELD * (queue - limit) / queue;
+            (self.patient * share).max(PATIENT_LEAST)
+        } else if waiting == Some(Urgency::Urgent) {
+            // Pictures have to wait as well.
+            self.patient
+        } else {
+            let room = (2.0 - 2.0 * queue / limit).min(1.0);
+            (self.patient + room * (0.2 * self.patient + 0.02)).min(1.0)
+        };
+    }
+
     /// Decides how much may be on its way from now on.
     fn review(&mut self, now: Instant) {
         let round = std::mem::replace(&mut self.round, Round::new(now));
@@ -373,12 +409,13 @@ impl Steady {
         let shortest = round.shortest.as_secs_f64().min(trip);
         let queue = (shortest + UNEVEN * (trip - shortest) - self.lowest()).max(0.0);
         let rate = round.delivered as f64 / (now - round.since).as_secs_f64();
-        let (spent, waiting, peak) = self.gauge.with(|figures| {
+        let (spent, waiting, peak, gently) = self.gauge.with(|figures| {
             figures.queue = Duration::from_secs_f64(queue);
             (
                 std::mem::take(&mut figures.spent),
                 figures.waiting.take(),
                 std::mem::take(&mut figures.peak),
+                figures.gently,
             )
         });
         self.peak = (0.95 * self.peak).max(peak as f64);
@@ -391,6 +428,7 @@ impl Steady {
             self.growth = GROWTH_MOST;
             let usual = UNEVEN * (self.average - self.lowest()) - TARGET;
             self.usual = usual.clamp(0.0, USUAL_MOST);
+            self.patient = self.patient.min(PATIENT_AGAIN);
             self.set(self.window.max(INITIAL * self.mtu));
             return;
         }
@@ -420,11 +458,7 @@ impl Steady {
             self.window
         };
         let target = self.target();
-        self.patient = if queue > TARGET_PATIENT * target {
-            (self.patient * PATIENT_YIELD).max(PATIENT_LEAST)
-        } else {
-            (self.patient * 1.2 + 0.02).min(1.0)
-        };
+        self.share_out((shortest - self.lowest()).max(0.0), gently, waiting);
         if loss > SCARCITY {
             self.growth = GROWTH;
             self.trouble = None;
@@ -447,15 +481,17 @@ impl Steady {
             }
         } else {
             self.trouble = None;
-            let is_limited = match waiting {
-                Some(Urgency::Urgent) => true,
-                Some(Urgency::Patient) => self.patient >= 1.0,
-                None => false,
+            let growth = match waiting {
+                Some(Urgency::Urgent) => Some(self.growth),
+                Some(Urgency::Patient) if self.patient >= 1.0 => {
+                    Some(self.growth.min(GROWTH_PATIENT + trip))
+                }
+                _ => None,
             };
             let mut window = self.window;
-            if is_limited && loss < NOISE {
+            if let Some(growth) = growth.filter(|_| loss < NOISE) {
                 let room = (2.0 - 2.0 * queue / target).min(1.0);
-                window += room * (self.mtu + self.growth * window);
+                window += room * (self.mtu + growth * window);
                 self.growth = (self.growth * CONFIDENCE).min(GROWTH_MOST);
             }
             self.set(window);

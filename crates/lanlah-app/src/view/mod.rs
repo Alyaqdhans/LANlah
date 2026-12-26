@@ -7,9 +7,12 @@ mod connections;
 mod conversation;
 mod details;
 mod dialogs;
+mod file;
+mod filing;
 mod home;
 mod keeping;
 mod menus;
+mod picture;
 mod post;
 mod proposal;
 mod settings;
@@ -17,11 +20,12 @@ mod show;
 mod showing;
 mod sidebar;
 mod sound;
+mod spread;
 mod text;
 mod voice;
 mod welcome;
 
-use iced::widget::{Column, Space, Stack, container};
+use iced::widget::{Column, Space, Stack, container, opaque};
 use iced::{Color, Fill, Shrink, window};
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::PeerId;
@@ -79,6 +83,9 @@ fn everything(app: &App) -> Element<'_, Message> {
         main(app)
     };
     let mut layers = vec![main];
+    if let Some(shown) = app.viewed() {
+        layers.push(opaque(picture::viewer(app, &shown)));
+    }
     if let Some(form) = &app.form {
         layers.push(settings::view(app, form));
     }
@@ -183,9 +190,14 @@ fn toasts(app: &App) -> Element<'_, Message> {
                 Line::new(&*toast.text).font(MEDIUM).into(),
             ])
             .spacing(12.0);
+        let press = if toast.target.is_some() {
+            Message::FollowToast(toast.id)
+        } else {
+            Message::DismissToast(toast.id)
+        };
         let tile = Tile::new(content, Look::row(colors))
             .padding([12.0, 18.0])
-            .on_press(Message::DismissToast(toast.id));
+            .on_press(press);
         let line = container(Space::new().width(Fill).height(WIDTH)).style(filled(color));
         raised(ui, Column::new().push(tile).push(line).width(Shrink)).into()
     });
@@ -228,7 +240,7 @@ fn availability_text(ui: &Ui, person: Option<&Person>) -> String {
             format!(
                 "{} {}",
                 ui.say(Phrase::LastSeen),
-                i18n::ago(ui.lang, person.last_seen)
+                i18n::ago(ui.lang, person.last_seen, ui.time.now())
             )
         }
         _ => ui.say(availability_phrase(availability)).to_owned(),

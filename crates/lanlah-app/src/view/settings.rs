@@ -13,7 +13,9 @@ use iced::{Bottom, Fill};
 use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
-use super::{HEAD, INDENT, field, is_narrow, keeping, menus, network_label, showing, sound};
+use super::{
+    HEAD, INDENT, field, filing, is_narrow, keeping, menus, network_label, showing, sound,
+};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
 use crate::render::{self, Gpu, GpuKind};
@@ -132,6 +134,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Profile => profile(app),
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
+        Page::Files => filing::page(app),
         Page::Voice => sound::page(app),
         Page::Show => showing::page(app),
         Page::Graphics => graphics(app),
@@ -691,7 +694,37 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
 
     sections.push(heading(ui, Phrase::Ports, None));
     sections.push(ports(app));
+
+    sections.push(heading(ui, Phrase::Time, None));
+    sections.push(toggle(
+        ui,
+        Phrase::CommonTime,
+        Some(Phrase::CommonTimeHint),
+        settings.common_time,
+        Change::CommonTime,
+    ));
+    if settings.common_time {
+        let text = ui.paragraph(own_clock(ui), size::SMALL + 0.5, ui.colors.muted);
+        sections.push(text.into());
+    }
     sections
+}
+
+/// What is known about the clock of this computer.
+fn own_clock(ui: &Ui) -> String {
+    let shift = ui.time.shift();
+    let phrase = match shift {
+        _ if !ui.time.is_sure() => Phrase::ClockIsUnknown,
+        0 => Phrase::ClockAgrees,
+        1.. => Phrase::ClockIsBehind,
+        _ => Phrase::ClockIsAhead,
+    };
+    let span = i18n::span(ui.lang, shift.unsigned_abs());
+    let mut text = i18n::tell(ui.lang, phrase, &span, "");
+    if ui.time.is_sure() && i18n::may_be_the_zone(shift.unsigned_abs()) {
+        text = format!("{text} {}", ui.say(Phrase::ZoneIsWrong));
+    }
+    text
 }
 
 /// A network this computer is attached to.

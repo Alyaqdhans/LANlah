@@ -1,0 +1,887 @@
+//! Files: what is wanted, who has it, and what is on its way.
+//!
+//! Everything that takes a while happens in tasks of its own, which send a [`Report`] when
+//! there is something to know. The actor decides who may have what, because it knows the
+//! history and everybody who is connected.
+
+mod brake;
+mod handing;
+mod haul;
+mod ledger;
+mod plan;
+mod rack;
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use lanlah_files::{Origin, PackError, Progress, Stock, StockError, pack};
+use lanlah_net::Link;
+use lanlah_pictures::{Look, PictureError, Raw};
+use lanlah_store::{Holding, Whereabouts};
+use lanlah_wire::file::{AttachmentId, Held};
+use lanlah_wire::id::{BlobHash, PeerId};
+use lanlah_wire::op::{Attachment, Glimpse, Media, Timestamp};
+use tokio::sync::mpsc;
+use tokio::task::spawn_blocking;
+use tokio::time::Instant;
+
+pub(crate) use self::brake::Brake;
+pub(crate) use self::handing::{Goods, Inquiry};
+pub(crate) use self::haul::End;
+pub(crate) use self::ledger::{Course, Ledger};
+pub(crate) use self::rack::{Kind, Rack, text_of};
+
+use self::haul::{Haul, Job, Meter, Order};
+use crate::settings;
+
+/// Files that LANlah keeps by itself are fetched so many at a time.
+const KEPT_AT_ONCE: usize = 6;
+/// Files that the user wants to have somewhere else are fetched so many at a time.
+const SAVED_AT_ONCE: usize = 3;
+/// How often anybody who waits for something is told how far it is.
+pub(crate) const TELL: Duration = Duration::from_millis(250);
+/// How often others are told what has arrived here.
+const SHARE: Duration = Duration::from_millis(500);
+/// How many rows of parts they are told about. The longest ones are the most useful.
+pub(crate) const ROWS: usize = 100;
+/// How long it takes until a speed counts fully.
+const SMOOTH: Duration = Duration::from_secs(2);
+/// Nobody looks into larger files to see whether they are pictures.
+const LARGEST_PICTURE: u64 = 200 << 20;
+/// Files that stay open for others.
+const OPEN: usize = 32;
+/// Files of which it is remembered what has moved.
+const LEDGERS: usize = 500;
+
+/// Something went wrong with a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FileTrouble {
+    /// There is not enough space on the disk.
+    Full,
+    /// The disk cannot have files as large as this one.
+    TooLarge,
+    /// It is not there any more, or may not be read.
+    Gone,
+    /// It has changed since it was sent.
+    Changed,
+    /// There is more in the folder than LANlah can send at once.
+    TooMuch,
+    /// Something else is wrong with the disk.
+    Disk(String),
+}
+
+impl From<StockError> for FileTrouble {
+    fn from(error: StockError) -> Self {
+        match error {
+            StockError::Full => Self::Full,
+            StockError::TooLarge => Self::TooLarge,
+            StockError::Missing => Self::Gone,
+            StockError::Changed | StockError::Damaged => Self::Changed,
+            other => Self::Disk(other.to_string()),
+        }
+    }
+}
+
+impl From<PackError> for FileTrouble {
+    fn from(error: PackError) -> Self {
+        match error {
+            PackError::Changed(_) => Self::Changed,
+            PackError::TooMuch => Self::TooMuch,
+            PackError::Unreadable { .. } | PackError::Cancelled => Self::Gone,
+        }
+    }
+}
+
+/// How far a file has come.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Way {
+    /// Bytes that are done.
+    pub done: u64,
+    /// All bytes.
+    pub total: u64,
+    /// Bytes per second at the moment.
+    pub speed: u64,
+    /// How many people it comes from at the moment.
+    pub sources: usize,
+}
+
+/// Something that takes a while has got somewhere.
+#[derive(Debug)]
+pub(crate) enum Report {
+    /// A file is ready to be sent, or cannot be.
+    Packed(u64, Result<Box<Ready>, FileTrouble>),
+    /// Somebody wants to have something.
+    Inquiry(Inquiry),
+    /// Something that is complete can be handed out.
+    Opened(BlobHash, Arc<Stock>),
+    /// Something that should be here is not, or not any more what it was.
+    Unreadable(BlobHash),
+    /// Something begins to arrive.
+    Receiving(BlobHash, Arc<Stock>),
+    /// What has arrived so far was written down.
+    Bookmark(BlobHash, Vec<u8>),
+    /// Somebody does not have something after all.
+    Lost(BlobHash, PeerId),
+    /// Nothing more arrives of something.
+    Ended(BlobHash, End),
+    /// Something is where it should be.
+    Found(BlobHash),
+    /// Something was copied for the user, or could not be.
+    Copied(PathBuf, Result<(), FileTrouble>),
+}
+
+/// Something that is ready to be sent.
+#[derive(Clone, Debug)]
+pub(crate) struct Ready {
+    pub(crate) file: Attachment,
+    pub(crate) holding: Holding,
+}
+
+/// Something that the user is about to send.
+#[derive(Debug)]
+struct Draft {
+    progress: Arc<Progress>,
+    ready: Option<Box<Ready>>,
+    /// What the interface knows about it.
+    told: Way,
+}
+
+/// Something that is on its way.
+#[derive(Debug)]
+struct Running {
+    orders: mpsc::UnboundedSender<Order>,
+    place: Whereabouts,
+    total: u64,
+    meter: Arc<Meter>,
+    stock: Option<Arc<Stock>>,
+    /// Whether it was told to stop.
+    is_stopping: bool,
+    speed: f64,
+    /// Bytes that had come at some time.
+    before: (Instant, u64),
+    /// What others know about what is here.
+    told: u64,
+}
+
+/// Who has something, and how much of it.
+type Sources = HashMap<PeerId, (Link, AttachmentId, Held)>;
+
+/// Something that the user wants to have.
+#[derive(Clone, Copy, Debug)]
+struct Wish {
+    place: Whereabouts,
+    used: Timestamp,
+    is_paused: bool,
+}
+
+pub(crate) struct Depot {
+    rack: Rack,
+    reports: mpsc::UnboundedSender<Report>,
+    upload: Arc<Brake>,
+    download: Arc<Brake>,
+    /// Whether others are asked to hold back, because somebody shows something.
+    gently: Arc<AtomicBool>,
+    drafts: HashMap<u64, Draft>,
+    /// Everything that is not here completely, although it should be.
+    wishes: HashMap<BlobHash, Wish>,
+    running: HashMap<BlobHash, Running>,
+    /// Who has something of what is wanted here.
+    sources: HashMap<BlobHash, Sources>,
+    /// Who wants to know what is here.
+    seekers: HashMap<BlobHash, HashMap<PeerId, AttachmentId>>,
+    /// What cannot go on until the user has done something about it.
+    troubles: HashMap<BlobHash, FileTrouble>,
+    /// What others have asked for recently, what was used last at the end.
+    open: Vec<(BlobHash, Arc<Stock>)>,
+    /// What has moved of every file.
+    ledgers: HashMap<BlobHash, Arc<Ledger>>,
+    /// When there is something to tell.
+    tell: Option<Instant>,
+    /// When others are told what is here.
+    share: Instant,
+}
+
+/// Bytes per second out of megabits per second, where nothing means that there is no limit.
+fn rate(megabits: u16) -> Option<u64> {
+    (megabits > 0).then(|| u64::from(megabits) * 1_000_000 / 8)
+}
+
+impl Depot {
+    pub(crate) fn new(
+        rack: Rack,
+        settings: &settings::Files,
+        reports: mpsc::UnboundedSender<Report>,
+    ) -> Self {
+        Self {
+            rack,
+            reports,
+            upload: Arc::new(Brake::new(rate(settings.upload))),
+            download: Arc::new(Brake::new(rate(settings.download))),
+            gently: Arc::default(),
+            drafts: HashMap::new(),
+            wishes: HashMap::new(),
+            running: HashMap::new(),
+            sources: HashMap::new(),
+            seekers: HashMap::new(),
+            troubles: HashMap::new(),
+            open: Vec::new(),
+            ledgers: HashMap::new(),
+            tell: None,
+            share: Instant::now(),
+        }
+    }
+
+    pub(crate) const fn rack(&self) -> &Rack {
+        &self.rack
+    }
+
+    pub(crate) fn reports(&self) -> mpsc::UnboundedSender<Report> {
+        self.reports.clone()
+    }
+
+    pub(crate) fn configure(&self, settings: &settings::Files) {
+        self.upload.set(rate(settings.upload));
+        self.download.set(rate(settings.download));
+    }
+
+    /// Whether whoever hands something over should hold back from now on.
+    pub(crate) fn ask_gently(&self, gently: bool) {
+        self.gently.store(gently, Ordering::Relaxed);
+    }
+
+    /// Answers what somebody asks for from now on.
+    pub(crate) fn listen(&self, link: Link) {
+        let (rack, brake) = (self.rack.clone(), Arc::clone(&self.upload));
+        tokio::spawn(handing::serve(link, rack, brake, self.reports.clone()));
+    }
+
+    /// When there is something to tell.
+    pub(crate) const fn wake(&self) -> Option<Instant> {
+        self.tell
+    }
+
+    /// Makes sure that whatever has changed is told soon.
+    pub(crate) fn hurry(&mut self) {
+        // Several things often change together.
+        let soon = Instant::now() + Duration::from_millis(20);
+        self.tell = Some(self.tell.map_or(soon, |tell| tell.min(soon)));
+    }
+
+    /// Plans the next time to tell something, if anything is going on. Somebody watches how
+    /// some files get around, and may still have to hear the latest news about them.
+    pub(crate) fn go_on(&mut self, watched: &[BlobHash], has_news: bool) {
+        let is_packing = self.drafts.values().any(|draft| draft.ready.is_none());
+        let is_busy = |hash| {
+            self.ledgers
+                .get(hash)
+                .is_some_and(|ledger| ledger.is_busy())
+        };
+        let is_watched = watched.iter().any(|hash| has_news || is_busy(hash));
+        let is_active = is_packing || is_watched || !self.running.is_empty();
+        self.tell = is_active.then(|| Instant::now() + TELL);
+    }
+
+    // --- Drafts -------------------------------------------------------------------------
+
+    /// Gets a file or folder ready for others. Whatever is smaller than `large` is copied, so
+    /// that nothing the user does to it later matters.
+    pub(crate) fn pack(&mut self, draft: u64, path: PathBuf, large: u64) {
+        self.prepare(draft, move |rack, progress| {
+            prepare(&path, false, large, rack, progress)
+        });
+    }
+
+    /// Gets a picture ready for others that was copied from somewhere.
+    pub(crate) fn pack_picture(&mut self, draft: u64, name: &str, picture: Arc<Raw>, large: u64) {
+        let name = format!("{name}.jxl");
+        self.prepare(draft, move |rack, progress| {
+            let packed = lanlah_pictures::pack(&picture);
+            let packed = packed.map_err(|error| FileTrouble::Disk(error.to_string()))?;
+            let path = rack.place(&name);
+            let written = || {
+                fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
+                fs::write(&path, packed)
+            };
+            let ready = written().map_err(|error| StockError::from(error).into());
+            let ready = ready.and_then(|()| prepare(&path, true, large, rack, progress));
+            if ready.is_err() {
+                rack.clear(&path);
+            }
+            ready
+        });
+    }
+
+    fn prepare(
+        &mut self,
+        draft: u64,
+        work: impl FnOnce(&Rack, &Progress) -> Result<Ready, FileTrouble> + Send + 'static,
+    ) {
+        let progress = Arc::new(Progress::default());
+        let (rack, reports) = (self.rack.clone(), self.reports.clone());
+        let watched = Arc::clone(&progress);
+        spawn_blocking(move || {
+            let ready = work(&rack, &watched);
+            if watched.is_cancelled() {
+                if let Ok(ready) = ready {
+                    discard(&rack, &ready.holding);
+                }
+                return;
+            }
+            // The actor may be gone already.
+            drop(reports.send(Report::Packed(draft, ready.map(Box::new))));
+        });
+        let draft_ = Draft {
+            progress,
+            ready: None,
+            told: Way::default(),
+        };
+        if let Some(before) = self.drafts.insert(draft, draft_) {
+            before.progress.cancel();
+        }
+        self.hurry();
+    }
+
+    /// A draft is ready. Returns `false` if the user does not want to send it any more.
+    pub(crate) fn packed(&mut self, draft: u64, ready: Result<Box<Ready>, FileTrouble>) -> bool {
+        match (self.drafts.get_mut(&draft), ready) {
+            (Some(known), Ok(ready)) => {
+                known.ready = Some(ready);
+                true
+            }
+            (Some(_), Err(_)) => {
+                self.drafts.remove(&draft);
+                true
+            }
+            (None, Ok(ready)) => {
+                self.discard(ready.holding);
+                false
+            }
+            (None, Err(_)) => false,
+        }
+    }
+
+    /// The user does not want to send something after all.
+    pub(crate) fn unpack(&mut self, draft: u64) {
+        if let Some(draft) = self.drafts.remove(&draft) {
+            draft.progress.cancel();
+            if let Some(ready) = draft.ready {
+                self.discard(ready.holding);
+            }
+        }
+    }
+
+    /// Takes drafts to send them. Returns nothing unless all of them are ready.
+    pub(crate) fn take(&mut self, drafts: &[u64]) -> Option<Vec<Ready>> {
+        let is_ready = |draft| {
+            let draft: Option<&Draft> = self.drafts.get(draft);
+            draft.is_some_and(|draft| draft.ready.is_some())
+        };
+        if !drafts.iter().all(is_ready) {
+            return None;
+        }
+        let taken = drafts.iter().filter_map(|draft| self.drafts.remove(draft));
+        Some(taken.filter_map(|draft| Some(*draft.ready?)).collect())
+    }
+
+    /// How far everything is that is being prepared, if that has changed.
+    pub(crate) fn drafts(&mut self) -> Vec<(u64, Way)> {
+        let mut news = Vec::new();
+        for (number, draft) in &mut self.drafts {
+            let way = Way {
+                done: draft.progress.done(),
+                total: draft.progress.total(),
+                ..Way::default()
+            };
+            if draft.ready.is_none() && way != draft.told {
+                draft.told = way;
+                news.push((*number, way));
+            }
+        }
+        news
+    }
+
+    // --- What is here -------------------------------------------------------------------
+
+    /// Removes the files of something that is not needed any more. Those that belong to the
+    /// user are left alone.
+    pub(crate) fn discard(&mut self, holding: Holding) {
+        self.open.retain(|(hash, _)| *hash != holding.hash);
+        let rack = self.rack.clone();
+        spawn_blocking(move || discard(&rack, &holding));
+    }
+
+    /// Removes the files of something that the user does not want to have any more. Their
+    /// originals are left alone.
+    pub(crate) fn remove(&self, holding: Holding) {
+        let rack = self.rack.clone();
+        spawn_blocking(move || {
+            if holding.place == Whereabouts::Saved
+                && let Some(stock) = rack.reopen(&holding)
+            {
+                stock.discard();
+            }
+            discard(&rack, &holding);
+        });
+    }
+
+    /// Copies something to where the user wants to have it.
+    pub(crate) fn copy(&self, holding: Holding, to: PathBuf) {
+        let (rack, reports) = (self.rack.clone(), self.reports.clone());
+        spawn_blocking(move || {
+            let (path, result) = match save(&rack, &holding, to.clone()) {
+                Ok(path) => (path, Ok(())),
+                Err(trouble) => (to, Err(trouble)),
+            };
+            drop(reports.send(Report::Copied(path, result)));
+        });
+    }
+
+    /// Something that is already open.
+    pub(crate) fn stock(&mut self, hash: BlobHash) -> Option<Arc<Stock>> {
+        if let Some(stock) = self.running.get(&hash).and_then(|haul| haul.stock.clone()) {
+            return Some(stock);
+        }
+        let place = self.open.iter().position(|(known, _)| *known == hash)?;
+        let used = self.open.remove(place);
+        let stock = Arc::clone(&used.1);
+        self.open.push(used);
+        Some(stock)
+    }
+
+    /// Something was opened that others want to have.
+    pub(crate) fn opened(&mut self, hash: BlobHash, stock: Arc<Stock>) {
+        self.open.retain(|(known, _)| *known != hash);
+        if self.open.len() == OPEN {
+            self.open.remove(0);
+        }
+        self.open.push((hash, stock));
+    }
+
+    /// Something is not what it was. It has to be opened again.
+    pub(crate) fn close(&mut self, hash: BlobHash) {
+        self.open.retain(|(known, _)| *known != hash);
+    }
+
+    // --- Who wants what -----------------------------------------------------------------
+
+    /// Somebody wants to know what is here of something, from now on.
+    pub(crate) fn seek(&mut self, hash: BlobHash, peer: PeerId, of: AttachmentId) {
+        self.seekers.entry(hash).or_default().insert(peer, of);
+    }
+
+    /// Everybody who wants to know what is here of something.
+    pub(crate) fn seekers(&self, hash: BlobHash) -> Vec<(PeerId, AttachmentId)> {
+        let seekers = self.seekers.get(&hash).into_iter().flatten();
+        seekers.map(|(peer, of)| (*peer, *of)).collect()
+    }
+
+    /// Nobody has to be told anything any more, because everything is known.
+    pub(crate) fn forget_seekers(&mut self, hash: BlobHash) {
+        self.seekers.remove(&hash);
+    }
+
+    /// Somebody is not connected any more.
+    pub(crate) fn lose(&mut self, peer: PeerId) {
+        self.seekers.retain(|_, seekers| {
+            seekers.remove(&peer);
+            !seekers.is_empty()
+        });
+        let hashes: Vec<BlobHash> = self.sources.keys().copied().collect();
+        for hash in hashes {
+            self.lose_source(hash, peer);
+        }
+    }
+
+    /// Somebody does not have something any more.
+    pub(crate) fn lose_source(&mut self, hash: BlobHash, peer: PeerId) {
+        let Some(sources) = self.sources.get_mut(&hash) else {
+            return;
+        };
+        if sources.remove(&peer).is_none() {
+            return;
+        }
+        if sources.is_empty() {
+            self.sources.remove(&hash);
+        }
+        self.order(hash, Order::Lose(peer));
+        self.hurry();
+    }
+
+    /// Somebody has something of what is wanted here.
+    pub(crate) fn hear(&mut self, hash: BlobHash, link: &Link, of: AttachmentId, held: Held) {
+        if held == Held::Nothing {
+            self.lose_source(hash, link.peer());
+            return;
+        }
+        let sources = self.sources.entry(hash).or_default();
+        sources.insert(link.peer(), (link.clone(), of, held.clone()));
+        self.order(hash, Order::Source(link.clone(), of, held));
+        self.hurry();
+    }
+
+    /// How many people have something of it.
+    pub(crate) fn sources(&self, hash: BlobHash) -> usize {
+        self.sources.get(&hash).map_or(0, HashMap::len)
+    }
+
+    /// What has moved of something, for whoever wants to note more.
+    pub(crate) fn ledger(&mut self, hash: BlobHash) -> Arc<Ledger> {
+        if self.ledgers.len() >= LEDGERS && !self.ledgers.contains_key(&hash) {
+            // Those that somebody holds are in use.
+            self.ledgers
+                .retain(|_, ledger| Arc::strong_count(ledger) > 1 || ledger.is_busy());
+        }
+        Arc::clone(self.ledgers.entry(hash).or_default())
+    }
+
+    // --- What is on its way -------------------------------------------------------------
+
+    /// The user wants to have something.
+    pub(crate) fn wish(&mut self, holding: &Holding) {
+        let wish = Wish {
+            place: holding.place,
+            used: holding.used,
+            is_paused: holding.is_paused,
+        };
+        self.wishes.insert(holding.hash, wish);
+        self.hurry();
+    }
+
+    /// Whether something is wanted and not here yet.
+    pub(crate) fn is_wanted(&self, hash: BlobHash) -> bool {
+        self.wishes.contains_key(&hash)
+    }
+
+    /// Whether there is anything to wait for that nobody has at the moment.
+    pub(crate) fn is_waiting(&self) -> bool {
+        let mut wishes = self.wishes.iter();
+        wishes.any(|(hash, wish)| !wish.is_paused && !self.sources.contains_key(hash))
+    }
+
+    /// Something is not wanted any more, or it is here. Whatever is on its way stops, and
+    /// nothing is left of it.
+    pub(crate) fn drop_wish(&mut self, hash: BlobHash) {
+        self.wishes.remove(&hash);
+        self.sources.remove(&hash);
+        self.troubles.remove(&hash);
+        self.stop(hash, true);
+        self.hurry();
+    }
+
+    /// Something that was wanted is here.
+    pub(crate) fn fulfilled(&mut self, hash: BlobHash) {
+        self.wishes.remove(&hash);
+        self.sources.remove(&hash);
+        self.troubles.remove(&hash);
+    }
+
+    /// The user wants something to wait, or to go on.
+    pub(crate) fn pause(&mut self, hash: BlobHash, is_paused: bool) {
+        if let Some(wish) = self.wishes.get_mut(&hash) {
+            wish.is_paused = is_paused;
+        }
+        self.troubles.remove(&hash);
+        if is_paused {
+            self.stop(hash, false);
+        }
+        self.hurry();
+    }
+
+    fn stop(&mut self, hash: BlobHash, is_dropped: bool) {
+        self.order(hash, Order::Stop(is_dropped));
+        if let Some(running) = self.running.get_mut(&hash) {
+            running.is_stopping = true;
+        }
+    }
+
+    /// Tells everything to stop, so that it can go on after the next start. Returns how many
+    /// there are to wait for.
+    pub(crate) fn rest(&mut self) -> usize {
+        for draft in self.drafts.values() {
+            draft.progress.cancel();
+        }
+        for hash in self.running.keys().copied().collect::<Vec<_>>() {
+            self.stop(hash, false);
+        }
+        self.running.len()
+    }
+
+    fn order(&self, hash: BlobHash, order: Order) {
+        if let Some(running) = self.running.get(&hash) {
+            // It may just have ended by itself.
+            drop(running.orders.send(order));
+        }
+    }
+
+    /// What is wrong with something that cannot go on.
+    pub(crate) fn trouble(&self, hash: BlobHash) -> Option<&FileTrouble> {
+        self.troubles.get(&hash)
+    }
+
+    /// Something cannot go on until the user does something about it.
+    pub(crate) fn note_trouble(&mut self, hash: BlobHash, trouble: FileTrouble) {
+        self.troubles.insert(hash, trouble);
+    }
+
+    /// Something is all right again. Returns whether it was not before.
+    pub(crate) fn clear_trouble(&mut self, hash: BlobHash) -> bool {
+        self.troubles.remove(&hash).is_some()
+    }
+
+    /// What could begin to arrive now: those that somebody has and for which it is their turn.
+    pub(crate) fn due(&self) -> Vec<BlobHash> {
+        let count = |place| {
+            let running = self.running.values();
+            running
+                .filter(|haul| (haul.place == Whereabouts::Kept) == place)
+                .count()
+        };
+        let mut due = Vec::new();
+        for (is_kept, most) in [(true, KEPT_AT_ONCE), (false, SAVED_AT_ONCE)] {
+            let free = most.saturating_sub(count(is_kept));
+            let mut waiting: Vec<_> = self
+                .wishes
+                .iter()
+                .filter(|(hash, wish)| {
+                    (wish.place == Whereabouts::Kept) == is_kept
+                        && !wish.is_paused
+                        && !self.running.contains_key(*hash)
+                        && !self.troubles.contains_key(*hash)
+                        && self.sources.contains_key(*hash)
+                })
+                .collect();
+            // What is new is looked at first.
+            waiting.sort_unstable_by_key(|(hash, wish)| (std::cmp::Reverse(wish.used), **hash));
+            due.extend(waiting.into_iter().take(free).map(|(hash, _)| *hash));
+        }
+        due
+    }
+
+    /// Begins to fetch something, or goes on with it. Everybody should begin at another
+    /// `start`, from 0 to 1.
+    pub(crate) fn begin(&mut self, holding: Holding, name: String, start: f64) {
+        let hash = holding.hash;
+        let (orders, receiver) = mpsc::unbounded_channel();
+        let meter = Arc::new(Meter::default());
+        let ledger = self.ledger(hash);
+        ledger.fetch(true);
+        let haul = Haul {
+            job: Job {
+                kind: Kind::from(&holding),
+                name,
+                place: holding.place,
+                path: PathBuf::from(&holding.path),
+                bookmark: holding.bookmark.unwrap_or_default(),
+                start,
+            },
+            rack: self.rack.clone(),
+            orders: receiver,
+            reports: self.reports.clone(),
+            meter: Arc::clone(&meter),
+            brake: Arc::clone(&self.download),
+            gently: Arc::clone(&self.gently),
+            ledger,
+            sources: self.sources.get(&hash).cloned().unwrap_or_default(),
+        };
+        tokio::spawn(haul.run());
+        let running = Running {
+            orders,
+            place: holding.place,
+            total: holding.size,
+            meter,
+            stock: None,
+            is_stopping: false,
+            speed: 0.0,
+            before: (Instant::now(), 0),
+            told: 0,
+        };
+        self.running.insert(hash, running);
+        self.hurry();
+    }
+
+    /// Something begins to arrive.
+    pub(crate) fn receiving(&mut self, hash: BlobHash, stock: Arc<Stock>) {
+        if let Some(running) = self.running.get_mut(&hash) {
+            running.stock = Some(stock);
+        }
+    }
+
+    /// Nothing more arrives of something. Returns what can be handed out of it.
+    pub(crate) fn ended(&mut self, hash: BlobHash) -> Option<Arc<Stock>> {
+        self.hurry();
+        self.ledger(hash).fetch(false);
+        self.running.remove(&hash)?.stock
+    }
+
+    /// How far something is, unless it is about to stop.
+    pub(crate) fn way(&self, hash: BlobHash) -> Option<Way> {
+        let running = self.running.get(&hash)?;
+        (!running.is_stopping).then(|| Way {
+            done: running
+                .meter
+                .done
+                .load(Ordering::Relaxed)
+                .min(running.total),
+            total: running.total,
+            speed: running.speed as u64,
+            sources: self.sources(hash),
+        })
+    }
+
+    /// Looks how fast everything arrives. Returns what is on its way.
+    pub(crate) fn look(&mut self) -> Vec<BlobHash> {
+        let now = Instant::now();
+        for running in self.running.values_mut() {
+            let moved = running.meter.moved.load(Ordering::Relaxed);
+            let (since, before) = running.before;
+            let time = now.duration_since(since);
+            if time < TELL / 2 {
+                continue;
+            }
+            let speed = (moved - before) as f64 / time.as_secs_f64();
+            running.speed = if running.speed == 0.0 {
+                speed
+            } else {
+                let share = (time.as_secs_f64() / SMOOTH.as_secs_f64()).min(1.0);
+                running.speed + (speed - running.speed) * share
+            };
+            running.before = (now, moved);
+        }
+        self.running.keys().copied().collect()
+    }
+
+    /// What others have to be told about what has arrived here, now and then.
+    pub(crate) fn news(&mut self) -> Vec<(BlobHash, Held)> {
+        let now = Instant::now();
+        if now < self.share {
+            return Vec::new();
+        }
+        self.share = now + SHARE;
+        let mut news = Vec::new();
+        for (hash, running) in &mut self.running {
+            if !self.seekers.contains_key(hash) {
+                continue;
+            }
+            let Some(stock) = &running.stock else {
+                continue;
+            };
+            let have = stock.have();
+            if have.count() != running.told {
+                running.told = have.count();
+                news.push((*hash, have.held(ROWS)));
+            }
+        }
+        news
+    }
+
+    /// Removes whatever nobody knows any more, some time after the start.
+    pub(crate) fn tidy(&self, paths: HashSet<PathBuf>, hashes: HashSet<BlobHash>) {
+        let (rack, last) = (self.rack.clone(), self.rack.last());
+        spawn_blocking(move || rack.tidy(&paths, &hashes, last));
+    }
+}
+
+/// Copies something to where the user wants to have it, and returns where it is.
+fn save(rack: &Rack, holding: &Holding, to: PathBuf) -> Result<PathBuf, FileTrouble> {
+    let ending = |path: &Path| path.extension().map(OsStr::to_ascii_lowercase);
+    let own = Path::new(&holding.path);
+    if !holding.is_folder
+        && ending(own).is_some_and(|ending| ending == "jxl")
+        && ending(&to).is_some_and(|ending| ending == "png")
+    {
+        // Not every program knows JPEG XL yet.
+        let png = lanlah_pictures::to_png(own).map_err(|error| match error {
+            PictureError::File(error) => StockError::from(error).into(),
+            _ => FileTrouble::Changed,
+        })?;
+        fs::write(&to, png).map_err(StockError::from)?;
+        return Ok(to);
+    }
+    let copy = rack::copy(&rack.open(holding)?, to.clone(), &Progress::default())?;
+    Ok(copy.map_or(to, |copy| copy.root()))
+}
+
+/// Gets a file or folder ready for others. If it `is_placed`, it is in the rack already.
+fn prepare(
+    path: &Path,
+    is_placed: bool,
+    large: u64,
+    rack: &Rack,
+    progress: &Progress,
+) -> Result<Ready, FileTrouble> {
+    let packed = pack(path, progress)?;
+    let size = packed.listing.size();
+    let kind = Kind {
+        hash: packed.hash,
+        is_folder: packed.is_folder,
+        size,
+    };
+    rack.save(kind, &packed.listing).map_err(StockError::from)?;
+    let media = if packed.is_folder {
+        let files = packed.listing.files.len() as u32;
+        Media::Folder { files }
+    } else {
+        picture(path, size).unwrap_or(Media::File)
+    };
+    let is_once = size >= large;
+    let listing = Arc::new(packed.listing);
+    let own = Stock::complete(listing, path.to_owned(), packed.is_folder, Origin::Own);
+    let (place, path) = if is_placed {
+        (Whereabouts::Kept, path.to_owned())
+    } else if is_once {
+        (
+            Whereabouts::Own,
+            std::path::absolute(path).map_err(StockError::from)?,
+        )
+    } else {
+        let copied = rack::copy(&own, rack.place(&packed.name), progress)?;
+        let copied = copied.ok_or(FileTrouble::Gone)?;
+        (Whereabouts::Kept, copied.root())
+    };
+    let holding = Holding {
+        hash: packed.hash,
+        is_folder: packed.is_folder,
+        size,
+        place,
+        path: text_of(&path)?,
+        bookmark: None,
+        is_paused: false,
+        used: Timestamp::now(),
+    };
+    let file = Attachment {
+        hash: packed.hash,
+        name: packed.name,
+        size,
+        media,
+        is_once,
+    };
+    Ok(Ready { file, holding })
+}
+
+/// What others should know about a picture, if it is one.
+fn picture(path: &Path, size: u64) -> Option<Media> {
+    let Look {
+        width,
+        height,
+        blur,
+    } = (size <= LARGEST_PICTURE)
+        .then(|| lanlah_pictures::look(path))
+        .flatten()?;
+    Some(Media::Image {
+        width,
+        height,
+        preview: Glimpse { blur }.encode(),
+    })
+}
+
+fn discard(rack: &Rack, holding: &Holding) {
+    if holding.place == Whereabouts::Kept {
+        rack.clear(Path::new(&holding.path));
+    }
+}

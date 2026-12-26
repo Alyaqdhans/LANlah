@@ -32,6 +32,8 @@ pub enum Outcome {
 pub struct Proposal {
     /// Its identifier.
     pub id: OpId,
+    /// Where it stands in the conversation.
+    pub place: Timestamp,
     /// Who proposed it.
     pub author: PeerId,
     /// When.
@@ -79,6 +81,7 @@ pub struct Rules {
 /// nobody came or left, or a group with many of both would take a lot of memory.
 struct Count {
     id: OpId,
+    place: Timestamp,
     author: PeerId,
     time: Timestamp,
     rule: Rule,
@@ -87,15 +90,18 @@ struct Count {
     /// Who has voted, whoever did so last at the end.
     votes: Vec<(PeerId, bool)>,
     outcome: Outcome,
+    /// Where the vote stands that has decided it.
+    decided: Timestamp,
 }
 
 impl Count {
     /// Counts a vote, and finds out whether that decides it. Whoever was not a member when it
     /// was proposed has none.
-    fn vote(&mut self, voter: PeerId, agrees: bool, time: Timestamp) {
+    fn vote(&mut self, voter: PeerId, agrees: bool, time: Timestamp, place: Timestamp) {
         if self.outcome != Outcome::Open || time > self.ends || !self.members.contains(&voter) {
             return;
         }
+        self.decided = place;
         self.votes.retain(|(peer, _)| *peer != voter);
         self.votes.push((voter, agrees));
         let agree = self.votes.iter().filter(|(_, agrees)| *agrees).count();
@@ -117,6 +123,7 @@ impl Count {
         let undecided = self.members.iter().filter(|peer| !has_voted(peer));
         Proposal {
             id: self.id,
+            place: self.place,
             author: self.author,
             time: self.time,
             rule: self.rule,
@@ -129,30 +136,29 @@ impl Count {
     }
 }
 
-/// Counts the votes of a conversation, oldest proposal first. Only what `is_wanted` is
-/// returned.
-pub(crate) fn count(
-    db: &Connection,
-    conversation: i64,
-    now: Timestamp,
-    is_wanted: impl Fn(OpId, Outcome) -> bool,
-) -> Result<Vec<Proposal>> {
-    type Fields = ([u8; 16], [u8; 32], i64, Vec<u8>);
+/// Counts the votes of a conversation, oldest proposal first.
+fn tally(db: &Connection, conversation: i64) -> Result<Vec<Count>> {
+    type Fields = ([u8; 16], [u8; 32], i64, i64, Vec<u8>);
+    // Everybody has to come to the same result, so only what somebody has signed counts and
+    // no guess about when that was.
     let ops: Vec<Fields> = db
         .prepare_cached(
-            "SELECT op.id, peer.id, op.time, op.tail FROM op JOIN peer ON peer.n = op.author
+            "SELECT op.id, peer.id, op.time,
+                    CASE WHEN is_guess THEN op.time ELSE COALESCE(op.date, op.time) END, op.tail
+             FROM op JOIN peer ON peer.n = op.author
              WHERE conversation = ?1 AND kind IN (2, 5, -1) ORDER BY time, peer.id, seq",
         )?
         .query_map([conversation], |row| row.try_into())?
         .collect::<Result<_, _>>()?;
     let mut members: Rc<BTreeSet<PeerId>> = Rc::default();
     let mut counts: Vec<Count> = Vec::new();
-    let mut places: HashMap<OpId, usize> = HashMap::new();
-    for (id, author, time, tail) in ops {
+    let mut numbers: HashMap<OpId, usize> = HashMap::new();
+    for (id, author, place, time, tail) in ops {
         let Some(body) = Body::read(&tail) else {
             continue;
         };
         let author = PeerId::from_bytes(author);
+        let place = Timestamp::from_raw(place as u64);
         let time = Timestamp::from_raw(time as u64);
         match body {
             Body::GroupCreated { members: first, .. } => {
@@ -169,6 +175,7 @@ pub(crate) fn count(
                 let id = OpId::from_bytes(id);
                 let mut count = Count {
                     id,
+                    place,
                     author,
                     time,
                     rule,
@@ -176,42 +183,49 @@ pub(crate) fn count(
                     members: Rc::clone(&members),
                     votes: Vec::new(),
                     outcome: Outcome::Open,
+                    decided: place,
                 };
-                count.vote(author, true, time);
-                places.insert(id, counts.len());
+                count.vote(author, true, time, place);
+                numbers.insert(id, counts.len());
                 counts.push(count);
             }
             Body::Voted { target, agrees } => {
-                if let Some(place) = places.get(&target) {
-                    counts[*place].vote(author, agrees, time);
+                if let Some(number) = numbers.get(&target) {
+                    counts[*number].vote(author, agrees, time, place);
                 }
             }
             _ => {}
         }
     }
-    let wanted = counts.into_iter().filter_map(|mut count| {
-        if count.outcome == Outcome::Open && now > count.ends {
-            count.outcome = Outcome::Expired;
-        }
-        is_wanted(count.id, count.outcome).then(|| count.finish())
-    });
+    Ok(counts)
+}
+
+/// Counts the votes of a conversation, oldest proposal first. Only what `is_wanted` is
+/// returned.
+pub(crate) fn count(
+    db: &Connection,
+    conversation: i64,
+    now: Timestamp,
+    is_wanted: impl Fn(OpId, Outcome) -> bool,
+) -> Result<Vec<Proposal>> {
+    let wanted = tally(db, conversation)?
+        .into_iter()
+        .filter_map(|mut count| {
+            if count.outcome == Outcome::Open && now > count.ends {
+                count.outcome = Outcome::Expired;
+            }
+            is_wanted(count.id, count.outcome).then(|| count.finish())
+        });
     Ok(wanted.collect())
 }
 
 /// What holds in a conversation at the moment.
 pub(crate) fn rules(db: &Connection, conversation: i64) -> Result<Rules> {
-    let is_accepted = |_, outcome| matches!(outcome, Outcome::Accepted(_));
-    let accepted = count(db, conversation, Timestamp::now(), is_accepted)?;
-    let mut accepted: Vec<(Timestamp, OpId, Rule)> = accepted
-        .into_iter()
-        .filter_map(|proposal| match proposal.outcome {
-            Outcome::Accepted(since) => Some((since, proposal.id, proposal.rule)),
-            _ => None,
-        })
-        .collect();
-    accepted.sort_by_key(|(since, id, _)| (*since, *id));
+    let mut accepted = tally(db, conversation)?;
+    accepted.retain(|count| matches!(count.outcome, Outcome::Accepted(_)));
+    accepted.sort_by_key(|count| (count.decided, count.id));
     let mut rules = Rules::default();
-    for (_, _, rule) in accepted {
+    for Count { rule, .. } in accepted {
         match rule {
             Rule::Keep(_) => rules.keep = Keep::from_rule(rule),
             Rule::Room(mebibytes) => rules.room = Some(mebibytes),
@@ -230,7 +244,7 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn proposals(&self, conversation: ConversationId) -> Result<Vec<Proposal>> {
         match log::conversation_row(&self.db, conversation)? {
-            Some(row) => count(&self.db, row, Timestamp::now(), |_, _| true),
+            Some(row) => count(&self.db, row, self.clock.now(), |_, _| true),
             None => Ok(Vec::new()),
         }
     }
@@ -243,7 +257,7 @@ impl Store {
     pub fn open_proposals(&self, conversation: ConversationId) -> Result<Vec<Proposal>> {
         let is_open = |_, outcome| outcome == Outcome::Open;
         match log::conversation_row(&self.db, conversation)? {
-            Some(row) => count(&self.db, row, Timestamp::now(), is_open),
+            Some(row) => count(&self.db, row, self.clock.now(), is_open),
             None => Ok(Vec::new()),
         }
     }

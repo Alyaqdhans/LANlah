@@ -19,15 +19,6 @@ use crate::Event;
 /// Stretches somebody can ask for at once.
 const ASKED: usize = 512;
 
-/// Whether a version tells what it holds and asks for what it lacks.
-pub(super) fn asks(version: &str) -> bool {
-    let mut parts = version
-        .split('.')
-        .map_while(|part| part.parse::<u32>().ok());
-    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
-    major > 0 || minor >= 4
-}
-
 impl Actor {
     /// Tells somebody what is held here, so that both can find out what they lack.
     pub(super) fn compare(
@@ -35,11 +26,15 @@ impl Actor {
         peer: PeerId,
         conversations: &[ConversationId],
     ) -> Result<(), StoreError> {
-        let Some(session) = self.sessions.get(&peer).filter(|session| session.greeted) else {
+        let Some(session) = self
+            .sessions
+            .get(&peer)
+            .filter(|session| session.is_greeted())
+        else {
             // As soon as they have introduced themselves, everything is compared.
             return Ok(());
         };
-        if session.asks {
+        if session.asks() {
             return self.tell_states(peer, conversations);
         }
         for part in conversations.chunks(COMPARED) {
@@ -267,7 +262,7 @@ impl Actor {
         if membership {
             self.update_mesh()?;
         }
-        Ok(())
+        self.consider_clocks()
     }
 
     /// Somebody is not connected any more. Others have to help out.
@@ -392,7 +387,7 @@ impl Actor {
         let now = Instant::now();
         let mut asks = false;
         if let Some(session) = self.sessions.get_mut(&peer) {
-            asks = session.asks;
+            asks = session.asks();
             incomplete.retain(|conversation| {
                 let asked = session.asked.insert(*conversation, now);
                 asked.is_none_or(|at| now - at > ASK_AGAIN)
@@ -413,20 +408,5 @@ impl Actor {
             });
         }
         self.follow_up(touched)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn versions_are_told_apart() {
-        for version in ["0.4.0", "0.10.2", "1.0", "0.4.0-beta.1"] {
-            assert!(asks(version), "{version}");
-        }
-        for version in ["0.3.1", "0.1.0", "", "4", "abc"] {
-            assert_eq!(asks(version), version == "4", "{version}");
-        }
     }
 }

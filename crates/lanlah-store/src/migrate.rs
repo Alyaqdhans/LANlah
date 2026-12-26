@@ -1,10 +1,10 @@
 //! Brings the database of an older version up to date.
 
-use lanlah_wire::id::{ConversationId, PeerId};
-use lanlah_wire::op::{Op, SignedOp, Timestamp};
+use lanlah_wire::id::{ConversationId, OpId, PeerId};
+use lanlah_wire::op::{Body, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, params};
 
-use crate::{Inserted, Keep, Result, SCHEMA_VERSION, StoreError, apply, insert};
+use crate::{Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert};
 
 /// A private conversation: its identifier, the other person, and since when it exists.
 type Direct = ([u8; 16], [u8; 32], i64);
@@ -12,9 +12,43 @@ type Direct = ([u8; 16], [u8; 32], i64);
 /// whether it is muted or hidden, and what they have cleared.
 type Own = ([u8; 16], i64, bool, bool, i64);
 
+/// Messages that came with files. None of those can be here yet.
+fn with_files(db: &Connection) -> Result<Vec<OpId>> {
+    Ok(db
+        .prepare(
+            "SELECT DISTINCT op.id FROM attachment JOIN op ON op.n = message WHERE kind = 1
+             ORDER BY op.time",
+        )?
+        .query_map([], |row| row.get(0).map(OpId::from_bytes))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Version 2 knew nothing about files. Messages that had some may be there already, and are
+/// returned.
+pub(crate) fn from_2(db: &mut Connection, me: PeerId) -> Result<Vec<OpId>> {
+    let tx = db.transaction()?;
+    tx.execute_batch(include_str!("schema3.sql"))?;
+    {
+        let mut messages = tx.prepare("SELECT n, tail FROM op WHERE kind IN (1, -99)")?;
+        let mut rows = messages.query([])?;
+        while let Some(row) = rows.next()? {
+            let tail: Vec<u8> = row.get(1)?;
+            if let Some(Body::Posted(message)) = Body::read(&tail) {
+                files::attach(&tx, row.get(0)?, &message)?;
+            }
+        }
+    }
+    apply::reconsider(&tx, me)?;
+    let messages = with_files(&tx)?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
+    Ok(messages)
+}
+
 /// Version 1 kept every operation twice and referred to everything by its full identifier.
-/// Nothing of it is changed in place: all operations go through the front door again.
-pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
+/// Nothing of it is changed in place: all operations go through the front door again. Returns
+/// messages that came with files.
+pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<Vec<OpId>> {
     let tx = db.transaction()?;
     tx.execute_batch(
         "DROP INDEX op_by_time; DROP INDEX op_by_target; DROP INDEX message_by_time;
@@ -40,6 +74,13 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
         apply::create_direct(&tx, id, PeerId::from_bytes(peer), created)?;
     }
 
+    // Nothing is too old here. What is gets forgotten later, as always.
+    let scope = Scope {
+        me,
+        usual: Some(Keep::Forever),
+        now: Timestamp::now(),
+        is_sure: false,
+    };
     let mut lost = 0;
     {
         let mut ops = tx.prepare("SELECT signed FROM old_op ORDER BY time, author, seq")?;
@@ -49,9 +90,8 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
             let op: Result<Op> = postcard::from_bytes::<SignedOp>(&signed)
                 .map_err(|_rejected| StoreError::Damaged)
                 .and_then(|signed| Ok(signed.trust()?));
-            // Nothing is too old here. What is gets forgotten later, as always.
             let outcome = match op {
-                Ok(op) => insert(&tx, me, Some(Keep::Forever), &op, None)?,
+                Ok(op) => insert(&tx, &scope, &op, None)?,
                 Err(_damaged) => Inserted::Refused,
             };
             lost += usize::from(!matches!(outcome, Inserted::Applied(_)));
@@ -73,6 +113,7 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
             params![id, read_up_to, muted, hidden, cleared],
         )?;
     }
+    let messages = with_files(&tx)?;
     tx.execute_batch("DROP TABLE old_op; DROP TABLE old_conversation; DROP TABLE old_peer;")?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
@@ -82,5 +123,5 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
     if let Err(error) = db.execute_batch("VACUUM") {
         tracing::warn!(%error, "the database stays as large as it is");
     }
-    Ok(())
+    Ok(messages)
 }

@@ -5,6 +5,8 @@
 //! here; everything that waits for the network runs elsewhere.
 
 mod catching_up;
+mod clock;
+mod files;
 mod keeping;
 
 use std::collections::{HashMap, HashSet};
@@ -14,21 +16,25 @@ use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
 use lanlah_store::{Access, Change, Entry, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
+use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Contact, Control, Hello, Participation};
 use lanlah_wire::control::{Presence, Profile, Show, Subject};
 use lanlah_wire::frame;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::Identity;
-use lanlah_wire::op::{Body, Message, SignedOp, Timestamp};
+use lanlah_wire::op::{Body, SignedOp, Timestamp};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::backlog::Backlog;
+use crate::clocks::Clocks;
+use crate::depot::{Depot, Report};
+use crate::files::write_atomically;
 use crate::settings::Settings;
 use crate::shows::{Cue, REHEARSAL, Theatre};
 use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, Notice, Part, Paths, Person, Ready};
-use crate::{Target, VERSION, VideoError, files};
+use crate::{Target, VERSION, VideoError};
 
 /// Entries loaded at a time.
 const PAGE: usize = 60;
@@ -59,12 +65,10 @@ const MAX_CONTACTS: usize = 256;
 /// A connection that is up.
 struct Session {
     link: Link,
-    /// Whether they have introduced themselves.
-    greeted: bool,
+    /// Which version they use. Nothing until they have introduced themselves.
+    version: Option<(u32, u32)>,
     /// Whether others may be told where to find them.
     discoverable: bool,
-    /// Whether their version asks for what it lacks.
-    asks: bool,
     /// When they were last asked about a conversation.
     asked: HashMap<ConversationId, Instant>,
     /// What they were last told about what is held here.
@@ -75,6 +79,31 @@ struct Session {
     voice: Option<Participation>,
     /// What they say they show, whether or not they may.
     show: Option<Show>,
+    /// Whether they want files that are sent to them to hold back.
+    gently: bool,
+}
+
+impl Session {
+    /// Whether they have introduced themselves.
+    const fn is_greeted(&self) -> bool {
+        self.version.is_some()
+    }
+
+    /// Whether they say what they hold and ask for what they lack.
+    fn asks(&self) -> bool {
+        self.version >= Some((0, 4))
+    }
+
+    /// Whether they know what to do with files.
+    fn takes_files(&self) -> bool {
+        self.version >= Some((0, 5))
+    }
+}
+
+/// The first two numbers of a version.
+fn version_of(text: &str) -> (u32, u32) {
+    let mut parts = text.split('.').map_while(|part| part.parse().ok());
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
 }
 
 /// Entries that changed while handling a batch of operations.
@@ -83,6 +112,12 @@ struct Touched {
     added: Vec<OpId>,
     changed: Vec<OpId>,
     membership: bool,
+    /// New entries that files came with.
+    files: Vec<OpId>,
+    /// Whether files may have gone with something.
+    has_lost_files: bool,
+    /// Whether it is known better now when something was written that is there already.
+    has_new_dates: bool,
 }
 
 pub(crate) struct Actor {
@@ -91,6 +126,12 @@ pub(crate) struct Actor {
     store: Store,
     settings: Settings,
     paths: Paths,
+    /// What time it is, and whose clock is wrong.
+    clock: Clock,
+    clocks: Clocks,
+    told: clock::Told,
+    /// When the clock is looked at next.
+    watch: Instant,
     mesh: Mesh,
     events: mpsc::UnboundedSender<Event>,
     people: HashMap<PeerId, Person>,
@@ -109,6 +150,10 @@ pub(crate) struct Actor {
     theatre: Theatre,
     /// When the director looks at the viewers next.
     rehearsal: Option<Instant>,
+    /// Whether files hold back for something that is shown.
+    gently: bool,
+    depot: Depot,
+    memory: files::Memory,
 }
 
 /// How the mesh should behave given the settings and everybody known.
@@ -160,9 +205,12 @@ impl Actor {
         people: &[PeerRecord],
         settings: Settings,
         paths: Paths,
+        clock: Clock,
+        clocks: Clocks,
         mesh: Mesh,
         voices: Switchboard,
         theatre: Theatre,
+        depot: Depot,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
         // Whoever was reachable last time probably still is.
@@ -185,6 +233,10 @@ impl Actor {
             store,
             settings,
             paths,
+            clock,
+            clocks,
+            told: clock::Told::default(),
+            watch: Instant::now(),
             mesh,
             events,
             people,
@@ -198,6 +250,9 @@ impl Actor {
             look: None,
             theatre,
             rehearsal: None,
+            gently: false,
+            depot,
+            memory: files::Memory::default(),
         }
     }
 
@@ -206,15 +261,9 @@ impl Actor {
         mut commands: mpsc::UnboundedReceiver<Command>,
         mut arrivals: mpsc::Receiver<Arrival>,
         mut cues: mpsc::UnboundedReceiver<Cue>,
+        mut reports: mpsc::UnboundedReceiver<Report>,
     ) {
-        let conversations = self.store.conversations();
-        let conversations = self.check(conversations).unwrap_or_default();
-        self.emit(Event::Ready(Box::new(Ready {
-            me: self.me,
-            port: self.mesh.port(),
-            people: self.people.values().cloned().collect(),
-            conversations,
-        })));
+        self.open_up();
         loop {
             let wake = self
                 .gossip
@@ -225,7 +274,10 @@ impl Actor {
                 .chain(self.rehearsal)
                 .chain(self.voices.wake())
                 .chain(self.backlog.wake())
-                .chain([self.tidy])
+                .chain(self.depot.wake())
+                .chain(self.memory.wake())
+                .chain(self.told.wake())
+                .chain([self.tidy, self.watch])
                 .min();
             let result = tokio::select! {
                 command = commands.recv() => match command {
@@ -243,9 +295,11 @@ impl Actor {
                         Ok(())
                     }
                 },
+                Some(report) = reports.recv() => self.hear_report(report),
                 () = sleep_until(wake) => self.tick(),
             };
             self.check(result);
+            self.make_room();
         }
         let outcomes = self.voices.leave();
         let result = self.follow(outcomes);
@@ -257,7 +311,41 @@ impl Actor {
             let result = self.remember(id);
             self.check(result);
         }
+        let result = self.store.note_clock(self.clocks.note());
+        self.check(result);
+        let mut left = self.rest_files();
+        let latest = Self::goodbye();
+        while left > 0
+            && let Ok(Some(report)) = tokio::time::timeout_at(latest, reports.recv()).await
+        {
+            left -= usize::from(matches!(report, Report::Ended(..)));
+            let result = self.hear_report(report);
+            self.check(result);
+        }
         self.mesh.quit().await;
+    }
+
+    /// Gets everything ready and says so. Interfaces rely on that being the first thing they
+    /// hear, so whatever else there is to say has to wait until then.
+    fn open_up(&mut self) {
+        let dates = self.correct_first();
+        let files = self.resume_files();
+        let (conversations, listed) = match self.store.conversations() {
+            Ok(conversations) => (conversations, Ok(())),
+            Err(error) => (Vec::new(), Err(error)),
+        };
+        self.emit(Event::Ready(Box::new(Ready {
+            me: self.me,
+            port: self.mesh.port(),
+            people: self.people.values().cloned().collect(),
+            conversations,
+            clock: self.clock.clone(),
+        })));
+        for result in [dates, files, listed] {
+            self.check(result);
+        }
+        let result = self.take_over_files();
+        self.check(result);
     }
 
     fn emit(&self, event: Event) {
@@ -288,6 +376,8 @@ impl Actor {
         reason = "one short arm per command reads best in one place"
     )]
     fn handle(&mut self, command: Command) -> Result<(), StoreError> {
+        // Whatever is written now needs the right time.
+        self.watch_clock()?;
         match command {
             Command::Configure(settings) => self.configure(*settings)?,
             Command::SetPresence(presence) => {
@@ -329,7 +419,9 @@ impl Actor {
                 conversation,
                 name,
                 emblem,
-            } => self.write(conversation, Body::GroupChanged { name, emblem })?,
+            } => {
+                self.write(conversation, Body::GroupChanged { name, emblem })?;
+            }
             Command::AddMembers(conversation, peers) => {
                 self.write(
                     conversation,
@@ -350,14 +442,29 @@ impl Actor {
                 conversation,
                 text,
                 reply_to,
-            } => {
-                let message = Message {
-                    text: text.trim().to_owned(),
-                    reply_to,
-                    attachments: Vec::new(),
-                };
-                self.write(conversation, Body::Posted(message))?;
-            }
+                files,
+            } => self.post(conversation, &text, reply_to, &files)?,
+            Command::Attach {
+                draft,
+                conversation,
+                path,
+            } => self.attach(draft, conversation, path)?,
+            Command::Paste {
+                draft,
+                conversation,
+                name,
+                picture,
+            } => self.paste(draft, conversation, &name, picture)?,
+            Command::Detach(draft) => self.depot.unpack(draft),
+            Command::Fetch { of, to, anyway } => self.fetch_file(of, to, anyway)?,
+            Command::Pause(of) => self.pause_file(of)?,
+            Command::Cancel(of) => self.cancel_file(of)?,
+            Command::AskFor(of) => self.ask_for(of)?,
+            Command::Give { of, peer, agrees } => self.give(of, peer, agrees)?,
+            Command::ShowDetails(files) => self.follow_files(files)?,
+            Command::SaveAs(of, path) => self.save_file(of, path)?,
+            Command::RemoveFile(of) => self.remove_file(of)?,
+            Command::RemoveFiles => self.remove_files()?,
             Command::Edit(conversation, target, text) => {
                 let text = text.trim().to_owned();
                 self.write(conversation, Body::Edited { target, text })?;
@@ -370,17 +477,21 @@ impl Actor {
                 message: target,
                 emoji,
                 on,
-            } => self.write(conversation, Body::Reacted { target, emoji, on })?,
+            } => {
+                self.write(conversation, Body::Reacted { target, emoji, on })?;
+            }
             Command::Pin(conversation, target, on) => {
                 self.write(conversation, Body::Pinned { target, on })?;
             }
             Command::Load(conversation, part) => self.load(conversation, part)?,
             Command::LoadPinned(conversation) => {
                 let pinned = self.store.pinned(conversation)?;
+                self.show_files_of(&pinned)?;
                 self.emit(Event::Pinned(conversation, pinned));
             }
             Command::Search(query, conversation) => {
                 let entries = self.store.search(&query, conversation, MATCHES)?;
+                self.show_files_of(&entries)?;
                 self.emit(Event::Found {
                     query,
                     conversation,
@@ -410,7 +521,9 @@ impl Actor {
                 conversation,
                 proposal: target,
                 agrees,
-            } => self.write(conversation, Body::Voted { target, agrees })?,
+            } => {
+                self.write(conversation, Body::Voted { target, agrees })?;
+            }
             Command::Inspect(conversation) => self.inspect(conversation)?,
             Command::Audit(conversation) => self.audit(conversation),
             Command::LoadVersions(message) => {
@@ -475,7 +588,12 @@ impl Actor {
             self.tell_everybody(&Control::Profile(self.profile()));
         }
         if before.network != self.settings.network {
+            // This looks at the clocks as well.
             self.update_mesh()?;
+        }
+        if before.files != self.settings.files {
+            self.depot.configure(&self.settings.files);
+            self.tidy_soon();
         }
         if before.storage != self.settings.storage {
             self.store.set_usual(self.settings.storage.keep);
@@ -495,7 +613,7 @@ impl Actor {
         Ok(())
     }
 
-    fn load(&self, conversation: ConversationId, part: Part) -> Result<(), StoreError> {
+    fn load(&mut self, conversation: ConversationId, part: Part) -> Result<(), StoreError> {
         let entries = match part {
             Part::Newest => self.store.timeline(conversation, None, PAGE)?,
             Part::Before(time) => self.store.timeline(conversation, Some(time), PAGE)?,
@@ -510,14 +628,17 @@ impl Actor {
             Part::Between(first, last) => {
                 let just_before = Timestamp::from_raw(first.as_raw().saturating_sub(1));
                 let mut entries = self.store.newer(conversation, just_before, SPAN)?;
-                entries.retain(|entry| entry.time <= last);
+                entries.retain(|entry| entry.place <= last);
                 entries
             }
         };
         let (older, newer) = match (entries.first(), entries.last()) {
-            (Some(first), Some(last)) => self.store.goes_on(conversation, first.time, last.time)?,
+            (Some(first), Some(last)) => {
+                self.store.goes_on(conversation, first.place, last.place)?
+            }
             _ => (false, false),
         };
+        self.show_files_of(&entries)?;
         self.emit(Event::History {
             conversation,
             entries,
@@ -531,27 +652,34 @@ impl Actor {
     fn save_settings(&mut self) {
         self.unsaved = None;
         let text = self.settings.to_toml();
-        if let Err(error) = files::write_atomically(&self.paths.settings(), text.as_bytes()) {
+        if let Err(error) = write_atomically(&self.paths.settings(), text.as_bytes()) {
             tracing::error!(%error, "the settings could not be stored");
             self.emit(Event::Notice(Notice::SettingsFailed(error.to_string())));
         }
     }
 
-    fn update_mesh(&self) -> Result<(), StoreError> {
+    /// Something has changed about whom the user has something to do with.
+    fn update_mesh(&mut self) -> Result<(), StoreError> {
         let choices = self
             .people
             .values()
             .map(|person| (person.id, &person.preferences));
         self.mesh
             .configure(configuration(&self.settings, &self.store, choices)?);
-        Ok(())
+        self.settle_clock()
     }
 
-    /// Writes an operation by the user and hands it to everybody concerned.
-    fn write(&mut self, conversation: ConversationId, body: Body) -> Result<(), StoreError> {
+    /// Writes an operation by the user and hands it to everybody concerned. Returns the entry
+    /// that has come of it.
+    fn write(
+        &mut self,
+        conversation: ConversationId,
+        body: Body,
+    ) -> Result<Option<OpId>, StoreError> {
         let before = self.members(conversation)?;
         let (op, change) = self.store.append(&self.identity, conversation, body)?;
-        self.publish(&op.signed().clone(), change, &before)
+        self.publish(&op.signed().clone(), change, &before)?;
+        Ok(change.entry)
     }
 
     fn publish(
@@ -726,7 +854,7 @@ impl Actor {
             Target::Chosen(choice) if choice.is_window() => Subject::Window,
             _ => Subject::Screen,
         };
-        let since = Timestamp::now();
+        let since = self.clock.now();
         let show = Show {
             id: since.as_millis() as u32,
             conversation: own.conversation,
@@ -799,21 +927,40 @@ impl Actor {
         }
     }
 
+    /// Files hold back for what people show. Does that whenever there is something new.
+    fn make_room(&mut self) {
+        let gently = self.theatre.needs_room();
+        if std::mem::replace(&mut self.gently, gently) == gently {
+            return;
+        }
+        self.depot.ask_gently(gently);
+        for session in self.sessions.values() {
+            session.link.set_gently(gently || session.gently);
+        }
+    }
+
     // --- The network ----------------------------------------------------------
 
     fn arrive(&mut self, arrival: Arrival) -> Result<(), StoreError> {
+        self.watch_clock()?;
         match arrival {
             Arrival::Up(link) => self.greet(link),
             Arrival::Down { peer, .. } => {
                 let session = self.sessions.remove(&peer);
                 self.lose_source(peer)?;
-                if session.is_some_and(|session| session.greeted) {
+                self.depot.lose(peer);
+                self.depot.hurry();
+                self.clocks.lose(peer);
+                self.settle_clock()?;
+                if session.is_some_and(|session| session.is_greeted()) {
                     self.voices.lose(peer);
                     self.theatre.lose(peer);
                     self.remember(peer)?;
+                    let now = self.clock.now();
                     let person = self.person(peer);
                     person.connection = None;
-                    person.last_seen = Timestamp::now();
+                    person.ahead = None;
+                    person.last_seen = now;
                     self.show_person(peer);
                 }
                 Ok(())
@@ -846,8 +993,10 @@ impl Actor {
             presence: self.presence.clone(),
             discoverable: self.settings.network.visible,
         }));
+        link.send(&self.clocks.own());
         self.voices.listen(link.clone(), self.theatre.ear(peer));
         self.theatre.listen(link.clone());
+        self.depot.listen(link.clone());
         if let Some(own) = self.voices.participation()
             && self.store.access(own.conversation, peer)? == Access::Full
         {
@@ -858,20 +1007,22 @@ impl Actor {
         }
         let session = Session {
             link,
-            greeted: false,
+            version: None,
             discoverable: false,
-            asks: false,
             asked: HashMap::new(),
             told: HashMap::new(),
             searched: HashSet::new(),
             voice: None,
             show: None,
+            gently: false,
         };
+        session.link.set_gently(self.gently);
         if self.sessions.insert(peer, session).is_some() {
             // They have started again. Whether they still take part in a voice is
             // for them to say.
             self.voices.lose(peer);
             self.theatre.lose(peer);
+            self.depot.lose(peer);
             self.lose_source(peer)?;
         }
         Ok(())
@@ -902,6 +1053,16 @@ impl Actor {
                 pieces,
                 is_last,
             } => self.take_pieces(link, conversation, pieces, is_last)?,
+            Control::Seek(list) => self.hear_seek(link, list)?,
+            Control::Holds { of, parts } => self.hear_holds(link, of, parts)?,
+            Control::Ask(of) => self.hear_ask(link, of)?,
+            Control::Allow { of, peers } => self.hear_allow(link, of, peers)?,
+            Control::Time { now, is_proven } => {
+                if self.sessions.get(&peer).is_some_and(Session::is_greeted) {
+                    self.clocks.hear(peer, now, is_proven);
+                    self.settle_clock()?;
+                }
+            }
             Control::Typing(conversation) => {
                 if self.store.access(conversation, peer)? == Access::Full {
                     self.emit(Event::Typing(conversation, peer));
@@ -947,14 +1108,14 @@ impl Actor {
         let Some(session) = self.sessions.get_mut(&peer) else {
             return Ok(());
         };
-        session.greeted = true;
+        session.version = Some(version_of(&hello.version));
         session.discoverable = hello.discoverable;
-        session.asks = catching_up::asks(&hello.version);
+        let time = self.clock.now();
         let person = self.person(peer);
         person.profile = hello.profile.sanitized();
         person.presence = hello.presence.sanitized();
         person.version = Some(lanlah_wire::control::clean(&hello.version, 32));
-        person.last_seen = Timestamp::now();
+        person.last_seen = time;
         let now = std::time::Instant::now();
         person.connection = Some(Connection {
             address: link.address(),
@@ -967,6 +1128,7 @@ impl Actor {
         self.introduce(peer);
         let shared = self.store.shared_with(peer)?;
         self.compare(peer, &shared)?;
+        self.greet_with_files(peer)?;
 
         if self.settings.chat.read_receipts {
             for id in self.store.shared_with(peer)? {
@@ -996,7 +1158,7 @@ impl Actor {
             .sessions
             .values()
             .filter(|other| {
-                other.greeted
+                other.is_greeted()
                     && other.link.peer() != newcomer
                     && other.link.kind() == session.link.kind()
             })
@@ -1029,6 +1191,7 @@ impl Actor {
 
     fn tick(&mut self) -> Result<(), StoreError> {
         let now = Instant::now();
+        self.watch_clock()?;
         if self.unsaved.is_some_and(|due| due <= now) {
             self.save_settings();
         }
@@ -1045,6 +1208,7 @@ impl Actor {
             self.tidy()?;
         }
         self.check_backlog(now)?;
+        self.tick_files(now)?;
         if self.voices.wake().is_some_and(|due| due <= now) {
             let (outcomes, silent) = self.voices.tick();
             if let Some(peer) = silent {
@@ -1128,6 +1292,13 @@ impl Actor {
             self.tidy_soon();
             self.check_voice(id)?;
         }
+        if touched.has_lost_files {
+            self.drop_orphans()?;
+        }
+        self.consider(&touched.files)?;
+        if touched.has_new_dates {
+            self.emit(Event::Reload(id));
+        }
         if touched.added.len() > RELOAD {
             self.tidy_soon();
             self.emit(Event::Reload(id));
@@ -1148,6 +1319,7 @@ impl Actor {
             self.tidy_soon();
         }
         if !added.is_empty() || !changed.is_empty() {
+            self.show_files_of(&added)?;
             self.emit(Event::Entries {
                 conversation: id,
                 added,
@@ -1160,14 +1332,19 @@ impl Actor {
 
 impl Touched {
     const fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.changed.is_empty() && !self.membership
+        self.added.is_empty() && self.changed.is_empty() && !self.membership && !self.has_new_dates
     }
 
     fn note(&mut self, change: Change) {
         self.membership |= change.conversation_changed;
+        self.has_new_dates |= change.has_new_dates;
         let Some(entry) = change.entry else {
             return;
         };
+        if change.has_files && change.added {
+            self.files.push(entry);
+        }
+        self.has_lost_files |= change.has_files && !change.added;
         if change.added {
             self.added.push(entry);
         } else if !self.added.contains(&entry) && !self.changed.contains(&entry) {
@@ -1180,5 +1357,25 @@ async fn sleep_until(wake: Option<Instant>) {
     match wake {
         Some(wake) => tokio::time::sleep_until(wake).await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_are_told_apart() {
+        for (text, version) in [
+            ("0.4.0", (0, 4)),
+            ("0.10.2", (0, 10)),
+            ("1.0", (1, 0)),
+            ("0.5.0-beta.1", (0, 5)),
+            ("4", (4, 0)),
+            ("", (0, 0)),
+            ("abc", (0, 0)),
+        ] {
+            assert_eq!(version_of(text), version, "{text}");
+        }
     }
 }

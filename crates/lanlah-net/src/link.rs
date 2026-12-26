@@ -3,7 +3,7 @@
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -17,7 +17,7 @@ use tokio::time::Instant;
 use crate::flow::{Backlog, Counter, Courier, Gauge, LABEL, LARGEST, Order, PARCEL, Parcel};
 use crate::networks::NetworkKind;
 use crate::record::{self, Record, Way};
-use crate::{Event, tls};
+use crate::{Answer, Event, Hangup, Question, Reply, tls};
 
 /// First byte of a unidirectional stream that carries control messages.
 const CONTROL: u8 = 0;
@@ -123,6 +123,8 @@ struct Inner {
     courier: mpsc::UnboundedSender<Order>,
     backlog: Arc<Counter>,
     shelf: Mutex<mpsc::Receiver<Parcel>>,
+    /// Questions that were received.
+    questions: AtomicU64,
 }
 
 /// What [`drive`] needs besides the link itself.
@@ -171,6 +173,7 @@ impl Link {
             courier,
             backlog: Arc::default(),
             shelf: Mutex::new(shelf),
+            questions: AtomicU64::new(0),
         };
         let ends = Ends {
             outbox: letters,
@@ -304,6 +307,41 @@ impl Link {
     /// other. Returns nothing when the connection has ended.
     pub async fn receive_parcel(&self) -> Option<Parcel> {
         self.0.shelf.lock().await.recv().await
+    }
+
+    /// Says whether files that are sent to this person hold back from now on, because
+    /// somebody shows something. Voices go first in any case.
+    pub fn set_gently(&self, gently: bool) {
+        self.0.gauge.set_gently(gently);
+    }
+
+    /// Asks for something large. The answer comes piece by piece and never makes anything
+    /// else wait.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the connection has ended.
+    pub async fn ask(&self, question: Bytes) -> Result<Reply, Hangup> {
+        let ask = async {
+            let (mut stream, reply) = self.0.connection.open_bi().await?;
+            // Only fails for streams that are already closed.
+            drop(stream.set_priority(PRIORITY - 1));
+            stream.write_chunk(question).await?;
+            drop(stream.finish());
+            Ok::<_, quinn::WriteError>(reply)
+        };
+        let stream = ask.await.map_err(|_gone| Hangup)?;
+        let record = self.record();
+        Ok(Reply { stream, record })
+    }
+
+    /// Waits for the next question from the other side. Returns nothing when the
+    /// connection has ended.
+    pub async fn receive_question(&self) -> Option<Question> {
+        let (stream, content) = self.0.connection.accept_bi().await.ok()?;
+        let number = self.0.questions.fetch_add(1, Ordering::Relaxed);
+        let answer = Answer::new(stream, number, self.0.courier.clone());
+        Some(Question { content, answer })
     }
 
     /// Queues a message. It is dropped silently when the connection has ended.

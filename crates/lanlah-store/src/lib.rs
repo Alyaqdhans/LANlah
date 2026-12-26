@@ -11,6 +11,8 @@
 
 mod apply;
 mod audit;
+mod dates;
+mod files;
 mod keep;
 mod log;
 mod migrate;
@@ -22,6 +24,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
+use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Holdings, Profile, Stretch};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::{Identity, IdentityError, random_nonce};
@@ -33,6 +36,8 @@ use crate::keep::Tidying;
 use crate::log::{Hole, Place, Stored, kind};
 
 pub use crate::audit::Audit;
+pub use crate::dates::ClockNote;
+pub use crate::files::{Attached, Holding, Sought, Standing, Whereabouts};
 pub use crate::keep::{Keep, Pruned, Usage};
 pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::view::{
@@ -41,7 +46,7 @@ pub use crate::view::{
 pub use crate::votes::{Outcome, Proposal, Rules};
 
 /// Version stored in the database header, bumped with every migration.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// Something went wrong with the local database.
 #[derive(Debug, thiserror::Error)]
@@ -71,6 +76,10 @@ pub type Result<T, E = StoreError> = std::result::Result<T, E>;
 
 /// What applying an operation changed, so that a view can be refreshed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 pub struct Change {
     /// The conversation affected.
     pub conversation: ConversationId,
@@ -80,6 +89,10 @@ pub struct Change {
     pub added: bool,
     /// Whether the name, look or members of the conversation changed.
     pub conversation_changed: bool,
+    /// Whether files came with that entry, or may have gone with it.
+    pub has_files: bool,
+    /// Whether it is known better now when others were written.
+    pub has_new_dates: bool,
 }
 
 /// Outcome of offering a received operation to the store.
@@ -190,7 +203,21 @@ pub struct Store {
     me: PeerId,
     /// How long the user wants to keep messages, if they have decided on that.
     usual: Option<Keep>,
+    clock: Clock,
     tidying: Tidying,
+    /// Messages with files from before anything was known about files.
+    taken_over: Vec<OpId>,
+}
+
+/// What everything has to know that applies operations.
+#[derive(Clone, Copy, Debug)]
+struct Scope {
+    me: PeerId,
+    /// How long the user wants to keep messages, if they have decided on that.
+    usual: Option<Keep>,
+    now: Timestamp,
+    /// Whether that is known to be right.
+    is_sure: bool,
 }
 
 impl Store {
@@ -226,6 +253,7 @@ impl Store {
         db.busy_timeout(Duration::from_secs(5))?;
         db.set_prepared_statement_cache_capacity(128);
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let mut taken_over = Vec::new();
         match version {
             0 => {
                 let tx = db.transaction()?;
@@ -233,7 +261,8 @@ impl Store {
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
-            1 => migrate::from_1(&mut db, me)?,
+            1 => taken_over = migrate::from_1(&mut db, me)?,
+            2 => taken_over = migrate::from_2(&mut db, me)?,
             SCHEMA_VERSION => {}
             _ => return Err(StoreError::TooNew),
         }
@@ -242,8 +271,30 @@ impl Store {
             db,
             me,
             usual: None,
+            clock: Clock::default(),
             tidying: Tidying::default(),
+            taken_over,
         })
+    }
+
+    /// Messages with files that were written down by a version that did not know what to do
+    /// with those. There are only some at the first start after an update, and only once.
+    pub fn taken_over(&mut self) -> Vec<OpId> {
+        std::mem::take(&mut self.taken_over)
+    }
+
+    /// Goes by another clock than that of the computer.
+    pub fn set_clock(&mut self, clock: Clock) {
+        self.clock = clock;
+    }
+
+    fn scope(&self) -> Scope {
+        Scope {
+            me: self.me,
+            usual: self.usual,
+            now: self.clock.now(),
+            is_sure: self.clock.is_sure(),
+        }
     }
 
     /// Writes a new operation by this user.
@@ -258,7 +309,7 @@ impl Store {
         conversation: ConversationId,
         body: Body,
     ) -> Result<(Op, Change)> {
-        let me = self.me;
+        let scope = self.scope();
         let tx = self.db.transaction()?;
         let known: Option<(i64, i64)> = tx
             .prepare_cached("SELECT n, latest FROM conversation WHERE id = ?1")?
@@ -271,21 +322,27 @@ impl Store {
         let (row, latest) = known.unwrap_or_default();
         let place = Place {
             conversation: row,
-            author: log::peer_row(&tx, me)?,
+            author: log::peer_row(&tx, scope.me)?,
         };
         let before = log::tip(&tx, place)?;
         let header = Header {
             conversation,
-            author: me,
+            author: scope.me,
             seq: before.map_or(0, |tip| tip.seq as u64) + 1,
-            time: Timestamp::after(Timestamp::from_raw(latest as u64)),
+            time: scope.now.after(Timestamp::from_raw(latest as u64)),
+        };
+        // Somebody whose clock is ahead decides on the place, but not on the time.
+        let date = if scope.is_to_come(header.time) {
+            scope.now
+        } else {
+            header.time
         };
         if !creates && !apply::may_act(&tx, place, header.time)? {
             return Err(StoreError::NotMember);
         }
         let links = log::links(&tx, place)?;
-        let op = Op::sign(header, body, links, identity)?;
-        let change = record(&tx, me, &op, before)?;
+        let op = Op::sign_at(date, header, body, links, identity)?;
+        let change = record(&tx, &scope, &op, before)?;
         tx.commit()?;
         Ok((op, change))
     }
@@ -328,8 +385,9 @@ impl Store {
     /// Fails when the database cannot be written.
     pub fn open_direct(&mut self, peer: PeerId) -> Result<ConversationId> {
         let id = ConversationId::direct(self.me, peer);
+        let now = self.clock.now();
         let tx = self.db.transaction()?;
-        apply::create_direct(&tx, id, peer, Timestamp::now())?;
+        apply::create_direct(&tx, id, peer, now)?;
         tx.execute(
             "UPDATE conversation SET hidden = 0 WHERE id = ?1",
             [id.as_bytes()],
@@ -346,8 +404,9 @@ impl Store {
     pub fn expect_direct(&mut self, peer: PeerId) -> Result<()> {
         let id = ConversationId::direct(self.me, peer);
         if log::conversation_row(&self.db, id)?.is_none() {
+            let now = self.clock.now();
             let tx = self.db.transaction()?;
-            apply::create_direct(&tx, id, peer, Timestamp::now())?;
+            apply::create_direct(&tx, id, peer, now)?;
             tx.execute(
                 "UPDATE conversation SET hidden = 1 WHERE id = ?1",
                 [id.as_bytes()],
@@ -396,11 +455,11 @@ impl Store {
     ///
     /// Fails when the database cannot be written.
     pub fn insert_all(&mut self, ops: &[(Op, Option<Claim>)]) -> Result<Vec<Inserted>> {
-        let (me, usual) = (self.me, self.usual);
+        let scope = self.scope();
         let tx = self.db.transaction()?;
         let mut outcomes = Vec::with_capacity(ops.len());
         for (op, claim) in ops {
-            outcomes.push(insert(&tx, me, usual, op, claim.as_ref())?);
+            outcomes.push(insert(&tx, &scope, op, claim.as_ref())?);
         }
         tx.commit()?;
         Ok(outcomes)
@@ -548,7 +607,7 @@ impl Store {
             .execute(params![
                 id.as_bytes(),
                 profile,
-                Timestamp::now().as_raw() as i64,
+                self.clock.now().as_raw() as i64,
                 address.map(|a| a.to_string()),
             ])?;
         Ok(())
@@ -573,13 +632,7 @@ impl Store {
 }
 
 /// Offers an operation to the log.
-fn insert(
-    db: &Connection,
-    me: PeerId,
-    usual: Option<Keep>,
-    op: &Op,
-    claim: Option<&Claim>,
-) -> Result<Inserted> {
+fn insert(db: &Connection, scope: &Scope, op: &Op, claim: Option<&Claim>) -> Result<Inserted> {
     let header = op.header();
     let seq = i64::try_from(header.seq).map_err(|_absurd| OpError::OutOfLimits)?;
     let place = match (
@@ -609,20 +662,20 @@ fn insert(
             if known == *op.id().as_bytes() {
                 return Ok(Inserted::Known);
             }
-            log::doubt(db, place, header.seq, Doubt::Split)?;
+            log::doubt(db, place, header.seq, Doubt::Split, scope.now)?;
             return Ok(Inserted::Conflict);
         }
         // Somebody still had what a third person did not have any more.
-        let horizon = keep::horizon(db, place.conversation, usual)?;
+        let horizon = keep::keep(db, place.conversation, scope.usual)?.horizon(scope.now);
         let hole = log::hole_at(db, place, seq)?;
-        let Some(hole) = hole.filter(|hole| !hole.is_own && header.time >= horizon) else {
+        let Some(hole) = hole.filter(|hole| !hole.is_own && op.date() >= horizon) else {
             return Ok(Inserted::Known);
         };
-        if !apply::is_admissible(db, me, op)? {
+        if !apply::is_admissible(db, scope, op)? {
             return Ok(Inserted::Refused);
         }
         log::split(db, place, hole, op)?;
-        return Ok(Inserted::Applied(record(db, me, op, before)?));
+        return Ok(Inserted::Applied(record(db, scope, op, before)?));
     }
 
     if seq != newest + 1 {
@@ -639,7 +692,7 @@ fn insert(
         let Some(claim) = claim else {
             return Ok(Inserted::Gap);
         };
-        if !apply::is_admissible(db, me, op)? {
+        if !apply::is_admissible(db, scope, op)? {
             return Ok(Inserted::Refused);
         }
         let place = Place {
@@ -660,28 +713,28 @@ fn insert(
             id: hole.id,
             time: hole.time.min(header.time.as_raw() as i64 - 1),
         };
-        let change = record(db, me, op, Some(last))?;
+        let change = record(db, scope, op, Some(last))?;
         if let Some(before) = before {
             settle(db, place, before.seq)?;
         }
         return Ok(Inserted::Applied(change));
     }
-    if !apply::is_admissible(db, me, op)? {
+    if !apply::is_admissible(db, scope, op)? {
         return Ok(Inserted::Refused);
     }
-    Ok(Inserted::Applied(record(db, me, op, before)?))
+    Ok(Inserted::Applied(record(db, scope, op, before)?))
 }
 
 /// Writes an operation down that belongs there, and applies it.
-fn record(db: &Connection, me: PeerId, op: &Op, before: Option<log::Tip>) -> Result<Change> {
-    let change = apply::apply(db, me, op)?;
+fn record(db: &Connection, scope: &Scope, op: &Op, before: Option<log::Tip>) -> Result<Change> {
+    let change = apply::apply(db, scope, op)?;
     let header = op.header();
     let place = Place {
         conversation: log::conversation_row(db, header.conversation)?
             .ok_or(StoreError::NotMember)?,
         author: log::peer_row(db, header.author)?,
     };
-    log::tie(db, place, op, before)?;
+    log::tie(db, place, op, before, scope.now)?;
     if let Some(before) = before.filter(|before| before.seq < header.seq as i64) {
         settle(db, place, before.seq)?;
     }

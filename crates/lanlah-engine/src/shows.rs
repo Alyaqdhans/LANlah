@@ -454,6 +454,12 @@ impl Theatre {
             .is_some_and(|own| !own.audience.seats().is_empty())
     }
 
+    /// Whether files have to hold back for something that is shown. Others may watch what
+    /// somebody shows, so it does not matter whether the user does.
+    pub(crate) fn needs_room(&self) -> bool {
+        self.is_watched() || !self.others.is_empty()
+    }
+
     /// Looks at everybody who watches and decides what they get from now on.
     pub(crate) fn direct(&mut self) {
         let Some(own) = &mut self.own else {

@@ -1,7 +1,9 @@
 //! The settings window and everything it changes.
 
+use std::path::PathBuf;
+
 use lanlah_engine::settings::{
-    Activation, Adapter, Appearance, Backend, Clock, Density, Focus, Key, Language, Noise,
+    Activation, Adapter, Appearance, Backend, Clock, Density, Fetch, Focus, Key, Language, Noise,
     Settings, Sheet, Theme, Wire,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
@@ -18,6 +20,7 @@ pub(crate) enum Page {
     Profile,
     Appearance,
     Chat,
+    Files,
     Voice,
     Show,
     Graphics,
@@ -27,10 +30,11 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
+        Self::Files,
         Self::Voice,
         Self::Show,
         Self::Graphics,
@@ -44,6 +48,7 @@ impl Page {
             Self::Profile => Phrase::PageProfile,
             Self::Appearance => Phrase::PageAppearance,
             Self::Chat => Phrase::PageChat,
+            Self::Files => Phrase::TrafficFiles,
             Self::Voice => Phrase::PageVoice,
             Self::Show => Phrase::PageShow,
             Self::Graphics => Phrase::PageGraphics,
@@ -124,10 +129,31 @@ pub(crate) enum Change {
     ShowPointer(bool),
     ShowSound(bool),
     ShowSoundBitrate(u16),
+    /// In mebibytes.
+    FileRoom(u32),
+    /// In mebibytes.
+    Large(u32),
+    /// In mebibytes.
+    LargeRoom(u32),
+    Fetch(Fetch),
+    FetchLarge(bool),
+    /// The folder for downloads, or `None` for the usual one.
+    Downloads(Option<PathBuf>),
+    /// Whether to ask every time.
+    ChoosePlace(bool),
+    /// Whether whoever asks for a large file gets it at once.
+    Give(bool),
+    /// In megabits per second, or zero for no limit.
+    Upload(u16),
+    /// In megabits per second, or zero for no limit.
+    Download(u16),
+    /// Whether the details of files are open from the start.
+    Details(bool),
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
     Visible(bool),
+    CommonTime(bool),
     /// Whether a network is used.
     Network(String, bool),
     ForgetAddress(String),
@@ -168,10 +194,22 @@ impl Change {
             Self::ShowPointer(on) => settings.show.pointer = on,
             Self::ShowSound(on) => settings.show.sound = on,
             Self::ShowSoundBitrate(kilobits) => settings.show.sound_bitrate = kilobits,
+            Self::FileRoom(mebibytes) => settings.files.room = mebibytes,
+            Self::Large(mebibytes) => settings.files.large = mebibytes,
+            Self::LargeRoom(mebibytes) => settings.files.large_room = mebibytes,
+            Self::Fetch(fetch) => settings.files.fetch = fetch,
+            Self::FetchLarge(on) => settings.files.fetch_large = on,
+            Self::Downloads(folder) => settings.files.folder = folder,
+            Self::ChoosePlace(on) => settings.files.choose = on,
+            Self::Give(on) => settings.files.give = on,
+            Self::Upload(megabits) => settings.files.upload = megabits,
+            Self::Download(megabits) => settings.files.download = megabits,
+            Self::Details(on) => settings.files.details = on,
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,
             Self::Visible(on) => settings.network.visible = on,
+            Self::CommonTime(on) => settings.network.common_time = on,
             Self::Network(name, true) => {
                 settings.network.ignored.remove(&name);
             }

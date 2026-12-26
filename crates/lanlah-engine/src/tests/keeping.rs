@@ -74,7 +74,9 @@ fn it_shows_how_far_it_has_caught_up() {
     let told = carol.catches_up();
     let last = told.last().unwrap();
     assert!(last.total as usize > COUNT, "{last:?}");
-    assert!(last.done > 0 && last.done < last.total, "{last:?}");
+    assert!(last.done < last.total, "{last:?}");
+    // A fast computer is done before there is anything else to tell.
+    assert!(last.done > 0 || told.len() == 1, "{told:?}");
     assert!(told.is_sorted_by_key(|progress| progress.done), "{told:?}");
     // Whoever is there first may have handed over everything already.
     let from: HashSet<PeerId> = told.iter().flat_map(|told| &told.from).copied().collect();

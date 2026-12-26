@@ -1,9 +1,13 @@
 //! What an interface can ask for.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
 
+use lanlah_pictures::Raw;
 use lanlah_store::{Keep, PeerPreferences};
 use lanlah_wire::control::Presence;
+use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Rule, Timestamp};
 
@@ -70,7 +74,66 @@ pub enum Command {
         text: String,
         /// The message this answers.
         reply_to: Option<OpId>,
+        /// Files that were [attached](Self::Attach) and are ready.
+        files: Vec<u64>,
     },
+    /// Get a file or folder ready to be sent.
+    Attach {
+        /// The number it is called by from then on. The interface chooses it.
+        draft: u64,
+        /// Where it is going to be sent.
+        conversation: ConversationId,
+        /// Where it is.
+        path: PathBuf,
+    },
+    /// Get a picture ready to be sent that was copied from somewhere.
+    Paste {
+        /// The number it is called by from then on.
+        draft: u64,
+        /// Where it is going to be sent.
+        conversation: ConversationId,
+        /// What it is called, without an ending.
+        name: String,
+        /// What it looks like.
+        picture: Arc<Raw>,
+    },
+    /// Do not send a file after all.
+    Detach(u64),
+    /// Fetch something that was sent, or go on with it.
+    Fetch {
+        /// What.
+        of: AttachmentId,
+        /// Where to, with its name. Without it, small files are kept by LANlah and large ones
+        /// end up in the folder for downloads.
+        to: Option<PathBuf>,
+        /// Whether that is all right even if it takes more room than large files may.
+        anyway: bool,
+    },
+    /// Let something wait that is on its way.
+    Pause(AttachmentId),
+    /// Do not fetch something after all, and remove what has arrived of it.
+    Cancel(AttachmentId),
+    /// Ask the sender of a large file for it.
+    AskFor(AttachmentId),
+    /// Decide whether somebody gets a large file that they have missed.
+    Give {
+        /// The file.
+        of: AttachmentId,
+        /// Who asks for it.
+        peer: PeerId,
+        /// Whether they get it.
+        agrees: bool,
+    },
+    /// Tell everything there is to know about how these files get around, and from now on
+    /// about no others.
+    ShowDetails(Vec<AttachmentId>),
+    /// Copy something that is here to another place. A JPEG XL that is going to be called PNG
+    /// becomes one.
+    SaveAs(AttachmentId, PathBuf),
+    /// Remove a file from this computer. The message stays.
+    RemoveFile(AttachmentId),
+    /// Removes everything that LANlah keeps by itself from this computer.
+    RemoveFiles,
     /// Change the text of one's own message.
     Edit(ConversationId, OpId, String),
     /// Remove a message for everyone.

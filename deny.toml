@@ -35,8 +35,11 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.9
-# Only asks to publish changes to its own files, and there are none.
-exceptions = [{ allow = ["MPL-2.0"], crate = "option-ext" }]
+# These only ask to publish changes to their own files, and there are none.
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "avif-parse" },
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+]
 
 [licenses.private]
 ignore = true

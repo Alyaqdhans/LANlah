@@ -50,6 +50,32 @@ def chain(walk):
     walk.wait(600)
 
 
+def files(walk):
+    """A few files, one of them on its way, and pictures."""
+    before = "arabic-" if walk.is_mirrored else ""
+    walk.type("Send me something!")
+    walk.key("Enter")
+    walk.wait(5000)
+    walk.click(420, -118)
+    walk.wait(3600)
+    walk.hover(-300, -10)
+    walk.picture(f"{before}files")
+    walk.click(660, -180)
+    walk.wait(3000)
+    walk.hover(-300, -10)
+    walk.picture(f"{before}file-details")
+    walk.type("Show me pictures!")
+    walk.key("Enter")
+    walk.wait(9000)
+    walk.hover(-300, -10)
+    walk.picture(f"{before}pictures")
+    walk.click(500, -400)
+    walk.wait(1500)
+    walk.picture(f"{before}viewer")
+    walk.key("Escape")
+    walk.wait(700)
+
+
 def write(walk, lines):
     """Writes something long. Lists go on by themselves, so only what is new is typed."""
     walk.key("ctrl+shift+e")
@@ -92,6 +118,7 @@ def main():
                  "- [x] Update the game", "Bring snacks", "", "",
                  "| Round | Map | Players |", "|---|:-:|--:|", "| 1 | Harbour | 4 |",
                  "| 2 | Old town | 8 |"])
+    files(walk)
     walk.type("Shall we talk?")
     walk.key("Enter")
     walk.wait(2200)
@@ -128,7 +155,7 @@ def main():
     walk.key("Escape")
     walk.click(278, -100)
     walk.click(278, -42)
-    walk.click(100, 177 + 4 * 46)
+    walk.click(100, 177 + 5 * 46)
     walk.wait(3500)
     walk.hover(-200, -20)
     walk.picture("graphics")
@@ -160,6 +187,7 @@ def main():
                  "- [x] تحديث اللعبة", "إحضار القهوة", "", "",
                  "| الجولة | الخريطة | اللاعبون |", "|---|:-:|--:|", "| ١ | الميناء | ٤ |",
                  "| ٢ | البلدة القديمة | ٨ |"])
+    files(walk)
     walk.say("quit")
     tour.go(walk, options, "arabic", "light")
     save(walk, options.pictures)

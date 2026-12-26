@@ -36,6 +36,8 @@ const REHEARSAL: Duration = Duration::from_millis(100);
 const PICTURE: Duration = Duration::from_micros(16_667);
 /// Pictures that may wait before new ones are skipped.
 const PICTURES: usize = 3;
+/// What is asked for at once of a file that comes in pieces.
+const PIECE: usize = 1024 * 1024;
 /// How exact the timers of the computers are.
 const TICK: Duration = Duration::from_millis(1);
 /// What everything that is sent starts with: when and by whom.
@@ -99,6 +101,8 @@ pub(super) enum Load {
     Stream,
     /// As much as possible.
     File,
+    /// The same in pieces of a megabyte, with pauses of up to this many milliseconds.
+    Pieces(u64),
 }
 
 /// How a computer shares its lines.
@@ -117,6 +121,8 @@ pub(super) struct Flow {
     to: usize,
     load: Load,
     stream: Option<StreamId>,
+    /// What is left of a piece of a file.
+    left: usize,
     /// Pictures that are not sent yet, how much of them is left, and since when.
     waiting: VecDeque<(StreamId, usize, Instant)>,
     /// Pictures that were sent since the beginning.
@@ -261,6 +267,8 @@ pub(super) struct Net {
     wires: Vec<Wire>,
     hosts: Vec<Host>,
     flows: Vec<Flow>,
+    /// Those of which a piece was handed over completely.
+    done: Vec<usize>,
     shows: Vec<Show>,
     random: Random,
     since: Instant,
@@ -277,6 +285,7 @@ impl Net {
             wires: Vec::new(),
             hosts: Vec::new(),
             flows: Vec::new(),
+            done: Vec::new(),
             shows: Vec::new(),
             random: Random(seed()),
             since: start,
@@ -368,12 +377,25 @@ impl Net {
         flow
     }
 
+    /// Somebody shows something, and everybody knows about it.
+    fn begin_show(&self) {
+        for peer in self.hosts.iter().flat_map(|host| host.peers.values()) {
+            if let Some(meter) = &peer.meter {
+                meter.gauge().set_gently(true);
+            }
+        }
+    }
+
     fn add(&mut self, from: usize, to: usize, load: Load) -> usize {
+        if matches!(load, Load::Video(_)) {
+            self.begin_show();
+        }
         self.flows.push(Flow {
             from,
             to,
             load,
             stream: None,
+            left: 0,
             waiting: VecDeque::new(),
             number: 0,
             sent: 0,
@@ -395,6 +417,7 @@ impl Net {
             cuts: [None; LAYERS],
             number: 0,
         });
+        self.begin_show();
         let flows = viewers.iter().map(|to| self.watch(show, *to)).collect();
         self.plan(self.now, What::Rehearsal(show));
         // Nobody starts at exactly the same time.
@@ -679,9 +702,13 @@ impl Net {
                 self.plan(self.now + PICTURE, What::Turn(number));
             }
             Load::Stream => {}
-            Load::File => {
+            Load::File | Load::Pieces(_) => {
                 let id = peer.connection.streams().open(Dir::Uni);
                 flow.stream = id;
+                flow.left = match load {
+                    Load::Pieces(_) => PIECE,
+                    _ => usize::MAX,
+                };
                 let mut stream = peer
                     .connection
                     .send_stream(id.expect("few streams are open"));
@@ -806,6 +833,13 @@ impl Net {
                 is_busy = true;
             }
             wait = self.feed(host, handle);
+            for flow in std::mem::take(&mut self.done) {
+                let Load::Pieces(pause) = self.flows[flow].load else {
+                    continue;
+                };
+                let pause = Duration::from_millis(pause).mul_f64(self.random.share());
+                self.plan(self.now + pause, What::Turn(flow));
+            }
             let mut data = Vec::new();
             let now = self.now;
             while let Some(transmit) = self
@@ -851,19 +885,21 @@ impl Net {
         let mut flows: Vec<_> = self
             .flows
             .iter_mut()
-            .filter(|flow| flow.from == host && flow.to == to)
+            .enumerate()
+            .filter(|(_, flow)| flow.from == host && flow.to == to)
             .collect();
         loop {
-            let picture = flows.iter_mut().find_map(|flow| flow.waiting.front_mut());
-            let (id, left) = match picture {
-                Some((id, left, _)) => (*id, Some(left)),
-                None => (flows.iter().find_map(|flow| flow.stream)?, None),
+            let picture = flows
+                .iter_mut()
+                .find_map(|(_, flow)| flow.waiting.front_mut());
+            let (id, left, urgency) = if let Some((id, left, _)) = picture {
+                (*id, left, Urgency::Urgent)
+            } else {
+                let mut files = flows.iter_mut().filter(|(_, flow)| flow.left > 0);
+                let (_, file) = files.next()?;
+                (file.stream?, &mut file.left, Urgency::Patient)
             };
-            let mut size = left.as_ref().map_or(CHUNK.len(), |left| **left);
-            let urgency = match left {
-                Some(_) => Urgency::Urgent,
-                None => Urgency::Patient,
-            };
+            let mut size = *left;
             if let Some(meter) = &mut peer.meter {
                 let packets = meter.packets(self.now, packet, urgency);
                 if packets == 0 {
@@ -880,12 +916,14 @@ impl Net {
             if let Some(meter) = &mut peer.meter {
                 meter.spend(written, urgency);
             }
-            if let Some(left) = left {
-                *left -= written;
-                if *left == 0 {
-                    stream.finish().expect("it is open");
-                    for flow in &mut flows {
-                        flow.waiting.retain(|(_, left, _)| *left > 0);
+            *left -= written;
+            if *left == 0 {
+                stream.finish().expect("it is open");
+                for (number, flow) in &mut flows {
+                    flow.waiting.retain(|(_, left, _)| *left > 0);
+                    if flow.stream == Some(id) {
+                        flow.stream = None;
+                        self.done.push(*number);
                     }
                 }
             }

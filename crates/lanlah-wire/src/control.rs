@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::file::{AttachmentId, Held};
 use crate::id::{BlobHash, ConversationId, OpId, PeerId};
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
 use crate::show::Codecs;
@@ -296,6 +297,38 @@ pub enum Control {
         pieces: Vec<Piece>,
         /// Whether this was all.
         is_last: bool,
+    },
+    /// Attachments that the sender still needs something of, or wants to see spread. Whoever
+    /// has some of them answers with `Holds`, and again whenever they have more.
+    Seek(Vec<AttachmentId>),
+    /// What the sender has of an attachment that the receiver looks for.
+    Holds {
+        /// The attachment.
+        of: AttachmentId,
+        /// What they have of it.
+        parts: Held,
+    },
+    /// The sender has missed a large file and would like to have it. The receiver has sent
+    /// it and decides.
+    Ask(AttachmentId),
+    /// Who may have a large file at the moment. Its author tells everybody on this list, so
+    /// that they can hand parts of it to each other, and whoever is not on it any more or has
+    /// asked in vain.
+    Allow {
+        /// The file.
+        of: AttachmentId,
+        /// Everybody who may have it.
+        peers: Vec<PeerId>,
+    },
+    /// What the clock of the sender's computer says. Everybody tells everybody else when they
+    /// connect and whenever there is something new about it, so all of them can find out whose
+    /// clock is wrong.
+    Time {
+        /// The time.
+        now: Timestamp,
+        /// Whether it has agreed with the clocks of others before, and has gone on evenly
+        /// since.
+        is_proven: bool,
     },
 }
 

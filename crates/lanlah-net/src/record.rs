@@ -25,13 +25,15 @@ pub struct Traffic {
     pub pictures: u64,
     /// Everything that is written.
     pub messages: u64,
+    /// Files.
+    pub files: u64,
 }
 
 impl Traffic {
     /// All of them.
     #[must_use]
     pub const fn sum(&self) -> u64 {
-        self.sound + self.pictures + self.messages
+        self.sound + self.pictures + self.messages + self.files
     }
 }
 
@@ -43,6 +45,7 @@ impl Add for Traffic {
             sound: self.sound + rhs.sound,
             pictures: self.pictures + rhs.pictures,
             messages: self.messages + rhs.messages,
+            files: self.files + rhs.files,
         }
     }
 }
@@ -168,6 +171,7 @@ impl Past {
                 sound: sum.sound / count,
                 pictures: sum.pictures / count,
                 messages: sum.messages / count,
+                files: sum.files / count,
             }
         };
         Summary {
@@ -307,6 +311,14 @@ pub(crate) fn pictures(bytes: usize) -> Traffic {
 pub(crate) fn messages(bytes: usize) -> Traffic {
     Traffic {
         messages: bytes as u64,
+        ..Traffic::default()
+    }
+}
+
+/// A piece of a file.
+pub(crate) fn files(bytes: usize) -> Traffic {
+    Traffic {
+        files: bytes as u64,
         ..Traffic::default()
     }
 }

@@ -11,20 +11,23 @@
 //! of Markdown. In their group, one of them proposes a rule, and the newcomer decides about
 //! it. After a 📚 or "Keep writing!", they write a lot as soon as whoever asked for it is
 //! gone, so that there is something to catch up with; every further 📚 means as much again.
+//! One of them also sends a large file then, and sends it again to whoever asks for it. With
+//! a 📎 or "Send me something!", they send files and a folder at once, and with a 🎨 or "Show me
+//! pictures!", pictures.
 //! Everything they know is kept in the
 //! folder. With the name of a network, they stay away from all others; the first line they
 //! print does the same for the settings of the application.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
-use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths};
+use lanlah_engine::{Command, Content, Draft, Engine, Event, Hardware, Kind, Notice, Paths};
 use lanlah_engine::{Scene, Surroundings, Target, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
@@ -154,6 +157,8 @@ const MEANWHILE: usize = 3000;
 
 struct Actor {
     character: &'static Character,
+    /// Where their files are.
+    desk: PathBuf,
     engine: Engine,
     me: PeerId,
     events: UnboundedReceiver<Event>,
@@ -182,6 +187,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         character.about.clone_into(&mut settings.profile.about);
         settings.network.ignored.clone_from(&ignored);
         settings.voice.activation = Activation::Always;
+        // Everybody wants everything, slowly enough to see how it gets around. What is
+        // large elsewhere would only keep the disk busy here.
+        settings.files.fetch_large = true;
+        settings.files.large = 20;
+        settings.files.upload = 12;
         // They babble and hear nothing, whatever this computer has.
         let surroundings = Surroundings {
             hardware: Hardware::Imagined {
@@ -197,6 +207,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{} is {}", character.name, ready.me);
         company.push(Actor {
             character,
+            desk: folder.join(index.to_string()).join("desk"),
             engine,
             me: ready.me,
             events,
@@ -220,6 +231,10 @@ enum Wish {
     Know,
     /// Something to catch up with: so many messages.
     Miss(usize),
+    /// Files.
+    Get,
+    /// Pictures.
+    See,
 }
 
 impl Wish {
@@ -227,6 +242,10 @@ impl Wish {
         let says = |emoji: char, sentence: &str| text.contains(emoji) || text == sentence;
         if says('📚', "Keep writing!") {
             Self::Miss(text.matches('📚').count().max(1) * MEANWHILE)
+        } else if says('📎', "Send me something!") {
+            Self::Get
+        } else if says('🎨', "Show me pictures!") {
+            Self::See
         } else if says('📞', "Shall we talk?") {
             Self::Talk
         } else if says('📺', "Show us!") {
@@ -264,6 +283,8 @@ async fn perform(mut company: Vec<Actor>) {
                         let gone = meanwhile.take_if(|(.., reader)| *reader == person.id);
                         if let Some((conversation, count, _)) = gone {
                             write_a_lot(&company, conversation, count).await;
+                            let recording = [("last friday.mkv", 130_000_000)];
+                            send_files(&mut company[3], conversation, "", &recording).await;
                         }
                     }
                     Event::Entries {
@@ -283,6 +304,14 @@ async fn perform(mut company: Vec<Actor>) {
                         };
                         if let Wish::Miss(count) = wish {
                             meanwhile = Some((conversation, count, reader));
+                        }
+                        if let Wish::See = wish {
+                            give_pictures(&mut company[index], index, conversation).await;
+                            continue;
+                        }
+                        if let Wish::Get = wish {
+                            give_files(&mut company[index], index, conversation).await;
+                            continue;
                         }
                         let actor = &company[index];
                         let is_direct = conversation == ConversationId::direct(actor.me, reader);
@@ -306,6 +335,14 @@ async fn perform(mut company: Vec<Actor>) {
                             _ => {}
                         }
                     }
+                    Event::Notice(Notice::FileWanted(peer, note)) => {
+                        sleep(Duration::from_millis(1500)).await;
+                        company[index].engine.send(Command::Give {
+                            of: note.of,
+                            peer,
+                            agrees: true,
+                        });
+                    }
                     Event::Voices(voices) => {
                         if let Some(caller) = voices.calls.first() {
                             let conversation = ConversationId::direct(company[index].me, *caller);
@@ -320,6 +357,229 @@ async fn perform(mut company: Vec<Actor>) {
         }
         sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// Everybody has something else to send.
+async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationId) {
+    match index {
+        0 => {
+            let files = [
+                ("rules for friday.pdf", 240_000),
+                ("maps/harbour.map", 1_300_000),
+                ("maps/old town.map", 2_100_000),
+                ("maps/readme.txt", 900),
+            ];
+            let text = "The rules, and the maps we play on";
+            send_files(actor, conversation, text, &files).await;
+        }
+        1 => {
+            let files = [("قائمة القهوة.txt", 1_200)];
+            send_files(actor, conversation, "", &files).await;
+        }
+        2 => {
+            let files = [("harbour trailer.mp4", 30_000_000)];
+            send_files(actor, conversation, "look at this 🔥", &files).await;
+        }
+        _ => {}
+    }
+}
+
+/// Makes files that nobody can make smaller, and sends them. Those in a folder are sent as
+/// that folder.
+async fn send_files(
+    actor: &mut Actor,
+    conversation: ConversationId,
+    text: &str,
+    files: &[(&str, usize)],
+) {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for (name, size) in files {
+        let path = actor.desk.join(name);
+        // Pictures are there already.
+        if *size > 0
+            && let Err(error) = write_noise(&path, *size)
+        {
+            println!("{name} could not be written: {error}");
+        }
+        let first = Path::new(name).components().next();
+        let path = first
+            .map(|first| actor.desk.join(first))
+            .unwrap_or_default();
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    for (draft, path) in paths.iter().enumerate() {
+        actor.engine.send(Command::Attach {
+            draft: draft as u64,
+            conversation,
+            path: path.clone(),
+        });
+    }
+    let mut left = paths.len();
+    while left > 0
+        && let Some(event) = actor.events.recv().await
+    {
+        left -= usize::from(matches!(event, Event::Draft(_, Draft::Ready(..))));
+    }
+    actor.engine.send(Command::Post {
+        conversation,
+        text: text.to_owned(),
+        reply_to: None,
+        files: (0..paths.len() as u64).collect(),
+    });
+}
+
+/// Everybody has other pictures.
+async fn give_pictures(actor: &mut Actor, index: usize, conversation: ConversationId) {
+    let desk = actor.desk.clone();
+    let (text, files) = match index {
+        0 => ("caught it on the wadi trail", vec![("ball.gif", 0)]),
+        1 => (
+            "من رحلة الأمس 🌅",
+            vec![("dunes.jxl", 0), ("coast.jxl", 0), ("night.jxl", 0)],
+        ),
+        2 => ("", vec![("panorama.jxl", 0)]),
+        _ => return,
+    };
+    let painted = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&desk)?;
+        match index {
+            0 => bounce(&desk.join("ball.gif")),
+            1 => {
+                paint(&desk.join("dunes.jxl"), 1600, 1066, 0)?;
+                paint(&desk.join("coast.jxl"), 900, 1200, 1)?;
+                paint(&desk.join("night.jxl"), 1400, 900, 2)
+            }
+            _ => paint(&desk.join("panorama.jxl"), 2800, 1100, 3),
+        }
+    });
+    if let Ok(Err(error)) = painted.await {
+        println!("a picture could not be painted: {error}");
+    }
+    send_files(actor, conversation, text, &files).await;
+}
+
+/// Hills below a sky.
+fn paint(path: &Path, width: u32, height: u32, kind: usize) -> std::io::Result<()> {
+    type Colour = [f32; 3];
+    let mix = |a: Colour, b: Colour, share: f32| {
+        [0, 1, 2].map(|part| a[part] + (b[part] - a[part]) * share.clamp(0.0, 1.0))
+    };
+    let (top, bottom, sun, hills): (Colour, Colour, Colour, [Colour; 3]) = match kind {
+        0 => (
+            [86.0, 62.0, 110.0],
+            [247.0, 171.0, 104.0],
+            [255.0, 232.0, 180.0],
+            [
+                [196.0, 116.0, 82.0],
+                [150.0, 78.0, 66.0],
+                [86.0, 46.0, 52.0],
+            ],
+        ),
+        1 => (
+            [72.0, 148.0, 196.0],
+            [214.0, 232.0, 226.0],
+            [255.0, 250.0, 230.0],
+            [
+                [88.0, 168.0, 178.0],
+                [40.0, 122.0, 142.0],
+                [214.0, 190.0, 146.0],
+            ],
+        ),
+        2 => (
+            [14.0, 18.0, 40.0],
+            [52.0, 58.0, 98.0],
+            [236.0, 238.0, 246.0],
+            [[34.0, 40.0, 70.0], [24.0, 28.0, 52.0], [12.0, 14.0, 28.0]],
+        ),
+        _ => (
+            [98.0, 130.0, 158.0],
+            [240.0, 214.0, 178.0],
+            [255.0, 246.0, 214.0],
+            [
+                [146.0, 142.0, 136.0],
+                [104.0, 108.0, 100.0],
+                [58.0, 70.0, 60.0],
+            ],
+        ),
+    };
+    let shape = width as f32 / height as f32;
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        let down = y as f32 / height as f32;
+        for x in 0..width {
+            let across = x as f32 / width as f32 * shape;
+            let mut colour = mix(top, bottom, down * 1.5);
+            let away = (across - shape * 0.68).hypot(down - 0.36);
+            colour = mix(sun, colour, (away - 0.085) * 60.0);
+            colour = mix(
+                colour,
+                sun,
+                (0.32 - away) * 0.7 * f32::from(u8::from(away > 0.085)),
+            );
+            for (number, hill) in (0_u8..).zip(hills) {
+                let own = f32::from(number);
+                let wave = (across * (2.1 + own) + own * 2.4).sin() * 0.05
+                    + (across * (5.3 - own) + own).sin() * 0.022;
+                let ridge = 0.56 + own * 0.14 + wave;
+                let light = 1.0 + ((across * 40.0 + down * 90.0).sin()) * 0.012;
+                let hill = hill.map(|part| part * light * (1.12 - (down - ridge) * 0.6));
+                colour = mix(colour, hill, (down - ridge) * height as f32 * 0.7);
+            }
+            pixels.extend(colour.map(|part| part.clamp(0.0, 255.0) as u8));
+            pixels.push(255);
+        }
+    }
+    let raw = lanlah_engine::pictures::Raw {
+        width,
+        height,
+        pixels,
+    };
+    let packed = lanlah_engine::pictures::pack(&raw).map_err(std::io::Error::other)?;
+    std::fs::write(path, packed)
+}
+
+/// A ball that never comes to rest.
+fn bounce(path: &Path) -> std::io::Result<()> {
+    use image::codecs::gif::{GifEncoder, Repeat};
+    use image::{Delay, Frame, Rgba, RgbaImage};
+
+    let mut encoder = GifEncoder::new(std::fs::File::create(path)?);
+    let result = encoder.set_repeat(Repeat::Infinite).and_then(|()| {
+        encoder.encode_frames((0..20_u8).map(|step| {
+            let time = f32::from(step) / 20.0;
+            let height = 4.0 * time * (1.0 - time);
+            let picture = RgbaImage::from_fn(320, 200, |x, y| {
+                let ball = (x as f32 - 160.0).hypot(y as f32 - (165.0 - height * 120.0));
+                if ball < 24.0 {
+                    Rgba([233, 139, 85, 255])
+                } else if y > 189 {
+                    Rgba([110, 128, 124, 255])
+                } else {
+                    Rgba([32, 44, 43, 255])
+                }
+            });
+            let delay = Delay::from_numer_denom_ms(40, 1);
+            Frame::from_parts(picture, 0, 0, delay)
+        }))
+    });
+    result.map_err(std::io::Error::other)
+}
+
+fn write_noise(path: &Path, size: usize) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut state = size as u64 | 1;
+    let words = std::iter::repeat_with(|| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()
+    });
+    let content: Vec<u8> = words.take(size.div_ceil(8)).flatten().take(size).collect();
+    std::fs::write(path, content)
 }
 
 fn show(actor: &Actor, seed: u32) {
@@ -344,6 +604,7 @@ fn post(conversation: ConversationId, text: &str, reply_to: Option<OpId>) -> Com
         conversation,
         text: text.to_owned(),
         reply_to,
+        files: Vec::new(),
     }
 }
 

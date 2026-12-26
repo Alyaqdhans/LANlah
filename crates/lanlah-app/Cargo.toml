@@ -22,6 +22,7 @@ remote = []
 
 [dependencies]
 anyhow.workspace = true
+arboard.workspace = true
 emojis.workspace = true
 iced = { workspace = true, features = [
     "advanced",
@@ -39,7 +40,7 @@ lanlah-engine.workspace = true
 lanlah-shield.workspace = true
 lexopt.workspace = true
 mimalloc.workspace = true
-open.workspace = true
+opener.workspace = true
 rfd.workspace = true
 sys-locale.workspace = true
 tokio.workspace = true

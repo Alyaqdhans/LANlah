@@ -6,7 +6,7 @@
 
 **One line between you and everyone on your network.**
 
-Voice, screen sharing and chat that go straight from one computer to the other.<br>
+Voice, screen sharing, files and chat that go straight from one computer to the other.<br>
 No server, no account, no internet needed. Written in Rust for Windows, macOS and Linux.
 
 [![Checks](https://img.shields.io/github/actions/workflow/status/Alyaqdhans/LANlah/checks.yml?branch=main&style=flat-square&label=checks&labelColor=182120&logo=githubactions&logoColor=white)](https://github.com/Alyaqdhans/LANlah/actions/workflows/checks.yml)
@@ -55,6 +55,7 @@ LANlah finds the people on your network and connects you to them directly. That 
   - [Finding each other](#finding-each-other)
   - [Voices that arrive on time](#voices-that-arrive-on-time)
   - [Screens](#screens)
+  - [Files and pictures](#files-and-pictures)
   - [Messages without a server](#messages-without-a-server)
   - [The window](#the-window)
 - [Formats and standards](#formats-and-standards)
@@ -87,6 +88,7 @@ LANlah takes the short way.
 | **Where messages are** | With the people who wrote and received them | On their servers | On your server |
 | **Changing what was written** | Everybody would notice | You have to trust them | You have to trust whoever runs it |
 | **Quality of a shown screen** | What your network can carry | Often depends on what you pay | Depends on the program |
+| **How large a file can be** | As large as you like | Often depends on what you pay | Depends on whoever runs it |
 | **When somebody is away** | Messages wait, and any member can pass them on | The server keeps them | The server keeps them |
 | **Everybody has to be** | On one network, real or virtual | Online | Able to reach the server |
 | **On a phone** | Not possible | Yes | Usually |
@@ -117,12 +119,23 @@ LANlah takes the short way.
 - Search that finds any part of a word, in Arabic and English.
 - Write to people who are away. The message arrives as soon as both of you are online, or another member of the group passes it on.
 
+### Send files
+
+- **Files and folders of any size,** as fast as your network is. Drop them into the window, or paste a picture.
+- **From several people at once.** Whoever has a part of a file already hands it on, so the one who sends it to a whole group often has to send it only once.
+- Every part is checked, and after an interruption or a restart it goes on from there.
+- **See exactly what happens,** if you like. A small arrow opens the details of a file: who has which parts, what moves between whom at this moment, and how fast.
+- **Pictures stand in the conversation,** also those that move, and open with all the room there is.
+- **No disk is ever full.** Small files get 5 GB and make room for new ones by themselves. Large ones are sent once, to those who are there, and everybody else can ask for them.
+- Voices and screens go first. A file takes what is left.
+
 ### Rely on it
 
 - **Nobody can change the past.** Everybody signs what they write, and names what was there before it. So a conversation holds together like a chain, and whoever changes, removes or slips in something breaks it for all to see. No server, no coins, no mining.
 - **Catch up with progress.** Whoever comes back gets what they have missed from several people at once, sees how far it is, and starts reading at the first new message.
 - **Groups decide together.** Anybody can propose for how long a group keeps its messages, and more than half of the members have to agree.
 - **It does not grow for ever.** Messages are kept for a year, unless you or your group decide otherwise. The settings say how much room each conversation takes.
+- **A wrong clock is noticed.** LANlah compares the clocks of everybody who is connected, tells you if yours is wrong, and goes by the others.
 
 ### Find each other
 
@@ -138,10 +151,10 @@ LANlah takes the short way.
 
 ### Stay out of the way
 
-- The installer has 13 MB. While nothing happens, LANlah uses no processor time.
+- The installer has 16 MB. While nothing happens, LANlah uses no processor time.
 - One program, no browser inside, no service in the background, nothing that reports home.
 
-Next come [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
+Next come [notifications, a tray icon and more](https://github.com/Alyaqdhans/LANlah/milestone/5).
 
 ## What it looks like
 
@@ -155,6 +168,14 @@ Whoever is in a voice stands on the line, and it swings below the one who is tal
 
 What they show is let down from the line. Pull the rod to make it larger, push it up when you have seen enough.
 
+![Files stand on lines. The line below a film is as long as what has arrived of it](docs/pictures/files.png)
+
+A file stands on a line as well, and that is as long as what has arrived.
+
+![The details of a file. Everybody has a line for the whole of it, solid where they have parts, and the parts that move at the moment are coloured](docs/pictures/file-details.png)
+
+If you want to know more, press the small arrow. Everybody has a line that stands for the whole file, solid where they have parts already. What moves at this moment is coloured. Here, four people hand the parts of a film to each other.
+
 <table>
 <tr>
 <td width="50%"><img src="docs/pictures/home.png" alt="Everybody who is online stands on the line"></td>
@@ -163,6 +184,14 @@ What they show is let down from the line. Pull the rod to make it larger, push i
 <tr>
 <td>Whoever is online stands on the line.</td>
 <td>In Arabic everything is mirrored.</td>
+</tr>
+<tr>
+<td><img src="docs/pictures/pictures.png" alt="Pictures in a conversation, next to each other"></td>
+<td><img src="docs/pictures/viewer.png" alt="One picture with all the room there is, and the others below it"></td>
+</tr>
+<tr>
+<td>Pictures come by themselves and stand next to each other.</td>
+<td>One of them, with all the room there is.</td>
 </tr>
 <tr>
 <td><img src="docs/pictures/writing.png" alt="A list and a table being written, and above them what others are going to see"></td>
@@ -258,7 +287,7 @@ Networks you do not want to use can be switched off one by one. More in the [use
 
 ## How it works
 
-Every LANlah has one encrypted connection to every other one it can reach. Voices, pictures and messages share it, and nothing else is involved.
+Every LANlah has one encrypted connection to every other one it can reach. Voices, screens, files and messages share it, and nothing else is involved.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
@@ -312,7 +341,7 @@ flowchart TB
 ```
 
 - **Its own congestion control** measures how long packets wait on the way and keeps that at a few milliseconds. It finds out what a connection can carry, and holds its ground next to a program that fills the queue.
-- **Order of importance:** voices, then pictures, then everything else. What has to wait waits in your computer, where a voice can still overtake it.
+- **Order of importance:** voices, then messages and screens, and files at the very end. What has to wait waits in your computer, where a voice can still overtake it.
 - **Lost packets:** when more than 1 % get lost, every packet carries the one before it as well. Whatever is still missing is filled in so that you hardly hear it.
 - Sound has a thread of its own that works in steps of ten milliseconds, before everything else on the computer.
 
@@ -341,6 +370,24 @@ flowchart TB
 - **As early as possible.** Every picture travels in a stream of its own. A lost one does not hold up the others, and nothing is held back on purpose.
 - Nothing is captured or encoded while nobody watches, and nobody gets a picture without asking for it.
 
+### Files and pictures
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
+
+flowchart LR
+    sender(["Salim sends<br>a film"]) -->|"parts 1, 4, 7 …"| maya(["Maya"])
+    sender -->|"parts 2, 5, 8 …"| omar(["Omar"])
+    sender -->|"parts 3, 6, 9 …"| you(["You"])
+    maya <-->|"what the other<br>one lacks"| omar
+    omar <-->|"what the other<br>one lacks"| you
+```
+
+- **A file is known by its content,** by the BLAKE3 hash that its sender has signed. That hash follows from those of its parts, so every part can be checked as soon as it is there, no matter who has sent it.
+- **Everybody hands on what they have.** Whoever has all of it is asked for what nobody else has yet. So the film above leaves Salim's computer about once, and not three times.
+- **Going on is easy,** because everybody knows which parts are missing. That works after a broken connection, after a restart, and with other people than before.
+- **Pictures** come with a few bytes that describe their colours, so they have their place before they arrive. No decoder for them is written in C, and one that stumbles does not take LANlah along.
+
 ### Messages without a server
 
 A conversation is not a list of messages but a log of operations: *posted*, *edited*, *reacted*, *member added*. Every author numbers and signs their own. That is why
@@ -364,7 +411,7 @@ Whoever wanted to change Salim's question would have to change everything that c
 
 - **What is too old is forgotten,** a little at a time. The gap stays provable, because the entry behind it names the last one of it.
 - **Votes** are operations too. Everybody counts them on their own and comes to the same result, so there is nobody who has to be trusted with counting.
-- Clocks of computers are never quite right, so times are hybrid logical clocks. They look like normal time, but an answer always comes after what it answers.
+- Clocks of computers are never quite right, so times are hybrid logical clocks. They look like normal time, but an answer always comes after what it answers. And because everybody tells everybody else what their clock says, one that is a year ahead is noticed at once and takes nobody along.
 
 ### The window
 
@@ -389,11 +436,15 @@ The newest that really works on both sides, and an older one only where it is st
 | **Text on a screen** | AV1, 4:4:4 | libaom, with its tools for screen content |
 | **Movement on a screen** | AV1, HEVC or H.264, 4:2:0 | The encoder of the graphics adapter |
 | **Showing pictures** | rav1d for AV1, the system for HEVC and H.264 | rav1d is dav1d in Rust |
+| **Files** | BLAKE3, a tree of parts with 256 KiB each | Every part is checked on its own. Several people can send different ones at the same time |
+| **Pictures in the chat** | JPEG XL, AVIF, WebP, PNG, JPEG, GIF, BMP, TIFF, ICO, QOI | Pasted ones become JPEG XL, which loses nothing. [ThumbHash](https://evanw.github.io/thumbhash/) shows their colours until they are there |
 | **Messages** | [postcard](https://postcard.jamesmunns.com/wire-format), signed with Ed25519 | Each names those before it. Older versions skip what they do not know |
-| **Hashes** | BLAKE3 | Every message and every conversation is named by one, which is what the chain is made of |
+| **Hashes** | BLAKE3 | Every message, every file and every conversation is named by one, which is what the chain is made of |
 | **History and search** | SQLite with FTS5 | Trigrams find any part of a word, which Arabic needs |
 | **Settings** | TOML | Can be read and changed with any editor |
 | **Finding people** | Its own beacon of 42 bytes | Broadcast, multicast, Tailscale, or an address |
+
+**Why JPEG XL?** It keeps every pixel of a copied picture, is written in a few hundredths of a second, and [Chrome](https://developer.chrome.com/blog/jpeg-xl-in-chrome) and [Firefox](https://www.neowin.net/news/google-chrome-155-brings-support-for-jpeg-xl-jxl) have learned it as well, with the same decoder. For programs that have not, **Save as** makes a PNG of it.
 
 **Why is H.264 in there, when it is that old?** Because the graphics adapters of many computers cannot encode anything newer fast enough for a game. As soon as everybody who watches can show HEVC or AV1, that is what they get.
 
@@ -415,13 +466,16 @@ On Windows and macOS, a picture never leaves the graphics adapter between the sc
 
 **How late things arrive.** Real clients, each in a network of its own that is as slow as that of a real home. Milliseconds from the microphone or screen of one person to the speakers or window of another, without the devices themselves. The first number is the usual one, the second holds for all but 5 %, and both are those of whoever had the most trouble:
 
-| Meeting | Voices | Pictures | Pictures for each viewer |
-|---|---|---|---|
-| Local network, 4 people, 2 screens | 69, 71 ms | 39, 57 ms | 12 Mbit/s |
-| 20 Mbit/s up and 50 down, 4 people, 2 screens | 85, 85 ms | 67, 124 ms | 3.5 to 4.7 Mbit/s |
-| The same, 5 people who all show something | 119, 124 ms | 97, 200 ms | 2.3 to 2.6 Mbit/s |
-| One wireless network, 5 people, 3 screens | 79, 90 ms | 114, 165 ms | 3.1 to 3.2 Mbit/s |
-| One of 3 viewers has only 4 Mbit/s | 94, 94 ms | 87, 101 ms | 3.3 and 12.2 Mbit/s |
+| Meeting | Voices | Pictures | Pictures for each viewer | A file for everybody else |
+|---|---|---|---|---|
+| Local network, 4 people, 2 screens | 68, 85 ms | 42, 61 ms | 12 Mbit/s | |
+| 20 Mbit/s up and 50 down, 4 people, 2 screens | 85, 86 ms | 66, 106 ms | 4.4 Mbit/s | |
+| The same, 5 people who all show something | 118, 126 ms | 92, 208 ms | 2.1 to 2.6 Mbit/s | |
+| The same, 4 people, one of them sends a file | 85, 86 ms | | | 16.6 Mbit/s each |
+| The same, 4 people, one of them shows a screen and sends a file | 84, 89 ms | 69, 79 ms | 5.1 Mbit/s | 1.9 Mbit/s each |
+| 200 Mbit/s, 4 people, one screen, two files | 68, 70 ms | 41, 47 ms | 12 Mbit/s | 44 to 73 Mbit/s each |
+| One wireless network, 5 people, 3 screens | 72, 96 ms | 121, 163 ms | 3.3 Mbit/s | |
+| One of 3 viewers has only 4 Mbit/s | 96, 97 ms | 90, 101 ms | 3.1 and 12 Mbit/s | |
 
 No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeting.py) repeats this on any Linux computer.
 
@@ -429,15 +483,18 @@ No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeti
 
 | Situation | The way alone | LANlah | Usual congestion control |
 |---|---|---|---|
-| 10 Mbit/s up, with a video and a file | 20 ms | 25 ms | 272 ms |
-| 5 people, 2 videos, 3 files | 16 ms | 21 to 25 ms | up to 286 ms |
+| 10 Mbit/s up, with a video and a file | 20 ms | 28 ms | 272 ms |
+| 5 people, 2 videos, 3 files | 16 ms | 23 ms | up to 286 ms |
+| 4 people hand a file to each other | 16 ms | 26 ms | 221 ms |
 | 3 viewers who want more than the line can carry | 20 ms | 34 ms | 106 ms |
+
+Files pay little for that: in the third situation, they arrive with 67 Mbit/s in all. Usual congestion control reaches 75.
 
 **What it costs.** On a laptop with an Intel Core i7-10750H and its integrated graphics:
 
 | What | How much |
 |---|---|
-| Installer | 13 MB |
+| Installer | 16 MB |
 | Processor while nothing happens | 0 % |
 | Processor in a voice, or while watching a screen | 10 to 20 % of one core |
 | Memory while watching a screen | 160 to 195 MB |
@@ -451,6 +508,7 @@ No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeti
 | Everything on the way | TLS 1.3, with new keys for every connection and a key exchange that is meant to resist quantum computers |
 | Who you talk to | Everybody proves that they own the key that is their ID. It never leaves their computer |
 | Messages that others pass on | Signed by their author. Nobody can change them |
+| Files | Every part is checked against what the sender has signed. Only members of the conversation get them |
 | The past of a conversation | Every message names those before it, so whatever is changed, left out or slipped in does not fit any more |
 | Your computer | A damaged picture or sound from somebody else ends that picture or sound, not the program |
 | The program itself | Built on GitHub from this code, with checksums and [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) |
@@ -468,11 +526,12 @@ No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeti
 | **You** | Name, a line about you, your ID |
 | **Look** | Language, light or dark, paper, colour of the line, size, space between messages, clock, movement |
 | **Chat** | What Enter does, read receipts, whether others see that you write, the controls for formatting |
+| **Files** | What comes without asking, room for small and for large files, from which size on a file is large, folder for downloads, limits for the speed, whether details are open |
 | **Voice** | Microphone, speakers, volumes, a test, when you are heard and from which volume on, key to talk, echo, noise, level, bitrate, length of packets, buffer |
 | **Showing** | Text or movement, height, pictures per second, bitrate, pointer, sound and its bitrate, whether windows stay in front |
 | **Graphics** | The list of adapters, the graphics interface, whether to wait for the screen |
-| **Network** | Visibility, which networks are used, addresses, ports |
-| **Storage** | How much room everything takes, for how long messages are kept, the same for every single conversation, folder with all data |
+| **Network** | Visibility, which networks are used, addresses, ports, whether to go by the clocks of the others |
+| **Storage** | How much room messages and files take, for how long messages are kept, the same for every single conversation, folder with all data |
 | **About** | Version, source code, licenses of everything inside |
 
 Everything applies as soon as you change it, except for the graphics adapter, and is kept in one [TOML](https://toml.io) file.
@@ -526,7 +585,7 @@ cargo run --package lanlah-engine --example company friends
 
 ## Where things are
 
-LANlah is a workspace of eight crates. The arrows between them only point one way, so each can be read and tested on its own.
+LANlah is a workspace of ten crates. The arrows between them only point one way, so each can be read and tested on its own.
 
 | Crate | What it does |
 |---|---|
@@ -535,6 +594,8 @@ LANlah is a workspace of eight crates. The arrows between them only point one wa
 | [`lanlah-net`](crates/lanlah-net) | Finding people, connections, congestion control, and who gets which pictures |
 | [`lanlah-audio`](crates/lanlah-audio) | Records, cleans, encodes, repairs and plays sound |
 | [`lanlah-video`](crates/lanlah-video) | Captures, encodes and decodes screens |
+| [`lanlah-files`](crates/lanlah-files) | Cuts files into parts, checks them, and puts them together again |
+| [`lanlah-pictures`](crates/lanlah-pictures) | Opens pictures of all kinds, and writes those that are pasted |
 | [`lanlah-store`](crates/lanlah-store) | History, contacts and search |
 | [`lanlah-shield`](crates/lanlah-shield) | Keeps the program alive when a decoder stumbles over what others send |
 | [`lanlah-wire`](crates/lanlah-wire) | Identifiers, keys, signed operations and messages. No input or output at all |
@@ -550,10 +611,10 @@ LANlah is a workspace of eight crates. The arrows between them only point one wa
 
 GitHub does this on Windows, macOS and Linux for every change:
 
-- **More than 380 tests,** some of them with random input for whatever must hold for any input. For the chain, four people write, delete, vote, forget and meet, in an order that is new every time, and have to end up with the same.
+- **More than 500 tests,** some of them with random input for whatever must hold for any input. For the chain, four people write, delete, vote, forget and meet, in an order that is new every time, and have to end up with the same.
 - **Complete clients that talk to each other.** Their microphones exist only in memory. Everybody hums a tone of their own, and the test listens who is heard. What they show are dunes with a number in the corner that says which picture arrived.
-- **27 simulated networks** with rates, buffers, delay, loss and pauses, in which a minute passes in a moment.
-- **A walk through the real application** in both languages, together with four simulated people. It takes 54 pictures.
+- **33 simulated networks** with rates, buffers, delay, loss and pauses, in which a minute passes in a moment.
+- **A walk through the real application** in both languages, together with four simulated people. It takes 65 pictures.
 - Lints, formatting, and the licenses and known problems of all dependencies.
 
 Before a version is published, every package is built, installed, started and removed again.
@@ -567,9 +628,9 @@ Before a version is published, every package is built, installed, started and re
 | [0.2.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.1) | RPM and MSI packages | Released |
 | [0.3.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.0) | Screen sharing | Released |
 | [0.3.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.1) | See live how connections are doing. Write with all of Markdown | Released |
-| [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | **Released, the latest** |
-| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | Files and folders of any size, from several people at once. Pictures in the chat. Limits, so that no disk is ever full | Being built |
-| [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | Notifications, tray icon, keys that work everywhere, news about new versions, taking your identity along | Planned |
+| [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | Released |
+| [0.5.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.5.0) | Files and folders of any size, from several people at once, with all details for whoever wants them. Pictures in the chat. Limits, so that no disk is ever full. Clocks that are wrong are noticed | **Released, the latest** |
+| [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | Notifications, tray icon, keys that work everywhere, news about new versions, taking your identity along, the details of everything for whoever wants them | Being built |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) tracks every single step, and [the changes](CHANGELOG.md) list what is new in each version.
 
@@ -590,6 +651,27 @@ Everybody sends straight to everybody, so the upload of each person sets the lim
 </details>
 
 <details>
+<summary><b>How large can a file be?</b></summary>
+
+As large as the disks of both sides allow. It goes on after an interruption, so it does not matter if it takes all night. On one computer, LANlah has moved 200 MB per second from one client to another, so in most networks the network decides how fast it is.
+
+</details>
+
+<details>
+<summary><b>Is a file for a group sent to one person after the other?</b></summary>
+
+No, that would take longer. Everybody gets a different part from its sender at the same time, and they pass their parts on to each other. So its sender uploads about one copy, no matter how many people there are. With 20 Mbit/s up for everybody, three people have a file of 100 MB after about 50 seconds. One after the other, the last of them would wait for two minutes.
+
+</details>
+
+<details>
+<summary><b>Why can I not download a file that somebody has sent?</b></summary>
+
+Because it is a large one and you were not there when it was sent. Such files are only sent once, so that nobody has to keep the films of everybody else. Press **Ask for it**, and whoever has sent it decides.
+
+</details>
+
+<details>
 <summary><b>Is there a version for phones?</b></summary>
 
 No, and there is none planned. LANlah is a desktop program.
@@ -599,7 +681,7 @@ No, and there is none planned. LANlah is a desktop program.
 <details>
 <summary><b>Do all of us need the same version?</b></summary>
 
-No, versions can be mixed. An older one skips what it does not know: somebody with 0.2 can talk and chat with you, but does not see your screen, and somebody with 0.3 does not see votes.
+No, versions can be mixed. An older one skips what it does not know: somebody with 0.2 can talk and chat with you, but does not see your screen, somebody with 0.3 does not see votes, and somebody with 0.4 does not see files.
 
 </details>
 
@@ -620,7 +702,11 @@ It has the part that is useful here: every entry contains the fingerprints of th
 <details>
 <summary><b>Does it fill my disk?</b></summary>
 
-No. Messages are kept for a year, and older ones are forgotten little by little. A short one takes about 360 bytes, so ten thousand of them need less room than a single song. In **Settings → Storage** you see what every conversation takes and decide for how long it is kept, from a month to for ever.
+No. Messages are kept for a year, and older ones are forgotten little by little. A short one takes about 360 bytes, so ten thousand of them need less room than a single song.
+
+Small files get 5 GB together. When that is used up, whatever nobody has looked at for the longest time makes room for new ones. Files from 100 MB on only come if you want them, and have a limit of their own.
+
+You can change all of these numbers. In **Settings → Storage** you see what every conversation takes, and decide for how long it is kept, from a month to for ever.
 
 </details>
 
@@ -656,7 +742,8 @@ LANlah stands on the work of many people. Among them are those behind:
 | The window | [iced](https://github.com/iced-rs/iced), [wgpu](https://github.com/gfx-rs/wgpu) |
 | The network | [quinn](https://github.com/quinn-rs/quinn), [rustls](https://github.com/rustls/rustls), [AWS-LC](https://github.com/aws/aws-lc), [Tokio](https://tokio.rs) |
 | The sound | [Opus](https://opus-codec.org), [Sonora](https://github.com/dignifiedquire/sonora), [NetEq](https://github.com/security-union/videocall-rs), [nnnoiseless](https://github.com/jneem/nnnoiseless), [cpal](https://github.com/RustAudio/cpal) |
-| The pictures | [libaom](https://aomedia.googlesource.com/aom), [rav1d](https://github.com/memorysafety/rav1d) |
+| Screens and pictures | [libaom](https://aomedia.googlesource.com/aom), [rav1d](https://github.com/memorysafety/rav1d), [jxl-rs](https://github.com/libjxl/jxl-rs), [image](https://github.com/image-rs/image) |
+| Files | [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) |
 | The history | [SQLite](https://sqlite.org), [rusqlite](https://github.com/rusqlite/rusqlite) |
 | The letters | [Kufam](https://github.com/originaltype/kufam), [IBM Plex](https://github.com/IBM/plex), [Lucide](https://lucide.dev) for the icons, [Twemoji](https://github.com/jdecked/twemoji) for the emoji, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 

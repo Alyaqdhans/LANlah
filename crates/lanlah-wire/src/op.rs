@@ -9,6 +9,7 @@
 //! the past, not even their own, once somebody else has built on it.
 
 use std::fmt;
+use std::ops::Range;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
@@ -29,7 +30,7 @@ pub const MAX_ATTACHMENTS: usize = 10;
 pub const MAX_MEMBERS: usize = 100;
 /// Longest file name, in characters.
 pub const MAX_FILE_NAME: usize = 255;
-/// Largest inline image preview, in bytes.
+/// Largest preview of an image that is part of a message, in bytes.
 pub const MAX_PREVIEW: usize = 1_024;
 /// Most operations by others that one names. There is seldom more than one that nobody
 /// else has named, and what does not fit is named by the next.
@@ -62,10 +63,16 @@ impl Timestamp {
         Self::from_millis(elapsed.as_millis() as u64)
     }
 
-    /// The current time, or just after `latest` if the clock is behind it.
+    /// This time, or just after `latest` if that is not earlier.
     #[must_use]
-    pub fn after(latest: Self) -> Self {
-        Self::now().max(Self(latest.0 + 1))
+    pub fn after(self, latest: Self) -> Self {
+        self.max(Self(latest.0 + 1))
+    }
+
+    /// This time and so many milliseconds.
+    #[must_use]
+    pub const fn shifted(self, millis: i64) -> Self {
+        Self::from_millis(self.as_millis().saturating_add_signed(millis))
     }
 
     /// Builds a timestamp from milliseconds since the Unix epoch.
@@ -99,8 +106,35 @@ impl Timestamp {
     }
 }
 
+/// What can be shown of a picture before it has arrived. It is what the `preview` of an
+/// [image](Media::Image) contains.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Glimpse {
+    /// Its colours, as a [ThumbHash](https://evanw.github.io/thumbhash/).
+    #[serde(with = "serde_bytes")]
+    pub blur: Vec<u8>,
+}
+
+impl Glimpse {
+    /// Writes it down.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: it is plain data.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        postcard::to_stdvec(self).expect("a glimpse is plain data")
+    }
+
+    /// Reads it. Whatever cannot be read shows nothing.
+    #[must_use]
+    pub fn decode(preview: &[u8]) -> Self {
+        postcard::from_bytes(preview).unwrap_or_default()
+    }
+}
+
 /// What kind of file an attachment is, with enough detail to lay it out before
-/// its content has arrived.
+/// its content has arrived. New variants are only ever added at the end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Media {
     /// Any file without a preview.
@@ -111,7 +145,7 @@ pub enum Media {
         width: u32,
         /// Height in pixels.
         height: u32,
-        /// A tiny encoded placeholder, possibly empty.
+        /// An encoded [`Glimpse`], possibly empty.
         #[serde(with = "serde_bytes")]
         preview: Vec<u8>,
     },
@@ -120,19 +154,48 @@ pub enum Media {
         /// Length in milliseconds.
         duration_ms: u32,
     },
+    /// A folder with everything in it.
+    Folder {
+        /// Number of files, including those in folders inside.
+        files: u32,
+    },
 }
 
 /// A file offered with a message. The content is fetched separately, by hash.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
-    /// Hash of the content.
+    /// Hash of the content. For a folder, that of its [listing](crate::file::Listing).
     pub hash: BlobHash,
     /// File name as shown to people.
     pub name: String,
-    /// Size in bytes.
+    /// Size in bytes. For a folder, that of all files in it.
     pub size: u64,
     /// Kind of content.
     pub media: Media,
+    /// Whether only those get it who are there when it is sent. Everybody else has to ask its
+    /// sender. That keeps large files from being kept by everybody.
+    ///
+    /// It stands [behind the message](Extra), so versions before 0.5.0 can still read that.
+    #[serde(skip)]
+    pub is_once: bool,
+}
+
+/// What stands between a [`Body`] and its [`Links`]. Versions before 0.5.0 skip it, and so do
+/// later ones with whatever they do not know. It is left out if there is nothing in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Extra {
+    /// Positions of the attachments that are only sent once.
+    #[serde(with = "serde_bytes")]
+    once: Vec<u8>,
+    /// When the operation was written, in milliseconds since the Unix epoch, unless that is
+    /// what the header says.
+    date: Option<u64>,
+}
+
+impl Extra {
+    fn is_empty(&self) -> bool {
+        self.once.is_empty() && self.date.is_none()
+    }
 }
 
 /// The content of a chat message.
@@ -262,8 +325,45 @@ impl Body {
     /// Reads the body of an operation out of what is stored of it, see [`SignedOp::parts`].
     #[must_use]
     pub fn read(tail: &[u8]) -> Option<Self> {
-        let (body, _links) = postcard::take_from_bytes(tail).ok()?;
-        Some(body)
+        Self::split(tail).map(|(body, _date, _rest)| body)
+    }
+
+    /// Reads the body of an operation, and returns when it was written, if that is not what
+    /// the header says, and everything that follows the body.
+    fn split(tail: &[u8]) -> Option<(Self, Option<Timestamp>, &[u8])> {
+        let (mut body, rest) = postcard::take_from_bytes::<Self>(tail).ok()?;
+        let extra = &rest[..Links::find(rest).map_or(rest.len(), |links| links.start)];
+        if extra.is_empty() {
+            return Some((body, None, rest));
+        }
+        let extra = postcard::take_from_bytes::<Extra>(extra);
+        let extra = extra.map_or_else(|_unknown| Extra::default(), |(extra, _unknown)| extra);
+        if let Self::Posted(message) = &mut body {
+            for position in extra.once {
+                if let Some(file) = message.attachments.get_mut(usize::from(position)) {
+                    file.is_once = true;
+                }
+            }
+        }
+        Some((body, extra.date.map(Timestamp::from_millis), rest))
+    }
+
+    /// Writes what stands behind the body.
+    fn write_extra(&self, date: Option<Timestamp>, encoded: &mut Vec<u8>) -> Result<(), OpError> {
+        let files = match self {
+            Self::Posted(message) => message.attachments.as_slice(),
+            _ => &[],
+        };
+        let once = files.iter().enumerate().filter(|(_, file)| file.is_once);
+        let extra = Extra {
+            once: once.map(|(position, _)| position as u8).collect(),
+            date: date.map(Timestamp::as_millis),
+        };
+        if !extra.is_empty() {
+            let extra = postcard::to_stdvec(&extra).map_err(|_rejected| OpError::Malformed)?;
+            encoded.extend(extra);
+        }
+        Ok(())
     }
 
     /// The message this operation modifies, if any.
@@ -328,7 +428,7 @@ impl Body {
                             && text(&file.name, MAX_FILE_NAME)
                             && match &file.media {
                                 Media::Image { preview, .. } => preview.len() <= MAX_PREVIEW,
-                                Media::File | Media::Audio { .. } => true,
+                                Media::File | Media::Audio { .. } | Media::Folder { .. } => true,
                             }
                     })
             }
@@ -353,7 +453,8 @@ pub struct Header {
     pub author: PeerId,
     /// Position in the author's own sequence, starting at 1.
     pub seq: u64,
-    /// When it was written.
+    /// Where it stands in the conversation, which is behind everything that its author had
+    /// seen. Usually that is when it was written. See [`Op::date`].
     pub time: Timestamp,
 }
 
@@ -391,10 +492,16 @@ impl Links {
     /// what they wrote can look like it.
     #[must_use]
     pub fn read(tail: &[u8]) -> Option<Self> {
+        let place = Self::find(tail)?;
+        let (links, rest) = postcard::take_from_bytes::<Self>(&tail[place]).ok()?;
+        (rest.is_empty() && links.seen.len() <= MAX_SEEN).then_some(links)
+    }
+
+    /// Where they are, without their length.
+    fn find(tail: &[u8]) -> Option<Range<usize>> {
         let (length, before) = tail.split_last()?;
         let start = before.len().checked_sub(usize::from(*length))?;
-        let (links, rest) = postcard::take_from_bytes::<Self>(&before[start..]).ok()?;
-        (rest.is_empty() && links.seen.len() <= MAX_SEEN).then_some(links)
+        Some(start..before.len())
     }
 
     /// Everything that is named.
@@ -505,13 +612,13 @@ impl SignedOp {
     }
 
     fn open(header: Header, tail: &[u8], signed: Self) -> Result<Op, OpError> {
-        let (body, links) = match postcard::take_from_bytes::<Body>(tail) {
+        let (body, date, links) = match Body::split(tail) {
             // This is where older versions stop.
-            Ok((body, [])) => (Some(body), None),
-            Ok((body, rest)) => (Some(body), Links::read(rest)),
+            Some((body, _, [])) => (Some(body), None, None),
+            Some((body, date, rest)) => (Some(body), date, Links::read(rest)),
             // A body from a newer version decodes to `None`. It is kept and passed
             // on, so members who can read it still receive it.
-            Err(_unknown) => (None, Links::read(tail)),
+            None => (None, None, Links::read(tail)),
         };
         if header.seq == 0 || body.as_ref().is_some_and(|body| !body.is_within_limits()) {
             return Err(OpError::OutOfLimits);
@@ -519,6 +626,7 @@ impl SignedOp {
         Ok(Op {
             id: OpId::of(&signed.encoded),
             header,
+            date: date.filter(|date| *date < header.time),
             body,
             links,
             signed,
@@ -562,13 +670,15 @@ pub fn verify_all(ops: Vec<SignedOp>) -> Vec<Result<Op, OpError>> {
 pub struct Op {
     id: OpId,
     header: Header,
+    /// When it was written, if that is not what the header says.
+    date: Option<Timestamp>,
     body: Option<Body>,
     links: Option<Links>,
     signed: SignedOp,
 }
 
 impl Op {
-    /// Creates and signs an operation.
+    /// Creates and signs an operation that is written at the time that its header says.
     ///
     /// # Errors
     ///
@@ -578,6 +688,26 @@ impl Op {
     ///
     /// Panics when the header names a different author than `identity`.
     pub fn sign(
+        header: Header,
+        body: Body,
+        links: Links,
+        identity: &Identity,
+    ) -> Result<Self, OpError> {
+        Self::sign_at(header.time, header, body, links, identity)
+    }
+
+    /// Creates and signs an operation that is written at `date`. The time in its header can be
+    /// later, but not earlier.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the body exceeds the protocol limits.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the header names a different author than `identity`.
+    pub fn sign_at(
+        date: Timestamp,
         header: Header,
         body: Body,
         links: Links,
@@ -593,12 +723,16 @@ impl Op {
         }
         let mut encoded =
             postcard::to_stdvec(&(&header, &body)).map_err(|_rejected| OpError::Malformed)?;
+        // Older versions only know the header.
+        let date = (date < header.time).then(|| Timestamp::from_millis(date.as_millis()));
+        body.write_extra(date, &mut encoded)?;
         links.write(&mut encoded)?;
         let encoded = Bytes::from(encoded);
         let signature = identity.sign(&encoded);
         Ok(Self {
             id: OpId::of(&encoded),
             header,
+            date,
             body: Some(body),
             links: Some(links),
             signed: SignedOp { encoded, signature },
@@ -615,6 +749,16 @@ impl Op {
     #[must_use]
     pub const fn header(&self) -> &Header {
         &self.header
+    }
+
+    /// When it was written, as far as its author could tell.
+    ///
+    /// What the header says can be later, because it is always behind everything that the
+    /// author had seen. If one computer in a conversation has a clock that is ahead, that is
+    /// true for everything that is written after it.
+    #[must_use]
+    pub fn date(&self) -> Timestamp {
+        self.date.unwrap_or(self.header.time)
     }
 
     /// What it does, or `None` if it comes from a newer version of LANlah.
@@ -687,6 +831,67 @@ mod tests {
         let older = older.verify().unwrap();
         assert_eq!((older.body(), older.links()), (Some(&message("hi")), None));
         assert_eq!(op.links(), Some(&links()));
+    }
+
+    #[test]
+    fn older_versions_skip_what_is_only_sent_once() {
+        let identity = Identity::generate().unwrap();
+        let file = |name: &str, is_once| Attachment {
+            hash: BlobHash::of(name.as_bytes()),
+            name: name.to_owned(),
+            size: 7,
+            media: Media::File,
+            is_once,
+        };
+        let body = |is_once| {
+            Body::Posted(Message {
+                attachments: vec![file("a", false), file("b", is_once), file("c", is_once)],
+                ..Message::default()
+            })
+        };
+        for is_once in [false, true] {
+            let header = header(&identity, 1);
+            let op = Op::sign(header, body(is_once), links(), &identity).unwrap();
+            let again = op.signed().clone().verify().unwrap();
+            assert_eq!(again, op);
+            assert_eq!(again.links(), Some(&links()));
+            let (tail, _) = op.signed().parts().unwrap();
+            assert_eq!(Body::read(tail), Some(body(is_once)));
+            // This is how version 0.4 reads it.
+            let (older, rest) = postcard::take_from_bytes::<Body>(tail).unwrap();
+            assert_eq!(older, body(false));
+            assert_eq!(Links::read(rest), Some(links()));
+            // And this is what has nothing behind it.
+            let older = sign_like_before(&header, &body(is_once), &identity);
+            assert_eq!(older.verify().unwrap().body(), Some(&body(false)));
+        }
+    }
+
+    #[test]
+    fn older_versions_skip_the_date() {
+        let identity = Identity::generate().unwrap();
+        let (now, ahead) = (Timestamp::from_millis(1_000), Timestamp::from_millis(9_000));
+        let header = Header {
+            time: ahead,
+            ..header(&identity, 1)
+        };
+        let bodies = [message("hi"), Body::Called { seconds: Some(7) }];
+        for body in bodies {
+            let op = Op::sign_at(now, header, body.clone(), links(), &identity).unwrap();
+            assert_eq!((op.date(), op.header().time), (now, ahead));
+            assert_eq!(op.signed().clone().verify().unwrap(), op);
+            let (tail, _) = op.signed().parts().unwrap();
+            let (older, rest) = postcard::take_from_bytes::<Body>(tail).unwrap();
+            assert_eq!((older, Links::read(rest)), (body.clone(), Some(links())));
+
+            // If there is nothing special about it, it is as before.
+            let usual = Op::sign(header, body.clone(), links(), &identity).unwrap();
+            assert_eq!(usual.date(), ahead);
+            assert!(usual.signed().size() < op.signed().size());
+            let late = Timestamp::from_millis(10_000);
+            let late = Op::sign_at(late, header, body, links(), &identity).unwrap();
+            assert_eq!(late, usual);
+        }
     }
 
     #[test]
@@ -829,9 +1034,25 @@ mod tests {
     }
 
     #[test]
+    fn glimpses_fit_into_a_message() {
+        let glimpse = Glimpse { blur: vec![7; 25] };
+        let preview = glimpse.encode();
+        assert!(preview.len() < MAX_PREVIEW / 8, "{} bytes", preview.len());
+        assert_eq!(Glimpse::decode(&preview), glimpse);
+        assert_eq!(Glimpse::decode(&[]), Glimpse::default());
+        assert_eq!(Glimpse::decode(&[200, 1]), Glimpse::default());
+    }
+
+    #[test]
     fn time_never_runs_backwards() {
-        let ahead = Timestamp::from_millis(Timestamp::now().as_millis() + 60_000);
-        assert!(Timestamp::after(ahead) > ahead);
+        let now = Timestamp::now();
+        let (ahead, behind) = (now.shifted(60_000), now.shifted(-60_000));
+        assert!(now.after(ahead) > ahead);
+        assert_eq!(
+            (now.after(ahead).since(ahead), now.after(behind)),
+            (Duration::ZERO, now)
+        );
         assert_eq!(Timestamp::from_millis(1_234).as_millis(), 1_234);
+        assert_eq!(Timestamp::from_millis(5).shifted(-9), Timestamp::default());
     }
 }

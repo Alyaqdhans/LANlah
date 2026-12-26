@@ -5,6 +5,7 @@
 //! resets its own table.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::time::Duration;
 
 pub use lanlah_audio::Key;
@@ -28,6 +29,8 @@ pub struct Settings {
     pub voice: Voice,
     /// How good it is what others see of the own screen.
     pub show: Show,
+    /// How files are sent and received.
+    pub files: Files,
     /// How the window is drawn.
     pub graphics: Graphics,
     /// How other people are found.
@@ -213,6 +216,83 @@ impl Default for Chat {
             read_receipts: true,
             typing_notices: true,
             controls: false,
+        }
+    }
+}
+
+/// Which files are fetched as soon as somebody sends them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Fetch {
+    /// All of them.
+    #[default]
+    Everything,
+    /// Pictures.
+    Pictures,
+    /// None.
+    Nothing,
+}
+
+/// How files are sent and received.
+#[expect(clippy::struct_excessive_bools, reason = "every one is a switch")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    /// Mebibytes that everything may take which LANlah keeps by itself.
+    pub room: u32,
+    /// From how many mebibytes on a file is only sent once, unless a group has agreed on
+    /// something else.
+    pub large: u32,
+    /// Which files are fetched without asking. Large ones are not among them.
+    pub fetch: Fetch,
+    /// Whether large files are fetched without asking as well.
+    pub fetch_large: bool,
+    /// Mebibytes that large files may take. Beyond that, LANlah asks.
+    pub large_room: u32,
+    /// The folder for downloads, or `None` for the usual one.
+    pub folder: Option<PathBuf>,
+    /// Whether to ask every time where something is saved.
+    pub choose: bool,
+    /// Whether whoever has missed a large file gets it as soon as they ask for it.
+    pub give: bool,
+    /// Megabits per second for sending at most. Zero is no limit.
+    pub upload: u16,
+    /// Megabits per second for receiving at most. Zero is no limit.
+    pub download: u16,
+    /// Whether the details of files are open as long as nobody closes them.
+    pub details: bool,
+}
+
+impl Files {
+    /// Limits that are offered for what LANlah keeps by itself, in mebibytes.
+    pub const ROOMS: [u32; 6] = [1 << 10, 2 << 10, 5 << 10, 10 << 10, 20 << 10, 50 << 10];
+    /// Limits that are offered for large files, in mebibytes.
+    pub const LARGE_ROOMS: [u32; 6] = [10 << 10, 25 << 10, 50 << 10, 100 << 10, 250 << 10, 1 << 20];
+    /// Sizes that are offered from which on a file is large, in mebibytes.
+    pub const LARGE: [u32; 6] = [10, 25, 50, 100, 250, 500];
+    /// Speeds that are offered, in megabits per second.
+    pub const SPEEDS: [u16; 8] = [0, 1, 2, 5, 10, 25, 50, 100];
+
+    /// Puts values that make no sense back into their limits.
+    fn restrain(&mut self) {
+        self.large = self.large.max(1);
+    }
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self {
+            room: 5 << 10,
+            large: 100,
+            fetch: Fetch::default(),
+            fetch_large: false,
+            large_room: 50 << 10,
+            folder: None,
+            choose: false,
+            give: false,
+            upload: 0,
+            download: 0,
+            details: false,
         }
     }
 }
@@ -519,6 +599,8 @@ pub struct Network {
     pub ignored: BTreeSet<String>,
     /// Addresses that are called directly.
     pub manual: Vec<String>,
+    /// Go by the clocks of the others if that of this computer is wrong.
+    pub common_time: bool,
 }
 
 impl Default for Network {
@@ -529,6 +611,7 @@ impl Default for Network {
             discovery_port: DISCOVERY_PORT,
             ignored: BTreeSet::new(),
             manual: Vec::new(),
+            common_time: true,
         }
     }
 }
@@ -565,6 +648,7 @@ impl Settings {
             chat: table(&mut root, "chat", &mut is_damaged),
             voice: table(&mut root, "voice", &mut is_damaged),
             show: table(&mut root, "show", &mut is_damaged),
+            files: table(&mut root, "files", &mut is_damaged),
             graphics: table(&mut root, "graphics", &mut is_damaged),
             network: table(&mut root, "network", &mut is_damaged),
             storage: table(&mut root, "storage", &mut is_damaged),
@@ -576,6 +660,7 @@ impl Settings {
             .clamp(*scales.start(), *scales.end());
         settings.voice.restrain();
         settings.show.restrain();
+        settings.files.restrain();
         (settings, is_damaged)
     }
 
@@ -612,6 +697,8 @@ mod tests {
         settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
         settings.storage.keep = Some(Keep::Days(90));
+        settings.files.folder = Some(PathBuf::from("D:/from friends"));
+        settings.files.fetch = Fetch::Pictures;
         settings.network.manual.push("26.1.2.3".to_owned());
         assert_eq!(Settings::from_toml(&settings.to_toml()), (settings, false));
     }

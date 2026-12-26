@@ -1,20 +1,23 @@
 //! What the engine tells an interface.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{
-    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules, Usage,
-    Version,
+    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules,
+    Standing, Usage, Version, Whereabouts,
 };
+use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Presence, Profile};
+use lanlah_wire::file::{AttachmentId, Held};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::op::Timestamp;
+use lanlah_wire::op::{Attachment, Timestamp};
 
-use crate::{Part, Progress, Shows, VideoError, Voices};
+use crate::{FileTrouble, Part, Progress, Shows, VideoError, Voices, Way};
 
 /// How somebody is connected.
 #[derive(Clone, Debug)]
@@ -52,6 +55,9 @@ pub struct Person {
     pub connection: Option<Connection>,
     /// Version of their client.
     pub version: Option<String>,
+    /// How far their clock is ahead of the right time, or of the time that the user goes by if
+    /// nobody knows which one is right, in milliseconds. Versions before 0.5.0 do not say.
+    pub ahead: Option<i64>,
     /// When they were last connected.
     pub last_seen: Timestamp,
 }
@@ -65,6 +71,7 @@ impl Person {
             preferences: PeerPreferences::default(),
             connection: None,
             version: None,
+            ahead: None,
             last_seen: Timestamp::default(),
         }
     }
@@ -111,6 +118,8 @@ pub struct Ready {
     pub people: Vec<Person>,
     /// All conversations, the most recent ones first.
     pub conversations: Vec<Conversation>,
+    /// What time it is, even if the clock of this computer is wrong.
+    pub clock: Clock,
 }
 
 /// How a conversation is kept.
@@ -135,10 +144,114 @@ pub struct Insight {
 /// How much room everything takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stored {
-    /// Bytes on the disk.
+    /// Bytes that everything written takes on the disk.
     pub size: u64,
+    /// Bytes that files take which LANlah keeps by itself.
+    pub kept: u64,
+    /// Bytes that files take which the user wanted to have, most of them large.
+    pub saved: u64,
     /// What every conversation has to do with that, the largest first.
     pub usage: Vec<Usage>,
+}
+
+/// What has become of something that was sent, on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileState {
+    /// It is not here, but it can be fetched.
+    Away,
+    /// It was only sent to those who were there, and the user was not one of them.
+    Missed,
+    /// The user has asked its sender for it.
+    Asked,
+    /// Its sender does not want to send it again.
+    Refused,
+    /// It is fetched as soon as somebody is there who has it.
+    Waiting(Way),
+    /// It is on its way.
+    Arriving(Way),
+    /// The user wants the rest to wait.
+    Paused(Way),
+    /// All of it is here.
+    Here {
+        /// Where it is.
+        path: PathBuf,
+        /// Whose it is.
+        place: Whereabouts,
+    },
+    /// It cannot be used, or not go on.
+    Failed(FileTrouble),
+}
+
+/// What there is to know about something that was sent, apart from what its message says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileInfo {
+    /// What has become of it.
+    pub state: FileState,
+    /// Who may have it, asks for it or has got it, if it is only sent once.
+    pub standings: Vec<(PeerId, Standing)>,
+}
+
+/// What goes from one person to another of something.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handover {
+    /// Bytes since LANlah was started.
+    pub bytes: u64,
+    /// Bytes per second at the moment.
+    pub speed: u64,
+    /// Parts that are on their way, given as the first one and how many there are.
+    pub rows: Vec<(u64, u64)>,
+}
+
+/// Somebody else who has something, gets it, or can have it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Partner {
+    /// Who it is.
+    pub peer: PeerId,
+    /// What they have of it, as far as they have said.
+    pub held: Held,
+    /// What comes from them.
+    pub gives: Handover,
+    /// What goes to them.
+    pub takes: Handover,
+}
+
+/// Everything there is to know about how something gets around.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileDetails {
+    /// How many parts it has. For a folder, that is not always known.
+    pub parts: Option<u64>,
+    /// How many bytes a part has, except for the last one of a file.
+    pub part: u64,
+    /// What is here of it.
+    pub held: Held,
+    /// For how long it has been on its way since LANlah was started.
+    pub time: Duration,
+    /// Everybody else it concerns.
+    pub people: Vec<Partner>,
+}
+
+/// How far something is that the user is about to send.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Draft {
+    /// It is being read.
+    Packing(Way),
+    /// It can be sent, and this is where it is.
+    Ready(Box<Attachment>, PathBuf),
+    /// It cannot be sent.
+    Failed(FileTrouble),
+}
+
+/// Which file something is about, and where it was sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileNote {
+    /// The file.
+    pub of: AttachmentId,
+    /// Its name.
+    pub name: String,
+    /// The conversation.
+    pub conversation: ConversationId,
+    /// Where its message stands there.
+    pub place: Timestamp,
 }
 
 /// Something worth telling the user in passing.
@@ -163,6 +276,23 @@ pub enum Notice {
     ShowFailed(VideoError),
     /// Others see what the user shows, but they do not hear it.
     ShowSilent(Trouble),
+    /// These people use a version of LANlah that does not show files, and the user has just
+    /// sent one.
+    NoFiles(Vec<PeerId>),
+    /// Somebody has missed a large file of the user and asks for it.
+    FileWanted(PeerId, FileNote),
+    /// Somebody sends a file again that the user has asked for, or does not want to.
+    FileAnswered(PeerId, FileNote, bool),
+    /// A file was copied to where the user wanted to have it.
+    FileSaved(PathBuf),
+    /// A file could not be copied there.
+    FileNotSaved(PathBuf, FileTrouble),
+    /// The clock of this computer is ahead by so many milliseconds, or behind if that is less
+    /// than nothing. Everything goes by the clocks of the others.
+    ClockWrong(i64),
+    /// The clock of somebody is so many milliseconds ahead of that of this computer, and nobody
+    /// can say which of them is right.
+    ClocksDiffer(PeerId, i64),
 }
 
 /// Something changed.
@@ -211,6 +341,22 @@ pub enum Event {
         conversation: Option<ConversationId>,
         /// The matches.
         entries: Vec<Entry>,
+    },
+    /// What there is to know about files that belong to messages.
+    Files(Vec<(AttachmentId, FileInfo)>),
+    /// How files get around whose details the interface shows.
+    Details(Vec<(AttachmentId, FileDetails)>),
+    /// How far something is that the user is about to send, by the number it was given.
+    Draft(u64, Draft),
+    /// A large file does not fit any more into what large files may take. The user has to
+    /// decide.
+    TooMuch {
+        /// The file.
+        of: AttachmentId,
+        /// Bytes that large files take already.
+        taken: u64,
+        /// Bytes that they may take.
+        most: u64,
     },
     /// How far a conversation has caught up with what has happened while the user was away.
     /// Nothing once it is complete.

@@ -1,4 +1,4 @@
--- Schema version 2.
+-- Schema version 3.
 --
 -- `op` is the source of truth. `log`, `gone` and `expected` say how it hangs
 -- together. Everything below is derived from it and could be rebuilt by replaying it,
@@ -31,6 +31,8 @@ CREATE TABLE conversation (
     created      INTEGER NOT NULL DEFAULT 0,
     -- Time of the newest operation, which also drives the logical clock.
     latest       INTEGER NOT NULL DEFAULT 0,
+    -- When something was last written in it, see dates.rs.
+    active       INTEGER NOT NULL DEFAULT 0,
     read_up_to   INTEGER NOT NULL DEFAULT 0,
     muted        INTEGER NOT NULL DEFAULT 0,
     hidden       INTEGER NOT NULL DEFAULT 0,
@@ -54,6 +56,14 @@ CREATE TABLE upkeep (
 
 INSERT INTO upkeep VALUES (0, NULL, 0);
 
+-- What is known about the clock of this computer, see `ClockNote` in dates.rs. There is at
+-- most one row.
+CREATE TABLE clock (
+    time         INTEGER NOT NULL,
+    shift        INTEGER NOT NULL,
+    is_proven    INTEGER NOT NULL
+) STRICT;
+
 -- Signed operations. The header is spread over the columns, and `tail` is everything
 -- behind it. What has been deleted has neither tail nor signature any more.
 CREATE TABLE op (
@@ -62,7 +72,12 @@ CREATE TABLE op (
     conversation INTEGER NOT NULL,
     author       INTEGER NOT NULL,
     seq          INTEGER NOT NULL,
+    -- Where it stands in the conversation, which is usually when it was written.
     time         INTEGER NOT NULL,
+    -- When it was written, if that is something else. See dates.rs.
+    date         INTEGER,
+    -- Whether that is not known for sure.
+    is_guess     INTEGER NOT NULL DEFAULT 0,
     -- See `kind` in log.rs. Everything above zero is an entry of the timeline.
     kind         INTEGER NOT NULL,
     -- The operation that it changes.
@@ -76,6 +91,8 @@ CREATE TABLE op (
 CREATE UNIQUE INDEX op_by_id ON op (id);
 CREATE UNIQUE INDEX op_by_author ON op (conversation, author, seq);
 CREATE INDEX op_by_time ON op (conversation, time);
+CREATE INDEX op_by_date ON op (conversation, date) WHERE date IS NOT NULL;
+CREATE INDEX op_guessed ON op (conversation, time) WHERE is_guess = 1;
 CREATE INDEX op_by_target ON op (target) WHERE target IS NOT NULL;
 CREATE INDEX op_unlinked ON op (conversation) WHERE is_linked = 0;
 -- Who is in a group and what its rules are. There is little of that among many messages.
@@ -160,6 +177,46 @@ CREATE TABLE reaction (
     present      INTEGER NOT NULL,
     time         INTEGER NOT NULL,
     PRIMARY KEY (message, author, emoji)
+) STRICT, WITHOUT ROWID;
+
+-- Files that were sent with messages. Derived from those.
+CREATE TABLE attachment (
+    message      INTEGER NOT NULL,
+    position     INTEGER NOT NULL,
+    hash         BLOB    NOT NULL,
+    PRIMARY KEY (message, position)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX attachment_by_hash ON attachment (hash);
+
+-- What is on this computer of such a file. The same one can belong to several messages.
+CREATE TABLE content (
+    hash         BLOB    NOT NULL PRIMARY KEY,
+    is_folder    INTEGER NOT NULL,
+    size         INTEGER NOT NULL,
+    -- See `Whereabouts` in files.rs.
+    place        INTEGER NOT NULL,
+    path         TEXT    NOT NULL,
+    -- What has arrived so far, empty as long as that is nothing. NULL once all of it is there.
+    bookmark     BLOB,
+    -- Whether the user wants the rest to wait.
+    is_paused    INTEGER NOT NULL,
+    -- When anybody last looked at it. Whatever was not needed for the longest time goes
+    -- first.
+    used         INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX content_wanted ON content (used) WHERE bookmark IS NOT NULL;
+
+-- Who may have a file that is only sent once, who asks for it and who has got it. Its sender
+-- knows that best. Everybody else knows it as far as it concerns them.
+CREATE TABLE standing (
+    message      INTEGER NOT NULL,
+    position     INTEGER NOT NULL,
+    peer         INTEGER NOT NULL,
+    -- See `Standing` in files.rs.
+    state        INTEGER NOT NULL,
+    PRIMARY KEY (message, position, peer)
 ) STRICT, WITHOUT ROWID;
 
 -- Trigrams match any part of a word in any language, which matters for Arabic

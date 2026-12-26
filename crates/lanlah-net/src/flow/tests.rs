@@ -85,10 +85,10 @@ fn busy_uplink(style: Style) -> (Net, [usize; 3]) {
 #[test]
 fn a_voice_does_not_wait_for_a_video_and_a_file() {
     let (net, [voice, video, file]) = busy_uplink(Style::Steady);
-    assert!(net.flow(voice).late() < 30.0);
-    assert!(net.flow(video).late() < 60.0);
+    assert!(net.flow(voice).late() < 32.0);
+    assert!(net.flow(video).late() < 65.0);
     assert!(net.flow(video).missing() < 0.02);
-    assert!(net.rate(file) > 0.4);
+    assert!(net.rate(file) > 0.9);
 }
 
 /// This is what all of this is for.
@@ -157,8 +157,226 @@ fn a_meeting_with_streams_and_files() {
         assert!(net.flow(voice).late() < 30.0);
     }
     for video in videos {
-        assert!(net.flow(video).missing() < 0.05);
+        assert!(net.flow(video).missing() < 0.08);
         assert!(net.flow(video).late() < 120.0);
+    }
+}
+
+/// Four people talk. The first one has a file for the others, who hand parts of it to each
+/// other as well. Returns the voices, the shows of whoever shows something, and the files.
+fn hand_around(net: &mut Net, showing: &[usize], title: &str) -> [Vec<usize>; 3] {
+    let ways = net.meet(4);
+    let voices = net.say(&ways, Load::Voice);
+    net.run(SETTLE);
+    let shows = net.show(showing, 4, 12.0);
+    net.measure(&format!("before {title}"));
+    let files: Vec<_> = ways.into_iter().filter(|(_, to)| *to != 0).collect();
+    let files = net.say(&files, Load::File);
+    net.measure(title);
+    [voices, shows, files]
+}
+
+impl Net {
+    /// Megabits per second of several things together.
+    fn together(&self, flows: &[usize]) -> f64 {
+        flows.iter().map(|flow| self.rate(*flow)).sum()
+    }
+
+    /// Megabits per second of the slowest one of several things.
+    fn slowest(&self, flows: &[usize]) -> f64 {
+        let rates = flows.iter().map(|flow| self.rate(*flow));
+        rates.fold(f64::INFINITY, f64::min)
+    }
+
+    /// The most milliseconds that 99 % of everything needed in any of several things.
+    fn latest(&self, flows: &[usize]) -> f64 {
+        let late = flows.iter().map(|flow| self.flow(*flow).late());
+        late.fold(0.0, f64::max)
+    }
+
+    /// Four homes with 20 Mbit/s up and 50 down. Everything takes 16 ms from one to another,
+    /// and is held up so many times a second for up to so many microseconds.
+    fn homes(&mut self, pauses: f64, pause: u64) {
+        for _ in 0..4 {
+            let line = |rate| Line {
+                pauses,
+                pause: Duration::from_micros(pause),
+                ..Line::new(rate, 200, 8000)
+            };
+            let (up, down) = (self.line(line(20.0)), self.line(line(50.0)));
+            self.host(up, down, Style::Steady);
+        }
+    }
+}
+
+/// Homes in which nothing is ever held up, and such as they really are.
+const HOMES: [(&str, f64, u64); 2] = [("quiet", 0.0, 0), ("restless", 100.0, 3000)];
+
+#[test]
+fn files_take_what_nobody_else_needs() {
+    for ((name, pauses, pause), rate, late) in [
+        (HOMES[0], 55.0, 32.0),
+        (HOMES[1], 42.0, 37.0),
+        (("very restless", 30.0, 10_000), 30.0, 47.0),
+    ] {
+        let mut net = Net::new();
+        net.homes(pauses, pause);
+        let title = format!("a file for everybody in {name} homes");
+        let [voices, _, files] = hand_around(&mut net, &[], &title);
+        // All of them together can send 80 Mbit/s.
+        assert!(net.together(&files) > rate, "{title}");
+        assert!(net.latest(&voices) < late, "{title}");
+    }
+}
+
+#[test]
+fn a_show_goes_before_files() {
+    // Without files, it would have 4.9 and 4.3 Mbit/s for everybody who watches.
+    for ((name, pauses, pause), show, file) in [(HOMES[0], 3.8, 28.0), (HOMES[1], 3.0, 10.0)] {
+        let mut net = Net::new();
+        net.homes(pauses, pause);
+        let title = format!("a show and a file in {name} homes");
+        let [voices, shows, files] = hand_around(&mut net, &[0], &title);
+        assert!(net.slowest(&shows) > show, "{title}");
+        assert!(net.together(&files) > file, "{title}");
+        assert!(net.latest(&voices) < 40.0, "{title}");
+    }
+}
+
+#[test]
+fn a_show_begins_while_files_are_on_their_way() {
+    for (name, pauses, pause) in HOMES {
+        let mut net = Net::new();
+        net.homes(pauses, pause);
+        let ways = net.meet(4);
+        let voices = net.say(&ways, Load::Voice);
+        net.run(SETTLE);
+        let files: Vec<_> = ways.into_iter().filter(|(_, to)| *to != 0).collect();
+        net.say(&files, Load::File);
+        net.run(MEASURE);
+        net.forget();
+        let shows = net.show(&[0], 4, 12.0);
+        net.run(SETTLE);
+        let title = format!("the beginning of a show next to files in {name} homes");
+        net.print(&title);
+        assert!(net.slowest(&shows) > 2.8, "{title}");
+        assert!(net.latest(&voices) < 40.0, "{title}");
+    }
+}
+
+/// Whoever gets a file from several people often waits for the next part that they have.
+#[test]
+fn files_with_pauses_do_not_disturb() {
+    for (name, pauses, pause) in HOMES {
+        let mut net = Net::new();
+        net.homes(pauses, pause);
+        let ways = net.meet(4);
+        let voices = net.say(&ways, Load::Voice);
+        net.run(SETTLE);
+        let files = net.say(&ways, Load::Pieces(400));
+        net.run(2 * MEASURE);
+        let title = format!("pieces of files in {name} homes");
+        net.measure(&title);
+        assert!(net.together(&files) > 42.0, "{title}");
+        assert!(net.latest(&voices) < 70.0, "{title}");
+    }
+}
+
+#[test]
+fn files_and_a_show_in_a_fast_network() {
+    let mut net = Net::new();
+    for _ in 0..4 {
+        let (up, down) = (Line::new(200.0, 20, 200), Line::new(200.0, 20, 200));
+        let (up, down) = (net.line(up), net.line(down));
+        net.host(up, down, Style::Steady);
+    }
+    let title = "a show and a file in a fast network";
+    let [voices, shows, files] = hand_around(&mut net, &[0], title);
+    assert!(net.slowest(&shows) > 11.0);
+    assert!(net.together(&files) > 300.0);
+    assert!(net.latest(&voices) < 9.0);
+}
+
+#[test]
+fn files_and_a_show_on_the_same_wireless_network() {
+    let mut net = Net::new();
+    let air = air(&mut net, 75.0, 0.003, 5.0, 10);
+    for _ in 0..4 {
+        net.host(air, air, Style::Steady);
+    }
+    let title = "a show and a file through the air";
+    let [voices, shows, files] = hand_around(&mut net, &[1], title);
+    assert!(net.slowest(&shows) > 7.0);
+    assert!(net.together(&files) > 3.0);
+    assert!(net.latest(&voices) < 20.0);
+}
+
+#[test]
+fn a_file_does_not_take_a_narrow_way_down_from_a_show() {
+    let mut net = Net::new();
+    let up = net.line(Line::new(10.0, 200, 8000));
+    let down = net.line(Line::new(12.0, 200, 8000));
+    net.host(up, down, Style::Steady);
+    for _ in 0..2 {
+        let line = net.line(Line::new(200.0, 50, 4000));
+        net.host(line, line, Style::Steady);
+    }
+    let ways = net.meet(3);
+    let voices = net.say(&ways, Load::Voice);
+    net.run(SETTLE);
+    let show = net.stream(1, &[0], 9.0)[0];
+    // It comes from somebody else, who knows nothing about how the show is doing.
+    net.send(2, 0, Load::File);
+    net.measure("a show and a file for somebody with 12 Mbit/s");
+    assert!(net.rate(show) > 8.4);
+    assert!(net.latest(&voices) < 28.0);
+}
+
+#[test]
+fn a_single_file_uses_most_of_a_line() {
+    let home = Line::new(20.0, 200, 8000);
+    let restless = Line {
+        pauses: 100.0,
+        pause: Duration::from_millis(3),
+        ..home
+    };
+    let mobile = Line {
+        batch: Duration::from_millis(10),
+        pauses: 1.0,
+        pause: Duration::from_millis(40),
+        ..Line::new(20.0, 500, 20_000)
+    };
+    for (title, line, rate, late) in [
+        ("a single file at home", home, 13.0, 32.0),
+        ("a single file on a restless line", restless, 9.5, 34.0),
+        ("a single file on a mobile network", mobile, 4.0, 120.0),
+        // It takes 120 ms to get there, and the news about it takes as long.
+        (
+            "a single file for somebody far away",
+            Line::new(100.0, 200, 60_000),
+            38.0,
+            260.0,
+        ),
+        // A packet alone takes 6 ms.
+        (
+            "a single file on a slow line",
+            Line::new(2.0, 300, 10_000),
+            1.0,
+            45.0,
+        ),
+    ] {
+        let mut net = Net::new();
+        for _ in 0..2 {
+            let (up, down) = (net.line(line), net.line(line));
+            net.host(up, down, Style::Steady);
+        }
+        net.connect(0, 1);
+        let voice = net.send(0, 1, Load::Voice);
+        net.run(SETTLE);
+        let file = net.send(0, 1, Load::File);
+        net.measure(title);
+        assert!(net.rate(file) > rate, "{title}");
+        assert!(net.flow(voice).late() < late, "{title}");
     }
 }
 

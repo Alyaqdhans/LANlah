@@ -22,6 +22,7 @@ The line is not decoration. It says how the connection is:
 | It branches off to the top of the page | People talk to each other here |
 | It swings below a letter | This is who is heard |
 | It comes back below the people, and a screen hangs from it | Somebody shows something |
+| A file or a picture stands on it | It is here. As long as it is on its way, the line is as long as what has arrived |
 | It is plucked again and again | Somebody is calling, or being called |
 
 ## Letters instead of pictures
@@ -45,6 +46,24 @@ Several screens hang next to each other. The one that was chosen last is large a
 Pictures have no frame, no rounded corners and nothing on top of them. What can be done with one appears when the pointer moves over it, and leaves again. In a window of its own, a show is nothing but the picture.
 
 Choosing what to show looks the same in small: everything that could be shown hangs from one line that winds from row to row, and each picture is let down as soon as it is there.
+
+## Files and pictures
+
+What is here stands on a line, like everybody who can be reached. A file that is on its way has a line in grey, and the copper reaches as far as it has come. What is not here has no line. There is no box around a file and no button on it: its name is large enough to be pressed.
+
+A picture is as large as it is going to be from the beginning, and its colours are there already, so nothing jumps when it comes. It has no frame and no rounded corners.
+
+Nothing is said about something that arrives within a moment. Only if it takes longer, there is a line of text that says how it is doing.
+
+When something is held above the window, the conversation steps back, and the place where one writes says who is going to get it.
+
+With all the room there is, a picture stands above the line, and all others of the conversation stand on it next to each other.
+
+The details of a file are lines too. Everybody has one that stands for the whole file, from its first part to its last, solid where they have it. The lines lie below each other, so one sees who can give what to whom. What moves at the moment has the colour of the line, and everything else stays grey.
+
+## Everything can be known, nothing has to be
+
+What everybody needs is there at first sight, and it is little. Everything else is one press away: how a connection is doing, what holds a conversation together, who has which part of a file. It unfolds where it belongs or curls out of what was pressed, says everything in exact numbers, and folds up again. Nobody has to see it, and nobody has to search for it. Whatever unfolds in a conversation leaves the message where it is, so that nobody loses their place.
 
 ## Votes and chains
 
@@ -86,6 +105,9 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | The wheel pushes the list, and its end gives way | there is more, or there is not |
 | The line swings like a string, as far as somebody is loud | who is talking |
 | The line grows below the page, and dots run along it from the others | how much of what was missed has arrived |
+| The line below a file grows | how much of it is here |
+| Coloured pieces wander along the lines in its details | which parts go from whom to whom |
+| A picture comes out of its colours | that all of it is here now |
 | A screen is let down, follows the hand on its rod, and is rolled up | that somebody shows something, and who decides how large it is |
 
 What never moves: anything when a screen opens, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.

@@ -66,6 +66,12 @@ impl Paths {
         self.data.join("history.db")
     }
 
+    /// The folder with files that LANlah keeps by itself.
+    #[must_use]
+    pub fn files(&self) -> PathBuf {
+        self.data.join("files")
+    }
+
     /// The file whose lock keeps a second client away from the same data.
     #[must_use]
     pub fn lock(&self) -> PathBuf {

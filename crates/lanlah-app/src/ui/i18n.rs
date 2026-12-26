@@ -6,6 +6,7 @@
 use jiff::civil::Weekday;
 use jiff::{Timestamp as Instant, ZonedDateTime, tz::TimeZone};
 use lanlah_engine::settings::{Clock, Language};
+use lanlah_engine::wire::clock::DRIFT;
 use lanlah_engine::wire::op::Timestamp;
 
 /// A language of the interface.
@@ -116,7 +117,86 @@ phrases! {
         "تصل عند العودة إلى الخط";
     ReplyingTo: "Replying to", "رد على";
     EditingMessage: "Editing message", "تعديل الرسالة";
-    Attachment: "Attachment", "مرفق";
+
+    // Files
+    Attach: "Send files", "إرسال ملفات";
+    AttachFiles: "Files", "ملفات";
+    AttachFolder: "A whole folder", "مجلد كامل";
+    LetGo: "Let go to send it to {a}", "أفلت لإرساله إلى {a}";
+    WaitsForFiles: "Goes out as soon as its files are ready", "تُرسل حالما تجهز ملفاتها";
+    OnceFor: "Large files are sent once, to whoever is here: {a}",
+        "تُرسل الملفات الكبيرة مرة واحدة إلى من هم على الخط: {a}";
+    OnceAway: "Large files are sent once, to whoever is here, and nobody is. The others have to ask you for it later.",
+        "تُرسل الملفات الكبيرة مرة واحدة إلى من هم على الخط، ولا أحد الآن. على الآخرين طلبه منك لاحقًا.";
+    OnceAwayDirect: "Large files are sent once, and {a} is not here. You will be asked for it later.",
+        "تُرسل الملفات الكبيرة مرة واحدة، و{a} ليس على الخط. سيُطلب منك لاحقًا.";
+    Download: "Download", "تنزيل";
+    ShowInFolder: "Show in its folder", "إظهاره في مجلده";
+    SaveAs: "Save as…", "حفظ باسم…";
+    RemoveFile: "Remove from the disk", "إزالته من القرص";
+    Pause: "Pause", "إيقاف مؤقت";
+    GoOn: "Go on", "متابعة";
+    TryAgain: "Try again", "إعادة المحاولة";
+    AskForIt: "Ask {a} for it", "اطلبه من {a}";
+    AskAgain: "Ask again", "اطلبه مجددًا";
+    FileMissed: "You were not here when this was sent, so it cannot be downloaded.",
+        "لم تكن على الخط عند إرساله، لذلك لا يمكن تنزيله.";
+    FileAsked: "You have asked {a} for it", "طلبته من {a}";
+    FileNotAgain: "{a} does not want to send it again", "لا يريد {a} إرساله مجددًا";
+    FileWaits: "Comes as soon as somebody who has it is on the line", "يصل حالما يكون من يملكه على الخط";
+    FileWaitsFor: "Comes as soon as {a} is on the line", "يصل حالما يكون {a} على الخط";
+    FilePaused: "Paused at {a} of {b}", "متوقف عند {a} من {b}";
+    Of: "{a} of {b}", "{a} من {b}";
+    TimeLeft: "{a} left", "بقي {a}";
+    NoFiles: "Files can only be seen with a newer version of LANlah. Still without it: {a}",
+        "لا تُرى الملفات إلا بإصدار أحدث من LANlah، ولا يزال من دونه: {a}";
+    Details: "Details", "التفاصيل";
+    HideDetails: "Close the details", "إغلاق التفاصيل";
+    DetailsTitle: "Open the details of every file", "فتح تفاصيل كل ملف";
+    DetailsHint: "Who has which parts, what moves at the moment, and how fast. The small arrow next to a file opens and closes them as well.",
+        "من لديه أي الأجزاء، وما ينتقل الآن، وبأي سرعة. والسهم الصغير بجانب الملف يفتحها ويغلقها أيضًا.";
+    FileParts: "Parts", "الأجزاء";
+    Each: "{a} each", "كل جزء {a}";
+    PartsMoving: "On their way", "في الطريق الآن";
+    PartsHint: "The whole file as a line: solid where parts are there, and coloured where they move right now",
+        "الملف كله في خط: يكون صلبًا حيث وصلت الأجزاء، وملونًا حيث تنتقل الآن";
+    FileReceived: "Received", "ما وصلك";
+    FileSent: "Sent", "ما أرسلته";
+    Copies: "{a} copies", "{a} نسخة";
+    FileTook: "Time, and speed on average", "المدة ومتوسط السرعة";
+    FileHash: "Fingerprint (BLAKE3)", "البصمة (BLAKE3)";
+    CopyHash: "Copy all of it", "نسخها كاملة";
+    FromThem: "What has come from them", "ما وصل من هذا الشخص";
+    ToThem: "What has gone to them", "ما أُرسل إلى هذا الشخص";
+    AlmostThere: "It has arrived, and the system is checking it", "وصل، والنظام يتحقق منه الآن";
+    FileGone: "It is not here any more", "لم يعد موجودًا هنا";
+    OriginalGone: "The original is not where it was, so nobody can get it", "لم يعد الأصل في مكانه، فلا يستطيع أحد الحصول عليه";
+    OriginalChanged: "It has changed since it was sent, so nobody can get it", "تغيّر منذ إرساله، فلا يستطيع أحد الحصول عليه";
+    DiskFull: "There is not enough space on the disk", "لا توجد مساحة كافية على القرص";
+    DiskLimit: "This disk cannot have files that are so large", "لا يدعم هذا القرص ملفات بهذا الحجم";
+    DiskBroken: "The disk does not want to", "تعذر استخدام القرص";
+    FolderTooMuch: "There is too much in this folder", "محتوى هذا المجلد أكبر من أن يُرسل";
+    GotIt: "Got it: {a}", "وصل إلى: {a}";
+    CanGetIt: "Can still get it: {a}", "ما زال متاحًا لـ: {a}";
+    NobodyGotIt: "Nobody was here to get it", "لم يكن أحد على الخط ليستلمه";
+    AsksForIt: "{a} asks for it", "يطلبه {a}";
+    SendIt: "Send it", "أرسله";
+    DoNotSendIt: "No", "لا";
+    FileWanted: "{a} has missed {b} and asks for it", "فات {a} استلام {b} ويطلبه منك";
+    FileGiven: "{a} sends {b} to you", "يرسل إليك {a} ما طلبته: {b}";
+    FileRefused: "{a} does not want to send {b} again", "لا يريد {a} إرسال {b} مجددًا";
+    FileSaved: "Saved as {a}", "حُفظ باسم {a}";
+    PastedPicture: "Picture", "صورة";
+    CopyPicture: "Copy the picture", "نسخ الصورة";
+    CannotCopy: "That could not be copied", "تعذر نسخ ذلك";
+    PictureBefore: "The one before", "السابقة";
+    PictureAfter: "The next one", "التالية";
+    OpenProgramTitle: "Open this program?", "فتح هذا البرنامج؟";
+    OpenProgramText: "It comes from somebody else and can do anything on this computer. Only open it if you were expecting it.",
+        "وصلك من شخص آخر ويستطيع فعل أي شيء على هذا الجهاز. لا تفتحه إلا إذا كنت تنتظره.";
+    FetchAnywayTitle: "Download it anyway?", "تنزيله على أي حال؟";
+    FetchAnywayText: "Large files already take {a} of the {b} you have given them.",
+        "تشغل الملفات الكبيرة {a} من أصل {b} خصصتها لها.";
 
     // Formats
     Formatting: "Formatting", "التنسيق";
@@ -251,6 +331,14 @@ phrases! {
     ProposeHint: "More than half of you have to agree within three days. Everybody can still keep them longer or shorter on their own computer.",
         "يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام. ويستطيع كل عضو الاحتفاظ بها مدة أطول أو أقصر على جهازه.";
     Propose: "Propose", "اقترح";
+    ProposeRoom: "Propose another limit…", "اقتراح حد آخر…";
+    ProposeRoomTitle: "How much room do files get?", "كم مساحة تُخصص للملفات؟";
+    ProposeRoomHint: "Beyond that, the files that nobody has looked at for the longest time disappear from everybody's computer. More than half of you have to agree within three days. Everybody can still give them less.",
+        "عند تجاوزها تختفي من أجهزة الجميع الملفات التي لم تُفتح منذ أطول مدة. يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام. ويستطيع كل عضو تخصيص مساحة أقل.";
+    ProposeLarge: "Propose what is large…", "اقتراح ما يُعد كبيرًا…";
+    ProposeLargeTitle: "Which files are sent only once?", "أي الملفات تُرسل مرة واحدة فقط؟";
+    ProposeLargeHint: "Files from this size on only go to whoever is on the line. The others have to ask for them. More than half of you have to agree within three days.",
+        "الملفات من هذا الحجم فأكثر تصل فقط إلى من هم على الخط، وعلى الآخرين طلبها. يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام.";
     EarlierVersions: "What it said before", "ما كُتب سابقًا";
     Chain: "Chain", "السلسلة";
     ChainLength: "length of the chain", "طول السلسلة";
@@ -339,11 +427,16 @@ phrases! {
     TrafficSound: "Sound", "الصوت";
     TrafficPictures: "Pictures", "الصور";
     TrafficMessages: "Messages", "الرسائل";
+    TrafficFiles: "Files", "الملفات";
     HeldBack: "Held back", "تأخير";
     MadeUp: "Made up", "معوَّض";
     VoiceHeldBack: "Voice held back", "تأخير الصوت";
     VoiceMadeUp: "Voice made up", "المعوَّض من الصوت";
     Encryption: "Encryption", "التشفير";
+    TheirClock: "Clock", "الساعة";
+    IsRight: "right", "صحيحة";
+    IsAhead: "{a} ahead", "متقدمة بمقدار {a}";
+    IsBehind: "{a} behind", "متأخرة بمقدار {a}";
     ConnectedFor: "Connected for", "مدة الاتصال";
     Now: "Now", "الآن";
     CopyNumbers: "Copy all numbers", "نسخ كل الأرقام";
@@ -402,6 +495,48 @@ phrases! {
     PageNetwork: "Network", "الشبكة";
     PageStorage: "Storage", "التخزين";
     PageAbout: "About", "حول";
+
+    // How files are sent and kept
+    SmallFiles: "Small files", "الملفات الصغيرة";
+    SmallFilesHint: "Everybody in a conversation gets them, and can hand them on to those who come back later. LANlah keeps them by itself.",
+        "تصل إلى كل من في المحادثة، ويستطيع كلٌّ منهم إيصالها إلى من يعود لاحقًا. يحتفظ بها LANlah من تلقاء نفسه.";
+    FetchTitle: "What comes without asking", "ما يصل دون سؤال";
+    FetchEverything: "Everything", "كل شيء";
+    FetchPictures: "Pictures", "الصور";
+    FetchNothing: "Nothing", "لا شيء";
+    RoomTitle: "Room for them", "المساحة المخصصة لها";
+    RoomHint: "When that is used up, whatever nobody has looked at for the longest time goes first, and pinned files go last. Groups can agree on a limit of their own.",
+        "عند امتلائها يُحذف أولًا ما لم يُفتح منذ أطول مدة، وتبقى الملفات المثبتة إلى الأخير. وتستطيع المجموعات الاتفاق على حد خاص بها.";
+    LargeFiles: "Large files", "الملفات الكبيرة";
+    LargeFilesHint: "They are sent once, to whoever is on the line. Everybody else sees that there was something, and can ask for it.",
+        "تُرسل مرة واحدة إلى من هم على الخط. يرى الآخرون أن شيئًا أُرسل، ويستطيعون طلبه.";
+    LargeFrom: "From this size on", "ابتداءً من هذا الحجم";
+    LargeFromHint: "Groups can agree on something else.", "تستطيع المجموعات الاتفاق على غير ذلك.";
+    LargeRoomHint: "Beyond that, LANlah asks before it downloads another one.",
+        "عند تجاوزها يسألك LANlah قبل تنزيل المزيد.";
+    FetchLarge: "Download them without asking", "تنزيلها دون سؤال";
+    FetchLargeHint: "As long as there is room for them", "ما دامت المساحة تتسع لها";
+    GiveAgain: "Send them again without asking me", "إرسالها مجددًا دون سؤالي";
+    GiveAgainHint: "Whoever has missed one of yours gets it as soon as they ask for it",
+        "من فاته أحد ملفاتك يحصل عليه حالما يطلبه";
+    Downloads: "Downloads", "التنزيلات";
+    DownloadFolder: "Folder for downloads", "مجلد التنزيلات";
+    ChangeFolder: "Change", "تغيير";
+    UsualFolder: "Use the usual one", "استخدام المعتاد";
+    ChoosePlace: "Ask every time where to save a file", "السؤال كل مرة عن مكان الحفظ";
+    Speed: "Speed", "السرعة";
+    SpeedHint: "Voices and screens always go first, so a limit is only for the sake of others who use the same network.",
+        "الأصوات والشاشات لها الأولوية دائمًا، فالحد يفيد فقط من يشاركونك الشبكة نفسها.";
+    UploadLimit: "Sending, in megabits per second", "الإرسال بالميغابت في الثانية";
+    DownloadLimit: "Receiving, in megabits per second", "الاستقبال بالميغابت في الثانية";
+    NoLimit: "No limit", "دون حد";
+    RoomAtMost: "Room at most", "أقصى مساحة";
+    OnceFrom: "Sent only once from", "تُرسل مرة واحدة ابتداءً من";
+    FileSettings: "Change how files are kept", "تغيير طريقة حفظ الملفات";
+    RemoveFiles: "Remove small files", "إزالة الملفات الصغيرة";
+    RemoveFilesTitle: "Remove all small files?", "إزالة كل الملفات الصغيرة؟";
+    RemoveFilesText: "They disappear from this computer. As long as somebody else has them, they can be downloaded again.",
+        "تختفي من هذا الجهاز، ويمكن تنزيلها مجددًا ما دامت لدى شخص آخر.";
 
     // How others see the own screen
     ShowFocus: "Good for", "الأنسب لـ";
@@ -559,6 +694,20 @@ phrases! {
     DiscoveryPort: "Discovery port", "منفذ الاكتشاف";
     DiscoveryPortHint: "Must be the same for everybody", "يجب أن يكون نفسه لدى الجميع";
     ListeningOn: "Listening on port", "يستمع على المنفذ";
+    Time: "Time", "الوقت";
+    CommonTime: "Go by the clocks of the others", "اعتماد ساعات الآخرين";
+    CommonTimeHint: "If the clock of this computer is wrong, LANlah uses the time that most of the others have. It never changes the clock itself.",
+        "إن كانت ساعة هذا الجهاز خاطئة، يستخدم LANlah الوقت الذي تتفق عليه ساعات معظم الآخرين، ولا يغيّر الساعة نفسها أبدًا.";
+    ClockAgrees: "The clock of this computer agrees with those of the others.",
+        "ساعة هذا الجهاز متوافقة مع ساعات الآخرين.";
+    ClockIsAhead: "The clock of this computer is {a} ahead.",
+        "ساعة هذا الجهاز متقدمة بمقدار {a}.";
+    ClockIsBehind: "The clock of this computer is {a} behind.",
+        "ساعة هذا الجهاز متأخرة بمقدار {a}.";
+    ZoneIsWrong: "If it looks right to you, its time zone is wrong.",
+        "إن بدت لك صحيحة، فالخطأ في منطقتها الزمنية.";
+    ClockIsUnknown: "Nobody can say yet whether the clock of this computer is right.",
+        "لا يمكن القول بعد إن كانت ساعة هذا الجهاز صحيحة.";
     StorageText: "That is all the room your conversations take on this computer. There is no server, so everybody in a conversation has a copy of it.",
         "هذه كل المساحة التي تشغلها محادثاتك على هذا الجهاز. لا يوجد خادم، فلكل من في المحادثة نسخة منها.";
     KeepMessagesHint: "Older ones are forgotten little by little. Pinned messages stay, and so does whatever says who is in a group.",
@@ -594,6 +743,12 @@ phrases! {
     NoticeLimits: "That is empty or too long", "النص فارغ أو طويل جدًا";
     NoticeStorage: "Your data could not be stored", "تعذر حفظ بياناتك";
     NoticeSettings: "Your settings could not be stored", "تعذر حفظ إعداداتك";
+    NoticeClockAhead: "Your clock is {a} ahead, so LANlah goes by the clocks of the others.",
+        "ساعتك متقدمة بمقدار {a}، لذلك يعتمد LANlah على ساعات الآخرين.";
+    NoticeClockBehind: "Your clock is {a} behind, so LANlah goes by the clocks of the others.",
+        "ساعتك متأخرة بمقدار {a}، لذلك يعتمد LANlah على ساعات الآخرين.";
+    NoticeClocksDiffer: "Your clock and the one of {a} are {b} apart. Nobody can say which of them is right.",
+        "تختلف ساعتك عن ساعة {a} بفارق {b}، ولا أحد يعرف أيهما الصحيحة.";
 
     // Start
     AlreadyRunning: "LANlah is already running", "برنامج LANlah يعمل بالفعل";
@@ -624,11 +779,19 @@ pub(crate) enum Counted {
     Viewers,
     NewMessages,
     Messages,
+    Files,
+    /// People that something comes from.
+    Sources,
+    /// Others besides those who were named.
+    Others,
     /// Votes that are missing until something is accepted.
     MoreVotes,
     Minutes,
     Hours,
     Days,
+    /// How far two clocks are apart. Longer times are said as below.
+    ApartMinutes,
+    ApartHours,
     /// How long something is kept.
     KeptDays,
     KeptMonths,
@@ -638,6 +801,7 @@ pub(crate) enum Counted {
 impl Counted {
     /// The forms English and Arabic need: one, many; and one, two, few (3 to
     /// 10), many (11 to 99), other (100 and up).
+    #[expect(clippy::too_many_lines, reason = "it is a table")]
     const fn forms(self) -> ([&'static str; 2], [&'static str; 5]) {
         match self {
             Self::Members => (
@@ -678,6 +842,30 @@ impl Counted {
                 ["1 message", "{} messages"],
                 ["رسالة واحدة", "رسالتان", "{} رسائل", "{} رسالة", "{} رسالة"],
             ),
+            Self::Files => (
+                ["1 file", "{} files"],
+                ["ملف واحد", "ملفان", "{} ملفات", "{} ملفًا", "{} ملف"],
+            ),
+            Self::Sources => (
+                ["from 1 person", "from {} people"],
+                [
+                    "من شخص واحد",
+                    "من شخصين",
+                    "من {} أشخاص",
+                    "من {} شخصًا",
+                    "من {} شخص",
+                ],
+            ),
+            Self::Others => (
+                ["and 1 more", "and {} more"],
+                [
+                    "وشخص آخر",
+                    "وشخصان آخران",
+                    "و{} أشخاص آخرين",
+                    "و{} شخصًا آخر",
+                    "و{} شخص آخر",
+                ],
+            ),
             Self::MoreVotes => (
                 ["one more is enough", "{} more are needed"],
                 [
@@ -687,6 +875,14 @@ impl Counted {
                     "ينقص {} صوتًا",
                     "ينقص {} صوت",
                 ],
+            ),
+            Self::ApartMinutes => (
+                ["1 minute", "{} minutes"],
+                ["دقيقة واحدة", "دقيقتين", "{} دقائق", "{} دقيقة", "{} دقيقة"],
+            ),
+            Self::ApartHours => (
+                ["1 hour", "{} hours"],
+                ["ساعة واحدة", "ساعتين", "{} ساعات", "{} ساعة", "{} ساعة"],
             ),
             Self::KeptDays => (
                 ["1 day", "{} days"],
@@ -987,9 +1183,34 @@ pub(crate) fn short_time(
     }
 }
 
+/// About how far two clocks are apart, given in milliseconds.
+pub(crate) fn span(lang: Lang, millis: u64) -> String {
+    let minutes = (millis + 30_000) / 60_000;
+    let hours = (minutes + 30) / 60;
+    let days = (hours + 12) / 24;
+    let (what, count) = match (minutes, hours, days) {
+        (..90, _, _) => (Counted::ApartMinutes, minutes.max(1)),
+        (_, ..48, _) => (Counted::ApartHours, hours),
+        (_, _, ..60) => (Counted::KeptDays, days),
+        (_, _, ..350) => (Counted::KeptMonths, (days + 15) / 30),
+        _ => (Counted::KeptYears, (days + 182) / 365),
+    };
+    what.say(lang, count as usize)
+}
+
+/// Whether a clock that is so many milliseconds off may look right to whoever sits in front of
+/// it. Then it is its time zone that is wrong, and those are quarters of an hour apart.
+pub(crate) fn may_be_the_zone(millis: u64) -> bool {
+    const QUARTER: u64 = 15 * 60_000;
+    let drift = DRIFT.as_millis() as u64;
+    let beside = millis % QUARTER;
+    let is_even = beside <= drift || beside >= QUARTER - drift;
+    is_even && (2 * QUARTER - drift..=26 * 4 * QUARTER + drift).contains(&millis)
+}
+
 /// How long ago something happened.
-pub(crate) fn ago(lang: Lang, time: Timestamp) -> String {
-    let minutes = (Timestamp::now().since(time).as_secs() / 60) as usize;
+pub(crate) fn ago(lang: Lang, time: Timestamp, now: Timestamp) -> String {
+    let minutes = (now.since(time).as_secs() / 60) as usize;
     match minutes {
         0 => Phrase::JustNow.get(lang).to_owned(),
         1..60 => Counted::Minutes.say(lang, minutes),
@@ -1069,6 +1290,40 @@ mod tests {
                 "0 KB", "1 KB", "39 KB", "1 MB", "12.4 MB", "700 MB", "5 GB", "5 TB"
             ]
         );
+    }
+
+    #[test]
+    fn it_is_clear_how_far_a_clock_is_off() {
+        const MINUTE: u64 = 60_000;
+        const DAY: u64 = 24 * 60 * MINUTE;
+        for (millis, english, arabic) in [
+            (61_000, "1 minute", "دقيقة واحدة"),
+            (2 * MINUTE + 29_000, "2 minutes", "دقيقتين"),
+            (89 * MINUTE, "89 minutes", "89 دقيقة"),
+            (3 * 60 * MINUTE - 900, "3 hours", "3 ساعات"),
+            (26 * 60 * MINUTE, "26 hours", "26 ساعة"),
+            (3 * DAY, "3 days", "3 أيام"),
+            (90 * DAY, "3 months", "3 أشهر"),
+            (365 * DAY, "1 year", "سنة واحدة"),
+            (56 * 365 * DAY, "56 years", "56 سنة"),
+        ] {
+            assert_eq!(span(Lang::En, millis), english);
+            assert_eq!(span(Lang::Ar, millis), arabic);
+        }
+        for (minutes, may_be) in [
+            (1, false),
+            (15, false),
+            (30, true),
+            (60, true),
+            (67, false),
+            (345, true),
+            (26 * 60, true),
+            (48 * 60, false),
+            (365 * 24 * 60, false),
+        ] {
+            assert_eq!(may_be_the_zone(minutes * MINUTE), may_be, "{minutes}");
+            assert_eq!(may_be_the_zone(minutes * MINUTE - 20_000), may_be);
+        }
     }
 
     #[test]

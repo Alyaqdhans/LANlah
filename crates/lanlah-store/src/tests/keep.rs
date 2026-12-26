@@ -1,6 +1,7 @@
 //! Nothing stays for ever, and nothing comes back.
 
 use super::*;
+use crate::keep::Old;
 
 const DAY: u64 = 86_400_000;
 
@@ -128,6 +129,13 @@ pub(super) fn in_days(days: u64) -> Timestamp {
     Timestamp::from_millis(Timestamp::now().as_millis() + days * DAY)
 }
 
+pub(super) fn everything() -> Old {
+    Old {
+        before: in_days(1),
+        up_to: Timestamp::default(),
+    }
+}
+
 #[test]
 fn a_clock_that_leaps_ahead_costs_nothing() {
     let (mut alice, bob) = (Person::new(), Person::new());
@@ -220,7 +228,7 @@ fn whoever_still_has_it_fills_the_hole() {
         .unwrap()
         .unwrap();
     // Several messages in the same millisecond reach a little into the next one.
-    crate::keep::forget(&alice.store.db, row, in_days(1), 100).unwrap();
+    crate::keep::forget(&alice.store.db, row, everything(), 100).unwrap();
     assert_eq!(alice.texts(chat), [""; 0]);
     carol.pull(&alice, chat);
     let holes = carol.store.holes(chat).unwrap();

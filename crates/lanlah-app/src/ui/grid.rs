@@ -227,6 +227,7 @@ mod tests {
                 colors: Colors::new(true, Sheet::default(), Wire::default()),
                 lang,
                 clock: Clock::default(),
+                time: <_>::default(),
                 compact: false,
             };
             let grid = Grid::new(&ui, |columns, rows| (columns, rows));

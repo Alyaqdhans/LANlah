@@ -2,9 +2,8 @@
 
 use std::time::Duration;
 
-use lanlah_store::{Store, StoreError};
+use lanlah_store::{Store, StoreError, Whereabouts};
 use lanlah_wire::id::ConversationId;
-use lanlah_wire::op::Timestamp;
 use tokio::time::Instant;
 
 use super::Actor;
@@ -33,11 +32,15 @@ impl Actor {
         let now = Instant::now();
         // Even if something fails, it must not be tried without end.
         self.tidy = now + TIDY_EVERY;
-        let pruned = self.store.prune(Timestamp::now(), PART)?;
+        self.tidy_files()?;
+        self.store.note_clock(self.clocks.note())?;
+        let pruned = self.store.prune(self.earliest_now(), PART)?;
         for conversation in pruned.conversations {
             self.show_conversation(conversation)?;
             self.emit(Event::Reload(conversation));
         }
+        // Files go together with the last message they belong to.
+        self.drop_orphans()?;
         if pruned.is_unfinished || self.store.shrink()? {
             self.tidy = now + BREATH;
         }
@@ -65,6 +68,8 @@ impl Actor {
     pub(super) fn measure(&self) -> Result<(), StoreError> {
         self.emit(Event::Stored(Box::new(Stored {
             size: self.store.size()?,
+            kept: self.store.size_of(Whereabouts::Kept)?,
+            saved: self.store.size_of(Whereabouts::Saved)?,
             usage: self.store.usage()?,
         })));
         Ok(())

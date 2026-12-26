@@ -17,8 +17,10 @@ pub(crate) mod easel;
 pub(crate) mod field;
 pub(crate) mod film;
 pub(crate) mod floating;
+pub(crate) mod flow;
 pub(crate) mod fonts;
 pub(crate) mod format;
+pub(crate) mod gallery;
 pub(crate) mod grid;
 pub(crate) mod hook;
 pub(crate) mod i18n;
@@ -32,12 +34,17 @@ pub(crate) mod logo;
 pub(crate) mod loudness;
 pub(crate) mod markup;
 pub(crate) mod motion;
+pub(crate) mod pair;
+pub(crate) mod parts;
 pub(crate) mod passage;
+pub(crate) mod press;
+pub(crate) mod print;
 pub(crate) mod prose;
 pub(crate) mod rack;
 pub(crate) mod row;
 pub(crate) mod screens;
 pub(crate) mod shaped;
+pub(crate) mod showcase;
 pub(crate) mod slider;
 pub(crate) mod stage;
 pub(crate) mod switchboard;
@@ -46,12 +53,15 @@ pub(crate) mod theme;
 pub(crate) mod tile;
 pub(crate) mod toggle;
 pub(crate) mod trace;
+pub(crate) mod track;
 pub(crate) mod wire;
 
 use iced::alignment::Horizontal;
 use iced::widget::{Space, container};
 use iced::{Color, Fill, Padding};
+use jiff::ZonedDateTime;
 use lanlah_engine::settings::Clock;
+use lanlah_engine::wire::clock::Clock as Time;
 
 use crate::render::Renderer;
 use field::FieldColors;
@@ -64,11 +74,14 @@ use theme::{Colors, size};
 pub(crate) type Element<'a, Message> = iced::Element<'a, Message, iced::Theme, Renderer>;
 
 /// How things are shown: in which language, direction and colours.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Ui {
     pub(crate) colors: Colors,
     pub(crate) lang: Lang,
+    /// How times are written.
     pub(crate) clock: Clock,
+    /// What time it is, even if the clock of this computer is wrong.
+    pub(crate) time: Time,
     pub(crate) compact: bool,
 }
 
@@ -76,6 +89,11 @@ impl Ui {
     /// A phrase in the language of the interface.
     pub(crate) const fn say(&self, phrase: Phrase) -> &'static str {
         phrase.get(self.lang)
+    }
+
+    /// What time it is, in the user's time zone.
+    pub(crate) fn now(&self) -> ZonedDateTime {
+        i18n::local(self.time.now())
     }
 
     /// Whether the interface runs from right to left.

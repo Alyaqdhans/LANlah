@@ -2,8 +2,9 @@
 
 use std::collections::BTreeSet;
 
+use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::wire::op::MAX_NAME;
+use lanlah_engine::wire::op::{MAX_NAME, Rule};
 use lanlah_engine::{Catalogue, Command, Keep, Offer};
 
 use crate::ui::field::Draft;
@@ -36,12 +37,13 @@ pub(crate) enum Dialog {
     AddAddress { address: Draft },
     /// Give somebody another name.
     Nickname { peer: PeerId, name: Draft },
-    /// Propose to a group for how long messages should be kept.
+    /// Propose a rule to a group.
     Propose {
         group: ConversationId,
-        keep: Option<Keep>,
+        topic: Topic,
+        rule: Option<Rule>,
         /// What holds now.
-        current: Keep,
+        current: Rule,
     },
     /// Show a screen or a window to everybody in the voice.
     Show {
@@ -52,6 +54,29 @@ pub(crate) enum Dialog {
     },
     /// Make sure.
     Confirm(Question),
+}
+
+/// What a group can agree on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Topic {
+    /// For how long messages are kept.
+    Keep,
+    /// How much room files get.
+    Room,
+    /// From which size on files are only sent once.
+    Large,
+}
+
+impl Topic {
+    /// Whether a rule is about this.
+    pub(crate) const fn covers(self, rule: Rule) -> bool {
+        matches!(
+            (self, rule),
+            (Self::Keep, Rule::Keep(_))
+                | (Self::Room, Rule::Room(_))
+                | (Self::Large, Rule::Large(_))
+        )
+    }
 }
 
 /// Something that cannot be taken back easily.
@@ -67,6 +92,18 @@ pub(crate) enum Question {
     ForgetEverywhere(Option<Keep>),
     Block(PeerId),
     RemoveMember(ConversationId, PeerId),
+    /// Remove everything that LANlah keeps by itself.
+    RemoveFiles,
+    /// Open something that came from somebody else and is a program.
+    OpenProgram(AttachmentId),
+    /// Fetch something although large files take more room than they may.
+    FetchAnyway {
+        of: AttachmentId,
+        /// Bytes that they take already.
+        taken: u64,
+        /// Bytes that they may take.
+        most: u64,
+    },
 }
 
 impl Question {
@@ -102,6 +139,21 @@ impl Question {
                 Phrase::RemoveMemberText,
                 Phrase::Remove,
             ),
+            Self::RemoveFiles => (
+                Phrase::RemoveFilesTitle,
+                Phrase::RemoveFilesText,
+                Phrase::Remove,
+            ),
+            Self::OpenProgram(_) => (
+                Phrase::OpenProgramTitle,
+                Phrase::OpenProgramText,
+                Phrase::OpenFolder,
+            ),
+            Self::FetchAnyway { .. } => (
+                Phrase::FetchAnywayTitle,
+                Phrase::FetchAnywayText,
+                Phrase::Download,
+            ),
         }
     }
 }
@@ -114,13 +166,13 @@ pub(crate) enum Action {
     AddPeople(ConversationId),
     AddAddress,
     Nickname(PeerId),
-    Propose(ConversationId),
+    Propose(ConversationId, Topic),
     Ask(Question),
     /// Pick or unpick somebody.
     Toggle(PeerId),
     Emblem(String),
-    /// Pick for how long messages should be kept.
-    Keep(Keep),
+    /// Pick what to propose.
+    Choose(Rule),
     Submit,
     Close,
 }
@@ -197,7 +249,7 @@ impl Dialog {
             Self::NewGroup { name, .. } | Self::EditGroup { name, .. } => !name.is_blank(),
             Self::AddPeople { members, .. } => !members.is_empty(),
             Self::AddAddress { address } => is_address(&address.text()),
-            Self::Propose { keep, .. } => keep.is_some(),
+            Self::Propose { rule, .. } => rule.is_some(),
             Self::Nickname { .. } | Self::Confirm(_) => true,
             Self::Show { .. } => false,
         }
@@ -215,7 +267,16 @@ impl Question {
             Self::Clear(conversation) => Some(Command::Clear(conversation)),
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
             Self::RemoveMember(group, peer) => Some(Command::RemoveMember(group, peer)),
-            Self::ClearEverything | Self::ForgetEverywhere(_) | Self::Block(_) => None,
+            Self::RemoveFiles => Some(Command::RemoveFiles),
+            Self::FetchAnyway { of, .. } => Some(Command::Fetch {
+                of,
+                to: None,
+                anyway: true,
+            }),
+            Self::ClearEverything
+            | Self::ForgetEverywhere(_)
+            | Self::Block(_)
+            | Self::OpenProgram(_) => None,
         }
     }
 }

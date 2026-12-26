@@ -10,7 +10,7 @@ use lanlah_wire::identity::Identity;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
-use crate::{Backlog, Config, Event, Farewell, Link, Mesh, Parcel, Traffic};
+use crate::{Backlog, Config, Event, Farewell, Hangup, Link, Mesh, Parcel, Reply, Traffic};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -405,4 +405,139 @@ async fn messages_pass_pictures() {
     to_b.send(&typing(9));
     assert_eq!(b.message().await, typing(9));
     assert!(to_b.backlog().bytes > 0, "that was too easy");
+}
+
+/// Answers every question with as many bytes as it says, in pieces.
+fn be_helpful(link: Link) {
+    tokio::spawn(async move {
+        while let Some(question) = link.receive_question().await {
+            tokio::spawn(async move {
+                let (content, mut answer) = question.read().await?;
+                let size = u32::from_le_bytes(content[..4].try_into().unwrap()) as usize;
+                if size < 100_000 {
+                    answer = answer.ahead();
+                }
+                for piece in vec![content[0]; size].chunks(250_000) {
+                    answer.send(Bytes::copy_from_slice(piece)).await?;
+                }
+                answer.finish();
+                Ok::<_, Hangup>(())
+            });
+        }
+    });
+}
+
+async fn ask(link: &Link, size: u32) -> Reply {
+    let question = Bytes::copy_from_slice(&size.to_le_bytes());
+    link.ask(question).await.unwrap()
+}
+
+async fn read(mut reply: Reply) -> usize {
+    let mut size = 0;
+    while let Some(piece) = timeout(PATIENCE, reply.next(64 * 1024))
+        .await
+        .unwrap()
+        .unwrap()
+    {
+        size += piece.len();
+    }
+    size
+}
+
+#[tokio::test]
+async fn questions_are_answered_completely() {
+    let (_a, to_b, _b, to_a) = acquaintances().await;
+    be_helpful(to_a);
+    for size in [0, 1, 1200, 250_000, 3_000_001] {
+        assert_eq!(read(ask(&to_b, size).await).await, size as usize);
+    }
+    // Many at once.
+    let mut replies = Vec::new();
+    for size in 0..100 {
+        let (link, size) = (to_b.clone(), size * 1000);
+        replies.push(tokio::spawn(async move {
+            assert_eq!(read(ask(&link, size).await).await, size as usize);
+        }));
+    }
+    for reply in replies {
+        reply.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn pictures_and_short_answers_pass_long_ones() {
+    let (_a, to_b, _b, to_a) = acquaintances().await;
+    be_helpful(to_a.clone());
+    let mut long = ask(&to_b, 400_000_000).await;
+    assert!(long.next(1).await.unwrap().is_some());
+    // Something is always on its way, so there is no pause to use.
+    let long = tokio::spawn(read(long));
+    let began = std::time::Instant::now();
+    assert_eq!(read(ask(&to_b, 50_000).await).await, 50_000);
+    to_a.send_picture(1, picture(1, 100_000), true);
+    assert_eq!(next_picture(&to_b).await, (1, 100_000));
+    assert!(!long.is_finished(), "that was too easy");
+    let passed = began.elapsed();
+    assert!(passed < Duration::from_secs(1), "{passed:?}");
+}
+
+/// Reads until nothing comes any more.
+async fn end(mut reply: Reply) -> Result<Option<Bytes>, Hangup> {
+    loop {
+        match reply.next(1024).await {
+            Ok(Some(_)) => {}
+            end => return end,
+        }
+    }
+}
+
+#[tokio::test]
+async fn whoever_asks_notices_when_the_answer_is_incomplete() {
+    let (mut a, to_b, _b, to_a) = acquaintances().await;
+    tokio::spawn(async move {
+        // Too long, given up at once, given up in the middle.
+        assert_eq!(
+            to_a.receive_question().await.unwrap().read().await.err(),
+            Some(Hangup)
+        );
+        let question = to_a.receive_question().await.unwrap();
+        drop(question.read().await.unwrap());
+        let question = to_a.receive_question().await.unwrap();
+        let (_, mut answer) = question.read().await.unwrap();
+        answer.send(vec![7; 5000].into()).await.unwrap();
+        drop(answer);
+        // Nobody waits for this one any more.
+        let question = to_a.receive_question().await.unwrap();
+        let (_, mut answer) = question.read().await.unwrap();
+        while answer.send(vec![7; 5000].into()).await.is_ok() {}
+        to_a.send(&typing(6));
+    });
+    let long = to_b.ask(vec![1; 5000].into()).await.unwrap();
+    assert_eq!(end(long).await, Err(Hangup));
+    for _ in 0..2 {
+        assert_eq!(end(ask(&to_b, 1).await).await, Err(Hangup));
+    }
+    let mut unwanted = ask(&to_b, 1).await;
+    assert!(unwanted.next(10).await.unwrap().is_some());
+    drop(unwanted);
+    assert_eq!(a.message().await, typing(6));
+}
+
+/// `cargo test --profile fast -p lanlah-net speed -- --ignored --show-output`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "says how fast this computer is"]
+async fn speed_of_a_long_answer() {
+    let (_a, to_b, _b, to_a) = acquaintances().await;
+    be_helpful(to_a.clone());
+    for size in [100_000_000, 2_000_000_000] {
+        let began = std::time::Instant::now();
+        assert_eq!(read(ask(&to_b, size).await).await, size as usize);
+        let seconds = began.elapsed().as_secs_f64();
+        println!(
+            "{:.0} MB/s, {:?}, limit {:.0} MB/s",
+            f64::from(size) / seconds / 1e6,
+            to_a.quality(),
+            to_a.rate() / 1e6
+        );
+    }
 }

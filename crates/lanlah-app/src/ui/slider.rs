@@ -299,6 +299,7 @@ mod tests {
             colors: Colors::new(true, <_>::default(), <_>::default()),
             lang: Lang::En,
             clock: <_>::default(),
+            time: <_>::default(),
             compact: false,
         };
         Slider::new(&ui, 0.0..=200.0, 5.0, 100.0, |value| value).usual(100.0)

@@ -3,15 +3,15 @@
 //! Every parcel travels in a stream of its own, so one that got stuck does not
 //! hold up the others. The courier hands them over at the pace of the
 //! [`Meter`](super::Meter): the oldest picture first, because the ones after it
-//! are worth nothing without it.
+//! are worth nothing without it. Pieces of files leave when no picture waits.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use bytes::{BufMut, Bytes, BytesMut};
-use quinn::{Connection, SendStream, VarInt};
-use tokio::sync::mpsc;
+use bytes::{Buf, BufMut, Bytes, BytesMut};
+use quinn::{Connection, SendStream, VarInt, WriteError};
+use tokio::sync::{mpsc, oneshot};
 
 use super::{Gauge, Meter, Urgency};
 use crate::precision::Precision;
@@ -62,6 +62,26 @@ pub(crate) enum Order {
     },
     /// Forget what waits in a lane.
     Clear(u32),
+    /// Carry a piece of a file.
+    Load(Turn, Load),
+}
+
+/// When it is the turn of a file: small ones go first, and among those that are alike, the
+/// one that was asked for earlier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Turn {
+    pub(crate) is_large: bool,
+    pub(crate) number: u64,
+}
+
+/// A piece of a file.
+#[derive(Debug)]
+pub(crate) struct Load {
+    pub(crate) stream: SendStream,
+    pub(crate) left: Bytes,
+    /// Gives the stream back as soon as everything was handed over. If that is not
+    /// possible, nothing comes back.
+    pub(crate) back: oneshot::Sender<SendStream>,
 }
 
 /// What waits, for whoever wants to know.
@@ -113,6 +133,8 @@ pub(crate) struct Courier {
     gauge: Arc<Gauge>,
     counter: Arc<Counter>,
     waiting: VecDeque<Shipment>,
+    /// Pieces of files, at most one of each.
+    loads: BTreeMap<Turn, Load>,
     /// Parcels that were carried since the beginning.
     number: i32,
 }
@@ -137,6 +159,7 @@ impl Courier {
             gauge,
             counter,
             waiting: VecDeque::new(),
+            loads: BTreeMap::new(),
             number: 0,
         }
     }
@@ -149,7 +172,7 @@ impl Courier {
             while let Ok(order) = orders.try_recv() {
                 self.take(order);
             }
-            if self.waiting.is_empty() {
+            if self.waiting.is_empty() && self.loads.is_empty() {
                 let order = tokio::select! {
                     order = orders.recv() => order,
                     () = tokio::time::sleep(EXACT), if exact.is_some() => {
@@ -166,9 +189,14 @@ impl Courier {
             exact.get_or_insert_with(Precision::new);
             // What fits into a packet next to the numbers of the stream.
             let packet = self.connection.max_datagram_size().unwrap_or(1200) - NUMBERS;
-            let packets = meter.packets(Instant::now(), packet, Urgency::Urgent);
+            let urgency = if self.waiting.is_empty() {
+                Urgency::Patient
+            } else {
+                Urgency::Urgent
+            };
+            let packets = meter.packets(Instant::now(), packet, urgency);
             if packets == 0 {
-                let pause = meter.wait(packet, Urgency::Urgent);
+                let pause = meter.wait(packet, urgency);
                 let news = self.gauge.news();
                 tokio::select! {
                     () = news => {}
@@ -180,15 +208,33 @@ impl Courier {
                 }
                 continue;
             }
-            match self.hand_over((packets * packet).min(PIECE)).await {
-                Ok(size) => {
-                    meter.spend(size, Urgency::Urgent);
-                    self.gauge.record.pass(Way::Up, record::pictures(size));
+            let most = (packets * packet).min(PIECE);
+            if urgency == Urgency::Urgent {
+                match self.hand_over(most).await {
+                    Ok(size) => {
+                        meter.spend(size, urgency);
+                        self.gauge.record.pass(Way::Up, record::pictures(size));
+                    }
+                    Err(error) => {
+                        tracing::debug!(%error, "parcels can no longer be sent");
+                        return;
+                    }
                 }
-                Err(error) => {
-                    tracing::debug!(%error, "parcels can no longer be sent");
-                    return;
+                continue;
+            }
+            // Should the other side not take any more of a file, a picture still gets by.
+            let order = tokio::select! {
+                biased;
+                size = self.load(most) => {
+                    meter.spend(size, urgency);
+                    self.gauge.record.pass(Way::Up, record::files(size));
+                    continue;
                 }
+                order = orders.recv() => order,
+            };
+            match order {
+                Some(order) => self.take(order),
+                None => return,
             }
         }
     }
@@ -209,6 +255,10 @@ impl Courier {
                     since: Instant::now(),
                 };
                 (is_start.then_some(lane), Some(shipment))
+            }
+            Order::Load(turn, load) => {
+                self.loads.insert(turn, load);
+                return;
             }
         };
         let mut dropped = 0;
@@ -233,8 +283,38 @@ impl Courier {
         self.waiting.front().map(|shipment| shipment.since)
     }
 
+    /// Hands over some of the file whose turn it is and returns how much that was. May be
+    /// interrupted, which leaves everything as it was.
+    async fn load(&mut self, most: usize) -> usize {
+        let Some(mut entry) = self.loads.first_entry() else {
+            return 0;
+        };
+        let load = entry.get_mut();
+        let mut piece = [load.left.slice(..most.min(load.left.len()))];
+        let size = match load.stream.write_chunks(&mut piece).await {
+            Ok(written) => written.bytes,
+            Err(error) => {
+                // Usually nobody wants it any more.
+                if !matches!(error, WriteError::Stopped(_)) {
+                    tracing::debug!(%error, "a file can no longer be sent");
+                }
+                entry.remove();
+                return 0;
+            }
+        };
+        load.left.advance(size);
+        if load.left.is_empty() {
+            let load = entry.remove();
+            if let Err(mut stream) = load.back.send(load.stream) {
+                // Nobody has the rest any more. That must not look like the end.
+                drop(stream.reset(VarInt::from_u32(0)));
+            }
+        }
+        size
+    }
+
     /// Hands over the next piece of the oldest parcel and returns its size.
-    async fn hand_over(&mut self, most: usize) -> Result<usize, quinn::WriteError> {
+    async fn hand_over(&mut self, most: usize) -> Result<usize, WriteError> {
         let Some(shipment) = self.waiting.front_mut() else {
             return Ok(0);
         };

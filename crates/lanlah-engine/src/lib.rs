@@ -7,13 +7,16 @@
 
 mod actor;
 mod backlog;
+mod clocks;
 mod command;
+mod depot;
 mod event;
 mod files;
 mod paths;
 mod route;
 pub mod settings;
 mod shows;
+mod steady;
 mod voice;
 
 #[cfg(test)]
@@ -27,14 +30,17 @@ use std::time::Duration;
 use lanlah_audio::AudioError;
 use lanlah_net::{Mesh, NetError};
 use lanlah_store::{Store, StoreError};
+use lanlah_wire::clock::Clock;
 use lanlah_wire::identity::IdentityError;
 use tokio::sync::mpsc;
 
 pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Trouble, babble};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
+pub use lanlah_pictures as pictures;
 pub use lanlah_store::{
     Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Keep, Kind, Knot, Original, Outcome,
-    PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Usage, Version,
+    PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Standing, Usage, Version,
+    Whereabouts,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,
@@ -44,13 +50,17 @@ pub use lanlah_wire as wire;
 
 pub use crate::backlog::Progress;
 pub use crate::command::{Command, Part};
-pub use crate::event::{Connection, Event, Insight, Notice, Person, Ready, Stored};
+pub use crate::depot::{FileTrouble, Way};
+pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
+pub use crate::event::{Handover, Insight, Notice, Partner, Person, Ready, Stored};
 pub use crate::files::{Lock, load_settings};
 pub use crate::paths::Paths;
 pub use crate::settings::Settings;
 pub use crate::shows::{Bell, Shows};
 pub use crate::voice::Voices;
 
+use crate::clocks::Clocks;
+use crate::depot::{Depot, Rack};
 use crate::shows::Theatre;
 use crate::voice::Switchboard;
 
@@ -91,6 +101,8 @@ pub struct Surroundings {
     pub hardware: Hardware,
     /// Rings whenever there is a new picture of a show.
     pub bell: Bell,
+    /// Says what time it is.
+    pub clock: Clock,
 }
 
 /// A running client.
@@ -126,7 +138,14 @@ impl Engine {
         surroundings: Surroundings,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
         let identity = files::load_identity(&paths.identity())?;
-        let store = Store::open(&paths.history(), identity.peer())?;
+        let Surroundings {
+            hardware,
+            bell,
+            clock,
+        } = surroundings;
+        let mut store = Store::open(&paths.history(), identity.peer())?;
+        store.set_clock(clock.clone());
+        let clocks = Clocks::new(clock.clone(), store.clock_note()?);
         let people = store.peers()?;
         let config = actor::mesh_config(&settings, &store, &people)?;
 
@@ -142,19 +161,23 @@ impl Engine {
 
         let (commands, queue) = mpsc::unbounded_channel();
         let (events, receiver) = mpsc::unbounded_channel();
-        let Surroundings { hardware, bell } = surroundings;
-        let voices = Switchboard::new(identity.peer(), &settings, hardware, events.clone())?;
+        let me = identity.peer();
+        let voices = Switchboard::new(me, &settings, hardware, clock.clone(), events.clone())?;
         let (stage, cues) = mpsc::unbounded_channel();
         let audio = Arc::clone(voices.audio());
         let sound = settings.show.to_sound();
         let theatre = Theatre::new(events.clone(), stage, bell, audio, sound);
+        let (clerks, reports) = mpsc::unbounded_channel();
+        let rack = Rack::new(paths.files());
+        let depot = Depot::new(rack, &settings.files, clerks);
         let actor = actor::Actor::new(
-            identity, store, &people, settings, paths, mesh, voices, theatre, events,
+            identity, store, &people, settings, paths, clock, clocks, mesh, voices, theatre, depot,
+            events,
         );
         let thread = std::thread::Builder::new()
             .name("lanlah-engine".to_owned())
             .spawn(move || {
-                runtime.block_on(actor.run(queue, arrivals, cues));
+                runtime.block_on(actor.run(queue, arrivals, cues, reports));
                 runtime.shutdown_timeout(Duration::from_secs(1));
             })?;
         let engine = Self {
