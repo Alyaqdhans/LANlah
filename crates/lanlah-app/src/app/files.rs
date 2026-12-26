@@ -1,6 +1,6 @@
 //! Files that are sent and received.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -11,12 +11,13 @@ use lanlah_engine::pictures::{self, Raw};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Glimpse, MAX_ATTACHMENTS, Media, Timestamp};
-use lanlah_engine::{Command, Draft, Event, FileInfo, FileNote, FileState, FileTrouble, Notice};
-use lanlah_engine::{Way, Whereabouts};
+use lanlah_engine::{Command, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
+use lanlah_engine::{FileTrouble, Notice, Way, Whereabouts};
 
 use super::dialog::{self, Question};
 use super::{App, Message, Tone};
 use crate::ui::i18n::{self, Phrase};
+use crate::ui::list;
 
 /// Endings of files that do something as soon as they are opened. They are only opened after
 /// the user has thought about it.
@@ -91,6 +92,8 @@ pub(crate) enum Action {
     OpenProgram(AttachmentId),
     /// Shows something that is here in its folder.
     Reveal(AttachmentId),
+    /// Opens the details of something, or closes them.
+    Details(AttachmentId),
     /// Fetches something, or goes on with it. Asks the user where to put it if they want that.
     Fetch(AttachmentId),
     /// Fetches several things to wherever that is usual.
@@ -168,6 +171,14 @@ pub(crate) struct State {
     pub(crate) is_hovered: bool,
     /// The picture that has all the room there is.
     pub(crate) viewed: Option<AttachmentId>,
+    /// How files get around whose details are shown.
+    details: HashMap<AttachmentId, FileDetails>,
+    /// Files whose details the user has opened, or closed if they are open otherwise.
+    turned: HashSet<AttachmentId>,
+    /// Whose details the engine tells at the moment.
+    followed: Vec<AttachmentId>,
+    /// How often the user has opened or closed details, and the last message in which.
+    pub(crate) unfolded: (u64, list::Key),
 }
 
 impl State {
@@ -196,6 +207,11 @@ impl State {
     /// What there is to know about something that was sent.
     pub(crate) fn info(&self, of: AttachmentId) -> Option<&FileInfo> {
         self.infos.get(&of)
+    }
+
+    /// How something gets around, if its details are shown.
+    pub(crate) fn details(&self, of: AttachmentId) -> Option<&FileDetails> {
+        self.details.get(&of)
     }
 
     /// Where something is, if it is here.
@@ -381,6 +397,13 @@ impl App {
                     return outside(move || opener::reveal(path));
                 }
             }
+            Action::Details(of) => {
+                if !self.files.turned.remove(&of) {
+                    self.files.turned.insert(of);
+                }
+                let (count, _) = self.files.unfolded;
+                self.files.unfolded = (count + 1, super::chat::key(of.message));
+            }
             Action::Fetch(of) => {
                 let is_chosen = self.settings.files.choose;
                 if let Some((file, _)) = self.attachment(of).filter(|_| is_chosen) {
@@ -417,6 +440,35 @@ impl App {
             }
         }
         self.refocus()
+    }
+
+    /// Whether the details of something are shown. Those of pictures only are if the user
+    /// wants to see them.
+    pub(crate) fn shows_details(&self, of: AttachmentId, is_picture: bool) -> bool {
+        let is_usual = self.settings.files.details && !is_picture;
+        is_usual != self.files.turned.contains(&of)
+    }
+
+    /// Tells the engine whose details are shown, if that has changed.
+    pub(super) fn follow_details(&mut self) {
+        let is_any = self.settings.files.details || !self.files.turned.is_empty();
+        let posts = self.current().filter(|_| is_any);
+        let posts = posts.map_or(&[][..], |chat| &chat.posts);
+        let files = posts.iter().flat_map(|post| {
+            let files = post.attachments().iter().zip(0..);
+            files.map(|(file, position)| {
+                let message = post.entry.id;
+                (AttachmentId { message, position }, is_picture(file))
+            })
+        });
+        let shown = files.filter(|(of, is_picture)| self.shows_details(*of, *is_picture));
+        let shown: Vec<_> = shown.map(|(of, _)| of).collect();
+        if shown == self.files.followed {
+            return;
+        }
+        self.files.details.retain(|of, _| shown.contains(of));
+        self.files.followed.clone_from(&shown);
+        self.send(Command::ShowDetails(shown));
     }
 
     /// The folder for downloads.
@@ -560,6 +612,10 @@ impl App {
                 // If it takes longer after all, there is something to say about it.
                 let moment = tokio::time::sleep(MOMENT);
                 Ok(Task::perform(moment, |()| Message::Tick))
+            }
+            Event::Details(news) => {
+                self.files.details.extend(news);
+                Ok(Task::none())
             }
             Event::Draft(number, draft) => Ok(self.hear_draft(number, draft)),
             Event::TooMuch { of, taken, most } => {

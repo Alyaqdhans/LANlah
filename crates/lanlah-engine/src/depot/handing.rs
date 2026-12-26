@@ -18,12 +18,15 @@ use tokio::task::spawn_blocking;
 
 use super::Report;
 use super::brake::Brake;
+use super::ledger::{Course, Ledger, Passage};
 use super::rack::{Rack, written};
 
 /// Questions of one person that are answered at the same time.
 const AT_ONCE: usize = 16;
-/// Bytes that leave at once if there is a limit.
-const PIECE: usize = 32 * 1024;
+/// Bytes that leave at once.
+const PIECE: usize = 64 * 1024;
+/// The same if there is a limit.
+const SLOW: usize = 32 * 1024;
 /// Bytes of a listing that leave at once.
 const LISTING: usize = 256 * 1024;
 
@@ -33,7 +36,7 @@ pub(crate) struct Inquiry {
     pub(crate) peer: PeerId,
     pub(crate) request: Request,
     /// Says nothing if they may not have it, or if it is not here.
-    pub(crate) reply: oneshot::Sender<Option<Goods>>,
+    pub(crate) reply: oneshot::Sender<Option<(Goods, Arc<Ledger>)>>,
 }
 
 /// What somebody may have.
@@ -91,12 +94,11 @@ impl Clerk {
             reply,
         };
         drop(self.reports.send(Report::Inquiry(inquiry)));
-        let goods = goods.await.ok().flatten();
-        let stock = match goods {
-            Some(goods) => self.open(goods).await,
+        let goods = match goods.await.ok().flatten() {
+            Some((goods, ledger)) => self.open(goods).await.map(|(h, s)| (h, s, ledger)),
             None => None,
         };
-        let Some((hash, stock)) = stock else {
+        let Some((hash, stock, ledger)) = goods else {
             answer.send(Bytes::from_static(&[MISSING])).await?;
             answer.finish();
             return Ok(());
@@ -105,7 +107,8 @@ impl Clerk {
             Request::Listing(_) => self.hand_listing(answer.ahead(), stock).await,
             Request::Parts { first, count, .. } => {
                 let parts = first..first.saturating_add(count.into()).min(stock.parts());
-                self.hand_parts(answer, hash, stock, parts).await
+                let passage = ledger.note(self.peer, Course::There, parts.clone());
+                self.hand_parts(answer, hash, stock, parts, &passage).await
             }
             _ => Err(Hangup),
         }
@@ -155,6 +158,7 @@ impl Clerk {
         hash: BlobHash,
         stock: Arc<Stock>,
         parts: Range<u64>,
+        passage: &Passage,
     ) -> Result<(), Hangup> {
         answer.send(Bytes::from_static(&[COMING])).await?;
         let read = |part| {
@@ -171,7 +175,7 @@ impl Clerk {
             // The one after it is read while this one leaves.
             next = (part + 1 < last).then(|| read(part + 1));
             match content {
-                Ok(content) => self.send(&mut answer, content).await?,
+                Ok(content) => self.send(&mut answer, content, passage).await?,
                 // Whoever has asked gets the rest from somebody else.
                 Err(StockError::Missing) if !stock.is_complete() => return Err(Hangup),
                 Err(error) => {
@@ -184,12 +188,22 @@ impl Clerk {
         Ok(())
     }
 
-    async fn send(&self, answer: &mut Answer, mut content: Bytes) -> Result<(), Hangup> {
-        while self.brake.is_on() && content.len() > PIECE {
-            self.brake.pass(PIECE).await;
-            answer.send(content.split_to(PIECE)).await?;
+    /// Hands over a part.
+    async fn send(
+        &self,
+        answer: &mut Answer,
+        mut content: Bytes,
+        passage: &Passage,
+    ) -> Result<(), Hangup> {
+        while !content.is_empty() {
+            let most = if self.brake.is_on() { SLOW } else { PIECE };
+            let piece = content.split_to(content.len().min(most));
+            let size = piece.len();
+            self.brake.pass(size).await;
+            answer.send(piece).await?;
+            passage.add(size);
         }
-        self.brake.pass(content.len()).await;
-        answer.send(content).await
+        passage.arrived();
+        Ok(())
     }
 }

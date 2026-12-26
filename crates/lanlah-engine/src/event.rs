@@ -3,7 +3,7 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Record};
@@ -13,7 +13,7 @@ use lanlah_store::{
 };
 use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Presence, Profile};
-use lanlah_wire::file::AttachmentId;
+use lanlah_wire::file::{AttachmentId, Held};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
 
@@ -191,6 +191,45 @@ pub struct FileInfo {
     pub standings: Vec<(PeerId, Standing)>,
 }
 
+/// What goes from one person to another of something.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Handover {
+    /// Bytes since LANlah was started.
+    pub bytes: u64,
+    /// Bytes per second at the moment.
+    pub speed: u64,
+    /// Parts that are on their way, given as the first one and how many there are.
+    pub rows: Vec<(u64, u64)>,
+}
+
+/// Somebody else who has something, gets it, or can have it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Partner {
+    /// Who it is.
+    pub peer: PeerId,
+    /// What they have of it, as far as they have said.
+    pub held: Held,
+    /// What comes from them.
+    pub gives: Handover,
+    /// What goes to them.
+    pub takes: Handover,
+}
+
+/// Everything there is to know about how something gets around.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileDetails {
+    /// How many parts it has. For a folder, that is not always known.
+    pub parts: Option<u64>,
+    /// How many bytes a part has, except for the last one of a file.
+    pub part: u64,
+    /// What is here of it.
+    pub held: Held,
+    /// For how long it has been on its way since LANlah was started.
+    pub time: Duration,
+    /// Everybody else it concerns.
+    pub people: Vec<Partner>,
+}
+
 /// How far something is that the user is about to send.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Draft {
@@ -305,6 +344,8 @@ pub enum Event {
     },
     /// What there is to know about files that belong to messages.
     Files(Vec<(AttachmentId, FileInfo)>),
+    /// How files get around whose details the interface shows.
+    Details(Vec<(AttachmentId, FileDetails)>),
     /// How far something is that the user is about to send, by the number it was given.
     Draft(u64, Draft),
     /// A large file does not fit any more into what large files may take. The user has to

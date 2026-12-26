@@ -20,6 +20,7 @@ mod show;
 mod showing;
 mod sidebar;
 mod sound;
+mod spread;
 mod text;
 mod voice;
 mod welcome;

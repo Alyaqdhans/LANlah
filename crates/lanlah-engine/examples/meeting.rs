@@ -2,27 +2,32 @@
 //!
 //! ```text
 //! cargo run -p lanlah-engine --example meeting -- \
-//!     <folder> <number> <count> <who shows> <begin> <seconds> [network]
+//!     <folder> <number> <count> <who shows> <who sends> <begin> <seconds> [network]
 //! ```
 //!
 //! Everybody is a program of its own, so each of them can be given a network that is as
 //! slow as wanted. `scripts/meeting.py` does that and prints how it went. The one with
 //! the number 0 brings all of them together in a group. They join its voice, in which
-//! everybody ticks like a clock, and watch whatever others show. Some seconds of all
-//! that are measured, beginning at a certain time (in seconds since 1970): how late
-//! ticks are heard, and how old pictures are when they can be seen.
+//! everybody ticks like a clock, and watch whatever others show. Whoever sends has a large
+//! file for the others, for instance `0:200` a file of 200 megabytes from the first one.
+//! Some seconds of all that are measured, beginning at a certain time (in seconds since
+//! 1970): how late ticks are heard, how old pictures are when they can be seen, and how
+//! fast files arrive.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
 use std::f64::consts::TAU;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lanlah_engine::settings::{Activation, Noise};
+use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
-use lanlah_engine::{Command, Engine, Event, Format, Hardware, Kind, Label, Paths, Planes};
+use lanlah_engine::{Command, Draft, Engine, Event, FileState, Format};
+use lanlah_engine::{Hardware, Kind, Label, Paths, Planes};
 use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -44,6 +49,8 @@ const HEIGHT: u16 = 360;
 const MEGABITS: u16 = 12;
 /// How long participants stay after the measurement, so that nobody misses the end.
 const GOODBYE: f64 = 2.0;
+/// How long before the measurement files are sent. By then, all of them are on their way.
+const EARLY: f64 = 6.0;
 
 /// Seconds since 1970.
 fn seconds() -> f64 {
@@ -187,22 +194,35 @@ struct Meeting {
     number: usize,
     count: usize,
     shows: BTreeSet<usize>,
+    /// How many megabytes this one sends.
+    sends: Option<usize>,
     from: f64,
     until: f64,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let [folder, number, count, shows, begin, length, rest @ ..] = arguments.as_slice() else {
-        return Err(
-            "usage: meeting <folder> <number> <count> <who shows> <begin> <seconds>".into(),
-        );
+    let [
+        folder,
+        number,
+        count,
+        shows,
+        files,
+        begin,
+        length,
+        rest @ ..,
+    ] = arguments.as_slice()
+    else {
+        return Err("see the beginning of `meeting.rs` for how to use this".into());
     };
     let from: f64 = begin.parse()?;
+    let files = files.split(',').filter_map(|file| file.split_once(':'));
+    let own = files.rev().find(|(sender, _)| sender == number);
     let meeting = Meeting {
         number: number.parse()?,
         count: count.parse()?,
         shows: shows.split(',').filter_map(|n| n.parse().ok()).collect(),
+        sends: own.map(|(_, size)| size.parse()).transpose()?,
         from,
         until: from + length.parse::<f64>()?,
     };
@@ -211,6 +231,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let surroundings = meeting.surroundings(&listener);
     let paths = Paths::within(Path::new(folder));
     paths.create()?;
+    let file = meeting.sends;
+    let file = file.map(|size| something(Path::new(folder), size, meeting.number));
     let (engine, events) = Engine::start_in(paths, settings, surroundings)?;
     let mut participant = Participant {
         meeting,
@@ -218,6 +240,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         events,
         people: HashMap::new(),
         has_invited: false,
+        place: None,
+        file: file.transpose()?,
+        arrivals: HashMap::new(),
         voices: 0,
         spectators: HashMap::new(),
         asked: BTreeSet::new(),
@@ -227,6 +252,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     participant.report(&listener.lock().unwrap_or_else(PoisonError::into_inner))?;
     participant.engine.quit();
     Ok(())
+}
+
+/// A file with so many megabytes, no two of which are the same, and not those of anybody else
+/// either.
+fn something(folder: &Path, megabytes: usize, who: usize) -> Result<PathBuf, Box<dyn Error>> {
+    let path = folder.join("something.bin");
+    let mut file = std::fs::File::create(&path)?;
+    let mut block: Vec<u8> = (0..1_000_000_u32)
+        .map(|place| (place.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    block[..8].copy_from_slice(&who.to_le_bytes());
+    for number in 0..megabytes {
+        block[8..16].copy_from_slice(&number.to_le_bytes());
+        file.write_all(&block)?;
+    }
+    Ok(path)
 }
 
 impl Meeting {
@@ -250,6 +291,8 @@ impl Meeting {
         settings.voice.level = false;
         settings.show.height = HEIGHT;
         settings.show.bitrate = MEGABITS;
+        // Everybody wants everything.
+        settings.files.fetch_large = true;
         Ok(settings)
     }
 
@@ -286,6 +329,12 @@ struct Participant {
     /// The numbers of the others.
     people: HashMap<PeerId, usize>,
     has_invited: bool,
+    /// The group.
+    place: Option<ConversationId>,
+    /// What this one is about to send.
+    file: Option<PathBuf>,
+    /// How many bytes of every file had arrived at which time.
+    arrivals: HashMap<AttachmentId, Vec<(f64, u64)>>,
     /// How many took part in the voice at the same time.
     voices: usize,
     spectators: HashMap<PeerId, Spectator>,
@@ -304,6 +353,16 @@ impl Participant {
             }
             for spectator in self.spectators.values_mut() {
                 spectator.look();
+            }
+            if seconds() > self.meeting.from - EARLY
+                && let Some(conversation) = self.place
+                && let Some(path) = self.file.take()
+            {
+                self.engine.send(Command::Attach {
+                    draft: 1,
+                    conversation,
+                    path,
+                });
             }
             if self.meeting.is_measured() && seconds() - noted > 1.0 {
                 noted = seconds();
@@ -343,6 +402,24 @@ impl Participant {
                 self.voices = self.voices.max(1 + voices.others.len());
             }
             Event::Shows(shows) => self.watch(*shows),
+            Event::Draft(draft, Draft::Ready(..)) => {
+                if let Some(conversation) = self.place {
+                    self.engine.send(Command::Post {
+                        conversation,
+                        text: "for all of you".to_owned(),
+                        reply_to: None,
+                        files: vec![draft],
+                    });
+                }
+            }
+            Event::Files(files) => {
+                for (of, info) in files {
+                    if let FileState::Arriving(way) = info.state {
+                        let arrivals = self.arrivals.entry(of).or_default();
+                        arrivals.push((seconds(), way.done));
+                    }
+                }
+            }
             Event::Receptions(receptions) if self.meeting.is_measured() => {
                 for (peer, reception) in receptions {
                     if let Some(number) = self.people.get(&peer) {
@@ -358,7 +435,8 @@ impl Participant {
         }
     }
 
-    fn join(&self, conversation: ConversationId) {
+    fn join(&mut self, conversation: ConversationId) {
+        self.place = Some(conversation);
         self.engine.send(Command::JoinVoice(conversation));
         if self.meeting.shows.contains(&self.meeting.number) {
             let scene = Scene {
@@ -435,6 +513,16 @@ impl Participant {
                 figures.size.height,
                 figures.format.map_or("none", Format::name),
             );
+        }
+        for arrivals in self.arrivals.values() {
+            let measured = arrivals.iter();
+            let mut measured = measured.filter(|(time, _)| (from..until).contains(time));
+            if let (Some(first), Some(last)) = (measured.next(), measured.next_back()) {
+                let megabits = (last.1 - first.1) as f64 * 8e-6;
+                println!("file megabits {:.2}", megabits / (last.0 - first.0));
+            } else {
+                println!("file over");
+            }
         }
         let others = |number: &&usize| **number != self.meeting.number;
         if self.spectators.len() < self.meeting.shows.iter().filter(others).count() {

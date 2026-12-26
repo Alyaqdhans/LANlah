@@ -287,6 +287,8 @@ pub enum Request {
         first: u64,
         /// How many.
         count: u32,
+        /// Whether to hold back, because somebody shows something to whoever asks.
+        gently: bool,
     },
 }
 

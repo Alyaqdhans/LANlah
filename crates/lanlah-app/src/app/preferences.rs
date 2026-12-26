@@ -147,6 +147,8 @@ pub(crate) enum Change {
     Upload(u16),
     /// In megabits per second, or zero for no limit.
     Download(u16),
+    /// Whether the details of files are open from the start.
+    Details(bool),
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
@@ -202,6 +204,7 @@ impl Change {
             Self::Give(on) => settings.files.give = on,
             Self::Upload(megabits) => settings.files.upload = megabits,
             Self::Download(megabits) => settings.files.download = megabits,
+            Self::Details(on) => settings.files.details = on,
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,

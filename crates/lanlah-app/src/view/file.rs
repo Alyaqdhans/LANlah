@@ -13,7 +13,7 @@ use lanlah_engine::wire::id::{OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Media, Timestamp};
 use lanlah_engine::{Draft, FileInfo, FileState, Kind, Standing, Way};
 
-use super::{Deed, picture};
+use super::{Deed, picture, spread};
 use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
 use crate::app::{App, Menu, Message};
@@ -98,6 +98,10 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     let (pictures, others): (Vec<_>, Vec<_>) =
         files.partition(|(_, file)| matches!(file.media, Media::Image { .. }));
     let is_alone = pictures.len() == 1;
+    let opened = pictures
+        .iter()
+        .filter(|(of, _)| app.shows_details(*of, true));
+    let opened: Vec<_> = opened.copied().collect();
     let is_new = ui.time.now().since(post.entry.time) < NEW;
     let is_quiet = |of: AttachmentId| is_new && app.files.has_just_begun(of);
     let is_fine = |of: &AttachmentId| {
@@ -134,15 +138,34 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     if !pictures.is_empty() {
         content = content.push(Flow::new(ui, pictures, Size::new(12.0, 12.0)));
     }
+    // There is no room next to a picture, so it says once more which one it is.
+    let opened = opened.into_iter().map(|(of, file)| {
+        let name = Line::new(i18n::embed(&file.name)).font(MEDIUM).middle();
+        let handle = spread::handle(app, of, small(ui, file), true);
+        Column::new()
+            .push(Pair::new(ui, name.size(size::SMALL), handle, 8.0))
+            .push(spread::view(app, of, file, side))
+            .align_x(side)
+            .into()
+    });
     let others = others.into_iter().map(|(of, file)| {
         let track = view(app, of, file, side);
-        let content = Column::new().push(track).align_x(side);
-        if is_quiet(of) {
-            return content.into();
+        let mut content = Column::new().push(track).align_x(side);
+        if !is_quiet(of) {
+            content = content.push(remarks(app, of, file, author, side));
         }
-        content.push(remarks(app, of, file, author, side)).into()
+        if app.shows_details(of, false) {
+            content = content.push(spread::view(app, of, file, side));
+        }
+        content.into()
     });
-    content.extend(words).extend(others).into()
+    content.extend(words).extend(opened).extend(others).into()
+}
+
+/// How much something is, in small letters.
+fn small(ui: &Ui, file: &Attachment) -> Line {
+    let line = Line::new(amount(ui, file));
+    line.size(size::TINY).color(ui.colors.muted)
 }
 
 /// How something stands that was sent.
@@ -179,23 +202,21 @@ fn view<'a>(
         .font(NAME)
         .color(name_color)
         .middle();
-    let bytes = Line::new(amount(ui, file))
-        .size(size::TINY)
-        .color(colors.muted);
     let mark = icon(&file.name, Some(&file.media)).view(18.0, mark_color);
     let name = ui.row([mark.into(), name.into()]).spacing(9.0);
-    let title = Pair::new(ui, name, bytes, 10.0);
     let look = Look {
         hovered: Some(colors.hover),
         pressed: Some(colors.pressed),
         ..Look::default()
     };
     let is_open = matches!(app.menu, Some((Menu::File(open), _)) if open == of);
-    let title = Tile::new(title, look)
+    let title = Tile::new(name, look)
         .padding([3.0, 0.0])
         .selected(is_open)
         .on_press_maybe(usual(of, state))
         .on_menu(move |at| Message::OpenMenu(Menu::File(of), Place::At(at)));
+    let handle = spread::handle(app, of, small(ui, file), false);
+    let title = Pair::new(ui, title, handle, 6.0);
     Track::new(ui, title, footing, side == ui.end()).into()
 }
 
@@ -388,7 +409,7 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
     let is_own = app
         .attachment(of)
         .is_some_and(|(_, author)| author == app.me);
-    match &info.state {
+    let mut items = match &info.state {
         FileState::Here { .. } => {
             let attachment = app.attachment(of);
             let is_picture =
@@ -429,7 +450,17 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
             vec![Deed::new(icons::ROTATE_CCW, Phrase::TryAgain, files::go_on(of)).in_menu(ui)]
         }
         FileState::Asked => Vec::new(),
-    }
+    };
+    let is_picture = app
+        .attachment(of)
+        .is_some_and(|(file, _)| matches!(file.media, Media::Image { .. }));
+    let phrase = if app.shows_details(of, is_picture) {
+        Phrase::HideDetails
+    } else {
+        Phrase::Details
+    };
+    items.push(act(icons::INFO, phrase, Action::Details(of)));
+    items
 }
 
 // --- What is about to be sent -----------------------------------------------------------

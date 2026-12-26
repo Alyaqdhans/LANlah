@@ -11,15 +11,17 @@ use lanlah_pictures::Raw;
 use lanlah_store::Whereabouts;
 use lanlah_store::{Access, Attached, Content, Entry, Holding, Sought, Standing, StoreError};
 use lanlah_wire::control::Control;
-use lanlah_wire::file::{AttachmentId, Held};
+use lanlah_wire::file::{AttachmentId, Cut, Held, Request};
 use lanlah_wire::id::{BlobHash, ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Body, MAX_MEMBERS, Media, Message, Timestamp};
 use tokio::task::spawn_blocking;
 use tokio::time::Instant;
 
 use super::{Actor, Session};
-use crate::depot::{End, FileTrouble, Goods, Inquiry, ROWS, Ready, Report, Way, text_of};
-use crate::event::{Draft, FileInfo, FileNote, FileState};
+use crate::depot::{
+    Course, End, FileTrouble, Goods, Inquiry, ROWS, Ready, Report, TELL, Way, text_of,
+};
+use crate::event::{Draft, FileDetails, FileInfo, FileNote, FileState, Partner};
 use crate::settings::Fetch;
 use crate::{Event, Notice};
 
@@ -34,6 +36,8 @@ const EARLY: usize = 500;
 const TOLD: usize = 200;
 /// How long everything that is on its way may take to stop.
 const GOODBYE: Duration = Duration::from_secs(3);
+/// Rows of parts that the interface can show of what is here.
+const OWN_ROWS: usize = 1000;
 /// It is only written down now and then that somebody has looked at a file.
 const USED: Duration = Duration::from_hours(24);
 
@@ -48,11 +52,22 @@ pub(super) struct Memory {
     seek: Option<Instant>,
     /// Whose version does not show files, as far as the user has been told.
     blind: HashSet<PeerId>,
+    /// Files whose details are shown, with what was told about them last.
+    followed: Vec<(AttachmentId, BlobHash, Option<FileDetails>)>,
+    /// What others have of those.
+    known: HashMap<BlobHash, HashMap<PeerId, Held>>,
+    /// When the details were told last.
+    detailed: Option<Instant>,
 }
 
 impl Memory {
     pub(super) const fn wake(&self) -> Option<Instant> {
         self.seek
+    }
+
+    /// Whether the details of something are shown.
+    fn is_followed(&self, hash: BlobHash) -> bool {
+        self.followed.iter().any(|(_, known, _)| *known == hash)
     }
 }
 
@@ -387,7 +402,7 @@ impl Actor {
         };
         let access = self.store.access(attached.conversation, peer)?;
         let mut may = access.covers(attached.place);
-        if may && attached.file.is_once {
+        if may && attached.file.is_once && attached.author != peer {
             may = with(&self.store.standings(of)?, Standing::Allowed).contains(&peer);
         }
         Ok(may.then_some(attached))
@@ -455,6 +470,11 @@ impl Actor {
             self.show_files(&[of])?;
         }
         let hash = attached.file.hash;
+        if self.memory.is_followed(hash) {
+            let known = self.memory.known.entry(hash).or_default();
+            known.insert(peer, parts.clone());
+            self.depot.hurry();
+        }
         if self.depot.is_wanted(hash) {
             self.depot.hear(hash, link, of, parts);
         }
@@ -496,6 +516,8 @@ impl Actor {
                 session.link.send(&Control::Ask(of));
             }
         }
+        let followed = self.memory.followed.iter().map(|(of, ..)| *of);
+        self.look_around(&followed.collect::<Vec<_>>(), Some(peer))?;
         self.seek(None, Some(peer))
     }
 
@@ -797,10 +819,19 @@ impl Actor {
             request,
             reply,
         } = inquiry;
+        if let Request::Parts { gently, .. } = request
+            && let Some(session) = self.sessions.get_mut(&peer)
+        {
+            session.gently = gently;
+            session.link.set_gently(gently || self.gently);
+        }
         let mut goods = None;
         let of = request.attachment();
         if let Some(attached) = self.granted(peer, of)? {
             let hash = attached.file.hash;
+            if self.memory.is_followed(hash) {
+                self.depot.hurry();
+            }
             if self.depot.trouble(hash).is_some() {
                 // It may come back, and then they are told.
                 self.depot.seek(hash, peer, of);
@@ -812,6 +843,13 @@ impl Actor {
                 };
             }
         }
+        let goods = goods.map(|goods| {
+            let hash = match &goods {
+                Goods::Open(hash, _) => *hash,
+                Goods::Closed(holding) => holding.hash,
+            };
+            (goods, self.depot.ledger(hash))
+        });
         // They may have hung up already.
         drop(reply.send(goods));
         Ok(())
@@ -920,7 +958,16 @@ impl Actor {
         for (hash, parts) in self.depot.news() {
             self.tell_seekers(hash, &parts);
         }
-        self.depot.go_on();
+        // Many people can have news at the same time, but nobody can read that fast.
+        let is_due = |last: Instant| now.duration_since(last) >= TELL;
+        let is_due = self.memory.detailed.is_none_or(is_due);
+        if is_due {
+            self.memory.detailed = Some(now);
+            self.show_details()?;
+        }
+        let watched = self.memory.followed.iter().map(|(_, hash, _)| *hash);
+        let watched: Vec<BlobHash> = watched.collect();
+        self.depot.go_on(&watched, !is_due);
         Ok(())
     }
 
@@ -1065,6 +1112,151 @@ impl Actor {
             self.emit(Event::Files(news));
         }
         Ok(())
+    }
+
+    /// The details of these files are shown from now on, and of no others.
+    pub(super) fn follow_files(&mut self, files: Vec<AttachmentId>) -> Result<(), StoreError> {
+        let mut before = std::mem::take(&mut self.memory.followed);
+        let mut new = Vec::new();
+        for of in files {
+            if let Some(place) = before.iter().position(|(known, ..)| *known == of) {
+                let known = before.swap_remove(place);
+                self.memory.followed.push(known);
+            } else if let Some(attached) = self.store.attached(of)? {
+                let hash = attached.file.hash;
+                self.memory.followed.push((of, hash, None));
+                new.push(of);
+            }
+        }
+        self.look_around(&new, None)?;
+        let followed = self.memory.followed.iter();
+        let hashes: HashSet<BlobHash> = followed.map(|(_, hash, _)| *hash).collect();
+        self.memory.known.retain(|hash, _| hashes.contains(hash));
+        self.memory.detailed = None;
+        self.depot.hurry();
+        Ok(())
+    }
+
+    /// Asks everybody whom it concerns how much they have of some files. `only` asks a single
+    /// person.
+    fn look_around(&self, files: &[AttachmentId], only: Option<PeerId>) -> Result<(), StoreError> {
+        let mut lists: HashMap<PeerId, Vec<AttachmentId>> = HashMap::new();
+        for of in files {
+            let Some(attached) = self.store.attached(*of)? else {
+                continue;
+            };
+            for peer in self.concerned(&attached)? {
+                if only.is_none_or(|only| only == peer) {
+                    lists.entry(peer).or_default().push(*of);
+                }
+            }
+        }
+        for (peer, list) in lists {
+            if let Some(session) = self.sessions.get(&peer) {
+                for part in list.chunks(SOUGHT) {
+                    session.link.send(&Control::Seek(part.to_vec()));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Everybody else who is there and could have something.
+    fn concerned(&self, attached: &Attached) -> Result<Vec<PeerId>, StoreError> {
+        let mut found = Vec::new();
+        for peer in self.members(attached.conversation)? {
+            let takes_files = self.sessions.get(&peer).is_some_and(Session::takes_files);
+            if takes_files
+                && self
+                    .store
+                    .access(attached.conversation, peer)?
+                    .covers(attached.place)
+            {
+                found.push(peer);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Tells how the files get around whose details are shown.
+    fn show_details(&mut self) -> Result<(), StoreError> {
+        let mut news = Vec::new();
+        for place in 0..self.memory.followed.len() {
+            let (of, hash, told) = &self.memory.followed[place];
+            let (of, hash) = (*of, *hash);
+            let is_first = told.is_none();
+            let Some(details) = self.details(of, hash)? else {
+                continue;
+            };
+            let told = &mut self.memory.followed[place].2;
+            if is_first || told.as_ref() != Some(&details) {
+                *told = Some(details.clone());
+                news.push((of, details));
+            }
+        }
+        if !news.is_empty() {
+            self.emit(Event::Details(news));
+        }
+        Ok(())
+    }
+
+    /// Everything there is to know about how something gets around.
+    fn details(
+        &mut self,
+        of: AttachmentId,
+        hash: BlobHash,
+    ) -> Result<Option<FileDetails>, StoreError> {
+        let Some(attached) = self.store.attached(of)? else {
+            return Ok(None);
+        };
+        let file = &attached.file;
+        let cut = Cut::of(file.size);
+        let is_folder = matches!(file.media, Media::Folder { .. });
+        let holding = self.store.holding(hash)?;
+        let is_fine = self.depot.trouble(hash).is_none();
+        let stock = self.depot.stock(hash);
+        let bookmark = holding.as_ref().and_then(|holding| {
+            let bookmark = holding.bookmark.as_deref()?;
+            postcard::from_bytes::<Bookmark>(bookmark).ok()
+        });
+        let parts = match (&stock, &bookmark) {
+            (Some(stock), _) => Some(stock.parts()),
+            (None, Some(bookmark)) if bookmark.have().size() > 0 => Some(bookmark.have().size()),
+            _ => (!is_folder).then(|| cut.count(file.size)),
+        };
+        let held = match (holding.filter(|_| is_fine), stock) {
+            (None, _) => Held::Nothing,
+            (Some(holding), _) if holding.is_complete() => Held::Everything,
+            (Some(_), Some(stock)) => stock.have().held(OWN_ROWS),
+            (Some(_), None) => {
+                bookmark.map_or(Held::Nothing, |bookmark| bookmark.have().held(OWN_ROWS))
+            }
+        };
+        let ledger = self.depot.ledger(hash);
+        ledger.measure();
+        let known = self.memory.known.get(&hash);
+        let mut people = self.concerned(&attached)?;
+        people.extend(ledger.people());
+        people.extend(known.into_iter().flat_map(HashMap::keys));
+        people.sort_unstable();
+        people.dedup();
+        let people = people.into_iter().filter(|peer| *peer != self.me);
+        let people = people.map(|peer| Partner {
+            peer,
+            held: known
+                .and_then(|known| known.get(&peer))
+                .cloned()
+                .unwrap_or_default(),
+            gives: ledger.read(peer, Course::Here),
+            takes: ledger.read(peer, Course::There),
+        });
+        Ok(Some(FileDetails {
+            parts,
+            part: cut.part(),
+            held,
+            time: ledger.spent(),
+            people: people.collect(),
+        }))
     }
 
     /// Tells what has become of something, wherever it was sent.

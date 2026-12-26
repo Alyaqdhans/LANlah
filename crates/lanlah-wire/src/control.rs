@@ -298,8 +298,8 @@ pub enum Control {
         /// Whether this was all.
         is_last: bool,
     },
-    /// All attachments that the sender still needs something of. Whoever has some of
-    /// it answers with `Holds`, and again whenever they have more.
+    /// Attachments that the sender still needs something of, or wants to see spread. Whoever
+    /// has some of them answers with `Holds`, and again whenever they have more.
     Seek(Vec<AttachmentId>),
     /// What the sender has of an attachment that the receiver looks for.
     Holds {

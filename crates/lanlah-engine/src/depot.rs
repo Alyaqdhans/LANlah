@@ -7,6 +7,7 @@
 mod brake;
 mod handing;
 mod haul;
+mod ledger;
 mod plan;
 mod rack;
 
@@ -15,7 +16,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use lanlah_files::{Origin, PackError, Progress, Stock, StockError, pack};
@@ -32,6 +33,7 @@ use tokio::time::Instant;
 pub(crate) use self::brake::Brake;
 pub(crate) use self::handing::{Goods, Inquiry};
 pub(crate) use self::haul::End;
+pub(crate) use self::ledger::{Course, Ledger};
 pub(crate) use self::rack::{Kind, Rack, text_of};
 
 use self::haul::{Haul, Job, Meter, Order};
@@ -53,6 +55,8 @@ const SMOOTH: Duration = Duration::from_secs(2);
 const LARGEST_PICTURE: u64 = 200 << 20;
 /// Files that stay open for others.
 const OPEN: usize = 32;
+/// Files of which it is remembered what has moved.
+const LEDGERS: usize = 500;
 
 /// Something went wrong with a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,6 +185,8 @@ pub(crate) struct Depot {
     reports: mpsc::UnboundedSender<Report>,
     upload: Arc<Brake>,
     download: Arc<Brake>,
+    /// Whether others are asked to hold back, because somebody shows something.
+    gently: Arc<AtomicBool>,
     drafts: HashMap<u64, Draft>,
     /// Everything that is not here completely, although it should be.
     wishes: HashMap<BlobHash, Wish>,
@@ -193,6 +199,8 @@ pub(crate) struct Depot {
     troubles: HashMap<BlobHash, FileTrouble>,
     /// What others have asked for recently, what was used last at the end.
     open: Vec<(BlobHash, Arc<Stock>)>,
+    /// What has moved of every file.
+    ledgers: HashMap<BlobHash, Arc<Ledger>>,
     /// When there is something to tell.
     tell: Option<Instant>,
     /// When others are told what is here.
@@ -215,6 +223,7 @@ impl Depot {
             reports,
             upload: Arc::new(Brake::new(rate(settings.upload))),
             download: Arc::new(Brake::new(rate(settings.download))),
+            gently: Arc::default(),
             drafts: HashMap::new(),
             wishes: HashMap::new(),
             running: HashMap::new(),
@@ -222,6 +231,7 @@ impl Depot {
             seekers: HashMap::new(),
             troubles: HashMap::new(),
             open: Vec::new(),
+            ledgers: HashMap::new(),
             tell: None,
             share: Instant::now(),
         }
@@ -238,6 +248,11 @@ impl Depot {
     pub(crate) fn configure(&self, settings: &settings::Files) {
         self.upload.set(rate(settings.upload));
         self.download.set(rate(settings.download));
+    }
+
+    /// Whether whoever hands something over should hold back from now on.
+    pub(crate) fn ask_gently(&self, gently: bool) {
+        self.gently.store(gently, Ordering::Relaxed);
     }
 
     /// Answers what somebody asks for from now on.
@@ -258,10 +273,17 @@ impl Depot {
         self.tell = Some(self.tell.map_or(soon, |tell| tell.min(soon)));
     }
 
-    /// Plans the next time to tell something, if anything is going on.
-    pub(crate) fn go_on(&mut self) {
+    /// Plans the next time to tell something, if anything is going on. Somebody watches how
+    /// some files get around, and may still have to hear the latest news about them.
+    pub(crate) fn go_on(&mut self, watched: &[BlobHash], has_news: bool) {
         let is_packing = self.drafts.values().any(|draft| draft.ready.is_none());
-        let is_active = is_packing || !self.running.is_empty();
+        let is_busy = |hash| {
+            self.ledgers
+                .get(hash)
+                .is_some_and(|ledger| ledger.is_busy())
+        };
+        let is_watched = watched.iter().any(|hash| has_news || is_busy(hash));
+        let is_active = is_packing || is_watched || !self.running.is_empty();
         self.tell = is_active.then(|| Instant::now() + TELL);
     }
 
@@ -508,6 +530,16 @@ impl Depot {
         self.sources.get(&hash).map_or(0, HashMap::len)
     }
 
+    /// What has moved of something, for whoever wants to note more.
+    pub(crate) fn ledger(&mut self, hash: BlobHash) -> Arc<Ledger> {
+        if self.ledgers.len() >= LEDGERS && !self.ledgers.contains_key(&hash) {
+            // Those that somebody holds are in use.
+            self.ledgers
+                .retain(|_, ledger| Arc::strong_count(ledger) > 1 || ledger.is_busy());
+        }
+        Arc::clone(self.ledgers.entry(hash).or_default())
+    }
+
     // --- What is on its way -------------------------------------------------------------
 
     /// The user wants to have something.
@@ -637,6 +669,8 @@ impl Depot {
         let hash = holding.hash;
         let (orders, receiver) = mpsc::unbounded_channel();
         let meter = Arc::new(Meter::default());
+        let ledger = self.ledger(hash);
+        ledger.fetch(true);
         let haul = Haul {
             job: Job {
                 kind: Kind::from(&holding),
@@ -651,6 +685,8 @@ impl Depot {
             reports: self.reports.clone(),
             meter: Arc::clone(&meter),
             brake: Arc::clone(&self.download),
+            gently: Arc::clone(&self.gently),
+            ledger,
             sources: self.sources.get(&hash).cloned().unwrap_or_default(),
         };
         tokio::spawn(haul.run());
@@ -679,6 +715,7 @@ impl Depot {
     /// Nothing more arrives of something. Returns what can be handed out of it.
     pub(crate) fn ended(&mut self, hash: BlobHash) -> Option<Arc<Stock>> {
         self.hurry();
+        self.ledger(hash).fetch(false);
         self.running.remove(&hash)?.stock
     }
 

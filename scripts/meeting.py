@@ -5,8 +5,8 @@
 
 Works on Linux only. Every participant is a program of its own in a network of its own,
 and all of them are connected with lines that have a rate, a delay and a buffer. For
-every meeting there is one line about voices and one about shows, each number that of
-whoever has the most trouble. It fails when somebody would complain.
+every meeting there is one line about voices, one about shows and one about files, each
+number that of whoever has the most trouble. It fails when somebody would complain.
 """
 
 import argparse
@@ -24,6 +24,8 @@ from pathlib import Path
 
 BRIDGE = "lanlah"
 CGROUP = Path("/sys/fs/cgroup")
+# Everything that people store stays in the memory, so it does not matter how slow the disk is.
+MEMORY = Path("/dev/shm")
 # Seconds until everybody has found each other, talks, and watches, and those that are
 # measured.
 PREPARE, MEASURE = 18, 20
@@ -55,6 +57,9 @@ class Meeting:
     # The lines up and down of everybody.
     homes: list
     shows: list
+    # Who has a file for all others, and how many megabytes it has. That should be enough for
+    # the whole meeting.
+    files: dict = field(default_factory=dict)
     # What everybody shares instead, for instance the air of a wireless network.
     air: Line = None
     # Who has a slow computer: a percentage of a processor core, by their numbers.
@@ -66,6 +71,8 @@ class Meeting:
     age: float = 400
     gap: float = 700
     rate: float = 20
+    # Megabits per second that everybody gets of a file.
+    file: float = 1
 
 
 def home(up, down, **more):
@@ -88,6 +95,16 @@ MEETINGS = [
             [home(10, 12)] + [home(200, 200, delay=4, buffer=50)] * 3, [1, 2, 3], rate=15),
     Meeting("one of three viewers has 4 down",
             [home(200, 100, delay=4, buffer=50)] * 3 + [home(10, 4)], [0], rate=12),
+    Meeting("homes with 20 up and 50 down: four people talk, one of them sends a file",
+            [home(20, 50)] * 4, [], files={0: 120}, file=12),
+    Meeting("homes with 20 up and 50 down: somebody shows something and sends a file",
+            [home(20, 50)] * 4, [0], files={0: 120}),
+    Meeting("a fast network: a show, and two people send a file",
+            [home(200, 200, delay=0.2, buffer=20)] * 4, [0], files={0: 250, 1: 250},
+            voice=110, age=150, gap=300, file=30),
+    Meeting("one wireless network for four people with a show and a file",
+            [None] * 4, [0], files={1: 120},
+            air=Line(75, delay=0.5, buffer=100, loss=0.3, more="slot 1ms 6ms")),
     Meeting("one of three viewers has a very slow computer",
             [FAST] * 4, [0], slow={3: 24}, voice=400, age=800, rate=10),
 ]
@@ -165,12 +182,13 @@ def hold(program, meeting, folder):
     core each of them needed."""
     begin = time.time() + PREPARE
     shows = ",".join(map(str, meeting.shows))
+    files = ",".join(f"{number}:{size}" for number, size in meeting.files.items())
     people = []
     for number in range(len(meeting.homes)):
         own = folder / str(number)
         own.mkdir()
         command = [*f"ip netns exec {BRIDGE}{number}".split(), program, own, number,
-                   len(meeting.homes), shows or "-", f"{begin:.3f}", MEASURE]
+                   len(meeting.homes), shows or "-", files or "-", f"{begin:.3f}", MEASURE]
         with open(own / "notes", "w") as notes, open(own / "trouble", "w") as trouble:
             people.append(subprocess.Popen(list(map(str, command)), cwd=own, stdout=notes,
                                            stderr=trouble))
@@ -204,8 +222,12 @@ def numbers(line, *names):
 
 def judge(meeting, lines, problems):
     """Prints how it went, and says what somebody would complain about."""
-    voices, shows = [], []
+    voices, shows, files = [], [], []
     for _, line in lines:
+        if line == "file over":
+            problems.append("a file was too small for the whole meeting")
+        elif line.startswith("file"):
+            files += numbers(line, "megabits")
         ages = re.search(r"ms (\S+) (\S+) (\S+)", line)
         if not ages:
             continue
@@ -238,6 +260,12 @@ def judge(meeting, lines, problems):
             problems.append(f"a show stood still for {max(gap):.0f} ms")
         if min(rate) < meeting.rate:
             problems.append(f"a show has only {min(rate):.1f} pictures per second")
+    if files:
+        print(f"  {len(files):2} files:  {min(files):4.1f} to {max(files):4.1f} Mbit/s")
+        if min(files) < meeting.file:
+            problems.append(f"a file has only {min(files):.1f} Mbit/s")
+    if len(files) < len(meeting.files) * (len(meeting.homes) - 1):
+        problems.append("not everybody gets every file")
     return problems
 
 
@@ -256,7 +284,8 @@ def main():
         if options.only and not any(part in meeting.title for part in options.only):
             continue
         tidy_up()
-        folder = Path(tempfile.mkdtemp(prefix="lanlah-meeting-"))
+        folder = Path(tempfile.mkdtemp(prefix="lanlah-meeting-",
+                                       dir=MEMORY if MEMORY.is_dir() else None))
         try:
             build(meeting)
             lines, efforts, problems = hold(program, meeting, folder)

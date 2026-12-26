@@ -124,6 +124,9 @@ pub enum Command {
         /// Whether they get it.
         agrees: bool,
     },
+    /// Tell everything there is to know about how these files get around, and from now on
+    /// about no others.
+    ShowDetails(Vec<AttachmentId>),
     /// Copy something that is here to another place. A JPEG XL that is going to be called PNG
     /// becomes one.
     SaveAs(AttachmentId, PathBuf),

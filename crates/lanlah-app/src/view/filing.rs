@@ -139,6 +139,14 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             None,
             values(&Files::SPEEDS, files.download, speed, Change::Download),
         ),
+        heading(ui, Phrase::Details, None),
+        toggle(
+            ui,
+            Phrase::DetailsTitle,
+            Some(Phrase::DetailsHint),
+            files.details,
+            Change::Details,
+        ),
     ]
 }
 

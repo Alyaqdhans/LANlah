@@ -137,11 +137,13 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             .filter(|post| post.text().is_some())
     };
     let (serial, target) = chat.steer;
+    let unfolded = app.files.unfolded;
     let list = List::new(ui, rows)
         .history(!chat.has_newer)
         .scope(list::key(chat.info.id.as_bytes()))
         .margin(14.0)
         .go(serial, target)
+        .steady(unfolded.0, unfolded.1)
         .hold(held)
         .toolbar(move |row| post::toolbar(app, chat, chat.posts.get((*shown.get(row)?)?)?))
         .on_menu(move |row, at| {

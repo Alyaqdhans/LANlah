@@ -234,6 +234,7 @@ pub enum Fetch {
 }
 
 /// How files are sent and received.
+#[expect(clippy::struct_excessive_bools, reason = "every one is a switch")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Files {
@@ -258,6 +259,8 @@ pub struct Files {
     pub upload: u16,
     /// Megabits per second for receiving at most. Zero is no limit.
     pub download: u16,
+    /// Whether the details of files are open as long as nobody closes them.
+    pub details: bool,
 }
 
 impl Files {
@@ -289,6 +292,7 @@ impl Default for Files {
             give: false,
             upload: 0,
             download: 0,
+            details: false,
         }
     }
 }

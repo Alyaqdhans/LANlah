@@ -79,6 +79,8 @@ struct Session {
     voice: Option<Participation>,
     /// What they say they show, whether or not they may.
     show: Option<Show>,
+    /// Whether they want files that are sent to them to hold back.
+    gently: bool,
 }
 
 impl Session {
@@ -148,6 +150,8 @@ pub(crate) struct Actor {
     theatre: Theatre,
     /// When the director looks at the viewers next.
     rehearsal: Option<Instant>,
+    /// Whether files hold back for something that is shown.
+    gently: bool,
     depot: Depot,
     memory: files::Memory,
 }
@@ -246,6 +250,7 @@ impl Actor {
             look: None,
             theatre,
             rehearsal: None,
+            gently: false,
             depot,
             memory: files::Memory::default(),
         }
@@ -294,6 +299,7 @@ impl Actor {
                 () = sleep_until(wake) => self.tick(),
             };
             self.check(result);
+            self.make_room();
         }
         let outcomes = self.voices.leave();
         let result = self.follow(outcomes);
@@ -455,6 +461,7 @@ impl Actor {
             Command::Cancel(of) => self.cancel_file(of)?,
             Command::AskFor(of) => self.ask_for(of)?,
             Command::Give { of, peer, agrees } => self.give(of, peer, agrees)?,
+            Command::ShowDetails(files) => self.follow_files(files)?,
             Command::SaveAs(of, path) => self.save_file(of, path)?,
             Command::RemoveFile(of) => self.remove_file(of)?,
             Command::RemoveFiles => self.remove_files()?,
@@ -920,6 +927,18 @@ impl Actor {
         }
     }
 
+    /// Files hold back for what people show. Does that whenever there is something new.
+    fn make_room(&mut self) {
+        let gently = self.theatre.needs_room();
+        if std::mem::replace(&mut self.gently, gently) == gently {
+            return;
+        }
+        self.depot.ask_gently(gently);
+        for session in self.sessions.values() {
+            session.link.set_gently(gently || session.gently);
+        }
+    }
+
     // --- The network ----------------------------------------------------------
 
     fn arrive(&mut self, arrival: Arrival) -> Result<(), StoreError> {
@@ -930,6 +949,7 @@ impl Actor {
                 let session = self.sessions.remove(&peer);
                 self.lose_source(peer)?;
                 self.depot.lose(peer);
+                self.depot.hurry();
                 self.clocks.lose(peer);
                 self.settle_clock()?;
                 if session.is_some_and(|session| session.is_greeted()) {
@@ -994,7 +1014,9 @@ impl Actor {
             searched: HashSet::new(),
             voice: None,
             show: None,
+            gently: false,
         };
+        session.link.set_gently(self.gently);
         if self.sessions.insert(peer, session).is_some() {
             // They have started again. Whether they still take part in a voice is
             // for them to say.

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use data_encoding::BASE32_NOPAD;
+use data_encoding::{BASE32_NOPAD, HEXLOWER};
 use serde::{Deserialize, Serialize};
 
 /// The text given for an identifier is malformed.
@@ -155,11 +155,27 @@ impl BlobHash {
     pub fn of(content: &[u8]) -> Self {
         Self(*blake3::hash(content).as_bytes())
     }
+
+    /// The same digits that programs such as `b3sum` print.
+    #[must_use]
+    pub fn digits(&self) -> String {
+        HEXLOWER.encode(&self.0)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hashes_look_like_those_of_other_programs() {
+        // What the authors of BLAKE3 say about nothing at all.
+        let digits = BlobHash::of(&[]).digits();
+        assert_eq!(
+            digits,
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
+    }
 
     #[test]
     fn text_form_round_trips() {

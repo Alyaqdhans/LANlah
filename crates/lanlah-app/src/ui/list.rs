@@ -46,6 +46,8 @@ const REACH: f32 = 14.0;
 const TOOLBAR_MARGIN: f32 = 26.0;
 /// How far the list can be pulled beyond its ends.
 const PULL: f32 = 18.0;
+/// Room below a row that unfolds, for the way back to the end.
+const BELOW: f32 = 56.0;
 /// Rows that glide further than this pass in front of the others.
 const LEAP: f32 = 60.0;
 
@@ -111,6 +113,8 @@ pub(crate) struct List<'a, Message> {
     plug: Option<(Key, Socket)>,
     scope: Key,
     target: Option<(u64, Target)>,
+    /// A row that the user has just opened or closed something in.
+    steady: Option<(u64, Key)>,
     toolbar: Option<Toolbar<'a, Message>>,
     shown_toolbar: Option<Element<'a, Message>>,
     held: Option<Key>,
@@ -140,6 +144,7 @@ impl<'a, Message> List<'a, Message> {
             plug: None,
             scope: 0,
             target: None,
+            steady: None,
             toolbar: None,
             shown_toolbar: None,
             held: None,
@@ -200,6 +205,13 @@ impl<'a, Message> List<'a, Message> {
     /// Goes somewhere, once for every new `serial`.
     pub(crate) fn go(mut self, serial: u64, target: Target) -> Self {
         self.target = Some((serial, target));
+        self
+    }
+
+    /// Keeps a row where it is while something unfolds in it, once for every new `serial`.
+    /// It only gives way as far as that is needed to see all of it.
+    pub(crate) fn steady(mut self, serial: u64, row: Key) -> Self {
+        self.steady = Some((serial, row));
         self
     }
 
@@ -380,6 +392,8 @@ enum Anchor {
     End,
     /// A row, and how much of it is hidden above the top edge.
     Row(Key, f32),
+    /// A row in which something has unfolded, and how far below the top edge it began.
+    Steady(Key, f32),
 }
 
 struct ShownToolbar {
@@ -401,6 +415,8 @@ struct State {
     offset: f32,
     /// The last target that was obeyed.
     steered: u64,
+    /// The last row that was kept where it was.
+    steadied: u64,
     flash: Option<(Key, Option<Instant>)>,
     hovered: Option<Key>,
     toolbar: Option<ShownToolbar>,
@@ -449,6 +465,7 @@ impl State {
             },
             offset: 0.0,
             steered: 0,
+            steadied: 0,
             flash: None,
             hovered: None,
             toolbar: None,
@@ -638,6 +655,17 @@ impl State {
             Anchor::Offset(offset) => offset,
             Anchor::End => hidden,
             Anchor::Row(key, above) => self.row(key).map_or(self.offset, |row| row.y + above),
+            Anchor::Steady(key, below) => {
+                if let Some(row) = self.row(key) {
+                    // Below the last row, there is only the margin.
+                    let room = (self.content - row.y - row.height).min(BELOW);
+                    let lowest = (self.viewport - row.height - room).max(0.0);
+                    self.offset = (row.y - below.min(lowest)).clamp(0.0, hidden);
+                    // It goes on to unfold.
+                    return;
+                }
+                self.offset
+            }
         };
         self.scroll_to(wanted, is_history, is_complete);
     }
@@ -787,6 +815,14 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
         let state = tree.state.downcast_mut::<State>();
         let room = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         let before = state.before.take();
+        if let Some((serial, key)) = self.steady
+            && state.steadied != serial
+        {
+            state.steadied = serial;
+            if let Some(row) = state.row(key) {
+                state.anchor = Anchor::Steady(key, row.y - state.offset);
+            }
+        }
         let mut y = self.margin;
         state.nodes.clear();
         for ((_, row), child) in self.rows.iter_mut().zip(&mut tree.children) {
@@ -1303,6 +1339,37 @@ mod tests {
         );
         state.settle(true, true);
         assert_eq!(state.offset, 190.0);
+    }
+
+    #[test]
+    fn what_unfolds_stays_in_sight() {
+        let mut state = State::new(0, true);
+        rows(&mut state, &[(1, 80.0), (2, 20.0), (3, 30.0)]);
+        state.settle(true, true);
+        assert_eq!(state.offset, 30.0);
+        // The second one begins 50 below the edge, and there is room for it to grow, apart
+        // from what the way back to the end needs.
+        state.anchor = Anchor::Steady(2, 50.0);
+        rows(&mut state, &[(1, 80.0), (2, 45.0)]);
+        state.settle(true, true);
+        assert_eq!(state.offset, 25.0);
+        rows(&mut state, &[(1, 80.0), (2, 34.0), (3, 130.0)]);
+        state.settle(true, true);
+        assert_eq!(state.offset, 70.0);
+        rows(&mut state, &[(1, 80.0), (2, 60.0)]);
+        state.content += 14.0;
+        state.settle(true, true);
+        assert_eq!(state.offset, state.hidden());
+        // Now it has to move up to be seen completely, but never beyond the edge.
+        rows(&mut state, &[(1, 80.0), (2, 70.0)]);
+        state.settle(true, true);
+        assert_eq!(state.offset, 50.0);
+        rows(&mut state, &[(1, 80.0), (2, 170.0), (3, 30.0)]);
+        state.settle(true, true);
+        assert_eq!(state.offset, 80.0);
+        // Whoever scrolls decides again.
+        state.scroll_to(180.0, true, true);
+        assert_eq!(state.anchor, Anchor::End);
     }
 
     #[test]

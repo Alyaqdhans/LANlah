@@ -8,7 +8,7 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -22,6 +22,7 @@ use tokio::task::{JoinHandle, JoinSet, spawn_blocking};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use super::brake::Brake;
+use super::ledger::{Course, Ledger, Passage};
 use super::plan::Plan;
 use super::rack::{Kind, Rack};
 use super::{FileTrouble, Report};
@@ -151,6 +152,8 @@ struct Incoming<'a> {
     reply: Reply,
     meter: &'a Meter,
     brake: &'a Brake,
+    /// Notes whatever comes, if it is a part of a file.
+    passage: Option<&'a Passage>,
 }
 
 impl<'a> Incoming<'a> {
@@ -159,6 +162,7 @@ impl<'a> Incoming<'a> {
         request: &Request,
         meter: &'a Meter,
         brake: &'a Brake,
+        passage: Option<&'a Passage>,
     ) -> Result<Self, Failure> {
         let question = postcard::to_stdvec(request).map_err(|_impossible| Failure::Gone)?;
         let mut reply = link.ask(question.into()).await?;
@@ -168,6 +172,7 @@ impl<'a> Incoming<'a> {
                 reply,
                 meter,
                 brake,
+                passage,
             }),
             _ => Err(Failure::Missing),
         }
@@ -187,6 +192,9 @@ impl<'a> Incoming<'a> {
             let piece = piece.ok_or(Failure::Gone)?;
             self.brake.pass(piece.len()).await;
             pending.add(piece.len());
+            if let Some(passage) = self.passage {
+                passage.add(piece.len());
+            }
             content.extend_from_slice(&piece);
         }
         pending.arrived();
@@ -203,7 +211,7 @@ async fn ask_for_listing(
 ) -> Result<Listing, Failure> {
     // It is not a part of what was sent.
     let meter = Meter::default();
-    let mut answer = Incoming::ask(&link, &Request::Listing(of), &meter, &brake).await?;
+    let mut answer = Incoming::ask(&link, &Request::Listing(of), &meter, &brake, None).await?;
     let mut content = BytesMut::new();
     loop {
         let piece = tokio::time::timeout(PATIENCE, answer.reply.next(PIECE)).await;
@@ -226,24 +234,29 @@ async fn ask_for_parts(
     parts: Range<u64>,
     tools: Tools,
 ) -> Result<(), Failure> {
-    let request = Request::Parts {
-        of,
-        first: parts.start,
-        count: (parts.end - parts.start) as u32,
-    };
     let Tools {
         stock,
         meter,
         brake,
+        gently,
+        ledger,
         writing,
         arrived,
     } = tools;
+    let request = Request::Parts {
+        of,
+        first: parts.start,
+        count: (parts.end - parts.start) as u32,
+        gently: gently.load(Ordering::Relaxed),
+    };
     let from = link.peer();
-    let mut answer = Incoming::ask(&link, &request, &meter, &brake).await?;
+    let passage = ledger.note(from, Course::Here, parts.clone());
+    let mut answer = Incoming::ask(&link, &request, &meter, &brake, Some(&passage)).await?;
     // While a part is being written, the next one can already arrive.
     let mut before: Option<JoinHandle<Result<(), StockError>>> = None;
     for part in parts {
         let content = answer.take(stock.part_size(part)).await?;
+        passage.arrived();
         if let Some(before) = before.take() {
             before.await.map_err(|_stopped| Failure::Gone)??;
         }
@@ -274,6 +287,8 @@ struct Tools {
     stock: Arc<Stock>,
     meter: Arc<Meter>,
     brake: Arc<Brake>,
+    gently: Arc<AtomicBool>,
+    ledger: Arc<Ledger>,
     /// Whoever writes something has a permit.
     writing: Arc<Semaphore>,
     arrived: mpsc::UnboundedSender<Arrived>,
@@ -293,6 +308,9 @@ pub(super) struct Haul {
     pub(super) reports: mpsc::UnboundedSender<Report>,
     pub(super) meter: Arc<Meter>,
     pub(super) brake: Arc<Brake>,
+    /// Whether others are asked to hold back.
+    pub(super) gently: Arc<AtomicBool>,
+    pub(super) ledger: Arc<Ledger>,
     /// Everybody who has some of it, and how much.
     pub(super) sources: HashMap<PeerId, (Link, AttachmentId, Held)>,
 }
@@ -461,6 +479,8 @@ impl Haul {
             stock: Arc::clone(stock),
             meter: Arc::clone(&self.meter),
             brake: Arc::clone(&self.brake),
+            gently: Arc::clone(&self.gently),
+            ledger: Arc::clone(&self.ledger),
             writing: Arc::clone(writing),
             arrived,
         };

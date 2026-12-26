@@ -309,6 +309,12 @@ impl Link {
         self.0.shelf.lock().await.recv().await
     }
 
+    /// Says whether files that are sent to this person hold back from now on, because
+    /// somebody shows something. Voices go first in any case.
+    pub fn set_gently(&self, gently: bool) {
+        self.0.gauge.set_gently(gently);
+    }
+
     /// Asks for something large. The answer comes piece by piece and never makes anything
     /// else wait.
     ///

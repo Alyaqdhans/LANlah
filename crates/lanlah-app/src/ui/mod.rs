@@ -35,6 +35,7 @@ pub(crate) mod loudness;
 pub(crate) mod markup;
 pub(crate) mod motion;
 pub(crate) mod pair;
+pub(crate) mod parts;
 pub(crate) mod passage;
 pub(crate) mod press;
 pub(crate) mod print;

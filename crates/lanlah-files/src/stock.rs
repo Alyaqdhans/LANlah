@@ -85,6 +85,12 @@ impl Bookmark {
     pub fn share(&self) -> f64 {
         self.have.count() as f64 / self.have.size().max(1) as f64
     }
+
+    /// The parts that have arrived.
+    #[must_use]
+    pub const fn have(&self) -> &PartSet {
+        &self.have
+    }
 }
 
 /// Where a part is.

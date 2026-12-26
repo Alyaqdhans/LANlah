@@ -343,6 +343,13 @@ def files(walk):
     walk.wait(1200)
     walk.hover(-5, 200)
     walk.picture("downloading")
+    # Who has which parts of it.
+    walk.click(660, -180)
+    walk.wait(1200)
+    walk.hover(-5, 200)
+    walk.picture("file-details")
+    walk.click(662, 81)
+    walk.wait()
     walk.say(f"hold {OWN.as_posix()}")
     walk.wait()
     walk.picture("holding")

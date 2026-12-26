@@ -3,13 +3,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lanlah_wire::file::AttachmentId;
-use lanlah_wire::id::OpId;
-use lanlah_wire::op::Attachment;
+use bytes::Bytes;
+use lanlah_net::{Answer, Config, Event as Arrival, Link, Mesh};
+use lanlah_wire::control::{Control, Hello, Presence, Profile, Show, Subject};
+use lanlah_wire::file::{AttachmentId, COMING, Held, Request};
+use lanlah_wire::id::{BlobHash, OpId};
+use lanlah_wire::identity::Identity;
+use lanlah_wire::op::{Attachment, Header, Links, Media, Message, Op};
 
 use super::*;
 use crate::settings::Fetch;
-use crate::{Draft, FileInfo, FileState, FileTrouble, Standing, Whereabouts};
+use crate::{Draft, FileDetails, FileInfo, FileState, FileTrouble, Standing, Whereabouts};
 
 /// Something that cannot be made smaller, and that is different for every `seed`.
 fn noise(seed: u64, size: usize) -> Vec<u8> {
@@ -386,6 +390,201 @@ fn they_hand_it_to_each_other() {
     // One copy takes 2.4 seconds. Three of them would take more than seven.
     let took = start.elapsed().as_secs_f64();
     assert!(took < 5.0, "{took:.1} s");
+}
+
+/// The next question about parts of something, and the way to answer it.
+async fn asked(link: &Link) -> (bool, Answer) {
+    let question = link.receive_question().await.unwrap();
+    let (content, answer) = question.read().await.unwrap();
+    match postcard::from_bytes(&content).unwrap() {
+        Request::Parts { gently, .. } => (gently, answer),
+        other => panic!("{other:?} is not what was sent"),
+    }
+}
+
+/// Peter has no client. He says what is in the description of the protocol, word by word.
+#[test]
+fn files_are_asked_for_gently_next_to_a_show() {
+    let mut anna = Client::new("Anna");
+    let identity = Identity::generate().unwrap();
+    let peter = identity.peer();
+    let chat = ConversationId::direct(anna.me, peter);
+    let content = noise(9, 100_000);
+    let (me, address) = (anna.me, SocketAddr::from((Ipv4Addr::LOCALHOST, anna.port)));
+    let ignored = anna.settings.network.ignored.clone();
+    let talk = async {
+        let config = Config {
+            port: 0,
+            discovery_port: 0,
+            ignored_networks: ignored,
+            ..Config::default()
+        };
+        let (mesh, mut arrivals) = Mesh::start(&identity, config).unwrap();
+        mesh.learn(me, address);
+        let link = loop {
+            if let Arrival::Up(link) = arrivals.recv().await.unwrap() {
+                break link;
+            }
+        };
+        link.send(&Control::Hello(Hello {
+            version: "0.5.0".to_owned(),
+            profile: Profile::default(),
+            presence: Presence::default(),
+            discoverable: false,
+        }));
+        let header = Header {
+            conversation: chat,
+            author: peter,
+            seq: 1,
+            time: Timestamp::now(),
+        };
+        let file = Attachment {
+            hash: BlobHash::of(&content),
+            name: "sounds.bin".to_owned(),
+            size: content.len() as u64,
+            media: Media::File,
+            is_once: false,
+        };
+        let body = Body::Posted(Message {
+            text: String::new(),
+            reply_to: None,
+            attachments: vec![file],
+        });
+        let op = Op::sign(header, body, Links::default(), &identity).unwrap();
+        let ops = vec![op.signed().clone()];
+        link.send(&Control::Ops { ops, more: false });
+        let of = loop {
+            if let Arrival::Message { message, .. } = arrivals.recv().await.unwrap()
+                && let Control::Seek(list) = message
+                && let Some(of) = list.first()
+            {
+                break *of;
+            }
+        };
+        link.send(&Control::Holds {
+            of,
+            parts: Held::Everything,
+        });
+        let show = Show {
+            id: 1,
+            conversation: chat,
+            since: Timestamp::now(),
+            subject: Subject::Screen,
+            has_sound: false,
+        };
+        // Whoever gets no answer asks again a little later.
+        for (show, gently) in [(Some(show), false), (None, true)] {
+            let (asked, _answer) = asked(&link).await;
+            assert_eq!(asked, gently);
+            link.send(&Control::Show(show));
+        }
+        let (gently, mut answer) = asked(&link).await;
+        assert!(!gently);
+        answer.send(Bytes::from_static(&[COMING])).await.unwrap();
+        answer.send(content.clone().into()).await.unwrap();
+        answer.finish();
+        (of, mesh)
+    };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let talk = runtime.block_on(async { tokio::time::timeout(PATIENCE, talk).await });
+    let (of, mesh) = talk.expect("Anna has to ask");
+    let (saved, _) = anna.gets(of);
+    assert_eq!(fs::read(saved).unwrap(), content);
+    runtime.block_on(mesh.quit());
+}
+
+/// How much somebody has of something with so many parts.
+fn count(held: &Held, parts: u64) -> u64 {
+    match held {
+        Held::Nothing => 0,
+        Held::Everything => parts,
+        Held::Rows(rows) => rows.iter().map(|(_, count)| count).sum(),
+    }
+}
+
+#[test]
+fn the_details_say_who_has_which_parts() {
+    const SIZE: usize = 6_000_000;
+    let clients = ["Alice", "Bob", "Carol"].map(|name| {
+        Client::with(name, |settings| {
+            if name == "Alice" {
+                settings.files.upload = 20;
+            }
+        })
+    });
+    let (mut clients, chat) = friends(clients);
+    let ids = [0, 1, 2].map(|number: usize| clients[number].me);
+    let desk = tempfile::tempdir().unwrap();
+    let path = write(desk.path(), "talk.mp3", &noise(8, SIZE));
+    let of = first(clients[0].share(chat, &[&path]));
+    for client in &mut clients[1..] {
+        client.receives_files();
+    }
+    for client in &clients {
+        client.send(Command::ShowDetails(vec![of]));
+    }
+    let parts = (SIZE as u64).div_ceil(262_144);
+    // What everybody has seen until the file was everywhere.
+    let seen = clients.each_mut().map(|client| {
+        let mut seen: Vec<FileDetails> = Vec::new();
+        client.wait("the file being everywhere", |event| {
+            let Event::Details(news) = event else {
+                return None;
+            };
+            let (about, details) = news.into_iter().next().unwrap();
+            assert_eq!((about, details.parts), (of, Some(parts)));
+            let has_all = |held: &Held| *held == Held::Everything;
+            let is_over = has_all(&details.held) && details.people.len() == 2;
+            let is_over = is_over && details.people.iter().all(|one| has_all(&one.held));
+            seen.push(details);
+            is_over.then_some(())
+        });
+        seen
+    });
+    for (number, seen) in seen.iter().enumerate() {
+        let own: Vec<u64> = seen.iter().map(|d| count(&d.held, parts)).collect();
+        assert!(own.is_sorted(), "{number}: {own:?}");
+        let partner = |details: &FileDetails, who: usize| {
+            let mut people = details.people.iter();
+            let found = people.find(|one| one.peer == ids[who]);
+            found.expect("everybody is there").clone()
+        };
+        let last = seen.last().unwrap();
+        if number == 0 {
+            // She sees the parts arrive with the others, and what she sends at the moment.
+            let bob: Vec<u64> = seen
+                .iter()
+                .map(|d| count(&partner(d, 1).held, parts))
+                .collect();
+            assert!(
+                bob.iter().any(|count| (1..parts).contains(count)),
+                "{bob:?}"
+            );
+            let takes = |details: &FileDetails| [1, 2].map(|who| partner(details, who).takes);
+            assert!(
+                seen.iter()
+                    .any(|d| takes(d).iter().any(|t| !t.rows.is_empty() && t.speed > 0))
+            );
+            let sent: u64 = takes(last).iter().map(|takes| takes.bytes).sum();
+            // About one copy is enough for two people.
+            assert!((SIZE as u64..SIZE as u64 * 3 / 2).contains(&sent), "{sent}");
+            assert_eq!(last.time, Duration::ZERO, "she has not fetched anything");
+        } else {
+            let gives = |who| partner(last, who).gives.bytes;
+            let (from_her, from_the_other) = (gives(0), gives(3 - number));
+            assert!(from_her + from_the_other >= SIZE as u64);
+            assert!(from_the_other > 0, "they hand it to each other");
+            assert!(last.time > Duration::from_millis(500));
+        }
+    }
+    // Nobody is bothered with it any more after that.
+    clients[0].send(Command::ShowDetails(Vec::new()));
+    clients[0].post(chat, "over");
+    clients[0].hears("over");
+    std::thread::sleep(Duration::from_millis(600));
+    while let Ok(event) = clients[0].events.try_recv() {
+        assert!(!matches!(event, Event::Details(_)), "{event:?}");
+    }
 }
 
 #[test]

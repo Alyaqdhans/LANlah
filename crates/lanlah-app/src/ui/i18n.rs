@@ -150,6 +150,24 @@ phrases! {
     TimeLeft: "{a} left", "بقي {a}";
     NoFiles: "Files can only be seen with a newer version of LANlah. Still without it: {a}",
         "لا تُرى الملفات إلا بإصدار أحدث من LANlah، ولا يزال من دونه: {a}";
+    Details: "Details", "التفاصيل";
+    HideDetails: "Close the details", "إغلاق التفاصيل";
+    DetailsTitle: "Open the details of every file", "فتح تفاصيل كل ملف";
+    DetailsHint: "Who has which parts, what moves at the moment, and how fast. The small arrow next to a file opens and closes them as well.",
+        "من لديه أي الأجزاء، وما ينتقل الآن، وبأي سرعة. والسهم الصغير بجانب الملف يفتحها ويغلقها أيضًا.";
+    FileParts: "Parts", "الأجزاء";
+    Each: "{a} each", "كل جزء {a}";
+    PartsMoving: "On their way", "في الطريق الآن";
+    PartsHint: "The whole file as a line: solid where parts are there, and coloured where they move right now",
+        "الملف كله في خط: يكون صلبًا حيث وصلت الأجزاء، وملونًا حيث تنتقل الآن";
+    FileReceived: "Received", "ما وصلك";
+    FileSent: "Sent", "ما أرسلته";
+    Copies: "{a} copies", "{a} نسخة";
+    FileTook: "Time, and speed on average", "المدة ومتوسط السرعة";
+    FileHash: "Fingerprint (BLAKE3)", "البصمة (BLAKE3)";
+    CopyHash: "Copy all of it", "نسخها كاملة";
+    FromThem: "What has come from them", "ما وصل من هذا الشخص";
+    ToThem: "What has gone to them", "ما أُرسل إلى هذا الشخص";
     AlmostThere: "It has arrived, and the system is checking it", "وصل، والنظام يتحقق منه الآن";
     FileGone: "It is not here any more", "لم يعد موجودًا هنا";
     OriginalGone: "The original is not where it was, so nobody can get it", "لم يعد الأصل في مكانه، فلا يستطيع أحد الحصول عليه";
@@ -764,6 +782,8 @@ pub(crate) enum Counted {
     Files,
     /// People that something comes from.
     Sources,
+    /// Others besides those who were named.
+    Others,
     /// Votes that are missing until something is accepted.
     MoreVotes,
     Minutes,
@@ -834,6 +854,16 @@ impl Counted {
                     "من {} أشخاص",
                     "من {} شخصًا",
                     "من {} شخص",
+                ],
+            ),
+            Self::Others => (
+                ["and 1 more", "and {} more"],
+                [
+                    "وشخص آخر",
+                    "وشخصان آخران",
+                    "و{} أشخاص آخرين",
+                    "و{} شخصًا آخر",
+                    "و{} شخص آخر",
                 ],
             ),
             Self::MoreVotes => (

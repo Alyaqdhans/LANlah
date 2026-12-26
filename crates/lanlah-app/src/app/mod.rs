@@ -594,6 +594,7 @@ impl App {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
         self.mark_read();
+        self.follow_details();
         task
     }
 
