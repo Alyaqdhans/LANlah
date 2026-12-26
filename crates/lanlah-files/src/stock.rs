@@ -506,7 +506,9 @@ impl Stock {
         if known.is_program && self.is_folder {
             make_program(&handle.file);
         }
-        // Programs may refuse to open a file that somebody else can still write to.
+        // Programs may refuse to open a file that somebody else can still write to. The virus
+        // scanner of Windows reads all of it as soon as it is closed, so that can take several
+        // seconds.
         self.with(|state| state.close(|open| open.of == file && open.is_writable));
         drop(handle);
 
@@ -977,5 +979,58 @@ mod tests {
         });
         assert_eq!(ends, 1);
         assert_same(&root);
+    }
+
+    /// `cargo test --profile fast -p lanlah-files receiving -- --ignored --show-output`, with the
+    /// size in megabytes in `SIZE`, and how many of them arrive in a second in `PACE`.
+    #[test]
+    #[ignore = "says how fast this computer is"]
+    fn speed_of_receiving() {
+        let number = |name, usual| {
+            let given = std::env::var(name).ok();
+            given.map_or(usual, |text| text.parse::<u64>().unwrap())
+        };
+        let (size, pace) = (number("SIZE", 1000), number("PACE", 120));
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("large.bin");
+        let mut file = File::create(&path).unwrap();
+        let mut block = content(1_000_000, 1);
+        for number in 0..size {
+            block[..8].copy_from_slice(&number.to_le_bytes());
+            io::Write::write_all(&mut file, &block).unwrap();
+        }
+        drop(file);
+        let listing = Arc::new(pack(&path, &Progress::default()).unwrap().listing);
+        let from = Stock::complete(Arc::clone(&listing), path, false, Origin::Own);
+        let to = Stock::begin(listing, folder.path().join("there.bin"), false).unwrap();
+        let began = std::time::Instant::now();
+        let next = std::sync::atomic::AtomicU64::new(0);
+        let receive = || {
+            loop {
+                let part = next.fetch_add(1, Ordering::Relaxed);
+                if part >= from.parts() {
+                    return;
+                }
+                let bytes = part * from.part_size(0) as u64;
+                let due = Duration::from_secs_f64(bytes as f64 / (pace as f64 * 1e6));
+                thread::sleep(due.saturating_sub(began.elapsed()));
+                let content = from.read(part).unwrap();
+                let start = std::time::Instant::now();
+                if to.write(part, &content).unwrap() {
+                    let end = start.elapsed().as_secs_f64();
+                    println!("all of it had come {end:.2} s before the end");
+                }
+            }
+        };
+        thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(receive);
+            }
+        });
+        let seconds = began.elapsed().as_secs_f64();
+        println!(
+            "{size} MB in {seconds:.2} s: {:.0} MB/s",
+            size as f64 / seconds
+        );
     }
 }

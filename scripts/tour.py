@@ -34,7 +34,9 @@ MOST_AT_REST = 8
 # Without a driver for a graphics adapter, there is only one window on Windows.
 MAKESHIFT = r"kind: Software, backends: \[Direct3D\]"
 # Seconds after which the application must be stuck.
-PATIENCE = 150
+PATIENCE = 200
+# Something to send that is there everywhere.
+OWN = Path(__file__).resolve()
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
                 "group": "Weekend", "search": "friday", "emoji": "cat"},
@@ -170,7 +172,7 @@ def tour(walk, texts):
     walk.type("🎮 👍🏽 🇴🇲")
     walk.picture("writing")
     # Controls unfold above the text, and it can have all the room there is.
-    walk.click(-168, -63)
+    walk.click(-216, -63)
     walk.picture("controls")
     walk.click(736, -132)
     walk.picture("table-size")
@@ -180,7 +182,7 @@ def tour(walk, texts):
     walk.picture("writing-large")
     walk.key("Escape")
     walk.wait(700)
-    walk.click(-168, -63)
+    walk.click(-216, -63)
     walk.key("ctrl+a")
     walk.key("Backspace")
 
@@ -207,7 +209,8 @@ def tour(walk, texts):
 
     walk.click(278, -42)
     walk.picture("settings-you")
-    pages = ["look", "chat", "voice", "showing", "graphics", "network", "storage", "about"]
+    pages = ["look", "chat", "files", "voice", "showing", "graphics", "network", "storage",
+             "about"]
     for index, page in enumerate(pages):
         walk.click(100, 177 + 46 * index)
         # Looking for graphics adapters takes a while.
@@ -247,6 +250,7 @@ def tour(walk, texts):
     walk.picture("plan")
     walk.scroll(700, 300, 11)
     walk.picture("plan-above")
+    files(walk)
     walk.type("📞")
     walk.key("Enter")
     walk.wait(2000)
@@ -308,7 +312,7 @@ def tour(walk, texts):
     walk.click(241, -102)
     walk.wait(700)
     walk.click(278, -42)
-    walk.click(100, 177 + 46 * 2)
+    walk.click(100, 177 + 46 * 3)
     walk.wait(700)
     walk.scroll(700, 400, -80)
     walk.picture("numbers")
@@ -321,6 +325,48 @@ def tour(walk, texts):
     walk.click(34, 40)
     walk.picture("small-window-list")
     walk.say("quit")
+
+
+def files(walk):
+    """Everything about sending something."""
+    walk.click(-168, -63)
+    walk.picture("attach")
+    walk.key("Escape")
+    # The others send a few files, a folder and a film.
+    walk.type("📎")
+    walk.key("Enter")
+    walk.wait(5000)
+    walk.hover(-5, 200)
+    walk.picture("files")
+    # The film is only fetched if somebody wants it.
+    walk.click(420, -118)
+    walk.wait(1200)
+    walk.hover(-5, 200)
+    walk.picture("downloading")
+    walk.say(f"hold {OWN.as_posix()}")
+    walk.wait()
+    walk.picture("holding")
+    walk.say(f"drop {OWN.as_posix()}", f"drop {OWN.parent.as_posix()}")
+    walk.wait(900)
+    walk.picture("about-to-send")
+    walk.key("Enter")
+    walk.wait(1500)
+    walk.picture("sent")
+    walk.type("🎨")
+    walk.key("Enter")
+    walk.wait(6000)
+    walk.hover(-5, 200)
+    walk.picture("pictures")
+    walk.click(480, -260)
+    walk.wait(900)
+    walk.picture("viewer")
+    walk.key("Right" if walk.is_mirrored else "Left")
+    walk.wait(700)
+    walk.scroll(500, 250, 5)
+    walk.wait(700)
+    walk.picture("closer")
+    walk.key("Escape")
+    walk.wait(500)
 
 
 def read_ppm(path):

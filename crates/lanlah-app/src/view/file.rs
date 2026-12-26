@@ -3,6 +3,8 @@
 //! What is here stands on a line, like everybody who can be reached. While something is on
 //! its way, its line shows how far it has come.
 
+use std::time::Duration;
+
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, container};
 use iced::{Center, Color, Fill, Size};
@@ -33,6 +35,8 @@ const TITLE: f32 = 17.0;
 const WORD: f32 = 28.0;
 /// The widest file above the text that is being written.
 const DRAFT: f32 = 280.0;
+/// For how long a message is new.
+const NEW: Duration = Duration::from_secs(10);
 
 type Items<'a> = Vec<Element<'a, Message>>;
 
@@ -94,12 +98,15 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     let (pictures, others): (Vec<_>, Vec<_>) =
         files.partition(|(_, file)| matches!(file.media, Media::Image { .. }));
     let is_alone = pictures.len() == 1;
+    let is_new = ui.time.now().since(post.entry.time) < NEW;
+    let is_quiet = |of: AttachmentId| is_new && app.files.has_just_begun(of);
     let is_fine = |of: &AttachmentId| {
         let info = app.files.info(*of);
-        matches!(
+        let is_fine = matches!(
             info.map(|info| &info.state),
             Some(FileState::Here { .. } | FileState::Arriving(_)) | None
-        )
+        );
+        is_fine || is_quiet(*of)
     };
     // Whatever has to be said about one of them would be lost among several.
     let words = pictures.iter().filter(|(of, _)| !is_fine(of));
@@ -114,11 +121,15 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     if !pictures.is_empty() {
         content = content.push(Flow::new(ui, pictures, Size::new(12.0, 12.0)));
     }
-    let others = others.into_iter();
-    content
-        .extend(words)
-        .extend(others.map(|(of, file)| view(app, of, file, author, side)))
-        .into()
+    let others = others.into_iter().map(|(of, file)| {
+        let track = view(app, of, file, side);
+        let content = Column::new().push(track).align_x(side);
+        if is_quiet(of) {
+            return content.into();
+        }
+        content.push(remarks(app, of, file, author, side)).into()
+    });
+    content.extend(words).extend(others).into()
 }
 
 /// How something stands that was sent.
@@ -132,11 +143,11 @@ pub(super) fn footing(state: &FileState) -> Footing {
     }
 }
 
+/// Something that was sent, on its line.
 fn view<'a>(
     app: &'a App,
     of: AttachmentId,
     file: &Attachment,
-    author: PeerId,
     side: Horizontal,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
@@ -172,9 +183,7 @@ fn view<'a>(
         .selected(is_open)
         .on_press_maybe(usual(of, state))
         .on_menu(move |at| Message::OpenMenu(Menu::File(of), Place::At(at)));
-    let track = Track::new(ui, title, footing, side == ui.end());
-    let remarks = remarks(app, of, file, author, side);
-    Column::new().push(track).push(remarks).align_x(side).into()
+    Track::new(ui, title, footing, side == ui.end()).into()
 }
 
 /// What has to be said about something that was sent, and what can be done about it.

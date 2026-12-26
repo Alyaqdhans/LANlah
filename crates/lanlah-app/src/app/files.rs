@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use arboard::Clipboard;
 use iced::Task;
@@ -66,6 +67,10 @@ const PROGRAMS: [&str; 45] = [
     "ws",
     "wsf",
 ];
+
+/// Most files that come by themselves are there after a moment. Nobody has to read before that
+/// how they are doing, and what is below them does not have to move twice.
+const MOMENT: Duration = Duration::from_millis(1200);
 
 /// Something about files.
 #[derive(Clone, Debug)]
@@ -153,6 +158,8 @@ pub(crate) struct Outgoing {
 #[derive(Debug, Default)]
 pub(crate) struct State {
     infos: HashMap<AttachmentId, FileInfo>,
+    /// Since when something is on its way that nobody had to ask for.
+    begun: HashMap<AttachmentId, Instant>,
     /// The number of the last file that was attached.
     last: u64,
     /// Whether something is held above the window.
@@ -162,6 +169,28 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// Takes in what is new. Returns whether something has begun to come by itself.
+    fn hear(&mut self, news: Vec<(AttachmentId, FileInfo)>) -> bool {
+        let mut has_begun = false;
+        for (of, info) in news {
+            let is_coming = matches!(info.state, FileState::Waiting(_) | FileState::Arriving(_));
+            let is_first = self.infos.insert(of, info).is_none();
+            if is_coming && is_first {
+                self.begun.insert(of, Instant::now());
+                has_begun = true;
+            } else if !is_coming {
+                self.begun.remove(&of);
+            }
+        }
+        has_begun
+    }
+
+    /// Whether something has only just begun to come by itself.
+    pub(crate) fn has_just_begun(&self, of: AttachmentId) -> bool {
+        let begun = self.begun.get(&of);
+        begun.is_some_and(|begun| begun.elapsed() < MOMENT)
+    }
+
     /// What there is to know about something that was sent.
     pub(crate) fn info(&self, of: AttachmentId) -> Option<&FileInfo> {
         self.infos.get(&of)
@@ -522,8 +551,12 @@ impl App {
     pub(super) fn hear_files(&mut self, event: Event) -> Result<Task<Message>, Event> {
         match event {
             Event::Files(news) => {
-                self.files.infos.extend(news);
-                Ok(Task::none())
+                if !self.files.hear(news) {
+                    return Ok(Task::none());
+                }
+                // If it takes longer after all, there is something to say about it.
+                let moment = tokio::time::sleep(MOMENT);
+                Ok(Task::perform(moment, |()| Message::Tick))
             }
             Event::Draft(number, draft) => Ok(self.hear_draft(number, draft)),
             Event::TooMuch { of, taken, most } => {
@@ -741,5 +774,36 @@ mod tests {
             assert!(!is_program(Path::new(name)), "{name}");
         }
         assert!(PROGRAMS.is_sorted());
+    }
+
+    #[test]
+    fn nothing_is_said_about_what_is_there_in_a_moment() {
+        let of = |position| AttachmentId {
+            message: OpId::from_bytes([1; 16]),
+            position,
+        };
+        let mut state = State::default();
+        let hear = |state: &mut State, position, news| {
+            let standings = Vec::new();
+            let info = FileInfo {
+                state: news,
+                standings,
+            };
+            state.hear(vec![(of(position), info)])
+        };
+        let waiting = || FileState::Waiting(Way::default());
+        assert!(hear(&mut state, 0, waiting()));
+        assert!(!hear(&mut state, 0, FileState::Arriving(Way::default())));
+        assert!(state.has_just_begun(of(0)));
+        // It takes longer after all.
+        let earlier = Instant::now().checked_sub(MOMENT).unwrap();
+        state.begun.insert(of(0), earlier);
+        assert!(!state.has_just_begun(of(0)));
+        // Whoever asks for something gets to see at once that it is coming.
+        assert!(!hear(&mut state, 1, FileState::Away));
+        assert!(!hear(&mut state, 1, waiting()));
+        assert!(!state.has_just_begun(of(1)));
+        hear(&mut state, 0, FileState::Away);
+        assert!(state.begun.is_empty());
     }
 }
