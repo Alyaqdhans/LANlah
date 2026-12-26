@@ -133,7 +133,7 @@
 - حجم المثبّت 13 ميغابايت، ولا يستهلك LANlah المعالج ما دام لا شيء يحدث.
 - برنامج واحد، بلا متصفح في داخله، وبلا خدمة تعمل في الخفاء، وبلا أي تقارير تُرسل.
 
-بعد ذلك تأتي [متابعة حية لاتصالاتك وصيغة Markdown كاملة](https://github.com/Alyaqdhans/LANlah/milestone/7)، ثم [الملفات والصور](https://github.com/Alyaqdhans/LANlah/milestone/4).
+بعد ذلك تأتي [متابعة حية لاتصالاتك وصيغة Markdown كاملة](https://github.com/Alyaqdhans/LANlah/milestone/7)، ثم [مجموعات لا يستطيع أحد تغيير سجلها](https://github.com/Alyaqdhans/LANlah/milestone/8)، ثم [الملفات والصور](https://github.com/Alyaqdhans/LANlah/milestone/4).
 
 ## كيف يبدو؟
 
@@ -535,8 +535,9 @@ cargo run --package lanlah-engine --example company friends
 | [0.2.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.1) | حزم RPM وMSI | صدر |
 | [0.3.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.0) | عرض الشاشة | **صدر، وهو الأحدث** |
 | [0.3.1](https://github.com/Alyaqdhans/LANlah/milestone/7) | متابعة حية للاتصالات، والكتابة بصيغة Markdown كاملة | قيد البناء |
-| [0.4.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | ملفات ومجلدات بأي حجم ومن عدة أشخاص معًا، والصور في الدردشة | بدأ العمل عليه |
-| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | الإشعارات، وأيقونة بجانب الساعة، وأزرار تعمل في كل مكان، والتنبيه إلى الإصدارات الجديدة، ونقل هويتك | مخطط له |
+| [0.4.0](https://github.com/Alyaqdhans/LANlah/milestone/8) | مجموعات تتسلسل رسائلها فلا يستطيع أحد تغييرها، ولحاق بما فات مع إظهار التقدم، وسجل لا يكبر بلا حد، وتصويت على قواعد المجموعة | مخطط له |
+| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | ملفات ومجلدات بأي حجم ومن عدة أشخاص معًا، والصور في الدردشة، وحدود فلا يمتلئ قرص أحد | بدأ العمل عليه |
+| [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | الإشعارات، وأيقونة بجانب الساعة، وأزرار تعمل في كل مكان، والتنبيه إلى الإصدارات الجديدة، ونقل هويتك | مخطط له |
 
 تتابع [المسألة 33](https://github.com/Alyaqdhans/LANlah/issues/33) كل خطوة، وتسرد [قائمة التغييرات](CHANGELOG.md) جديد كل إصدار.
 
