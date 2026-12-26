@@ -129,6 +129,8 @@ pub enum Command {
     SaveAs(AttachmentId, PathBuf),
     /// Remove a file from this computer. The message stays.
     RemoveFile(AttachmentId),
+    /// Removes everything that LANlah keeps by itself from this computer.
+    RemoveFiles,
     /// Change the text of one's own message.
     Edit(ConversationId, OpId, String),
     /// Remove a message for everyone.

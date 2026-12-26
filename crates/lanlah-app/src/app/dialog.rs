@@ -92,6 +92,8 @@ pub(crate) enum Question {
     ForgetEverywhere(Option<Keep>),
     Block(PeerId),
     RemoveMember(ConversationId, PeerId),
+    /// Remove everything that LANlah keeps by itself.
+    RemoveFiles,
     /// Open something that came from somebody else and is a program.
     OpenProgram(AttachmentId),
     /// Fetch something although large files take more room than they may.
@@ -135,6 +137,11 @@ impl Question {
             Self::RemoveMember(..) => (
                 Phrase::RemoveMemberTitle,
                 Phrase::RemoveMemberText,
+                Phrase::Remove,
+            ),
+            Self::RemoveFiles => (
+                Phrase::RemoveFilesTitle,
+                Phrase::RemoveFilesText,
                 Phrase::Remove,
             ),
             Self::OpenProgram(_) => (
@@ -260,6 +267,7 @@ impl Question {
             Self::Clear(conversation) => Some(Command::Clear(conversation)),
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
             Self::RemoveMember(group, peer) => Some(Command::RemoveMember(group, peer)),
+            Self::RemoveFiles => Some(Command::RemoveFiles),
             Self::FetchAnyway { of, .. } => Some(Command::Fetch {
                 of,
                 to: None,

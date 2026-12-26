@@ -515,6 +515,10 @@ phrases! {
     RoomAtMost: "Room at most", "أقصى مساحة";
     OnceFrom: "Sent only once from", "تُرسل مرة واحدة ابتداءً من";
     FileSettings: "Change how files are kept", "تغيير طريقة حفظ الملفات";
+    RemoveFiles: "Remove small files", "إزالة الملفات الصغيرة";
+    RemoveFilesTitle: "Remove all small files?", "إزالة كل الملفات الصغيرة؟";
+    RemoveFilesText: "They disappear from this computer. As long as somebody else has them, they can be downloaded again.",
+        "تختفي من هذا الجهاز، ويمكن تنزيلها مجددًا ما دامت لدى شخص آخر.";
 
     // How others see the own screen
     ShowFocus: "Good for", "الأنسب لـ";

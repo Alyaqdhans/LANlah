@@ -457,6 +457,7 @@ impl Actor {
             Command::Give { of, peer, agrees } => self.give(of, peer, agrees)?,
             Command::SaveAs(of, path) => self.save_file(of, path)?,
             Command::RemoveFile(of) => self.remove_file(of)?,
+            Command::RemoveFiles => self.remove_files()?,
             Command::Edit(conversation, target, text) => {
                 let text = text.trim().to_owned();
                 self.write(conversation, Body::Edited { target, text })?;

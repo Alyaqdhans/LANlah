@@ -66,6 +66,28 @@ struct State {
     movie: Option<(u64, Player)>,
 }
 
+impl State {
+    /// It is somewhere else now, or not here any more.
+    fn follow(&mut self, path: Option<&PathBuf>) {
+        if self.path.as_ref() == path {
+            return;
+        }
+        self.path = path.cloned();
+        self.movie = None;
+        if path.is_none() {
+            // If it comes back, that can be seen.
+            self.shown = None;
+        }
+    }
+
+    /// How much can be seen of the picture itself. Whatever is not here cannot be seen, no
+    /// matter how it was before.
+    fn share(&self, is_here: bool) -> f32 {
+        let shown = self.shown.filter(|_| is_here);
+        shown.map_or(0.0, |shown| shown.value())
+    }
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Print {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
@@ -85,11 +107,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Print {
     }
 
     fn layout(&mut self, tree: &mut Tree, _renderer: &Renderer, limits: &Limits) -> Node {
-        let state = tree.state.downcast_mut::<State>();
-        if state.path != self.path {
-            state.path.clone_from(&self.path);
-            state.movie = None;
-        }
+        tree.state
+            .downcast_mut::<State>()
+            .follow(self.path.as_ref());
         let room = limits.max();
         let scale = (room.width / self.size.width)
             .min(room.height / self.size.height)
@@ -167,14 +187,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Print {
         if !bounds.intersects(viewport) {
             return;
         }
-        let shown = state.shown.map_or(0.0, |shown| shown.value());
         let picture = self.path.as_ref().and_then(|path| {
             match gallery::exhibit(path, self.room(bounds.size())) {
                 Exhibit::Here { picture, .. } => Some(picture),
                 Exhibit::Coming | Exhibit::Broken => None,
             }
         });
-        if picture.is_none() || shown < 1.0 {
+        let shown = state.share(picture.is_some());
+        if shown < 1.0 {
             let look = |opacity| Look {
                 opacity,
                 ..Look::WHOLE
@@ -208,5 +228,31 @@ impl<Message> Widget<Message, Theme, Renderer> for Print {
 impl<'a, Message: 'a> From<Print> for Element<'a, Message> {
     fn from(print: Print) -> Self {
         Self::new(print)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn its_colours_are_there_whenever_it_is_not() {
+        let path = PathBuf::from("a.jxl");
+        let mut state = State {
+            path: Some(path.clone()),
+            shown: Some(Spring::at(1.0, GLIDE)),
+            pace: Pace::default(),
+            movie: None,
+        };
+        assert!(state.share(true) >= 1.0);
+        // It was forgotten because there were too many others, and is on its way again.
+        assert!(state.share(false) <= 0.0);
+        state.follow(Some(&path));
+        assert!(state.share(true) >= 1.0);
+        // The user has removed it, and gets it again later.
+        state.follow(None);
+        assert!(state.share(false) <= 0.0);
+        state.follow(Some(&path));
+        assert!(state.share(true) <= 0.0);
     }
 }

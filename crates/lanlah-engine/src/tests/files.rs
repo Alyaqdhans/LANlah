@@ -465,6 +465,29 @@ fn whatever_cannot_be_sent_says_why() {
 }
 
 #[test]
+fn everything_that_is_kept_can_be_removed_at_once() {
+    let ([mut alice, mut bob], chat) = friends(["Alice", "Bob"].map(Client::new));
+    let desk = tempfile::tempdir().unwrap();
+    let names = ["list.txt", "map.png"];
+    let paths = names.map(|name| write(desk.path(), name, name.as_bytes()));
+    let of = first(alice.share(chat, &[&paths[0], &paths[1]]));
+    bob.receives_files();
+    bob.keeps(&names);
+    bob.send(Command::RemoveFiles);
+    bob.file(of, |info| info.state == FileState::Away);
+    let stored = bob.wait("the size of everything", |event| match event {
+        Event::Stored(stored) => Some(stored),
+        _ => None,
+    });
+    assert_eq!(stored.kept, 0);
+    bob.keeps(&[]);
+    // Alice still has it.
+    bob.fetch(of);
+    bob.gets(of);
+    bob.keeps(&names[..1]);
+}
+
+#[test]
 fn what_an_older_version_did_not_fetch_comes_after_the_update() {
     let clients = ["Alice", "Bob"].map(|name| {
         // An older version does not fetch anything.

@@ -563,7 +563,11 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
         sections.extend(filing::usage(app, stored));
         let more = Message::Preferences(preferences::Action::Open(Page::Files));
         let more = word(ui, ui.say(Phrase::FileSettings), Some(more));
-        sections.push(ui.row([more.into(), gap()]).into());
+        let ask = Message::Dialog(dialog::Action::Ask(Question::RemoveFiles));
+        let clear = word(ui, ui.say(Phrase::RemoveFiles), Some(ask));
+        let clear = (stored.kept > 0).then(|| clear.into());
+        let words = [more.into()].into_iter().chain(clear).chain([gap()]);
+        sections.push(ui.row(words).spacing(24.0).into());
         sections.push(Space::new().height(12.0).into());
     }
     sections.extend([

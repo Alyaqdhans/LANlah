@@ -719,6 +719,18 @@ impl Actor {
         Ok(())
     }
 
+    /// Removes everything that LANlah keeps by itself.
+    pub(super) fn remove_files(&mut self) -> Result<(), StoreError> {
+        for holding in self.store.all_holdings()? {
+            if holding.place == Whereabouts::Kept {
+                let hash = holding.hash;
+                self.give_up(holding)?;
+                self.show_content(hash)?;
+            }
+        }
+        self.measure()
+    }
+
     /// Copies something that is here to where the user wants to have it.
     pub(super) fn save_file(&mut self, of: AttachmentId, to: PathBuf) -> Result<(), StoreError> {
         let Some(attached) = self.store.attached(of)? else {
