@@ -4,6 +4,7 @@ use iced::widget::{Column, Space, container};
 use iced::{Shrink, Top};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::op::Timestamp;
 use lanlah_engine::{Outcome, Proposal};
 
 use super::INDENT;
@@ -24,7 +25,8 @@ const MEASURE: f32 = 560.0;
 pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let is_open = proposal.outcome == Outcome::Open;
+    let outcome = outcome(proposal, Timestamp::now());
+    let is_open = outcome == Outcome::Open;
     let who = if proposal.author == app.me {
         ui.say(Phrase::ProposedByYou).to_owned()
     } else {
@@ -48,9 +50,9 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
         .push(first)
         .push(rule)
         .push(Space::new().height(10.0))
-        .push(ballot(app, proposal))
+        .push(ballot(app, proposal, is_open))
         .push(Space::new().height(7.0))
-        .push(ui.paragraph(status(app, proposal), size::SMALL, colors.muted))
+        .push(ui.paragraph(status(app, proposal, outcome), size::SMALL, colors.muted))
         .align_x(ui.start())
         .max_width(MEASURE);
     if let Some(own) = stand(proposal, app.me).filter(|_| is_open && is_member(app, post)) {
@@ -76,6 +78,14 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
         .into()
 }
 
+/// How a vote stands. While it was on screen, its time may have run out.
+fn outcome(proposal: &Proposal, now: Timestamp) -> Outcome {
+    match proposal.outcome {
+        Outcome::Open if now > proposal.ends => Outcome::Expired,
+        outcome => outcome,
+    }
+}
+
 fn is_member(app: &App, post: &Post) -> bool {
     let chat = app.chats.get(&post.entry.conversation);
     chat.is_some_and(|chat| chat.info.joined)
@@ -92,7 +102,7 @@ fn stand(proposal: &Proposal, peer: PeerId) -> Option<Stand> {
     found.map(|(stand, _)| stand)
 }
 
-fn ballot<'a>(app: &'a App, proposal: &Proposal) -> Ballot<'a, Message> {
+fn ballot<'a>(app: &'a App, proposal: &Proposal, is_open: bool) -> Ballot<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let agree = proposal.agree.iter().map(|peer| (Stand::Agrees, peer));
@@ -118,20 +128,19 @@ fn ballot<'a>(app: &'a App, proposal: &Proposal) -> Ballot<'a, Message> {
         };
         (stand, tip(ui, letter, name, Side::Top))
     });
-    let is_open = proposal.outcome == Outcome::Open;
     let needed = is_open.then(|| proposal.needed());
     Ballot::new(ui, voters.collect(), needed)
 }
 
 /// How it is going, or how it went.
-fn status(app: &App, proposal: &Proposal) -> String {
+fn status(app: &App, proposal: &Proposal, outcome: Outcome) -> String {
     let ui = &app.ui;
     let lang = ui.lang;
     let count = |phrase, some: &[PeerId]| {
         let some = i18n::number(some.len() as u64);
         i18n::tell(lang, phrase, &some, &i18n::number(proposal.voters() as u64))
     };
-    match proposal.outcome {
+    match outcome {
         Outcome::Open => {
             let missing = proposal.needed().saturating_sub(proposal.agree.len());
             let ends = i18n::local(proposal.ends);
@@ -146,5 +155,38 @@ fn status(app: &App, proposal: &Proposal) -> String {
         Outcome::Accepted(_) => count(Phrase::RuleAccepted, &proposal.agree),
         Outcome::Rejected => count(Phrase::RuleRejected, &proposal.disagree),
         Outcome::Expired => ui.say(Phrase::RuleExpired).to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lanlah_engine::wire::id::OpId;
+    use lanlah_engine::wire::op::Rule;
+
+    use super::*;
+
+    #[test]
+    fn time_runs_out_on_screen_as_well() {
+        let day = |day: u64| Timestamp::from_millis(day * 86_400_000);
+        let mut proposal = Proposal {
+            id: OpId::from_bytes([1; 16]),
+            author: PeerId::from_bytes([1; 32]),
+            time: day(1),
+            rule: Rule::Keep(None),
+            ends: day(4),
+            agree: vec![PeerId::from_bytes([1; 32])],
+            disagree: Vec::new(),
+            undecided: vec![PeerId::from_bytes([2; 32])],
+            outcome: Outcome::Open,
+        };
+        assert_eq!(outcome(&proposal, day(3)), Outcome::Open);
+        assert_eq!(outcome(&proposal, day(5)), Outcome::Expired);
+        proposal.outcome = Outcome::Accepted(day(2));
+        assert_eq!(outcome(&proposal, day(5)), Outcome::Accepted(day(2)));
+        assert_eq!(
+            stand(&proposal, proposal.undecided[0]),
+            Some(Stand::Undecided)
+        );
+        assert_eq!(stand(&proposal, PeerId::from_bytes([3; 32])), None);
     }
 }
