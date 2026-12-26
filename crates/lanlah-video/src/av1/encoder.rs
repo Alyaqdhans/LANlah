@@ -36,9 +36,6 @@ const LIVE: [(&CStr, &CStr); 19] = [
     (c"matrix-coefficients", c"bt709"),
 ];
 
-/// How long a picture is shown, in microseconds. The encoder looks at the time
-/// between pictures instead, but it wants a number.
-const LENGTH: c_ulong = 16_667;
 /// Asks for a picture that does not build on others.
 const START: c_long = aom::AOM_EFLAG_FORCE_KF as c_long;
 
@@ -52,6 +49,8 @@ pub(crate) struct Encoder {
     outlet: Outlet,
     /// When the last picture was taken. Every one has to be later.
     time: Option<u64>,
+    /// How long a picture is shown, in microseconds.
+    length: c_ulong,
 }
 
 /// Turns the code of a call into a result.
@@ -169,6 +168,7 @@ impl Encoder {
             tables: Tables::new(recipe.size, colours),
             outlet,
             time: None,
+            length: length(recipe.rate as f32),
         })
     }
 
@@ -200,6 +200,11 @@ impl Encoder {
             });
         }
     }
+}
+
+/// How long a picture is shown, in microseconds. This decides how large it may be.
+fn length(rate: f32) -> c_ulong {
+    (1e6 / rate.max(1.0)) as c_ulong
 }
 
 const fn kilobits(bits: u32) -> u32 {
@@ -245,7 +250,7 @@ impl Encode for Encoder {
                 &raw mut *self.context,
                 &raw const picture,
                 time as i64,
-                LENGTH,
+                self.length,
                 flags,
             )
         };
@@ -254,7 +259,11 @@ impl Encode for Encoder {
         Ok(true)
     }
 
-    fn set_bits(&mut self, bits: u32) -> Result<(), VideoError> {
+    fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError> {
+        self.length = length(rate);
+        if kilobits(bits) == self.settings.rc_target_bitrate {
+            return Ok(());
+        }
         self.recipe.bits = bits;
         self.settings.rc_target_bitrate = kilobits(bits);
         // SAFETY: The library copies the settings.

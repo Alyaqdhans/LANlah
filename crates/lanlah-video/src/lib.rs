@@ -13,6 +13,7 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod mood;
+mod pace;
 mod picture;
 mod scenery;
 mod studio;

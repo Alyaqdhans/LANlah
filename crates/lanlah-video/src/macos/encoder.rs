@@ -103,7 +103,8 @@ impl Encode for Encoder {
         result
     }
 
-    fn set_bits(&mut self, bits: u32) -> Result<(), VideoError> {
+    fn set_budget(&mut self, bits: u32, _rate: f32) -> Result<(), VideoError> {
+        // The system finds out from the times of the pictures how many there are.
         self.recipe.bits = bits;
         match &self.inner {
             Some(inner) => inner.set_bits(bits),

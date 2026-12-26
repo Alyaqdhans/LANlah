@@ -86,8 +86,9 @@ pub(crate) trait Encode {
     /// for it.
     fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError>;
 
-    /// Changes how many bits per second there are.
-    fn set_bits(&mut self, bits: u32) -> Result<(), VideoError>;
+    /// Changes how many bits per second there are, and how many pictures per second
+    /// really share them.
+    fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError>;
 }
 
 /// Decodes pictures.
@@ -418,7 +419,7 @@ mod tests {
             // The first picture is larger than all others.
             run(&mut encoder);
             let many = run(&mut encoder);
-            encoder.set_bits(1_000_000).unwrap();
+            encoder.set_budget(1_000_000, 30.0).unwrap();
             run(&mut encoder);
             let few = run(&mut encoder);
             // In one second.

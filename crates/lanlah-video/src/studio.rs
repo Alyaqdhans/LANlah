@@ -19,6 +19,7 @@ use crate::codec::{self, Content, Encode, Encoded, Image, Outlet, Recipe, VideoE
 use crate::fidelity::{Fidelity, Tailor};
 use crate::format::{Format, Formats};
 use crate::mood::Mood;
+use crate::pace::Pace;
 use crate::picture::Size;
 
 /// How many layers there can be.
@@ -32,8 +33,8 @@ const TOUCHES: u32 = 6;
 const TOUCH: Duration = Duration::from_millis(120);
 /// Bits per second until it is known what is shown.
 const ANYTHING: u32 = 20_000_000;
-/// An encoder is told about a new number of bits when it differs by this share.
-const NOTICEABLE: f64 = 0.06;
+/// An encoder is told when there are this much more or less bits for a picture.
+const NOTICEABLE: f32 = 0.06;
 /// How often the graphics adapter may fail before the processor does everything.
 const CHANCES: u32 = 3;
 
@@ -188,6 +189,9 @@ struct Layer {
     /// Counts the pictures over all encoders.
     number: Arc<AtomicU32>,
     audit: Audit,
+    pace: Pace,
+    /// Bits for a single picture, as the encoder was told.
+    share: f32,
 }
 
 struct Worker {
@@ -271,6 +275,8 @@ impl Worker {
                             wants_start: true,
                             number: Arc::default(),
                             audit: Audit::new(Instant::now()),
+                            pace: Pace::default(),
+                            share: 0.0,
                         });
                     }
                     (_, None) => *layer = None,
@@ -377,6 +383,8 @@ impl Layer {
         start: Instant,
         report: &Report,
     ) -> Result<(), VideoError> {
+        let rate = self.pace.step(Instant::now(), recipe.rate);
+        let share = recipe.bits as f32 / rate;
         let bits = self.recipe.bits;
         let is_same =
             Recipe { bits, ..recipe } == self.recipe && self.formats == self.order.formats;
@@ -386,12 +394,13 @@ impl Layer {
         }
         let usable = self.encoder.as_mut().filter(|_| is_same && !is_stubborn);
         if let Some(encoder) = usable {
-            if (f64::from(recipe.bits) / f64::from(bits) - 1.0).abs() <= NOTICEABLE {
+            if (share / self.share - 1.0).abs() <= NOTICEABLE {
                 return Ok(());
             }
-            match encoder.set_bits(recipe.bits) {
+            match encoder.set_budget(recipe.bits, rate) {
                 Ok(()) => {
                     self.recipe.bits = recipe.bits;
+                    self.share = share;
                     return Ok(());
                 }
                 // A new encoder starts with the right number.
@@ -425,6 +434,7 @@ impl Layer {
             }));
         });
         self.recipe = recipe;
+        self.share = recipe.bits as f32 / recipe.rate.max(1) as f32;
         self.wants_start = true;
         self.encoder = Some(codec::encoder(recipe, self.formats, has_help, outlet)?);
         Ok(())

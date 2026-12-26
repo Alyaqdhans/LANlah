@@ -124,7 +124,11 @@ impl Encode for Encoder {
         result
     }
 
-    fn set_bits(&mut self, bits: u32) -> Result<(), VideoError> {
+    fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError> {
+        // Encoders share the bits among all pictures there could be, and that number
+        // cannot be changed any more.
+        let share = self.recipe.rate as f32 / rate.max(1.0);
+        let bits = (f64::from(bits) * f64::from(share.max(1.0))) as u32;
         self.recipe.bits = bits;
         let Some(inner) = &self.inner else {
             return Ok(());
