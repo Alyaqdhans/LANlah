@@ -39,10 +39,11 @@ impl Told {
 }
 
 impl Actor {
-    pub(super) fn watch_first(&mut self) -> Result<(), StoreError> {
-        // What was known before does not have to be told again.
+    /// Goes on with what was known about the clock when LANlah was closed.
+    pub(super) fn correct_first(&mut self) -> Result<(), StoreError> {
+        // That does not have to be told again.
         self.told.own = (self.clock.shift() != 0).then(|| -self.clock.shift());
-        self.correct_dates()
+        self.store.correct_dates().map(drop)
     }
 
     /// Looks whether somebody has set the clock of this computer.

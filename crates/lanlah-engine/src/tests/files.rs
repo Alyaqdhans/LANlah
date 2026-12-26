@@ -8,6 +8,7 @@ use lanlah_wire::id::OpId;
 use lanlah_wire::op::Attachment;
 
 use super::*;
+use crate::settings::Fetch;
 use crate::{Draft, FileInfo, FileState, FileTrouble, Standing, Whereabouts};
 
 /// Something that cannot be made smaller, and that is different for every `seed`.
@@ -461,6 +462,38 @@ fn whatever_cannot_be_sent_says_why() {
     alice.keeps(&["x.bin"]);
     alice.send(Command::Detach(2));
     alice.keeps(&[]);
+}
+
+#[test]
+fn what_an_older_version_did_not_fetch_comes_after_the_update() {
+    let clients = ["Alice", "Bob"].map(|name| {
+        // An older version does not fetch anything.
+        Client::with(name, |settings| settings.files.fetch = Fetch::Nothing)
+    });
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let content = noise(3, 300_000);
+    let path = write(desk.path(), "map.png", &content);
+    let of = first(alice.share(chat, &[&path]));
+    assert_eq!(bob.receives_files().id, of.message);
+    bob.engine.take().unwrap().quit();
+
+    // This is what is left of the history if version 0.4 has written it.
+    let history = Paths::within(bob.home.path()).history();
+    let history = rusqlite::Connection::open(history).unwrap();
+    let older = "DROP TABLE attachment; DROP TABLE content; DROP TABLE standing;
+        DROP TABLE clock; DROP INDEX op_by_date; DROP INDEX op_guessed;
+        ALTER TABLE op DROP COLUMN date; ALTER TABLE op DROP COLUMN is_guess;
+        ALTER TABLE conversation DROP COLUMN active; PRAGMA user_version = 2;";
+    history.execute_batch(older).unwrap();
+    drop(history);
+    bob.settings.files.fetch = Fetch::Everything;
+    let mut bob = Client::open(bob.home, bob.settings);
+    let is_waiting = |info: &FileInfo| matches!(info.state, FileState::Waiting(_));
+    bob.file(of, is_waiting);
+    bob.meet(&alice);
+    let (here, _) = bob.gets(of);
+    assert_eq!(fs::read(here).unwrap(), content);
 }
 
 /// `cargo test --profile fast -p lanlah-engine speed_between -- --ignored --show-output`, with

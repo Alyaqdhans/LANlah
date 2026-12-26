@@ -258,19 +258,7 @@ impl Actor {
         mut cues: mpsc::UnboundedReceiver<Cue>,
         mut reports: mpsc::UnboundedReceiver<Report>,
     ) {
-        let result = self.watch_first();
-        self.check(result);
-        let result = self.resume_files();
-        self.check(result);
-        let conversations = self.store.conversations();
-        let conversations = self.check(conversations).unwrap_or_default();
-        self.emit(Event::Ready(Box::new(Ready {
-            me: self.me,
-            port: self.mesh.port(),
-            people: self.people.values().cloned().collect(),
-            conversations,
-            clock: self.clock.clone(),
-        })));
+        self.open_up();
         loop {
             let wake = self
                 .gossip
@@ -329,6 +317,29 @@ impl Actor {
             self.check(result);
         }
         self.mesh.quit().await;
+    }
+
+    /// Gets everything ready and says so. Interfaces rely on that being the first thing they
+    /// hear, so whatever else there is to say has to wait until then.
+    fn open_up(&mut self) {
+        let dates = self.correct_first();
+        let files = self.resume_files();
+        let (conversations, listed) = match self.store.conversations() {
+            Ok(conversations) => (conversations, Ok(())),
+            Err(error) => (Vec::new(), Err(error)),
+        };
+        self.emit(Event::Ready(Box::new(Ready {
+            me: self.me,
+            port: self.mesh.port(),
+            people: self.people.values().cloned().collect(),
+            conversations,
+            clock: self.clock.clone(),
+        })));
+        for result in [dates, files, listed] {
+            self.check(result);
+        }
+        let result = self.take_over_files();
+        self.check(result);
     }
 
     fn emit(&self, event: Event) {

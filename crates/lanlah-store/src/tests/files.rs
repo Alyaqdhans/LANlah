@@ -294,7 +294,9 @@ fn what_an_older_version_could_not_read_appears_after_the_update() {
         .unwrap();
     drop(store);
 
-    let store = Store::open(&path, alice.id()).unwrap();
+    let mut store = Store::open(&path, alice.id()).unwrap();
+    assert_eq!(store.taken_over(), [known.id(), unknown.id()]);
+    assert_eq!(store.taken_over(), []);
     let of = |op: &Op| AttachmentId {
         message: op.id(),
         position: 0,

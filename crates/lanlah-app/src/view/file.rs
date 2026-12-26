@@ -108,11 +108,24 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
         );
         is_fine || is_quiet(*of)
     };
+    let is_away = |of: AttachmentId| {
+        let info = app.files.info(of);
+        author != app.me && info.is_some_and(|info| info.state == FileState::Away)
+    };
+    // Nobody wants to get several pictures one by one.
+    let away = pictures.iter().map(|(of, _)| *of).filter(|of| is_away(*of));
+    let away: Vec<_> = away.filter(|_| !is_alone).collect();
     // Whatever has to be said about one of them would be lost among several.
-    let words = pictures.iter().filter(|(of, _)| !is_fine(of));
-    let words: Vec<_> = words
+    let words = pictures
+        .iter()
+        .filter(|(of, _)| !is_fine(of) && !away.contains(of));
+    let mut words: Vec<_> = words
         .map(|(of, file)| remarks(app, *of, file, author, side))
         .collect();
+    if !away.is_empty() {
+        let fetch = Message::Files(Action::FetchAll(away));
+        words.push(word(ui, Phrase::Download, fetch));
+    }
     let pictures = pictures.into_iter();
     let pictures: Vec<_> = pictures
         .filter_map(|(of, file)| picture::among_messages(app, of, file, is_alone, side))

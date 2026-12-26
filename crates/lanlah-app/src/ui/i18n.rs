@@ -148,6 +148,8 @@ phrases! {
     FilePaused: "Paused at {a} of {b}", "متوقف عند {a} من {b}";
     Of: "{a} of {b}", "{a} من {b}";
     TimeLeft: "{a} left", "بقي {a}";
+    NoFiles: "Files can only be seen with a newer version of LANlah. Still without it: {a}",
+        "لا تُرى الملفات إلا بإصدار أحدث من LANlah، ولا يزال من دونه: {a}";
     AlmostThere: "It has arrived, and the system is checking it", "وصل، والنظام يتحقق منه الآن";
     FileGone: "It is not here any more", "لم يعد موجودًا هنا";
     OriginalGone: "The original is not where it was, so nobody can get it", "لم يعد الأصل في مكانه، فلا يستطيع أحد الحصول عليه";

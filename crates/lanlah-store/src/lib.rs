@@ -205,6 +205,8 @@ pub struct Store {
     usual: Option<Keep>,
     clock: Clock,
     tidying: Tidying,
+    /// Messages with files from before anything was known about files.
+    taken_over: Vec<OpId>,
 }
 
 /// What everything has to know that applies operations.
@@ -251,6 +253,7 @@ impl Store {
         db.busy_timeout(Duration::from_secs(5))?;
         db.set_prepared_statement_cache_capacity(128);
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let mut taken_over = Vec::new();
         match version {
             0 => {
                 let tx = db.transaction()?;
@@ -258,8 +261,8 @@ impl Store {
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
-            1 => migrate::from_1(&mut db, me)?,
-            2 => migrate::from_2(&mut db, me)?,
+            1 => taken_over = migrate::from_1(&mut db, me)?,
+            2 => taken_over = migrate::from_2(&mut db, me)?,
             SCHEMA_VERSION => {}
             _ => return Err(StoreError::TooNew),
         }
@@ -270,7 +273,14 @@ impl Store {
             usual: None,
             clock: Clock::default(),
             tidying: Tidying::default(),
+            taken_over,
         })
+    }
+
+    /// Messages with files that were written down by a version that did not know what to do
+    /// with those. There are only some at the first start after an update, and only once.
+    pub fn taken_over(&mut self) -> Vec<OpId> {
+        std::mem::take(&mut self.taken_over)
     }
 
     /// Goes by another clock than that of the computer.

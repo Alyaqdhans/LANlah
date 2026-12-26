@@ -237,6 +237,9 @@ pub enum Notice {
     ShowFailed(VideoError),
     /// Others see what the user shows, but they do not hear it.
     ShowSilent(Trouble),
+    /// These people use a version of LANlah that does not show files, and the user has just
+    /// sent one.
+    NoFiles(Vec<PeerId>),
     /// Somebody has missed a large file of the user and asks for it.
     FileWanted(PeerId, FileNote),
     /// Somebody sends a file again that the user has asked for, or does not want to.

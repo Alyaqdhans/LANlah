@@ -93,6 +93,8 @@ pub(crate) enum Action {
     Reveal(AttachmentId),
     /// Fetches something, or goes on with it. Asks the user where to put it if they want that.
     Fetch(AttachmentId),
+    /// Fetches several things to wherever that is usual.
+    FetchAll(Vec<AttachmentId>),
     /// Fetches something to a certain place.
     FetchTo(AttachmentId, PathBuf),
     /// Copies something that is here to another place.
@@ -388,6 +390,7 @@ impl App {
                 }
                 self.send(fetch(of));
             }
+            Action::FetchAll(all) => all.into_iter().for_each(|of| self.send(fetch(of))),
             Action::FetchTo(of, path) => self.send(Command::Fetch {
                 of,
                 to: Some(path),
@@ -593,6 +596,12 @@ impl App {
         let about =
             |note: &FileNote| Message::OpenAt(note.conversation, note.of.message, note.place);
         let (tone, text, target) = match notice {
+            Notice::NoFiles(peers) => {
+                let names: Vec<String> = peers.iter().map(|peer| self.name(*peer)).collect();
+                let names = i18n::list(lang, &names);
+                let text = self.ui.say(Phrase::NoFiles).replace("{a}", &names);
+                (Tone::Bad, text, None)
+            }
             Notice::FileWanted(peer, note) => {
                 let text = i18n::tell(lang, Phrase::FileWanted, &self.name(peer), &note.name);
                 (Tone::Good, text, Some(about(&note)))

@@ -2369,6 +2369,7 @@ dependencies = [
  "lanlah-wire",
  "postcard",
  "proptest",
+ "rusqlite",
  "rustix 1.1.7",
  "serde",
  "tempfile",

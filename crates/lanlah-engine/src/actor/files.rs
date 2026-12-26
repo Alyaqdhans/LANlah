@@ -46,6 +46,8 @@ pub(super) struct Memory {
     seekers: VecDeque<(PeerId, AttachmentId)>,
     /// When somebody is looked for again who has what is missing.
     seek: Option<Instant>,
+    /// Whose version does not show files, as far as the user has been told.
+    blind: HashSet<PeerId>,
 }
 
 impl Memory {
@@ -142,6 +144,22 @@ impl Actor {
         }
         if !attachments.is_empty() {
             self.tidy_soon();
+            self.warn_of_old_versions(conversation)?;
+        }
+        Ok(())
+    }
+
+    /// Some of those who are there may not see that there is a file. The user hears about
+    /// everybody once.
+    fn warn_of_old_versions(&mut self, conversation: ConversationId) -> Result<(), StoreError> {
+        let mut blind = self.members(conversation)?;
+        blind.retain(|peer| {
+            let session = self.sessions.get(peer);
+            session.is_some_and(|session| session.is_greeted() && !session.takes_files())
+                && self.memory.blind.insert(*peer)
+        });
+        if !blind.is_empty() {
+            self.emit(Event::Notice(Notice::NoFiles(blind)));
         }
         Ok(())
     }
@@ -928,6 +946,12 @@ impl Actor {
         let hashes = holdings.iter().map(|holding| holding.hash);
         self.depot.tidy(paths.collect(), hashes.collect());
         Ok(())
+    }
+
+    /// Files whose messages have arrived before an update come now, as if they were new.
+    pub(super) fn take_over_files(&mut self) -> Result<(), StoreError> {
+        let messages = self.store.taken_over();
+        self.consider(&messages)
     }
 
     /// Lets everything come to a stop, so that it can go on after the next start.
