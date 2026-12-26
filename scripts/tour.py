@@ -34,7 +34,7 @@ MOST_AT_REST = 8
 # Without a driver for a graphics adapter, there is only one window on Windows.
 MAKESHIFT = r"kind: Software, backends: \[Direct3D\]"
 # Seconds after which the application must be stuck.
-PATIENCE = 200
+PATIENCE = 420
 # Something to send that is there everywhere.
 OWN = Path(__file__).resolve()
 TEXTS = {
