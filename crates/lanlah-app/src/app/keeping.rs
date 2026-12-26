@@ -6,7 +6,9 @@ use iced::Task;
 use lanlah_engine::settings::Files;
 use lanlah_engine::wire::id::{ConversationId, OpId};
 use lanlah_engine::wire::op::Rule;
-use lanlah_engine::{Command, Content, Entry, Event, Keep, Outcome, Rules, Stored, Version};
+use lanlah_engine::{
+    Command, Content, Entry, Event, Keep, Origin, Outcome, Rules, Stored, Version,
+};
 
 use super::chat::Check;
 use super::dialog::{self, Question, Topic};
@@ -32,6 +34,8 @@ pub(crate) enum Action {
 pub(crate) struct State {
     /// What a message has said until now, oldest first.
     pub(crate) versions: Option<(OpId, Vec<Version>)>,
+    /// Where the message comes from that the user wanted to know about last.
+    pub(crate) origin: Option<Origin>,
     /// How much room everything takes.
     pub(crate) stored: Option<Stored>,
     /// Whether something has changed since that was found out, or since a conversation was
@@ -200,6 +204,7 @@ impl App {
             Event::Versions(message, versions) => {
                 self.keeping.versions = Some((message, versions));
             }
+            Event::Origin(origin) => self.keeping.origin = Some(*origin),
             Event::Stored(stored) => self.keeping.stored = Some(*stored),
             other => return Err(other),
         }

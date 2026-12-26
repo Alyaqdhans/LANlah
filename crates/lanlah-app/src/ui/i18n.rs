@@ -436,6 +436,38 @@ phrases! {
     ProposeLargeHint: "Files from this size on only go to whoever is on the line. The others have to ask for them. More than half of you have to agree within three days.",
         "الملفات من هذا الحجم فأكثر تصل فقط إلى من هم على الخط، وعلى الآخرين طلبها. يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام.";
     EarlierVersions: "What it said before", "ما كُتب سابقًا";
+    OriginTitle: "Where it comes from", "من أين جاءت";
+    OriginNumber: "of {a} in this conversation", "من {a} في هذه المحادثة";
+    OriginGenuine: "Signed by {a}. Nobody has changed anything since.",
+        "وقّعها {a}، ولم يغيّر أحد فيها شيئًا منذ ذلك الحين.";
+    OriginForged: "The signature does not fit. {a} has not written it like that.",
+        "التوقيع غير مطابق، فلم يكتبها {a} بهذا الشكل.";
+    OriginDeleted: "It was deleted, so there is nothing left that could be checked.",
+        "حُذفت، فلم يبقَ منها ما يمكن التحقق منه.";
+    WrittenAt: "Written", "كُتبت";
+    ArrivedAt: "Arrived", "وصلت";
+    AtOnce: "at once", "فورًا";
+    Later: "{a} later", "بعد {a}";
+    HandedOverBy: "Handed over by", "سلّمها";
+    OwnNumber: "Number among theirs", "ترتيبها بين ما كتبه صاحبها";
+    EntriesSince: "Entries since then", "المدخلات منذ ذلك الحين";
+    SizeOnTheWay: "Size on the way", "حجمها أثناء النقل";
+    BuildsOn: "Builds on", "تستند إلى";
+    NotHereAnyMore: "Not here any more", "لم تعد هنا";
+    OnlyAChange: "changed something", "غيّر شيئًا";
+    Fingerprint: "Fingerprint (BLAKE3)", "البصمة (BLAKE3)";
+    Signature: "Signature (Ed25519)", "التوقيع (Ed25519)";
+    VotesTitle: "Who has voted, and when", "من صوّت، ومتى";
+    VoteAgrees: "agrees", "موافق";
+    VoteDisagrees: "disagrees", "غير موافق";
+    HasNotVoted: "has not voted", "لم يصوّت";
+    VotesNeeded: "Have to agree", "يجب أن يوافق";
+    VoteEnds: "Ends", "ينتهي";
+    GiversTitle: "What comes from whom", "ماذا يأتي وممن";
+    GiversDone: "Everything is here.", "كل شيء هنا.";
+    Everything: "Show everything technical right away", "إظهار كل التفاصيل التقنية مباشرة";
+    EverythingHint: "Numbers, fingerprints, formats and speeds, wherever there are any. Otherwise, they are one press away.",
+        "الأرقام والبصمات والصيغ والسرعات أينما وُجدت. وإلا فهي على بُعد ضغطة واحدة.";
     Chain: "Chain", "السلسلة";
     ChainLength: "length of the chain", "طول السلسلة";
     ChainWhole: "It is unbroken. Everybody signs what they write and names what was there before, so nobody can change, remove or slip in anything without the others noticing.",
@@ -877,6 +909,8 @@ pub(crate) enum Counted {
     Viewers,
     NewMessages,
     Messages,
+    /// Messages and everything else that happens in a conversation.
+    Entries,
     Files,
     /// People that something comes from.
     Sources,
@@ -939,6 +973,10 @@ impl Counted {
             Self::Messages => (
                 ["1 message", "{} messages"],
                 ["رسالة واحدة", "رسالتان", "{} رسائل", "{} رسالة", "{} رسالة"],
+            ),
+            Self::Entries => (
+                ["1 entry", "{} entries"],
+                ["مدخل واحد", "مدخلان", "{} مدخلات", "{} مدخلًا", "{} مدخل"],
             ),
             Self::Files => (
                 ["1 file", "{} files"],
@@ -1260,6 +1298,21 @@ pub(crate) fn moment(
         _ => day_within(lang, time, now),
     };
     format!("{day}{} {}", lang.pick(",", "،"), embed(&of_day))
+}
+
+/// The time of day as exactly as anybody knows it. It looks the same everywhere.
+pub(crate) fn to_the_millisecond(time: &ZonedDateTime) -> String {
+    let (hour, minute, second) = (time.hour(), time.minute(), time.second());
+    format!(
+        "{hour:02}:{minute:02}:{second:02}.{:03}",
+        time.millisecond()
+    )
+}
+
+/// When something happened, with the day.
+pub(crate) fn exactly(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> String {
+    let of_day = isolate(&to_the_millisecond(time));
+    format!("{}{} {of_day}", day(lang, time, now), lang.pick(",", "،"))
 }
 
 /// When something happened, as short as possible: the time today, otherwise the

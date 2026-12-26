@@ -14,6 +14,7 @@ mod home;
 mod keeping;
 mod keys;
 mod menus;
+mod origin;
 mod picture;
 mod post;
 mod proposal;

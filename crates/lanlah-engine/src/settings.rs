@@ -174,6 +174,8 @@ pub struct Appearance {
     pub clock: Clock,
     /// Let things glide instead of arriving at once.
     pub motion: bool,
+    /// Show everything that is technical from the start, and not only when somebody asks.
+    pub details: bool,
 }
 
 impl Appearance {
@@ -192,6 +194,7 @@ impl Default for Appearance {
             density: Density::default(),
             clock: Clock::default(),
             motion: true,
+            details: false,
         }
     }
 }

@@ -94,7 +94,7 @@ fn judge(past: &Past) -> Verdict {
 }
 
 /// Bytes per second as people read them.
-fn speed(bytes: u64) -> String {
+pub(super) fn speed(bytes: u64) -> String {
     let bits = bytes as f64 * 8.0;
     i18n::isolate(&if bits >= 99.5e6 {
         format!("{:.0} Mbit/s", bits / 1e6)

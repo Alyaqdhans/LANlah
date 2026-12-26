@@ -776,6 +776,8 @@ mod tests {
             },
             pinned: false,
             reactions: Vec::new(),
+            seq: 1,
+            arrival: None,
         }
     }
 
@@ -991,7 +993,7 @@ mod tests {
         let progress = |done| Progress {
             done,
             total: 900,
-            from: vec![FRIEND],
+            from: Vec::new(),
         };
         chat.expect_news();
         chat.catching_up = Some(progress(0));

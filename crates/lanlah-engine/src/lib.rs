@@ -38,9 +38,9 @@ pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Troubl
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
 pub use lanlah_store::{
-    Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep, Kind, Knot, Original,
-    Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Standing, Usage, Version,
-    Whereabouts, fold,
+    Arrival, Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep, Kind, Knot,
+    Origin, Original, Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Rules,
+    Standing, Tie, Tied, Usage, Version, Vote, Whereabouts, fold,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,
@@ -48,7 +48,7 @@ pub use lanlah_video::{
 };
 pub use lanlah_wire as wire;
 
-pub use crate::backlog::Progress;
+pub use crate::backlog::{Giver, Progress};
 pub use crate::command::{Command, Part};
 pub use crate::depot::{FileTrouble, Way};
 pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};

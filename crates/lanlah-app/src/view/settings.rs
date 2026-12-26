@@ -392,6 +392,13 @@ fn appearance(app: &App) -> Sections<'_> {
             look.motion,
             Change::Motion,
         ),
+        toggle(
+            ui,
+            Phrase::Everything,
+            Some(Phrase::EverythingHint),
+            look.details,
+            Change::Everything,
+        ),
     ]
 }
 

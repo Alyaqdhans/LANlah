@@ -8,7 +8,9 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Kind, Progress};
 
-use super::{INDENT, conversation_letter, details, field, file, post, show, sidebar, text, voice};
+use super::{
+    INDENT, conversation_letter, details, field, file, origin, post, show, sidebar, text, voice,
+};
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files};
 use crate::ui::block::Block;
@@ -342,10 +344,7 @@ fn progress(app: &App, progress: &Progress) -> String {
     let ui = &app.ui;
     let (done, total) = (i18n::number(progress.done), i18n::number(progress.total));
     let count = i18n::tell(ui.lang, Phrase::CatchingUp, &done, &total);
-    // Somebody who wants to appear offline still helps, but that is their secret.
-    let is_known = |peer: &&PeerId| app.availability_of(**peer).is_some();
-    let names = progress.from.iter().filter(is_known);
-    let names: Vec<String> = names.map(|peer| app.name(*peer)).collect();
+    let names = origin::names(app, progress);
     if names.is_empty() {
         return count;
     }
@@ -383,7 +382,17 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         .size(size::TINY + 0.5)
         .color(color)
         .fill(ui.start());
+    let line: Element<'a, Message> = if chat.catching_up.is_some() {
+        let menu = Menu::Givers(chat.info.id);
+        let open = move |area| Message::OpenMenu(menu.clone(), Place::Beside(area));
+        let line = Tile::new(line, Look::word(&ui.colors)).on_press_at(open);
+        tip(ui, line, ui.say(Phrase::GiversTitle), Side::Top)
+    } else {
+        line.into()
+    };
     container(line)
+        .align_x(ui.start())
+        .width(Fill)
         .height(BELOW)
         .padding(ui.pad(8.0, EDGE, 0.0, INDENT))
         .into()

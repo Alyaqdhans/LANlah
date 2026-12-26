@@ -7,7 +7,7 @@ use lanlah_engine::wire::op::Body;
 use lanlah_engine::{Content, Quote, Reaction};
 
 use super::text::Hand;
-use super::{INDENT, file, proposal};
+use super::{INDENT, file, origin, proposal};
 use crate::app::chat::{Chat, Post, gist};
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, raised, tip};
@@ -103,7 +103,7 @@ fn body<'a>(
             }
         }
     }
-    body
+    body.extend(origin::trace(app, entry))
 }
 
 /// Something the user has said. It hangs on a small line of its own.

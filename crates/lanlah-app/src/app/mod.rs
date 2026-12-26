@@ -124,6 +124,12 @@ pub(crate) enum Menu {
     Pinned,
     /// What a message has said until now.
     Versions(OpId),
+    /// Where a message comes from.
+    Origin(OpId),
+    /// Who hands over what a conversation lacks.
+    Givers(ConversationId),
+    /// Who has voted on a proposal, and when.
+    Votes(OpId),
     /// What holds a conversation together.
     Chain(ConversationId),
     /// For how long messages of a conversation are kept.
@@ -896,7 +902,13 @@ impl App {
                 crate::remote::Order::Away(percent) => {
                     let mut from: Vec<_> = self.people.values().collect();
                     from.sort_by_cached_key(|person| person.profile.name.clone());
-                    let from = from.into_iter().rev().take(2).map(|person| person.id);
+                    let from = from.into_iter().rev().take(2);
+                    let from = from.zip(1..).map(|(person, number)| lanlah_engine::Giver {
+                        peer: person.id,
+                        count: 400 * number,
+                        bytes: 92_000 * number,
+                        speed: 310_000 * number,
+                    });
                     let progress = percent.map(|percent| lanlah_engine::Progress {
                         done: 1204 * percent / 100,
                         total: 1204,
@@ -1576,6 +1588,10 @@ impl App {
             }
             Menu::Versions(message) => {
                 self.send(Command::LoadVersions(message));
+                release_focus()
+            }
+            Menu::Origin(message) => {
+                self.send(Command::LoadOrigin(message));
                 release_focus()
             }
             // The selection that the menu is about has to stay visible.

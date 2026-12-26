@@ -156,7 +156,7 @@ pub(crate) fn apply(db: &Connection, scope: &Scope, op: &Op) -> Result<Change> {
     let date = dates::find(db, scope, op)?;
     let place = place_of(db, op, date)?;
     let kind = judge(db, place, op)?;
-    let row = log::write(db, place, op, kind, date)?;
+    let row = log::write(db, scope, place, op, kind, date)?;
     db.prepare_cached(
         "UPDATE conversation SET latest = MAX(latest, ?2), active = MAX(active, ?3) WHERE n = ?1",
     )?

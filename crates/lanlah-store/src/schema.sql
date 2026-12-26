@@ -87,7 +87,11 @@ CREATE TABLE op (
     -- Whether it names those before it. Versions before 0.4.0 did not.
     is_linked    INTEGER NOT NULL,
     tail         BLOB    NOT NULL,
-    signature    BLOB    NOT NULL
+    signature    BLOB    NOT NULL,
+    -- When it arrived here, and who has handed it over. NULL for what was written here, and
+    -- for everything that is older than version 0.6.0, see `add_columns` in migrate.rs.
+    arrived      INTEGER,
+    via          INTEGER
 ) STRICT;
 
 CREATE UNIQUE INDEX op_by_id ON op (id);

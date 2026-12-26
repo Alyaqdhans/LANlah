@@ -530,6 +530,11 @@ impl Actor {
                 let versions = self.store.versions(message)?;
                 self.emit(Event::Versions(message, versions));
             }
+            Command::LoadOrigin(message) => {
+                if let Some(origin) = self.store.origin(message)? {
+                    self.emit(Event::Origin(Box::new(origin)));
+                }
+            }
             Command::Measure => self.measure()?,
             Command::Typing(conversation) => {
                 if self.settings.chat.typing_notices {

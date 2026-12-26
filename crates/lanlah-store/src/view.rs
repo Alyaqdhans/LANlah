@@ -7,7 +7,7 @@ use lanlah_wire::op::{Attachment, Body, Message, Rule, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::log::{conversation_row, kind, known_peer};
-use crate::{Proposal, Result, Store, StoreError, search, votes};
+use crate::{Arrival, Proposal, Result, Store, StoreError, search, votes};
 
 /// Characters kept of a message when it is quoted or previewed.
 const EXCERPT: usize = 120;
@@ -15,11 +15,11 @@ const EXCERPT: usize = 120;
 /// Columns every timeline query selects, in the order [`Raw::read`] reads them.
 const ENTRY: &str = "op.n, op.id, conversation.id, peer.id, op.time,
     COALESCE(op.date, op.time), op.kind, op.tail, edit.tail, COALESCE(state.deleted, 0),
-    COALESCE(state.pinned, 0), op.conversation";
+    COALESCE(state.pinned, 0), op.conversation, op.seq, op.arrived, via.id";
 /// Where they come from. Everything that is shown is of a kind above zero.
 const FROM: &str = "op JOIN conversation ON conversation.n = op.conversation
     JOIN peer ON peer.n = op.author LEFT JOIN state ON state.message = op.n
-    LEFT JOIN op AS edit ON edit.n = state.edit";
+    LEFT JOIN op AS edit ON edit.n = state.edit LEFT JOIN peer AS via ON via.n = op.via";
 
 /// What kind of conversation it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +219,10 @@ pub struct Entry {
     pub pinned: bool,
     /// Reactions, in order of first use.
     pub reactions: Vec<Reaction>,
+    /// Its number among everything that its author has done in this conversation.
+    pub seq: u64,
+    /// How it got here. Nothing if it was written here, or if nobody knows.
+    pub arrival: Option<Arrival>,
 }
 
 /// An entry as stored, before quotes and reactions are looked up.
@@ -235,6 +239,9 @@ struct Raw {
     deleted: bool,
     pinned: bool,
     conversation_row: i64,
+    seq: i64,
+    arrived: Option<i64>,
+    via: Option<[u8; 32]>,
 }
 
 impl Raw {
@@ -252,6 +259,9 @@ impl Raw {
             deleted: row.get(9)?,
             pinned: row.get(10)?,
             conversation_row: row.get(11)?,
+            seq: row.get(12)?,
+            arrived: row.get(13)?,
+            via: row.get(14)?,
         })
     }
 
@@ -274,7 +284,7 @@ fn names(message: &Message) -> Vec<String> {
     files.map(|file| file.name.clone()).collect()
 }
 
-fn excerpt(text: &str) -> String {
+pub(crate) fn excerpt(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .take(EXCERPT)
@@ -764,6 +774,8 @@ impl Store {
             content,
             pinned: raw.pinned,
             reactions: self.reactions(raw.row)?,
+            seq: raw.seq as u64,
+            arrival: Arrival::read(raw.arrived, raw.via),
         })
     }
 

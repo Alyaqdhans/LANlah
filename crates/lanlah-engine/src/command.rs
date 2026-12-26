@@ -183,6 +183,8 @@ pub enum Command {
     Audit(ConversationId),
     /// Load what a message has said until now.
     LoadVersions(OpId),
+    /// Find out where a message comes from, and what holds it in its place.
+    LoadOrigin(OpId),
     /// Find out how much room everything takes.
     Measure,
     /// The user is writing in a conversation.
