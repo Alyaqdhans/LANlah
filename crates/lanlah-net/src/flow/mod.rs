@@ -27,7 +27,7 @@ mod steady;
 mod tests;
 
 pub use courier::{Backlog, Parcel};
-pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Order, PARCEL};
+pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Turn};
 pub use director::{Cut, Director, LAYERS, Place};
 pub(crate) use meter::Meter;
 pub(crate) use pilot::Pilot;
