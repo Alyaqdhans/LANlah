@@ -40,7 +40,7 @@ pub use lanlah_pictures as pictures;
 pub use lanlah_store::{
     Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep, Kind, Knot, Original,
     Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Standing, Usage, Version,
-    Whereabouts,
+    Whereabouts, fold,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,

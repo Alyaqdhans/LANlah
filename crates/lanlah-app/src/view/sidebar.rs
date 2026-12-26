@@ -8,7 +8,7 @@ use iced::Fill;
 use iced::widget::{Column, container};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Content, Entry, Interest, Kind, Person};
+use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
 
 use super::{
     COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, standing,
@@ -409,8 +409,8 @@ fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
 }
 
 fn results<'a>(app: &'a App, query: &str) -> Vec<Row<'a>> {
-    let query = query.to_lowercase();
-    let matches = |name: &str| name.to_lowercase().contains(&query);
+    let query = fold(query);
+    let matches = |name: &str| fold(name).contains(&query);
 
     let mut rows: Vec<Row<'a>> = Vec::new();
     let chats = app.conversations();

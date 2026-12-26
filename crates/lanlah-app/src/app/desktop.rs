@@ -240,6 +240,13 @@ pub(super) fn open_window(paths: &Paths, settings: &Settings) -> (window::Id, Ta
     (id, opened.then(move |id| memory.restore(id)))
 }
 
+/// Some desktops want to know why a window should come to the front.
+fn show_token<T: Send + 'static>(id: window::Id, token: Token) -> Task<T> {
+    token.map_or_else(Task::none, |token| {
+        window::run(id, move |window| lanlah_desktop::activate(window, &token)).discard()
+    })
+}
+
 /// Everything that arrives, one after the other.
 pub(super) fn arrivals<T: Send + 'static>(
     list: UnboundedReceiver<T>,
@@ -515,16 +522,19 @@ impl App {
 
     /// Brings the window to the front, and opens it if there is none. Some desktops only allow
     /// that with a token that they have given to somebody.
-    pub(super) fn raise(&mut self, _token: Token) -> Task<Message> {
+    pub(super) fn raise(&mut self, token: Token) -> Task<Message> {
         if self.desktop.has_window {
             if cfg!(feature = "remote") {
                 // Tests stay out of the way of whoever is using the computer.
                 tracing::info!("the window would come to the front now");
                 return Task::none();
             }
-            return window::minimize(self.window, false).chain(window::gain_focus(self.window));
+            return window::minimize(self.window, false)
+                .chain(window::gain_focus(self.window))
+                .chain(show_token(self.window, token));
         }
         let (id, opened) = open_window(&self.paths, &self.settings);
+        let opened = opened.chain(show_token(id, token));
         self.window = id;
         self.desktop.has_window = true;
         self.is_focused = true;

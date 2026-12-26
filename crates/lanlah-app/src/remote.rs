@@ -343,6 +343,8 @@ fn key(combination: &str) -> Option<Step> {
         "PageUp" => Named::PageUp,
         "PageDown" => Named::PageDown,
         "Tab" => Named::Tab,
+        "Space" => Named::Space,
+        "Menu" => Named::ContextMenu,
         character => return Some(press(Key::Character(character.into()), modifiers, None)),
     };
     Some(press(Key::Named(named), modifiers, None))

@@ -40,6 +40,7 @@ pub use crate::dates::ClockNote;
 pub use crate::files::{Attached, Holding, Sought, Standing, Whereabouts};
 pub use crate::keep::{Keep, Pruned, Usage};
 pub use crate::log::{Chain, Doubt, Flaw, Knot};
+pub use crate::search::fold;
 pub use crate::view::{
     Access, Content, Conversation, Entry, Interest, Kind, Original, Preview, Quote, Reaction,
     Version,

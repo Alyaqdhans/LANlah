@@ -16,6 +16,7 @@ use lanlah_engine::{Size as Pixels, Viewer};
 
 use super::film;
 use super::motion::{Pace, Spring, UNROLL};
+use super::steer::{self, Kind};
 use super::switchboard::{Hang, Socket};
 use super::wire::{Path, Pen, WIDTH};
 use super::{Element, Ui};
@@ -309,7 +310,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Screens<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        operation.container(None, layout.bounds());
+        let bounds = layout.bounds();
+        operation.container(None, bounds);
+        // Pressing the large one once does nothing.
+        let places = &tree.state.downcast_ref::<State>().places;
+        for place in places.iter().skip(1) {
+            let area = *place + Vector::new(bounds.x, bounds.y);
+            steer::stop(operation, area, Kind::Press);
+        }
         operation.traverse(&mut |operation| {
             let trees = self.items.iter_mut().zip(&mut tree.children);
             for ((item, tree), layout) in trees.zip(layout.children()) {

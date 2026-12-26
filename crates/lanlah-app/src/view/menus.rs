@@ -40,8 +40,6 @@ const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 const COLUMNS: usize = 8;
 /// Room for one emoji.
 const CELL: f32 = 42.0;
-/// Results of a search for emoji.
-const MATCHES: usize = 160;
 
 type Items<'a> = Vec<Element<'a, Message>>;
 
@@ -489,17 +487,13 @@ fn cell<'a>(ui: &Ui, emoji: &str, size: f32, message: Message) -> Tile<'a, Messa
 
 fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
     let ui = &app.ui;
-    let query = app.picker.query.text().trim().to_lowercase();
+    let query = app.picker.query.text().trim().to_owned();
     let group = Group::iter().nth(app.picker.group);
     let found: Vec<&'static Emoji> = if query.is_empty() {
         let emojis = group.into_iter().flat_map(|group| group.emojis());
         emojis.filter(|emoji| fonts::draws(emoji)).collect()
     } else {
-        let emojis = emojis::iter().filter(|emoji| fonts::draws(emoji));
-        emojis
-            .filter(|emoji| matches(emoji, &query))
-            .take(MATCHES)
-            .collect()
+        app.picker.found.clone()
     };
 
     let pick = |emoji: &str| Message::PickEmoji(purpose, emoji.to_owned());
@@ -570,15 +564,6 @@ fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
         .push(container(tabs).padding([6.0, 20.0]))
         .push(container(list).height(268.0))
         .into()
-}
-
-/// Whether every word of a search is part of what an emoji is called.
-fn matches(emoji: &Emoji, query: &str) -> bool {
-    let is_known = |word: &str| {
-        emoji.name().to_lowercase().contains(word)
-            || emoji.shortcodes().any(|shortcode| shortcode.contains(word))
-    };
-    emoji.as_str() == query || query.split_whitespace().all(is_known)
 }
 
 // --- Pinned messages ----------------------------------------------------------
@@ -666,23 +651,6 @@ fn excerpt<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn emoji_are_found_by_name() {
-        let found = |query| {
-            emojis::iter()
-                .filter(|emoji| matches(emoji, query))
-                .collect::<Vec<_>>()
-        };
-        assert!(
-            found("thumbs up")
-                .iter()
-                .any(|emoji| emoji.as_str() == "👍")
-        );
-        assert!(found("+1").iter().any(|emoji| emoji.as_str() == "👍"));
-        assert_eq!(found("😂").len(), 1);
-        assert_eq!(found("no such emoji").len(), 0);
-    }
 
     #[test]
     fn quick_reactions_exist() {

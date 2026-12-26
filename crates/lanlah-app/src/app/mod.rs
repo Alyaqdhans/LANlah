@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use emojis::Emoji;
 use iced::advanced::widget::Id;
 use iced::futures::stream;
 use iced::keyboard::key::Named;
@@ -41,7 +42,6 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::options::Options;
 use crate::render::{self, Gpu};
-use crate::ui::Ui;
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
 use crate::ui::format::Format;
@@ -49,6 +49,7 @@ use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::Colors;
+use crate::ui::{Ui, emoji};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
 use preferences::{Change, Form, Page};
@@ -303,6 +304,8 @@ pub(crate) struct Toast {
 #[derive(Debug)]
 pub(crate) struct Picker {
     pub(crate) query: Draft,
+    /// What it finds, the best first.
+    pub(crate) found: Vec<&'static Emoji>,
     /// Position of the group on screen.
     pub(crate) group: usize,
 }
@@ -470,6 +473,7 @@ impl App {
             menu: None,
             picker: Picker {
                 query: Draft::new(MAX_QUERY),
+                found: Vec::new(),
                 group: 0,
             },
             toasts: Vec::new(),
@@ -1447,6 +1451,7 @@ impl App {
                     self.send(Command::Search(query, None));
                 }
             }
+            FieldName::Emoji => self.picker.found = emoji::find(&self.picker.query.text()),
             _ => {}
         }
         Task::none()
@@ -1470,7 +1475,16 @@ impl App {
             FieldName::Port | FieldName::DiscoveryPort => {
                 self.handle_preferences(preferences::Action::SavePorts)
             }
-            FieldName::Search | FieldName::Emoji => Task::none(),
+            FieldName::Emoji => {
+                let best = self.picker.found.first().map(|emoji| emoji.as_str());
+                match (best, &self.menu) {
+                    (Some(emoji), Some((Menu::Emoji(purpose), _))) => {
+                        self.pick_emoji(*purpose, emoji)
+                    }
+                    _ => Task::none(),
+                }
+            }
+            FieldName::Search => Task::none(),
         }
     }
 

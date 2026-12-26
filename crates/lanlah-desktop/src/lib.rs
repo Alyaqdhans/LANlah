@@ -3,6 +3,7 @@
 //! Every system has its own way for each of these things. What they have in common is
 //! here, and nothing of it depends on how the window is drawn.
 
+mod activation;
 mod autostart;
 #[cfg(target_os = "macos")]
 mod dock;
@@ -13,6 +14,7 @@ mod placement;
 mod registry;
 mod tray;
 
+pub use crate::activation::activate;
 pub use crate::autostart::Autostart;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
