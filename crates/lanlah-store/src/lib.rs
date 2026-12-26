@@ -34,7 +34,7 @@ use crate::keep::Tidying;
 use crate::log::{Hole, Place, Stored, kind};
 
 pub use crate::audit::Audit;
-pub use crate::files::{Attached, Holding, Standing, Whereabouts};
+pub use crate::files::{Attached, Holding, Sought, Standing, Whereabouts};
 pub use crate::keep::{Keep, Pruned, Usage};
 pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::view::{

@@ -1,5 +1,6 @@
 //! Complete clients talking to each other over the loopback interface.
 
+mod files;
 mod keeping;
 
 use std::collections::HashSet;
@@ -190,6 +191,7 @@ impl Client {
             conversation,
             text: text.to_owned(),
             reply_to: None,
+            files: Vec::new(),
         });
     }
 

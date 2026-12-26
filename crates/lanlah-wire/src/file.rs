@@ -22,9 +22,6 @@ pub const MAX_FILES: usize = 1_000_000;
 pub const MAX_DEPTH: usize = 100;
 /// Bytes of a listing.
 pub const MAX_LISTING: usize = 256 * 1024 * 1024;
-/// Rows of parts in one [`Held::Rows`].
-pub const MAX_ROWS: usize = 2048;
-
 /// The smallest part.
 const SMALLEST: u64 = 256 * 1024;
 /// The largest part.

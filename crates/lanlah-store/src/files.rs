@@ -120,6 +120,19 @@ impl Holding {
     }
 }
 
+/// A file that is wanted, and one of the messages it belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sought {
+    /// The hash of its content.
+    pub hash: BlobHash,
+    /// Where it was sent.
+    pub of: AttachmentId,
+    /// The conversation of that message.
+    pub conversation: ConversationId,
+    /// When it was written.
+    pub time: Timestamp,
+}
+
 /// Something that was sent with a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attached {
@@ -314,6 +327,62 @@ impl Store {
         self.holdings_where("bookmark IS NOT NULL")
     }
 
+    /// Everything that is on this computer, or is going to be.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn all_holdings(&self) -> Result<Vec<Holding>> {
+        self.holdings_where("1")
+    }
+
+    /// Everything that is wanted and has not arrived completely, with all messages it belongs
+    /// to. What is new comes first. `only` looks for a single file.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn sought(&self, only: Option<BlobHash>, most: usize) -> Result<Vec<Sought>> {
+        let only = only.map(|hash| *hash.as_bytes());
+        Ok(self
+            .db
+            .prepare_cached(
+                "SELECT attachment.hash, op.id, position, conversation.id, op.time
+                 FROM content JOIN attachment USING (hash) JOIN op ON op.n = message
+                 JOIN conversation ON conversation.n = op.conversation
+                 WHERE bookmark IS NOT NULL AND is_paused = 0 AND kind = 1
+                   AND (?1 IS NULL OR attachment.hash = ?1)
+                 ORDER BY used DESC, attachment.hash, op.time DESC LIMIT ?2",
+            )?
+            .query_map(params![only, most as i64], |row| {
+                Ok(Sought {
+                    hash: BlobHash::from_bytes(row.get(0)?),
+                    of: AttachmentId {
+                        message: OpId::from_bytes(row.get(1)?),
+                        position: row.get(2)?,
+                    },
+                    conversation: ConversationId::from_bytes(row.get(3)?),
+                    time: Timestamp::from_raw(row.get::<_, i64>(4)? as u64),
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// How many bytes the files take that the user has in folders of their own, whether or
+    /// not they have arrived completely.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn saved_size(&self) -> Result<u64> {
+        let place = Whereabouts::Saved.code();
+        let size: i64 = self
+            .db
+            .prepare_cached("SELECT COALESCE(SUM(size), 0) FROM content WHERE place = ?1")?
+            .query_row([place], |row| row.get(0))?;
+        Ok(size as u64)
+    }
+
     /// Files that are too many, so they have to go: all that LANlah keeps by itself may take
     /// `most` bytes together, and in every group as much as it has agreed on, or `usual` bytes.
     /// What was not used for the longest time goes first, and what belongs to a pinned message
@@ -406,7 +475,8 @@ impl Store {
 
     // --- What is only sent once ----------------------------------------------------------
 
-    /// Notes how somebody stands to a file that is only sent once.
+    /// Notes how somebody stands to a file that is only sent once, or that they have nothing
+    /// to do with it any more.
     ///
     /// # Errors
     ///
@@ -415,19 +485,22 @@ impl Store {
         &mut self,
         of: AttachmentId,
         peer: PeerId,
-        standing: Standing,
+        standing: Option<Standing>,
     ) -> Result<()> {
         let Some(message) = message_row(&self.db, of)? else {
             return Ok(());
         };
         let tx = self.db.transaction()?;
-        tx.prepare_cached("INSERT OR REPLACE INTO standing VALUES (?1, ?2, ?3, ?4)")?
-            .execute(params![
-                message,
-                of.position,
-                peer_row(&tx, peer)?,
-                standing.code()
-            ])?;
+        let peer = peer_row(&tx, peer)?;
+        if let Some(standing) = standing {
+            tx.prepare_cached("INSERT OR REPLACE INTO standing VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![message, of.position, peer, standing.code()])?;
+        } else {
+            tx.prepare_cached(
+                "DELETE FROM standing WHERE message = ?1 AND position = ?2 AND peer = ?3",
+            )?
+            .execute(params![message, of.position, peer])?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -452,25 +525,36 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Everything by an author to which anybody stands like this.
+    /// What an author has sent only once and somebody has something to do with, the newest
+    /// first, and how that person stands to it.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be read.
-    pub fn standing_by(&self, author: PeerId, standing: Standing) -> Result<Vec<AttachmentId>> {
+    pub fn standings_between(
+        &self,
+        author: PeerId,
+        peer: PeerId,
+        most: usize,
+    ) -> Result<Vec<(AttachmentId, Standing)>> {
         Ok(self
             .db
             .prepare_cached(
-                "SELECT DISTINCT op.id, position FROM standing JOIN op ON op.n = message
-                 WHERE state = ?2 AND op.author = (SELECT n FROM peer WHERE id = ?1)
-                 ORDER BY op.time, position",
+                "SELECT op.id, position, state FROM standing JOIN op ON op.n = message
+                 WHERE op.author = (SELECT n FROM peer WHERE id = ?1)
+                   AND standing.peer = (SELECT n FROM peer WHERE id = ?2)
+                 ORDER BY op.time DESC, position LIMIT ?3",
             )?
-            .query_map(params![author.as_bytes(), standing.code()], |row| {
-                Ok(AttachmentId {
-                    message: OpId::from_bytes(row.get(0)?),
-                    position: row.get(1)?,
-                })
-            })?
+            .query_map(
+                params![author.as_bytes(), peer.as_bytes(), most as i64],
+                |row| {
+                    let of = AttachmentId {
+                        message: OpId::from_bytes(row.get(0)?),
+                        position: row.get(1)?,
+                    };
+                    Ok((of, Standing::from_code(row.get(2)?)))
+                },
+            )?
             .collect::<Result<_, _>>()?)
     }
 }

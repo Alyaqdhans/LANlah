@@ -16,7 +16,7 @@ mod system;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-pub use crate::names::{clean_name, free_path};
+pub use crate::names::{clean_name, free_path, short_name};
 pub use crate::pack::{PackError, Packed, pack};
 pub use crate::parts::PartSet;
 pub use crate::stock::{Bookmark, Origin, Stock, StockError};

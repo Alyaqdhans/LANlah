@@ -85,12 +85,12 @@ fn split(name: &str) -> (&str, &str) {
     name.split_at(dot)
 }
 
-fn shorten(name: String) -> String {
-    if name.chars().map(width).sum::<usize>() <= LONGEST {
+fn shorten(name: String, most: usize) -> String {
+    if name.chars().map(width).sum::<usize>() <= most {
         return name;
     }
     let (stem, ending) = split(&name);
-    let mut left = LONGEST - ending.chars().map(width).sum::<usize>();
+    let mut left = most.saturating_sub(ending.chars().map(width).sum());
     let fits = |letter: &char| {
         left = left.saturating_sub(width(*letter));
         left > 0
@@ -120,7 +120,13 @@ pub fn clean_name(name: &str) -> String {
     if is_device(&name) {
         name.insert(0, '_');
     }
-    shorten(name)
+    shorten(name, LONGEST)
+}
+
+/// The same for places where long names are a problem, with `most` units of this system.
+#[must_use]
+pub fn short_name(name: &str, most: usize) -> String {
+    shorten(clean_name(name), most)
 }
 
 /// Changes as little as possible about a name inside of a folder, because programs may
@@ -139,7 +145,7 @@ fn possible_name(name: &str) -> Cow<'_, str> {
     if is_device(&name) {
         name.insert(0, '_');
     }
-    Cow::Owned(shorten(name))
+    Cow::Owned(shorten(name, LONGEST))
 }
 
 /// The same name with a number.

@@ -8,6 +8,7 @@
 mod actor;
 mod backlog;
 mod command;
+mod depot;
 mod event;
 mod files;
 mod paths;
@@ -34,7 +35,8 @@ pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Troubl
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_store::{
     Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Keep, Kind, Knot, Original, Outcome,
-    PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Usage, Version,
+    PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Standing, Usage, Version,
+    Whereabouts,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,
@@ -44,13 +46,16 @@ pub use lanlah_wire as wire;
 
 pub use crate::backlog::Progress;
 pub use crate::command::{Command, Part};
-pub use crate::event::{Connection, Event, Insight, Notice, Person, Ready, Stored};
+pub use crate::depot::{FileTrouble, Way};
+pub use crate::event::{Connection, Draft, Event, FileInfo, FileState, Insight, Notice};
+pub use crate::event::{Person, Ready, Stored};
 pub use crate::files::{Lock, load_settings};
 pub use crate::paths::Paths;
 pub use crate::settings::Settings;
 pub use crate::shows::{Bell, Shows};
 pub use crate::voice::Voices;
 
+use crate::depot::{Depot, Rack};
 use crate::shows::Theatre;
 use crate::voice::Switchboard;
 
@@ -148,13 +153,16 @@ impl Engine {
         let audio = Arc::clone(voices.audio());
         let sound = settings.show.to_sound();
         let theatre = Theatre::new(events.clone(), stage, bell, audio, sound);
+        let (clerks, reports) = mpsc::unbounded_channel();
+        let rack = Rack::new(paths.files());
+        let depot = Depot::new(rack, &settings.files, clerks);
         let actor = actor::Actor::new(
-            identity, store, &people, settings, paths, mesh, voices, theatre, events,
+            identity, store, &people, settings, paths, mesh, voices, theatre, depot, events,
         );
         let thread = std::thread::Builder::new()
             .name("lanlah-engine".to_owned())
             .spawn(move || {
-                runtime.block_on(actor.run(queue, arrivals, cues));
+                runtime.block_on(actor.run(queue, arrivals, cues, reports));
                 runtime.shutdown_timeout(Duration::from_secs(1));
             })?;
         let engine = Self {

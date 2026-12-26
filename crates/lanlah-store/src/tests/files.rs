@@ -107,6 +107,30 @@ fn receiving_goes_on_where_it_stopped() {
     };
     alice.store.hold(&holding).unwrap();
     assert_eq!(alice.store.unfinished().unwrap(), [holding.clone()]);
+    assert_eq!(alice.store.saved_size().unwrap(), 45 << 30);
+    // It is only looked for where somebody has sent it, and as long as the user wants that.
+    let bob = Person::new();
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    let sought = |alice: &Person| alice.store.sought(None, 9).unwrap();
+    assert_eq!(sought(&alice), []);
+    let game = Attachment {
+        hash,
+        ..file("game")
+    };
+    let first = alice.write(chat, with_files("", vec![file("a"), game.clone()]));
+    let second = alice.write(chat, with_files("", vec![game]));
+    let found: Vec<_> = sought(&alice).iter().map(|found| found.of).collect();
+    let of = |op: &Op, position| AttachmentId {
+        message: op.id(),
+        position,
+    };
+    assert_eq!(found, [of(&second, 0), of(&first, 1)]);
+    assert_eq!(alice.store.sought(Some(hash), 1).unwrap().len(), 1);
+    assert_eq!(alice.store.sought(Some(BlobHash::of(b"a")), 1).unwrap(), []);
+    holding.is_paused = true;
+    alice.store.hold(&holding).unwrap();
+    assert_eq!(sought(&alice), []);
+    holding.is_paused = false;
     holding.bookmark = None;
     alice.store.hold(&holding).unwrap();
     assert_eq!(alice.store.unfinished().unwrap(), []);
@@ -142,9 +166,9 @@ fn every_group_has_as_much_room_as_it_has_agreed_on() {
     );
     let large = group(&mut alice, &[bob.id()]);
     let direct = alice.store.open_direct(bob.id()).unwrap();
-    let mut sent = |chat| [(); 3].map(|()| send(&mut alice, chat));
-    let (first, second) = (sent(small), sent(large));
-    sent(direct);
+    let mut fill = |chat| [(); 3].map(|()| send(&mut alice, chat));
+    let (first, second) = (fill(small), fill(large));
+    fill(direct);
     let mib = |count: u64| count << 20;
     assert_eq!(alice.excess(mib(9)), [first[0].1]);
     // The usual limit of groups does not count for private conversations.
@@ -187,7 +211,7 @@ fn a_large_file_is_only_for_those_who_were_there() {
     };
     assert_eq!(alice.store.attached(of).unwrap().unwrap().file, file);
     let mut note = |peer, standing| {
-        alice.store.set_standing(of, peer, standing).unwrap();
+        alice.store.set_standing(of, peer, Some(standing)).unwrap();
         let mut standings = alice.store.standings(of).unwrap();
         standings.sort_by_key(|(peer, _)| *peer != bob.id());
         standings
@@ -201,17 +225,20 @@ fn a_large_file_is_only_for_those_who_were_there() {
     assert_eq!(both, [Standing::Allowed, Standing::Asks]);
     let both = note(bob.id(), Standing::Served);
     assert_eq!(both, [Standing::Served, Standing::Asks]);
-    let by = |person: &Person, standing| alice.store.standing_by(person.id(), standing).unwrap();
-    assert_eq!(by(&alice, Standing::Asks), [of]);
-    assert_eq!(by(&alice, Standing::Allowed), []);
-    assert_eq!(by(&bob, Standing::Asks), []);
+    let between = |author: &Person, peer: &Person| {
+        let store = &alice.store;
+        store.standings_between(author.id(), peer.id(), 9).unwrap()
+    };
+    assert_eq!(between(&alice, &carol), [(of, Standing::Asks)]);
+    assert_eq!(between(&alice, &bob), [(of, Standing::Served)]);
+    assert_eq!(between(&bob, &carol), []);
+    alice.store.set_standing(of, carol.id(), None).unwrap();
+    assert_eq!(alice.store.standings(of).unwrap().len(), 1);
     alice.write(chat, Body::Deleted { target: game.id() });
     assert_eq!(alice.store.standings(of).unwrap(), []);
     // There is nothing left to have an opinion about.
-    alice
-        .store
-        .set_standing(of, bob.id(), Standing::Allowed)
-        .unwrap();
+    let allowed = Some(Standing::Allowed);
+    alice.store.set_standing(of, bob.id(), allowed).unwrap();
     assert_eq!(alice.store.standings(of).unwrap(), []);
 }
 

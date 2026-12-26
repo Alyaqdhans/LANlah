@@ -344,6 +344,7 @@ fn post(conversation: ConversationId, text: &str, reply_to: Option<OpId>) -> Com
         conversation,
         text: text.to_owned(),
         reply_to,
+        files: Vec::new(),
     }
 }
 

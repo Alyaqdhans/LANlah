@@ -2037,12 +2037,16 @@ dependencies = [
 name = "lanlah-engine"
 version = "0.5.0"
 dependencies = [
+ "bytes",
  "directories",
  "lanlah-audio",
+ "lanlah-files",
  "lanlah-net",
  "lanlah-store",
  "lanlah-video",
  "lanlah-wire",
+ "postcard",
+ "proptest",
  "serde",
  "tempfile",
  "thiserror 2.0.24",

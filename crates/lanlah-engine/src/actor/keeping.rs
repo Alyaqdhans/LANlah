@@ -33,6 +33,7 @@ impl Actor {
         let now = Instant::now();
         // Even if something fails, it must not be tried without end.
         self.tidy = now + TIDY_EVERY;
+        self.tidy_files()?;
         let pruned = self.store.prune(Timestamp::now(), PART)?;
         for conversation in pruned.conversations {
             self.show_conversation(conversation)?;

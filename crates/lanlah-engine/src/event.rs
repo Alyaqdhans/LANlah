@@ -1,20 +1,22 @@
 //! What the engine tells an interface.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{
-    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules, Usage,
-    Version,
+    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules,
+    Standing, Usage, Version, Whereabouts,
 };
 use lanlah_wire::control::{Availability, Presence, Profile};
+use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::op::Timestamp;
+use lanlah_wire::op::{Attachment, Timestamp};
 
-use crate::{Part, Progress, Shows, VideoError, Voices};
+use crate::{FileTrouble, Part, Progress, Shows, VideoError, Voices, Way};
 
 /// How somebody is connected.
 #[derive(Clone, Debug)]
@@ -141,6 +143,54 @@ pub struct Stored {
     pub usage: Vec<Usage>,
 }
 
+/// What has become of something that was sent, on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileState {
+    /// It is not here, but it can be fetched.
+    Away,
+    /// It was only sent to those who were there, and the user was not one of them.
+    Missed,
+    /// The user has asked its sender for it.
+    Asked,
+    /// Its sender does not want to send it again.
+    Refused,
+    /// It is fetched as soon as somebody is there who has it.
+    Waiting(Way),
+    /// It is on its way.
+    Arriving(Way),
+    /// The user wants the rest to wait.
+    Paused(Way),
+    /// All of it is here.
+    Here {
+        /// Where it is.
+        path: PathBuf,
+        /// Whose it is.
+        place: Whereabouts,
+    },
+    /// It cannot be used, or not go on.
+    Failed(FileTrouble),
+}
+
+/// What there is to know about something that was sent, apart from what its message says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileInfo {
+    /// What has become of it.
+    pub state: FileState,
+    /// Who may have it, asks for it or has got it, if it is only sent once.
+    pub standings: Vec<(PeerId, Standing)>,
+}
+
+/// How far something is that the user is about to send.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Draft {
+    /// It is being read.
+    Packing(Way),
+    /// It can be sent.
+    Ready(Box<Attachment>),
+    /// It cannot be sent.
+    Failed(FileTrouble),
+}
+
 /// Something worth telling the user in passing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -163,6 +213,14 @@ pub enum Notice {
     ShowFailed(VideoError),
     /// Others see what the user shows, but they do not hear it.
     ShowSilent(Trouble),
+    /// Somebody has missed a large file of the user and asks for it.
+    FileWanted(PeerId, AttachmentId, String),
+    /// Somebody sends a file again that the user has asked for, or does not want to.
+    FileAnswered(PeerId, AttachmentId, String, bool),
+    /// A file was copied to where the user wanted to have it.
+    FileSaved(PathBuf),
+    /// A file could not be copied there.
+    FileNotSaved(PathBuf, FileTrouble),
 }
 
 /// Something changed.
@@ -211,6 +269,20 @@ pub enum Event {
         conversation: Option<ConversationId>,
         /// The matches.
         entries: Vec<Entry>,
+    },
+    /// What there is to know about files that belong to messages.
+    Files(Vec<(AttachmentId, FileInfo)>),
+    /// How far something is that the user is about to send, by the number it was given.
+    Draft(u64, Draft),
+    /// A large file does not fit any more into what large files may take. The user has to
+    /// decide.
+    TooMuch {
+        /// The file.
+        of: AttachmentId,
+        /// Bytes that large files take already.
+        taken: u64,
+        /// Bytes that they may take.
+        most: u64,
     },
     /// How far a conversation has caught up with what has happened while the user was away.
     /// Nothing once it is complete.

@@ -79,6 +79,14 @@ pub struct Bookmark {
     is_last: bool,
 }
 
+impl Bookmark {
+    /// Which share of everything has arrived, from 0 to 1.
+    #[must_use]
+    pub fn share(&self) -> f64 {
+        self.have.count() as f64 / self.have.size().max(1) as f64
+    }
+}
+
 /// Where a part is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Spot {

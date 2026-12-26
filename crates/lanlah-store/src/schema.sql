@@ -189,6 +189,8 @@ CREATE TABLE content (
     used         INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
+CREATE INDEX content_wanted ON content (used) WHERE bookmark IS NOT NULL;
+
 -- Who may have a file that is only sent once, who asks for it and who has got it. Its sender
 -- knows that best. Everybody else knows it as far as it concerns them.
 CREATE TABLE standing (
