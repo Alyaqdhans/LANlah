@@ -11,7 +11,7 @@ use lanlah_engine::{Content, Interest, Kind, Person};
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    keeping, nothing, origin, proposal, standing,
+    keeping, nothing, origin, proposal, show, standing,
 };
 use crate::app::chat::Post;
 use crate::app::dialog::{self, Dialog, Question};
@@ -99,6 +99,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Backend => backends(app),
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
+        Menu::Show(peer) => vec![show::details(app, *peer)],
     };
     let width = match menu {
         Menu::Emoji(_)
@@ -110,7 +111,8 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         | Menu::Votes(_)
         | Menu::Chain(_)
         | Menu::Connections
-        | Menu::Connection(_) => Shrink,
+        | Menu::Connection(_)
+        | Menu::Show(_) => Shrink,
         _ => WIDTH.into(),
     };
     let content = Column::with_children(items).width(width);
@@ -313,9 +315,9 @@ fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
         .push(title(Phrase::VolumeOf, percent))
         .push(slider);
     if app.show.is_watched(peer)
-        && let Some(percent) = super::show::loudness(app, peer)
+        && let Some(percent) = show::loudness(app, peer)
     {
-        let slider = super::show::volume(app, peer).map(|slider| slider.width(Fill));
+        let slider = show::volume(app, peer).map(|slider| slider.width(Fill));
         content = content
             .push(title(Phrase::VolumeOfShow, percent))
             .push(slider);

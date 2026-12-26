@@ -783,11 +783,18 @@ fn everybody_in_a_voice_can_watch_a_show() {
     next_picture(&on_bobs_screen, 360, first + 10);
     let on_carols_screen = carol.watch(anna.me, 540);
     next_picture(&on_carols_screen, 540, first + 10);
-    anna.shows(|shows| shows.audience.len() == 2);
+    let makings = anna.shows(|shows| shows.audience.len() == 2).makings;
     bob.send(Command::WatchShow(anna.me, Size::new(9999, 9999)));
     next_picture(&on_bobs_screen, 720, first);
     // Whoever did not ask is not disturbed by that for long.
     next_picture(&on_carols_screen, 720, first);
+    // Both sides know how it is going.
+    let made = makings.unwrap().read();
+    let figures = on_carols_screen.figures();
+    assert_eq!((made[0].layer, made[0].size), (0, figures.size));
+    assert_eq!(Some(made[0].format), figures.format);
+    assert!(made[0].bits > 0 && made[0].rate > 0.0, "{made:?}");
+    assert!(figures.maker.is_some(), "{figures:?}");
 
     // Looking away and leaving both end it.
     bob.send(Command::LeaveShow(anna.me));

@@ -3,20 +3,23 @@
 //! It is let down from the line that people stand on, like a projection screen.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use iced::widget::{Column, container};
 use iced::{Fill, window};
 use lanlah_engine::wire::control::Subject;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Format, Viewer};
+use lanlah_engine::{Format, Maker, Makings, Size, Viewer};
 
 use super::INDENT;
+use super::connections::fact;
 use crate::app::chat::Chat;
 use crate::app::show::{Action, OwnWindow};
-use crate::app::{App, Message};
+use crate::app::{App, Menu, Message};
 use crate::render;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{Side, icon_button, raised, tip};
+use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
@@ -30,6 +33,8 @@ use crate::ui::{Element, filled, icons, list};
 
 /// What has to be left for what is said and for writing.
 const REST: f32 = 230.0;
+/// Width of the menu with everything about a show.
+const WIDTH: f32 = 468.0;
 
 const fn act(action: Action) -> Message {
     Message::Show(action)
@@ -94,40 +99,155 @@ pub(super) fn switch(app: &App) -> Element<'_, Message> {
 fn caption<'a>(app: &'a App, peer: PeerId, viewer: Option<&Arc<Viewer>>) -> Element<'a, Message> {
     let ui = &app.ui;
     let name = Line::new(app.name(peer)).size(size::SMALL + 0.5).font(NAME);
-    let viewer = viewer.filter(|_| app.show.has_numbers);
+    let viewer = viewer.filter(|_| app.shows_numbers());
     let numbers = viewer.map(|viewer| {
-        Line::new(numbers(app, peer, viewer))
+        let line = Line::new(numbers(app, peer, viewer))
             .size(size::SMALL)
-            .color(ui.colors.muted)
-            .into()
+            .color(ui.colors.muted);
+        // There is more to know than fits here.
+        let line = Tile::new(line, Look::word(&ui.colors))
+            .on_press_at(move |area| Message::OpenMenu(Menu::Show(peer), Place::Beside(area)));
+        tip(ui, line, ui.say(Phrase::ShowDetails), Side::Top)
     });
     ui.row([name.into()].into_iter().chain(numbers))
         .spacing(12.0)
         .into()
 }
 
+/// How long a picture is on its way from somebody.
+fn way(app: &App, peer: PeerId) -> Duration {
+    let record = app.record(peer);
+    let trip = record.and_then(|record| record.read().summary(2).now);
+    trip.unwrap_or_default() / 2
+}
+
+fn dimensions(size: Size) -> String {
+    i18n::isolate(&format!("{} × {}", size.width, size.height))
+}
+
+fn megabits(bits: u32) -> String {
+    i18n::isolate(&format!("{:.1} Mbit/s", f64::from(bits) / 1e6))
+}
+
+fn time(time: Duration) -> String {
+    i18n::isolate(&super::details::milliseconds(time))
+}
+
+fn rate(app: &App, rate: f32) -> String {
+    i18n::tell(app.ui.lang, Phrase::PerSecond, &format!("{rate:.0}"), "")
+}
+
 /// Size, pictures and bits per second, the format, and how far behind it is.
 fn numbers(app: &App, peer: PeerId, viewer: &Viewer) -> String {
     let figures = viewer.figures();
-    let trip = app
-        .record(peer)
-        .and_then(|record| record.read().summary(2).now);
-    let way = trip.unwrap_or_default() / 2;
-    let behind = way + figures.delay + figures.decoding;
-    let rate = i18n::tell(
-        app.ui.lang,
-        Phrase::PerSecond,
-        &format!("{:.0}", figures.rate),
-        "",
-    );
+    let behind = way(app, peer) + figures.delay + figures.decoding;
     [
-        i18n::isolate(&format!("{} × {}", figures.size.width, figures.size.height)),
-        rate,
-        i18n::isolate(&format!("{:.1} Mbit/s", f64::from(figures.bits) / 1e6)),
+        dimensions(figures.size),
+        rate(app, figures.rate),
+        megabits(figures.bits),
         i18n::isolate(figures.format.map_or("", Format::name)),
-        i18n::isolate(&super::details::milliseconds(behind)),
+        time(behind),
     ]
     .join("  ")
+}
+
+/// Who encodes or decodes pictures.
+fn maker(app: &App, maker: &Maker) -> String {
+    match maker {
+        Maker::Processor(library) => i18n::tell(app.ui.lang, Phrase::TheProcessor, library, ""),
+        Maker::Adapter(name) => i18n::isolate(name),
+    }
+}
+
+/// Everything about what somebody shows: how it is made, or how it arrives.
+pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let mut content = Column::new()
+        .push(super::origin::title(ui, Phrase::ShowDetails))
+        .width(WIDTH);
+    let facts = if peer == app.me {
+        making(app)
+    } else {
+        vec![(None, arriving(app, peer))]
+    };
+    for (title, facts) in facts {
+        if let Some(title) = title {
+            let line = Line::new(ui.say(title)).size(size::SMALL + 0.5).font(NAME);
+            let line = line.fill(ui.start());
+            content = content.push(container(line).padding([6.0, 20.0]));
+        }
+        content = content.extend(facts.into_iter().map(|(name, value)| fact(ui, name, value)));
+    }
+    content.into()
+}
+
+type Facts = Vec<(Phrase, String)>;
+
+/// How something arrives that the user watches.
+fn arriving(app: &App, peer: PeerId) -> Facts {
+    let Some(viewer) = app.show.viewer(peer) else {
+        return Vec::new();
+    };
+    let figures = viewer.figures();
+    let way = way(app, peer);
+    let mut facts = Vec::new();
+    if let Some(format) = figures.format {
+        facts.push((Phrase::PictureFormat, i18n::isolate(format.name())));
+    }
+    if let Some(known) = &figures.maker {
+        facts.push((Phrase::DecodedBy, maker(app, known)));
+    }
+    facts.extend([
+        (Phrase::PictureSize, dimensions(figures.size)),
+        (
+            Phrase::PictureRate,
+            i18n::isolate(&format!("{:.1}", figures.rate)),
+        ),
+        (Phrase::PictureSpeed, megabits(figures.bits)),
+        (Phrase::OnTheWay, time(way)),
+        (Phrase::LateBy, time(figures.delay)),
+        (Phrase::DecodingTime, time(figures.decoding)),
+        (Phrase::Behind, time(way + figures.delay + figures.decoding)),
+    ]);
+    facts
+}
+
+/// How the pictures of the user are made. Whoever has less room than the others gets their own.
+fn making(app: &App) -> Vec<(Option<Phrase>, Facts)> {
+    let ui = &app.ui;
+    let count = app.show.shows.audience.len();
+    let viewers = (Phrase::PictureViewers, i18n::number(count as u64));
+    let makings = app.show.shows.makings.as_ref();
+    let makings = makings.map(Makings::read).unwrap_or_default();
+    let is_shared = makings.len() < 2;
+    let layers = makings.iter().map(|making| {
+        let title = if making.layer == 0 {
+            Phrase::LayerGood
+        } else {
+            Phrase::LayerLight
+        };
+        let speed = i18n::tell(
+            ui.lang,
+            Phrase::Of,
+            &megabits(making.bits),
+            &megabits(making.most),
+        );
+        let facts = vec![
+            (Phrase::PictureFormat, i18n::isolate(making.format.name())),
+            (Phrase::EncodedBy, maker(app, &making.maker)),
+            (Phrase::PictureSize, dimensions(making.size)),
+            (
+                Phrase::PictureRate,
+                i18n::isolate(&format!("{:.1}", making.rate)),
+            ),
+            (Phrase::PictureSpeed, speed),
+            (Phrase::EncodingTime, time(making.encoding)),
+        ];
+        ((!is_shared).then_some(title), facts)
+    });
+    std::iter::once((None, vec![viewers]))
+        .chain(layers)
+        .collect()
 }
 
 /// Something that can be done with a picture.
@@ -294,7 +414,11 @@ pub(super) fn rolled_up(app: &App, peer: PeerId) -> Option<Element<'_, Message>>
         };
         let rod = rod(app, text, Some(act(Action::Choose)));
         let phrase = ui.say(Phrase::ShowSomethingElse);
-        return Some(tip(ui, rod, phrase, Side::Bottom));
+        let rod = tip(ui, rod, phrase, Side::Bottom);
+        let details = icon_button(ui, icons::GAUGE, 24.0)
+            .on_press_at(move |area| Message::OpenMenu(Menu::Show(peer), Place::Beside(area)));
+        let details = tip(ui, details, ui.say(Phrase::ShowDetails), Side::Bottom);
+        return Some(ui.row([rod, details]).spacing(6.0).into());
     }
     let show = app.show.of(peer)?;
     let is_with = app.voice.is_with(peer);

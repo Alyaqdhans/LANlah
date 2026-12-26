@@ -138,6 +138,11 @@ impl State {
 }
 
 impl App {
+    /// Whether a show says how well it arrives.
+    pub(crate) const fn shows_numbers(&self) -> bool {
+        self.show.has_numbers != self.settings.appearance.details
+    }
+
     pub(super) fn handle_show(&mut self, action: Action) -> Task<Message> {
         match action {
             Action::Choose => return self.choose(),

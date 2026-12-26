@@ -43,8 +43,8 @@ pub use lanlah_store::{
     Standing, Tie, Tied, Usage, Version, Vote, Whereabouts, fold,
 };
 pub use lanlah_video::{
-    Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,
-    Source, Target, VideoError, Viewer, can_show, choose, has_dialog,
+    Catalogue, Choice, Colours, Figures, Format, Label, Maker, Making, Makings, Offer, Planes,
+    Scene, Scenery, Size, Source, Target, VideoError, Viewer, can_show, choose, has_dialog,
 };
 pub use lanlah_wire as wire;
 

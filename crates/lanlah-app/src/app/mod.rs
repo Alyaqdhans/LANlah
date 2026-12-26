@@ -143,6 +143,8 @@ pub(crate) enum Menu {
     Connections,
     /// How the connection to somebody is doing.
     Connection(PeerId),
+    /// How what somebody shows is made, or how it arrives.
+    Show(PeerId),
 }
 
 /// What an emoji is picked for.
@@ -637,7 +639,8 @@ impl App {
         let is_somebody_writing = self
             .current()
             .is_some_and(|chat| !chat.writers().is_empty());
-        let shows_connection = matches!(self.menu, Some((Menu::Connection(_), _)));
+        let menu = self.menu.as_ref().map(|(menu, _)| menu);
+        let shows_connection = matches!(menu, Some(Menu::Connection(_) | Menu::Show(_)));
         let shows_seconds = self.voice.voices.own.is_some()
             || self.shows_details
             || shows_connection
