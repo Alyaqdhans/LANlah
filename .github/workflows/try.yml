@@ -1,0 +1,44 @@
+name: Try the image
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  image:
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        number: [1, 2]
+    steps:
+      - name: Get the application from the rehearsal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51944552423 -R "$GITHUB_REPOSITORY" -n package-macos -D old
+          hdiutil attach -quiet -mountpoint "$RUNNER_TEMP/old" old/*.dmg
+          mkdir new; ditto "$RUNNER_TEMP/old/LANlah.app/Contents/MacOS/lanlah" new/lanlah
+          hdiutil detach -quiet "$RUNNER_TEMP/old"
+          ls -la new
+      - name: Make images again and again
+        run: |
+          try() { # <name> <options of hdiutil>...
+            local name=$1; shift
+            for n in 1 2 3 4 5; do
+              stage=$(mktemp -d); app="$stage/LANlah.app"
+              mkdir -p "$app/Contents/MacOS"; lipo -create new/lanlah -output "$app/Contents/MacOS/lanlah" 2>/dev/null || cp new/lanlah "$app/Contents/MacOS/lanlah"
+              # A new file every time, which nobody has looked at before.
+              printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>x.y%s</string><key>CFBundleExecutable</key><string>lanlah</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' "$RANDOM" > "$app/Contents/Info.plist"
+              codesign --force --sign - "$app" 2>/dev/null; codesign --verify --strict "$app"
+              ln -s /Applications "$stage/Applications"
+              start=$SECONDS
+              if hdiutil create "$@" -volname LANlah -srcfolder "$stage" -format ULFO out.dmg > said.txt 2>&1; then result=fine; else result="FAILED: $(tail -2 said.txt | tr '\n' ' ')"; fi
+              echo "$name $n: $result after $((SECONDS - start)) s"
+              rm -rf out.dmg "$stage"
+            done
+          }
+          try usual
+          try hfs -fs HFS+
+          try makehybrid-free -fs HFS+ -nospotlight
