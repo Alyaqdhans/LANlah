@@ -9,9 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::{
-    GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
-};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
@@ -28,6 +26,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{Face, Item, Picture, Touch, Touched};
+use crate::registry::wide;
+use crate::shade::Shade;
+use crate::shade::system::dye_menus;
 
 /// The face has changed.
 const CHANGED: u32 = WM_APP + 1;
@@ -35,14 +36,6 @@ const CHANGED: u32 = WM_APP + 1;
 const TOUCHED: u32 = WM_APP + 2;
 /// The number of the icon. There is only one.
 const ICON: u32 = 1;
-/// The place in `uxtheme.dll` of what allows dark menus, and what it is told. It has no name,
-/// but everybody who has dark menus uses it.
-const PREFERRED_MODE: usize = 135;
-const ALLOW_DARK: i32 = 1;
-
-fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
-}
 
 /// Copies as much of a text as there is room for.
 fn fill(place: &mut [u16], text: &str) {
@@ -134,9 +127,9 @@ impl Inside {
 
     /// Offers the menu at the pointer, and tells what was chosen.
     fn offer(&self, window: HWND) {
-        let (items, is_rtl) = {
+        let (items, is_rtl, shade) = {
             let face = self.face();
-            (face.menu.clone(), face.is_rtl)
+            (face.menu.clone(), face.is_rtl, face.shade)
         };
         let mut chosen = Vec::new();
         let menu = menu(&items, &mut chosen);
@@ -144,6 +137,7 @@ impl Inside {
         if is_rtl {
             flags |= TPM_LAYOUTRTL;
         }
+        dye_menus(shade);
         // SAFETY: The window belongs to this thread, and the menu is destroyed after it was
         // closed, together with everything in it.
         let number = unsafe {
@@ -156,6 +150,7 @@ impl Inside {
             DestroyMenu(menu);
             number
         };
+        dye_menus(Shade::default());
         let choice = usize::try_from(number).ok().and_then(|n| n.checked_sub(1));
         if let Some(id) = choice.and_then(|place| chosen.get(place)) {
             (self.touched)(Touch::Choice(*id, None));
@@ -194,30 +189,6 @@ fn menu(items: &[Item], chosen: &mut Vec<u32>) -> HMENU {
             };
         }
         made
-    }
-}
-
-/// Lets menus be dark if everything else is.
-fn allow_dark_menus() {
-    // SAFETY: The function takes and returns a number since Windows 10 1903. Before that,
-    // there was another one in its place which took one as well.
-    unsafe {
-        let library = LoadLibraryExW(
-            wide("uxtheme.dll").as_ptr(),
-            null_mut(),
-            LOAD_LIBRARY_SEARCH_SYSTEM32,
-        );
-        if library.is_null() {
-            return;
-        }
-        if let Some(function) = GetProcAddress(library, PREFERRED_MODE as *const u8) {
-            type SetPreferredAppMode = unsafe extern "system" fn(i32) -> i32;
-            let set = std::mem::transmute::<
-                unsafe extern "system" fn() -> isize,
-                SetPreferredAppMode,
-            >(function);
-            set(ALLOW_DARK);
-        }
     }
 }
 
@@ -299,7 +270,6 @@ fn open(inside: &Inside) -> io::Result<HWND> {
 
 /// Lives as long as the window does.
 fn live(inside: &Inside, ready: &mpsc::Sender<io::Result<isize>>) {
-    allow_dark_menus();
     let window = match open(inside) {
         Ok(window) => window,
         Err(error) => {

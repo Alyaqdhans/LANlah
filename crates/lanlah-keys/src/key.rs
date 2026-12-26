@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::Modifiers;
+
 /// Marks codes of Windows that are virtual keys instead of positions.
 #[cfg(any(windows, test))]
 pub(crate) const VIRTUAL: u32 = 0x1_0000;
@@ -164,6 +166,19 @@ keys! {
     MouseMiddle "Mouse 3" 0x1_0004 1002,
     MouseBack "Mouse 4" 0x1_0005 1003,
     MouseForward "Mouse 5" 0x1_0006 1004,
+}
+
+impl Key {
+    /// What it changes about others while it is held, if that is all it does.
+    #[must_use]
+    pub const fn modifier(self) -> Option<Modifiers> {
+        match self {
+            Self::ControlLeft | Self::ControlRight => Some(Modifiers::CONTROL),
+            Self::AltLeft | Self::AltRight => Some(Modifiers::ALT),
+            Self::ShiftLeft | Self::ShiftRight => Some(Modifiers::SHIFT),
+            _ => None,
+        }
+    }
 }
 
 impl Default for Key {

@@ -21,6 +21,7 @@ const NAME: &str = "org.freedesktop.portal.Desktop";
 const PLACE: &str = "/org/freedesktop/portal/desktop";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
 const REQUEST: &str = "org.freedesktop.portal.Request";
+const SESSION: &str = "org.freedesktop.portal.Session";
 /// Tells the desktop which application this is. Older desktops have to guess.
 const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 /// The name of the file that describes LANlah to the desktop. Also the name of the session:
@@ -169,8 +170,13 @@ fn symbol(key: Key) -> Option<String> {
     Some(symbol.to_owned())
 }
 
-/// Some keys in the words of the same specification.
+/// Some keys in the words of the same specification. There are none for a key that only changes
+/// others: some desktops never say that it was let go, and others mean the one on the other
+/// side of the keyboard as well.
 fn trigger(chord: Chord) -> Option<String> {
+    if chord.modifiers == Modifiers::NONE && chord.key.modifier().is_some() {
+        return None;
+    }
     let names = [
         (Modifiers::CONTROL, "CTRL"),
         (Modifiers::ALT, "ALT"),
@@ -182,6 +188,26 @@ fn trigger(chord: Chord) -> Option<String> {
     let held = held.map(|(_, name)| name.to_owned());
     let parts: Vec<_> = held.chain([symbol(chord.key)?]).collect();
     Some(parts.join("+"))
+}
+
+/// Makes something out of what GNOME says, for instance `Press <Shift><Control>m`. All others
+/// use the names that are printed on the keys.
+fn tidied(text: String) -> String {
+    let Some(mut rest) = text.strip_prefix("Press ") else {
+        return text;
+    };
+    let mut names = Vec::new();
+    while let Some((held, more)) = rest.strip_prefix('<').and_then(|all| all.split_once('>')) {
+        names.push(match held {
+            "Control" | "Primary" => "Ctrl",
+            held => held,
+        });
+        rest = more;
+    }
+    let mut keys = Key::ALL.iter();
+    let key = keys.find(|key| symbol(**key).as_deref() == Some(rest));
+    names.push(key.map_or(rest, |key| key.label()));
+    names.join(" + ")
 }
 
 /// Calls something that takes its time, because the user may have to decide about it. Returns
@@ -215,7 +241,7 @@ fn known(shortcuts: Vec<(String, Results)>) -> Vec<(String, String)> {
     let shortcuts = shortcuts.into_iter().map(|(id, mut about)| {
         let trigger = about.remove("trigger_description");
         let trigger = trigger.and_then(|trigger| String::try_from(trigger).ok());
-        (id, trigger.unwrap_or_default())
+        (id, tidied(trigger.unwrap_or_default()))
     });
     shortcuts.collect()
 }
@@ -310,6 +336,9 @@ async fn live(
         tokio::select! {
             wanted = choices.recv() => {
                 if wanted.is_none() {
+                    // The keys are free at once, in case somebody asks for them again.
+                    let close = connection.call_method(Some(NAME), &session, Some(SESSION), "Close", &());
+                    close.await?;
                     return Ok(End::Unwanted);
                 }
                 if can_choose {
@@ -340,7 +369,20 @@ mod tests {
         assert_eq!(name("F8").as_deref(), Some("F8"));
         assert_eq!(name("BracketLeft").as_deref(), Some("bracketleft"));
         assert_eq!(name("NumpadAdd").as_deref(), Some("KP_Add"));
-        assert_eq!(name("ControlRight").as_deref(), Some("Control_R"));
-        assert_eq!(name("MouseBack"), None);
+        assert_eq!(name("Shift+AltRight").as_deref(), Some("SHIFT+Alt_R"));
+        for impossible in ["ControlRight", "ShiftLeft", "MouseBack"] {
+            assert_eq!(name(impossible), None);
+        }
+    }
+
+    #[test]
+    fn what_desktops_say_is_readable() {
+        let read = |text: &str| tidied(text.to_owned());
+        assert_eq!(read("Press <Shift><Control>m"), "Shift + Ctrl + M");
+        assert_eq!(read("Press F9"), "F9");
+        assert_eq!(read("Press <Super>Page_Up"), "Super + Page Up");
+        assert_eq!(read("Press XF86AudioMute"), "XF86AudioMute");
+        assert_eq!(read("Ctrl+Shift+M"), "Ctrl+Shift+M");
+        assert_eq!(read(""), "");
     }
 }

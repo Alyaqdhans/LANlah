@@ -122,6 +122,7 @@ unicode-segmentation = "1.14"
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 windows-sys = "0.101"
 
 # Building

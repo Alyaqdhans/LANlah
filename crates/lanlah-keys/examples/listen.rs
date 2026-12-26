@@ -41,6 +41,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     tokio::time::sleep(Duration::from_secs(seconds)).await;
     drop(watch);
     #[cfg(target_os = "linux")]
-    drop(portal);
+    {
+        drop(portal);
+        // It says goodbye.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     Ok(())
 }

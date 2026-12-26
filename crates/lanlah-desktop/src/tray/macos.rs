@@ -13,13 +13,14 @@ use objc2::{
     AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSBitmapImageRep, NSControlStateValueOff, NSControlStateValueOn, NSDeviceRGBColorSpace,
-    NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSUserInterfaceLayoutDirection,
-    NSVariableStatusItemLength,
+    NSAppearanceCustomization, NSBitmapImageRep, NSControlStateValueOff, NSControlStateValueOn,
+    NSDeviceRGBColorSpace, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
+    NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSInteger, NSObject, NSSize, NSString};
 
 use super::{Face, Item, Picture, Touch, Touched};
+use crate::shade::system::appearance;
 
 /// Points on each side of the icon.
 const SIDE: u32 = 16;
@@ -67,9 +68,10 @@ impl Listener {
     }
 
     /// Adds everything to a menu.
-    fn fill(&self, menu: &NSMenu, items: &[Item], is_rtl: bool, main: MainThreadMarker) {
+    fn fill(&self, menu: &NSMenu, items: &[Item], face: &Face, main: MainThreadMarker) {
         menu.setAutoenablesItems(false);
-        if is_rtl {
+        menu.setAppearance(appearance(face.shade).as_deref());
+        if face.is_rtl {
             menu.setUserInterfaceLayoutDirection(NSUserInterfaceLayoutDirection::RightToLeft);
         }
         for item in items {
@@ -103,7 +105,7 @@ impl Listener {
                 Item::Menu { text, items } => {
                     let made = entry(text, main);
                     let inner = NSMenu::new(main);
-                    self.fill(&inner, items, is_rtl, main);
+                    self.fill(&inner, items, face, main);
                     made.setSubmenu(Some(&inner));
                     made
                 }
@@ -197,7 +199,7 @@ impl Tray {
         }
         let menu = NSMenu::new(main);
         self.listener.ivars().choices.borrow_mut().clear();
-        self.listener.fill(&menu, &face.menu, face.is_rtl, main);
+        self.listener.fill(&menu, &face.menu, face, main);
         self.item.setMenu(Some(&menu));
     }
 
