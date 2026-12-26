@@ -7,6 +7,6 @@ osascript -e 'tell application "System Events" to tell appearance preferences to
 for shade in usual dark light; do
   arguments=("$PWD/assets/icon/lanlah-256.png" 30); [ $shade = usual ] || arguments+=($shade)
   open -n "$app" --args "${arguments[@]}"; sleep 4
-  osascript -e 'with timeout of 3 seconds' -e 'tell application "System Events" to tell process "LANlah" to click menu bar item 1 of menu bar 2' -e 'end timeout' > /dev/null 2>&1 & sleep 2
+  osascript -e 'with timeout of 3 seconds' -e 'tell application "System Events" to tell process "desk" to click menu bar item 1 of menu bar 2' -e 'end timeout' > /dev/null 2>&1 & sleep 2
   screencapture -x "shots/$shade.png"; pkill -f "MacOS/desk"; sleep 1
 done
