@@ -579,9 +579,9 @@ cargo run --package lanlah-engine --example company friends
 | [0.2.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.0) | الصوت | صدر |
 | [0.2.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.1) | حزم RPM وMSI | صدر |
 | [0.3.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.0) | عرض الشاشة | صدر |
-| [0.3.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.1) | متابعة حية للاتصالات، والكتابة بصيغة Markdown كاملة | **صدر، وهو الأحدث** |
-| [0.4.0](https://github.com/Alyaqdhans/LANlah/milestone/8) | مجموعات تتسلسل رسائلها فلا يستطيع أحد تغييرها، ولحاق بما فات مع إظهار التقدم، وسجل لا يكبر بلا حد، وتصويت على قواعد المجموعة | قيد البناء |
-| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | ملفات ومجلدات بأي حجم ومن عدة أشخاص معًا، والصور في الدردشة، وحدود فلا يمتلئ قرص أحد | بدأ العمل عليه |
+| [0.3.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.1) | متابعة حية للاتصالات، والكتابة بصيغة Markdown كاملة | صدر |
+| [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | مجموعات تتسلسل رسائلها فلا يستطيع أحد تغييرها، ولحاق بما فات مع إظهار التقدم، وسجل لا يكبر بلا حد، وتصويت على قواعد المجموعة | **صدر، وهو الأحدث** |
+| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | ملفات ومجلدات بأي حجم ومن عدة أشخاص معًا، والصور في الدردشة، وحدود فلا يمتلئ قرص أحد | قيد البناء |
 | [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | الإشعارات، وأيقونة بجانب الساعة، وأزرار تعمل في كل مكان، والتنبيه إلى الإصدارات الجديدة، ونقل هويتك | مخطط له |
 
 تتابع [المسألة 33](https://github.com/Alyaqdhans/LANlah/issues/33) كل خطوة، وتسرد [قائمة التغييرات](CHANGELOG.md) جديد كل إصدار.
