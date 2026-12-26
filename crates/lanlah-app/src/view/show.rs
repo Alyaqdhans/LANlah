@@ -14,6 +14,7 @@ use super::INDENT;
 use crate::app::chat::Chat;
 use crate::app::show::{Action, OwnWindow};
 use crate::app::{App, Message};
+use crate::render;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::i18n::{self, Counted, Phrase};
@@ -151,10 +152,12 @@ fn tools(app: &App, peer: PeerId) -> Element<'_, Message> {
     let fill = tool(app, SIZE, icons::MAXIMIZE, Phrase::FillScreen, action);
     let (icon, action) = (icons::PICTURE_IN_PICTURE_2, Action::Detach(peer));
     let own = tool(app, SIZE, icon, Phrase::DetachShow, action);
+    let own = render::has_windows().then_some(own);
     let action = Action::RollUp(peer);
     let end = tool(app, SIZE, icons::CHEVRON_UP, Phrase::StopWatching, action);
     let sound = sound(app, peer, SIZE);
-    let row = ui.row(sound.into_iter().chain([numbers, own, fill, end]));
+    let tools = [Some(numbers), own, Some(fill), Some(end)];
+    let row = ui.row([sound].into_iter().chain(tools).flatten());
     raised(ui, row).into()
 }
 

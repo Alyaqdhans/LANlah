@@ -112,10 +112,17 @@ impl Planes {
     /// A black picture. The sides are made even.
     #[must_use]
     pub fn new(size: Size, colours: Colours) -> Self {
+        Self::plain(size, colours, [16, 128, 128])
+    }
+
+    /// A picture that has the same brightness, blue and red everywhere. The sides are
+    /// made even.
+    #[must_use]
+    pub fn plain(size: Size, colours: Colours, [brightness, blue, red]: [u8; 3]) -> Self {
         let size = Size::new(size.width & !1, size.height & !1);
         let pixels = size.pixels() as usize;
-        let mut data = vec![16; pixels + 2 * colours.count(size).pixels() as usize];
-        data[pixels..].fill(128);
+        let mut data = vec![brightness; pixels];
+        data.extend([blue, red].repeat(colours.count(size).pixels() as usize));
         Self {
             size,
             colours,

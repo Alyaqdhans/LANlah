@@ -5,6 +5,7 @@
 //! again and again: making new ones for every picture takes time, and there are
 //! drivers that never give all of it back.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,9 +24,20 @@ const BUFFERS: usize = 3;
 /// How long textures are kept that nobody looks at.
 const UNUSED: Duration = Duration::from_secs(3);
 
+thread_local! {
+    /// Everything that was drawn since the last time somebody asked.
+    static PROJECTED: RefCell<Vec<Arc<Planes>>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Draws a picture. Pictures with the same key replace each other.
 pub(crate) fn project(renderer: &mut Renderer, bounds: Rectangle, key: u64, planes: Arc<Planes>) {
+    PROJECTED.with_borrow_mut(|projected| projected.push(Arc::clone(&planes)));
     renderer.draw_primitive(bounds, Slide { key, planes });
+}
+
+/// The pictures that were drawn since the last time this was asked.
+pub(crate) fn projected() -> Vec<Arc<Planes>> {
+    PROJECTED.take()
 }
 
 /// A picture that has to be shown.
@@ -299,6 +311,109 @@ mod tests {
             assert_eq!(stride(width) % 256, 0);
             assert_eq!(middle(size) % 512, 0);
             assert!(middle(size) >= stride(width) * u64::from(height));
+        }
+    }
+
+    /// Shows pictures of one colour side by side without a window, as the slowest
+    /// adapter of this computer does it. Returns the colours that the screen gets.
+    fn show(colours: &[[u8; 3]]) -> Vec<[u8; 4]> {
+        const WIDTH: u32 = 64;
+
+        let instance = wgpu::Instance::default();
+        let adapters = instance.enumerate_adapters(wgpu::Backends::all());
+        let is_software =
+            |adapter: &wgpu::Adapter| adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+        let adapter = adapters
+            .iter()
+            .max_by_key(|adapter| is_software(adapter))
+            .unwrap();
+        println!("{}", adapter.get_info().name);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let opened = runtime.block_on(adapter.request_device(&<_>::default()));
+        let (device, queue) = opened.unwrap();
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut projector = Projector::new(&device, &queue, format);
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: WIDTH * colours.len() as u32,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let slides: Vec<_> = (0..)
+            .zip(colours)
+            .map(|(key, colour)| Slide {
+                key,
+                planes: Arc::new(Planes::plain(Size::new(320, 180), Colours::Shared, *colour)),
+            })
+            .collect();
+        for slide in &slides {
+            projector.load(&device, &queue, slide);
+        }
+        let copy = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: stride(target.width() * 4),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&<_>::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.create_view(&<_>::default()),
+                depth_slice: None,
+                resolve_target: None,
+                ops: <_>::default(),
+            })],
+            ..<_>::default()
+        });
+        for (slide, place) in slides.iter().zip(0_u16..) {
+            let left = f32::from(place) * WIDTH as f32;
+            pass.set_viewport(left, 0.0, WIDTH as f32, 1.0, 0.0, 1.0);
+            assert!(slide.draw(&projector, &mut pass));
+        }
+        drop(pass);
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &copy,
+                layout: <_>::default(),
+            },
+            target.size(),
+        );
+        queue.submit([encoder.finish()]);
+        copy.slice(..)
+            .map_async(wgpu::MapMode::Read, Result::unwrap);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = copy.slice(..).get_mapped_range();
+        let (dots, _) = bytes.as_chunks();
+        let dots = dots.iter().step_by(WIDTH as usize);
+        dots.take(colours.len()).copied().collect()
+    }
+
+    #[test]
+    fn colours_are_right_and_shows_are_not_mixed_up() {
+        // What television calls them, and what they are.
+        let colours = [
+            ([235, 128, 128], [255, 255, 255]),
+            ([16, 128, 128], [0, 0, 0]),
+            ([63, 102, 240], [255, 0, 0]),
+            ([173, 42, 26], [0, 255, 0]),
+            ([32, 240, 118], [0, 0, 255]),
+        ];
+        let shown = show(&colours.map(|(colour, _)| colour));
+        println!("{shown:?}");
+        for (shown, (_, light)) in shown.into_iter().zip(colours) {
+            let mut parts = shown.into_iter().zip(light);
+            assert!(parts.all(|(a, b)| a.abs_diff(b) <= 3), "{light:?}");
         }
     }
 }

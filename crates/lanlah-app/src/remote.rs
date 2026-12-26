@@ -19,6 +19,7 @@
 //! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
 //! switch            go on with the other window, which shows something, or go back
+//! windows           leave out everything until `end` if there can be only one window
 //! quit              close the window
 //! ```
 
@@ -57,6 +58,9 @@ enum Step {
     Slow(u32),
     Count,
     Switch,
+    /// What comes now needs more than one window.
+    Windows,
+    End,
     Order(Order),
 }
 
@@ -172,6 +176,8 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "slow" => vec![Step::Slow(rest.parse().ok()?)],
         "count" => vec![Step::Count],
         "switch" => vec![Step::Switch],
+        "windows" => vec![Step::Windows],
+        "end" => vec![Step::End],
         "size" => vec![Step::Order(Order::Resize(Size::new(
             *numbers.first()?,
             *numbers.get(1)?,
@@ -253,6 +259,8 @@ struct State {
     pointer: Option<Point>,
     waits_until: Option<Instant>,
     has_started: bool,
+    /// Whether steps are left out.
+    skips: bool,
 }
 
 impl State {
@@ -344,6 +352,15 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         state.waits_until = None;
         let input = match steps_mut(VecDeque::pop_front) {
             None => return,
+            Some(Step::End) => {
+                state.skips = false;
+                shell.request_redraw();
+                return;
+            }
+            Some(_) if state.skips => {
+                shell.request_redraw();
+                return;
+            }
             Some(Step::Move(position)) => {
                 state.pointer = Some(position);
                 Event::Mouse(mouse::Event::CursorMoved { position })
@@ -362,6 +379,11 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
             Some(Step::Count) => {
                 let pictures = DRAWN.swap(0, Ordering::Relaxed);
                 tracing::info!(pictures, "drawn since the last time");
+                shell.request_redraw();
+                return;
+            }
+            Some(Step::Windows) => {
+                state.skips = !render::has_windows();
                 shell.request_redraw();
                 return;
             }

@@ -31,6 +31,10 @@ WIDTH, HEIGHT = 1000, 640
 EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
 # Orders have to be drawn as well.
 MOST_AT_REST = 8
+# Without a driver for a graphics adapter, there is only one window on Windows.
+MAKESHIFT = r"kind: Software, backends: \[Direct3D\]"
+# Seconds after which the application must be stuck.
+PATIENCE = 150
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
                 "group": "Weekend", "search": "friday", "emoji": "cat"},
@@ -217,6 +221,7 @@ def tour(walk, texts):
     walk.wait()
     walk.picture("watching-tools")
     # It can have a window of its own, and comes back when that is closed.
+    walk.say("windows")
     walk.click(742, 382)
     walk.wait(2000)
     walk.say("switch")
@@ -229,6 +234,7 @@ def tour(walk, texts):
     walk.say("switch")
     walk.click(372, 122)
     walk.wait(1500)
+    walk.say("end")
     walk.click(241, -102)
     walk.wait(1500)
     walk.picture("what-to-show")
@@ -294,6 +300,7 @@ def arguments(description):
     parser.add_argument("company", type=Path)
     parser.add_argument("pictures", type=Path)
     parser.add_argument("--network", help="stay on this network, by the name of its adapter")
+    parser.add_argument("--settings", default="", help="more lines for the settings")
     return parser
 
 
@@ -312,11 +319,15 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None):
         (data / "settings.toml").write_text("\n".join([
             "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
             "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
-            "[network]", ignored, ""]), "utf-8")
+            "[network]", ignored, options.settings, ""]), "utf-8")
         started = time.monotonic()
-        application = subprocess.run(
-            [options.lanlah.resolve(), "--data", data], input="\n".join(walk.orders) + "\n",
-            encoding="utf-8", cwd=pictures, timeout=150, stderr=subprocess.PIPE, check=False)
+        command = [options.lanlah.resolve(), "--data", data]
+        try:
+            application = subprocess.run(
+                command, input="\n".join(walk.orders) + "\n", encoding="utf-8", cwd=pictures,
+                timeout=PATIENCE, stderr=subprocess.PIPE, check=False)
+        except subprocess.TimeoutExpired:
+            application = subprocess.CompletedProcess(command, "nothing, it was stuck", stderr="")
         took = time.monotonic() - started
         log = "\n".join(file.read_text("utf-8") for file in sorted((data / "logs").glob("*.log")))
     finally:
@@ -353,7 +364,8 @@ def main():
     for number, name in enumerate(walk.pictures, start=1):
         source = pictures / f"{number:02}-{name}.ppm"
         if not source.exists():
-            problems.append(f"there is no picture of {name}")
+            if name != "own-window" or not re.search(MAKESHIFT, log):
+                problems.append(f"there is no picture of {name}")
             continue
         width, height, pixels = read_ppm(source)
         write_png(source.with_suffix(".png"), width, height, pixels)

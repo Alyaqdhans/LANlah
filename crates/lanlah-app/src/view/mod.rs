@@ -26,6 +26,7 @@ use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 use crate::app::chat::Chat;
 use crate::app::{App, FieldName, Menu, Message, Tone};
 use crate::ui::controls::raised;
+use crate::ui::easel::Easel;
 use crate::ui::field::Field;
 use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Phrase};
@@ -61,7 +62,7 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
         window,
         window == app.window,
     ));
-    content
+    Easel::new(content).into()
 }
 
 /// Everything in the main window.

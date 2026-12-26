@@ -5,6 +5,7 @@
 //! adapter itself and wraps iced's own renderer around it.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::sync::{OnceLock, RwLock};
 
 use iced::advanced::graphics::compositor::{self, Display, Information, SurfaceError, Window};
@@ -15,6 +16,10 @@ use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformati
 use iced_wgpu::{primitive, wgpu};
 use lanlah_engine::settings::{Adapter, Backend, Graphics};
 
+mod turns;
+
+pub(crate) use turns::{Calls, begin, next_picture};
+
 /// iced's renderer on an adapter of our choice.
 pub(crate) struct Renderer(iced_wgpu::Renderer);
 
@@ -24,6 +29,11 @@ static WISH: OnceLock<Graphics> = OnceLock::new();
 static CURRENT: RwLock<Option<Gpu>> = RwLock::new(None);
 /// Lets other threads ask for a new picture.
 static SHELL: OnceLock<Shell> = OnceLock::new();
+
+thread_local! {
+    /// Whether the window that is being drawn looks the same as before.
+    static IS_SAME: Cell<bool> = const { Cell::new(false) };
+}
 
 /// A graphics adapter as offered in the settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,11 +69,33 @@ pub(crate) fn current() -> Option<Gpu> {
     CURRENT.read().ok()?.clone()
 }
 
+/// Whether there can be more than one window.
+///
+/// Without a driver for a graphics adapter, Windows draws with the processor. That is
+/// slow, and it mixes up numbers that belong to different windows: letters take the size
+/// of the window that was opened last. wgpu knows about it as "temporary CPU descriptors
+/// are still used by the runtime".
+pub(crate) fn has_windows() -> bool {
+    let is_software = current().is_some_and(|gpu| gpu.kind == GpuKind::Software);
+    !(cfg!(windows) && is_software)
+}
+
 /// Asks for a new picture from any thread, without rebuilding the interface.
 pub(crate) fn redraw() {
+    turns::note_change();
+    ask();
+}
+
+/// Asks all windows what they look like now.
+fn ask() {
     if let Some(shell) = SHELL.get() {
         shell.request_redraw();
     }
+}
+
+/// Leaves the window that is being drawn as it is.
+pub(crate) fn keep() {
+    IS_SAME.set(true);
 }
 
 /// Lists the graphics adapters of this computer, the most capable first. Takes a
@@ -386,13 +418,19 @@ impl compositor::Compositor for Compositor {
         background_color: Color,
         on_pre_present: impl FnOnce(),
     ) -> Result<(), SurfaceError> {
-        iced_wgpu::window::compositor::present(
-            &mut renderer.0,
-            surface,
-            viewport,
-            background_color,
-            on_pre_present,
-        )
+        let result = if IS_SAME.take() {
+            Ok(())
+        } else {
+            iced_wgpu::window::compositor::present(
+                &mut renderer.0,
+                surface,
+                viewport,
+                background_color,
+                on_pre_present,
+            )
+        };
+        turns::end();
+        result
     }
 
     fn screenshot(

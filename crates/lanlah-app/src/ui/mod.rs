@@ -10,6 +10,7 @@ pub(crate) mod choices;
 pub(crate) mod cinema;
 pub(crate) mod controls;
 pub(crate) mod crowd;
+pub(crate) mod easel;
 pub(crate) mod field;
 pub(crate) mod film;
 pub(crate) mod floating;
