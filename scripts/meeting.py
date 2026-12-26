@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 BRIDGE = "lanlah"
+CGROUP = Path("/sys/fs/cgroup")
 # Seconds until everybody has found each other, talks, and watches, and those that are
 # measured.
 PREPARE, MEASURE = 18, 20
@@ -56,6 +57,8 @@ class Meeting:
     shows: list
     # What everybody shares instead, for instance the air of a wireless network.
     air: Line = None
+    # Who has a slow computer: a percentage of a processor core, by their numbers.
+    slow: dict = field(default_factory=dict)
     # What nobody should have to put up with: how late voices are, how much of them is
     # made up, how old pictures are, how long they stand still, and how few there are.
     voice: float = 150
@@ -63,7 +66,6 @@ class Meeting:
     age: float = 400
     gap: float = 700
     rate: float = 20
-    results: list = field(default_factory=list)
 
 
 def home(up, down, **more):
@@ -86,6 +88,8 @@ MEETINGS = [
             [home(10, 12)] + [home(200, 200, delay=4, buffer=50)] * 3, [1, 2, 3], rate=15),
     Meeting("one of three viewers has 4 down",
             [home(200, 100, delay=4, buffer=50)] * 3 + [home(10, 4)], [0], rate=12),
+    Meeting("one of three viewers has a very slow computer",
+            [FAST] * 4, [0], slow={3: 24}, voice=400, age=800, rate=10),
 ]
 
 
@@ -105,6 +109,8 @@ def tidy_up():
     for name in (link["ifname"] for link in links):
         if name.startswith(BRIDGE):
             subprocess.run(["ip", "link", "delete", name], capture_output=True, check=False)
+    for group in CGROUP.glob(f"{BRIDGE}-*"):
+        group.rmdir()
 
 
 def build(meeting):
@@ -137,6 +143,14 @@ def build(meeting):
                 f"action mirred egress redirect dev {BRIDGE}-air")
 
 
+def slow_down(pid, percentage):
+    """Gives a program no more than a part of a processor core."""
+    group = CGROUP / f"{BRIDGE}-{pid}"
+    group.mkdir()
+    (group / "cpu.max").write_text(f"{percentage * 200} 20000")
+    (group / "cgroup.procs").write_text(str(pid))
+
+
 def work(pid):
     """Seconds that the processor has spent for a program."""
     try:
@@ -160,6 +174,8 @@ def hold(program, meeting, folder):
         with open(own / "notes", "w") as notes, open(own / "trouble", "w") as trouble:
             people.append(subprocess.Popen(list(map(str, command)), cwd=own, stdout=notes,
                                            stderr=trouble))
+        if number in meeting.slow:
+            slow_down(people[-1].pid, meeting.slow[number])
     spent = []
     for moment in (begin, begin + MEASURE):
         time.sleep(max(moment - time.time(), 0))
