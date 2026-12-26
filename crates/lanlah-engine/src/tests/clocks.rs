@@ -47,6 +47,29 @@ impl Client {
         });
     }
 
+    /// Waits until exactly this was said in a conversation, all of it right now. Not everybody
+    /// hears of everything in the same order.
+    fn knows(&mut self, conversation: ConversationId, said: &[&str]) {
+        let start = Instant::now();
+        loop {
+            let history = self.history(conversation);
+            if texts(&history) == said && history.iter().all(|entry| off(entry.time) == 0) {
+                return;
+            }
+            assert!(start.elapsed() < PATIENCE, "{history:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Waits until the client knows about a conversation.
+    fn joins(&mut self, conversation: ConversationId) {
+        let start = Instant::now();
+        while self.history(conversation).is_empty() {
+            assert!(start.elapsed() < PATIENCE, "nobody has told them");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// Waits until the client knows what time it is.
     fn is_sure(&self) {
         let start = Instant::now();
@@ -103,11 +126,7 @@ fn whoever_has_a_wrong_clock_goes_by_the_others() {
     carol.hears("never mind");
     alice.hears("never mind");
     for client in [&mut alice, &mut bob, &mut carol] {
-        let history = client.history(chat);
-        let said = ["is anybody there?", "oh", "never mind"];
-        assert_eq!(texts(&history), said);
-        let off: Vec<i64> = history.iter().map(|entry| off(entry.time)).collect();
-        assert_eq!(off, vec![0; history.len()]);
+        client.knows(chat, &["is anybody there?", "oh", "never mind"]);
     }
     // She has not set it right, but LANlah still knows.
     let mut alice = alice.restart();
@@ -148,15 +167,9 @@ fn two_who_disagree_are_both_told() {
     bob.post(chat, "now I know");
     let answer = alice.hears("now I know");
     assert_eq!(off(answer.time), 0);
-    let history = alice.history(chat);
-    assert_eq!(
-        texts(&history),
-        ["who is right?", "nobody can say", "now I know"]
-    );
-    assert!(
-        history.iter().all(|entry| off(entry.time) == 0),
-        "{history:?}"
-    );
+    alice.knows(chat, &["who is right?", "nobody can say", "now I know"]);
+    // She may have heard of the time before she has heard of the group.
+    alice.joins(friends);
     alice.post(friends, "hello");
     assert_eq!(off(carol.hears("hello").time), 0);
 }
