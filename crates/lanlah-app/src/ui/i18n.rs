@@ -442,6 +442,7 @@ phrases! {
     KindLoopback: "This computer", "هذا الحاسوب";
     Version: "Version", "الإصدار";
     SourceCode: "Source code", "الشيفرة المصدرية";
+    Licenses: "Licenses of everything inside", "رخص كل ما بداخله";
     License: "Free software under the GNU GPL, version 3 or later", "برنامج حر برخصة GNU GPL، الإصدار 3 أو ما بعده";
     DataFolder: "Data folder", "مجلد البيانات";
     OpenFolder: "Open", "فتح";

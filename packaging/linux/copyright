@@ -14,3 +14,6 @@ License: GPL-3.0-or-later
  PURPOSE. See the GNU General Public License for more details.
  .
  On Debian systems, the full text is in /usr/share/common-licenses/GPL-3.
+Comment:
+ The program contains many other free programs. Their licenses are in
+ /usr/share/doc/lanlah/THIRD-PARTY-LICENSES.txt.

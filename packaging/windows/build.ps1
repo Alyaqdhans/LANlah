@@ -3,7 +3,7 @@
 #
 #   packaging\windows\build.ps1 <version> <output folder> <program>
 #
-# Needs Inno Setup 6 and WiX 3.14. Windows computers on GitHub have both.
+# Needs Inno Setup 6, WiX 3.14, Python and Cargo. Windows computers on GitHub have them.
 param(
     [Parameter(Mandatory)][string] $Version,
     [Parameter(Mandatory)][string] $Output,
@@ -30,6 +30,7 @@ $stage = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New
 try {
     Copy-Item $Program "$stage\lanlah.exe"
     Copy-Item "$root\LICENSE" $stage
+    Invoke-Tool python "$root\packaging\licenses.py", "$stage\THIRD-PARTY-LICENSES.txt", 'x86_64-pc-windows-msvc'
     Compress-Archive "$stage\*" "$Output\LANlah-$Version-windows-x64-portable.zip" -Force
 
     Invoke-Tool $inno '/Qp', "/DVersion=$Version", "/DSource=$stage", "/DOutput=$Output", "$PSScriptRoot\lanlah.iss"
@@ -39,7 +40,7 @@ try {
     $object = "$stage\lanlah.wixobj"
     Push-Location $PSScriptRoot
     try {
-        Invoke-Tool "$wix\candle.exe" '-nologo', '-arch', 'x64', '-ext', 'WixFirewallExtension', "-dVersion=$number", "-dProgram=$Program", '-out', $object, 'lanlah.wxs'
+        Invoke-Tool "$wix\candle.exe" '-nologo', '-arch', 'x64', '-ext', 'WixFirewallExtension', "-dVersion=$number", "-dProgram=$Program", "-dSource=$stage", '-out', $object, 'lanlah.wxs'
         Invoke-Tool "$wix\light.exe" '-nologo', '-wx', '-spdb', '-ext', 'WixFirewallExtension', '-out', "$Output\LANlah-$Version-windows-x64.msi", $object
     } finally {
         Pop-Location

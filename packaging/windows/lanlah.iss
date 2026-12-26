@@ -65,6 +65,7 @@ Name: "firewall"; Description: "{cm:Firewall}"; GroupDescription: "{cm:Networks}
 [Files]
 Source: "{#Source}\lanlah.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "{#Source}\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\LANlah"; Filename: "{app}\lanlah.exe"

@@ -38,6 +38,7 @@ function Get-Entry {
 function Assert-Installed([string] $Expected, [string] $Folder) {
     $entries = @(Get-Entry)
     Assert-That ("$entries" -eq $Expected) "the list of programs says '$entries' instead of $Expected"
+    Assert-That (Test-Path "$Folder\THIRD-PARTY-LICENSES.txt") 'the licenses are missing'
     $said = (& "$Folder\lanlah.exe" --version | Out-String).Trim()
     Assert-That ($said -eq "lanlah $Version") "it says '$said'"
 }

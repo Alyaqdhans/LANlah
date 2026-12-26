@@ -43,6 +43,8 @@ done
 info=io.github.alyaqdhans.LANlah.metainfo.xml
 mkdir -p "$usr/share/metainfo"
 sed "s/@VERSION@/$version/; s/@DATE@/$date/" "$here/$info" > "$usr/share/metainfo/$info"
+licenses="$usr/share/doc/lanlah/THIRD-PARTY-LICENSES.txt"
+python3 "$root/packaging/licenses.py" "$licenses" "$machine-unknown-linux-gnu"
 
 # --- The archive, for everybody who installs things on their own ---
 archive="$stage/$name"
@@ -53,7 +55,7 @@ tar --owner=0 --group=0 --sort=name -C "$stage" -czf "$output/$name.tar.gz" "$na
 
 # --- The Debian package ---
 package="$stage/debian"
-mkdir -p "$package/DEBIAN" "$package/usr/share/doc/lanlah"
+mkdir -p "$package/DEBIAN" "$package/usr"
 cp -r "$usr/." "$package/usr/"
 cp "$here/copyright" "$package/usr/share/doc/lanlah/copyright"
 cat > "$package/DEBIAN/control" <<CONTROL
@@ -119,6 +121,8 @@ install -Dm644 "$root/LICENSE" %{buildroot}/usr/share/licenses/lanlah/LICENSE
 /usr/share/applications/lanlah.desktop
 /usr/share/icons/hicolor/*/apps/lanlah.*
 /usr/share/metainfo/$info
+%dir /usr/share/doc/lanlah
+%doc /usr/share/doc/lanlah/THIRD-PARTY-LICENSES.txt
 %dir /usr/share/licenses/lanlah
 %license /usr/share/licenses/lanlah/LICENSE
 SPEC
