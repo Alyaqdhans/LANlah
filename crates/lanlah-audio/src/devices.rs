@@ -137,8 +137,9 @@ pub(crate) struct Source {
 
 /// What speakers play.
 pub(crate) struct Sink {
-    /// Two channels, one sample of each at a time.
-    pub(crate) samples: Producer<f32>,
+    /// One sample for each of the two channels. They only come together. Otherwise, the
+    /// channels would trade places as soon as one is taken while the other is on its way.
+    pub(crate) samples: Producer<[f32; 2]>,
     pub(crate) rate: u32,
     /// How many samples per channel are taken at once.
     pub(crate) period: Arc<AtomicUsize>,
@@ -393,7 +394,7 @@ impl Attendant {
                 })
             }
             Side::Speakers => {
-                let (producer, mut samples) = RingBuffer::new(BLOCK * 40);
+                let (producer, mut samples) = RingBuffer::new(BLOCK * 20);
                 let period = Arc::new(AtomicUsize::new(BLOCK));
                 let shortages = Arc::<AtomicU32>::default();
                 (self.news)(News::Sink(Some(Sink {
@@ -404,14 +405,14 @@ impl Attendant {
                 })));
                 let mut is_running = false;
                 Box::new(move || {
-                    let is_short = samples.slots() < BLOCK * 2;
+                    let is_short = samples.slots() < BLOCK;
                     if is_short && is_running {
                         shortages.fetch_add(1, Ordering::Relaxed);
                     }
                     is_running = !is_short;
-                    let block: [f32; BLOCK * 2] =
+                    let block: [[f32; 2]; BLOCK] =
                         std::array::from_fn(|_| samples.pop().unwrap_or_default());
-                    speakers(&block);
+                    speakers(block.as_flattened());
                 })
             }
         };
@@ -579,7 +580,7 @@ fn play(
 ) -> Result<(cpal::Stream, Sink), cpal::Error> {
     let config = device.default_output_config()?;
     let rate = config.sample_rate();
-    let (samples, consumer) = RingBuffer::new(2 * rate as usize / SLACK);
+    let (samples, consumer) = RingBuffer::new(rate as usize / SLACK);
     let sink = Sink {
         samples,
         rate,
@@ -596,7 +597,7 @@ fn play(
 fn play_as<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: StreamConfig,
-    mut samples: Consumer<f32>,
+    mut samples: Consumer<[f32; 2]>,
     sink: &Sink,
     desk: Thread,
     lost: impl FnMut(cpal::Error) + Send + 'static,
@@ -608,9 +609,9 @@ fn play_as<T: SizedSample + FromSample<f32>>(
         period.store(data.len() / channels, Ordering::Relaxed);
         let mut is_short = false;
         for frame in data.chunks_exact_mut(channels) {
-            is_short |= samples.slots() < 2;
-            let left = samples.pop().unwrap_or_default();
-            let right = samples.pop().unwrap_or_default();
+            let sample = samples.pop();
+            is_short |= sample.is_err();
+            let [left, right] = sample.unwrap_or_default();
             match frame {
                 [only] => *only = T::from_sample_(f32::midpoint(left, right)),
                 [first, second, rest @ ..] => {

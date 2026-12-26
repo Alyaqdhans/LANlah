@@ -389,9 +389,9 @@ impl Worker {
         }
         let block = sink.rate as usize / 100;
         let period = sink.period.load(Ordering::Relaxed).max(block);
-        let wanted = 2 * (period + self.spare * block);
+        let wanted = period + self.spare * block;
         let size = sink.samples.buffer().capacity();
-        while size - sink.samples.slots() < wanted.min(size - 4 * block) {
+        while size - sink.samples.slots() < wanted.min(size - 2 * block) {
             let mix = self.desk.play();
             for (side, resampler) in resamplers.iter_mut().enumerate() {
                 self.ready[side].clear();
@@ -399,8 +399,7 @@ impl Worker {
             }
             for (left, right) in self.ready[0].iter().zip(&self.ready[1]) {
                 // There is room, as was just checked.
-                let _ = sink.samples.push(*left);
-                let _ = sink.samples.push(*right);
+                let _ = sink.samples.push([*left, *right]);
             }
         }
     }
