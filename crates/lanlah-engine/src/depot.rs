@@ -11,6 +11,8 @@ mod plan;
 mod rack;
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -18,10 +20,11 @@ use std::time::Duration;
 
 use lanlah_files::{Origin, PackError, Progress, Stock, StockError, pack};
 use lanlah_net::Link;
+use lanlah_pictures::{Look, PictureError, Raw};
 use lanlah_store::{Holding, Whereabouts};
 use lanlah_wire::file::{AttachmentId, Held};
 use lanlah_wire::id::{BlobHash, PeerId};
-use lanlah_wire::op::{Attachment, Media, Timestamp};
+use lanlah_wire::op::{Attachment, Glimpse, Media, Timestamp};
 use tokio::sync::mpsc;
 use tokio::task::spawn_blocking;
 use tokio::time::Instant;
@@ -46,6 +49,8 @@ const SHARE: Duration = Duration::from_millis(500);
 pub(crate) const ROWS: usize = 100;
 /// How long it takes until a speed counts fully.
 const SMOOTH: Duration = Duration::from_secs(2);
+/// Nobody looks into larger files to see whether they are pictures.
+const LARGEST_PICTURE: u64 = 200 << 20;
 /// Files that stay open for others.
 const OPEN: usize = 32;
 
@@ -265,11 +270,41 @@ impl Depot {
     /// Gets a file or folder ready for others. Whatever is smaller than `large` is copied, so
     /// that nothing the user does to it later matters.
     pub(crate) fn pack(&mut self, draft: u64, path: PathBuf, large: u64) {
+        self.prepare(draft, move |rack, progress| {
+            prepare(&path, false, large, rack, progress)
+        });
+    }
+
+    /// Gets a picture ready for others that was copied from somewhere.
+    pub(crate) fn pack_picture(&mut self, draft: u64, name: &str, picture: Arc<Raw>, large: u64) {
+        let name = format!("{name}.jxl");
+        self.prepare(draft, move |rack, progress| {
+            let packed = lanlah_pictures::pack(&picture);
+            let packed = packed.map_err(|error| FileTrouble::Disk(error.to_string()))?;
+            let path = rack.place(&name);
+            let written = || {
+                fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
+                fs::write(&path, packed)
+            };
+            let ready = written().map_err(|error| StockError::from(error).into());
+            let ready = ready.and_then(|()| prepare(&path, true, large, rack, progress));
+            if ready.is_err() {
+                rack.clear(&path);
+            }
+            ready
+        });
+    }
+
+    fn prepare(
+        &mut self,
+        draft: u64,
+        work: impl FnOnce(&Rack, &Progress) -> Result<Ready, FileTrouble> + Send + 'static,
+    ) {
         let progress = Arc::new(Progress::default());
         let (rack, reports) = (self.rack.clone(), self.reports.clone());
         let watched = Arc::clone(&progress);
         spawn_blocking(move || {
-            let ready = prepare(&path, large, &rack, &watched);
+            let ready = work(&rack, &watched);
             if watched.is_cancelled() {
                 if let Ok(ready) = ready {
                     discard(&rack, &ready.holding);
@@ -377,12 +412,9 @@ impl Depot {
     pub(crate) fn copy(&self, holding: Holding, to: PathBuf) {
         let (rack, reports) = (self.rack.clone(), self.reports.clone());
         spawn_blocking(move || {
-            let copied = rack
-                .open(&holding)
-                .and_then(|stock| rack::copy(&stock, to.clone(), &Progress::default()));
-            let (path, result) = match copied {
-                Ok(copy) => (copy.map_or(to, |copy| copy.root()), Ok(())),
-                Err(error) => (to, Err(error.into())),
+            let (path, result) = match save(&rack, &holding, to.clone()) {
+                Ok(path) => (path, Ok(())),
+                Err(trouble) => (to, Err(trouble)),
             };
             drop(reports.send(Report::Copied(path, result)));
         });
@@ -718,9 +750,30 @@ impl Depot {
     }
 }
 
-/// Gets a file or folder ready for others.
+/// Copies something to where the user wants to have it, and returns where it is.
+fn save(rack: &Rack, holding: &Holding, to: PathBuf) -> Result<PathBuf, FileTrouble> {
+    let ending = |path: &Path| path.extension().map(OsStr::to_ascii_lowercase);
+    let own = Path::new(&holding.path);
+    if !holding.is_folder
+        && ending(own).is_some_and(|ending| ending == "jxl")
+        && ending(&to).is_some_and(|ending| ending == "png")
+    {
+        // Not every program knows JPEG XL yet.
+        let png = lanlah_pictures::to_png(own).map_err(|error| match error {
+            PictureError::File(error) => StockError::from(error).into(),
+            _ => FileTrouble::Changed,
+        })?;
+        fs::write(&to, png).map_err(StockError::from)?;
+        return Ok(to);
+    }
+    let copy = rack::copy(&rack.open(holding)?, to.clone(), &Progress::default())?;
+    Ok(copy.map_or(to, |copy| copy.root()))
+}
+
+/// Gets a file or folder ready for others. If it `is_placed`, it is in the rack already.
 fn prepare(
     path: &Path,
+    is_placed: bool,
     large: u64,
     rack: &Rack,
     progress: &Progress,
@@ -737,12 +790,14 @@ fn prepare(
         let files = packed.listing.files.len() as u32;
         Media::Folder { files }
     } else {
-        Media::File
+        picture(path, size).unwrap_or(Media::File)
     };
     let is_once = size >= large;
     let listing = Arc::new(packed.listing);
     let own = Stock::complete(listing, path.to_owned(), packed.is_folder, Origin::Own);
-    let (place, path) = if is_once {
+    let (place, path) = if is_placed {
+        (Whereabouts::Kept, path.to_owned())
+    } else if is_once {
         (
             Whereabouts::Own,
             std::path::absolute(path).map_err(StockError::from)?,
@@ -770,6 +825,22 @@ fn prepare(
         is_once,
     };
     Ok(Ready { file, holding })
+}
+
+/// What others should know about a picture, if it is one.
+fn picture(path: &Path, size: u64) -> Option<Media> {
+    let Look {
+        width,
+        height,
+        blur,
+    } = (size <= LARGEST_PICTURE)
+        .then(|| lanlah_pictures::look(path))
+        .flatten()?;
+    Some(Media::Image {
+        width,
+        height,
+        preview: Glimpse { blur }.encode(),
+    })
 }
 
 fn discard(rack: &Rack, holding: &Holding) {

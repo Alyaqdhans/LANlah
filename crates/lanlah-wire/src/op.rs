@@ -100,15 +100,6 @@ impl Timestamp {
     }
 }
 
-/// The small version of a picture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Miniature {
-    /// Hash of its content.
-    pub hash: BlobHash,
-    /// Size in bytes.
-    pub size: u32,
-}
-
 /// What can be shown of a picture before it has arrived. It is what the `preview` of an
 /// [image](Media::Image) contains.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,10 +107,6 @@ pub struct Glimpse {
     /// Its colours, as a [ThumbHash](https://evanw.github.io/thumbhash/).
     #[serde(with = "serde_bytes")]
     pub blur: Vec<u8>,
-    /// A small version, which is fetched on its own.
-    pub miniature: Option<Miniature>,
-    /// Whether it moves.
-    pub is_animated: bool,
 }
 
 impl Glimpse {
@@ -964,14 +951,7 @@ mod tests {
 
     #[test]
     fn glimpses_fit_into_a_message() {
-        let glimpse = Glimpse {
-            blur: vec![7; 25],
-            miniature: Some(Miniature {
-                hash: BlobHash::of(b"small"),
-                size: 90_000,
-            }),
-            is_animated: true,
-        };
+        let glimpse = Glimpse { blur: vec![7; 25] };
         let preview = glimpse.encode();
         assert!(preview.len() < MAX_PREVIEW / 8, "{} bytes", preview.len());
         assert_eq!(Glimpse::decode(&preview), glimpse);

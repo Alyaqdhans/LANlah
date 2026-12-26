@@ -407,6 +407,12 @@ impl Actor {
                 conversation,
                 path,
             } => self.attach(draft, conversation, path)?,
+            Command::Paste {
+                draft,
+                conversation,
+                name,
+                picture,
+            } => self.paste(draft, conversation, &name, picture)?,
             Command::Detach(draft) => self.depot.unpack(draft),
             Command::Fetch { of, to, anyway } => self.fetch_file(of, to, anyway)?,
             Command::Pause(of) => self.pause_file(of)?,

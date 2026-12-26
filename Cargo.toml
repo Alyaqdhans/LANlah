@@ -24,11 +24,12 @@ lanlah-files = { path = "crates/lanlah-files", version = "0.5.0" }
 lanlah-net = { path = "crates/lanlah-net", version = "0.5.0" }
 lanlah-audio = { path = "crates/lanlah-audio", version = "0.5.0" }
 lanlah-video = { path = "crates/lanlah-video", version = "0.5.0" }
+lanlah-pictures = { path = "crates/lanlah-pictures", version = "0.5.0" }
 lanlah-engine = { path = "crates/lanlah-engine", version = "0.5.0" }
 
 # Foundations
 anyhow = "1.0.105"
-arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+arboard = { version = "3.7", default-features = false, features = ["image-data", "wayland-data-control"] }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 blake3 = "1.8.9"
 bytes = { version = "1.12.2", features = ["serde"] }
@@ -61,6 +62,16 @@ opus = "0.4.0"
 pulseaudio = "0.3.2"
 rtrb = "0.3.6"
 sonora = "0.3.0"
+
+# Pictures
+avif-parse = "2.1"
+fast_image_resize = "6.2"
+image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "qoi", "tiff", "webp"] }
+jxl-image-rs-integration = "0.8"
+moxcms = "0.8"
+thumbhash = "0.1"
+zune-core = "0.5"
+zune-jpegxl = "0.5.5"
 
 # Video
 block2 = "0.6.2"

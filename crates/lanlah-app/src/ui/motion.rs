@@ -56,6 +56,11 @@ pub(crate) fn step_aside(is_aside: bool) {
     IS_ASIDE.store(is_aside, Ordering::Relaxed);
 }
 
+/// Whether the user is busy with another window.
+pub(crate) fn is_aside() -> bool {
+    IS_ASIDE.load(Ordering::Relaxed)
+}
+
 /// Asks for the next picture of something that may swing for hours. It takes
 /// fewer pictures than something that follows a finger, and leaves the computer
 /// alone while the user is busy with another window, for instance a game.
@@ -109,6 +114,11 @@ impl Spring {
     /// Where it is.
     pub(crate) const fn value(&self) -> f32 {
         self.value
+    }
+
+    /// Where it goes.
+    pub(crate) const fn target(&self) -> f32 {
+        self.target
     }
 
     /// Whether another picture is needed.
@@ -167,6 +177,11 @@ impl Spring {
 pub(crate) struct Pace(Option<Instant>);
 
 impl Pace {
+    /// Nothing has moved yet.
+    pub(crate) const fn resting() -> Self {
+        Self(None)
+    }
+
     /// Seconds since the previous picture. A picture can be prepared several
     /// times; only the first time counts.
     pub(crate) fn tick(&mut self, now: Instant) -> f32 {

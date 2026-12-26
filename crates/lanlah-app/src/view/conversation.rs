@@ -408,14 +408,7 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             .lines(enter, LINES)
             .markup(&ui.colors, ui.say(Phrase::Column))
             .on_move(Message::Moved)
-            .on_paste(move || {
-                let files = files::copied();
-                let attach = files::Action::Attach(id, files);
-                let files::Action::Attach(_, files) = &attach else {
-                    return None;
-                };
-                (!files.is_empty()).then(|| Message::Files(attach.clone()))
-            })
+            .on_paste(move || files::pasted(id).map(Message::Files))
             .framed(Frame {
                 padding: [17.0, 0.0].into(),
                 resting: None,

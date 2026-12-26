@@ -2,14 +2,16 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_files::{Bookmark, clean_name, free_path};
 use lanlah_net::Link;
+use lanlah_pictures::Raw;
 use lanlah_store::Whereabouts;
 use lanlah_store::{Access, Attached, Content, Entry, Holding, Sought, Standing, StoreError};
 use lanlah_wire::control::Control;
-use lanlah_wire::file::{AttachmentId, Held, Request};
+use lanlah_wire::file::{AttachmentId, Held};
 use lanlah_wire::id::{BlobHash, ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Body, MAX_MEMBERS, Media, Message, Timestamp};
 use tokio::task::spawn_blocking;
@@ -84,6 +86,19 @@ impl Actor {
     ) -> Result<(), StoreError> {
         let large = self.large_in(conversation)?;
         self.depot.pack(draft, path, large);
+        Ok(())
+    }
+
+    /// Gets a picture ready that was copied from somewhere.
+    pub(super) fn paste(
+        &mut self,
+        draft: u64,
+        conversation: ConversationId,
+        name: &str,
+        picture: Arc<Raw>,
+    ) -> Result<(), StoreError> {
+        let large = self.large_in(conversation)?;
+        self.depot.pack_picture(draft, name, picture, large);
         Ok(())
     }
 
@@ -702,7 +717,10 @@ impl Actor {
         match report {
             Report::Packed(draft, ready) => {
                 let news = match &ready {
-                    Ok(ready) => Draft::Ready(Box::new(ready.file.clone())),
+                    Ok(ready) => {
+                        let path = PathBuf::from(&ready.holding.path);
+                        Draft::Ready(Box::new(ready.file.clone()), path)
+                    }
                     Err(trouble) => Draft::Failed(trouble.clone()),
                 };
                 if self.depot.packed(draft, ready) {
@@ -749,9 +767,7 @@ impl Actor {
         } = inquiry;
         let mut goods = None;
         let of = request.attachment();
-        if !matches!(request, Request::Miniature(_))
-            && let Some(attached) = self.granted(peer, of)?
-        {
+        if let Some(attached) = self.granted(peer, of)? {
             let hash = attached.file.hash;
             if self.depot.trouble(hash).is_some() {
                 // It may come back, and then they are told.

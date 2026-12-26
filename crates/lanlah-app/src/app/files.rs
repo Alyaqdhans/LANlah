@@ -2,11 +2,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use arboard::Clipboard;
 use iced::Task;
+use lanlah_engine::pictures::{self, Raw};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::wire::op::{Attachment, MAX_ATTACHMENTS, Media};
+use lanlah_engine::wire::op::{Attachment, Glimpse, MAX_ATTACHMENTS, Media, Timestamp};
 use lanlah_engine::{Command, Draft, Event, FileInfo, FileNote, FileState, FileTrouble, Notice};
 use lanlah_engine::{Way, Whereabouts};
 
@@ -67,8 +70,8 @@ const PROGRAMS: [&str; 45] = [
 /// Something about files.
 #[derive(Clone, Debug)]
 pub(crate) enum Action {
-    /// Lets the user look for files to send, or for a folder.
-    Look { folder: bool },
+    /// Lets the user search for files to send, or for a folder.
+    Search { folder: bool },
     /// Sends these with the next message in a conversation.
     Attach(ConversationId, Vec<PathBuf>),
     /// Something is held above the window, or not any more.
@@ -95,6 +98,30 @@ pub(crate) enum Action {
     Tell(Command),
     /// Lets the user look for the folder for downloads.
     LookForFolder,
+    /// Sends a picture with the next message that was copied from somewhere.
+    Paste(ConversationId, Arc<Raw>),
+    /// Shows a picture with as much room as there is, or nothing any more.
+    Look(Option<AttachmentId>),
+    /// Goes on to the next picture, or back to the one before.
+    Turn(bool),
+    /// Copies a picture, so that it can be pasted somewhere else.
+    CopyPicture(AttachmentId),
+    /// A picture was copied, or could not be.
+    Copied(bool),
+}
+
+/// A picture that can be looked at.
+#[derive(Clone, Debug)]
+pub(crate) struct Shown {
+    pub(crate) of: AttachmentId,
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    pub(crate) author: PeerId,
+    pub(crate) time: Timestamp,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) bytes: u64,
+    pub(crate) blur: Vec<u8>,
 }
 
 /// A file that is sent with the next message.
@@ -110,7 +137,7 @@ pub(crate) struct Attached {
 impl Attached {
     /// Whether it can be sent.
     pub(crate) const fn is_ready(&self) -> bool {
-        matches!(self.draft, Draft::Ready(_))
+        matches!(self.draft, Draft::Ready(..))
     }
 }
 
@@ -130,6 +157,8 @@ pub(crate) struct State {
     last: u64,
     /// Whether something is held above the window.
     pub(crate) is_hovered: bool,
+    /// The picture that has all the room there is.
+    pub(crate) viewed: Option<AttachmentId>,
 }
 
 impl State {
@@ -152,6 +181,10 @@ impl State {
             matches!(info.state, FileState::Here { place, .. } if place == Whereabouts::Kept)
         })
     }
+}
+
+const fn is_picture(file: &Attachment) -> bool {
+    matches!(file.media, Media::Image { .. })
 }
 
 /// Whether something does more than being looked at once it is opened.
@@ -220,10 +253,14 @@ impl App {
         Some((file, post.entry.author))
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm per action reads best in one place"
+    )]
     pub(super) fn handle_files(&mut self, action: Action) -> Task<Message> {
         self.menu = None;
         match action {
-            Action::Look { folder } => {
+            Action::Search { folder } => {
                 let Some(conversation) = self.open else {
                     return Task::none();
                 };
@@ -252,6 +289,31 @@ impl App {
                     self.send_along(conversation, vec![path]);
                 }
             }
+            Action::Paste(conversation, picture) => self.paste(conversation, picture),
+            Action::Look(of) => {
+                self.files.viewed = of;
+                if of.is_some() {
+                    return super::release_focus();
+                }
+            }
+            Action::Turn(is_forward) => {
+                self.turn(is_forward);
+                return Task::none();
+            }
+            Action::CopyPicture(of) => {
+                let Some(path) = self.files.path(of).map(Path::to_owned) else {
+                    return Task::none();
+                };
+                let work = tokio::task::spawn_blocking(move || copy_picture(&path));
+                return Task::perform(work, |done| {
+                    let is_copied = done.is_ok_and(|done| done);
+                    Message::Files(Action::Copied(is_copied))
+                });
+            }
+            Action::Copied(true) => return self.toast(Tone::Good, self.ui.say(Phrase::Copied)),
+            Action::Copied(false) => {
+                return self.toast(Tone::Bad, self.ui.say(Phrase::CannotCopy));
+            }
             Action::TakeBack(conversation, number) => {
                 self.send(Command::Detach(number));
                 if let Some(chat) = self.chats.get_mut(&conversation) {
@@ -263,6 +325,12 @@ impl App {
                 let Some(path) = self.files.path(of).map(Path::to_owned) else {
                     return self.refocus();
                 };
+                if self
+                    .attachment(of)
+                    .is_some_and(|(file, _)| is_picture(file))
+                {
+                    return self.handle_files(Action::Look(Some(of)));
+                }
                 let is_own = self
                     .attachment(of)
                     .is_none_or(|(_, author)| author == self.me);
@@ -353,6 +421,85 @@ impl App {
         }
         for command in commands {
             self.send(command);
+        }
+    }
+
+    /// Gets a picture ready that was copied from somewhere.
+    fn paste(&mut self, conversation: ConversationId, picture: Arc<Raw>) {
+        let now = jiff::ZonedDateTime::now();
+        let name = format!(
+            "{} {}",
+            self.ui.say(Phrase::PastedPicture),
+            now.strftime("%Y-%m-%d %H.%M.%S")
+        );
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return;
+        };
+        if !chat.info.joined || chat.files.len() == MAX_ATTACHMENTS {
+            return;
+        }
+        self.files.last += 1;
+        chat.files.push(Attached {
+            number: self.files.last,
+            name: name.clone(),
+            draft: Draft::Packing(Way::default()),
+        });
+        self.send(Command::Paste {
+            draft: self.files.last,
+            conversation,
+            name,
+            picture,
+        });
+    }
+
+    /// All pictures of the open conversation that are here and in memory, oldest first.
+    pub(crate) fn pictures(&self) -> Vec<Shown> {
+        let posts = self.current().map_or(&[][..], |chat| &chat.posts);
+        let posts = posts
+            .iter()
+            .filter(|post| !self.is_blocked(post.entry.author));
+        let shown = posts.flat_map(|post| {
+            let files = post.attachments().iter().enumerate();
+            files.filter_map(|(position, file)| {
+                let of = AttachmentId {
+                    message: post.entry.id,
+                    position: position as u8,
+                };
+                let path = self.files.path(of)?.to_owned();
+                shown(of, file, path, post.entry.author, post.entry.time)
+            })
+        });
+        shown.collect()
+    }
+
+    /// The picture that has all the room there is.
+    pub(crate) fn viewed(&self) -> Option<Shown> {
+        let of = self.files.viewed?;
+        let in_sight = self.pictures().into_iter().find(|shown| shown.of == of);
+        // It may be a pinned one that is not in memory otherwise.
+        in_sight.or_else(|| {
+            let path = self.files.path(of)?.to_owned();
+            let post = self.current()?.post(of.message)?;
+            let file = post.attachments().get(usize::from(of.position))?;
+            shown(of, file, path, post.entry.author, post.entry.time)
+        })
+    }
+
+    /// Goes on to the next picture, or back to the one before.
+    pub(super) fn turn(&mut self, is_forward: bool) {
+        let all = self.pictures();
+        let place = all
+            .iter()
+            .position(|shown| Some(shown.of) == self.files.viewed);
+        let next = place.and_then(|place| {
+            if is_forward {
+                place.checked_add(1)
+            } else {
+                place.checked_sub(1)
+            }
+        });
+        if let Some(next) = next.and_then(|next| all.get(next)) {
+            self.files.viewed = Some(next.of);
         }
     }
 
@@ -482,18 +629,103 @@ fn choose_place(
             let found = dialog.pick_folder().await;
             found.map(|found| found.path().join(&name))
         } else {
-            let found = dialog.set_file_name(name).save_file().await;
+            let found = if let Some(stem) = name.strip_suffix(".jxl") {
+                // Not every program knows it yet, so there is something else to choose.
+                let dialog = dialog.set_file_name(format!("{stem}.png"));
+                let dialog = dialog.add_filter("PNG", &["png"]);
+                dialog.add_filter("JPEG XL", &["jxl"]).save_file().await
+            } else {
+                dialog.set_file_name(name).save_file().await
+            };
             found.map(|found| found.path().to_owned())
         }
     };
     Task::perform(chosen, move |path| path.map_or(Message::CloseMenu, &then))
 }
 
-/// Files that the user has copied somewhere else, for instance in their folder.
-pub(crate) fn copied() -> Vec<PathBuf> {
-    let clipboard = arboard::Clipboard::new();
-    let files = clipboard.and_then(|mut clipboard| clipboard.get().file_list());
-    files.unwrap_or_default()
+/// Everything there is to know about a picture.
+pub(crate) fn shown(
+    of: AttachmentId,
+    file: &Attachment,
+    path: PathBuf,
+    author: PeerId,
+    time: Timestamp,
+) -> Option<Shown> {
+    let Media::Image {
+        width,
+        height,
+        preview,
+    } = &file.media
+    else {
+        return None;
+    };
+    Some(Shown {
+        of,
+        name: file.name.clone(),
+        path,
+        author,
+        time,
+        width: *width,
+        height: *height,
+        bytes: file.size,
+        blur: Glimpse::decode(preview).blur,
+    })
+}
+
+/// The clipboard. Some systems ask whoever has copied something when it is pasted, so it has
+/// to stay open.
+static CLIPBOARD: Mutex<Option<Clipboard>> = Mutex::new(None);
+
+fn with_clipboard<T>(work: impl FnOnce(&mut Clipboard) -> Result<T, arboard::Error>) -> Option<T> {
+    let mut clipboard = CLIPBOARD.lock().unwrap_or_else(PoisonError::into_inner);
+    if clipboard.is_none() {
+        *clipboard = Clipboard::new().ok();
+    }
+    work(clipboard.as_mut()?).ok()
+}
+
+/// What pasting means if there is something else than text in the clipboard: files that the
+/// user has copied in their folder, or a picture.
+pub(crate) fn pasted(conversation: ConversationId) -> Option<Action> {
+    let files = with_clipboard(|clipboard| clipboard.get().file_list());
+    if let Some(files) = files.filter(|files| !files.is_empty()) {
+        return Some(Action::Attach(conversation, files));
+    }
+    let text = with_clipboard(|clipboard| clipboard.get().text());
+    if text.is_some_and(|text| !text.is_empty()) {
+        // Tables and web pages come with a picture of themselves.
+        return None;
+    }
+    let picture = with_clipboard(|clipboard| clipboard.get().image())?;
+    let mut pixels = picture.bytes.into_owned();
+    let (dots, _) = pixels.as_chunks_mut::<4>();
+    if dots.iter().all(|[.., alpha]| *alpha == 0) {
+        // Not every program knows that this is about how opaque it is.
+        for [.., alpha] in dots {
+            *alpha = 255;
+        }
+    }
+    let picture = Raw {
+        width: picture.width as u32,
+        height: picture.height as u32,
+        pixels,
+    };
+    Some(Action::Paste(conversation, Arc::new(picture)))
+}
+
+/// Copies a picture for other programs.
+fn copy_picture(path: &Path) -> bool {
+    let picture = pictures::unpack(path);
+    let picture = picture.map_err(|error| tracing::warn!(%error, "a picture cannot be copied"));
+    let Ok(picture) = picture else {
+        return false;
+    };
+    let picture = arboard::ImageData {
+        width: picture.width as usize,
+        height: picture.height as usize,
+        bytes: picture.pixels.into(),
+    };
+    with_clipboard(|clipboard| clipboard.set().image(picture)).is_some()
 }
 
 #[cfg(test)]

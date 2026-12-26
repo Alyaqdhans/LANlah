@@ -132,7 +132,7 @@ phrases! {
     Download: "Download", "تنزيل";
     ShowInFolder: "Show in its folder", "إظهاره في مجلده";
     SaveAs: "Save as…", "حفظ باسم…";
-    RemoveFile: "Remove from this computer", "إزالته من هذا الجهاز";
+    RemoveFile: "Remove from the disk", "إزالته من القرص";
     Pause: "Pause", "إيقاف مؤقت";
     GoOn: "Go on", "متابعة";
     TryAgain: "Try again", "إعادة المحاولة";
@@ -165,6 +165,11 @@ phrases! {
     FileGiven: "{a} sends {b} to you", "يرسل إليك {a} ما طلبته: {b}";
     FileRefused: "{a} does not want to send {b} again", "لا يريد {a} إرسال {b} مجددًا";
     FileSaved: "Saved as {a}", "حُفظ باسم {a}";
+    PastedPicture: "Picture", "صورة";
+    CopyPicture: "Copy the picture", "نسخ الصورة";
+    CannotCopy: "That could not be copied", "تعذر نسخ ذلك";
+    PictureBefore: "The one before", "السابقة";
+    PictureAfter: "The next one", "التالية";
     OpenProgramTitle: "Open this program?", "فتح هذا البرنامج؟";
     OpenProgramText: "It comes from somebody else and can do anything on this computer. Only open it if you were expecting it.",
         "وصلك من شخص آخر ويستطيع فعل أي شيء على هذا الجهاز. لا تفتحه إلا إذا كنت تنتظره.";

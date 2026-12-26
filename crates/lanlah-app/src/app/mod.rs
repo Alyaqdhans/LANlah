@@ -184,6 +184,10 @@ pub(crate) enum Shortcut {
     /// More room for writing, or less.
     Enlarge,
     Quit,
+    /// The next picture at one side.
+    Turn {
+        to_the_right: bool,
+    },
     /// The conversation above or below in the list.
     Neighbour {
         below: bool,
@@ -741,6 +745,13 @@ impl App {
             Message::Remote(id, order) => match order {
                 crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
                 crate::remote::Order::Resize(size) => window::resize(id, size),
+                crate::remote::Order::Paste(path) => {
+                    let picture = lanlah_engine::pictures::unpack(&path);
+                    let (Some(open), Ok(picture)) = (self.open, picture) else {
+                        return Task::none();
+                    };
+                    self.handle_files(files::Action::Paste(open, Arc::new(picture)))
+                }
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
@@ -798,13 +809,18 @@ impl App {
 
     /// Whether a conversation is in front of everything else.
     pub(crate) fn is_talking(&self) -> bool {
-        self.open.is_some() && self.dialog.is_none() && self.form.is_none() && self.menu.is_none()
+        self.open.is_some()
+            && self.dialog.is_none()
+            && self.form.is_none()
+            && self.menu.is_none()
+            && self.files.viewed.is_none()
     }
 
     fn show(&mut self, conversation: ConversationId) -> Task<Message> {
         self.menu = None;
         self.end_trial();
         self.form = None;
+        self.files.viewed = None;
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
             if let Some(previous) = self.current_mut() {
                 previous.leave();
@@ -922,6 +938,9 @@ impl App {
                 if let Some(task) = self.leave_full_screen() {
                     return task;
                 }
+                if self.files.viewed.is_some() {
+                    return self.handle_files(files::Action::Look(None));
+                }
                 if self.voice.is_catching {
                     self.voice.is_catching = false;
                     return Task::none();
@@ -967,6 +986,12 @@ impl App {
                 let is_large = self.current().is_some_and(|chat| chat.preview.is_some());
                 if self.is_talking() && self.current().is_some_and(|chat| chat.info.joined) {
                     return self.talk(Talk::Enlarge(!is_large));
+                }
+                Task::none()
+            }
+            Shortcut::Turn { to_the_right } => {
+                if self.files.viewed.is_some() {
+                    self.turn(to_the_right != self.ui.rtl());
                 }
                 Task::none()
             }
@@ -1349,14 +1374,9 @@ impl App {
             }
             Editing::Copy => draft.selected().map_or_else(Task::none, clipboard::write),
             Editing::Paste => {
-                let files = if field == FieldName::Composer {
-                    files::copied()
-                } else {
-                    Vec::new()
-                };
-                if let Some(conversation) = self.open.filter(|_| !files.is_empty()) {
-                    let attach = files::Action::Attach(conversation, files);
-                    return self.handle(Message::Files(attach));
+                let open = self.open.filter(|_| field == FieldName::Composer);
+                if let Some(action) = open.and_then(files::pasted) {
+                    return self.handle_files(action);
                 }
                 clipboard::read().map(move |text| Message::Pasted(field, text))
             }
@@ -1782,6 +1802,10 @@ fn release_focus() -> Task<Message> {
 fn shortcut(key: &Key, latin: Option<char>, modifiers: Modifiers) -> Option<Shortcut> {
     match key {
         Key::Named(Named::Escape) => return Some(Shortcut::Escape),
+        Key::Named(arrow @ (Named::ArrowLeft | Named::ArrowRight)) if modifiers.is_empty() => {
+            let to_the_right = *arrow == Named::ArrowRight;
+            return Some(Shortcut::Turn { to_the_right });
+        }
         Key::Named(Named::ArrowDown) if modifiers.alt() => {
             return Some(Shortcut::Neighbour { below: true });
         }

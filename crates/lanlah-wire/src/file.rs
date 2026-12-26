@@ -288,8 +288,6 @@ pub enum Request {
         /// How many.
         count: u32,
     },
-    /// The small version of a picture.
-    Miniature(AttachmentId),
 }
 
 impl Request {
@@ -297,7 +295,7 @@ impl Request {
     #[must_use]
     pub const fn attachment(&self) -> AttachmentId {
         match self {
-            Self::Listing(of) | Self::Miniature(of) | Self::Parts { of, .. } => *of,
+            Self::Listing(of) | Self::Parts { of, .. } => *of,
         }
     }
 }

@@ -7,11 +7,11 @@ use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, container};
 use iced::{Center, Color, Fill, Size};
 use lanlah_engine::wire::file::AttachmentId;
-use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::wire::op::{Attachment, Media};
+use lanlah_engine::wire::id::{OpId, PeerId};
+use lanlah_engine::wire::op::{Attachment, Media, Timestamp};
 use lanlah_engine::{Draft, FileInfo, FileState, Kind, Standing, Way};
 
-use super::Deed;
+use super::{Deed, picture};
 use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
 use crate::app::{App, Menu, Message};
@@ -73,7 +73,8 @@ fn amount(ui: &Ui, file: &Attachment) -> String {
     }
 }
 
-/// Everything that was sent with a message, one below the other.
+/// Everything that was sent with a message. Pictures stand next to each other, and all other
+/// files below them.
 pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     let ui = &app.ui;
     let author = post.entry.author;
@@ -88,12 +89,47 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
             message: post.entry.id,
             position: position as u8,
         };
-        view(app, of, file, author, side)
+        (of, file)
     });
-    Column::with_children(files)
-        .spacing(10.0)
-        .align_x(side)
+    let (pictures, others): (Vec<_>, Vec<_>) =
+        files.partition(|(_, file)| matches!(file.media, Media::Image { .. }));
+    let is_alone = pictures.len() == 1;
+    let is_fine = |of: &AttachmentId| {
+        let info = app.files.info(*of);
+        matches!(
+            info.map(|info| &info.state),
+            Some(FileState::Here { .. } | FileState::Arriving(_)) | None
+        )
+    };
+    // Whatever has to be said about one of them would be lost among several.
+    let words = pictures.iter().filter(|(of, _)| !is_fine(of));
+    let words: Vec<_> = words
+        .map(|(of, file)| remarks(app, *of, file, author, side))
+        .collect();
+    let pictures = pictures.into_iter();
+    let pictures: Vec<_> = pictures
+        .filter_map(|(of, file)| picture::among_messages(app, of, file, is_alone, side))
+        .collect();
+    let mut content = Column::new().spacing(10.0).align_x(side);
+    if !pictures.is_empty() {
+        content = content.push(Flow::new(ui, pictures, Size::new(12.0, 12.0)));
+    }
+    let others = others.into_iter();
+    content
+        .extend(words)
+        .extend(others.map(|(of, file)| view(app, of, file, author, side)))
         .into()
+}
+
+/// How something stands that was sent.
+pub(super) fn footing(state: &FileState) -> Footing {
+    match state {
+        FileState::Here { .. } => Footing::Firm,
+        FileState::Arriving(way) | FileState::Waiting(way) | FileState::Paused(way) => {
+            Footing::Partly(way.done as f32 / way.total.max(1) as f32)
+        }
+        _ => Footing::Nowhere,
+    }
 }
 
 fn view<'a>(
@@ -107,14 +143,7 @@ fn view<'a>(
     let colors = &ui.colors;
     let info = app.files.info(of);
     let state = info.map_or(&FileState::Away, |info| &info.state);
-    let is_own = author == app.me;
-    let footing = match state {
-        FileState::Here { .. } => Footing::Firm,
-        FileState::Arriving(way) | FileState::Waiting(way) | FileState::Paused(way) => {
-            Footing::Partly(way.done as f32 / way.total.max(1) as f32)
-        }
-        _ => Footing::Nowhere,
-    };
+    let footing = footing(state);
     let is_there = footing != Footing::Nowhere;
     let (name_color, mark_color) = if is_there {
         (colors.ink, colors.muted)
@@ -144,14 +173,30 @@ fn view<'a>(
         .on_press_maybe(usual(of, state))
         .on_menu(move |at| Message::OpenMenu(Menu::File(of), Place::At(at)));
     let track = Track::new(ui, title, footing, side == ui.end());
-    let mut content = Column::new().push(track).align_x(side);
+    let remarks = remarks(app, of, file, author, side);
+    Column::new().push(track).push(remarks).align_x(side).into()
+}
 
+/// What has to be said about something that was sent, and what can be done about it.
+fn remarks<'a>(
+    app: &'a App,
+    of: AttachmentId,
+    file: &Attachment,
+    author: PeerId,
+    side: Horizontal,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let info = app.files.info(of);
+    let state = info.map_or(&FileState::Away, |info| &info.state);
+    let mut content = Column::new().align_x(side);
     let (text, color) = about(app, of, file, state, author);
     if !text.is_empty() {
         let text = ui.paragraph(text, size::SMALL, color);
         content = content.push(container(text).padding(iced::Padding::ZERO.top(5.0)));
     }
-    if is_own && let Some(info) = info.filter(|_| file.is_once) {
+    if author == app.me
+        && let Some(info) = info.filter(|_| file.is_once)
+    {
         content = content.extend(audience(app, of, info, side));
     }
     let words = words(app, of, state, author);
@@ -323,15 +368,24 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
         .is_some_and(|(_, author)| author == app.me);
     match &info.state {
         FileState::Here { .. } => {
-            let mut items = vec![
-                act(icons::EXTERNAL_LINK, Phrase::OpenFolder, Action::Open(of)),
+            let attachment = app.attachment(of);
+            let is_picture =
+                attachment.is_some_and(|(file, _)| matches!(file.media, Media::Image { .. }));
+            let copy = || act(icons::COPY, Phrase::CopyPicture, Action::CopyPicture(of));
+            let mut items = vec![act(
+                icons::EXTERNAL_LINK,
+                Phrase::OpenFolder,
+                Action::Open(of),
+            )];
+            items.extend(is_picture.then(copy));
+            items.extend([
                 act(icons::FOLDER_OPEN, Phrase::ShowInFolder, Action::Reveal(of)),
                 act(icons::SAVE, Phrase::SaveAs, Action::SaveAs(of)),
-            ];
+            ]);
             if app.files.is_kept(of) || !is_own {
                 let remove = Action::Tell(lanlah_engine::Command::RemoveFile(of));
                 let remove = Message::Files(remove);
-                let remove = Deed::new(icons::HARD_DRIVE, Phrase::RemoveFile, remove);
+                let remove = Deed::new(icons::TRASH_2, Phrase::RemoveFile, remove);
                 items.push(remove.in_menu(ui));
             }
             items
@@ -391,7 +445,7 @@ pub(super) fn drafts<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Mes
 /// Who is going to get something that is only sent once.
 fn reach(app: &App, chat: &Chat) -> Option<String> {
     let ui = &app.ui;
-    let is_once = |file: &Attached| matches!(&file.draft, Draft::Ready(file) if file.is_once);
+    let is_once = |file: &Attached| matches!(&file.draft, Draft::Ready(file, _) if file.is_once);
     if !chat.files.iter().any(is_once) {
         return None;
     }
@@ -416,11 +470,11 @@ fn draft<'a>(app: &'a App, chat: &Chat, file: &'a Attached) -> Element<'a, Messa
     let ui = &app.ui;
     let colors = &ui.colors;
     let (name, media) = match &file.draft {
-        Draft::Ready(ready) => (ready.name.as_str(), Some(&ready.media)),
+        Draft::Ready(ready, _) => (ready.name.as_str(), Some(&ready.media)),
         _ => (file.name.as_str(), None),
     };
     let (about, footing) = match &file.draft {
-        Draft::Ready(ready) => (amount(ui, ready), Footing::Firm),
+        Draft::Ready(ready, _) => (amount(ui, ready), Footing::Firm),
         Draft::Packing(way) if way.total > 0 => {
             let share = way.done as f32 / way.total as f32;
             (
@@ -434,8 +488,23 @@ fn draft<'a>(app: &'a App, chat: &Chat, file: &'a Attached) -> Element<'a, Messa
     let about = Line::new(about).size(size::TINY).color(colors.muted);
     let take_back = Message::Files(Action::TakeBack(chat.info.id, file.number));
     let take_back = icon_button(ui, icons::X, 24.0).on_press(take_back);
-    let mark = icon(&file.name, media).view(17.0, colors.muted);
-    let name = ui.row([mark.into(), name.into()]).spacing(8.0);
+    let nothing = AttachmentId {
+        message: OpId::from_bytes([0; 16]),
+        position: 0,
+    };
+    let shown = match &file.draft {
+        Draft::Ready(ready, path) => {
+            let time = Timestamp::default();
+            files::shown(nothing, ready, path.clone(), app.me, time)
+        }
+        _ => None,
+    };
+    // Whoever has copied something wants to see whether it is the right one.
+    let mark = shown.map_or_else(
+        || icon(&file.name, media).view(17.0, colors.muted).into(),
+        |shown| picture::small(app, &shown, 44.0),
+    );
+    let name = ui.row([mark, name.into()]).spacing(8.0);
     let take_back = tip(ui, take_back, ui.say(Phrase::Remove), Side::Top);
     let rest = ui.row([about.into(), take_back]).spacing(6.0);
     let row = Pair::new(ui, name, rest, 10.0);

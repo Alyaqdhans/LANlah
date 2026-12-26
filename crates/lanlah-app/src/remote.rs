@@ -22,6 +22,7 @@
 //! away PERCENT      pretend that the open conversation has caught up that far
 //! hold FILE         hold a file or folder above the window
 //! drop FILE         let it go there
+//! paste FILE        paste a picture, whatever is in the clipboard
 //! switch            go on with the other window, which shows something, or go back
 //! windows           leave out everything until `end` if there can be only one window
 //! quit              close the window
@@ -73,6 +74,7 @@ enum Step {
 pub(crate) enum Order {
     Shot(PathBuf),
     Weather,
+    Paste(PathBuf),
     /// In percent, or `None` if nothing is missing.
     Away(Option<u64>),
     Resize(Size),
@@ -235,6 +237,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
                 Step::Wait(Duration::from_millis(150)),
             ]
         }
+        "paste" => vec![Step::Order(Order::Paste(rest.into()))],
         "weather" => vec![Step::Order(Order::Weather)],
         "away" => {
             let percent = rest.parse().ok()?;

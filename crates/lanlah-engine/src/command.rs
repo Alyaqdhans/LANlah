@@ -2,7 +2,9 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use lanlah_pictures::Raw;
 use lanlah_store::{Keep, PeerPreferences};
 use lanlah_wire::control::Presence;
 use lanlah_wire::file::AttachmentId;
@@ -84,6 +86,17 @@ pub enum Command {
         /// Where it is.
         path: PathBuf,
     },
+    /// Get a picture ready to be sent that was copied from somewhere.
+    Paste {
+        /// The number it is called by from then on.
+        draft: u64,
+        /// Where it is going to be sent.
+        conversation: ConversationId,
+        /// What it is called, without an ending.
+        name: String,
+        /// What it looks like.
+        picture: Arc<Raw>,
+    },
     /// Do not send a file after all.
     Detach(u64),
     /// Fetch something that was sent, or go on with it.
@@ -111,7 +124,8 @@ pub enum Command {
         /// Whether they get it.
         agrees: bool,
     },
-    /// Copy something that is here to another place.
+    /// Copy something that is here to another place. A JPEG XL that is going to be called PNG
+    /// becomes one.
     SaveAs(AttachmentId, PathBuf),
     /// Remove a file from this computer. The message stays.
     RemoveFile(AttachmentId),

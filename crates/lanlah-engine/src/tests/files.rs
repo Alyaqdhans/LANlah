@@ -52,7 +52,7 @@ impl Client {
             path: path.to_owned(),
         });
         self.wait("a file being ready", |event| match event {
-            Event::Draft(number, Draft::Ready(file)) if number == draft => Some(*file),
+            Event::Draft(number, Draft::Ready(file, _)) if number == draft => Some(*file),
             Event::Draft(number, Draft::Failed(trouble)) => panic!("{number}: {trouble:?}"),
             _ => None,
         })
@@ -520,4 +520,68 @@ fn speed_between_clients() {
         size as f64 / seconds,
         most / 1_000_000
     );
+}
+
+#[test]
+fn pictures_say_what_they_look_like() {
+    use lanlah_wire::op::{Glimpse, Media};
+
+    let clients = ["Alice", "Bob"].map(Client::new);
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let sky = |y: u32| {
+        if y < 60 {
+            [80, 150, 230, 255]
+        } else {
+            [210, 180, 120, 255]
+        }
+    };
+    let picture = Arc::new(crate::pictures::Raw {
+        width: 200,
+        height: 100,
+        pixels: (0..100).flat_map(|y| sky(y).repeat(200)).collect(),
+    });
+    alice.send(Command::Paste {
+        draft: 1,
+        conversation: chat,
+        name: "beach".to_owned(),
+        picture: Arc::clone(&picture),
+    });
+    let path = alice.wait("a picture being ready", |event| match event {
+        Event::Draft(1, Draft::Ready(_, path)) => Some(path),
+        _ => None,
+    });
+    assert!(path.is_file());
+    alice.send(Command::Post {
+        conversation: chat,
+        text: String::new(),
+        reply_to: None,
+        files: vec![1],
+    });
+    let entry = bob.receives_files();
+    let file = &attachments(&entry)[0];
+    assert_eq!(file.name, "beach.jxl");
+    let Media::Image {
+        width,
+        height,
+        preview,
+    } = &file.media
+    else {
+        panic!("{file:?}");
+    };
+    assert_eq!((*width, *height), (200, 100));
+    let blur = Glimpse::decode(preview).blur;
+    assert!(crate::pictures::blurred(&blur).is_some());
+    let (here, _) = bob.gets(first(entry.id));
+    assert_eq!(crate::pictures::unpack(&here).unwrap(), *picture);
+
+    // Outside of LANlah, it can also be a PNG.
+    let to = bob.home.path().join("beach.png");
+    bob.send(Command::SaveAs(first(entry.id), to.clone()));
+    let saved = bob.wait("a copy", |event| match event {
+        Event::Notice(Notice::FileSaved(path)) => Some(path),
+        _ => None,
+    });
+    assert_eq!(saved, to);
+    assert!(fs::read(&to).unwrap().starts_with(b"\x89PNG"));
+    assert_eq!(crate::pictures::unpack(&to).unwrap(), *picture);
 }

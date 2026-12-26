@@ -12,6 +12,7 @@ mod filing;
 mod home;
 mod keeping;
 mod menus;
+mod picture;
 mod post;
 mod proposal;
 mod settings;
@@ -23,7 +24,7 @@ mod text;
 mod voice;
 mod welcome;
 
-use iced::widget::{Column, Space, Stack, container};
+use iced::widget::{Column, Space, Stack, container, opaque};
 use iced::{Color, Fill, Shrink, window};
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::PeerId;
@@ -81,6 +82,9 @@ fn everything(app: &App) -> Element<'_, Message> {
         main(app)
     };
     let mut layers = vec![main];
+    if let Some(shown) = app.viewed() {
+        layers.push(opaque(picture::viewer(app, &shown)));
+    }
     if let Some(form) = &app.form {
         layers.push(settings::view(app, form));
     }

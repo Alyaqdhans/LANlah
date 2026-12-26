@@ -82,7 +82,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
             vec![container(Grid::new(ui, table)).padding([6.0, 18.0]).into()]
         }
         Menu::Attach => {
-            let look = |folder| Message::Files(files::Action::Look { folder });
+            let look = |folder| Message::Files(files::Action::Search { folder });
             vec![
                 Deed::new(icons::FILES, Phrase::AttachFiles, look(false)).in_menu(ui),
                 Deed::new(icons::FOLDER, Phrase::AttachFolder, look(true)).in_menu(ui),

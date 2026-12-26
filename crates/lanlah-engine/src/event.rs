@@ -189,8 +189,8 @@ pub struct FileInfo {
 pub enum Draft {
     /// It is being read.
     Packing(Way),
-    /// It can be sent.
-    Ready(Box<Attachment>),
+    /// It can be sent, and this is where it is.
+    Ready(Box<Attachment>, PathBuf),
     /// It cannot be sent.
     Failed(FileTrouble),
 }

@@ -192,7 +192,9 @@ fn part<'a>(app: &App, name: Phrase, taken: u64, most: u64) -> Element<'a, Messa
         Line::new(text).size(size::SMALL).color(colors.muted).into(),
     ]);
     // Large files that were fetched anyway can take more than they may.
-    let share = (taken.min(most) as f64 / most.max(1) as f64 * 1000.0).round() as u16;
+    let share = (taken.min(most) as f64 / most.max(1) as f64 * 1000.0) as u16;
+    // Whatever is there can be seen.
+    let share = if taken > 0 { share.max(8) } else { 0 };
     let line = |share: u16, color| {
         let line = container(Space::new().width(Fill).height(THIN)).style(filled(color));
         Element::from(line.width(FillPortion(share)))
