@@ -62,6 +62,18 @@ impl Keep {
     }
 }
 
+/// How far tidying up has come.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) enum Tidying {
+    /// Nothing is being done.
+    #[default]
+    Nothing,
+    /// What was deleted leaves the index for searching.
+    Index,
+    /// Room that is not needed any more goes back to the disk.
+    File,
+}
+
 /// What [`Store::prune`] has done.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pruned {
@@ -85,6 +97,14 @@ pub struct Usage {
     /// When the oldest message was written.
     pub since: Option<Timestamp>,
 }
+
+/// Pages of the database that are tidied up at once.
+const PAGES: i64 = 250;
+/// If the clock has gone on for longer than this since anybody has looked at it, it may be
+/// wrong.
+const LEAP: Duration = Duration::from_hours(7 * 24);
+/// It is believed again when it has been going on like that for so long.
+const CALM: Duration = Duration::from_hours(2 * 24);
 
 /// Bytes that a message takes besides its content: columns, indexes and what makes it
 /// possible to search for it. This is an average.
@@ -112,6 +132,29 @@ pub(crate) fn horizon(
     usual: Option<Keep>,
 ) -> Result<Timestamp> {
     Ok(keep(db, conversation, usual)?.horizon(Timestamp::now()))
+}
+
+/// Whether the clock of this computer is good enough to decide what is too old. Some people
+/// set it years ahead for a while, for instance because of a game, and whatever was forgotten
+/// then would be lost.
+fn is_believable(db: &Connection, now: Timestamp) -> Result<bool> {
+    let (believed, doubted): (i64, Option<i64>) = db
+        .prepare_cached("SELECT believed, doubted FROM upkeep")?
+        .query_row([], |row| row.try_into())?;
+    let time = |raw: i64| Timestamp::from_raw(raw as u64);
+    // Going back is no reason to worry, because less is too old then.
+    let has_leapt = believed > 0 && now.since(time(believed)) > LEAP;
+    let since = doubted.map(time).filter(|since| *since <= now);
+    let is_calm = since.is_some_and(|since| now.since(since) >= CALM);
+    let is_believable = !has_leapt || is_calm;
+    let (believed, doubted) = if is_believable {
+        (now.as_raw() as i64, None)
+    } else {
+        (believed, Some(since.unwrap_or(now).as_raw() as i64))
+    };
+    db.prepare_cached("UPDATE upkeep SET believed = ?1, doubted = ?2")?
+        .execute(params![believed, doubted])?;
+    Ok(is_believable)
 }
 
 /// Removes an operation together with everything that is derived from it.
@@ -272,7 +315,8 @@ impl Store {
     }
 
     /// Forgets what is older than it has to be, at most `limit` operations at once so that
-    /// nobody has to wait for long.
+    /// nobody has to wait for long. If the clock has just leapt ahead, that waits until it has
+    /// been going on like that for some days.
     ///
     /// # Errors
     ///
@@ -285,6 +329,11 @@ impl Store {
             .query_map([], |row| row.try_into())?
             .collect::<Result<_, _>>()?;
         let mut pruned = Pruned::default();
+        if !is_believable(&tx, now)? {
+            tracing::warn!("the clock has leapt ahead, so nothing is forgotten for now");
+            tx.commit()?;
+            return Ok(pruned);
+        }
         for (row, id, cleared) in all {
             let left = limit.saturating_sub(pruned.count);
             if left == 0 {
@@ -339,7 +388,7 @@ impl Store {
             [row],
         )?;
         tx.commit()?;
-        self.shrink()
+        Ok(())
     }
 
     /// How much room a single conversation takes.
@@ -419,25 +468,74 @@ impl Store {
         Ok(pages as u64 * page as u64)
     }
 
-    /// Gives room that is not needed any more back to the disk.
+    /// Removes what is left of deleted messages in the index for searching, and gives room that
+    /// is not needed any more back to the disk. That happens a little at a time, so that
+    /// nobody has to wait for long. Returns whether there is more to do.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be written.
-    pub fn shrink(&mut self) -> Result<()> {
-        // What was deleted is only marked in the index until its parts are put together.
+    pub fn shrink(&mut self) -> Result<bool> {
+        let free = |db: &Connection| -> Result<i64> {
+            Ok(db.pragma_query_value(None, "freelist_count", |row| row.get(0))?)
+        };
+        match self.tidying {
+            Tidying::Nothing => {
+                let has_remains: bool =
+                    self.db
+                        .query_row("SELECT remains <> 0 FROM upkeep", [], |row| row.get(0))?;
+                if has_remains {
+                    self.db.execute("UPDATE upkeep SET remains = 2", [])?;
+                    // With a negative number, everything there is takes part.
+                    self.merge(-PAGES)?;
+                    self.tidying = Tidying::Index;
+                } else if free(&self.db)? > PAGES {
+                    self.tidying = Tidying::File;
+                } else {
+                    return Ok(false);
+                }
+            }
+            Tidying::Index => {
+                if !self.merge(PAGES)? {
+                    // Unless something was deleted in the meantime.
+                    self.db
+                        .execute("UPDATE upkeep SET remains = 0 WHERE remains = 2", [])?;
+                    self.tidying = Tidying::File;
+                }
+            }
+            Tidying::File if free(&self.db)? > 0 => {
+                let sql = format!("PRAGMA incremental_vacuum({PAGES})");
+                // Every step gives back a single page.
+                let mut statement = self.db.prepare(&sql)?;
+                let mut pages = statement.query([])?;
+                while pages.next()?.is_some() {}
+            }
+            Tidying::File => {
+                // In memory, there is nothing to write back.
+                let _ = self
+                    .db
+                    .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_row| Ok(()));
+                self.tidying = Tidying::Nothing;
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Puts parts of the index for searching together, about so many pages at once. Returns
+    /// whether there was something to do.
+    fn merge(&self, pages: i64) -> Result<bool> {
+        let total = || -> Result<i64> {
+            Ok(self
+                .db
+                .query_row("SELECT total_changes()", [], |row| row.get(0))?)
+        };
+        let before = total()?;
         self.db.execute(
-            "INSERT INTO message_text (message_text) VALUES ('optimize')",
-            [],
+            "INSERT INTO message_text (message_text, rank) VALUES ('merge', ?1)",
+            [pages],
         )?;
-        // Every step gives back a single page.
-        let mut statement = self.db.prepare("PRAGMA incremental_vacuum")?;
-        let mut pages = statement.query([])?;
-        while pages.next()?.is_some() {}
-        // In memory, there is nothing to write back.
-        let _ = self
-            .db
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_row| Ok(()));
-        Ok(())
+        // That is how the documentation of FTS5 says it can be told.
+        Ok(total()? - before >= 2)
     }
 }

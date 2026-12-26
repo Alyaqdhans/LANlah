@@ -4,7 +4,8 @@
 //! the operations alone, so everybody comes to the same result, no matter in which order
 //! they have heard of the votes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Body, Rule, Timestamp, VOTING};
@@ -74,8 +75,68 @@ pub struct Rules {
     pub large: Option<u32>,
 }
 
-/// Counts all votes of a conversation, oldest proposal first.
-pub(crate) fn count(db: &Connection, conversation: i64, now: Timestamp) -> Result<Vec<Proposal>> {
+/// A vote while it is being counted. The members are shared by all proposals between which
+/// nobody came or left, or a group with many of both would take a lot of memory.
+struct Count {
+    id: OpId,
+    author: PeerId,
+    time: Timestamp,
+    rule: Rule,
+    ends: Timestamp,
+    members: Rc<BTreeSet<PeerId>>,
+    /// Who has voted, whoever did so last at the end.
+    votes: Vec<(PeerId, bool)>,
+    outcome: Outcome,
+}
+
+impl Count {
+    /// Counts a vote, and finds out whether that decides it. Whoever was not a member when it
+    /// was proposed has none.
+    fn vote(&mut self, voter: PeerId, agrees: bool, time: Timestamp) {
+        if self.outcome != Outcome::Open || time > self.ends || !self.members.contains(&voter) {
+            return;
+        }
+        self.votes.retain(|(peer, _)| *peer != voter);
+        self.votes.push((voter, agrees));
+        let agree = self.votes.iter().filter(|(_, agrees)| *agrees).count();
+        let disagree = self.votes.len() - agree;
+        let needed = self.members.len() / 2 + 1;
+        if agree >= needed {
+            self.outcome = Outcome::Accepted(time);
+        } else if self.members.len() - disagree < needed {
+            self.outcome = Outcome::Rejected;
+        }
+    }
+
+    fn finish(self) -> Proposal {
+        let who = |wanted: bool| {
+            let votes = self.votes.iter().filter(|(_, agrees)| *agrees == wanted);
+            votes.map(|(peer, _)| *peer).collect::<Vec<_>>()
+        };
+        let has_voted = |peer: &&PeerId| self.votes.iter().any(|(voter, _)| voter == *peer);
+        let undecided = self.members.iter().filter(|peer| !has_voted(peer));
+        Proposal {
+            id: self.id,
+            author: self.author,
+            time: self.time,
+            rule: self.rule,
+            ends: self.ends,
+            agree: who(true),
+            disagree: who(false),
+            undecided: undecided.copied().collect(),
+            outcome: self.outcome,
+        }
+    }
+}
+
+/// Counts the votes of a conversation, oldest proposal first. Only what `is_wanted` is
+/// returned.
+pub(crate) fn count(
+    db: &Connection,
+    conversation: i64,
+    now: Timestamp,
+    is_wanted: impl Fn(OpId, Outcome) -> bool,
+) -> Result<Vec<Proposal>> {
     type Fields = ([u8; 16], [u8; 32], i64, Vec<u8>);
     let ops: Vec<Fields> = db
         .prepare_cached(
@@ -84,8 +145,9 @@ pub(crate) fn count(db: &Connection, conversation: i64, now: Timestamp) -> Resul
         )?
         .query_map([conversation], |row| row.try_into())?
         .collect::<Result<_, _>>()?;
-    let mut members: BTreeSet<PeerId> = BTreeSet::new();
-    let mut proposals: Vec<Proposal> = Vec::new();
+    let mut members: Rc<BTreeSet<PeerId>> = Rc::default();
+    let mut counts: Vec<Count> = Vec::new();
+    let mut places: HashMap<OpId, usize> = HashMap::new();
     for (id, author, time, tail) in ops {
         let Some(body) = Body::read(&tail) else {
             continue;
@@ -94,85 +156,53 @@ pub(crate) fn count(db: &Connection, conversation: i64, now: Timestamp) -> Resul
         let time = Timestamp::from_raw(time as u64);
         match body {
             Body::GroupCreated { members: first, .. } => {
+                let members = Rc::make_mut(&mut members);
                 members.extend(first);
                 members.insert(author);
             }
-            Body::MembersAdded { peers } => members.extend(peers),
+            Body::MembersAdded { peers } => Rc::make_mut(&mut members).extend(peers),
             Body::MemberRemoved { peer } => {
-                members.remove(&peer);
+                Rc::make_mut(&mut members).remove(&peer);
             }
             // Without members, there would be nobody to disagree.
             Body::Proposed { rule } if members.contains(&author) => {
-                let ends = Timestamp::from_millis(time.as_millis() + VOTING.as_millis() as u64);
-                let mut proposal = Proposal {
-                    id: OpId::from_bytes(id),
+                let id = OpId::from_bytes(id);
+                let mut count = Count {
+                    id,
                     author,
                     time,
                     rule,
-                    ends,
-                    agree: Vec::new(),
-                    disagree: Vec::new(),
-                    undecided: members.iter().copied().collect(),
+                    ends: Timestamp::from_millis(time.as_millis() + VOTING.as_millis() as u64),
+                    members: Rc::clone(&members),
+                    votes: Vec::new(),
                     outcome: Outcome::Open,
                 };
-                vote(&mut proposal, author, true, time);
-                proposals.push(proposal);
+                count.vote(author, true, time);
+                places.insert(id, counts.len());
+                counts.push(count);
             }
             Body::Voted { target, agrees } => {
-                let voted = proposals.iter_mut().find(|proposal| proposal.id == target);
-                if let Some(proposal) = voted
-                    && proposal.outcome == Outcome::Open
-                    && time <= proposal.ends
-                {
-                    vote(proposal, author, agrees, time);
+                if let Some(place) = places.get(&target) {
+                    counts[*place].vote(author, agrees, time);
                 }
             }
             _ => {}
         }
     }
-    for proposal in &mut proposals {
-        if proposal.outcome == Outcome::Open && now > proposal.ends {
-            proposal.outcome = Outcome::Expired;
+    let wanted = counts.into_iter().filter_map(|mut count| {
+        if count.outcome == Outcome::Open && now > count.ends {
+            count.outcome = Outcome::Expired;
         }
-    }
-    Ok(proposals)
-}
-
-/// Counts a vote, and finds out whether that decides it. Whoever was not a member when it was
-/// proposed has none.
-fn vote(proposal: &mut Proposal, voter: PeerId, agrees: bool, time: Timestamp) {
-    let sides = [
-        &mut proposal.agree,
-        &mut proposal.disagree,
-        &mut proposal.undecided,
-    ];
-    let mut may_vote = false;
-    for side in sides {
-        if let Some(position) = side.iter().position(|peer| *peer == voter) {
-            side.remove(position);
-            may_vote = true;
-        }
-    }
-    if !may_vote {
-        return;
-    }
-    // Whoever votes stands behind those who have done so before.
-    if agrees {
-        proposal.agree.push(voter);
-    } else {
-        proposal.disagree.push(voter);
-    }
-    let needed = proposal.needed();
-    if proposal.agree.len() >= needed {
-        proposal.outcome = Outcome::Accepted(time);
-    } else if proposal.voters() - proposal.disagree.len() < needed {
-        proposal.outcome = Outcome::Rejected;
-    }
+        is_wanted(count.id, count.outcome).then(|| count.finish())
+    });
+    Ok(wanted.collect())
 }
 
 /// What holds in a conversation at the moment.
 pub(crate) fn rules(db: &Connection, conversation: i64) -> Result<Rules> {
-    let mut accepted: Vec<(Timestamp, OpId, Rule)> = count(db, conversation, Timestamp::now())?
+    let is_accepted = |_, outcome| matches!(outcome, Outcome::Accepted(_));
+    let accepted = count(db, conversation, Timestamp::now(), is_accepted)?;
+    let mut accepted: Vec<(Timestamp, OpId, Rule)> = accepted
         .into_iter()
         .filter_map(|proposal| match proposal.outcome {
             Outcome::Accepted(since) => Some((since, proposal.id, proposal.rule)),
@@ -200,7 +230,20 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn proposals(&self, conversation: ConversationId) -> Result<Vec<Proposal>> {
         match log::conversation_row(&self.db, conversation)? {
-            Some(row) => count(&self.db, row, Timestamp::now()),
+            Some(row) => count(&self.db, row, Timestamp::now(), |_, _| true),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// What the members of a group can vote on at the moment, oldest first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn open_proposals(&self, conversation: ConversationId) -> Result<Vec<Proposal>> {
+        let is_open = |_, outcome| outcome == Outcome::Open;
+        match log::conversation_row(&self.db, conversation)? {
+            Some(row) => count(&self.db, row, Timestamp::now(), is_open),
             None => Ok(Vec::new()),
         }
     }

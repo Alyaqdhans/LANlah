@@ -141,6 +141,7 @@ phrases! {
     BeginningDirect: "This is the beginning of your conversation with {a}.",
         "هذه بداية محادثتك مع {a}.";
     BeginningGroup: "This is the beginning of {a}.", "هذه بداية {a}.";
+    Forgotten: "What was written before is not kept any more.", "ما كُتب قبل ذلك لم يعد محفوظًا.";
     YouBlocked: "You have blocked this person", "لقد حظرت هذا الشخص";
     IsWriting: "{a} is writing…", "{a} يكتب…";
     TwoWriting: "{a} and {b} are writing…", "{a} و{b} يكتبان…";
@@ -263,6 +264,8 @@ phrases! {
         "وقّع {a} شيئين مختلفين بالرقم {b}. إما أنه يستخدم الهوية نفسها على جهازين، أو أنه أخبر الناس بأشياء مختلفة.";
     ChainBackdated: "Number {b} by {a} claims to be older than what it names. Perhaps their clock was wrong.",
         "يدّعي القيد رقم {b} من {a} أنه أقدم مما يذكره، وربما كانت ساعته خاطئة.";
+    ChainDoubt: "Something in {a} does not fit together. Its chain says what.",
+        "شيء ما في {a} غير متوافق، والتفاصيل في سلسلته.";
     ChainHere: "On this computer", "على هذا الجهاز";
     ChainGone: "Deleted, or too old to be kept", "حُذف أو تجاوز مدة الحفظ";
     ChainExpected: "On its way", "في الطريق";

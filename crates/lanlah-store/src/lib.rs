@@ -29,6 +29,7 @@ use lanlah_wire::op::{Body, Header, Op, OpError, SignedOp, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use crate::keep::Tidying;
 use crate::log::{Hole, Place, Stored, kind};
 
 pub use crate::audit::Audit;
@@ -189,6 +190,7 @@ pub struct Store {
     me: PeerId,
     /// How long the user wants to keep messages, if they have decided on that.
     usual: Option<Keep>,
+    tidying: Tidying,
 }
 
 impl Store {
@@ -240,6 +242,7 @@ impl Store {
             db,
             me,
             usual: None,
+            tidying: Tidying::default(),
         })
     }
 

@@ -19,17 +19,35 @@ def beginning(walk):
     walk.say("focus")
 
 
-def chat(walk, *messages):
-    """Opens the group and says something in it."""
+def group(walk):
+    """Opens the group and goes to its newest message."""
     walk.click(140, 110)
     walk.scroll(700, 300, -80)
     walk.wait()
+    walk.hover(-300, -10)
+
+
+def chat(walk, *messages):
+    """Says something."""
     for message in messages:
         walk.type(message)
         walk.key("Enter")
         walk.wait(900)
     # Where the pointer is does not matter there.
     walk.hover(-300, -10)
+
+
+def chain(walk):
+    """What holds the group together, in its details."""
+    walk.click(140, 118)
+    walk.wait(600)
+    walk.click(140, 558)
+    walk.wait(1200)
+    walk.hover(-300, -10)
+    walk.picture("arabic-chain" if walk.is_mirrored else "chain")
+    walk.key("Escape")
+    walk.click(140, 118)
+    walk.wait(600)
 
 
 def write(walk, lines):
@@ -55,8 +73,21 @@ def main():
     walk = tour.Walk(False, SIZE)
     beginning(walk)
     walk.picture("home")
+    group(walk)
+    walk.picture("vote")
     chat(walk, "Count me in", "I can host this time, no lag I promise 😄")
     walk.picture("chat")
+    chain(walk)
+    # That takes less than a second if somebody really comes back.
+    walk.say("away 0")
+    walk.wait(900)
+    walk.say("away 52")
+    walk.wait(900)
+    walk.say("away 66")
+    walk.wait(200)
+    walk.picture("catching-up")
+    walk.say("away 100")
+    walk.wait(900)
     write(walk, ["## Friday", "Three rounds, **no excuses**. The rules are in `rules.md`.",
                  "- [x] Update the game", "Bring snacks", "", "",
                  "| Round | Map | Players |", "|---|:-:|--:|", "| 1 | Harbour | 4 |",
@@ -121,8 +152,10 @@ def main():
     walk = tour.Walk(True, SIZE)
     beginning(walk)
     walk.picture("arabic")
+    group(walk)
     chat(walk, "احسبوني معكم", "سأستضيف اللعب هذه المرة 😄")
     walk.picture("arabic-chat")
+    chain(walk)
     write(walk, ["## الجمعة", "ثلاث جولات، **بلا أعذار**. القواعد في `rules.md`.",
                  "- [x] تحديث اللعبة", "إحضار القهوة", "", "",
                  "| الجولة | الخريطة | اللاعبون |", "|---|:-:|--:|", "| ١ | الميناء | ٤ |",

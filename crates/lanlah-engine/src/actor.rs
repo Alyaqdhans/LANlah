@@ -102,8 +102,6 @@ pub(crate) struct Actor {
     backlog: Backlog,
     /// When old messages are looked for next.
     tidy: Instant,
-    /// Whether something was forgotten since the file became smaller.
-    has_forgotten: bool,
     unsaved: Option<Instant>,
     voices: Switchboard,
     /// When the ways of voices are looked at next.
@@ -195,7 +193,6 @@ impl Actor {
             gossip: HashMap::new(),
             backlog: Backlog::default(),
             tidy: Instant::now() + keeping::TIDY_FIRST,
-            has_forgotten: false,
             unsaved: None,
             voices,
             look: None,
@@ -397,6 +394,7 @@ impl Actor {
             }
             Command::Clear(conversation) => {
                 self.store.clear(conversation)?;
+                self.tidy = Instant::now();
                 self.show_conversation(conversation)?;
                 self.emit(Event::Reload(conversation));
             }

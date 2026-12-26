@@ -2,6 +2,23 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.4.0
+
+Groups you can rely on, and a history that does not grow for ever.
+
+- **A chain that nobody can change.** Everybody signs what they write, and names what was there before it. So a conversation holds together like a chain: nobody can change, remove or slip in anything without the others noticing, not even whoever wrote it. The details of a conversation show how it is woven together, have a code that two people can compare, and check every single signature if you like. If something does not fit, LANlah says so at once
+- **Catching up.** Whoever comes back gets what they have missed from several people at once. The line below the conversation grows as far as messages have arrived, the list says how many percent that is, and the conversation opens at the first new message and says how many there are, and since when
+- **Messages are kept for a year,** and older ones are forgotten little by little. Pinned ones stay. You can decide otherwise, for everything or for a single conversation, from a month to for ever. A clock that somebody sets ahead for a while, for instance because of a game, does not cost any messages
+- **Groups vote.** Anybody can propose for how long the group keeps its messages, and more than half of the members decide about it within three days. Whoever agrees stands on the line, whoever does not hangs below it
+- See what a message said before it was edited
+- What is deleted or forgotten is really gone from the disk, and what is kept takes about a third of the room
+- A page in the settings for all of this: how much room everything takes, how long it is kept, and what every single conversation has to do with that
+- Whoever reads something further up stays there, no matter how much arrives in the meantime
+- In the middle of a long conversation, the button that leads to the newest message is there again
+- In Arabic, the large number of a connection stands where reading begins
+- Older versions can still take part. They do not see votes, and what they write is signed, but not woven into the chain
+- The history is taken over at the first start. After that, versions before 0.4 cannot open it any more
+
 ## 0.3.1
 
 Connections and Markdown.

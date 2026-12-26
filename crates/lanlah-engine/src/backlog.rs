@@ -199,6 +199,14 @@ impl Backlog {
             return None;
         }
         let catching = self.0.remove(&conversation)?;
+        if catching.done > 0 {
+            tracing::info!(
+                count = catching.done,
+                people = catching.from.len(),
+                time = ?catching.since.elapsed(),
+                "caught up with a conversation"
+            );
+        }
         if !catching.waiting.is_empty() {
             tracing::warn!(
                 count = catching.waiting.len(),

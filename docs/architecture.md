@@ -42,6 +42,16 @@ A conversation is not a list of messages but a log of operations: *posted*, *edi
 
 Times are hybrid logical clocks. They look like normal time but never run backwards in a conversation, so an answer always comes after what it answers, even if a computer's clock is wrong.
 
+**A chain.** Every operation also names the one before it by the same author and the newest ones by others, and its author signs that as well ([`log.rs`](../crates/lanlah-store/src/log.rs)). That fixes the past: whoever changes something in it breaks every operation that came later, and others have signed those. It is a blockchain without blocks and without mining, because nobody has to agree on a single order. [The protocol](protocol.md#the-chain) has the details. [`audit.rs`](../crates/lanlah-store/src/audit.rs) goes through a whole conversation and checks all of it again.
+
+**Catching up.** Whoever connects says what they hold, and whoever lacks something asks for it. [`backlog.rs`](../crates/lanlah-engine/src/backlog.rs) decides whom to ask for what: everybody who has it, one portion at a time. It knows how much is still to come, which is what the line in the window shows.
+
+**Forgetting.** Old messages go in small portions while nothing else happens ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). What is left has to stay provable, so a gap is always followed by an operation that names the last one of it. The newest operation of everybody is therefore never removed, only hidden. The index for searching and the file are tidied up in small portions as well, because doing that at once would keep everything else waiting for seconds. And since what is forgotten is lost, the clock of the computer has to be believable first.
+
+**Votes** are operations like all others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them whenever somebody wants to know, and everybody who has the same operations comes to the same result.
+
+Messages take little room: people and conversations are numbers in the database, the header of an operation is spread over columns, and the index for searching does not contain the text. A short message takes about 360 bytes with everything around it.
+
 ## Voices that arrive on time
 
 A voice is worth nothing when it comes late, and it has to share the network with pictures and files. Ordinary congestion control sends more and more until a queue somewhere on the way overflows. By then, everything behind it waits for a quarter of a second or more. LANlah avoids the queue instead:

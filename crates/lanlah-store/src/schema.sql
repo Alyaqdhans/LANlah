@@ -41,6 +41,19 @@ CREATE TABLE conversation (
     keep         INTEGER
 ) STRICT;
 
+-- What has to be remembered for keeping order, see `keep.rs`. There is only one row.
+CREATE TABLE upkeep (
+    -- When the clock of this computer was last right, as far as anybody can tell.
+    believed     INTEGER NOT NULL,
+    -- Since when it has been saying something else.
+    doubted      INTEGER,
+    -- 1 if something was taken out of the index for searching, which only marks it there.
+    -- 2 while all of that is being removed.
+    remains      INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO upkeep VALUES (0, NULL, 0);
+
 -- Signed operations. The header is spread over the columns, and `tail` is everything
 -- behind it. What has been deleted has neither tail nor signature any more.
 CREATE TABLE op (
@@ -156,3 +169,6 @@ CREATE TABLE reaction (
 CREATE VIRTUAL TABLE message_text USING fts5 (
     text, tokenize = 'trigram', content = '', contentless_delete = 1, detail = 'none'
 );
+
+-- Otherwise deleting many messages would now and then take seconds. See `Store::shrink`.
+INSERT INTO message_text (message_text, rank) VALUES ('deletemerge', 0);

@@ -1,6 +1,6 @@
 //! Read models: conversations and timelines as an interface wants to show them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Body, Message, Rule, Timestamp};
@@ -76,6 +76,10 @@ pub struct Preview {
 
 /// A conversation as listed in the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 pub struct Conversation {
     /// Its identifier.
     pub id: ConversationId,
@@ -98,6 +102,10 @@ pub struct Conversation {
     pub hidden: bool,
     /// When something last happened, for sorting.
     pub latest: Timestamp,
+    /// Whether there was something before the first message that is not kept any more.
+    pub has_forgotten: bool,
+    /// How many times something in it did not fit together, see [`crate::Chain::flaws`].
+    pub flaws: u32,
 }
 
 /// The message another message answers.
@@ -343,7 +351,24 @@ impl Store {
             muted,
             hidden,
             latest: Timestamp::from_raw(latest.max(created) as u64),
+            has_forgotten: self.has_forgotten(row)?,
+            flaws: self
+                .db
+                .prepare_cached("SELECT COUNT(*) FROM flaw WHERE conversation = ?1")?
+                .query_row([row], |row| row.get(0))?,
         }))
+    }
+
+    /// Whether a part of a conversation is missing before the first message that is there.
+    fn has_forgotten(&self, conversation: i64) -> Result<bool> {
+        Ok(self
+            .db
+            .prepare_cached(
+                "SELECT 1 FROM gone WHERE conversation = ?1 AND time < COALESCE(
+                     (SELECT time FROM op WHERE conversation = ?1 AND kind > 0 AND kind = 1
+                      ORDER BY time LIMIT 1), 9223372036854775807)",
+            )?
+            .exists([conversation])?)
     }
 
     /// Current members of a group, in the order they joined.
@@ -646,10 +671,13 @@ impl Store {
     fn complete_all(&self, all: &[Raw]) -> Result<Vec<Entry>> {
         // Counting votes means going through all of them, so that happens once.
         let mut proposals: HashMap<i64, Vec<Proposal>> = HashMap::new();
+        let shown: HashSet<OpId> = all.iter().map(|raw| OpId::from_bytes(raw.id)).collect();
         for raw in all {
             if raw.kind == kind::PROPOSAL && !proposals.contains_key(&raw.conversation_row) {
-                let votes = votes::count(&self.db, raw.conversation_row, Timestamp::now())?;
-                proposals.insert(raw.conversation_row, votes);
+                let row = raw.conversation_row;
+                let is_shown = |id, _| shown.contains(&id);
+                let votes = votes::count(&self.db, row, Timestamp::now(), is_shown)?;
+                proposals.insert(row, votes);
             }
         }
         all.iter()

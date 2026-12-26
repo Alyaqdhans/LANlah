@@ -699,6 +699,8 @@ mod tests {
             muted: false,
             hidden: false,
             latest: Timestamp::default(),
+            has_forgotten: false,
+            flaws: 0,
         })
     }
 

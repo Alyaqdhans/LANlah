@@ -144,6 +144,7 @@ fn a_group_votes_on_its_rules() {
     };
     let proposal = bob.wait("a proposal", shown(|outcome| outcome == Outcome::Open));
     assert_eq!((proposal.author, proposal.needed()), (alice.me, 2));
+    assert_eq!(bob.inspect(chat).open, std::slice::from_ref(&proposal));
     bob.send(Command::Vote {
         conversation: chat,
         proposal: proposal.id,
@@ -155,7 +156,7 @@ fn a_group_votes_on_its_rules() {
         let insight = client.inspect(chat);
         assert_eq!(insight.rules.keep, Some(Keep::Days(30)));
         assert_eq!((insight.keep, insight.own_keep), (Keep::Days(30), None));
-        assert_eq!(insight.proposals.len(), 1);
+        assert_eq!(insight.open, []);
     }
     // What somebody wants for themselves counts more.
     alice.send(Command::SetKeep(chat, Some(Keep::Forever)));

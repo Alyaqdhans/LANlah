@@ -27,7 +27,8 @@ impl Actor {
         self.tidy = Instant::now() + Duration::from_secs(5);
     }
 
-    /// Forgets a part of what is too old, and plans the next one.
+    /// Forgets a part of what is too old, or gives back the room it took, and plans the next
+    /// part.
     pub(super) fn tidy(&mut self) -> Result<(), StoreError> {
         let now = Instant::now();
         // Even if something fails, it must not be tried without end.
@@ -37,11 +38,8 @@ impl Actor {
             self.show_conversation(conversation)?;
             self.emit(Event::Reload(conversation));
         }
-        self.has_forgotten |= pruned.count > 0;
-        if pruned.is_unfinished {
+        if pruned.is_unfinished || self.store.shrink()? {
             self.tidy = now + BREATH;
-        } else if std::mem::take(&mut self.has_forgotten) {
-            self.store.shrink()?;
         }
         Ok(())
     }
@@ -58,7 +56,7 @@ impl Actor {
             keep: self.store.keep(conversation)?,
             own_keep: self.store.own_keep(conversation)?,
             rules: self.store.rules(conversation)?,
-            proposals: self.store.proposals(conversation)?,
+            open: self.store.open_proposals(conversation)?,
         })));
         Ok(())
     }

@@ -6,7 +6,7 @@ use iced::{Bottom, Color, Fill, FillPortion, Length, Shrink};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
-use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Outcome, Usage, Version};
+use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Usage, Version};
 
 use super::connections::fact;
 use super::{COLUMN, Deed, details, entry, is_narrow, settings};
@@ -383,9 +383,8 @@ pub(super) fn times(app: &App, id: ConversationId) -> Items<'_> {
 
 /// Leads to the vote that is going on, or to a new proposal.
 fn suggestion<'a>(ui: &Ui, insight: &Insight) -> Element<'a, Message> {
-    let open = insight.proposals.iter().rev().find(|proposal| {
-        proposal.outcome == Outcome::Open && matches!(proposal.rule, Rule::Keep(_))
-    });
+    let mut open = insight.open.iter().rev();
+    let open = open.find(|proposal| matches!(proposal.rule, Rule::Keep(_)));
     if let Some(open) = open
         && let Rule::Keep(days) = open.rule
     {

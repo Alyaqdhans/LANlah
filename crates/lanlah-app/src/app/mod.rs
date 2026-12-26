@@ -999,16 +999,7 @@ impl App {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
             }
-            Event::Conversation(info) => {
-                let conversation = info.id;
-                match self.chats.get_mut(&conversation) {
-                    Some(chat) => chat.update(*info, self.me),
-                    None => {
-                        self.chats.insert(conversation, Chat::new(*info));
-                    }
-                }
-                self.inspect_soon();
-            }
+            Event::Conversation(info) => return self.hear_conversation(*info),
             Event::Opened(conversation) => return self.show(conversation),
             Event::History {
                 conversation,
@@ -1081,6 +1072,22 @@ impl App {
             _ => {}
         }
         Task::none()
+    }
+
+    fn hear_conversation(&mut self, info: Conversation) -> Task<Message> {
+        self.inspect_soon();
+        let name = self.conversation_name(&info);
+        let Some(chat) = self.chats.get_mut(&info.id) else {
+            self.chats.insert(info.id, Chat::new(info));
+            return Task::none();
+        };
+        let has_new_flaw = info.flaws > chat.info.flaws;
+        chat.update(info, self.me);
+        if !has_new_flaw {
+            return Task::none();
+        }
+        let text = i18n::tell(self.ui.lang, Phrase::ChainDoubt, &name, "");
+        self.toast(Tone::Bad, text)
     }
 
     fn hear_entries(

@@ -37,8 +37,11 @@ Each side opens one stream for control messages and sends its number, 0. After t
 |---|---|
 | `Hello` | Version, profile and presence. The first message in both directions |
 | `Profile`, `Presence` | Something about the sender has changed |
-| `Sync` | What the sender holds of the conversations both share: the highest number per author |
-| `Ops` | Operations the receiver lacks, and whether there are more |
+| `Ops` | Operations that were written just now |
+| `States` | What the sender holds of the conversations both share, see [catching up](#catching-up) |
+| `Fetch` | The sender lacks some stretches of a conversation and asks for them |
+| `Pieces` | The answer to that, and whether it is the last part of it |
+| `Sync` | What versions before 0.4.0 send instead of `States`: the highest number per author. They get what they lack as `Ops` without having to ask |
 | `Typing` | The sender is writing in a conversation |
 | `Seen` | The sender has read a conversation up to a point |
 | `Contacts` | People the sender is connected to and where they can be reached |
@@ -109,7 +112,7 @@ Versions before 0.3.0 skip all of this. They can still talk to people who show s
 
 ## Operations
 
-An operation has a header (conversation, author, number, time) and a body, and is signed as a whole:
+An operation has a header (conversation, author, number, time), a body and [links](#the-chain), and is signed as a whole. Authors number their operations in a conversation from 1 on, without a gap. The ID of an operation is a BLAKE3 hash of all that has been signed.
 
 | Body | Who may do it |
 |---|---|
@@ -120,10 +123,68 @@ An operation has a header (conversation, author, number, time) and a body, and i
 | `Called` | Whoever called, in a private conversation, once the call is over |
 | `Edited` | The author |
 | `Deleted` | The author, or the owner of the group |
+| `Proposed`, `Voted` | Any member of a group, see [votes](#votes) |
 
 Everybody applies these rules on their own. An operation that breaks them has no effect, no matter who hands it over.
 
 When two changes compete, the later one wins. A change to a message that has not arrived yet waits for it.
+
+## The chain
+
+Every operation names others by their ID:
+
+| Link | What it names |
+|---|---|
+| `previous` | The operation by the same author with the number before |
+| `seen` | The newest operations by others that the author had seen, at most 12. Those that another named one names already are left out |
+
+The author signs these links together with everything else. So an operation fixes everything that was there when it was written, no matter who wrote that. Whoever wants to change something in the past, leave it out or slip something in would have to replace every operation that builds on it, and those are signed by others. This is what holds a blockchain together. There is no proof of work and no race for the next block, because nobody has to agree on a single order: several operations can name the same one, and a later one names them all.
+
+The links stand at the end of an operation, behind the body: `Links` in postcard, followed by one byte with their length. Versions before 0.4.0 read the header and the body and ignore the rest, so versions can be mixed. What they write themselves has no links. It is still numbered and signed, and it is held as soon as somebody with a newer version answers.
+
+Two things show that somebody is not honest, or that something went wrong. Both are noted and shown to the user, and the operation is kept, so that nothing gets lost:
+
+| What | How it is noticed |
+|---|---|
+| An author has signed two different operations with the same number | Their IDs differ, in an operation, in a link or in what two people tell each other they hold |
+| An operation claims to be older than one that it names | Their times contradict each other |
+
+**The code** of a conversation is the beginning of a BLAKE3 hash over the newest operation of every author (ID of the author, number, ID of the operation), in the order of the authors. It fixes everything before as well. Two people who see the same code have the same history.
+
+## Catching up
+
+Right after `Hello`, both sides send `States`: for every conversation they share, the number and ID of the newest operation of every author. Whoever lacks something asks for it with `Fetch`, in stretches of one author's numbers and about 500 operations at a time. If several people have what is missing, each of them is asked for another part, and whoever does not answer within 20 seconds is replaced by somebody else.
+
+`Pieces` contains two kinds of things:
+
+| Piece | Meaning |
+|---|---|
+| `Op` | An operation, signed by its author |
+| `Gone` | The sender does not have these operations any more: which numbers, and the ID and time of the last one |
+
+A gap has to be proven. Right after `Gone` comes the next operation by the same author, and it names the last one of the gap. Its number says how many there were, and nobody but the author can sign it. That is why the newest operation of everybody is never forgotten. Whoever learns of a gap asks other people for the same operations, once each, and fills it if somebody still has them.
+
+Members who have left a group get what was written until then.
+
+## Votes
+
+A group agrees on rules by voting, without anybody who counts. `Proposed` contains a rule, and `Voted` the ID of a proposal and whether its author agrees:
+
+| Rule | What it is about |
+|---|---|
+| `Keep` | For how many days messages are kept, or for ever |
+| `Room` | How much room files may take that every member keeps, in MiB |
+| `Large` | From which size on a file is only sent once, in MiB |
+
+- Everybody who was a member when something was proposed has a vote, and whoever proposes it agrees. A later vote by the same person replaces the one before.
+- It is accepted as soon as more than half of all of them agree, rejected as soon as that is not possible any more, and over after 72 hours. Votes that were cast later do not count, whenever they arrive.
+- The rule that was accepted last holds. All of this follows from the operations alone, so everybody comes to the same result.
+
+A rule says what members do unless they decide otherwise on their own computer. Until there is one, messages are kept for 365 days.
+
+## What is forgotten
+
+Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its earlier versions. Others learn of both with `Gone`.
 
 ## Limits
 
@@ -133,6 +194,8 @@ When two changes compete, the later one wins. A change to a message that has not
 | Name | 48 characters |
 | Line about oneself | 190 characters |
 | Members of a group | 100 |
+| Operations that one names | 13 |
+| Days that messages are kept | 36500, or for ever |
 | Control message | 4 MiB |
 | Picture of a show | 16 MiB |
 | Pictures of one person that have not arrived completely | 48 MiB |

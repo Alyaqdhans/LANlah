@@ -8,6 +8,9 @@
 - [Showing something](#showing-something)
 - [Writing](#writing)
 - [Groups](#groups)
+- [Deciding together](#deciding-together)
+- [When you were away](#when-you-were-away)
+- [What nobody can change](#what-nobody-can-change)
 - [Keyboard](#keyboard)
 - [Settings](#settings)
 - [Your data](#your-data)
@@ -22,6 +25,7 @@ One line runs from the person you talk to down to the place where you write. It 
 | The line is whole | You are connected directly |
 | The line is cut | Nobody in this conversation can be reached |
 | Dots on the loose end | Messages that will be delivered later |
+| It ends below the page and goes on in grey | You were away, and what you have missed is arriving |
 | A line below somebody's letter | They are online |
 | Half a line | They stepped away |
 | A line with a gap | They do not want to be disturbed |
@@ -30,7 +34,7 @@ One line runs from the person you talk to down to the place where you write. It 
 | It swings below somebody | This is who you hear |
 | A screen hangs from it | Somebody shows something, and you watch |
 
-Press the name of the open conversation to unroll everything about it: members, pinned messages, the connection, muting, blocking.
+Press the name of the open conversation to unroll everything about it: members, pinned messages, the connection, [what holds it together](#what-nobody-can-change), how long its messages are kept, muting, blocking.
 
 ## Finding people
 
@@ -167,6 +171,52 @@ Press the plus sign, choose **New group**, give it a name and pick people. Every
 
 A group has up to 100 members. New members see what was written before they came.
 
+## Deciding together
+
+Some things concern the whole group, for instance for how long it keeps its messages. Nobody decides about that alone, not even whoever started the group.
+
+**To propose something,** press the name of the group, then **Keep messages** and **Propose a rule**, and choose for how long. Everybody finds the vote in the conversation:
+
+![A vote in a group. Two people stand on the line, one hangs below it](pictures/vote.png)
+
+- Whoever agrees stands on the line, whoever does not hangs below it. Those in grey have not made up their minds.
+- The mark on the line shows how many are needed: more than half of the members. As soon as they are reached, the rule holds.
+- There are three days to vote. Until it is decided, you can change your mind.
+- Whoever joins the group later cannot vote on what was proposed before.
+
+A rule is what everybody does unless they decide otherwise for their own computer. You always have the last word on what is kept on yours.
+
+## When you were away
+
+As soon as somebody from the conversation is on the line, you get what you have missed, from several people at once if possible. The line below the conversation grows as far as messages have arrived, and dots run along it from the others. Next to it you see how many there are, and who hands them over. In the list, every conversation says how far it is.
+
+![Two thirds of the messages have arrived, and the line below the conversation is as long as that](pictures/catching-up.png)
+
+The conversation opens at the first message that you have not seen, and says how many are new and since when. The button in the corner leads to the newest one.
+
+You do not need the person who wrote something for that. Any member of a group hands over what others have written.
+
+## What nobody can change
+
+Everybody signs what they write. And everything somebody writes also names what was there before it: their own last entry, and the newest ones by the others. So every message holds on to those before it, like the links of a chain. Whoever wanted to change something in the past would have to change everything that came after it, and others have signed that.
+
+Press the name of a conversation and then **Chain** to see it:
+
+![Everybody has a row, and a thread leads from each entry to those before it](pictures/chain.png)
+
+| You see | It means |
+|---|---|
+| The thread | The latest entries. Everybody has a row, and every knot is something they wrote, reacted to or changed. The thread leads to what was there before. Where two people wrote at the same time, it splits |
+| The code | Whoever has the same history has the same code. Read it to each other if you want to be sure |
+| **Check everything** | Goes through all entries again, with every signature and every link. For a long conversation, that takes some seconds |
+| Deleted, or too old to be kept | How many entries are not here any more. The chain still proves that there was something, and how much |
+
+If something does not fit, LANlah tells you at once. From then on, there is a red mark next to **Chain**, and the sentence below the number says what it is. Two things can happen. Somebody has signed two different things with the same number, which is what happens when the same `identity.key` is used on two computers at once. Or an entry claims to be older than what it answers, usually because a clock was wrong.
+
+An edited message keeps its earlier versions. Right-click it and choose **What it said before**. When a message is deleted, all of its versions disappear for everybody.
+
+People with a version before 0.4 can still take part. What they write is signed, but does not name what was there before, so it is only held by what others write after it. They do not see votes either.
+
 ## Keyboard
 
 | Keys | What happens |
@@ -198,9 +248,25 @@ The keys for bold text, lists and so on are [above](#writing). On a Mac, use Com
 
 **Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other.
 
+**Storage.** How much room your conversations take, for how long messages are kept, and what every single conversation has to do with that. [More below](#your-data).
+
 ## Your data
 
-Everything is on your computer and nowhere else. **Settings → About** opens the folder.
+Everything is on your computer and on those of the people you talk to, and nowhere else. **Settings → Storage** says how much room it takes and opens the folder.
+
+**It does not grow for ever.** Messages are kept for a year. After that they are forgotten little by little, the oldest ones first. Three things stay: pinned messages, who is in a group, and what the group has agreed on. A short message takes about 360 bytes, so ten thousand of them need less room than a single song.
+
+You decide for how long:
+
+| Where | What it is for |
+|---|---|
+| **Settings → Storage → Keep messages** | All conversations. **As agreed** means what a group has decided, and otherwise a year |
+| Press a conversation below that, or **Keep messages** in its details | Only this one. That counts more than everything else |
+| **Propose a rule** in the same menu | The whole group, [if it agrees](#deciding-together) |
+
+If you choose a shorter time and something would disappear, LANlah asks first. What you forget stays with the others, but you do not get it back from them: LANlah only asks for what it is supposed to keep.
+
+If the clock of your computer leaps ahead by more than a week, nothing is forgotten until it has been like that for two days. So setting it ahead for a game does not cost you any messages.
 
 | System | Folder |
 |---|---|

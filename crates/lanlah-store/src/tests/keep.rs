@@ -124,18 +124,40 @@ fn pinned_messages_stay_with_everything_about_them() {
     assert!(alice.store.audit(chat).unwrap().is_whole());
 }
 
+fn in_days(days: u64) -> Timestamp {
+    Timestamp::from_millis(Timestamp::now().as_millis() + days * DAY)
+}
+
+#[test]
+fn a_clock_that_leaps_ahead_costs_nothing() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    let (chat, _) = old_times(&mut alice, &bob);
+    prune(&mut alice);
+    assert_eq!(alice.texts(chat).len(), 4);
+    let mut forgets = |days| {
+        let pruned = alice.store.prune(in_days(days), 100).unwrap();
+        pruned.count > 0
+    };
+    // Somebody sets it a year ahead, for a game. Later, they set it right again.
+    assert!(!forgets(365));
+    assert!(!forgets(366));
+    assert!(!forgets(0));
+    assert!(!forgets(500), "it has not been doubted for long");
+    assert!(!forgets(1));
+    // The computer was off for a year.
+    assert!(!forgets(370));
+    assert!(!forgets(371));
+    assert!(forgets(372));
+    assert!(!forgets(373), "nothing is left to forget");
+}
+
 #[test]
 fn the_last_message_only_hides() {
     let (mut alice, mut bob) = (Person::new(), Person::new());
     let (chat, ops) = old_times(&mut alice, &bob);
     alice.store.set_own_keep(chat, Some(Keep::Days(1))).unwrap();
-    alice
-        .store
-        .prune(
-            Timestamp::from_millis(Timestamp::now().as_millis() + 9 * DAY),
-            100,
-        )
-        .unwrap();
+    let pruned = alice.store.prune(in_days(3), 100).unwrap();
+    assert_eq!(pruned.conversations, [chat]);
     assert_eq!(alice.texts(chat), [""; 0]);
     assert_eq!(
         alice.store.conversation(chat).unwrap().unwrap().preview,
@@ -285,6 +307,12 @@ fn clearing_takes_everything_off_the_disk() {
     assert!(usage[0].bytes > 400 * 1000);
     let before = store.size().unwrap();
     store.clear(chat).unwrap();
+    let mut steps = 0;
+    while store.shrink().unwrap() {
+        steps += 1;
+    }
+    assert!(steps > 2, "{steps}");
+    assert!(!store.shrink().unwrap(), "nothing is left to do");
     let after = store.size().unwrap();
     assert!(after * 5 < before, "{before} became {after}");
     drop(store);

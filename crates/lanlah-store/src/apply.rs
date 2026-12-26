@@ -306,6 +306,8 @@ fn index(db: &Connection, row: i64, text: &str) -> Result<()> {
 pub(crate) fn unindex(db: &Connection, row: i64) -> Result<()> {
     db.prepare_cached("DELETE FROM message_text WHERE rowid = ?1")?
         .execute([row])?;
+    db.prepare_cached("UPDATE upkeep SET remains = 1 WHERE remains <> 1")?
+        .execute([])?;
     Ok(())
 }
 

@@ -128,8 +128,8 @@ pub struct Insight {
     pub own_keep: Option<Keep>,
     /// What the group has agreed on.
     pub rules: Rules,
-    /// Everything that was ever proposed, oldest first.
-    pub proposals: Vec<Proposal>,
+    /// What can be voted on at the moment, oldest first.
+    pub open: Vec<Proposal>,
 }
 
 /// How much room everything takes.

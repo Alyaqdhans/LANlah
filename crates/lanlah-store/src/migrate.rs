@@ -76,8 +76,11 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
     tx.execute_batch("DROP TABLE old_op; DROP TABLE old_conversation; DROP TABLE old_peer;")?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
-    // From now on, the file can become smaller. That takes a complete copy once.
+    // From now on, the file can become smaller. That takes a complete copy once, for which
+    // there may be no room. Everything else is done, so it works without that as well.
     db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
-    db.execute_batch("VACUUM")?;
+    if let Err(error) = db.execute_batch("VACUUM") {
+        tracing::warn!(%error, "the database stays as large as it is");
+    }
     Ok(())
 }

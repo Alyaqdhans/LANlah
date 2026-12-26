@@ -85,6 +85,7 @@ LANlah takes the short way.
 | **Server** | None | Theirs | Yours, and it has to be on |
 | **Without the internet** | Works | Does not work | Works in the local network |
 | **Where messages are** | With the people who wrote and received them | On their servers | On your server |
+| **Changing what was written** | Everybody would notice | You have to trust them | You have to trust whoever runs it |
 | **Quality of a shown screen** | What your network can carry | Often depends on what you pay | Depends on the program |
 | **When somebody is away** | Messages wait, and any member can pass them on | The server keeps them | The server keeps them |
 | **Everybody has to be** | On one network, real or virtual | Online | Able to reach the server |
@@ -116,6 +117,13 @@ LANlah takes the short way.
 - Search that finds any part of a word, in Arabic and English.
 - Write to people who are away. The message arrives as soon as both of you are online, or another member of the group passes it on.
 
+### Rely on it
+
+- **Nobody can change the past.** Everybody signs what they write, and names what was there before it. So a conversation holds together like a chain, and whoever changes, removes or slips in something breaks it for all to see. No server, no coins, no mining.
+- **Catch up with progress.** Whoever comes back gets what they have missed from several people at once, sees how far it is, and starts reading at the first new message.
+- **Groups decide together.** Anybody can propose for how long a group keeps its messages, and more than half of the members have to agree.
+- **It does not grow for ever.** Messages are kept for a year, unless you or your group decide otherwise. The settings say how much room each conversation takes.
+
 ### Find each other
 
 - Open it, and whoever else has it open appears within seconds. No address, no invitation.
@@ -133,7 +141,7 @@ LANlah takes the short way.
 - The installer has 13 MB. While nothing happens, LANlah uses no processor time.
 - One program, no browser inside, no service in the background, nothing that reports home.
 
-Next come [groups with a history that nobody can change](https://github.com/Alyaqdhans/LANlah/milestone/8), then [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
+Next come [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
 
 ## What it looks like
 
@@ -163,6 +171,14 @@ What they show is let down from the line. Pull the rod to make it larger, push i
 <tr>
 <td>Something long gets all the room, and shows what others are going to see.</td>
 <td>How every connection is doing at the moment.</td>
+</tr>
+<tr>
+<td><img src="docs/pictures/chain.png" alt="Everybody has a row, and a thread leads from each entry to those before it"></td>
+<td><img src="docs/pictures/catching-up.png" alt="The line below the conversation is as long as what has arrived"></td>
+</tr>
+<tr>
+<td>What holds a group together: a thread, woven between its people.</td>
+<td>After an absence, the line grows as far as messages have arrived.</td>
 </tr>
 <tr>
 <td><img src="docs/pictures/away.png" alt="The line is cut, two messages wait on it"></td>
@@ -329,11 +345,26 @@ flowchart TB
 
 A conversation is not a list of messages but a log of operations: *posted*, *edited*, *reacted*, *member added*. Every author numbers and signs their own. That is why
 
-- two computers find out what the other one lacks by comparing one number per author,
+- two computers find out what the other one lacks by comparing the newest one of every author,
 - a message can come from any member, because its signature proves who wrote it,
 - the same operations lead to the same conversation, no matter in which order they arrive.
 
-Clocks of computers are never quite right, so times are hybrid logical clocks. They look like normal time, but an answer always comes after what it answers.
+Every operation also names those before it by their fingerprint: the last one by its author, and the newest ones by others. The signature covers that as well.
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
+flowchart RL
+    settled["Salim: Then it is settled"] -->|"names"| maya["Maya: I am in"]
+    settled -->|"names"| omar["Omar: Me too"]
+    maya -->|"names"| salim["Salim: Who is in for Friday?"]
+    omar -->|"names"| salim
+```
+
+Whoever wanted to change Salim's question would have to change everything that came after it, and others have signed that. This is what holds a blockchain together. LANlah does it without blocks and without mining, because nobody has to agree on a single order: Maya and Omar may write at the same time, and the next message names both.
+
+- **What is too old is forgotten,** a little at a time. The gap stays provable, because the entry behind it names the last one of it.
+- **Votes** are operations too. Everybody counts them on their own and comes to the same result, so there is nobody who has to be trusted with counting.
+- Clocks of computers are never quite right, so times are hybrid logical clocks. They look like normal time, but an answer always comes after what it answers.
 
 ### The window
 
@@ -358,8 +389,8 @@ The newest that really works on both sides, and an older one only where it is st
 | **Text on a screen** | AV1, 4:4:4 | libaom, with its tools for screen content |
 | **Movement on a screen** | AV1, HEVC or H.264, 4:2:0 | The encoder of the graphics adapter |
 | **Showing pictures** | rav1d for AV1, the system for HEVC and H.264 | rav1d is dav1d in Rust |
-| **Messages** | [postcard](https://postcard.jamesmunns.com/wire-format), signed with Ed25519 | Older versions skip what they do not know |
-| **Hashes** | BLAKE3 | Every message and every conversation is named by one |
+| **Messages** | [postcard](https://postcard.jamesmunns.com/wire-format), signed with Ed25519 | Each names those before it. Older versions skip what they do not know |
+| **Hashes** | BLAKE3 | Every message and every conversation is named by one, which is what the chain is made of |
 | **History and search** | SQLite with FTS5 | Trigrams find any part of a word, which Arabic needs |
 | **Settings** | TOML | Can be read and changed with any editor |
 | **Finding people** | Its own beacon of 42 bytes | Broadcast, multicast, Tailscale, or an address |
@@ -410,6 +441,8 @@ No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeti
 | Processor while nothing happens | 0 % |
 | Processor in a voice, or while watching a screen | 10 to 20 % of one core |
 | Memory while watching a screen | 160 to 195 MB |
+| A short message on the disk, with everything around it | 360 bytes |
+| Catching up with 10,000 messages in the same network | about 1.2 seconds |
 
 ## Security and privacy
 
@@ -418,6 +451,7 @@ No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeti
 | Everything on the way | TLS 1.3, with new keys for every connection and a key exchange that is meant to resist quantum computers |
 | Who you talk to | Everybody proves that they own the key that is their ID. It never leaves their computer |
 | Messages that others pass on | Signed by their author. Nobody can change them |
+| The past of a conversation | Every message names those before it, so whatever is changed, left out or slipped in does not fit any more |
 | Your computer | A damaged picture or sound from somebody else ends that picture or sound, not the program |
 | The program itself | Built on GitHub from this code, with checksums and [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) |
 
@@ -438,7 +472,8 @@ No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeti
 | **Showing** | Text or movement, height, pictures per second, bitrate, pointer, sound and its bitrate, whether windows stay in front |
 | **Graphics** | The list of adapters, the graphics interface, whether to wait for the screen |
 | **Network** | Visibility, which networks are used, addresses, ports |
-| **About** | Version, folder with all data, licenses of everything inside |
+| **Storage** | How much room everything takes, for how long messages are kept, the same for every single conversation, folder with all data |
+| **About** | Version, source code, licenses of everything inside |
 
 Everything applies as soon as you change it, except for the graphics adapter, and is kept in one [TOML](https://toml.io) file.
 
@@ -515,10 +550,10 @@ LANlah is a workspace of eight crates. The arrows between them only point one wa
 
 GitHub does this on Windows, macOS and Linux for every change:
 
-- **More than 300 tests,** some of them with random input for whatever must hold for any input.
+- **More than 380 tests,** some of them with random input for whatever must hold for any input. For the chain, four people write, delete, vote, forget and meet, in an order that is new every time, and have to end up with the same.
 - **Complete clients that talk to each other.** Their microphones exist only in memory. Everybody hums a tone of their own, and the test listens who is heard. What they show are dunes with a number in the corner that says which picture arrived.
 - **27 simulated networks** with rates, buffers, delay, loss and pauses, in which a minute passes in a moment.
-- **A walk through the real application** in both languages, together with four simulated people. It takes 47 pictures.
+- **A walk through the real application** in both languages, together with four simulated people. It takes 54 pictures.
 - Lints, formatting, and the licenses and known problems of all dependencies.
 
 Before a version is published, every package is built, installed, started and removed again.
@@ -564,14 +599,28 @@ No, and there is none planned. LANlah is a desktop program.
 <details>
 <summary><b>Do all of us need the same version?</b></summary>
 
-No, versions can be mixed. An older one skips what it does not know: somebody with 0.2 can talk and chat with you, but does not see your screen.
+No, versions can be mixed. An older one skips what it does not know: somebody with 0.2 can talk and chat with you, but does not see your screen, and somebody with 0.3 does not see votes.
 
 </details>
 
 <details>
 <summary><b>What happens when somebody deletes a message?</b></summary>
 
-It disappears for everybody whose LANlah hears of it. As anywhere else, nobody can take back what somebody has already read or copied.
+It disappears for everybody whose LANlah hears of it, together with whatever it said before. The chain only keeps the fingerprint, which does not say what was there. As anywhere else, nobody can take back what somebody has already read or copied.
+
+</details>
+
+<details>
+<summary><b>Is this a blockchain?</b></summary>
+
+It has the part that is useful here: every entry contains the fingerprints of those before it and a signature, so nobody can change the past without everybody noticing. It does not have the rest. There are no coins, no mining, no fees, and no copy with strangers. Only the people in a conversation have it.
+
+</details>
+
+<details>
+<summary><b>Does it fill my disk?</b></summary>
+
+No. Messages are kept for a year, and older ones are forgotten little by little. A short one takes about 360 bytes, so ten thousand of them need less room than a single song. In **Settings → Storage** you see what every conversation takes and decide for how long it is kept, from a month to for ever.
 
 </details>
 

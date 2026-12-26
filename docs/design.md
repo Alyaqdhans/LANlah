@@ -14,6 +14,7 @@ The line is not decoration. It says how the connection is:
 | It is cut and hangs loose | Nobody can be reached |
 | Dots wait on the loose end | Messages that will arrive once somebody is back |
 | A dot runs along it | A message is on its way |
+| It ends below the page and goes on in grey | This much of what was missed has arrived |
 | A letter stands on a piece of it | This person is online. Half a piece: stepped away. A gap: do not disturb. None: not there |
 | It curls under a menu or dialog | This belongs to what was pressed there |
 | It swells into a solid block | The next step can be taken now |
@@ -44,6 +45,14 @@ Several screens hang next to each other. The one that was chosen last is large a
 Pictures have no frame, no rounded corners and nothing on top of them. What can be done with one appears when the pointer moves over it, and leaves again. In a window of its own, a show is nothing but the picture.
 
 Choosing what to show looks the same in small: everything that could be shown hangs from one line that winds from row to row, and each picture is let down as soon as it is there.
+
+## Votes and chains
+
+A vote is a line with room for everybody who can take part. Whoever agrees stands on it, and it becomes copper as far as they reach. Whoever does not agree hangs below its other end. A mark shows how far it has to go, so one sees without a number how close it is.
+
+The chain of a conversation is a thread that is woven between people. Everybody has a row with their letter, and what they wrote is a knot in it. The thread leads from each knot to those it names. It is drawn from what is really stored: where two people wrote at the same time, it splits, and it comes together as soon as somebody has seen both.
+
+In the settings, every conversation stands on a line that is as long as the room it takes.
 
 ## Two colours
 
@@ -76,6 +85,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | The conversation moves up | something new has arrived below |
 | The wheel pushes the list, and its end gives way | there is more, or there is not |
 | The line swings like a string, as far as somebody is loud | who is talking |
+| The line grows below the page, and dots run along it from the others | how much of what was missed has arrived |
 | A screen is let down, follows the hand on its rod, and is rolled up | that somebody shows something, and who decides how large it is |
 
 What never moves: anything when a screen opens, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.

@@ -231,6 +231,7 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let colors = &ui.colors;
     let name = app.conversation_name(&chat.info);
     let phrase = match chat.info.kind {
+        _ if chat.info.has_forgotten => Phrase::Forgotten,
         Kind::Direct(_) => Phrase::BeginningDirect,
         Kind::Group { .. } => Phrase::BeginningGroup,
     };
