@@ -189,6 +189,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         settings.voice.activation = Activation::Always;
         // They speak clearly, and all of them share one processor.
         settings.voice.noise = Noise::Kept;
+        // They have no eyes, but whoever shows them something wants to know how it arrives.
+        settings.show.pause_unseen = false;
         // Everybody wants everything, slowly enough to see how it gets around. What is
         // large elsewhere would only keep the disk busy here.
         settings.files.fetch_large = true;

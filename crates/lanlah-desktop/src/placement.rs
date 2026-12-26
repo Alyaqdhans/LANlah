@@ -110,7 +110,7 @@ mod system {
 }
 
 #[cfg(target_os = "macos")]
-mod system {
+pub(crate) mod system {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSScreen, NSView, NSWindow};
     use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -121,7 +121,7 @@ mod system {
     /// How much of a window has to be on a screen so that somebody finds it.
     const HANDLE: f64 = 80.0;
 
-    fn window(handle: RawWindowHandle) -> Option<objc2::rc::Retained<NSWindow>> {
+    pub(crate) fn window(handle: RawWindowHandle) -> Option<objc2::rc::Retained<NSWindow>> {
         let RawWindowHandle::AppKit(handle) = handle else {
             return None;
         };

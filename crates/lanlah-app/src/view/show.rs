@@ -67,7 +67,9 @@ pub(super) fn screens<'a>(
         .collect();
     let screens = Screens::new(ui, hung, REST, socket, |touch| act(Action::Touch(touch)))
         .wish(app.show.height)
-        .density(app.density());
+        .density(app.density())
+        // Both of them fill the whole window.
+        .covered(app.form.is_some() || app.viewed().is_some());
     let screens = container(screens).padding(ui.pad(0.0, EDGE + 8.0, 0.0, INDENT + 4.0));
     Some(screens.width(Fill).into())
 }

@@ -118,6 +118,7 @@ Your own place on the line says how many people watch. Press that to show someth
 - In a window of its own, it can stay in front of everything else, for instance next to a game. Close that window to bring it back.
 - When several people show something, press a small picture to make it the large one.
 - Press a letter on the line to change how loud somebody's show is for you, next to how loud they are themselves.
+- While you cannot see a show, because LANlah is minimised, closed, or completely behind another window, you only get its sound. The pictures are there again as soon as you are. If another program records LANlah while it is behind something else, switch that off in **Settings, Showing**.
 
 What systems can do differs:
 

@@ -91,6 +91,8 @@ screen ─► capture ─► shrink ─► encoder ─┬─► viewer ─► or
 
 Nothing is captured or encoded while nobody watches, and nobody gets a picture without asking for it.
 
+**Only what can be seen.** When nobody has looked at new pictures for three seconds ([`viewer.rs`](../crates/lanlah-video/src/viewer.rs)), only the sound still comes. The window may be closed, on another page, or completely behind another one, and every system knows that in its own way ([`sight.rs`](../crates/lanlah-desktop/src/sight.rs)). From then on, the windows are asked four times a second whether anybody is back.
+
 Every system has its own way to do this:
 
 | | Windows | macOS | Linux |

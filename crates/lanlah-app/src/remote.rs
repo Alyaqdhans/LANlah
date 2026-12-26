@@ -21,6 +21,7 @@
 //! shot FILE         save a picture (PPM)
 //! weather           pretend that the connections to others are better and worse ones
 //! away PERCENT      pretend that the open conversation has caught up that far
+//! cover on          pretend that something is in front of all windows, or `off` again
 //! hold FILE         hold a file or folder above the window
 //! drop FILE         let it go there
 //! paste FILE        paste a picture, whatever is in the clipboard
@@ -64,6 +65,8 @@ const GLANCE: Duration = Duration::from_millis(100);
 static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
 /// Whether somebody waits for the keys that should do something.
 static IS_CATCHING: AtomicBool = AtomicBool::new(false);
+/// Whether nobody can see the windows.
+static IS_COVERED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug)]
 enum Step {
@@ -74,6 +77,7 @@ enum Step {
     Pictures(usize, Duration),
     Slow(u32),
     Count,
+    Cover(bool),
     Switch,
     /// What comes now needs more than one window.
     Windows,
@@ -140,6 +144,11 @@ pub(crate) fn next_order() -> Option<Order> {
 /// So many pictures of the open conversation are here.
 pub(crate) fn count_pictures(count: usize) {
     PICTURES.store(count, Ordering::Relaxed);
+}
+
+/// Whether nobody can see the windows, for all anybody knows.
+pub(crate) fn is_covered() -> bool {
+    IS_COVERED.load(Ordering::Relaxed)
 }
 
 /// Whether the next keys are chosen for something.
@@ -293,6 +302,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         }
         "slow" => vec![Step::Slow(rest.parse().ok()?)],
         "count" => vec![Step::Count],
+        "cover" => vec![Step::Cover(rest == "on")],
         "switch" => vec![Step::Switch],
         "windows" => vec![Step::Windows],
         "end" => vec![Step::End],
@@ -551,6 +561,11 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
             Some(Step::Count) => {
                 let pictures = DRAWN.swap(0, Ordering::Relaxed);
                 tracing::info!(pictures, "drawn since the last time");
+                shell.request_redraw();
+                return;
+            }
+            Some(Step::Cover(is_covered)) => {
+                IS_COVERED.store(is_covered, Ordering::Relaxed);
                 shell.request_redraw();
                 return;
             }

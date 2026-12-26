@@ -48,7 +48,7 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Voice` | Where the sender takes part in a voice, since when, and whether they are muted or hear nobody. Nothing when they left |
 | `Decline` | The sender does not want to answer a call |
 | `Show` | What the sender shows, since when, whether it is a screen or a window, and whether it can be heard. Nothing when it is over |
-| `Watch` | The sender wants to watch what the receiver shows: how large, in which formats, and whether with the sound. Nothing when they do not any more |
+| `Watch` | The sender wants to watch what the receiver shows: how large, in which formats, and whether with the sound. A size of 0 × 0 while they cannot see it, and nothing when they do not watch any more |
 | `Refresh` | The sender has missed pictures and needs one that does not build on any other |
 | `Seek` | The [files](#files) that the sender still needs something of |
 | `Holds` | What the sender has of a file that the receiver looks for |
@@ -82,6 +82,8 @@ The packet before is sent along while more than 1 % of the packets get lost. A p
 ## Shows
 
 Whoever takes part in a voice can show something to everybody else in it, and tells them with `Show`. Nothing is sent before somebody asks for it with `Watch`. The message is sent again when something about it changes, for instance the size, and after a new connection.
+
+Whoever cannot see it at the moment, because their window is minimised or behind another one, says that it is 0 × 0 pixels large. They still hear it, but get no pictures until they send another size. Versions before 0.6.0 do not know that, so nobody tells them.
 
 Every picture has a stream of its own, so one that got stuck does not hold up the others. Numbers are little-endian here as well:
 

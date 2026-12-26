@@ -155,6 +155,7 @@ pub(crate) enum Change {
     ShowPointer(bool),
     ShowSound(bool),
     ShowSoundBitrate(u16),
+    PauseUnseen(bool),
     /// In mebibytes.
     FileRoom(u32),
     /// In mebibytes.
@@ -233,6 +234,7 @@ impl Change {
             Self::ShowPointer(on) => settings.show.pointer = on,
             Self::ShowSound(on) => settings.show.sound = on,
             Self::ShowSoundBitrate(kilobits) => settings.show.sound_bitrate = kilobits,
+            Self::PauseUnseen(on) => settings.show.pause_unseen = on,
             Self::FileRoom(mebibytes) => settings.files.room = mebibytes,
             Self::Large(mebibytes) => settings.files.large = mebibytes,
             Self::LargeRoom(mebibytes) => settings.files.large_room = mebibytes,

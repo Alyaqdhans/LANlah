@@ -161,7 +161,7 @@ struct Spectator {
 
 impl Spectator {
     fn look(&mut self) {
-        let Some(picture) = self.viewer.picture() else {
+        let Some(picture) = self.viewer.look() else {
             return;
         };
         let is_seen = |seen: &Arc<Planes>| Arc::ptr_eq(seen, &picture);

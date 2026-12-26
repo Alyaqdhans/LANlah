@@ -168,8 +168,7 @@ impl Engine {
         let voices = Switchboard::new(me, &settings, hardware, clock.clone(), events.clone())?;
         let (stage, cues) = mpsc::unbounded_channel();
         let audio = Arc::clone(voices.audio());
-        let sound = settings.show.to_sound();
-        let theatre = Theatre::new(events.clone(), stage, bell, audio, sound);
+        let theatre = Theatre::new(events.clone(), stage, bell, audio, &settings.show);
         let (clerks, reports) = mpsc::unbounded_channel();
         let rack = Rack::new(paths.files());
         let depot = Depot::new(rack, &settings.files, clerks);

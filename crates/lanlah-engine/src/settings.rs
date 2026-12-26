@@ -594,6 +594,10 @@ pub enum Focus {
 /// How good it is what others see of the own screen, and how the user sees theirs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 pub struct Show {
     /// What it has to be good at.
     pub focus: Focus,
@@ -611,6 +615,8 @@ pub struct Show {
     pub sound_bitrate: u16,
     /// Whether windows with what others show stay in front of all others.
     pub on_top: bool,
+    /// Whether the pictures of others stay away while nobody can see them.
+    pub pause_unseen: bool,
 }
 
 impl Show {
@@ -664,6 +670,7 @@ impl Default for Show {
             sound: true,
             sound_bitrate: 128,
             on_top: false,
+            pause_unseen: true,
         }
     }
 }

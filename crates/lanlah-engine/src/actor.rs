@@ -98,6 +98,11 @@ impl Session {
     fn takes_files(&self) -> bool {
         self.version >= Some((0, 5))
     }
+
+    /// Whether they know that somebody may watch what they show without seeing it.
+    fn knows_glances(&self) -> bool {
+        self.version >= Some((0, 6))
+    }
 }
 
 /// The first two numbers of a version.
@@ -291,6 +296,12 @@ impl Actor {
                     Cue::Unreadable(peer) => {
                         if let Some(session) = self.sessions.get(&peer) {
                             self.theatre.ask_again(&session.link);
+                        }
+                        Ok(())
+                    }
+                    Cue::Glance(peer) => {
+                        if let Some(session) = self.sessions.get(&peer) {
+                            self.theatre.glance(&session.link);
                         }
                         Ok(())
                     }
@@ -571,7 +582,9 @@ impl Actor {
                 if let Some(session) = self.sessions.get(&peer)
                     && self.voices.is_with(peer)
                 {
-                    self.theatre.watch(&session.link, room, hears);
+                    let is_understood = session.knows_glances();
+                    self.theatre
+                        .watch(&session.link, room, hears, is_understood);
                 }
             }
             Command::LeaveShow(peer) => {
@@ -609,6 +622,10 @@ impl Actor {
         }
         if before.show != self.settings.show {
             self.theatre.set_fidelity(self.settings.show.to_video());
+            self.theatre.set_pausing(self.settings.show.pause_unseen);
+            for session in self.sessions.values() {
+                self.theatre.glance(&session.link);
+            }
             let sound = self.settings.show.to_sound();
             if let Some(show) = self.theatre.set_sound(sound) {
                 self.tell_members(show.conversation, &Control::Show(Some(show)))?;

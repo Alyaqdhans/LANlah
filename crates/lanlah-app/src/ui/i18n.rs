@@ -716,6 +716,9 @@ phrases! {
     ShowSoundHint: "The whole computer, or only the window you show. Never the voices of others",
         "صوت الجهاز كله، أو صوت النافذة المعروضة فقط، دون أصوات الآخرين";
     ShowSoundBitrate: "Kilobits per second of the sound", "كيلوبت في الثانية للصوت";
+    PauseUnseen: "Pause what you cannot see", "إيقاف ما لا تراه مؤقتًا";
+    PauseUnseenHint: "While LANlah is minimised or behind another window, only the sound of what others show arrives. Switch it off if another program records this window",
+        "عندما تكون نافذة LANlah مصغّرة أو خلف نافذة أخرى، لا يصلك مما يعرضه الآخرون سوى الصوت. أوقف هذا الخيار إذا كان برنامج آخر يسجّل هذه النافذة";
     WithSound: "With its sound", "مع الصوت";
     MicrophoneTitle: "Microphone", "الميكروفون";
     SpeakersTitle: "Speakers", "السماعات";
