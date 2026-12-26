@@ -24,6 +24,8 @@ macro_rules! keys {
             #[must_use]
             pub const fn label(self) -> &'static str {
                 match self {
+                    Self::AltLeft if cfg!(target_os = "macos") => "Option",
+                    Self::AltRight if cfg!(target_os = "macos") => "Right Option",
                     $(Self::$name => $label,)*
                 }
             }
@@ -165,9 +167,14 @@ keys! {
 }
 
 impl Default for Key {
-    /// Does nothing by itself, and is far away from the keys to play with.
+    /// Does nothing by itself, and is far away from the keys to play with. Many Macs have no
+    /// Ctrl on that side.
     fn default() -> Self {
-        Self::ControlRight
+        if cfg!(target_os = "macos") {
+            Self::AltRight
+        } else {
+            Self::ControlRight
+        }
     }
 }
 
