@@ -21,6 +21,8 @@ pub(crate) struct Line {
     color: Option<Color>,
     align: Horizontal,
     width: Length,
+    /// How many letters at the end are always shown.
+    tail: usize,
 }
 
 impl Line {
@@ -33,7 +35,15 @@ impl Line {
             color: None,
             align: Horizontal::Left,
             width: Length::Shrink,
+            tail: 0,
         }
+    }
+
+    /// Leaves something out in the middle if there is no room for all of it, because what a
+    /// file is called at the end says what it is.
+    pub(crate) fn middle(mut self) -> Self {
+        self.tail = 8;
+        self
     }
 
     /// Changes the font.
@@ -75,18 +85,28 @@ impl Line {
         })
     }
 
-    /// The longest beginning of the text that fits together with an ellipsis.
+    /// The longest beginning of the text that fits together with an ellipsis, and the end if
+    /// that has to be shown as well.
     fn shorten(&self, width: f32) -> Paragraph {
         let ends: Vec<usize> = self
             .content
             .grapheme_indices(true)
             .map(|(index, _)| index)
             .collect();
-        let (mut fits, mut too_long) = (0, ends.len());
+        // Something in the middle is only left out if the rest is long enough to be useful.
+        let tail = if ends.len() > self.tail * 2 {
+            self.tail
+        } else {
+            0
+        };
+        let tail = ends.len() - tail;
+        let end = ends.get(tail).map_or("", |start| &self.content[*start..]);
+        let (mut fits, mut too_long) = (0, tail);
         let mut best = self.shape("…");
         while fits + 1 < too_long {
             let middle = usize::midpoint(fits, too_long);
-            let candidate = self.shape(&format!("{}…", self.content[..ends[middle]].trim_end()));
+            let beginning = self.content[..ends[middle]].trim_end();
+            let candidate = self.shape(&format!("{beginning}…{end}"));
             if candidate.min_width() <= width {
                 fits = middle;
                 best = candidate;

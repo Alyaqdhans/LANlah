@@ -9,10 +9,11 @@ use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Usage, Version};
 
 use super::connections::fact;
-use super::{COLUMN, Deed, details, entry, is_narrow, settings};
+use super::{COLUMN, Deed, details, entry, filing, is_narrow, settings};
 use crate::app::chat::{Chat, Check};
-use crate::app::dialog::{self, Question};
+use crate::app::dialog::{self, Question, Topic};
 use crate::app::keeping::{self, Action};
+use crate::app::preferences::{self, Page};
 use crate::app::{App, Menu, Message};
 use crate::ui::braid::{self, Braid};
 use crate::ui::controls::{Side, choices_apart, icon_button, tip, word};
@@ -56,7 +57,7 @@ type Items<'a> = Vec<Element<'a, Message>>;
 // --- The details of a conversation ----------------------------------------------
 
 /// What there is to know about how a conversation is kept, as rows of the list.
-pub(super) fn rows<'a>(app: &'a App, chat: &Chat) -> [Element<'a, Message>; 2] {
+pub(super) fn rows<'a>(app: &'a App, chat: &Chat) -> [Element<'a, Message>; 3] {
     let ui = &app.ui;
     let colors = &ui.colors;
     let id = chat.info.id;
@@ -69,6 +70,8 @@ pub(super) fn rows<'a>(app: &'a App, chat: &Chat) -> [Element<'a, Message>; 2] {
         length.map(|length| value(ui, length))
     };
     let time = insight.map(|insight| value(ui, keeping::keep(ui.lang, insight.keep)));
+    let files = insight.and_then(|insight| insight.usage.as_ref());
+    let files = files.map(|usage| value(ui, i18n::bytes(usage.files)));
     [
         row(app, icons::LINK, Phrase::Chain, length, Menu::Chain(id)),
         row(
@@ -77,6 +80,13 @@ pub(super) fn rows<'a>(app: &'a App, chat: &Chat) -> [Element<'a, Message>; 2] {
             Phrase::KeepMessages,
             time,
             Menu::Keep(id),
+        ),
+        row(
+            app,
+            icons::FILES,
+            Phrase::TrafficFiles,
+            files,
+            Menu::Files(id),
         ),
     ]
 }
@@ -372,7 +382,7 @@ pub(super) fn times(app: &App, id: ConversationId) -> Items<'_> {
     let is_group = matches!(chat.info.kind, Kind::Group { .. });
     if is_group && chat.info.joined {
         items.push(Space::new().height(10.0).into());
-        items.push(suggestion(ui, insight));
+        items.push(suggestion(ui, insight, Topic::Keep));
     }
     if app.form.is_some() {
         items.push(Space::new().height(10.0).into());
@@ -382,37 +392,65 @@ pub(super) fn times(app: &App, id: ConversationId) -> Items<'_> {
 }
 
 /// Leads to the vote that is going on, or to a new proposal.
-fn suggestion<'a>(ui: &Ui, insight: &Insight) -> Element<'a, Message> {
+pub(super) fn suggestion<'a>(ui: &Ui, insight: &Insight, topic: Topic) -> Element<'a, Message> {
     let mut open = insight.open.iter().rev();
-    let open = open.find(|proposal| matches!(proposal.rule, Rule::Keep(_)));
-    if let Some(open) = open
-        && let Rule::Keep(days) = open.rule
-    {
-        let time = keeping::keep(ui.lang, days.map_or(Keep::Forever, Keep::Days));
-        let label = ui.say(Phrase::VoteOn).replace("{a}", &time.to_lowercase());
+    if let Some(open) = open.find(|proposal| topic.covers(proposal.rule)) {
+        let about = value_of(ui, open.rule);
+        let about = match topic {
+            Topic::Keep => about.to_lowercase(),
+            Topic::Room | Topic::Large => about,
+        };
+        let label = ui.say(Phrase::VoteOn).replace("{a}", &about);
         let icon = icons::VOTE.view(18.0, ui.colors.line);
         return entry(ui, icon, &label, ui.colors.ink)
             .on_press(Message::OpenAt(insight.conversation, open.id, open.time))
             .into();
     }
-    let ask = Message::Dialog(dialog::Action::Propose(insight.conversation));
-    Deed::new(icons::VOTE, Phrase::ProposeRule, ask).in_menu(ui)
+    let ask = dialog::Action::Propose(insight.conversation, topic);
+    let phrase = match topic {
+        Topic::Keep => Phrase::ProposeRule,
+        Topic::Room => Phrase::ProposeRoom,
+        Topic::Large => Phrase::ProposeLarge,
+    };
+    Deed::new(icons::VOTE, phrase, Message::Dialog(ask)).in_menu(ui)
+}
+
+/// What a rule changes, as something to choose.
+fn value_of(ui: &Ui, rule: Rule) -> String {
+    match rule {
+        Rule::Keep(days) => keeping::keep(ui.lang, days.map_or(Keep::Forever, Keep::Days)),
+        Rule::Room(mebibytes) | Rule::Large(mebibytes) => filing::amount(mebibytes),
+        // Newer versions may know others, but nobody can propose them here.
+        _ => String::new(),
+    }
+}
+
+/// Everything that can be proposed about how long messages are kept.
+pub(super) fn offers() -> Vec<Rule> {
+    let days = TIMES.map(|time| match time {
+        Keep::Days(days) => Some(days),
+        Keep::Forever => None,
+    });
+    days.map(Rule::Keep).to_vec()
 }
 
 /// Lets the user pick what to propose to a group. `current` is what holds now.
-pub(super) fn proposals<'a>(ui: &Ui, chosen: Option<Keep>, current: Keep) -> Element<'a, Message> {
+pub(super) fn proposals<'a>(
+    ui: &Ui,
+    topic: Topic,
+    chosen: Option<Rule>,
+    current: Rule,
+) -> Element<'a, Message> {
     let colors = &ui.colors;
-    let rows = TIMES.into_iter().map(|time| {
-        let label = Line::new(keeping::keep(ui.lang, time))
-            .font(NAME)
-            .fill(ui.start());
-        if time == current {
+    let rows = filing::offers(topic).into_iter().map(|rule| {
+        let label = Line::new(value_of(ui, rule)).font(NAME).fill(ui.start());
+        if rule == current {
             // Nobody has to vote on what holds already.
             let now = value(ui, ui.say(Phrase::Now).to_owned());
             let row = ui.row([label.color(colors.muted).into(), now]);
             return row.height(44.0).padding([0.0, 28.0]).into();
         }
-        let (mark, color) = if chosen == Some(time) {
+        let (mark, color) = if chosen == Some(rule) {
             (colors.line, colors.line)
         } else {
             (Color::TRANSPARENT, colors.ink)
@@ -423,7 +461,7 @@ pub(super) fn proposals<'a>(ui: &Ui, chosen: Option<Keep>, current: Keep) -> Ele
             .height(44.0)
             .padding([0.0, 28.0])
             .width(Fill)
-            .on_press(Message::Dialog(dialog::Action::Keep(time)))
+            .on_press(Message::Dialog(dialog::Action::Choose(rule)))
             .into()
     });
     Column::with_children(rows).into()
@@ -474,7 +512,8 @@ fn version_row<'a>(app: &App, version: &Version, now: &ZonedDateTime) -> Element
 pub(super) fn page(app: &App) -> settings::Sections<'_> {
     let ui = &app.ui;
     let stored = app.keeping.stored.as_ref();
-    let sum = stored.map_or_else(|| "…".to_owned(), |stored| i18n::bytes(stored.size));
+    let sum = stored.map(|stored| i18n::bytes(stored.size + stored.kept + stored.saved));
+    let sum = sum.unwrap_or_else(|| "…".to_owned());
     let sum = Line::new(sum).size(54.0).font(DISPLAY).fill(ui.start());
 
     let own = app.settings.storage.keep;
@@ -518,15 +557,25 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
     let mut sections: settings::Sections<'_> = vec![
         sum.into(),
         ui.hint(Phrase::StorageText).into(),
-        Space::new().height(20.0).into(),
+        Space::new().height(16.0).into(),
+    ];
+    if let Some(stored) = stored {
+        sections.extend(filing::usage(app, stored));
+        let more = Message::Preferences(preferences::Action::Open(Page::Files));
+        let more = word(ui, ui.say(Phrase::FileSettings), Some(more));
+        sections.push(ui.row([more.into(), gap()]).into());
+        sections.push(Space::new().height(12.0).into());
+    }
+    sections.extend([
         settings::spaced(times),
         settings::spaced(ui.row([folder, open.into()]).spacing(24.0)),
-    ];
+    ]);
     let usage = stored.map_or(&[][..], |stored| &stored.usage);
     if !usage.is_empty() {
         let hint = Some(Phrase::EveryConversationHint);
         sections.push(settings::heading(ui, Phrase::EveryConversation, hint));
-        let most = usage.iter().map(|usage| usage.bytes).max().unwrap_or(1);
+        let most = usage.iter().map(|usage| usage.bytes + usage.files);
+        let most = most.max().unwrap_or(1);
         let known = usage
             .iter()
             .filter_map(|usage| Some((usage, app.chats.get(&usage.conversation)?)));
@@ -573,7 +622,8 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
         .height(Fill)
         .align_y(Bottom)
         .padding(iced::Padding::ZERO.bottom(4.0));
-    let bytes = Line::new(i18n::bytes(usage.bytes)).color(colors.muted);
+    let taken = usage.bytes + usage.files;
+    let bytes = Line::new(i18n::bytes(taken)).color(colors.muted);
     let vote = usage.has_vote.then(|| {
         let icon = icons::VOTE.view(17.0, colors.line);
         tip(ui, icon, ui.say(Phrase::VoteBegan), Side::Top)
@@ -583,7 +633,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
         .row(first.chain([bytes.into()]))
         .spacing(14.0)
         .height(Fill);
-    let share = (usage.bytes * 1000 / most.max(1)).clamp(1, 999) as u16;
+    let share = (taken as f64 / most.max(1) as f64 * 1000.0).clamp(1.0, 999.0) as u16;
     let line = |width: Length| {
         let line = container(Space::new().width(Fill).height(THIN));
         Element::from(line.style(filled(colors.line)).width(width))

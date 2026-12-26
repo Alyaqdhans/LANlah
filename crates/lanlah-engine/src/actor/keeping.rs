@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use lanlah_store::{Store, StoreError};
+use lanlah_store::{Store, StoreError, Whereabouts};
 use lanlah_wire::id::ConversationId;
 use lanlah_wire::op::Timestamp;
 use tokio::time::Instant;
@@ -39,6 +39,8 @@ impl Actor {
             self.show_conversation(conversation)?;
             self.emit(Event::Reload(conversation));
         }
+        // Files go together with the last message they belong to.
+        self.drop_orphans()?;
         if pruned.is_unfinished || self.store.shrink()? {
             self.tidy = now + BREATH;
         }
@@ -66,6 +68,8 @@ impl Actor {
     pub(super) fn measure(&self) -> Result<(), StoreError> {
         self.emit(Event::Stored(Box::new(Stored {
             size: self.store.size()?,
+            kept: self.store.size_of(Whereabouts::Kept)?,
+            saved: self.store.size_of(Whereabouts::Saved)?,
             usage: self.store.usage()?,
         })));
         Ok(())

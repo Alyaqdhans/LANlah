@@ -10,9 +10,10 @@ use std::time::Duration;
 use iced::time::Instant;
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::{OpId, PeerId};
-use lanlah_engine::wire::op::{MAX_TEXT, Timestamp};
+use lanlah_engine::wire::op::{Attachment, MAX_TEXT, Timestamp};
 use lanlah_engine::{Audit, Content, Conversation, Entry, Insight, Part, Progress};
 
+use super::files::{Attached, Outgoing};
 use crate::ui::field::Draft;
 use crate::ui::i18n;
 use crate::ui::list::{self, Key, Sight, Target};
@@ -59,6 +60,14 @@ impl Post {
         match &self.entry.content {
             Content::Message { text, .. } => Some(text),
             _ => None,
+        }
+    }
+
+    /// What was sent along.
+    pub(crate) fn attachments(&self) -> &[Attachment] {
+        match &self.entry.content {
+            Content::Message { attachments, .. } => attachments,
+            _ => &[],
         }
     }
 
@@ -163,6 +172,10 @@ pub(crate) struct Chat {
     /// Messages that arrived below what is in sight.
     pub(crate) missed: u32,
     pub(crate) draft: Draft,
+    /// Files that are sent with the next message.
+    pub(crate) files: Vec<Attached>,
+    /// Messages whose files are not ready yet.
+    pub(crate) outgoing: Vec<Outgoing>,
     /// There is one while the place to write at takes all the room.
     pub(crate) preview: Option<Preview>,
     pub(crate) purpose: Purpose,
@@ -195,6 +208,8 @@ impl Chat {
             catching_up: None,
             missed: 0,
             draft: Draft::new(MAX_TEXT),
+            files: Vec::new(),
+            outgoing: Vec::new(),
             preview: None,
             purpose: Purpose::Say,
             set_aside: String::new(),
@@ -549,10 +564,38 @@ impl Chat {
         self.draft.set(&text);
     }
 
+    /// A file that is about to be sent.
+    pub(crate) fn attached(&mut self, number: u64) -> Option<&mut Attached> {
+        let waiting = self.outgoing.iter_mut();
+        let waiting = waiting.flat_map(|message| &mut message.files);
+        let mut files = self.files.iter_mut().chain(waiting);
+        files.find(|file| file.number == number)
+    }
+
+    /// A file is not sent after all.
+    pub(crate) fn take_back(&mut self, number: u64) {
+        self.files.retain(|file| file.number != number);
+        for message in &mut self.outgoing {
+            message.files.retain(|file| file.number != number);
+        }
+    }
+
+    /// Takes all messages out that can be sent by now. None of them overtakes another one.
+    pub(crate) fn ready_to_go(&mut self) -> Vec<Outgoing> {
+        let is_ready = |message: &&Outgoing| message.files.iter().all(Attached::is_ready);
+        let count = self.outgoing.iter().take_while(is_ready).count();
+        let ready = self.outgoing.drain(..count);
+        // Nothing may be left of it.
+        let has_content =
+            |message: &Outgoing| !(message.text.is_empty() && message.files.is_empty());
+        ready.filter(has_content).collect()
+    }
+
     /// The newest message by the user, which the up key corrects.
     pub(crate) fn latest_by(&self, author: PeerId) -> Option<OpId> {
         let mut posts = self.posts.iter().rev();
-        let latest = posts.find(|p| p.entry.author == author && p.text().is_some())?;
+        let has_text = |post: &Post| post.text().is_some_and(|text| !text.is_empty());
+        let latest = posts.find(|p| p.entry.author == author && has_text(p))?;
         Some(latest.entry.id)
     }
 

@@ -368,18 +368,17 @@ impl Store {
             .collect::<Result<_, _>>()?)
     }
 
-    /// How many bytes the files take that the user has in folders of their own, whether or
-    /// not they have arrived completely.
+    /// How many bytes all files in some kind of place take, whether or not they have arrived
+    /// completely.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be read.
-    pub fn saved_size(&self) -> Result<u64> {
-        let place = Whereabouts::Saved.code();
+    pub fn size_of(&self, place: Whereabouts) -> Result<u64> {
         let size: i64 = self
             .db
             .prepare_cached("SELECT COALESCE(SUM(size), 0) FROM content WHERE place = ?1")?
-            .query_row([place], |row| row.get(0))?;
+            .query_row([place.code()], |row| row.get(0))?;
         Ok(size as u64)
     }
 
@@ -394,12 +393,8 @@ impl Store {
     pub fn excess(&self, most: u64, usual: u64) -> Result<Vec<Holding>> {
         let groups = self.rooms(usual)?;
         let kept = Whereabouts::Kept.code();
-        let sum: i64 = self
-            .db
-            .prepare_cached("SELECT COALESCE(SUM(size), 0) FROM content WHERE place = ?1")?
-            .query_row([kept], |row| row.get(0))?;
         let least = groups.values().copied().fold(most, u64::min);
-        if sum as u64 <= least {
+        if self.size_of(Whereabouts::Kept)? <= least {
             return Ok(Vec::new());
         }
 

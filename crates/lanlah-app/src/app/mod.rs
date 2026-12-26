@@ -5,6 +5,7 @@
 
 pub(crate) mod chat;
 pub(crate) mod dialog;
+pub(crate) mod files;
 pub(crate) mod keeping;
 pub(crate) mod preferences;
 pub(crate) mod show;
@@ -25,11 +26,12 @@ use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
 use lanlah_engine::settings::{Density, Graphics, Theme};
 use lanlah_engine::wire::control::{Availability, Presence, clean};
+use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::wire::op::{MAX_NAME, Rule, Timestamp};
+use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
-    Command, Content, Conversation, Engine, Entry, Event, Keep, Kind, Lock, Network, Notice, Offer,
-    Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
+    Command, Content, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Offer, Part,
+    Paths, PeerPreferences, Person, Ready, Record, Settings,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -109,6 +111,10 @@ pub(crate) enum Menu {
     Emoji(EmojiFor),
     /// How many columns and rows a table gets.
     Table,
+    /// Files or a whole folder.
+    Attach,
+    /// Something that was sent.
+    File(AttachmentId),
     Pinned,
     /// What a message has said until now.
     Versions(OpId),
@@ -116,6 +122,8 @@ pub(crate) enum Menu {
     Chain(ConversationId),
     /// For how long messages of a conversation are kept.
     Keep(ConversationId),
+    /// What the files of a conversation have to do with this computer.
+    Files(ConversationId),
     Backend,
     /// How the connections to everybody in the voice of the user are doing.
     Connections,
@@ -233,13 +241,19 @@ pub(crate) enum Message {
     Voice(voice::Action),
     Show(show::Action),
     Keeping(keeping::Action),
+    Files(files::Action),
+    /// Something was opened outside of LANlah, or could not be.
+    Opened(bool),
     /// There is something new that could be shown.
     Offers(Vec<Offer>),
 
     Copy(String),
     OpenLink(String),
     OpenDataFolder,
+    OpenDownloads,
     DismissToast(u64),
+    /// Goes to what a toast is about.
+    FollowToast(u64),
     Restart,
     TakePicture(window::Id, PathBuf),
     Picture(PathBuf, Screenshot),
@@ -260,6 +274,8 @@ pub(crate) struct Toast {
     pub(crate) id: u64,
     pub(crate) tone: Tone,
     pub(crate) text: String,
+    /// What it leads to.
+    pub(crate) target: Option<Message>,
 }
 
 /// What the emoji menu shows.
@@ -303,6 +319,7 @@ pub(crate) struct App {
     pub(crate) voice: voice::State,
     pub(crate) show: show::State,
     pub(crate) keeping: keeping::State,
+    pub(crate) files: files::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -400,6 +417,7 @@ impl App {
             },
             show: show::State::default(),
             keeping: keeping::State::default(),
+            files: files::State::default(),
             open: None,
             shows_details: false,
             sent: 0,
@@ -675,6 +693,9 @@ impl App {
             Message::Voice(action) => self.handle_voice(action),
             Message::Show(action) => self.handle_show(action),
             Message::Keeping(action) => self.handle_keeping(action),
+            Message::Files(action) => self.handle_files(action),
+            Message::Opened(true) => Task::none(),
+            Message::Opened(false) => self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen)),
             Message::Offers(list) => {
                 if let Some(Dialog::Show { offers, .. }) = &mut self.dialog {
                     *offers = list;
@@ -689,12 +710,19 @@ impl App {
             }
             Message::OpenLink(link) => {
                 self.menu = None;
-                self.open_outside(link)
+                files::open_outside(link)
             }
-            Message::OpenDataFolder => self.open_outside(self.paths.data().to_owned()),
+            Message::OpenDataFolder => files::open_outside(self.paths.data().to_owned()),
+            Message::OpenDownloads => files::open_outside(self.downloads()),
             Message::DismissToast(id) => {
                 self.toasts.retain(|toast| toast.id != id);
                 Task::none()
+            }
+            Message::FollowToast(id) => {
+                let place = self.toasts.iter().position(|toast| toast.id == id);
+                let toast = place.map(|place| self.toasts.remove(place));
+                let target = toast.and_then(|toast| toast.target);
+                target.map_or_else(Task::none, |target| self.handle(target))
             }
             Message::Restart => self.restart(),
             Message::TakePicture(window, path) => window::screenshot(window)
@@ -769,7 +797,7 @@ impl App {
     }
 
     /// Whether a conversation is in front of everything else.
-    fn is_talking(&self) -> bool {
+    pub(crate) fn is_talking(&self) -> bool {
         self.open.is_some() && self.dialog.is_none() && self.form.is_none() && self.menu.is_none()
     }
 
@@ -820,31 +848,32 @@ impl App {
     }
 
     fn toast(&mut self, tone: Tone, text: impl Into<String>) -> Task<Message> {
+        self.toast_about(tone, text, None)
+    }
+
+    /// The same for something that the user can have a look at.
+    fn toast_about(
+        &mut self,
+        tone: Tone,
+        text: impl Into<String>,
+        target: Option<Message>,
+    ) -> Task<Message> {
         let id = self.next_toast;
         self.next_toast += 1;
+        // Whoever is asked something needs a moment longer.
+        let time = if target.is_some() { TOAST * 2 } else { TOAST };
         self.toasts.push(Toast {
             id,
             tone,
             text: text.into(),
+            target,
         });
         if self.toasts.len() > TOASTS {
             self.toasts.remove(0);
         }
-        Task::perform(tokio::time::sleep(TOAST), move |()| {
+        Task::perform(tokio::time::sleep(time), move |()| {
             Message::DismissToast(id)
         })
-    }
-
-    /// Opens a link or folder with whatever the system uses for it.
-    fn open_outside(&mut self, target: impl Into<PathBuf>) -> Task<Message> {
-        let target = target.into();
-        match open::that_detached(&target) {
-            Ok(()) => Task::none(),
-            Err(error) => {
-                tracing::warn!(%error, ?target, "could not be opened");
-                self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen))
-            }
-        }
     }
 
     // --- The window -----------------------------------------------------------
@@ -992,6 +1021,10 @@ impl App {
             Err(event) => event,
         };
         let event = match self.hear_keeping(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
+        let event = match self.hear_files(event) {
             Ok(task) => return task,
             Err(event) => event,
         };
@@ -1194,7 +1227,8 @@ impl App {
         };
         let text = chat.draft.text().trim().to_owned();
         let purpose = chat.purpose;
-        if text.is_empty() {
+        let is_correction = matches!(purpose, Purpose::Correct(_));
+        if text.is_empty() && (is_correction || chat.files.is_empty()) {
             if let Purpose::Correct(message) = purpose {
                 let question = Question::DeleteMessage(conversation, message);
                 return self.handle_dialog(dialog::Action::Ask(question));
@@ -1205,30 +1239,30 @@ impl App {
             Purpose::Correct(id) => chat.post(id).and_then(chat::Post::text) == Some(&text),
             _ => false,
         };
-        if !matches!(purpose, Purpose::Correct(_)) {
+        if !is_correction {
             chat.draft.set("");
         }
         chat.enlarge(false);
         chat.just_say();
         chat.told_typing = None;
-        if !matches!(purpose, Purpose::Correct(_)) {
-            self.sent += 1;
-        }
-        let newest = match purpose {
-            Purpose::Correct(_) => None,
-            _ => chat.go_to_newest(),
-        };
+        let mut newest = None;
         match purpose {
             Purpose::Correct(_) if is_unchanged => {}
             Purpose::Correct(message) => self.send(Command::Edit(conversation, message, text)),
-            Purpose::Say | Purpose::Answer(_) => self.send(Command::Post {
-                conversation,
-                text,
-                reply_to: match purpose {
-                    Purpose::Answer(message) => Some(message),
-                    _ => None,
-                },
-            }),
+            Purpose::Say | Purpose::Answer(_) => {
+                self.sent += 1;
+                newest = chat.go_to_newest();
+                // Usually that means at once, but a large file may still have to be read.
+                chat.outgoing.push(files::Outgoing {
+                    text,
+                    reply_to: match purpose {
+                        Purpose::Answer(message) => Some(message),
+                        _ => None,
+                    },
+                    files: std::mem::take(&mut chat.files),
+                });
+                self.dispatch(conversation);
+            }
         }
         self.load(conversation, newest);
         self.refocus()
@@ -1314,7 +1348,18 @@ impl App {
                 text.map_or_else(Task::none, clipboard::write).chain(edited)
             }
             Editing::Copy => draft.selected().map_or_else(Task::none, clipboard::write),
-            Editing::Paste => clipboard::read().map(move |text| Message::Pasted(field, text)),
+            Editing::Paste => {
+                let files = if field == FieldName::Composer {
+                    files::copied()
+                } else {
+                    Vec::new()
+                };
+                if let Some(conversation) = self.open.filter(|_| !files.is_empty()) {
+                    let attach = files::Action::Attach(conversation, files);
+                    return self.handle(Message::Files(attach));
+                }
+                clipboard::read().map(move |text| Message::Pasted(field, text))
+            }
             Editing::SelectAll => {
                 draft.select_all();
                 Task::none()
@@ -1345,7 +1390,7 @@ impl App {
             Menu::Field(_) => Task::none(),
             _ => release_focus(),
         };
-        let is_about_storage = matches!(menu, Menu::Chain(_) | Menu::Keep(_));
+        let is_about_storage = matches!(menu, Menu::Chain(_) | Menu::Keep(_) | Menu::Files(_));
         self.menu = Some((menu, place));
         if is_about_storage {
             self.inspect();
@@ -1390,19 +1435,18 @@ impl App {
                     .and_then(|p| p.preferences.nickname.clone());
                 self.dialog = Some(Dialog::nickname(peer, &current.unwrap_or_default()));
             }
-            Action::Propose(group) => {
-                let chat = self.chats.get(&group);
-                let rules = chat.and_then(|chat| chat.insight.as_ref());
-                let current = rules.and_then(|insight| insight.rules.keep);
+            Action::Propose(group, topic) => {
+                let current = self.current_rule(group, topic);
                 self.dialog = Some(Dialog::Propose {
                     group,
-                    keep: None,
-                    current: current.unwrap_or(Keep::USUAL),
+                    topic,
+                    rule: None,
+                    current,
                 });
             }
-            Action::Keep(time) => {
-                if let Some(Dialog::Propose { keep, .. }) = &mut self.dialog {
-                    *keep = Some(time);
+            Action::Choose(chosen) => {
+                if let Some(Dialog::Propose { rule, .. }) = &mut self.dialog {
+                    *rule = Some(chosen);
                 }
                 return Task::none();
             }
@@ -1476,14 +1520,10 @@ impl App {
             }
             Some(Dialog::Propose {
                 group,
-                keep: Some(keep),
+                rule: Some(rule),
                 ..
             }) => {
-                let days = match keep {
-                    Keep::Days(days) => Some(days),
-                    Keep::Forever => None,
-                };
-                self.send(Command::Propose(group, Rule::Keep(days)));
+                self.send(Command::Propose(group, rule));
                 if self.open == Some(group) {
                     // The vote begins at the end.
                     task = self.talk(Talk::GoToNewest);
@@ -1497,6 +1537,9 @@ impl App {
                 }
                 match question {
                     Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
+                    Question::OpenProgram(of) => {
+                        task = self.handle_files(files::Action::OpenProgram(of));
+                    }
                     Question::ForgetEverywhere(keep) => self.keep_all(keep),
                     Question::ClearEverything => {
                         for conversation in self.chats.keys() {
@@ -1702,6 +1745,15 @@ pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) ->
         Input::Window(window::Event::Focused) => about_window(WindowEvent::Focused(true)),
         Input::Window(window::Event::Unfocused) => about_window(WindowEvent::Focused(false)),
         Input::Window(window::Event::CloseRequested) => about_window(WindowEvent::CloseRequested),
+        Input::Window(window::Event::FileHovered(_)) => {
+            Some(Message::Files(files::Action::Hover(true)))
+        }
+        Input::Window(window::Event::FilesHoveredLeft) => {
+            Some(Message::Files(files::Action::Hover(false)))
+        }
+        Input::Window(window::Event::FileDropped(path)) => {
+            Some(Message::Files(files::Action::Drop(path)))
+        }
         Input::Keyboard(keyboard::Event::KeyPressed {
             key,
             physical_key,

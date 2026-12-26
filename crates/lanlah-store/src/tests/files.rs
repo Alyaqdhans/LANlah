@@ -79,6 +79,24 @@ fn a_file_stays_as_long_as_a_message_needs_it() {
     assert_eq!(bob.excess(1999), [rules.hash]);
     assert_eq!(bob.excess(0), [rules.hash, map.hash]);
 
+    // Both messages say what came with them.
+    let preview = bob.store.conversation(chat).unwrap().unwrap().preview;
+    assert_eq!(preview.unwrap().files, ["rules.txt"]);
+    let answer = Message {
+        text: "thanks".to_owned(),
+        reply_to: Some(first.id()),
+        ..Message::default()
+    };
+    let answer = bob.write(chat, Body::Posted(answer));
+    let entry = bob.store.entry(answer.id()).unwrap().unwrap();
+    let Content::Message { reply, .. } = entry.content else {
+        panic!("it is a message");
+    };
+    let original = reply.unwrap().original.unwrap();
+    assert_eq!(original.files, ["map.png", "rules.txt"]);
+    assert_eq!(bob.store.usage_of(chat).unwrap().unwrap().files, 2000);
+    alice.pull(&bob, chat);
+
     let delete = |target| Body::Deleted { target };
     alice.write(chat, delete(first.id()));
     bob.pull(&alice, chat);
@@ -107,7 +125,8 @@ fn receiving_goes_on_where_it_stopped() {
     };
     alice.store.hold(&holding).unwrap();
     assert_eq!(alice.store.unfinished().unwrap(), [holding.clone()]);
-    assert_eq!(alice.store.saved_size().unwrap(), 45 << 30);
+    let saved = |alice: &Person| alice.store.size_of(Whereabouts::Saved).unwrap();
+    assert_eq!(saved(&alice), 45 << 30);
     // It is only looked for where somebody has sent it, and as long as the user wants that.
     let bob = Person::new();
     let chat = alice.store.open_direct(bob.id()).unwrap();

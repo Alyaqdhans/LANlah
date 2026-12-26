@@ -3,12 +3,13 @@
 use std::collections::HashSet;
 
 use iced::Task;
+use lanlah_engine::settings::Files;
 use lanlah_engine::wire::id::{ConversationId, OpId};
 use lanlah_engine::wire::op::{Rule, Timestamp};
-use lanlah_engine::{Command, Content, Entry, Event, Keep, Outcome, Stored, Version};
+use lanlah_engine::{Command, Content, Entry, Event, Keep, Outcome, Rules, Stored, Version};
 
 use super::chat::Check;
-use super::dialog::{self, Question};
+use super::dialog::{self, Question, Topic};
 use super::preferences::Page;
 use super::{App, Menu, Message, Tone};
 use crate::ui::i18n::{self, Phrase};
@@ -111,10 +112,28 @@ impl App {
             .any(|oldest| oldest < horizon)
     }
 
+    /// What holds in a group at the moment.
+    pub(super) fn current_rule(&self, group: ConversationId, topic: Topic) -> Rule {
+        let chat = self.chats.get(&group);
+        let rules = chat.and_then(|chat| chat.insight.as_ref());
+        let rules = rules.map_or_else(Rules::default, |insight| insight.rules);
+        match topic {
+            Topic::Keep => Rule::Keep(match rules.keep.unwrap_or(Keep::USUAL) {
+                Keep::Days(days) => Some(days),
+                Keep::Forever => None,
+            }),
+            Topic::Room => Rule::Room(rules.room.unwrap_or(Files::default().room)),
+            Topic::Large => Rule::Large(rules.large.unwrap_or(self.settings.files.large)),
+        }
+    }
+
     /// The conversation of which the user sees how it is kept.
     fn inspected(&self) -> Option<ConversationId> {
         match self.menu {
-            Some((Menu::Chain(conversation) | Menu::Keep(conversation), _)) => Some(conversation),
+            Some((
+                Menu::Chain(conversation) | Menu::Keep(conversation) | Menu::Files(conversation),
+                _,
+            )) => Some(conversation),
             _ => self.open.filter(|_| self.shows_details),
         }
     }

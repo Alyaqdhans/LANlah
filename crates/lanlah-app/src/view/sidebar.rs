@@ -10,6 +10,7 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Entry, Kind, Person};
 
+use super::post::gist;
 use super::{
     COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, standing,
     voice,
@@ -23,7 +24,6 @@ use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
-use crate::ui::markup;
 use crate::ui::switchboard::{Contact, Socket};
 use crate::ui::theme::{DISPLAY, LOUD, NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -377,11 +377,7 @@ fn summary(app: &App, chat: &Chat) -> String {
     if preview.rule.is_some() {
         return ui.say(Phrase::VoteBegan).to_owned();
     }
-    let text = if preview.text.trim().is_empty() && preview.attachments > 0 {
-        ui.say(Phrase::Attachment).to_owned()
-    } else {
-        markup::plain(&preview.text)
-    };
+    let text = gist(ui, &preview.text, &preview.files);
     if preview.author == app.me {
         i18n::attribute(ui.lang, ui.say(Phrase::You), &text)
     } else if app.is_blocked(preview.author) {
@@ -457,9 +453,15 @@ fn hit<'a>(app: &'a App, entry: &Entry, now: &ZonedDateTime) -> Option<Element<'
     let ui = &app.ui;
     let colors = &ui.colors;
     let chat = app.chats.get(&entry.conversation)?;
-    let Content::Message { text, .. } = &entry.content else {
+    let Content::Message {
+        text, attachments, ..
+    } = &entry.content
+    else {
         return None;
     };
+    // Something may only have been found because of the name of a file.
+    let files: Vec<String> = attachments.iter().map(|file| file.name.clone()).collect();
+    let text = gist(ui, text, &files);
     let time = i18n::short_time(ui.lang, ui.clock, &i18n::local(entry.time), now);
     let first = ui
         .row([
@@ -475,7 +477,7 @@ fn hit<'a>(app: &'a App, entry: &Entry, now: &ZonedDateTime) -> Option<Element<'
     } else {
         app.name(entry.author)
     };
-    let second = Line::new(i18n::attribute(ui.lang, &author, &markup::plain(text)))
+    let second = Line::new(i18n::attribute(ui.lang, &author, &text))
         .size(size::SMALL + 0.5)
         .color(colors.muted)
         .fill(ui.start());

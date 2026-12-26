@@ -20,6 +20,8 @@
 //! shot FILE         save a picture (PPM)
 //! weather           pretend that the connections to others are better and worse ones
 //! away PERCENT      pretend that the open conversation has caught up that far
+//! hold FILE         hold a file or folder above the window
+//! drop FILE         let it go there
 //! switch            go on with the other window, which shows something, or go back
 //! windows           leave out everything until `end` if there can be only one window
 //! quit              close the window
@@ -208,6 +210,12 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             })
             .collect(),
         "key" => vec![key(rest)?],
+        "hold" => vec![Step::Input(Event::Window(window::Event::FileHovered(
+            rest.into(),
+        )))],
+        "drop" => vec![Step::Input(Event::Window(window::Event::FileDropped(
+            rest.into(),
+        )))],
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
         "behind" => vec![Step::Input(Event::Window(window::Event::Unfocused))],
         "wait" => vec![Step::Wait(Duration::from_millis(rest.parse().ok()?))],

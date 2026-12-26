@@ -639,6 +639,7 @@ pub(crate) struct Field<'a, Message> {
     on_escape: Option<Message>,
     on_up: Option<Message>,
     on_menu: Option<Box<dyn Fn(Point) -> Message + 'a>>,
+    on_paste: Option<Box<dyn Fn() -> Option<Message> + 'a>>,
 }
 
 /// The line below a [`Field`].
@@ -682,6 +683,7 @@ impl<'a, Message> Field<'a, Message> {
             on_escape: None,
             on_up: None,
             on_menu: None,
+            on_paste: None,
         }
     }
 
@@ -756,6 +758,13 @@ impl<'a, Message> Field<'a, Message> {
     /// Sent with the pointer position when the user asks for a context menu.
     pub(crate) fn on_menu(mut self, message: impl Fn(Point) -> Message + 'a) -> Self {
         self.on_menu = Some(Box::new(message));
+        self
+    }
+
+    /// Asked whenever something is pasted. If there is a message, there is something else
+    /// than text in the clipboard, and the field leaves it to whoever gets that.
+    pub(crate) fn on_paste(mut self, message: impl Fn() -> Option<Message> + 'a) -> Self {
+        self.on_paste = Some(Box::new(message));
         self
     }
 
@@ -839,14 +848,22 @@ impl<'a, Message> Field<'a, Message> {
                         Some(Reaction::Moved)
                     }
                 }
-                Some('v') => clipboard.read(clipboard::Kind::Standard).map(|text| {
-                    let text = self.fitting(&text);
-                    Reaction::edited(if self.markup.is_some() {
-                        inner.paste(&text)
+                Some('v') => {
+                    let other = self.on_paste.as_ref().and_then(|other| other());
+                    if let Some(message) = other {
+                        shell.publish(message);
+                        Some(Reaction::Moved)
                     } else {
-                        inner.insert(&text)
-                    })
-                }),
+                        clipboard.read(clipboard::Kind::Standard).map(|text| {
+                            let text = self.fitting(&text);
+                            Reaction::edited(if self.markup.is_some() {
+                                inner.paste(&text)
+                            } else {
+                                inner.insert(&text)
+                            })
+                        })
+                    }
+                }
                 Some('z') if extend => Some(Reaction::edited(inner.step_forward())),
                 Some('z') => Some(Reaction::edited(inner.step_back())),
                 Some('y') => Some(Reaction::edited(inner.step_forward())),

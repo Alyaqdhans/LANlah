@@ -28,6 +28,7 @@ lanlah-engine = { path = "crates/lanlah-engine", version = "0.5.0" }
 
 # Foundations
 anyhow = "1.0.105"
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 blake3 = "1.8.9"
 bytes = { version = "1.12.2", features = ["serde"] }
@@ -95,7 +96,7 @@ jiff = "1.1.1"
 libc = "0.2.192"
 lexopt = "0.3.2"
 mimalloc = { version = "3.7", default-features = false }
-open = "5.4.5"
+opener = { version = "0.9", features = ["reveal"] }
 rfd = "0.18"
 sys-locale = "0.3.2"
 unicode-script = "0.5.8"

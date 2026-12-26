@@ -7,6 +7,8 @@ mod connections;
 mod conversation;
 mod details;
 mod dialogs;
+mod file;
+mod filing;
 mod home;
 mod keeping;
 mod menus;
@@ -183,9 +185,14 @@ fn toasts(app: &App) -> Element<'_, Message> {
                 Line::new(&*toast.text).font(MEDIUM).into(),
             ])
             .spacing(12.0);
+        let press = if toast.target.is_some() {
+            Message::FollowToast(toast.id)
+        } else {
+            Message::DismissToast(toast.id)
+        };
         let tile = Tile::new(content, Look::row(colors))
             .padding([12.0, 18.0])
-            .on_press(Message::DismissToast(toast.id));
+            .on_press(press);
         let line = container(Space::new().width(Fill).height(WIDTH)).style(filled(color));
         raised(ui, Column::new().push(tile).push(line).width(Shrink)).into()
     });

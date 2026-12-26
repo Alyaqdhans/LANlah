@@ -8,9 +8,9 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Kind, Progress};
 
-use super::{INDENT, conversation_letter, details, field, post, show, sidebar, text, voice};
+use super::{INDENT, conversation_letter, details, field, file, post, show, sidebar, text, voice};
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row};
-use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk};
+use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files};
 use crate::ui::block::Block;
 use crate::ui::controls::{Side, icon_button, raised, tip, word};
 use crate::ui::desk::Desk;
@@ -21,7 +21,6 @@ use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
-use crate::ui::markup;
 use crate::ui::switchboard::{EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -155,6 +154,11 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         .on_sight(|sight| Message::Talk(Talk::See(sight)));
 
     let mut layers = vec![list.into()];
+    if is_target(app, chat) {
+        let veil = container(Space::new().width(Fill).height(Fill));
+        layers.push(veil.style(filled(ui.colors.veil)).into());
+        return Stack::with_children(layers).width(Fill).height(Fill).into();
+    }
     if chat.is_loaded
         && chat.preview.is_none()
         && chat.sight.is_some()
@@ -163,6 +167,11 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         layers.push(way_down(app, chat));
     }
     Stack::with_children(layers).width(Fill).height(Fill).into()
+}
+
+/// Whether something is held above the window that can be sent here.
+fn is_target(app: &App, chat: &Chat) -> bool {
+    app.files.is_hovered && app.is_talking() && chat.info.joined
 }
 
 /// For every post, who has read up to there and no further.
@@ -311,7 +320,10 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             .height(SEND.1)
             .into()
     } else if chat.info.joined {
-        composer(app, chat)
+        // What is being written stays where it is below that.
+        let mut layers = vec![composer(app, chat)];
+        layers.extend(is_target(app, chat).then(|| file::target(app, chat)));
+        Stack::with_children(layers).width(Fill).into()
     } else {
         let text = Line::new(ui.say(Phrase::NotMember))
             .color(colors.muted)
@@ -378,6 +390,7 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
 fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let name = app.conversation_name(&chat.info);
+    let id = chat.info.id;
     let is_large = chat.preview.is_some();
     // Whoever writes something long needs many lines.
     let enter = if app.settings.chat.enter_sends && !is_large {
@@ -395,6 +408,14 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             .lines(enter, LINES)
             .markup(&ui.colors, ui.say(Phrase::Column))
             .on_move(Message::Moved)
+            .on_paste(move || {
+                let files = files::copied();
+                let attach = files::Action::Attach(id, files);
+                let files::Action::Attach(_, files) = &attach else {
+                    return None;
+                };
+                (!files.is_empty()).then(|| Message::Files(attach.clone()))
+            })
             .framed(Frame {
                 padding: [17.0, 0.0].into(),
                 resting: None,
@@ -418,7 +439,7 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         ui.rtl(),
         &ui.colors,
     )
-    .note(banner(app, chat))
+    .note(notes(app, chat))
     .controls(controls(app, chat, has_controls || is_large), has_controls)
     .large(preview.map(|preview| result(ui, preview)), BELOW)
     .into()
@@ -429,7 +450,7 @@ fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Mess
     let ui = &app.ui;
     let has_controls = app.settings.chat.controls;
     let is_correcting = matches!(chat.purpose, Purpose::Correct(_));
-    let can_send = !chat.draft.is_blank() || is_correcting;
+    let can_send = !chat.draft.is_blank() || !chat.files.is_empty() || is_correcting;
     let is_picking = matches!(app.menu, Some((Menu::Emoji(EmojiFor::Writing), _)));
     let formatting = icon_button(ui, icons::A_LARGE_SMALL, 40.0)
         .selected(has_controls)
@@ -439,6 +460,13 @@ fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Mess
         .selected(is_picking)
         .on_press_at(|area| Message::OpenMenu(Menu::Emoji(EmojiFor::Writing), Place::Beside(area)));
     let emoji = tip(ui, emoji, ui.say(Phrase::Emoji), Side::Top);
+    let is_attaching = matches!(app.menu, Some((Menu::Attach, _)));
+    let attach = icon_button(ui, icons::PAPERCLIP, 40.0)
+        .selected(is_attaching)
+        .on_press_at(|area| Message::OpenMenu(Menu::Attach, Place::Beside(area)));
+    let attach = tip(ui, attach, ui.say(Phrase::Attach), Side::Top);
+    // What has been sent already keeps its files.
+    let attach = (!is_correcting).then_some(attach);
     let arrow = if ui.rtl() {
         icons::ARROW_LEFT
     } else {
@@ -454,7 +482,7 @@ fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Mess
     };
     // While the text is large, the controls are there anyway.
     let formatting = (!is_large).then_some(formatting);
-    let small = formatting.into_iter().chain([emoji]);
+    let small = formatting.into_iter().chain(attach).chain([emoji]);
     let small = small.map(|button| container(button).padding([8.0, 0.0]).into());
     ui.row(small.chain([tip(ui, send, label, Side::Top)]))
         .spacing(8.0)
@@ -589,6 +617,13 @@ fn result<'a>(ui: &Ui, preview: &'a Preview) -> Element<'a, Message> {
         .into()
 }
 
+/// What has to be said above the text: what it is going to be, and what is sent along.
+fn notes<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
+    let notes = [banner(app, chat), file::drafts(app, chat)];
+    let notes: Vec<_> = notes.into_iter().flatten().collect();
+    (!notes.is_empty()).then(|| Column::with_children(notes).into())
+}
+
 /// Says what the text is going to be if it is not simply a new message.
 fn banner<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
     let ui = &app.ui;
@@ -607,17 +642,17 @@ fn banner<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
         }
         Purpose::Correct(id) => (icons::PENCIL, ui.say(Phrase::EditingMessage).to_owned(), id),
     };
-    let excerpt = chat
-        .post(id)
-        .and_then(Post::text)
-        .map(markup::plain)
-        .unwrap_or_default();
+    let excerpt = chat.post(id).map(|post| {
+        let files = post.attachments().iter();
+        let files: Vec<String> = files.map(|file| file.name.clone()).collect();
+        post::gist(ui, post.text().unwrap_or_default(), &files)
+    });
     let cancel = icon_button(ui, icons::X, 32.0).on_press(Message::Talk(Talk::JustSay));
     let row = ui
         .row([
             icon.view(17.0, colors.line).into(),
             Line::new(title).size(size::SMALL + 0.5).font(MEDIUM).into(),
-            Line::new(excerpt)
+            Line::new(excerpt.unwrap_or_default())
                 .size(size::SMALL + 0.5)
                 .color(colors.muted)
                 .fill(ui.start())

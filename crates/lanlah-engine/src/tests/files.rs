@@ -270,7 +270,7 @@ fn large_files_are_for_those_who_are_there() {
     carol.send(Command::AskFor(of));
     carol.file(of, |info| info.state == FileState::Asked);
     let asks = alice.wait("a question", |event| match event {
-        Event::Notice(Notice::FileWanted(peer, file, name)) => Some((peer, file, name)),
+        Event::Notice(Notice::FileWanted(peer, note)) => Some((peer, note.of, note.name)),
         _ => None,
     });
     assert_eq!(asks, (carol.me, of, "game.zip".to_owned()));

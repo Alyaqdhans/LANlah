@@ -137,8 +137,12 @@ pub struct Insight {
 /// How much room everything takes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stored {
-    /// Bytes on the disk.
+    /// Bytes that everything written takes on the disk.
     pub size: u64,
+    /// Bytes that files take which LANlah keeps by itself.
+    pub kept: u64,
+    /// Bytes that files take which the user wanted to have, most of them large.
+    pub saved: u64,
     /// What every conversation has to do with that, the largest first.
     pub usage: Vec<Usage>,
 }
@@ -191,6 +195,19 @@ pub enum Draft {
     Failed(FileTrouble),
 }
 
+/// Which file something is about, and where it was sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileNote {
+    /// The file.
+    pub of: AttachmentId,
+    /// Its name.
+    pub name: String,
+    /// The conversation.
+    pub conversation: ConversationId,
+    /// When it was sent.
+    pub time: Timestamp,
+}
+
 /// Something worth telling the user in passing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -214,9 +231,9 @@ pub enum Notice {
     /// Others see what the user shows, but they do not hear it.
     ShowSilent(Trouble),
     /// Somebody has missed a large file of the user and asks for it.
-    FileWanted(PeerId, AttachmentId, String),
+    FileWanted(PeerId, FileNote),
     /// Somebody sends a file again that the user has asked for, or does not want to.
-    FileAnswered(PeerId, AttachmentId, String, bool),
+    FileAnswered(PeerId, FileNote, bool),
     /// A file was copied to where the user wanted to have it.
     FileSaved(PathBuf),
     /// A file could not be copied there.

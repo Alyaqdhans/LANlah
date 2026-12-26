@@ -116,7 +116,61 @@ phrases! {
         "تصل عند العودة إلى الخط";
     ReplyingTo: "Replying to", "رد على";
     EditingMessage: "Editing message", "تعديل الرسالة";
-    Attachment: "Attachment", "مرفق";
+
+    // Files
+    Attach: "Send files", "إرسال ملفات";
+    AttachFiles: "Files", "ملفات";
+    AttachFolder: "A whole folder", "مجلد كامل";
+    LetGo: "Let go to send it to {a}", "أفلت لإرساله إلى {a}";
+    WaitsForFiles: "Goes out as soon as its files are ready", "تُرسل حالما تجهز ملفاتها";
+    OnceFor: "Large files are sent once, to whoever is here: {a}",
+        "تُرسل الملفات الكبيرة مرة واحدة إلى من هم على الخط: {a}";
+    OnceAway: "Large files are sent once, to whoever is here, and nobody is. The others have to ask you for it later.",
+        "تُرسل الملفات الكبيرة مرة واحدة إلى من هم على الخط، ولا أحد الآن. على الآخرين طلبه منك لاحقًا.";
+    OnceAwayDirect: "Large files are sent once, and {a} is not here. You will be asked for it later.",
+        "تُرسل الملفات الكبيرة مرة واحدة، و{a} ليس على الخط. سيُطلب منك لاحقًا.";
+    Download: "Download", "تنزيل";
+    ShowInFolder: "Show in its folder", "إظهاره في مجلده";
+    SaveAs: "Save as…", "حفظ باسم…";
+    RemoveFile: "Remove from this computer", "إزالته من هذا الجهاز";
+    Pause: "Pause", "إيقاف مؤقت";
+    GoOn: "Go on", "متابعة";
+    TryAgain: "Try again", "إعادة المحاولة";
+    AskForIt: "Ask {a} for it", "اطلبه من {a}";
+    AskAgain: "Ask again", "اطلبه مجددًا";
+    FileMissed: "You were not here when this was sent, so it cannot be downloaded.",
+        "لم تكن على الخط عند إرساله، لذلك لا يمكن تنزيله.";
+    FileAsked: "You have asked {a} for it", "طلبته من {a}";
+    FileNotAgain: "{a} does not want to send it again", "لا يريد {a} إرساله مجددًا";
+    FileWaits: "Comes as soon as somebody who has it is on the line", "يصل حالما يكون من يملكه على الخط";
+    FileWaitsFor: "Comes as soon as {a} is on the line", "يصل حالما يكون {a} على الخط";
+    FilePaused: "Paused at {a} of {b}", "متوقف عند {a} من {b}";
+    Of: "{a} of {b}", "{a} من {b}";
+    TimeLeft: "{a} left", "بقي {a}";
+    AlmostThere: "Almost there", "على وشك الوصول";
+    FileGone: "It is not here any more", "لم يعد موجودًا هنا";
+    OriginalGone: "The original is not where it was, so nobody can get it", "لم يعد الأصل في مكانه، فلا يستطيع أحد الحصول عليه";
+    OriginalChanged: "It has changed since it was sent, so nobody can get it", "تغيّر منذ إرساله، فلا يستطيع أحد الحصول عليه";
+    DiskFull: "There is not enough space on the disk", "لا توجد مساحة كافية على القرص";
+    DiskLimit: "This disk cannot have files that are so large", "لا يدعم هذا القرص ملفات بهذا الحجم";
+    DiskBroken: "The disk does not want to", "تعذر استخدام القرص";
+    FolderTooMuch: "There is too much in this folder", "محتوى هذا المجلد أكبر من أن يُرسل";
+    GotIt: "Got it: {a}", "وصل إلى: {a}";
+    CanGetIt: "Can still get it: {a}", "ما زال متاحًا لـ: {a}";
+    NobodyGotIt: "Nobody was here to get it", "لم يكن أحد على الخط ليستلمه";
+    AsksForIt: "{a} asks for it", "يطلبه {a}";
+    SendIt: "Send it", "أرسله";
+    DoNotSendIt: "No", "لا";
+    FileWanted: "{a} has missed {b} and asks for it", "فات {a} استلام {b} ويطلبه منك";
+    FileGiven: "{a} sends {b} to you", "يرسل إليك {a} ما طلبته: {b}";
+    FileRefused: "{a} does not want to send {b} again", "لا يريد {a} إرسال {b} مجددًا";
+    FileSaved: "Saved as {a}", "حُفظ باسم {a}";
+    OpenProgramTitle: "Open this program?", "فتح هذا البرنامج؟";
+    OpenProgramText: "It comes from somebody else and can do anything on this computer. Only open it if you were expecting it.",
+        "وصلك من شخص آخر ويستطيع فعل أي شيء على هذا الجهاز. لا تفتحه إلا إذا كنت تنتظره.";
+    FetchAnywayTitle: "Download it anyway?", "تنزيله على أي حال؟";
+    FetchAnywayText: "Large files already take {a} of the {b} you have given them.",
+        "تشغل الملفات الكبيرة {a} من أصل {b} خصصتها لها.";
 
     // Formats
     Formatting: "Formatting", "التنسيق";
@@ -251,6 +305,14 @@ phrases! {
     ProposeHint: "More than half of you have to agree within three days. Everybody can still keep them longer or shorter on their own computer.",
         "يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام. ويستطيع كل عضو الاحتفاظ بها مدة أطول أو أقصر على جهازه.";
     Propose: "Propose", "اقترح";
+    ProposeRoom: "Propose another limit…", "اقتراح حد آخر…";
+    ProposeRoomTitle: "How much room do files get?", "كم مساحة تُخصص للملفات؟";
+    ProposeRoomHint: "Beyond that, the files that nobody has looked at for the longest time disappear from everybody's computer. More than half of you have to agree within three days. Everybody can still give them less.",
+        "عند تجاوزها تختفي من أجهزة الجميع الملفات التي لم تُفتح منذ أطول مدة. يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام. ويستطيع كل عضو تخصيص مساحة أقل.";
+    ProposeLarge: "Propose what is large…", "اقتراح ما يُعد كبيرًا…";
+    ProposeLargeTitle: "Which files are sent only once?", "أي الملفات تُرسل مرة واحدة فقط؟";
+    ProposeLargeHint: "Files from this size on only go to whoever is on the line. The others have to ask for them. More than half of you have to agree within three days.",
+        "الملفات من هذا الحجم فأكثر تصل فقط إلى من هم على الخط، وعلى الآخرين طلبها. يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام.";
     EarlierVersions: "What it said before", "ما كُتب سابقًا";
     Chain: "Chain", "السلسلة";
     ChainLength: "length of the chain", "طول السلسلة";
@@ -403,6 +465,44 @@ phrases! {
     PageNetwork: "Network", "الشبكة";
     PageStorage: "Storage", "التخزين";
     PageAbout: "About", "حول";
+
+    // How files are sent and kept
+    SmallFiles: "Small files", "الملفات الصغيرة";
+    SmallFilesHint: "Everybody in a conversation gets them, and can hand them on to those who come back later. LANlah keeps them by itself.",
+        "تصل إلى كل من في المحادثة، ويستطيع كلٌّ منهم إيصالها إلى من يعود لاحقًا. يحتفظ بها LANlah من تلقاء نفسه.";
+    FetchTitle: "What comes without asking", "ما يصل دون سؤال";
+    FetchEverything: "Everything", "كل شيء";
+    FetchPictures: "Pictures", "الصور";
+    FetchNothing: "Nothing", "لا شيء";
+    RoomTitle: "Room for them", "المساحة المخصصة لها";
+    RoomHint: "When that is used up, whatever nobody has looked at for the longest time goes first, and pinned files go last. Groups can agree on a limit of their own.",
+        "عند امتلائها يُحذف أولًا ما لم يُفتح منذ أطول مدة، وتبقى الملفات المثبتة إلى الأخير. وتستطيع المجموعات الاتفاق على حد خاص بها.";
+    LargeFiles: "Large files", "الملفات الكبيرة";
+    LargeFilesHint: "They are sent once, to whoever is on the line. Everybody else sees that there was something, and can ask for it.",
+        "تُرسل مرة واحدة إلى من هم على الخط. يرى الآخرون أن شيئًا أُرسل، ويستطيعون طلبه.";
+    LargeFrom: "From this size on", "ابتداءً من هذا الحجم";
+    LargeFromHint: "Groups can agree on something else.", "تستطيع المجموعات الاتفاق على غير ذلك.";
+    LargeRoomHint: "Beyond that, LANlah asks before it downloads another one.",
+        "عند تجاوزها يسألك LANlah قبل تنزيل المزيد.";
+    FetchLarge: "Download them without asking", "تنزيلها دون سؤال";
+    FetchLargeHint: "As long as there is room for them", "ما دامت المساحة تتسع لها";
+    GiveAgain: "Send them again without asking me", "إرسالها مجددًا دون سؤالي";
+    GiveAgainHint: "Whoever has missed one of yours gets it as soon as they ask for it",
+        "من فاته أحد ملفاتك يحصل عليه حالما يطلبه";
+    Downloads: "Downloads", "التنزيلات";
+    DownloadFolder: "Folder for downloads", "مجلد التنزيلات";
+    ChangeFolder: "Change", "تغيير";
+    UsualFolder: "Use the usual one", "استخدام المعتاد";
+    ChoosePlace: "Ask every time where to save a file", "السؤال كل مرة عن مكان الحفظ";
+    Speed: "Speed", "السرعة";
+    SpeedHint: "Voices and screens always go first, so a limit is only for the sake of others who use the same network.",
+        "الأصوات والشاشات لها الأولوية دائمًا، فالحد يفيد فقط من يشاركونك الشبكة نفسها.";
+    UploadLimit: "Sending, in megabits per second", "الإرسال بالميغابت في الثانية";
+    DownloadLimit: "Receiving, in megabits per second", "الاستقبال بالميغابت في الثانية";
+    NoLimit: "No limit", "دون حد";
+    RoomAtMost: "Room at most", "أقصى مساحة";
+    OnceFrom: "Sent only once from", "تُرسل مرة واحدة ابتداءً من";
+    FileSettings: "Change how files are kept", "تغيير طريقة حفظ الملفات";
 
     // How others see the own screen
     ShowFocus: "Good for", "الأنسب لـ";
@@ -625,6 +725,9 @@ pub(crate) enum Counted {
     Viewers,
     NewMessages,
     Messages,
+    Files,
+    /// People that something comes from.
+    Sources,
     /// Votes that are missing until something is accepted.
     MoreVotes,
     Minutes,
@@ -639,6 +742,7 @@ pub(crate) enum Counted {
 impl Counted {
     /// The forms English and Arabic need: one, many; and one, two, few (3 to
     /// 10), many (11 to 99), other (100 and up).
+    #[expect(clippy::too_many_lines, reason = "it is a table")]
     const fn forms(self) -> ([&'static str; 2], [&'static str; 5]) {
         match self {
             Self::Members => (
@@ -678,6 +782,20 @@ impl Counted {
             Self::Messages => (
                 ["1 message", "{} messages"],
                 ["رسالة واحدة", "رسالتان", "{} رسائل", "{} رسالة", "{} رسالة"],
+            ),
+            Self::Files => (
+                ["1 file", "{} files"],
+                ["ملف واحد", "ملفان", "{} ملفات", "{} ملفًا", "{} ملف"],
+            ),
+            Self::Sources => (
+                ["from 1 person", "from {} people"],
+                [
+                    "من شخص واحد",
+                    "من شخصين",
+                    "من {} أشخاص",
+                    "من {} شخصًا",
+                    "من {} شخص",
+                ],
             ),
             Self::MoreVotes => (
                 ["one more is enough", "{} more are needed"],

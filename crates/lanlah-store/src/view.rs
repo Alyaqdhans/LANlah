@@ -68,8 +68,8 @@ pub struct Preview {
     pub time: Timestamp,
     /// The beginning of the text.
     pub text: String,
-    /// Number of files sent along.
-    pub attachments: usize,
+    /// Names of the files sent along.
+    pub files: Vec<String>,
     /// The rule that they have proposed, if it is no message.
     pub rule: Option<Rule>,
 }
@@ -126,6 +126,8 @@ pub struct Original {
     pub time: Timestamp,
     /// The beginning of the text.
     pub text: String,
+    /// Names of the files sent along.
+    pub files: Vec<String>,
 }
 
 /// One emoji and the people who chose it.
@@ -230,6 +232,12 @@ impl Raw {
         }
         Some(message)
     }
+}
+
+/// What was sent along is called.
+fn names(message: &Message) -> Vec<String> {
+    let files = message.attachments.iter();
+    files.map(|file| file.name.clone()).collect()
 }
 
 fn excerpt(text: &str) -> String {
@@ -410,7 +418,7 @@ impl Store {
             author: PeerId::from_bytes(raw.author),
             time: Timestamp::from_raw(raw.time as u64),
             text: excerpt(&message.text),
-            attachments: message.attachments.len(),
+            files: names(&message),
             rule,
         }))
     }
@@ -735,10 +743,12 @@ impl Store {
             .query_row(params![id.as_bytes(), conversation], Raw::read)
             .optional()?;
         let original = found.and_then(|raw| {
+            let message = raw.message()?;
             Some(Original {
                 author: PeerId::from_bytes(raw.author),
                 time: Timestamp::from_raw(raw.time as u64),
-                text: excerpt(&raw.message()?.text),
+                text: excerpt(&message.text),
+                files: names(&message),
             })
         });
         Ok(Quote { id, original })

@@ -92,8 +92,11 @@ pub struct Usage {
     pub conversation: ConversationId,
     /// How many messages there are.
     pub messages: u64,
-    /// About how many bytes everything in it takes.
+    /// About how many bytes everything that was written takes.
     pub bytes: u64,
+    /// How many bytes the files take that are on this computer. One that was also sent
+    /// somewhere else counts in both places.
+    pub files: u64,
     /// When the oldest message was written.
     pub since: Option<Timestamp>,
     /// For how long messages are kept.
@@ -428,10 +431,19 @@ impl Store {
         let (row, count, messages, bytes, since) = counted;
         let is_open = |_, outcome| outcome == Outcome::Open;
         let votes = votes::count(&self.db, row, Timestamp::now(), is_open)?;
+        let files: i64 = self
+            .db
+            .prepare_cached(
+                "SELECT COALESCE(SUM(size), 0) FROM content WHERE place <> 0 AND bookmark IS NULL
+                 AND hash IN (SELECT hash FROM attachment JOIN op ON op.n = message
+                              WHERE op.conversation = ?1)",
+            )?
+            .query_row([row], |row| row.get(0))?;
         Ok(Usage {
             conversation,
             messages: messages as u64,
             bytes: bytes as u64 + count as u64 * OVERHEAD,
+            files: files as u64,
             since: since.map(|time| Timestamp::from_raw(time as u64)),
             keep: keep(&self.db, row, self.usual)?,
             has_vote: !votes.is_empty(),
@@ -463,7 +475,7 @@ impl Store {
             self.describe(ConversationId::from_bytes(*id), counted)
         });
         let mut usage: Vec<Usage> = usage.collect::<Result<_>>()?;
-        usage.sort_by_key(|usage| std::cmp::Reverse(usage.bytes));
+        usage.sort_by_key(|usage| std::cmp::Reverse(usage.bytes + usage.files));
         Ok(usage)
     }
 

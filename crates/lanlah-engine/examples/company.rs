@@ -11,20 +11,22 @@
 //! of Markdown. In their group, one of them proposes a rule, and the newcomer decides about
 //! it. After a 📚 or "Keep writing!", they write a lot as soon as whoever asked for it is
 //! gone, so that there is something to catch up with; every further 📚 means as much again.
+//! One of them also sends a large file then, and sends it again to whoever asks for it. With
+//! a 📎 or "Send me something!", they send files and a folder at once.
 //! Everything they know is kept in the
 //! folder. With the name of a network, they stay away from all others; the first line they
 //! print does the same for the settings of the application.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
-use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths};
+use lanlah_engine::{Command, Content, Draft, Engine, Event, Hardware, Kind, Notice, Paths};
 use lanlah_engine::{Scene, Surroundings, Target, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
@@ -154,6 +156,8 @@ const MEANWHILE: usize = 3000;
 
 struct Actor {
     character: &'static Character,
+    /// Where their files are.
+    desk: PathBuf,
     engine: Engine,
     me: PeerId,
     events: UnboundedReceiver<Event>,
@@ -182,6 +186,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         character.about.clone_into(&mut settings.profile.about);
         settings.network.ignored.clone_from(&ignored);
         settings.voice.activation = Activation::Always;
+        // Slow enough to see something of it.
+        settings.files.upload = 100;
         // They babble and hear nothing, whatever this computer has.
         let surroundings = Surroundings {
             hardware: Hardware::Imagined {
@@ -197,6 +203,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{} is {}", character.name, ready.me);
         company.push(Actor {
             character,
+            desk: folder.join(index.to_string()).join("desk"),
             engine,
             me: ready.me,
             events,
@@ -220,6 +227,8 @@ enum Wish {
     Know,
     /// Something to catch up with: so many messages.
     Miss(usize),
+    /// Files.
+    Get,
 }
 
 impl Wish {
@@ -227,6 +236,8 @@ impl Wish {
         let says = |emoji: char, sentence: &str| text.contains(emoji) || text == sentence;
         if says('📚', "Keep writing!") {
             Self::Miss(text.matches('📚').count().max(1) * MEANWHILE)
+        } else if says('📎', "Send me something!") {
+            Self::Get
         } else if says('📞', "Shall we talk?") {
             Self::Talk
         } else if says('📺', "Show us!") {
@@ -264,6 +275,8 @@ async fn perform(mut company: Vec<Actor>) {
                         let gone = meanwhile.take_if(|(.., reader)| *reader == person.id);
                         if let Some((conversation, count, _)) = gone {
                             write_a_lot(&company, conversation, count).await;
+                            let recording = [("last friday.mkv", 130_000_000)];
+                            send_files(&mut company[3], conversation, "", &recording).await;
                         }
                     }
                     Event::Entries {
@@ -283,6 +296,10 @@ async fn perform(mut company: Vec<Actor>) {
                         };
                         if let Wish::Miss(count) = wish {
                             meanwhile = Some((conversation, count, reader));
+                        }
+                        if let Wish::Get = wish {
+                            give_files(&mut company[index], index, conversation).await;
+                            continue;
                         }
                         let actor = &company[index];
                         let is_direct = conversation == ConversationId::direct(actor.me, reader);
@@ -306,6 +323,14 @@ async fn perform(mut company: Vec<Actor>) {
                             _ => {}
                         }
                     }
+                    Event::Notice(Notice::FileWanted(peer, note)) => {
+                        sleep(Duration::from_millis(1500)).await;
+                        company[index].engine.send(Command::Give {
+                            of: note.of,
+                            peer,
+                            agrees: true,
+                        });
+                    }
                     Event::Voices(voices) => {
                         if let Some(caller) = voices.calls.first() {
                             let conversation = ConversationId::direct(company[index].me, *caller);
@@ -320,6 +345,88 @@ async fn perform(mut company: Vec<Actor>) {
         }
         sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// Everybody has something else to send.
+async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationId) {
+    match index {
+        0 => {
+            let files = [
+                ("rules for friday.pdf", 240_000),
+                ("maps/harbour.map", 4_300_000),
+                ("maps/old town.map", 6_100_000),
+                ("maps/readme.txt", 900),
+            ];
+            let text = "The rules, and the maps we play on";
+            send_files(actor, conversation, text, &files).await;
+        }
+        1 => {
+            let files = [("قائمة القهوة.txt", 1_200)];
+            send_files(actor, conversation, "", &files).await;
+        }
+        2 => {
+            let files = [("harbour trailer.mp4", 160_000_000)];
+            send_files(actor, conversation, "look at this 🔥", &files).await;
+        }
+        _ => {}
+    }
+}
+
+/// Makes files that nobody can make smaller, and sends them. Those in a folder are sent as
+/// that folder.
+async fn send_files(
+    actor: &mut Actor,
+    conversation: ConversationId,
+    text: &str,
+    files: &[(&str, usize)],
+) {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for (name, size) in files {
+        if let Err(error) = write_noise(&actor.desk.join(name), *size) {
+            println!("{name} could not be written: {error}");
+        }
+        let first = Path::new(name).components().next();
+        let path = first
+            .map(|first| actor.desk.join(first))
+            .unwrap_or_default();
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    for (draft, path) in paths.iter().enumerate() {
+        actor.engine.send(Command::Attach {
+            draft: draft as u64,
+            conversation,
+            path: path.clone(),
+        });
+    }
+    let mut left = paths.len();
+    while left > 0
+        && let Some(event) = actor.events.recv().await
+    {
+        left -= usize::from(matches!(event, Event::Draft(_, Draft::Ready(_))));
+    }
+    actor.engine.send(Command::Post {
+        conversation,
+        text: text.to_owned(),
+        reply_to: None,
+        files: (0..paths.len() as u64).collect(),
+    });
+}
+
+fn write_noise(path: &Path, size: usize) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut state = size as u64 | 1;
+    let words = std::iter::repeat_with(|| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()
+    });
+    let content: Vec<u8> = words.take(size.div_ceil(8)).flatten().take(size).collect();
+    std::fs::write(path, content)
 }
 
 fn show(actor: &Actor, seed: u32) {

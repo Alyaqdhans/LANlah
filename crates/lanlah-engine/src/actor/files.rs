@@ -17,7 +17,7 @@ use tokio::time::Instant;
 
 use super::{Actor, Session};
 use crate::depot::{End, FileTrouble, Goods, Inquiry, ROWS, Ready, Report, Way, text_of};
-use crate::event::{Draft, FileInfo, FileState};
+use crate::event::{Draft, FileInfo, FileNote, FileState};
 use crate::settings::Fetch;
 use crate::{Event, Notice};
 
@@ -484,8 +484,7 @@ impl Actor {
             _ if self.settings.files.give => self.give(of, peer, true),
             _ => {
                 self.store.set_standing(of, peer, Some(Standing::Asks))?;
-                let name = attached.file.name;
-                self.emit(Event::Notice(Notice::FileWanted(peer, of, name)));
+                self.emit(Event::Notice(Notice::FileWanted(peer, note(of, &attached))));
                 self.show_files(&[of])
             }
         }
@@ -570,8 +569,7 @@ impl Actor {
                 let refused = Some(Standing::Refused);
                 self.store.set_standing(of, self.me, refused)?;
             }
-            let name = attached.file.name.clone();
-            let notice = Notice::FileAnswered(attached.author, of, name, is_allowed);
+            let notice = Notice::FileAnswered(attached.author, note(of, attached), is_allowed);
             self.emit(Event::Notice(notice));
         }
         self.show_files(&[of])?;
@@ -581,7 +579,8 @@ impl Actor {
         let holding = self.store.holding(attached.file.hash)?;
         let settings = &self.settings.files;
         let fits = || -> Result<bool, StoreError> {
-            let taken = self.store.saved_size()?.saturating_add(attached.file.size);
+            let taken = self.store.size_of(Whereabouts::Saved)?;
+            let taken = taken.saturating_add(attached.file.size);
             Ok(settings.fetch_large && taken <= bytes(settings.large_room))
         };
         if holding.is_none() && (has_asked || fits()?) {
@@ -623,7 +622,7 @@ impl Actor {
         let is_large =
             attached.file.is_once || attached.file.size >= self.large_in(attached.conversation)?;
         if is_large && !anyway {
-            let taken = self.store.saved_size()?;
+            let taken = self.store.size_of(Whereabouts::Saved)?;
             let most = bytes(self.settings.files.large_room);
             if taken.saturating_add(attached.file.size) > most {
                 self.emit(Event::TooMuch { of, taken, most });
@@ -1067,6 +1066,15 @@ impl Actor {
             (None, _) => FileState::Away,
         };
         Ok(FileInfo { state, standings })
+    }
+}
+
+fn note(of: AttachmentId, attached: &Attached) -> FileNote {
+    FileNote {
+        of,
+        name: attached.file.name.clone(),
+        conversation: attached.conversation,
+        time: attached.time,
     }
 }
 
