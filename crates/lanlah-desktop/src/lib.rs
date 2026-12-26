@@ -1,0 +1,47 @@
+//! What a desktop offers besides a window.
+//!
+//! Every system has its own way for each of these things. What they have in common is
+//! here, and nothing of it depends on how the window is drawn.
+
+mod autostart;
+#[cfg(target_os = "macos")]
+mod dock;
+mod door;
+mod notices;
+mod placement;
+#[cfg(windows)]
+mod registry;
+mod tray;
+
+pub use crate::autostart::Autostart;
+#[cfg(target_os = "macos")]
+pub use crate::dock::watch_dock;
+pub use crate::door::{Door, Knock, knock};
+pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
+pub use crate::placement::Placement;
+pub use crate::tray::{Face, Item, Picture, Touch, Tray};
+
+/// What a desktop gives to whoever may bring a window to the front. Only some of them do, and
+/// the others do not need it.
+pub type Token = Option<String>;
+
+/// Text inside of XML. Whatever cannot be there is left out.
+#[cfg_attr(
+    target_os = "macos",
+    expect(dead_code, reason = "nothing wants XML there")
+)]
+fn escaped(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for letter in text.chars() {
+        match letter {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\n' => escaped.push('\n'),
+            letter if letter.is_control() || matches!(letter, '\u{fffe}' | '\u{ffff}') => {}
+            letter => escaped.push(letter),
+        }
+    }
+    escaped
+}
