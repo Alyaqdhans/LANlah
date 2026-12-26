@@ -670,6 +670,7 @@ fn strangers_cannot_join_and_nobody_hears_of_other_conversations() {
 const DUNES: Target = Target::Scenery {
     seed: 0,
     has_number: true,
+    has_storm: false,
 };
 
 impl Client {

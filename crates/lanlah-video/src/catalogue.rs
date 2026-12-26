@@ -124,8 +124,8 @@ fn list(source: Source) -> Vec<Offer> {
 
 fn preview(target: &Target, room: Size) -> Result<Planes, VideoError> {
     match target {
-        Target::Scenery { seed, has_number } => {
-            let mut scenery = Scenery::new(*seed, *has_number);
+        Target::Scenery { .. } => {
+            let mut scenery = Scenery::of(target).ok_or(VideoError::Gone)?;
             let data = scenery.paint(0, 0.0);
             // The middle of the landscape, in the shape that is wanted.
             let all = Scenery::size();
@@ -169,6 +169,7 @@ fn imagined() -> Vec<Offer> {
             target: Target::Scenery {
                 seed,
                 has_number: false,
+                has_storm: false,
             },
             name: (*name).to_owned(),
             size: Size::new(width, height),

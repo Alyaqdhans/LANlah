@@ -56,6 +56,8 @@ pub enum Target {
         seed: u32,
         /// Whether a number says which picture it is.
         has_number: bool,
+        /// Whether a storm makes pictures as large as those of a game.
+        has_storm: bool,
     },
     /// Everything on a screen, by the name that the system has for it.
     Screen(String),
@@ -171,8 +173,8 @@ pub(crate) trait Capture {
 /// Starts to take pictures of a target.
 pub(crate) fn open(target: &Target, fidelity: &Fidelity) -> Result<Box<dyn Capture>, VideoError> {
     let mut capture: Box<dyn Capture> = match target {
-        Target::Scenery { seed, has_number } => Box::new(Imagined {
-            scenery: Scenery::new(*seed, *has_number),
+        Target::Scenery { .. } => Box::new(Imagined {
+            scenery: Scenery::of(target).ok_or(VideoError::Gone)?,
             start: Instant::now(),
             number: 0,
             pixels: None,

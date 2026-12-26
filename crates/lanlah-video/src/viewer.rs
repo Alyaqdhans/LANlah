@@ -431,6 +431,7 @@ mod tests {
         let target = Target::Scenery {
             seed: 0,
             has_number: true,
+            has_storm: false,
         };
         let fidelity = Fidelity {
             height: Some(height),

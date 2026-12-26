@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 
+use crate::audit::Audit;
 use crate::capture::{self, Capture, Target};
 use crate::codec::{self, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::fidelity::{Fidelity, Tailor};
@@ -186,6 +187,7 @@ struct Layer {
     wants_start: bool,
     /// Counts the pictures over all encoders.
     number: Arc<AtomicU32>,
+    audit: Audit,
 }
 
 struct Worker {
@@ -268,6 +270,7 @@ impl Worker {
                             due: Instant::now(),
                             wants_start: true,
                             number: Arc::default(),
+                            audit: Audit::new(Instant::now()),
                         });
                     }
                     (_, None) => *layer = None,
@@ -377,7 +380,12 @@ impl Layer {
         let bits = self.recipe.bits;
         let is_same =
             Recipe { bits, ..recipe } == self.recipe && self.formats == self.order.formats;
-        if let Some(encoder) = self.encoder.as_mut().filter(|_| is_same) {
+        let is_stubborn = self.audit.is_stubborn(Instant::now(), recipe.bits);
+        if is_stubborn {
+            tracing::debug!(layer, "an encoder does not listen");
+        }
+        let usable = self.encoder.as_mut().filter(|_| is_same && !is_stubborn);
+        if let Some(encoder) = usable {
             if (f64::from(recipe.bits) / f64::from(bits) - 1.0).abs() <= NOTICEABLE {
                 return Ok(());
             }
@@ -395,6 +403,7 @@ impl Layer {
         self.encoder = None;
         self.formats = self.order.formats;
         let (number, report) = (Arc::clone(&self.number), Arc::clone(report));
+        let bytes = self.audit.begin();
         let outlet: Outlet = Arc::new(move |encoded| {
             let Encoded {
                 format,
@@ -403,6 +412,7 @@ impl Layer {
                 time,
             } = encoded;
             let time = Duration::from_micros(time);
+            bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
             report(StudioEvent::Shot(Shot {
                 layer,
                 number: number.fetch_add(1, Ordering::Relaxed),
@@ -418,5 +428,56 @@ impl Layer {
         self.wants_start = true;
         self.encoder = Some(codec::encoder(recipe, self.formats, has_help, outlet)?);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fidelity::Focus;
+
+    #[test]
+    fn a_show_makes_do_with_what_there_is() {
+        let (sender, shots) = mpsc::channel();
+        let sender = std::sync::Mutex::new(sender);
+        let target = Target::Scenery {
+            seed: 0,
+            has_number: false,
+            has_storm: true,
+        };
+        let fidelity = Fidelity {
+            focus: Focus::Motion,
+            height: Some(720),
+            rate: 60,
+            bits: Some(20_000_000),
+            ..Fidelity::default()
+        };
+        let studio = Studio::open(target, fidelity, move |event| {
+            if let StudioEvent::Shot(shot) = event {
+                drop(sender.lock().unwrap().send((Instant::now(), shot)));
+            }
+        })
+        .unwrap();
+        // The oldest format is the one whose encoders are the least obedient.
+        let order = |bits| Order {
+            bits,
+            room: Size::new(9999, 9999),
+            formats: Formats::default().with(Format::H264),
+        };
+        let begin = Instant::now();
+        studio.order(0, Some(order(10_000_000)));
+        thread::sleep(Duration::from_millis(2500));
+        studio.order(0, Some(order(1_000_000)));
+        thread::sleep(Duration::from_millis(5500));
+        drop(studio);
+        let seconds: Vec<usize> = shots.iter().fold(vec![0; 9], |mut seconds, (time, shot)| {
+            let second = (time - begin).as_secs() as usize;
+            seconds[second.min(8)] += shot.data.len();
+            seconds
+        });
+        println!("bytes in every second: {seconds:?}");
+        assert!(seconds[1] * 8 > 5_000_000, "{seconds:?}");
+        assert!(seconds[7] * 8 < 2_000_000, "{seconds:?}");
+        assert!(seconds[7] > 0);
     }
 }

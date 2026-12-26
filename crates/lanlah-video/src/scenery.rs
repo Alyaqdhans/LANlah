@@ -2,8 +2,10 @@
 //!
 //! Dunes drift by at dusk. In a corner there is a number that can still be read
 //! after the picture has been shrunk, encoded and decoded, so a test knows which
-//! picture arrived.
+//! picture arrived. In a storm there is sand in the air, and every picture takes as
+//! many bits as that of a game.
 
+use crate::capture::Target;
 use crate::picture::{Planes, Size};
 
 /// Size it is painted in.
@@ -14,6 +16,8 @@ const SQUARE: usize = 16;
 const COLUMNS: usize = 16;
 /// Bits of the number that is shown. The rest is there to notice mistakes.
 const BITS: u32 = 24;
+/// Grains of sand in the air during a storm.
+const GRAINS: u32 = 24_000;
 
 /// Paints a landscape that changes from picture to picture.
 #[derive(Clone, Debug)]
@@ -21,6 +25,7 @@ pub struct Scenery {
     /// Everybody has a landscape of their own.
     seed: u32,
     has_number: bool,
+    has_storm: bool,
     /// The sky never changes.
     sky: Vec<u8>,
     pixels: Vec<u8>,
@@ -78,9 +83,35 @@ impl Scenery {
         Self {
             seed,
             has_number,
+            has_storm: false,
             sky: sky(),
             pixels: vec![255; SIZE.pixels() as usize * 4],
         }
+    }
+
+    /// The same landscape in a storm.
+    #[must_use]
+    pub const fn in_a_storm(mut self) -> Self {
+        self.has_storm = true;
+        self
+    }
+
+    /// The landscape that somebody wants to show, if it is one.
+    pub(crate) fn of(target: &Target) -> Option<Self> {
+        let Target::Scenery {
+            seed,
+            has_number,
+            has_storm,
+        } = *target
+        else {
+            return None;
+        };
+        let scenery = Self::new(seed, has_number);
+        Some(if has_storm {
+            scenery.in_a_storm()
+        } else {
+            scenery
+        })
     }
 
     /// How large all pictures are.
@@ -121,10 +152,35 @@ impl Scenery {
                 *pixel = bytes(mix(mix(colour, LOW, 0.16), colour, depth));
             }
         }
+        if self.has_storm {
+            self.blow(seconds);
+        }
         if self.has_number {
             self.write(number);
         }
         &self.pixels
+    }
+
+    /// Paints sand that the wind carries along.
+    fn blow(&mut self, seconds: f32) {
+        let mut noise = self.seed | 1;
+        let mut next = move |most: u32| {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (noise >> 12) % most
+        };
+        for _ in 0..GRAINS {
+            let (from, row) = (next(SIZE.width), next(SIZE.height - 2));
+            let speed = 300 + next(900);
+            let light = next(120) as i16 - 60;
+            let way = f64::from(speed) * f64::from(seconds);
+            let column = (from + way as u32) % (SIZE.width - 4);
+            for row in row..row + 2 {
+                let place = ((row * SIZE.width + column) * 4) as usize;
+                for part in &mut self.pixels[place..][..12] {
+                    *part = (i16::from(*part) + light).clamp(0, 255) as u8;
+                }
+            }
+        }
     }
 
     /// Paints the number into the upper left corner, as black and white squares.

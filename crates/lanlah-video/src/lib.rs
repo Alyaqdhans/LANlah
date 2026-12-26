@@ -1,5 +1,6 @@
 //! Captures, encodes, decodes and paces the screens that LANlah shares.
 
+mod audit;
 mod av1;
 mod capture;
 mod catalogue;

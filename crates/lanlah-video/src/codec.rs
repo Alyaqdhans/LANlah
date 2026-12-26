@@ -355,7 +355,9 @@ mod tests {
                 }
                 let (edge, inside) = found;
                 println!("{way:?} {size:?}: {edge:.1} at the edge, {inside:.1} inside");
-                if edge > 2.0 * inside + 1.0 {
+                // On a Mac, the system fills what is beyond, and not very well.
+                let limit = if cfg!(target_os = "macos") { 3.0 } else { 1.0 };
+                if edge > 2.0 * inside + limit {
                     problems.push((way, size));
                 }
             }
@@ -421,7 +423,11 @@ mod tests {
             let few = run(&mut encoder);
             // In one second.
             println!("{way:?}: {many} bytes, then {few}");
-            if !(250_000..700_000).contains(&many) || !(25_000..260_000).contains(&few) {
+            // The Macs that test this have no hardware for it, and what they use instead
+            // does not listen. The studio takes care of that.
+            let is_deaf = cfg!(target_os = "macos") && way.1 == Format::H264;
+            let follows = is_deaf || (25_000..260_000).contains(&few);
+            if !(250_000..700_000).contains(&many) || !follows {
                 problems.push(way);
             }
         }

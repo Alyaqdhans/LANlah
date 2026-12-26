@@ -204,6 +204,7 @@ async fn perform(mut company: Vec<Actor>) {
                                 let target = Target::Scenery {
                                     seed: index as u32,
                                     has_number: false,
+                                    has_storm: false,
                                 };
                                 let show = Command::StartShow(target);
                                 company[index].engine.send(show);
