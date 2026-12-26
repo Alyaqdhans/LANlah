@@ -457,6 +457,12 @@ phrases! {
     OnlyAChange: "changed something", "غيّر شيئًا";
     Fingerprint: "Fingerprint (BLAKE3)", "البصمة (BLAKE3)";
     Signature: "Signature (Ed25519)", "التوقيع (Ed25519)";
+    Takes: "What LANlah takes at the moment", "ما يستهلكه LANlah الآن";
+    TakesHint: "Measured by the system, once per second while you look at it",
+        "بقياس النظام، مرة كل ثانية ما دمت تنظر إليه";
+    TakesProcessor: "Processor", "المعالج";
+    TakesMemory: "Memory", "الذاكرة";
+    RunningFor: "Running for", "يعمل منذ";
     ShowDetails: "Everything about this show", "كل شيء عن هذا العرض";
     TheProcessor: "the processor ({a})", "المعالج ({a})";
     PictureViewers: "Viewers", "المشاهدون";
@@ -574,6 +580,7 @@ phrases! {
     TrafficFiles: "Files", "الملفات";
     HeldBack: "Held back", "تأخير";
     MadeUp: "Made up", "معوَّض";
+    VoiceFormat: "Voice", "الصوت";
     VoiceHeldBack: "Voice held back", "تأخير الصوت";
     VoiceMadeUp: "Voice made up", "المعوَّض من الصوت";
     Encryption: "Encryption", "التشفير";

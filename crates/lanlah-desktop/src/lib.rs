@@ -9,6 +9,7 @@ mod badge;
 #[cfg(target_os = "macos")]
 mod dock;
 mod door;
+mod load;
 mod notices;
 mod placement;
 #[cfg(windows)]
@@ -22,6 +23,7 @@ pub use crate::badge::wear;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
 pub use crate::door::{Door, Knock, knock};
+pub use crate::load::Load;
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
 pub use crate::placement::Placement;
 pub use crate::shade::Shade;

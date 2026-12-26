@@ -11,8 +11,8 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
 
 use super::{
-    COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, standing,
-    voice,
+    COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, settings,
+    standing, voice,
 };
 use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
@@ -101,7 +101,13 @@ fn own_card(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let availability = Some(app.availability);
     let name = Line::new(app.name(app.me)).font(NAME).fill(ui.start());
-    let status = Line::new(ui.say(availability_phrase(availability)))
+    let status = ui.say(availability_phrase(availability)).to_owned();
+    let load = settings::load(app).filter(|_| app.settings.appearance.details);
+    let status = match load {
+        Some(load) => i18n::in_order(ui.lang, &format!("{status} · {load}")),
+        None => status,
+    };
+    let status = Line::new(status)
         .size(size::SMALL)
         .color(ui.colors.muted)
         .fill(ui.start());

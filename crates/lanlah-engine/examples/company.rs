@@ -28,7 +28,7 @@ use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{Command, Content, Draft, Engine, Event, Hardware, Kind, Notice, Paths};
-use lanlah_engine::{Scene, Size, Surroundings, Target, babble};
+use lanlah_engine::{Scene, Shows, Size, Surroundings, Target, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
 
@@ -353,15 +353,7 @@ async fn perform(mut company: Vec<Actor>) {
                     }
                     // One of them wants to see whatever somebody else shows.
                     Event::Shows(shows) if index == 2 => {
-                        let is_new = |peer: &PeerId| {
-                            let mut watched = shows.watched.iter();
-                            !everybody.contains(peer) && !watched.any(|(who, _)| who == peer)
-                        };
-                        let peers = shows.others.iter().map(|(peer, _)| *peer);
-                        for peer in peers.filter(is_new) {
-                            let watch = Command::WatchShow(peer, Size::new(960, 540));
-                            company[index].engine.send(watch);
-                        }
+                        watch(&company[index], &everybody, &shows);
                     }
                     _ => {}
                 }
@@ -600,6 +592,17 @@ fn show(actor: &Actor, seed: u32) {
         ..Scene::default()
     });
     actor.engine.send(Command::StartShow(target));
+}
+
+/// Watches whatever somebody else shows.
+fn watch(actor: &Actor, friends: &HashSet<PeerId>, shows: &Shows) {
+    let is_watched = |peer: &PeerId| shows.watched.iter().any(|(who, _)| who == peer);
+    for (peer, _) in &shows.others {
+        if !friends.contains(peer) && !is_watched(peer) {
+            let watch = Command::WatchShow(*peer, Size::new(960, 540));
+            actor.engine.send(watch);
+        }
+    }
 }
 
 async fn greet(actor: &Actor, peer: PeerId) {

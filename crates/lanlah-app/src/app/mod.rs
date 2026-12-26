@@ -9,6 +9,7 @@ pub(crate) mod dialog;
 pub(crate) mod files;
 pub(crate) mod keeping;
 pub(crate) mod keys;
+pub(crate) mod load;
 pub(crate) mod notices;
 pub(crate) mod preferences;
 pub(crate) mod show;
@@ -357,6 +358,7 @@ pub(crate) struct App {
     pub(crate) keeping: keeping::State,
     pub(crate) files: files::State,
     pub(crate) desktop: desktop::State,
+    pub(crate) load: load::Gauge,
     pub(crate) notices: notices::State,
     pub(crate) keys: keys::State,
 
@@ -477,6 +479,7 @@ impl App {
             keeping: keeping::State::default(),
             files: files::State::default(),
             desktop,
+            load: load::Gauge::default(),
             notices,
             keys,
             open: None,
@@ -644,7 +647,8 @@ impl App {
         let shows_seconds = self.voice.voices.own.is_some()
             || self.shows_details
             || shows_connection
-            || self.watches_storage();
+            || self.watches_storage()
+            || self.sees_load();
         let pause = if is_somebody_writing || shows_seconds {
             1
         } else {
@@ -725,6 +729,7 @@ impl App {
                     .values_mut()
                     .for_each(|chat| chat.expire_typing(now));
                 self.keep_inspecting();
+                self.follow_load();
                 Task::none()
             }
             // Whoever chooses keys does not want to use them.
@@ -1804,6 +1809,7 @@ impl App {
                 if page == Page::Desktop {
                     self.ask_autostart();
                 }
+                self.follow_load();
                 if page == Page::Graphics && self.adapters.is_none() {
                     let search = tokio::task::spawn_blocking(render::adapters);
                     let search = Task::perform(search, |found| {
