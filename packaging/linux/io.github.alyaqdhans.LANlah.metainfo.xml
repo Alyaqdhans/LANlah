@@ -2,8 +2,8 @@
 <component type="desktop-application">
   <id>io.github.alyaqdhans.LANlah</id>
   <name>LANlah</name>
-  <summary>Talk and chat with everyone on your network</summary>
-  <summary xml:lang="ar">تحدث مع كل من على شبكتك</summary>
+  <summary>Talk, chat and show your screen on your own network</summary>
+  <summary xml:lang="ar">تحدث ودردش واعرض شاشتك على شبكتك</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.alyaqdhans">
@@ -12,6 +12,8 @@
   <description>
     <p>LANlah connects people on the same network directly, without a server and without an account. It also works over virtual networks such as Radmin VPN, Tailscale and ZeroTier.</p>
     <p xml:lang="ar">يصل LANlah بين من على الشبكة نفسها مباشرة، دون خادم ودون حساب. ويعمل أيضًا على الشبكات الافتراضية مثل Radmin VPN وTailscale وZeroTier.</p>
+    <p>Every group has a voice to join and leave, and everybody in it can show a screen or a window to the others. Voices stay clear no matter what else uses the network.</p>
+    <p xml:lang="ar">لكل مجموعة محادثة صوتية ينضم إليها من يشاء، ويمكن لكل من فيها أن يعرض شاشته أو نافذة على الآخرين. ويبقى الصوت واضحًا مهما ازدحمت الشبكة.</p>
   </description>
   <launchable type="desktop-id">lanlah.desktop</launchable>
   <provides>

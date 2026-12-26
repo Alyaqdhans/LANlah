@@ -69,7 +69,7 @@ Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libxkbcommon0, libxkbcommo
 Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal
 Maintainer: Alyaqdhans <Alyaqdhans@users.noreply.github.com>
 Homepage: https://github.com/Alyaqdhans/LANlah
-Description: Chat and talk with everyone on your network
+Description: Talk, chat and show your screen on your own network
  LANlah connects people on the same network directly, without a server and
  without an account. It also works over virtual networks such as Radmin VPN,
  Tailscale and ZeroTier.
@@ -94,7 +94,7 @@ cat > "$top/SPECS/lanlah.spec" <<SPEC
 Name: lanlah
 Version: $version
 Release: 1
-Summary: Chat and talk with everyone on your network
+Summary: Talk, chat and show your screen on your own network
 License: GPL-3.0-or-later
 URL: https://github.com/Alyaqdhans/LANlah
 Requires: libxkbcommon.so.0()(64bit)
