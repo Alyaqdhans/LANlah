@@ -14,7 +14,7 @@ use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::settings::{Activation, Noise};
 use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
-use crate::{Hardware, Notice, PeerPreferences, Scenery, Settings, Shows, Size};
+use crate::{Hardware, Label, Notice, PeerPreferences, Scene, Scenery, Settings, Shows, Size};
 use crate::{Surroundings, Target, Viewer, Voices};
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -667,11 +667,11 @@ fn strangers_cannot_join_and_nobody_hears_of_other_conversations() {
 }
 
 /// Something to show whose pictures can be told apart.
-const DUNES: Target = Target::Scenery {
+const DUNES: Target = Target::Scenery(Scene {
     seed: 0,
-    has_number: true,
+    label: Label::Number,
     has_storm: false,
-};
+});
 
 impl Client {
     fn shows(&mut self, accept: impl Fn(&Shows) -> bool) -> Shows {

@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::capture::Target;
 use crate::codec::VideoError;
 use crate::picture::{Colours, Pixels, Planes, Size};
-use crate::scenery::Scenery;
+use crate::scenery::{Scene, Scenery};
 
 /// Time between two looks at everything.
 const PAUSE: Duration = Duration::from_millis(2500);
@@ -124,8 +124,8 @@ fn list(source: Source) -> Vec<Offer> {
 
 fn preview(target: &Target, room: Size) -> Result<Planes, VideoError> {
     match target {
-        Target::Scenery { .. } => {
-            let mut scenery = Scenery::of(target).ok_or(VideoError::Gone)?;
+        Target::Scenery(scene) => {
+            let mut scenery = Scenery::of(*scene);
             let data = scenery.paint(0, 0.0);
             // The middle of the landscape, in the shape that is wanted.
             let all = Scenery::size();
@@ -166,11 +166,10 @@ fn imagined() -> Vec<Offer> {
     let offers = names.iter().zip(shapes).zip(0..);
     offers
         .map(|((name, (width, height)), seed)| Offer {
-            target: Target::Scenery {
+            target: Target::Scenery(Scene {
                 seed,
-                has_number: false,
-                has_storm: false,
-            },
+                ..Scene::default()
+            }),
             name: (*name).to_owned(),
             size: Size::new(width, height),
             preview: None,

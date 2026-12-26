@@ -20,7 +20,7 @@ use std::time::Duration;
 use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths};
-use lanlah_engine::{Surroundings, Target, babble};
+use lanlah_engine::{Scene, Surroundings, Target, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
 
@@ -201,11 +201,10 @@ async fn perform(mut company: Vec<Actor>) {
                         });
                         if is_curious {
                             if index < 2 {
-                                let target = Target::Scenery {
+                                let target = Target::Scenery(Scene {
                                     seed: index as u32,
-                                    has_number: false,
-                                    has_storm: false,
-                                };
+                                    ..Scene::default()
+                                });
                                 let show = Command::StartShow(target);
                                 company[index].engine.send(show);
                             }

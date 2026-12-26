@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crate::codec::{Image, VideoError};
 use crate::fidelity::Fidelity;
 use crate::picture::{Pixels, Size};
-use crate::scenery::Scenery;
+use crate::scenery::{Label, Scene, Scenery};
 
 #[cfg(target_os = "linux")]
 use crate::linux as system;
@@ -51,14 +51,7 @@ mod system {
 pub enum Target {
     /// A landscape that does not exist, for tests and for clients without
     /// anybody in front of them.
-    Scenery {
-        /// Which one.
-        seed: u32,
-        /// Whether a number says which picture it is.
-        has_number: bool,
-        /// Whether a storm makes pictures as large as those of a game.
-        has_storm: bool,
-    },
+    Scenery(Scene),
     /// Everything on a screen, by the name that the system has for it.
     Screen(String),
     /// A window, by the number that the system has for it.
@@ -173,8 +166,9 @@ pub(crate) trait Capture {
 /// Starts to take pictures of a target.
 pub(crate) fn open(target: &Target, fidelity: &Fidelity) -> Result<Box<dyn Capture>, VideoError> {
     let mut capture: Box<dyn Capture> = match target {
-        Target::Scenery { .. } => Box::new(Imagined {
-            scenery: Scenery::of(target).ok_or(VideoError::Gone)?,
+        Target::Scenery(scene) => Box::new(Imagined {
+            scenery: Scenery::of(*scene),
+            label: scene.label,
             start: Instant::now(),
             number: 0,
             pixels: None,
@@ -199,6 +193,7 @@ const RATE: u32 = 30;
 
 struct Imagined {
     scenery: Scenery,
+    label: Label,
     start: Instant,
     number: u32,
     pixels: Option<Vec<u8>>,
@@ -214,7 +209,11 @@ impl Capture for Imagined {
         }
         let elapsed = self.start.elapsed().as_secs_f32();
         self.number = (elapsed * RATE as f32) as u32 + 1;
-        let picture = self.scenery.paint(self.number - 1, elapsed);
+        let label = match self.label {
+            Label::Nothing | Label::Number => self.number - 1,
+            Label::Time => Scenery::time(),
+        };
+        let picture = self.scenery.paint(label, elapsed);
         match &mut self.pixels {
             Some(pixels) => pixels.copy_from_slice(picture),
             None => self.pixels = Some(picture.to_vec()),

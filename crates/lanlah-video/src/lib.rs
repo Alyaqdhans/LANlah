@@ -28,6 +28,6 @@ pub use codec::{VideoError, known_formats};
 pub use fidelity::{Fidelity, Focus};
 pub use format::{Format, Formats};
 pub use picture::{Colours, Pixels, Planes, Size};
-pub use scenery::Scenery;
+pub use scenery::{Label, Scene, Scenery};
 pub use studio::{LAYERS, Order, Shot, Studio, StudioEvent};
 pub use viewer::{Arrival, Figures, Viewer, ViewerEvent};

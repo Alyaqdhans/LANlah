@@ -406,7 +406,7 @@ mod tests {
     use super::*;
     use crate::capture::Target;
     use crate::fidelity::Fidelity;
-    use crate::scenery::Scenery;
+    use crate::scenery::{Label, Scene, Scenery};
     use crate::studio::{Order, Shot, Studio, StudioEvent};
 
     const PATIENCE: Duration = Duration::from_secs(20);
@@ -428,11 +428,10 @@ mod tests {
     fn studio(height: u32) -> (Studio, Receiver<Shot>) {
         let (sender, shots) = mpsc::channel();
         let sender = Mutex::new(sender);
-        let target = Target::Scenery {
-            seed: 0,
-            has_number: true,
-            has_storm: false,
-        };
+        let target = Target::Scenery(Scene {
+            label: Label::Number,
+            ..Scene::default()
+        });
         let fidelity = Fidelity {
             height: Some(height),
             rate: 30,

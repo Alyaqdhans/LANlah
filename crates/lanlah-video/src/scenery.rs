@@ -5,7 +5,8 @@
 //! picture arrived. In a storm there is sand in the air, and every picture takes as
 //! many bits as that of a game.
 
-use crate::capture::Target;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use crate::picture::{Planes, Size};
 
 /// Size it is painted in.
@@ -18,6 +19,29 @@ const COLUMNS: usize = 16;
 const BITS: u32 = 24;
 /// Grains of sand in the air during a storm.
 const GRAINS: u32 = 24_000;
+
+/// What can be read in the corner of a landscape.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Label {
+    /// Nothing.
+    #[default]
+    Nothing,
+    /// Which picture it is.
+    Number,
+    /// When it was painted, see [`Scenery::time`].
+    Time,
+}
+
+/// Which landscape to paint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Scene {
+    /// Everybody can have one of their own.
+    pub seed: u32,
+    /// What can be read in the corner.
+    pub label: Label,
+    /// Whether a storm makes pictures as large as those of a game.
+    pub has_storm: bool,
+}
 
 /// Paints a landscape that changes from picture to picture.
 #[derive(Clone, Debug)]
@@ -89,29 +113,28 @@ impl Scenery {
         }
     }
 
-    /// The same landscape in a storm.
+    /// The landscape of a scene.
     #[must_use]
-    pub const fn in_a_storm(mut self) -> Self {
-        self.has_storm = true;
-        self
+    pub fn of(scene: Scene) -> Self {
+        Self {
+            has_storm: scene.has_storm,
+            ..Self::new(scene.seed, scene.label != Label::Nothing)
+        }
     }
 
-    /// The landscape that somebody wants to show, if it is one.
-    pub(crate) fn of(target: &Target) -> Option<Self> {
-        let Target::Scenery {
-            seed,
-            has_number,
-            has_storm,
-        } = *target
-        else {
-            return None;
-        };
-        let scenery = Self::new(seed, has_number);
-        Some(if has_storm {
-            scenery.in_a_storm()
-        } else {
-            scenery
-        })
+    /// The clock of the system in milliseconds, as far as it fits into a label. It
+    /// begins again after some hours.
+    #[must_use]
+    pub fn time() -> u32 {
+        let time = SystemTime::now().duration_since(UNIX_EPOCH);
+        let time = time.map_or(0, |time| time.as_millis());
+        (time & ((1 << BITS) - 1)) as u32
+    }
+
+    /// How many milliseconds ago [`Scenery::time`] was this.
+    #[must_use]
+    pub fn since(time: u32) -> u32 {
+        Self::time().wrapping_sub(time) & ((1 << BITS) - 1)
     }
 
     /// How large all pictures are.

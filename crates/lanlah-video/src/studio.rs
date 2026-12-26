@@ -435,16 +435,16 @@ impl Layer {
 mod tests {
     use super::*;
     use crate::fidelity::Focus;
+    use crate::scenery::Scene;
 
     #[test]
     fn a_show_makes_do_with_what_there_is() {
         let (sender, shots) = mpsc::channel();
         let sender = std::sync::Mutex::new(sender);
-        let target = Target::Scenery {
-            seed: 0,
-            has_number: false,
+        let target = Target::Scenery(Scene {
             has_storm: true,
-        };
+            ..Scene::default()
+        });
         let fidelity = Fidelity {
             focus: Focus::Motion,
             height: Some(720),

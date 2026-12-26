@@ -177,7 +177,7 @@ fn origin(target: &Target) -> Option<Origin> {
         #[cfg(not(target_os = "macos"))]
         Target::Chosen(_) => Origin::Everything,
         Target::Window(_) => Origin::Program(target.process()?),
-        Target::Scenery { .. } => Origin::Imagination,
+        Target::Scenery(_) => Origin::Imagination,
         _ => return None,
     };
     Some(origin)

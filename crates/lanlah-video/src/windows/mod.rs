@@ -57,7 +57,7 @@ pub(crate) fn open(target: &Target) -> Result<Box<dyn Capture>, VideoError> {
             }
             Err(error) => Err(error),
         },
-        Target::Scenery { .. } | Target::Chosen(_) => Err(VideoError::Gone),
+        Target::Scenery(_) | Target::Chosen(_) => Err(VideoError::Gone),
     }
 }
 
