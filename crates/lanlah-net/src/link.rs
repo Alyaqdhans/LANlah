@@ -3,6 +3,7 @@
 use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -27,6 +28,9 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const PRIORITY: i32 = i32::MAX;
 /// Parcels that may wait until somebody looks at them.
 const SHELF: usize = 64;
+/// Bytes of parcels that somebody may have begun to send without finishing them. Even
+/// the largest pictures of several shows stay far below that.
+const UNFINISHED: usize = 48 * 1024 * 1024;
 
 /// Why a connection ended, as told to the other side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,18 +397,44 @@ async fn read(
 /// Receives parcels until the connection ends. Each of them comes in a stream of
 /// its own.
 async fn unpack(connection: &Connection, shelf: mpsc::Sender<Parcel>) {
+    let unfinished = Arc::new(AtomicUsize::new(0));
     while let Ok(stream) = connection.accept_uni().await {
         let shelf = shelf.clone();
+        let mut space = Space {
+            all: Arc::clone(&unfinished),
+            own: 0,
+        };
         tokio::spawn(async move {
             // Whatever does not arrive completely was given up by the sender.
-            if let Some(parcel) = open(stream).await {
+            if let Some(parcel) = open(stream, &mut space).await {
                 drop(shelf.send(parcel).await);
             }
         });
     }
 }
 
-async fn open(mut stream: RecvStream) -> Option<Parcel> {
+/// The memory that a parcel takes until somebody looks at it.
+struct Space {
+    /// That of all parcels of the same person.
+    all: Arc<AtomicUsize>,
+    own: usize,
+}
+
+impl Space {
+    /// Takes some more. Returns whether there was enough left.
+    fn take(&mut self, bytes: usize) -> bool {
+        self.own += bytes;
+        self.all.fetch_add(bytes, Ordering::Relaxed) + bytes <= UNFINISHED
+    }
+}
+
+impl Drop for Space {
+    fn drop(&mut self) {
+        self.all.fetch_sub(self.own, Ordering::Relaxed);
+    }
+}
+
+async fn open(mut stream: RecvStream, space: &mut Space) -> Option<Parcel> {
     let mut head = [0; 2];
     stream.read_exact(&mut head).await.ok()?;
     if head[0] != PARCEL {
@@ -414,10 +444,18 @@ async fn open(mut stream: RecvStream) -> Option<Parcel> {
     let mut label = [0; LABEL];
     let label = &mut label[..usize::from(head[1])];
     stream.read_exact(label).await.ok()?;
-    let content = stream.read_to_end(LARGEST).await.ok()?;
+    let mut content = BytesMut::new();
+    while let Some(chunk) = stream.read_chunk(LARGEST, true).await.ok()? {
+        let bytes = chunk.bytes;
+        if content.len() + bytes.len() > LARGEST || !space.take(bytes.len()) {
+            tracing::debug!("a parcel is too large");
+            return None;
+        }
+        content.extend_from_slice(&bytes);
+    }
     Some(Parcel {
         label: Bytes::copy_from_slice(label),
-        content: content.into(),
+        content: content.freeze(),
     })
 }
 
@@ -448,5 +486,25 @@ async fn read_messages(link: Link, mut stream: RecvStream, events: mpsc::Sender<
             Ok(Some(chunk)) => buffer.extend_from_slice(&chunk.bytes),
             Ok(None) | Err(_) => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_can_fill_the_memory_of_others() {
+        let all = Arc::<AtomicUsize>::default();
+        let space = || Space {
+            all: Arc::clone(&all),
+            own: 0,
+        };
+        let mut parcels = [space(), space(), space()];
+        assert!(parcels.iter_mut().all(|parcel| parcel.take(LARGEST)));
+        assert!(!space().take(1));
+        drop(parcels);
+        assert!(space().take(LARGEST));
+        assert_eq!(all.load(Ordering::Relaxed), 0);
     }
 }

@@ -23,8 +23,16 @@ use crate::picture::{Planes, Size};
 const PATIENCE: Duration = Duration::from_millis(120);
 /// Time between two times of asking.
 const AGAIN: Duration = Duration::from_millis(400);
-/// Pictures that may wait for a missing one.
+/// Pictures that may wait for a missing one, and their size in bytes.
 const SHELF: usize = 240;
+const WEIGHT: usize = 64 * 1024 * 1024;
+/// How old pictures may become, and how long it may take to catch up again. A computer
+/// that does not decode fast enough for that skips to a fresh start.
+const BEHIND: Duration = Duration::from_millis(700);
+const EFFORT: Duration = Duration::from_millis(350);
+/// While pictures are waiting, only the last one is painted, unless that takes longer
+/// than this.
+const PAUSE: Duration = Duration::from_millis(100);
 /// How many starts in a row have to fail before a format is given up.
 const CHANCES: u32 = 3;
 /// How long the figures look back.
@@ -127,6 +135,7 @@ impl Viewer {
                     last: None,
                     missing: None,
                     asked: None,
+                    effort: Duration::ZERO,
                     history: VecDeque::new(),
                     quickest: None,
                 };
@@ -195,6 +204,8 @@ struct Worker {
     missing: Option<Instant>,
     /// When a fresh start was asked for.
     asked: Option<Instant>,
+    /// How long decoding a picture usually takes.
+    effort: Duration,
     history: VecDeque<Mark>,
     /// The smallest difference between our clock and theirs.
     quickest: Option<(Instant, Duration)>,
@@ -220,16 +231,21 @@ impl Worker {
                 Err(RecvTimeoutError::Timeout) => {}
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
-            // Whatever has arrived in the meantime is looked at together, so
-            // that nobody paints a picture that is outdated already.
-            loop {
-                match self.inbox.try_recv() {
-                    Ok(Message::Arrival(arrival)) => self.shelve(arrival),
-                    Ok(Message::Quit) => return,
-                    Err(_) => break,
-                }
+            if !self.unload() || !self.catch_up() {
+                return;
             }
-            self.catch_up();
+        }
+    }
+
+    /// Takes everything that has arrived in the meantime, so that nobody paints a
+    /// picture that is outdated already. Returns whether the show goes on.
+    fn unload(&mut self) -> bool {
+        loop {
+            match self.inbox.try_recv() {
+                Ok(Message::Arrival(arrival)) => self.shelve(arrival),
+                Ok(Message::Quit) => return false,
+                Err(_) => return true,
+            }
         }
     }
 
@@ -280,34 +296,57 @@ impl Worker {
             .position(|arrival| arrival.layer == layer && arrival.number == number)
     }
 
-    /// Decodes everything that can be decoded, and paints the last of it.
-    fn catch_up(&mut self) {
-        let mut painted = false;
+    /// Whether there are pictures that are a lot newer than this one, and too many to
+    /// decode all of them in a moment.
+    fn is_behind(&self, arrival: &Arrival) -> bool {
+        let newest = self.shelf.iter().map(|other| other.time).max();
+        let age = newest.map_or(Duration::ZERO, |time| time.saturating_sub(arrival.time));
+        age > BEHIND && self.effort * self.shelf.len() as u32 > EFFORT
+    }
+
+    /// Decodes everything that can be decoded, and paints the last of it. Returns
+    /// whether the show goes on.
+    fn catch_up(&mut self) -> bool {
+        let mut painted = Instant::now();
         while let Some(place) = self.next() {
             let arrival = self.shelf.swap_remove(place);
+            if !arrival.is_start && self.is_behind(&arrival) {
+                tracing::debug!("this computer cannot keep up with a show");
+                self.last = None;
+                self.shelf.clear();
+                self.lose(Instant::now());
+                break;
+            }
             self.shelf.retain(|other| other.time > arrival.time);
             self.last = Some((arrival.layer, arrival.number, arrival.time));
             self.missing = None;
-            let is_last = self.next().is_none();
-            painted |= self.decode(&arrival, is_last);
-        }
-        if painted {
-            (self.report)(ViewerEvent::Painted);
+            let is_wanted = self.next().is_none() || painted.elapsed() >= PAUSE;
+            if self.decode(&arrival, is_wanted) {
+                painted = Instant::now();
+                (self.report)(ViewerEvent::Painted);
+            }
+            // That may have taken a while.
+            if !self.unload() {
+                return false;
+            }
         }
         self.count();
 
         if self.shelf.is_empty() {
-            return;
+            return true;
         }
         let now = Instant::now();
         let since = *self.missing.get_or_insert(now);
-        let is_overdue = now - since >= PATIENCE || self.shelf.len() > SHELF;
+        let weight: usize = self.shelf.iter().map(|arrival| arrival.data.len()).sum();
+        let is_full = self.shelf.len() > SHELF || weight > WEIGHT;
+        let is_overdue = now - since >= PATIENCE || is_full;
         if is_overdue && self.asked.is_none_or(|asked| now - asked >= AGAIN) {
             self.lose(now);
         }
-        if self.shelf.len() > SHELF {
+        if is_full {
             self.shelf.clear();
         }
+        true
     }
 
     /// Asks for a fresh start.
@@ -317,7 +356,7 @@ impl Worker {
     }
 
     /// Returns whether there is a new picture to look at.
-    fn decode(&mut self, arrival: &Arrival, is_last: bool) -> bool {
+    fn decode(&mut self, arrival: &Arrival, is_wanted: bool) -> bool {
         let begin = Instant::now();
         let format = arrival.format;
         let mut decoder = match self.decoder.take() {
@@ -332,7 +371,7 @@ impl Worker {
                 }
             },
         };
-        let shown = is_last.then_some(arrival.size);
+        let shown = is_wanted.then_some(arrival.size);
         let panicked = || VideoError::Broken("the decoder has panicked".to_owned());
         let result = shielded(|| decoder.decode(&arrival.data, shown));
         let picture = match result.unwrap_or_else(|| Err(panicked())) {
@@ -361,8 +400,10 @@ impl Worker {
         if arrival.is_start {
             self.failures = 0;
         }
+        let spent = begin.elapsed();
+        self.effort = (4 * self.effort + spent) / 5;
         if let Some(mark) = self.history.back_mut() {
-            mark.decoding = begin.elapsed();
+            mark.decoding = spent;
         }
         let Some(picture) = picture else {
             return false;
@@ -561,6 +602,42 @@ mod tests {
             }
         }
         while events.recv_timeout(PATIENCE).unwrap() != ViewerEvent::Painted {}
+    }
+
+    #[test]
+    fn whoever_is_too_slow_skips_a_part() {
+        let (_inbox, messages) = mpsc::channel();
+        let mut worker = Worker {
+            inbox: messages,
+            shared: Arc::default(),
+            report: Box::new(|_| {}),
+            decoder: None,
+            failures: 0,
+            shelf: Vec::new(),
+            last: None,
+            missing: None,
+            asked: None,
+            effort: Duration::from_millis(3),
+            history: VecDeque::new(),
+            quickest: None,
+        };
+        let arrival = |number: u32| Arrival {
+            layer: 0,
+            number,
+            is_start: false,
+            time: Duration::from_millis(16) * number,
+            size: Size::new(2, 2),
+            format: Format::Av1,
+            data: Bytes::new(),
+        };
+        // The network has stood still for a second. That is made up for quickly.
+        worker.shelf = (1..60).map(arrival).collect();
+        assert!(!worker.is_behind(&arrival(0)));
+        // This computer would need more than a second for it.
+        worker.effort = Duration::from_millis(20);
+        assert!(worker.is_behind(&arrival(0)));
+        // A few pictures are no problem.
+        assert!(!worker.is_behind(&arrival(30)));
     }
 
     #[test]

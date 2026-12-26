@@ -135,5 +135,6 @@ When two changes compete, the later one wins. A change to a message that has not
 | Members of a group | 100 |
 | Control message | 4 MiB |
 | Picture of a show | 16 MiB |
+| Pictures of one person that have not arrived completely | 48 MiB |
 
 A client cuts or ignores whatever exceeds them.
