@@ -83,6 +83,14 @@ const PAUSES: [u64; 4] = [2, 8, 2, 20];
 impl Show {
     #[expect(clippy::print_stdout, reason = "that is all it does")]
     fn new(icon: &Path) -> std::io::Result<Self> {
+        struct Nothing;
+        impl raw_window_handle::HasWindowHandle for Nothing {
+            fn window_handle(&self) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+                let view = raw_window_handle::AppKitWindowHandle::new(std::ptr::NonNull::dangling());
+                Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(view.into()) })
+            }
+        }
+        lanlah_desktop::wear(&Nothing, &[picture(512, [80, 200, 140])]);
         let tray = Tray::show(face(COPPER, "LANlah"), |touch| println!("icon: {touch:?}"))?;
         let answered = |answer| println!("notice: {answer:?}");
         let herald = Herald::new(icon.to_owned(), answered)?;

@@ -18,6 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use super::Shade;
+use crate::badge;
 use crate::registry::wide;
 
 /// The number that versions before Windows 10 2004 have for the colours of the frame.
@@ -136,6 +137,7 @@ unsafe extern "system" fn listen(
         WM_ENTERMENULOOP => dye_menus(shade),
         WM_EXITMENULOOP => dye_menus(Shade::default()),
         WM_NCDESTROY => {
+            badge::system::drop_all(window);
             // SAFETY: That is how it was added.
             unsafe { RemoveWindowSubclass(window, Some(listen), LISTENER) };
         }

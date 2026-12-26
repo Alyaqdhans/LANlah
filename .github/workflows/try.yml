@@ -9,16 +9,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025, macos-26]
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo build -p lanlah-desktop --example desk --example frame
+      - run: cargo build -p lanlah-desktop --example desk
       - if: runner.os == 'Windows'
         timeout-minutes: 3
-        run: cargo run -q -p lanlah-desktop --example frame
+        run: cargo run -q -p lanlah-desktop
       - if: runner.os == 'macOS'
         timeout-minutes: 3
         run: bash try/menu.sh
