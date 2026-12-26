@@ -22,6 +22,9 @@ chmod 755 "$app/Contents/MacOS/lanlah"
 sed "s/@VERSION@/$version/g" "$here/Info.plist" > "$app/Contents/Info.plist"
 cp "$root/assets/icon/lanlah.icns" "$app/Contents/Resources/lanlah.icns"
 cp -R "$here/en.lproj" "$here/ar.lproj" "$app/Contents/Resources/"
+cp "$root/LICENSE" "$app/Contents/Resources/LICENSE.txt"
+python3 "$root/packaging/licenses.py" "$app/Contents/Resources/THIRD-PARTY-LICENSES.txt" \
+  aarch64-apple-darwin x86_64-apple-darwin
 plutil -lint "$app/Contents/Info.plist" "$app"/Contents/Resources/*.lproj/InfoPlist.strings
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

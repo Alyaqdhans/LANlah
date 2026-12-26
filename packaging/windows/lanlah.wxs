@@ -56,6 +56,9 @@
           <Component Id="Licence" Guid="*" Win64="yes">
             <File Id="Licence" Source="..\..\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
           </Component>
+          <Component Id="Licences" Guid="*" Win64="yes">
+            <File Id="Licences" Source="$(var.Source)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
+          </Component>
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
@@ -69,6 +72,7 @@
     <Feature Id="Everything" Title="LANlah" Level="1">
       <ComponentRef Id="Program" />
       <ComponentRef Id="Licence" />
+      <ComponentRef Id="Licences" />
       <ComponentRef Id="Start" />
     </Feature>
   </Product>

@@ -38,6 +38,11 @@ impl Meter {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn gauge(&self) -> &Gauge {
+        &self.gauge
+    }
+
     /// How many packets of the given size may be handed over now.
     ///
     /// Call this only while something is waiting: when the answer is not enough

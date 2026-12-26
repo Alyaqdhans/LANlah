@@ -3,13 +3,14 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
+use bytes::Bytes;
 use lanlah_wire::control::Control;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::identity::Identity;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
-use crate::{Config, Event, Farewell, Link, Mesh};
+use crate::{Backlog, Config, Event, Farewell, Link, Mesh, Parcel};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -283,4 +284,93 @@ async fn a_crashed_client_replaces_its_old_connection() {
     again.up().await;
     after.send(&typing(5));
     assert_eq!(again.message().await, typing(5));
+}
+
+/// Two people who are connected.
+async fn acquaintances() -> (Person, Link, Person, Link) {
+    let (first, second) = pair();
+    let (mut a, mut b) = (Person::start(&first), Person::start(&second));
+    a.learn(&b);
+    let (to_b, to_a) = (a.up().await, b.up().await);
+    (a, to_b, b, to_a)
+}
+
+fn picture(number: u32, size: usize) -> Parcel {
+    Parcel {
+        label: Bytes::copy_from_slice(&number.to_le_bytes()),
+        content: vec![number as u8; size].into(),
+    }
+}
+
+async fn next_picture(link: &Link) -> (u32, usize) {
+    let parcel = timeout(PATIENCE, link.receive_parcel())
+        .await
+        .unwrap()
+        .unwrap();
+    let number = u32::from_le_bytes(<[u8; 4]>::try_from(&parcel.label[..]).unwrap());
+    assert!(parcel.content.iter().all(|byte| *byte == number as u8));
+    (number, parcel.content.len())
+}
+
+#[tokio::test]
+async fn pictures_arrive_complete_and_nothing_is_left() {
+    let (_a, to_b, _b, to_a) = acquaintances().await;
+    let size = |number: u32| (number as usize * 7919) % 90_000;
+    for number in 0..200 {
+        to_b.send_picture(1, picture(number, size(number)), number == 0);
+    }
+    assert!(to_b.backlog().bytes > 0);
+    let mut arrived = Vec::new();
+    for _ in 0..200 {
+        let (number, length) = next_picture(&to_a).await;
+        assert_eq!(length, size(number));
+        arrived.push(number);
+    }
+    // Streams can overtake each other a little, but none may be far off.
+    for (place, number) in arrived.iter().enumerate() {
+        assert!(
+            (place as i64 - i64::from(*number)).abs() < 20,
+            "{arrived:?}"
+        );
+    }
+    assert_eq!(to_b.backlog(), Backlog::default());
+    assert!(to_b.rate() > 1e6, "{}", to_b.rate());
+}
+
+#[tokio::test]
+async fn a_fresh_start_overtakes_what_is_outdated() {
+    let (_a, to_b, _b, to_a) = acquaintances().await;
+    for number in 0..40 {
+        to_b.send_picture(1, picture(number, 4_000_000), false);
+    }
+    // Another lane has nothing to do with that.
+    to_b.send_picture(2, picture(50, 1000), false);
+    to_b.send_picture(1, picture(100, 1000), true);
+    let mut arrived = Vec::new();
+    while !(arrived.contains(&50) && arrived.contains(&100)) {
+        arrived.push(next_picture(&to_a).await.0);
+    }
+    assert!(arrived.len() < 30, "{arrived:?}");
+    assert!(!arrived.contains(&39));
+
+    // Nothing is left of a lane that was cleared.
+    for number in 0..40 {
+        to_b.send_picture(1, picture(number, 4_000_000), false);
+    }
+    to_b.clear_pictures(1);
+    to_b.send_picture(1, picture(101, 1000), false);
+    while next_picture(&to_a).await.0 != 101 {}
+    assert_eq!(to_b.backlog(), Backlog::default());
+}
+
+#[tokio::test]
+async fn messages_pass_pictures() {
+    let (_a, to_b, mut b, _to_a) = acquaintances().await;
+    for number in 0..60 {
+        to_b.send_picture(1, picture(number, 4_000_000), false);
+    }
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    to_b.send(&typing(9));
+    assert_eq!(b.message().await, typing(9));
+    assert!(to_b.backlog().bytes > 0, "that was too easy");
 }

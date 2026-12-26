@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/release.yml
+      - .github/actions/**
       - packaging/**
       - crates/lanlah-app/build.rs
       - .cargo/**
@@ -61,6 +62,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/tools
       - run: cargo build --release --locked --package lanlah-app
       - name: Pack
         run: packaging\windows\build.ps1 $env:VERSION dist target\release\lanlah.exe
@@ -83,6 +85,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/tools
       - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - run: cargo build --release --locked --package lanlah-app --target aarch64-apple-darwin --target x86_64-apple-darwin
       - name: Pack
@@ -94,7 +97,10 @@ jobs:
           hdiutil attach -quiet -mountpoint "$RUNNER_TEMP/image" dist/*.dmg
           program="$RUNNER_TEMP/image/LANlah.app/Contents/MacOS/lanlah"
           lipo -archs "$program"
+          # LANlah has to start on systems that do not have this.
+          otool -L "$program" | grep "ScreenCaptureKit.*weak"
           test "$("$program" --version)" = "lanlah $VERSION"
+          test -s "$RUNNER_TEMP/image/LANlah.app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
           hdiutil detach -quiet "$RUNNER_TEMP/image"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -118,8 +124,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the sound library and what makes RPM packages
-        run: sudo apt-get update --quiet && sudo apt-get install --yes --no-install-recommends libasound2-dev rpm
+      - uses: ./.github/actions/tools
+      - name: Install what makes RPM packages
+        run: sudo apt-get install --yes --no-install-recommends rpm
       - run: cargo build --release --locked --package lanlah-app
       - name: Pack
         run: |
@@ -130,6 +137,7 @@ jobs:
         run: |
           sudo apt-get install --yes --no-install-recommends desktop-file-utils appstream ./dist/*.deb
           test "$(lanlah --version)" = "lanlah $VERSION"
+          test -s /usr/share/doc/lanlah/THIRD-PARTY-LICENSES.txt
           desktop-file-validate /usr/share/applications/lanlah.desktop
           appstreamcli validate --no-net /usr/share/metainfo/io.github.alyaqdhans.LANlah.metainfo.xml
           test "$(dist/*.AppImage --appimage-extract-and-run --version)" = "lanlah $VERSION"

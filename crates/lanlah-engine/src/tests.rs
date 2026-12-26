@@ -14,7 +14,8 @@ use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::settings::{Activation, Noise};
 use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
-use crate::{Hardware, Notice, PeerPreferences, Settings, Voices};
+use crate::{Hardware, Label, Notice, PeerPreferences, Scene, Scenery, Settings, Shows, Size};
+use crate::{Surroundings, Target, Viewer, Voices};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -83,8 +84,11 @@ impl Client {
     fn open(home: TempDir, settings: Settings) -> Self {
         let paths = Paths::within(home.path());
         let ears = Arc::<Mutex<Vec<f32>>>::default();
-        let hardware = hardware(&settings.profile.name, &ears);
-        let (engine, mut events) = Engine::start_with(paths, settings.clone(), hardware).unwrap();
+        let surroundings = Surroundings {
+            hardware: hardware(&settings.profile.name, &ears),
+            ..Surroundings::default()
+        };
+        let (engine, mut events) = Engine::start_in(paths, settings.clone(), surroundings).unwrap();
         let Some(Event::Ready(ready)) = events.blocking_recv() else {
             panic!("the first event has to be `Ready`");
         };
@@ -431,9 +435,9 @@ impl Client {
         })
     }
 
-    /// How loud a tone was in the last half second, compared to how loud it is
-    /// hummed.
-    fn hears_tone(&self, name: &str) -> f32 {
+    /// How loud a tone was in the last half second, compared to how loud people
+    /// hum.
+    fn hears_tone(&self, tone: f32) -> f32 {
         let ears = self.ears.lock().unwrap();
         let recent = &ears[ears.len().saturating_sub(24_000)..];
         let mut loudness = 0.0;
@@ -443,7 +447,9 @@ impl Client {
         for piece in pieces {
             let (mut sine, mut cosine) = (0.0, 0.0);
             for (position, sample) in piece.iter().enumerate() {
-                let angle = position as f32 * tone(name) * TAU / 48_000.0;
+                let angle = position as f32 * tone * TAU / 48_000.0;
+                // Fades in and out, so that other tones do not count.
+                let sample = sample * (1.0 - (position as f32 / 2400.0 * TAU).cos());
                 sine += sample * angle.sin();
                 cosine += sample * angle.cos();
             }
@@ -458,7 +464,7 @@ impl Client {
         loop {
             let heard: Vec<(&str, f32)> = ["A", "B", "C"]
                 .into_iter()
-                .map(|name| (name, self.hears_tone(name)))
+                .map(|name| (name, self.hears_tone(tone(name))))
                 .collect();
             let is_right = heard
                 .iter()
@@ -467,6 +473,23 @@ impl Client {
                 return;
             }
             assert!(start.elapsed() < PATIENCE, "expected {names:?}: {heard:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Client {
+    /// Waits until the sound of [`DUNES`] is heard about this loud.
+    fn hears_dunes(&self, loudness: f32) {
+        let start = Instant::now();
+        loop {
+            // The left one of two tones, and the right one, which must not be there.
+            let [left, right] = [525.0, 825.0].map(|tone| self.hears_tone(tone) * 0.2 / 0.05);
+            if (left - loudness).abs() < 0.15 && right < 0.15 {
+                return;
+            }
+            let time = start.elapsed();
+            assert!(time < PATIENCE, "{loudness} is {left}, right {right}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -641,4 +664,212 @@ fn strangers_cannot_join_and_nobody_hears_of_other_conversations() {
         }
         _ => None,
     });
+}
+
+/// Something to show whose pictures can be told apart.
+const DUNES: Target = Target::Scenery(Scene {
+    seed: 0,
+    label: Label::Number,
+    has_storm: false,
+});
+
+impl Client {
+    fn shows(&mut self, accept: impl Fn(&Shows) -> bool) -> Shows {
+        self.wait("a show changing", |event| match event {
+            Event::Shows(shows) if accept(&shows) => Some(*shows),
+            _ => None,
+        })
+    }
+
+    /// Starts to watch somebody and returns who has the pictures.
+    fn watch(&mut self, peer: PeerId, height: u32) -> Arc<Viewer> {
+        self.send(Command::WatchShow(peer, Size::new(height * 16 / 9, height)));
+        let shows = self.shows(|shows| shows.watched.iter().any(|(who, _)| *who == peer));
+        let mut watched = shows.watched.into_iter();
+        watched.find(|(who, _)| *who == peer).unwrap().1
+    }
+}
+
+/// Waits for a picture of this height that is newer than another one, and
+/// returns its number.
+fn next_picture(viewer: &Viewer, height: u32, after: u32) -> u32 {
+    let start = Instant::now();
+    loop {
+        let picture = viewer
+            .picture()
+            .filter(|picture| picture.size().height == height);
+        let number = picture.and_then(|picture| Scenery::read(&picture));
+        if let Some(number) = number.filter(|number| *number > after) {
+            return number;
+        }
+        assert!(start.elapsed() < PATIENCE, "{:?}", viewer.figures());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Three people who take part in the voice of a group.
+fn meeting() -> (Client, Client, Client, ConversationId) {
+    let (mut anna, mut bob, mut carol) = (
+        Client::new("Anna"),
+        Client::new("Bob"),
+        Client::new("Carol"),
+    );
+    anna.meet(&bob);
+    anna.meet(&carol);
+    bob.meet(&carol);
+    for client in [&mut anna, &mut bob, &mut carol] {
+        client.everybody_online(2);
+    }
+    anna.send(Command::CreateGroup {
+        name: "Band".to_owned(),
+        emblem: String::new(),
+        members: vec![bob.me, carol.me],
+    });
+    let group = anna.opened();
+    for client in [&mut bob, &mut carol] {
+        client.conversation(|conversation| conversation.id == group);
+    }
+    for client in [&mut anna, &mut bob, &mut carol] {
+        client.send(Command::JoinVoice(group));
+    }
+    for client in [&mut anna, &mut bob, &mut carol] {
+        client.voices(|voices| voices.own.is_some() && voices.others.len() == 2);
+    }
+    (anna, bob, carol, group)
+}
+
+#[test]
+fn everybody_in_a_voice_can_watch_a_show() {
+    let (mut anna, mut bob, mut carol, group) = meeting();
+    for client in [&mut anna, &mut bob] {
+        client.settings.show.height = 720;
+        client.settings.show.rate = 30;
+        client.send(Command::Configure(Box::new(client.settings.clone())));
+    }
+    anna.send(Command::StartShow(DUNES));
+    let own = anna.shows(|shows| shows.own.is_some()).own.unwrap();
+    assert_eq!(own.conversation, group);
+    let shown = [(anna.me, own)];
+    bob.shows(|shows| shows.others == shown);
+    carol.shows(|shows| shows.others == shown);
+
+    // Everybody gets what fits into the place where they watch.
+    let on_bobs_screen = bob.watch(anna.me, 360);
+    let watching = [bob.me];
+    anna.shows(|shows| shows.audience == watching);
+    let first = next_picture(&on_bobs_screen, 360, 0);
+    next_picture(&on_bobs_screen, 360, first + 10);
+    let on_carols_screen = carol.watch(anna.me, 540);
+    next_picture(&on_carols_screen, 540, first + 10);
+    anna.shows(|shows| shows.audience.len() == 2);
+    bob.send(Command::WatchShow(anna.me, Size::new(9999, 9999)));
+    next_picture(&on_bobs_screen, 720, first);
+    // Whoever did not ask is not disturbed by that for long.
+    next_picture(&on_carols_screen, 720, first);
+
+    // Looking away and leaving both end it.
+    bob.send(Command::LeaveShow(anna.me));
+    bob.shows(|shows| shows.watched.is_empty() && shows.others.len() == 1);
+    let watching = [carol.me];
+    anna.shows(|shows| shows.audience == watching);
+    carol.send(Command::LeaveVoice);
+    carol.shows(|shows| shows.watched.is_empty());
+    anna.shows(|shows| shows.audience.is_empty());
+
+    // Two people can show something at the same time.
+    bob.send(Command::StartShow(DUNES));
+    anna.shows(|shows| shows.others.len() == 1);
+    let on_annas_screen = anna.watch(bob.me, 180);
+    let on_bobs_screen = bob.watch(anna.me, 180);
+    next_picture(&on_annas_screen, 180, 0);
+    next_picture(&on_bobs_screen, 180, 0);
+
+    // A show ends with the voice of whoever shows it.
+    anna.send(Command::LeaveVoice);
+    anna.shows(|shows| shows.own.is_none() && shows.watched.is_empty());
+    bob.shows(|shows| shows.watched.is_empty() && shows.others.is_empty());
+}
+
+#[test]
+fn a_show_is_heard_by_whoever_wants_to() {
+    let (mut anna, mut bob, mut carol, _) = meeting();
+    anna.send(Command::StartShow(DUNES));
+    let has_sound = |has_sound| {
+        move |shows: &Shows| {
+            let mut others = shows.others.iter();
+            others.any(|(_, show)| show.has_sound == has_sound)
+        }
+    };
+    bob.shows(has_sound(true));
+    carol.shows(has_sound(true));
+    // Only whoever watches hears it as well, together with everybody who talks.
+    bob.watch(anna.me, 180);
+    bob.hears_dunes(1.0);
+    bob.hears_only(&["A", "C"]);
+    carol.hears_dunes(0.0);
+    anna.hears_dunes(0.0);
+
+    // Everybody chooses how loud it is. That does not change any voice.
+    let prefer = |show_volume, show_muted| PeerPreferences {
+        show_volume,
+        show_muted,
+        ..PeerPreferences::default()
+    };
+    bob.send(Command::SetPreferences(anna.me, prefer(0.5, false)));
+    bob.hears_dunes(0.5);
+    bob.send(Command::SetPreferences(anna.me, prefer(0.5, true)));
+    bob.hears_dunes(0.0);
+    carol.watch(anna.me, 180);
+    carol.hears_dunes(1.0);
+    bob.send(Command::SetPreferences(anna.me, prefer(1.5, false)));
+    bob.hears_dunes(1.5);
+    bob.hears_only(&["A", "C"]);
+    bob.send(Command::Deafen(true));
+    bob.hears_dunes(0.0);
+    bob.send(Command::Deafen(false));
+    bob.hears_dunes(1.5);
+
+    // It can be switched off and on again while everybody watches.
+    for sound in [false, true] {
+        anna.settings.show.sound = sound;
+        anna.send(Command::Configure(Box::new(anna.settings.clone())));
+        bob.shows(has_sound(sound));
+        let loudness = f32::from(u8::from(sound));
+        carol.hears_dunes(loudness);
+        bob.hears_dunes(loudness * 1.5);
+    }
+    carol.send(Command::LeaveShow(anna.me));
+    carol.hears_dunes(0.0);
+    anna.send(Command::EndShow);
+    bob.hears_dunes(0.0);
+    bob.hears_only(&["A", "C"]);
+    anna.shows(|shows| shows.own.is_none());
+}
+
+#[test]
+fn a_show_survives_a_new_connection() {
+    let (anna, mut bob, chat) = acquaintances();
+    anna.send(Command::JoinVoice(chat));
+    bob.voices(|voices| !voices.calls.is_empty());
+    bob.send(Command::JoinVoice(chat));
+    bob.voices(|voices| voices.own.is_some());
+    anna.send(Command::StartShow(DUNES));
+    bob.shows(|shows| shows.others.len() == 1);
+    let viewer = bob.watch(anna.me, 180);
+    next_picture(&viewer, 180, 0);
+
+    // Whoever crashes finds the show again.
+    std::thread::sleep(Duration::from_secs(5));
+    let mut again = bob.reborn();
+    again.send(Command::OpenDirect(anna.me));
+    again.meet(&anna);
+    again.online(anna.me);
+    drop(bob);
+    again.shows(|shows| shows.others.len() == 1);
+    // Nobody can watch from outside.
+    again.send(Command::WatchShow(anna.me, Size::new(320, 180)));
+    again.send(Command::JoinVoice(chat));
+    again.voices(|voices| voices.own.is_some());
+    let viewer = again.watch(anna.me, 180);
+    next_picture(&viewer, 180, 0);
 }

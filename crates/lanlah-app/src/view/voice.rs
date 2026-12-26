@@ -47,8 +47,13 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
         return None;
     }
     let is_here = app.voice.place() == Some(id);
-    // Many people stand closer together.
-    let letter = if participants.len() > 8 { 42.0 } else { LETTER };
+    // Many people stand closer together, and pictures need the room as well.
+    let has_pictures = is_here && !app.show.hung().is_empty();
+    let letter = if participants.len() > 8 || has_pictures {
+        42.0
+    } else {
+        LETTER
+    };
     let mut people: Vec<Speaker<'a, Message>> = participants
         .iter()
         .map(|one| somebody(app, one, letter))
@@ -125,8 +130,13 @@ fn somebody<'a>(app: &'a App, one: &Participant, letter: f32) -> Speaker<'a, Mes
     let tile = Tile::new(content, Look::letter(colors))
         .on_press_at(move |area| Message::OpenMenu(Menu::Person(peer), Place::Beside(area)))
         .on_menu(move |at| Message::OpenMenu(Menu::Person(peer), Place::At(at)));
+    let content = Column::new()
+        .push(tile)
+        .push(super::show::rolled_up(app, peer))
+        .spacing(6.0)
+        .align_x(ui.start());
     Speaker {
-        content: tile.into(),
+        content: content.into(),
         key: list::key(peer.as_bytes()),
         width,
         loudness: if one.peer == app.me {
@@ -234,12 +244,9 @@ fn controls(app: &App) -> Element<'_, Message> {
         Phrase::LeaveVoice
     };
     let out = icon_button(ui, icons::PHONE_OFF, 38.0).on_press(act(Action::Leave));
-    ui.row([
-        microphone,
-        headphones,
-        tip(ui, out, ui.say(leave), Side::Top),
-    ])
-    .into()
+    let out = tip(ui, out, ui.say(leave), Side::Top);
+    let screen = super::show::switch(app);
+    ui.row([microphone, headphones, screen, out]).into()
 }
 
 /// Where the user is talking, while they are.

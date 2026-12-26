@@ -4,13 +4,16 @@
 //! the list, the line leads from there to what can be changed, and what has to be
 //! confirmed stands at its end.
 
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, Stack, container};
 use iced::{Bottom, Fill};
 use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
-use super::{HEAD, INDENT, field, is_narrow, menus, network_label, sound};
+use super::{HEAD, INDENT, field, is_narrow, menus, network_label, showing, sound};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
 use crate::render::{self, Gpu, GpuKind};
@@ -130,6 +133,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
         Page::Voice => sound::page(app),
+        Page::Show => showing::page(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
         Page::About => about(app),
@@ -768,7 +772,12 @@ fn about(app: &App) -> Sections<'_> {
     };
     let folder = app.paths.data().display().to_string();
     let source = Message::OpenLink(REPOSITORY.to_owned());
-    vec![
+    let licenses = licenses().map(|file| {
+        let name = LICENSES.to_owned();
+        let open = Message::OpenLink(file.display().to_string());
+        row(Phrase::Licenses, name, open)
+    });
+    let mut sections: Sections<'_> = vec![
         head.into(),
         Space::new().height(20.0).into(),
         ui.paragraph(ui.say(Phrase::License), size::BODY, colors.muted)
@@ -776,11 +785,34 @@ fn about(app: &App) -> Sections<'_> {
         Space::new().height(14.0).into(),
         row(Phrase::SourceCode, REPOSITORY.to_owned(), source),
         row(Phrase::DataFolder, folder, Message::OpenDataFolder),
-        heading(ui, Phrase::Thanks, None),
-        ui.paragraph(CREDITS, size::SMALL, colors.muted).into(),
-    ]
+    ];
+    sections.extend(licenses);
+    sections.push(heading(ui, Phrase::Thanks, None));
+    sections.push(ui.paragraph(CREDITS, size::SMALL, colors.muted).into());
+    sections
+}
+
+/// What the packages call the file with the licenses of everything that LANlah is made
+/// of, see `packaging/licenses.py`.
+const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
+
+/// Where that file is, if there is one.
+fn licenses() -> Option<&'static PathBuf> {
+    static FILE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FILE.get_or_init(|| {
+        let program = std::env::current_exe().ok()?;
+        let folder = program.parent()?;
+        // Next to the program on Windows, in its bundle on macOS, and on Linux where
+        // everybody puts such things.
+        ["", "../Resources", "../share/doc/lanlah"]
+            .map(|place| folder.join(place).join(LICENSES))
+            .into_iter()
+            .find(|file| file.is_file())
+    })
+    .as_ref()
 }
 
 /// What others have made. Twemoji asks to be mentioned, the rest deserves it.
 const CREDITS: &str = "\u{2066}IBM Plex (IBM), Kufam (Wael Morcos, Artur Schmal), Noto Emoji \
-     (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, quinn, SQLite, Rust\u{2069}";
+     (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, wgpu, quinn, SQLite, \
+     Opus, WebRTC, libaom, rav1d, Rust\u{2069}";

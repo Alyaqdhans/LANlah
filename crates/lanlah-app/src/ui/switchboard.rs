@@ -81,27 +81,53 @@ pub(crate) struct Track {
     pub(crate) people: Vec<Footing>,
 }
 
+/// The way back below the people who talk, where pictures hang.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Hang {
+    /// Its height.
+    pub(crate) y: f32,
+    /// Where it ends, from the left side of the window.
+    pub(crate) until: f32,
+}
+
+/// Where the line leads.
+#[derive(Clone, Debug, Default)]
+struct Plug {
+    contact: Contact,
+    track: Option<Track>,
+    hang: Option<Hang>,
+}
+
 /// Tells the line where it is plugged in. Whoever draws that place sets it.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Socket(Rc<RefCell<(Contact, Option<Track>)>>);
+pub(crate) struct Socket(Rc<RefCell<Plug>>);
 
 impl Socket {
     /// Plugs the line in.
     pub(crate) fn set(&self, contact: Contact) {
-        self.0.borrow_mut().0 = contact;
+        self.0.borrow_mut().contact = contact;
     }
 
     /// Leads the line along the top of the page as well.
     pub(crate) fn lay(&self, track: Track) {
-        self.0.borrow_mut().1 = Some(track);
+        self.0.borrow_mut().track = Some(track);
+    }
+
+    /// Leads it back from there, so that something can hang from it.
+    pub(crate) fn hang(&self, hang: Hang) {
+        self.0.borrow_mut().hang = Some(hang);
     }
 
     fn contact(&self) -> Contact {
-        self.0.borrow().0.clone()
+        self.0.borrow().contact.clone()
     }
 
     fn track(&self) -> Option<Track> {
-        self.0.borrow().1.clone()
+        self.0.borrow().track.clone()
+    }
+
+    fn hung(&self) -> Option<Hang> {
+        self.0.borrow().hang
     }
 }
 
@@ -172,6 +198,9 @@ struct State {
     laid: Spring,
     /// How much of the track above the page has been laid.
     raised: Spring,
+    /// Where pictures hang, and how much of the way there has been laid.
+    hang: Option<Hang>,
+    back: Spring,
     /// How far the line swings below everybody.
     swings: HashMap<u64, Spring>,
     /// When a tune began.
@@ -331,13 +360,24 @@ impl<Message> Switchboard<'_, Message> {
             .into_iter()
             .map(place)
             .collect();
-        let whole = Path::through(&corners, BEND);
-        let Some(end) = corners.last().filter(|_| whole.length() > 1.0) else {
+        // The part people stand on ends where the line turns back.
+        let Some(&end) = corners.last() else {
             return;
         };
-        let laid = whole.length() * state.raised.value();
+        let front = Path::through(&corners, BEND);
+        if front.length() < 1.0 {
+            return;
+        }
+        let mut whole = front.clone();
+        let mut laid = front.length() * state.raised.value();
+        if let Some(hang) = state.hang.filter(|_| state.back.value() > 0.001) {
+            let mut corners = corners.clone();
+            corners.extend([Point::new(end.x, hang.y), Point::new(hang.until, hang.y)]);
+            whole = Path::through(&corners, BEND);
+            laid += (whole.length() - front.length()).max(0.0) * state.back.value();
+        }
         // Its last part is straight, so distances can be counted from the end.
-        let distance = |x: f32| whole.length() - (end.x - x).abs();
+        let distance = |x: f32| front.length() - (end.x - x).abs();
         let mut swinging: Vec<(f32, f32, f32)> = track
             .people
             .iter()
@@ -379,6 +419,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             track: None,
             laid: Spring::at(0.0, GLIDE),
             raised: Spring::at(0.0, GLIDE),
+            hang: None,
+            back: Spring::at(0.0, GLIDE),
             swings: HashMap::new(),
             tune: None,
             cut: Spring::at(if self.connection.is_cut { 1.0 } else { 0.0 }, GLIDE),
@@ -508,6 +550,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             state.raised.jump(0.0);
         }
         state.raised.aim(if track.is_some() { 1.0 } else { 0.0 });
+        // Where pictures hang is remembered until the line has been taken back.
+        let hang = self.socket.hung().filter(|_| track.is_some());
+        state.back.aim(if hang.is_some() { 1.0 } else { 0.0 });
+        if track.is_none() {
+            state.back.jump(0.0);
+        }
+        state.hang = hang.or(state.hang);
         let people = track.iter().flat_map(|track| &track.people);
         let mut swings = HashMap::new();
         let mut plays = false;
@@ -534,6 +583,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
 
         let is_moving = state.laid.is_moving()
             || state.raised.is_moving()
+            || state.back.is_moving()
             || state.cut.is_moving()
             || !state.running.is_empty();
         let is_swinging = is_loud || state.swings.values().any(Spring::is_moving);
@@ -549,6 +599,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         let seconds = state.pace.tick(*now);
         state.laid.step(seconds);
         state.raised.step(seconds);
+        state.back.step(seconds);
         state.cut.step(seconds);
         for swing in state.swings.values_mut() {
             swing.step(seconds);

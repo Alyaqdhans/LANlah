@@ -14,3 +14,6 @@ rustflags = ["-C", "target-cpu=x86-64-v2"]
 
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "target-cpu=x86-64-v2"]
+
+[env]
+CMAKE_TOOLCHAIN_FILE = { value = ".cargo/libraries.cmake", relative = true }

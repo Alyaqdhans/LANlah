@@ -1,0 +1,19 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: LANlah
+Source: https://github.com/Alyaqdhans/LANlah
+
+Files: *
+Copyright: 2026 Alyaqdhans
+License: GPL-3.0-or-later
+ LANlah is free software: you can redistribute it and/or modify it under the terms
+ of the GNU General Public License as published by the Free Software Foundation,
+ either version 3 of the License, or (at your option) any later version.
+ .
+ It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+ without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+ PURPOSE. See the GNU General Public License for more details.
+ .
+ On Debian systems, the full text is in /usr/share/common-licenses/GPL-3.
+Comment:
+ The program contains many other free programs. Their licenses are in
+ /usr/share/doc/lanlah/THIRD-PARTY-LICENSES.txt.

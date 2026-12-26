@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use quinn_proto::RttEstimator;
 use quinn_proto::congestion::{Controller, ControllerFactory};
+use tokio::sync::Notify;
 
 /// Packets that may always be on their way.
 const LEAST: f64 = 3.0;
@@ -30,7 +31,7 @@ const INITIAL: f64 = 16.0;
 /// The largest window. Nobody can fill more.
 const MOST: f64 = 64.0 * 1024.0 * 1024.0;
 /// How long packets may wait in queues.
-const TARGET: f64 = 0.0025;
+const TARGET: f64 = 0.002;
 /// A slow network needs longer for every single packet. The time for this many
 /// is added.
 const TARGET_PACKETS: f64 = 1.5;
@@ -38,6 +39,13 @@ const TARGET_PACKETS: f64 = 1.5;
 const TARGET_MOST: f64 = 0.01;
 /// A queue of this many seconds is not left alone until the next review.
 const ALARMING: f64 = 0.06;
+/// Wireless and mobile networks hold packets up now and then, but some of them always
+/// get through at once. In a queue, all of them wait. So only this share counts of what
+/// the average packet needs longer than the quickest one of a round.
+const UNEVEN: f64 = 0.5;
+/// Nobody else is blamed for a queue of less than this many seconds. It may be that of
+/// others who keep it short as well, and it would become long if everybody did that.
+const SUSPICIOUS: f64 = 0.015;
 /// The largest delay that is put down to how a network works.
 const USUAL_MOST: f64 = 0.03;
 /// The window is reviewed after a round trip and this many seconds, so that
@@ -45,6 +53,8 @@ const USUAL_MOST: f64 = 0.03;
 const ROUND: f64 = 0.02;
 /// The shortest time is forgotten after this long, because routes change.
 const MEMORY: Duration = Duration::from_secs(10);
+/// How long the average rate looks back, in seconds.
+const LOOK_BACK: f64 = 0.4;
 /// How strongly the window shrinks when the queue is too long.
 const YIELD: f64 = 0.7;
 /// The smallest share that is left of the window after a single step.
@@ -77,6 +87,10 @@ pub(crate) struct Figures {
     pub(super) window: f64,
     /// Bytes per second that do not make the queue longer.
     pub(super) rate: f64,
+    /// Bytes per second that arrive while the queue is as long as it is now.
+    real: f64,
+    /// The same, averaged over the last while.
+    average: f64,
     /// Share of all this that may be used for files.
     pub(super) patient: f64,
     /// Bytes that were on their way at the time of the last news.
@@ -93,9 +107,15 @@ pub(crate) struct Figures {
     waiting: Option<Urgency>,
 }
 
+impl Figures {
+    /// Bytes per second that did not make the queue longer lately.
+    pub(crate) const fn average_rate(&self) -> f64 {
+        self.average
+    }
+}
+
 /// How soon something has to arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-#[cfg_attr(not(test), expect(dead_code, reason = "files come with version 0.4.0"))]
 pub(crate) enum Urgency {
     /// It takes what nobody else needs.
     Patient,
@@ -105,18 +125,26 @@ pub(crate) enum Urgency {
 
 /// Where [`Steady`] and the [`Meter`](super::Meter) of a connection meet.
 #[derive(Debug, Default)]
-pub(crate) struct Gauge(Mutex<Figures>);
+pub(crate) struct Gauge {
+    figures: Mutex<Figures>,
+    /// Told about news from the network.
+    bell: Notify,
+}
 
 impl Gauge {
     fn with<T>(&self, run: impl FnOnce(&mut Figures) -> T) -> T {
-        run(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        run(&mut self.figures.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Waits for the next news from the network.
+    pub(super) fn news(&self) -> impl Future<Output = ()> {
+        self.bell.notified()
     }
 
     pub(crate) fn read(&self) -> Figures {
         self.with(|figures| *figures)
     }
 
-    #[cfg(test)]
     pub(super) fn spend(&self, bytes: usize, in_flight: u64) {
         self.with(|figures| {
             figures.spent += bytes as u64;
@@ -124,7 +152,6 @@ impl Gauge {
         });
     }
 
-    #[cfg(test)]
     pub(super) fn want(&self, urgency: Urgency) {
         self.with(|figures| figures.waiting = figures.waiting.max(Some(urgency)));
     }
@@ -220,17 +247,21 @@ impl Trouble {
     /// Two times that differ by less than this are the same.
     const ALIKE: f64 = 0.85;
 
-    /// Notes how the last round went. Returns whether sending less has only led
-    /// to less being received, but not to a shorter queue.
-    fn is_foreign(&mut self, trip: f64, rate: f64) -> bool {
+    /// Notes how long packets take, and how much arrives.
+    fn note(&mut self, trip: f64, rate: f64) {
         if self.trip < Self::ALIKE * trip {
             self.trip = trip;
             self.rate = rate;
-            return false;
+        } else {
+            self.trip = self.trip.max(trip);
+            self.rate = self.rate.max(rate);
         }
-        self.trip = self.trip.max(trip);
-        self.rate = self.rate.max(rate);
-        trip > Self::ALIKE * self.trip && rate < 0.6 * self.rate
+    }
+
+    /// Whether sending less has only led to less being received, but not to a
+    /// shorter queue: even the quickest packet of a round finds a long one.
+    fn is_foreign(&self, shortest: f64, rate: f64) -> bool {
+        shortest > Self::ALIKE * self.trip && rate < 0.6 * self.rate
     }
 }
 
@@ -253,6 +284,10 @@ struct Steady {
     usual: f64,
     /// Average time there and back, in seconds.
     average: f64,
+    /// How long packets have waited at least in the last two rounds, in seconds.
+    queue: f64,
+    /// The same for the last round alone.
+    last: f64,
     /// When a queue was found to be the work of somebody else.
     foreign: Option<Instant>,
     /// Until when a rival is taken for granted.
@@ -264,6 +299,8 @@ struct Steady {
     /// Bytes that were lost and that were sent recently.
     lost: f64,
     total: f64,
+    /// When the average rate was updated.
+    averaged: Option<Instant>,
     gauge: Arc<Gauge>,
 }
 
@@ -281,12 +318,15 @@ impl Steady {
             trouble: None,
             usual: 0.0,
             average: 0.0,
+            queue: 0.0,
+            last: 0.0,
             foreign: None,
             rival: None,
             braked: None,
             latest: None,
             lost: 0.0,
             total: 0.0,
+            averaged: None,
             gauge,
         };
         steady.set(INITIAL * mtu);
@@ -311,9 +351,12 @@ impl Steady {
         let rate = self.window / (self.lowest() + self.target());
         let window = self.window.min(LEAP * self.peak.max(INITIAL * self.mtu));
         let patient = self.patient;
+        let (lowest, target) = (self.lowest(), self.target());
+        let queue = self.queue;
         self.gauge.with(|figures| {
             figures.window = window;
             figures.rate = rate;
+            figures.real = self.window / (lowest + target.max(queue));
             figures.patient = patient;
         });
     }
@@ -322,7 +365,8 @@ impl Steady {
     fn review(&mut self, now: Instant) {
         let round = std::mem::replace(&mut self.round, Round::new(now));
         let trip = round.trips.as_secs_f64() / f64::from(round.packets.max(1));
-        let queue = (trip - self.lowest()).max(0.0);
+        let shortest = round.shortest.as_secs_f64().min(trip);
+        let queue = (shortest + UNEVEN * (trip - shortest) - self.lowest()).max(0.0);
         let rate = round.delivered as f64 / (now - round.since).as_secs_f64();
         let (spent, waiting, peak) = self.gauge.with(|figures| {
             figures.queue = Duration::from_secs_f64(queue);
@@ -333,12 +377,15 @@ impl Steady {
             )
         });
         self.peak = (0.95 * self.peak).max(peak as f64);
+        self.queue = queue.min(self.last);
+        self.last = queue;
         if spent == 0 {
             // Nothing large is being sent, so there is nothing to decide. What
             // is measured now shows how the network usually behaves.
             self.trouble = None;
             self.growth = GROWTH_MOST;
-            self.usual = (self.average - self.lowest() - TARGET).clamp(0.0, USUAL_MOST);
+            let usual = UNEVEN * (self.average - self.lowest()) - TARGET;
+            self.usual = usual.clamp(0.0, USUAL_MOST);
             self.set(self.window.max(INITIAL * self.mtu));
             return;
         }
@@ -382,11 +429,12 @@ impl Steady {
             self.growth = GROWTH;
             let window = self.window;
             let trouble = self.trouble.get_or_insert(Trouble { window, trip, rate });
+            trouble.note(trip, rate);
             // Nobody can send less than next to nothing.
             let is_least = window <= LEAST * self.mtu;
-            if trouble.is_foreign(trip, rate) || is_least {
+            if (is_least || trouble.is_foreign(shortest, rate)) && queue > SUSPICIOUS {
                 let window = trouble.window;
-                self.usual = (trip - round.shortest.as_secs_f64()).min(USUAL_MOST);
+                self.usual = (trip - shortest).min(USUAL_MOST);
                 self.blame_others(now, round.shortest, window, waiting);
             } else {
                 let share = 1.0 - YIELD * (queue - target) / queue;
@@ -424,7 +472,8 @@ impl Steady {
             let time = (now - self.round.since).as_secs_f64();
             let rate = self.round.delivered as f64 / time.max(ROUND);
             let window = self.window;
-            self.trouble.get_or_insert(Trouble { window, trip, rate });
+            let trouble = self.trouble.get_or_insert(Trouble { window, trip, rate });
+            trouble.note(trip, rate);
             self.growth = GROWTH;
             self.set(self.window.min(rate * self.lowest()));
             self.braked = Some(now);
@@ -484,10 +533,17 @@ impl Controller for Steady {
         _app_limited: bool,
         _largest_packet_num_acked: Option<u64>,
     ) {
+        let passed = self
+            .averaged
+            .replace(now)
+            .map(|before| now.saturating_duration_since(before).as_secs_f64());
         self.gauge.with(|figures| {
             figures.in_flight = in_flight;
             figures.news += 1;
+            let share = passed.map_or(1.0, |passed| 1.0 - (-passed / LOOK_BACK).exp());
+            figures.average += share * (figures.real - figures.average);
         });
+        self.gauge.bell.notify_one();
         self.brake(now);
         if self
             .round

@@ -10,13 +10,16 @@ mod command;
 mod event;
 mod files;
 mod paths;
+mod route;
 pub mod settings;
+mod shows;
 mod voice;
 
 #[cfg(test)]
 mod tests;
 
 use std::io;
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -31,6 +34,10 @@ pub use lanlah_net::{Network, NetworkKind, Quality};
 pub use lanlah_store::{
     Content, Conversation, Entry, Kind, Original, PeerPreferences, Preview, Quote, Reaction,
 };
+pub use lanlah_video::{
+    Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,
+    Source, Target, VideoError, Viewer, can_show, choose, has_dialog,
+};
 pub use lanlah_wire as wire;
 
 pub use crate::command::{Command, Part};
@@ -38,8 +45,10 @@ pub use crate::event::{Connection, Event, Notice, Person, Ready};
 pub use crate::files::{Lock, load_settings};
 pub use crate::paths::Paths;
 pub use crate::settings::Settings;
+pub use crate::shows::{Bell, Shows};
 pub use crate::voice::Voices;
 
+use crate::shows::Theatre;
 use crate::voice::Switchboard;
 
 /// Version of the application, as shown to other people.
@@ -72,6 +81,15 @@ pub enum StartError {
     Audio(#[from] AudioError),
 }
 
+/// What an engine finds around it.
+#[derive(Clone, Debug, Default)]
+pub struct Surroundings {
+    /// What records and plays.
+    pub hardware: Hardware,
+    /// Rings whenever there is a new picture of a show.
+    pub bell: Bell,
+}
+
 /// A running client.
 #[derive(Debug)]
 pub struct Engine {
@@ -91,18 +109,18 @@ impl Engine {
         paths: Paths,
         settings: Settings,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
-        Self::start_with(paths, settings, Hardware::Real)
+        Self::start_in(paths, settings, Surroundings::default())
     }
 
-    /// Like [`Engine::start`], but with a choice of what records and plays.
+    /// Like [`Engine::start`], but in other surroundings.
     ///
     /// # Errors
     ///
     /// Fails when the stored data or the network cannot be used.
-    pub fn start_with(
+    pub fn start_in(
         paths: Paths,
         settings: Settings,
-        hardware: Hardware,
+        surroundings: Surroundings,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
         let identity = files::load_identity(&paths.identity())?;
         let store = Store::open(&paths.history(), identity.peer())?;
@@ -121,14 +139,19 @@ impl Engine {
 
         let (commands, queue) = mpsc::unbounded_channel();
         let (events, receiver) = mpsc::unbounded_channel();
+        let Surroundings { hardware, bell } = surroundings;
         let voices = Switchboard::new(identity.peer(), &settings, hardware, events.clone())?;
+        let (stage, cues) = mpsc::unbounded_channel();
+        let audio = Arc::clone(voices.audio());
+        let sound = settings.show.to_sound();
+        let theatre = Theatre::new(events.clone(), stage, bell, audio, sound);
         let actor = actor::Actor::new(
-            identity, store, &people, settings, paths, mesh, voices, events,
+            identity, store, &people, settings, paths, mesh, voices, theatre, events,
         );
         let thread = std::thread::Builder::new()
             .name("lanlah-engine".to_owned())
             .spawn(move || {
-                runtime.block_on(actor.run(queue, arrivals));
+                runtime.block_on(actor.run(queue, arrivals, cues));
                 runtime.shutdown_timeout(Duration::from_secs(1));
             })?;
         let engine = Self {

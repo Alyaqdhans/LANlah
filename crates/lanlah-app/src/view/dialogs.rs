@@ -10,7 +10,7 @@ use iced::{Fill, Shrink};
 use lanlah_engine::Person;
 use lanlah_engine::wire::id::PeerId;
 
-use super::{availability_text, field, nothing, standing};
+use super::{availability_text, field, nothing, showing, standing};
 use crate::app::dialog::{Action, Dialog};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message};
 use crate::ui::controls::{button, lined, word};
@@ -29,6 +29,9 @@ const PEOPLE: f32 = 288.0;
 const SIDE: f32 = 28.0;
 
 pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
+    if let Dialog::Show { catalogue, offers } = dialog {
+        return showing::picker(app, catalogue.as_ref().map(|_| offers.as_slice()));
+    }
     let ui = &app.ui;
     let body = Column::new();
     let (title, body, submit) = match dialog {
@@ -72,6 +75,8 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                 .push(inset(ui.hint(Phrase::NicknameHint)));
             (Phrase::Nickname, body, Phrase::Save)
         }
+        // It has no foot, because choosing is all there is to do.
+        Dialog::Show { .. } => (Phrase::WhatToShow, body, Phrase::ShowSomething),
         Dialog::Confirm(question) => {
             let (title, text, submit) = question.phrases();
             let text = ui.paragraph(ui.say(text), size::BODY, ui.colors.muted);

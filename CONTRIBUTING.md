@@ -10,7 +10,13 @@ Thank you for wanting to help. Bug reports, ideas, translations and code are all
 
 ## Setting up
 
-You need [Rust](https://rustup.rs), which picks the right version by itself, [CMake](https://cmake.org), and a C compiler: the Visual Studio Build Tools on Windows, the Command Line Tools on macOS, `build-essential` and `libasound2-dev` on Debian and Ubuntu.
+You need [Rust](https://rustup.rs), which picks the right version by itself, [CMake](https://cmake.org), [NASM](https://nasm.us), Perl, and a C compiler:
+
+- **Windows:** the Visual Studio Build Tools. Perl comes with Git; `C:\Program Files\Git\usr\bin` has to be in the `PATH`
+- **macOS:** the Command Line Tools, and `brew install cmake nasm`
+- **Debian and Ubuntu:** `sudo apt install build-essential cmake nasm libasound2-dev`
+
+The first build takes a few minutes, because it builds the video encoder as well.
 
 ```sh
 cargo run                                                    # start LANlah
@@ -30,7 +36,9 @@ cargo test --workspace --all-features
 
 If you changed something on screen, look at it in English and Arabic, light and dark, and in a small window. [`scripts/tour.py`](scripts/tour.py) walks through all screens and takes pictures. [The design](docs/design.md) explains the rules everything on screen follows.
 
-GitHub runs all of this again on Windows, macOS and Linux.
+If you changed something about the network, voices or shows, [`scripts/meeting.py`](scripts/meeting.py) holds meetings of real clients in slow networks and says who would complain. It needs Linux and the rights of an administrator, so a virtual machine is a good place for it.
+
+GitHub runs everything except for the meetings again on Windows, macOS and Linux.
 
 ## Conventions
 
@@ -44,4 +52,4 @@ GitHub runs all of this again on Windows, macOS and Linux.
 
 Work on a version happens on its branch, `release/0.2.0` for example. When its milestone is complete, the branch is merged into `main` and tagged `v0.2.0`. The tag builds all packages and publishes them. The branch stays.
 
-By contributing you agree that your work is published under the [MIT license](LICENSE), and to treat others as described in the [code of conduct](CODE_OF_CONDUCT.md).
+By contributing you agree that your work is published under the [GNU General Public License](LICENSE), version 3 or any later version, and to treat others as described in the [code of conduct](CODE_OF_CONDUCT.md).

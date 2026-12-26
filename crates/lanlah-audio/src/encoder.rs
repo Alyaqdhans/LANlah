@@ -3,12 +3,21 @@
 use bytes::Bytes;
 use opus::{Application, Bitrate, Channels, Signal};
 
-use crate::{BLOCK, RATE};
+use crate::RATE;
 
 /// The largest packet that is ever made.
 const LARGEST: usize = 1000;
 
-/// A piece of a voice, ready to be sent.
+/// What is encoded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// Somebody who talks, with one channel.
+    Voice,
+    /// Whatever a computer plays, left and right in turns.
+    Everything,
+}
+
+/// A piece of a sound, ready to be sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Packet {
     /// Counts the packets.
@@ -24,7 +33,9 @@ pub struct Packet {
 /// Turns samples into small packets.
 pub(crate) struct Encoder {
     opus: opus::Encoder,
-    /// Samples per packet.
+    /// How many samples there are for every moment.
+    channels: usize,
+    /// Moments per packet.
     length: usize,
     /// Samples that do not fill a packet yet.
     waiting: Vec<f32>,
@@ -36,15 +47,21 @@ pub(crate) struct Encoder {
 }
 
 impl Encoder {
-    pub(crate) fn new(bitrate: u32, length: usize) -> Result<Self, opus::Error> {
-        let mut opus = opus::Encoder::new(RATE, Channels::Mono, Application::Voip)?;
-        opus.set_signal(Signal::Voice)?;
+    pub(crate) fn new(kind: Kind, bitrate: u32, length: usize) -> Result<Self, opus::Error> {
+        let (channels, application, signal) = match kind {
+            Kind::Voice => (Channels::Mono, Application::Voip, Signal::Voice),
+            Kind::Everything => (Channels::Stereo, Application::Audio, Signal::Auto),
+        };
+        let mut opus = opus::Encoder::new(RATE, channels, application)?;
+        opus.set_signal(signal)?;
         opus.set_complexity(10)?;
         opus.set_bitrate(Bitrate::Bits(bitrate as i32))?;
+        let channels = channels as usize;
         Ok(Self {
             opus,
+            channels,
             length,
-            waiting: Vec::with_capacity(length),
+            waiting: Vec::with_capacity(length * channels),
             time: 0,
             number: 0,
             kind: 0,
@@ -63,12 +80,12 @@ impl Encoder {
     }
 
     /// Adds a block that was recorded at the given time.
-    pub(crate) fn push(&mut self, time: u32, block: &[f32; BLOCK], send: &mut impl FnMut(Packet)) {
+    pub(crate) fn push(&mut self, time: u32, block: &[f32], send: &mut impl FnMut(Packet)) {
         if self.waiting.is_empty() {
             self.time = time;
         }
         self.waiting.extend_from_slice(block);
-        if self.waiting.len() >= self.length {
+        if self.waiting.len() >= self.length * self.channels {
             self.encode(send);
         }
     }
@@ -76,7 +93,7 @@ impl Encoder {
     /// Ends what was said. Two packets say so, because one could get lost.
     pub(crate) fn pause(&mut self, send: &mut impl FnMut(Packet)) {
         if !self.waiting.is_empty() {
-            self.waiting.resize(self.length, 0.0);
+            self.waiting.resize(self.length * self.channels, 0.0);
             self.encode(send);
         }
         for _ in 0..2 {
@@ -98,9 +115,10 @@ impl Encoder {
                 self.kind = data[0];
                 self.send(Bytes::copy_from_slice(&data[..size]), send);
             }
-            Err(error) => tracing::warn!(%error, "a voice could not be encoded"),
+            Err(error) => tracing::warn!(%error, "a sound could not be encoded"),
         }
-        self.time = self.time.wrapping_add(self.waiting.len() as u32);
+        let length = self.waiting.len() / self.channels;
+        self.time = self.time.wrapping_add(length as u32);
         self.waiting.clear();
     }
 

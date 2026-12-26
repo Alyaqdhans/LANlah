@@ -153,6 +153,34 @@ phrases! {
     MicrophoneTrouble: "The microphone does not work", "الميكروفون لا يعمل";
     SpeakersTrouble: "The speakers do not work", "السماعات لا تعمل";
 
+    // Shows
+    Watch: "Watch", "شاهد";
+    StopWatching: "Stop watching", "إيقاف المشاهدة";
+    WhatToShow: "What do you want to show?", "ماذا تريد أن تعرض؟";
+    ShowSomething: "Show a screen or a window", "اعرض شاشة أو نافذة";
+    ShowSomethingElse: "Show something else or change how", "غيّر ما تعرضه أو جودته";
+    ScreenNumber: "Screen {a}", "الشاشة {a}";
+    NothingToShow: "Looking for screens and windows", "جارٍ البحث عن الشاشات والنوافذ";
+    ShowingNeedsMore: "Showing something needs macOS 14 or newer", "العرض يتطلب macOS 14 أو أحدث";
+    ChooseThere: "Choose a screen or a window", "اختيار شاشة أو نافذة";
+    StopShowing: "Stop showing", "إيقاف العرض";
+    ShowsScreen: "Shows a screen", "يعرض شاشته";
+    ShowsWindow: "Shows a window", "يعرض نافذة";
+    NobodyWatches: "Nobody watches yet", "لا أحد يشاهد بعد";
+    FillScreen: "Fill the screen", "ملء الشاشة";
+    LeaveFullScreen: "Back to the window", "العودة إلى النافذة";
+    ShowNumbers: "How well it arrives", "جودة الوصول";
+    DetachShow: "In a window of its own", "في نافذة مستقلة";
+    AttachShow: "Bring it back", "إعادته إلى مكانه";
+    StayOnTop: "Keep it in front", "إبقاؤه في المقدمة";
+    NotOnTop: "Do not keep it in front", "عدم إبقائه في المقدمة";
+    HearShow: "Hear it", "سماع العرض";
+    SilenceShow: "Do not hear it", "كتم صوت العرض";
+    VolumeOfShow: "Volume of what is shown", "مستوى صوت العرض";
+    ShowIsSilent: "Others see it, but they cannot hear it", "يرى الآخرون العرض لكنهم لا يسمعونه";
+    PerSecond: "{a} per second", "{a} في الثانية";
+    ShowFailed: "This cannot be shown any more", "لم يعد عرض هذا ممكنًا";
+
     // What happened in a group
     CreatedByYou: "You created the group", "أنشأت المجموعة";
     CreatedBy: "{a} created the group", "أنشأ {a} المجموعة";
@@ -246,9 +274,30 @@ phrases! {
     PageAppearance: "Look", "المظهر";
     PageChat: "Chat", "الدردشة";
     PageVoice: "Voice", "الصوت";
+    PageShow: "Showing", "العرض";
     PageGraphics: "Graphics", "الرسومات";
     PageNetwork: "Network", "الشبكة";
     PageAbout: "About", "حول";
+
+    // How others see the own screen
+    ShowFocus: "Good for", "الأنسب لـ";
+    ShowFocusHint: "Automatic keeps every letter sharp, and changes over when everything moves, as in games",
+        "الوضع التلقائي يُبقي كل حرف واضحًا، ويتحول عندما يتحرك كل شيء كما في الألعاب";
+    FocusText: "Text", "النصوص";
+    FocusMotion: "Movement", "الحركة";
+    ShowHeight: "Height at most", "أقصى ارتفاع";
+    ShowHeightHint: "Whoever watches gets no more than fits into their window", "لا يصل إلى المشاهد أكثر مما تتسع له نافذته";
+    AsItIs: "As it is", "كما هو";
+    ShowRate: "Pictures per second at most", "أقصى عدد صور في الثانية";
+    ShowBitrate: "Megabits per second at most", "أقصى ميغابت في الثانية";
+    ShowBitrateHint: "For each viewer. Less is used where the network has no room for more",
+        "لكل مشاهد، ويُستخدم أقل من ذلك عندما لا تتسع الشبكة لأكثر";
+    ShowPointer: "Show the mouse pointer", "إظهار مؤشر الفأرة";
+    ShowSound: "Let others hear it as well", "إسماع الآخرين صوته أيضًا";
+    ShowSoundHint: "The whole computer, or only the window you show. Never the voices of others",
+        "صوت الجهاز كله، أو صوت النافذة المعروضة فقط، دون أصوات الآخرين";
+    ShowSoundBitrate: "Kilobits per second of the sound", "كيلوبت في الثانية للصوت";
+    WithSound: "With its sound", "مع الصوت";
     MicrophoneTitle: "Microphone", "الميكروفون";
     SpeakersTitle: "Speakers", "السماعات";
     UsualDevice: "The one the system uses", "الجهاز الذي يستخدمه النظام";
@@ -393,7 +442,8 @@ phrases! {
     KindLoopback: "This computer", "هذا الحاسوب";
     Version: "Version", "الإصدار";
     SourceCode: "Source code", "الشيفرة المصدرية";
-    License: "Free software under the MIT license", "برنامج حر برخصة MIT";
+    Licenses: "Licenses of everything inside", "رخص كل ما بداخله";
+    License: "Free software under the GNU GPL, version 3 or later", "برنامج حر برخصة GNU GPL، الإصدار 3 أو ما بعده";
     DataFolder: "Data folder", "مجلد البيانات";
     OpenFolder: "Open", "فتح";
     Thanks: "Made with", "صُنع بمساعدة";
@@ -433,6 +483,7 @@ pub(crate) fn duration(seconds: u64) -> String {
 pub(crate) enum Counted {
     Members,
     Online,
+    Viewers,
     NewMessages,
     Minutes,
     Hours,
@@ -456,6 +507,16 @@ impl Counted {
                     "{} على الخط",
                     "{} على الخط",
                     "{} على الخط",
+                ],
+            ),
+            Self::Viewers => (
+                ["1 watches", "{} watch"],
+                [
+                    "شخص واحد يشاهد",
+                    "شخصان يشاهدان",
+                    "{} أشخاص يشاهدون",
+                    "{} شخصًا يشاهدون",
+                    "{} شخص يشاهدون",
                 ],
             ),
             Self::NewMessages => (

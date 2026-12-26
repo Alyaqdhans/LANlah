@@ -229,28 +229,29 @@ fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
     let colors = &ui.colors;
     let peer = person.id;
     let preferences = &person.preferences;
-    let percent = if preferences.muted {
-        0.0
-    } else {
-        (preferences.volume * 100.0).round()
+    let title = |phrase, percent: f32| {
+        let line = |text: String| Line::new(text).size(size::SMALL).color(colors.muted);
+        let name = line(ui.say(phrase).to_owned()).fill(ui.start());
+        let value = line(i18n::isolate(&format!("{percent:.0} %")));
+        ui.row([name.into(), value.into()])
     };
-    let title = ui.row([
-        Line::new(ui.say(Phrase::VolumeOf))
-            .color(colors.muted)
-            .size(size::SMALL)
-            .fill(ui.start())
-            .into(),
-        Line::new(i18n::isolate(&format!("{percent:.0} %")))
-            .size(size::SMALL)
-            .color(colors.muted)
-            .into(),
-    ]);
+    let percent = (preferences.voice() * 100.0).round();
     let slider = Slider::new(ui, 0.0..=200.0, 5.0, percent, move |percent| {
         Message::Voice(Action::Volume(peer, percent as u16))
     })
     .usual(100.0)
     .width(Fill);
-    let mut content = Column::new().push(title).push(slider);
+    let mut content = Column::new()
+        .push(title(Phrase::VolumeOf, percent))
+        .push(slider);
+    if app.show.is_watched(peer)
+        && let Some(percent) = super::show::loudness(app, peer)
+    {
+        let slider = super::show::volume(app, peer).map(|slider| slider.width(Fill));
+        content = content
+            .push(title(Phrase::VolumeOfShow, percent))
+            .push(slider);
+    }
     content = content.extend(
         super::voice::numbers(app, peer)
             .into_iter()

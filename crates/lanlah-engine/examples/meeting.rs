@@ -1,0 +1,445 @@
+//! One participant of a meeting, without a window, for measurements.
+//!
+//! ```text
+//! cargo run -p lanlah-engine --example meeting -- \
+//!     <folder> <number> <count> <who shows> <begin> <seconds> [network]
+//! ```
+//!
+//! Everybody is a program of its own, so each of them can be given a network that is as
+//! slow as wanted. `scripts/meeting.py` does that and prints how it went. The one with
+//! the number 0 brings all of them together in a group. They join its voice, in which
+//! everybody ticks like a clock, and watch whatever others show. Some seconds of all
+//! that are measured, beginning at a certain time (in seconds since 1970): how late
+//! ticks are heard, and how old pictures are when they can be seen.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::error::Error;
+use std::f64::consts::TAU;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use lanlah_engine::settings::{Activation, Noise};
+use lanlah_engine::wire::id::{ConversationId, PeerId};
+use lanlah_engine::{Command, Engine, Event, Format, Hardware, Kind, Label, Paths, Planes};
+use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Samples per second.
+const RATE: f64 = 48_000.0;
+/// Seconds between two ticks of somebody, and how long one of them is.
+const BEAT: f64 = 0.5;
+const TICK: f64 = 0.02;
+/// Samples that are looked at together to hear a tick: 5 ms.
+const WINDOW: usize = 240;
+/// How loud a tick is, and how loud it has to be to be heard.
+const LOUD: f64 = 0.4;
+const AUDIBLE: f64 = 0.15;
+/// Milliseconds after which a picture is not old, but unreadable.
+const NONSENSE: u32 = 10_000;
+/// How high pictures are, and how many megabits per second they may have. They are small
+/// enough for one computer to play all roles, and still fill any line.
+const HEIGHT: u16 = 360;
+const MEGABITS: u16 = 12;
+/// How long participants stay after the measurement, so that nobody misses the end.
+const GOODBYE: f64 = 2.0;
+
+/// Seconds since 1970.
+fn seconds() -> f64 {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH);
+    time.map_or(0.0, |time| time.as_secs_f64())
+}
+
+/// The sound of somebody's ticks.
+const fn pitch(number: usize) -> f64 {
+    1100.0 + 400.0 * number as f64
+}
+
+/// What others hear of somebody.
+struct Clockwork {
+    number: usize,
+    count: usize,
+}
+
+impl Clockwork {
+    /// Seconds since the last tick at a certain time.
+    fn since(&self, time: f64) -> f64 {
+        // Nobody ticks at the same time as somebody else.
+        (time - BEAT * self.number as f64 / self.count as f64).rem_euclid(BEAT)
+    }
+
+    fn sound(&self, time: f64) -> f64 {
+        let since = self.since(time);
+        if since < TICK {
+            (since * pitch(self.number) * TAU).sin() * LOUD
+        } else {
+            0.0
+        }
+    }
+}
+
+/// How loud a pitch is in a few samples.
+fn loudness(samples: &[f32], pitch: f64) -> f64 {
+    let (mut sine, mut cosine) = (0.0, 0.0);
+    for (place, sample) in samples.iter().enumerate() {
+        let (s, c) = (place as f64 / RATE * pitch * TAU).sin_cos();
+        sine += f64::from(*sample) * s;
+        cosine += f64::from(*sample) * c;
+    }
+    2.0 * f64::hypot(sine, cosine) / samples.len() as f64
+}
+
+/// Listens for the ticks of everybody else.
+struct Listener {
+    /// Whom to listen for, and when they were heard last.
+    others: Vec<(Clockwork, f64)>,
+    /// How late every tick was, in milliseconds, by who it was.
+    late: BTreeMap<usize, Vec<f64>>,
+    samples: Vec<f32>,
+    /// When it is measured.
+    from: f64,
+    until: f64,
+}
+
+impl Listener {
+    fn new(meeting: &Meeting) -> Self {
+        let others = (0..meeting.count).filter(|number| *number != meeting.number);
+        let count = meeting.count;
+        Self {
+            others: others
+                .map(|number| (Clockwork { number, count }, 0.0))
+                .collect(),
+            late: BTreeMap::new(),
+            samples: Vec::new(),
+            from: meeting.from,
+            until: meeting.until,
+        }
+    }
+
+    fn hear(&mut self, block: &[f32]) {
+        // The time at which the first of the samples is played that were left over.
+        let start = seconds() - self.samples.len() as f64 / RATE;
+        self.samples.extend(block.iter().step_by(2));
+        let windows = self.samples.len() / WINDOW;
+        let (all, _) = self.samples.as_chunks::<WINDOW>();
+        for (number, window) in all.iter().enumerate() {
+            let time = start + (number * WINDOW) as f64 / RATE;
+            for (clockwork, heard) in &mut self.others {
+                // The same tick is not heard twice.
+                let is_new = time - *heard > BEAT / 2.0;
+                if is_new && loudness(window, pitch(clockwork.number)) > AUDIBLE {
+                    *heard = time;
+                    let late = clockwork.since(time);
+                    if (self.from..self.until).contains(&(time - late)) {
+                        let all = self.late.entry(clockwork.number).or_default();
+                        all.push(late * 1000.0);
+                    }
+                }
+            }
+        }
+        self.samples.drain(..windows * WINDOW);
+    }
+}
+
+/// Watches what somebody shows.
+struct Spectator {
+    viewer: Arc<Viewer>,
+    seen: Option<Arc<Planes>>,
+    /// How old every picture was in milliseconds, and when it could be seen.
+    pictures: Vec<(f64, f64)>,
+    /// How much of it arrived in every second.
+    megabits: Vec<f64>,
+}
+
+impl Spectator {
+    fn look(&mut self) {
+        let Some(picture) = self.viewer.picture() else {
+            return;
+        };
+        let is_seen = |seen: &Arc<Planes>| Arc::ptr_eq(seen, &picture);
+        if self.seen.as_ref().is_some_and(is_seen) {
+            return;
+        }
+        // With few bits, a storm makes labels unreadable now and then.
+        let age = Scenery::read(&picture).map(Scenery::since);
+        if let Some(age) = age.filter(|age| *age < NONSENSE) {
+            self.pictures.push((f64::from(age), seconds()));
+        }
+        self.seen = Some(picture);
+    }
+}
+
+/// The value below which a share of all values is.
+fn share(values: &[f64], share: f64) -> f64 {
+    let mut values = values.to_vec();
+    values.sort_by(f64::total_cmp);
+    let place = (values.len() as f64 * share) as usize;
+    let last = values.len().saturating_sub(1);
+    values.get(place.min(last)).copied().unwrap_or(f64::NAN)
+}
+
+fn average(values: &[f64]) -> f64 {
+    values.iter().sum::<f64>() / values.len().max(1) as f64
+}
+
+struct Meeting {
+    number: usize,
+    count: usize,
+    shows: BTreeSet<usize>,
+    from: f64,
+    until: f64,
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let [folder, number, count, shows, begin, length, rest @ ..] = arguments.as_slice() else {
+        return Err(
+            "usage: meeting <folder> <number> <count> <who shows> <begin> <seconds>".into(),
+        );
+    };
+    let from: f64 = begin.parse()?;
+    let meeting = Meeting {
+        number: number.parse()?,
+        count: count.parse()?,
+        shows: shows.split(',').filter_map(|n| n.parse().ok()).collect(),
+        from,
+        until: from + length.parse::<f64>()?,
+    };
+    let listener = Arc::new(Mutex::new(Listener::new(&meeting)));
+    let settings = meeting.settings(rest.first())?;
+    let surroundings = meeting.surroundings(&listener);
+    let paths = Paths::within(Path::new(folder));
+    paths.create()?;
+    let (engine, events) = Engine::start_in(paths, settings, surroundings)?;
+    let mut participant = Participant {
+        meeting,
+        engine,
+        events,
+        people: HashMap::new(),
+        has_invited: false,
+        voices: 0,
+        spectators: HashMap::new(),
+        asked: BTreeSet::new(),
+        receptions: BTreeMap::new(),
+    };
+    participant.attend();
+    participant.report(&listener.lock().unwrap_or_else(PoisonError::into_inner))?;
+    participant.engine.quit();
+    Ok(())
+}
+
+impl Meeting {
+    /// Whether it is being measured at the moment.
+    fn is_measured(&self) -> bool {
+        (self.from..self.until).contains(&seconds())
+    }
+
+    fn settings(&self, network: Option<&String>) -> Result<Settings, Box<dyn Error>> {
+        let mut settings = Settings::default();
+        settings.profile.name = self.number.to_string();
+        settings.network.ignored = lanlah_net::attached()?
+            .into_iter()
+            .map(|attached| attached.name)
+            .filter(|name| network.is_some_and(|network| network != name))
+            .collect();
+        // Nothing may change the ticks.
+        settings.voice.activation = Activation::Always;
+        settings.voice.noise = Noise::Kept;
+        settings.voice.echo = false;
+        settings.voice.level = false;
+        settings.show.height = HEIGHT;
+        settings.show.bitrate = MEGABITS;
+        Ok(settings)
+    }
+
+    /// A microphone that ticks, and speakers that somebody listens to.
+    fn surroundings(&self, listener: &Arc<Mutex<Listener>>) -> Surroundings {
+        let own = Clockwork {
+            number: self.number,
+            count: self.count,
+        };
+        let ears = Arc::clone(listener);
+        Surroundings {
+            hardware: Hardware::Imagined {
+                microphone: Arc::new(move |block: &mut [f32]| {
+                    let start = seconds();
+                    for (place, sample) in block.iter_mut().enumerate() {
+                        *sample = own.sound(start + place as f64 / RATE) as f32;
+                    }
+                }),
+                speakers: Arc::new(move |block: &[f32]| {
+                    let mut listener = ears.lock().unwrap_or_else(PoisonError::into_inner);
+                    listener.hear(block);
+                }),
+            },
+            ..Surroundings::default()
+        }
+    }
+}
+
+/// Everything somebody experiences in a meeting.
+struct Participant {
+    meeting: Meeting,
+    engine: Engine,
+    events: UnboundedReceiver<Event>,
+    /// The numbers of the others.
+    people: HashMap<PeerId, usize>,
+    has_invited: bool,
+    /// How many took part in the voice at the same time.
+    voices: usize,
+    spectators: HashMap<PeerId, Spectator>,
+    asked: BTreeSet<(PeerId, u32)>,
+    /// How well the voices of others arrived in every second: how many milliseconds
+    /// were held back, and how many percent were made up.
+    receptions: BTreeMap<usize, Vec<(f64, f64)>>,
+}
+
+impl Participant {
+    fn attend(&mut self) {
+        let mut noted = seconds();
+        while seconds() < self.meeting.until + GOODBYE {
+            while let Ok(event) = self.events.try_recv() {
+                self.handle(event);
+            }
+            for spectator in self.spectators.values_mut() {
+                spectator.look();
+            }
+            if self.meeting.is_measured() && seconds() - noted > 1.0 {
+                noted = seconds();
+                for spectator in self.spectators.values_mut() {
+                    let bits = spectator.viewer.figures().bits;
+                    spectator.megabits.push(f64::from(bits) / 1e6);
+                }
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::Person(person) if person.connection.is_some() => {
+                if let Ok(number) = person.profile.name.parse() {
+                    self.people.insert(person.id, number);
+                }
+                let is_complete = self.people.len() == self.meeting.count - 1;
+                if self.meeting.number == 0 && is_complete && !self.has_invited {
+                    self.has_invited = true;
+                    self.engine.send(Command::CreateGroup {
+                        name: "Meeting".to_owned(),
+                        emblem: String::new(),
+                        members: self.people.keys().copied().collect(),
+                    });
+                }
+            }
+            Event::Conversation(conversation) => {
+                let is_group = matches!(conversation.kind, Kind::Group { .. });
+                if is_group && conversation.joined && self.voices == 0 {
+                    self.voices = 1;
+                    self.join(conversation.id);
+                }
+            }
+            Event::Voices(voices) => {
+                self.voices = self.voices.max(1 + voices.others.len());
+            }
+            Event::Shows(shows) => self.watch(*shows),
+            Event::Receptions(receptions) if self.meeting.is_measured() => {
+                for (peer, reception) in receptions {
+                    if let Some(number) = self.people.get(&peer) {
+                        let buffer = reception.buffer.as_secs_f64() * 1000.0;
+                        let invented = f64::from(reception.invented) * 100.0;
+                        let all = self.receptions.entry(*number).or_default();
+                        all.push((buffer, invented));
+                    }
+                }
+            }
+            Event::Notice(notice) => eprintln!("{notice:?}"),
+            _ => {}
+        }
+    }
+
+    fn join(&self, conversation: ConversationId) {
+        self.engine.send(Command::JoinVoice(conversation));
+        if self.meeting.shows.contains(&self.meeting.number) {
+            let scene = Scene {
+                seed: self.meeting.number as u32,
+                label: Label::Time,
+                has_storm: true,
+            };
+            let show = Command::StartShow(Target::Scenery(scene));
+            self.engine.send(show);
+        }
+    }
+
+    fn watch(&mut self, shows: Shows) {
+        for (peer, show) in &shows.others {
+            if self.asked.insert((*peer, show.id)) {
+                let height = u32::from(HEIGHT);
+                let room = Size::new(height * 16 / 9, height);
+                self.engine.send(Command::WatchShow(*peer, room));
+            }
+        }
+        for (peer, viewer) in shows.watched {
+            self.spectators.entry(peer).or_insert_with(|| Spectator {
+                viewer,
+                seen: None,
+                pictures: Vec::new(),
+                megabits: Vec::new(),
+            });
+        }
+    }
+
+    /// Writes down how it went.
+    fn report(&self, listener: &Listener) -> Result<(), Box<dyn Error>> {
+        let Meeting {
+            count, from, until, ..
+        } = self.meeting;
+        if self.voices < count {
+            return Err(format!("only {} of {count} took part", self.voices).into());
+        }
+        let expected = (until - from) / BEAT;
+        for (other, _) in &listener.others {
+            let late = listener.late.get(&other.number);
+            let late = late.map_or(&[][..], Vec::as_slice);
+            let receptions = self.receptions.get(&other.number);
+            let (buffers, invented): (Vec<_>, Vec<_>) =
+                receptions.into_iter().flatten().copied().unzip();
+            println!(
+                "voice {} heard {} of {expected} ms {:.0} {:.0} {:.0} buffer {:.0} invented {:.2}",
+                other.number,
+                late.len(),
+                share(late, 0.5),
+                share(late, 0.95),
+                share(late, 0.99),
+                average(&buffers),
+                average(&invented),
+            );
+        }
+        for (peer, spectator) in &self.spectators {
+            let is_measured = |(_, time): &&(f64, f64)| (from..until).contains(time);
+            let pictures = spectator.pictures.iter().filter(is_measured);
+            let (ages, times): (Vec<_>, Vec<_>) = pictures.copied().unzip();
+            let gaps = times.windows(2).map(|pair| (pair[1] - pair[0]) * 1000.0);
+            let figures = spectator.viewer.figures();
+            println!(
+                "show {} rate {:.1} ms {:.0} {:.0} {:.0} gap {:.0} megabits {:.2} \
+                 size {} {} format {}",
+                self.people.get(peer).ok_or("a stranger shows something")?,
+                ages.len() as f64 / (until - from),
+                share(&ages, 0.5),
+                share(&ages, 0.95),
+                share(&ages, 0.99),
+                gaps.fold(0.0, f64::max),
+                average(&spectator.megabits),
+                figures.size.width,
+                figures.size.height,
+                figures.format.map_or("none", Format::name),
+            );
+        }
+        let others = |number: &&usize| **number != self.meeting.number;
+        if self.spectators.len() < self.meeting.shows.iter().filter(others).count() {
+            return Err("not every show could be watched".into());
+        }
+        Ok(())
+    }
+}

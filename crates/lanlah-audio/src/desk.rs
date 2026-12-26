@@ -5,21 +5,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::cleaner::{Cleaner, Cleaning};
-use crate::encoder::Encoder;
+use crate::encoder::{Encoder, Kind};
 use crate::gate::Gate;
 use crate::limiter::Limiter;
 use crate::meter::{Meter, decibels};
-use crate::speaker::Speaker;
-use crate::{Activation, BLOCK, Key, Level, Packet, Reception, Sound};
+use crate::speaker::{Speaker, Track, Who};
+use crate::{Activation, BLOCK, Key, Level, Mix, Packet, Reception, SILENCE, Sound};
 
 /// Blocks that are remembered while nobody talks. A voice is only recognised
 /// after it has begun, and nobody should miss that.
 const REMEMBERED: usize = 5;
 /// How long one hears oneself later during a test.
 const TEST_DELAY: usize = 60;
-
-/// Identifies a person.
-pub type Who = u64;
 
 /// How voices are recorded and played.
 #[derive(Clone, Debug, PartialEq)]
@@ -99,8 +96,8 @@ pub(crate) struct Desk {
     /// Blocks one is about to hear oneself say.
     test: Option<VecDeque<[f32; BLOCK]>>,
 
-    speakers: HashMap<Who, Speaker>,
-    volumes: HashMap<Who, f32>,
+    speakers: HashMap<Track, Speaker>,
+    volumes: HashMap<Track, f32>,
     playing: Vec<(Sound, usize)>,
     sounds: HashMap<Sound, Arc<[f32]>>,
     limiter: Limiter,
@@ -111,7 +108,7 @@ impl Desk {
         Ok(Self {
             cleaner: Cleaner::new(settings.cleaning),
             gate: Gate::default(),
-            encoder: Encoder::new(settings.bitrate, settings.samples())?,
+            encoder: Encoder::new(Kind::Voice, settings.bitrate, settings.samples())?,
             clock: 0,
             remembered: VecDeque::with_capacity(REMEMBERED + 1),
             own: Meter::default(),
@@ -153,23 +150,23 @@ impl Desk {
         self.test.is_some()
     }
 
-    pub(crate) fn set_volume(&mut self, who: Who, volume: f32) {
-        self.volumes.insert(who, volume);
-        if let Some(speaker) = self.speakers.get_mut(&who) {
+    pub(crate) fn set_volume(&mut self, track: Track, volume: f32) {
+        self.volumes.insert(track, volume);
+        if let Some(speaker) = self.speakers.get_mut(&track) {
             speaker.set_volume(volume);
         }
     }
 
-    pub(crate) fn receive(&mut self, who: Who, session: u32, packet: &Packet) {
-        let volume = self.volumes.get(&who).copied().unwrap_or(1.0);
+    pub(crate) fn receive(&mut self, track: Track, session: u32, packet: &Packet) {
+        let volume = self.volumes.get(&track).copied().unwrap_or(1.0);
         self.speakers
-            .entry(who)
-            .or_insert_with(|| Speaker::new(volume, self.settings.buffer))
+            .entry(track)
+            .or_insert_with(|| Speaker::new(track, volume, self.settings.buffer))
             .receive(session, packet);
     }
 
-    pub(crate) fn remove(&mut self, who: Who) {
-        self.speakers.remove(&who);
+    pub(crate) fn remove(&mut self, track: Track) {
+        self.speakers.remove(&track);
     }
 
     pub(crate) fn start(&mut self, sound: Sound) {
@@ -253,18 +250,19 @@ impl Desk {
     }
 
     /// Mixes the next block for the speakers.
-    pub(crate) fn play(&mut self) -> [f32; BLOCK] {
-        let mut mix = [0.0; BLOCK];
+    pub(crate) fn play(&mut self) -> Mix {
+        let mut mix = SILENCE;
         for speaker in self.speakers.values_mut() {
             speaker.play(&mut mix);
         }
         if self.is_deafened {
-            mix.fill(0.0);
+            mix = SILENCE;
         }
         for (sound, position) in &mut self.playing {
             let samples = &self.sounds[sound];
-            for sample in &mut mix {
-                *sample += samples.get(*position).copied().unwrap_or_default();
+            for moment in &mut mix {
+                let sample = samples.get(*position).copied().unwrap_or_default();
+                *moment = moment.map(|sum| sum + sample);
                 *position += 1;
                 if sound.goes_on() {
                     *position %= samples.len();
@@ -277,34 +275,32 @@ impl Desk {
             && test.len() > TEST_DELAY
             && let Some(block) = test.pop_front()
         {
-            for (sample, own) in mix.iter_mut().zip(block) {
-                *sample += own;
+            for (moment, own) in mix.iter_mut().zip(block) {
+                *moment = moment.map(|sum| sum + own);
             }
             test.truncate(2 * TEST_DELAY);
         }
-        for sample in &mut mix {
+        for sample in mix.as_flattened_mut() {
             *sample *= self.settings.volume;
         }
         self.limiter.run(&mut mix);
-        self.cleaner.hear(&mix);
+        self.cleaner
+            .hear(&mix.map(|[left, right]| f32::midpoint(left, right)));
         mix
     }
 
     /// How loud everybody is.
     pub(crate) fn levels(&self) -> (Level, Vec<(Who, Level)>) {
-        let others = self
-            .speakers
-            .iter()
-            .map(|(who, speaker)| (*who, speaker.level()))
-            .collect();
-        (self.own.level(), others)
+        let others = self.speakers.iter();
+        let others = others.filter_map(|(track, speaker)| Some((track.voice()?, speaker.level())));
+        (self.own.level(), others.collect())
     }
 
     /// How well everybody was received since this was asked for last.
     pub(crate) fn receptions(&mut self) -> Vec<(Who, Reception)> {
-        self.speakers
-            .iter_mut()
-            .map(|(who, speaker)| (*who, speaker.reception()))
+        let others = self.speakers.iter_mut();
+        others
+            .filter_map(|(track, speaker)| Some((track.voice()?, speaker.reception())))
             .collect()
     }
 }
@@ -338,6 +334,15 @@ mod tests {
                 (state as f32 / u32::MAX as f32 * 2.0 - 1.0) * loudness
             })
         }
+    }
+
+    /// What the left ear hears. Voices are in the middle.
+    fn left(mix: &Mix) -> [f32; BLOCK] {
+        assert!(
+            mix.iter()
+                .all(|[left, right]| left.to_bits() == right.to_bits())
+        );
+        mix.map(|[left, _]| left)
     }
 
     /// Settings that leave the sound alone.
@@ -378,11 +383,11 @@ mod tests {
                 });
                 way.retain(|(time, packet)| {
                     if *time <= now {
-                        receiver.receive(1, 1, packet);
+                        receiver.receive(Track::Voice(1), 1, packet);
                     }
                     *time > now
                 });
-                receiver.play()
+                left(&receiver.play())
             })
             .collect()
     }
@@ -463,8 +468,10 @@ mod tests {
                     ..plain()
                 });
             }
-            from.record(voice(), &mut |packet| to.receive(1, 1, &packet));
-            heard.push(to.play());
+            from.record(voice(), &mut |packet| {
+                to.receive(Track::Voice(1), 1, &packet);
+            });
+            heard.push(left(&to.play()));
         }
         let quiet = heard[100..].iter().filter(|b| decibels(b) < -30.0).count();
         assert!(quiet < 25, "{quiet} blocks are missing");
@@ -597,11 +604,13 @@ mod tests {
             let mut from = desk(plain());
             let mut voice = tone(200.0 + who as f32 * 90.0, 0.6);
             for _ in 0..40 {
-                from.record(voice(), &mut |packet| to.receive(who, 1, &packet));
+                from.record(voice(), &mut |packet| {
+                    to.receive(Track::Voice(who), 1, &packet);
+                });
             }
         }
         for _ in 0..40 {
-            assert!(to.play().iter().all(|sample| sample.abs() <= 0.96));
+            assert!(left(&to.play()).iter().all(|sample| sample.abs() <= 0.96));
         }
     }
 

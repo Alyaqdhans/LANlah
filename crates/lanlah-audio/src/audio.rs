@@ -7,12 +7,12 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
-use crate::desk::{Desk, Settings, Who};
+use crate::desk::{Desk, Settings};
 use crate::devices::{
     Attendant, Choice, Devices, Hardware, News, Order, Side, Sink, Source, Trouble, Wish,
 };
 use crate::resample::Resampler;
-use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, key, priority};
+use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who, key, priority};
 
 /// Time between two reports about how loud everybody is.
 const LEVELS: Duration = Duration::from_millis(50);
@@ -57,9 +57,9 @@ enum Message {
     Deafen(bool),
     Press(bool),
     Test(bool),
-    Receive(Who, u32, Packet),
-    Remove(Who),
-    Volume(Who, f32),
+    Receive(Track, u32, Packet),
+    Remove(Track),
+    Volume(Track, f32),
     Start(Sound),
     Stop(Sound),
     Source(Option<Source>),
@@ -183,21 +183,21 @@ impl Audio {
         self.tell(Message::Test(is_testing));
     }
 
-    /// Takes a piece of the voice of somebody else. A new session means that
+    /// Takes a piece of what is heard of somebody else. A new session means that
     /// the numbers in the packets start again.
-    pub fn receive(&self, who: Who, session: u32, packet: Packet) {
-        // Voices are held back for a while anyway, so nobody has to wake up.
-        self.send(Message::Receive(who, session, packet));
+    pub fn receive(&self, track: Track, session: u32, packet: Packet) {
+        // Sounds are held back for a while anyway, so nobody has to wake up.
+        self.send(Message::Receive(track, session, packet));
     }
 
-    /// Forgets the voice of somebody who left.
-    pub fn remove(&self, who: Who) {
-        self.tell(Message::Remove(who));
+    /// Forgets a voice or the sound of a show that is over.
+    pub fn remove(&self, track: Track) {
+        self.tell(Message::Remove(track));
     }
 
-    /// Changes how loud somebody is. 1 leaves the voice as it is.
-    pub fn set_volume(&self, who: Who, volume: f32) {
-        self.tell(Message::Volume(who, volume));
+    /// Changes how loud something is. 1 leaves it as it is.
+    pub fn set_volume(&self, track: Track, volume: f32) {
+        self.tell(Message::Volume(track, volume));
     }
 
     /// Plays a sound.
@@ -233,13 +233,14 @@ struct Worker {
     orders: Sender<Order>,
     report: Report,
     source: Option<(Source, Resampler)>,
-    sink: Option<(Sink, Resampler)>,
+    /// Both sides are converted on their own.
+    sink: Option<(Sink, [Resampler; 2])>,
     /// Samples as they come from the microphone.
     raw: Vec<f32>,
     /// Samples at the usual rate that do not fill a block yet.
     heard: Vec<f32>,
-    /// Samples at the rate of the speakers.
-    ready: Vec<f32>,
+    /// Samples at the rate of the speakers, for both sides.
+    ready: [Vec<f32>; 2],
     /// Blocks that wait in addition, because the speakers have run dry.
     spare: usize,
     shortages: u32,
@@ -262,7 +263,7 @@ impl Worker {
             sink: None,
             raw: Vec::new(),
             heard: Vec::new(),
-            ready: Vec::new(),
+            ready: <_>::default(),
             spare: 0,
             shortages: 0,
             wish: Wish::default(),
@@ -319,9 +320,9 @@ impl Worker {
             }
             Message::Press(is_held) => desk.is_key_held = is_held,
             Message::Test(is_testing) => desk.set_testing(is_testing),
-            Message::Receive(who, session, packet) => desk.receive(who, session, &packet),
-            Message::Remove(who) => desk.remove(who),
-            Message::Volume(who, volume) => desk.set_volume(who, volume),
+            Message::Receive(track, session, packet) => desk.receive(track, session, &packet),
+            Message::Remove(track) => desk.remove(track),
+            Message::Volume(track, volume) => desk.set_volume(track, volume),
             Message::Start(sound) => desk.start(sound),
             Message::Stop(sound) => desk.stop(sound),
             Message::Source(source) => {
@@ -335,8 +336,8 @@ impl Worker {
                 self.spare = 0;
                 self.shortages = 0;
                 self.sink = sink.map(|sink| {
-                    let resampler = Resampler::new(RATE, sink.rate);
-                    (sink, resampler)
+                    let resamplers = [(); 2].map(|()| Resampler::new(RATE, sink.rate));
+                    (sink, resamplers)
                 });
             }
             // Ends the loop before it gets here.
@@ -377,7 +378,7 @@ impl Worker {
 
     /// Prepares what the speakers will take next.
     fn play(&mut self) {
-        let Some((sink, resampler)) = &mut self.sink else {
+        let Some((sink, resamplers)) = &mut self.sink else {
             return;
         };
         let shortages = sink.shortages.load(Ordering::Relaxed);
@@ -391,12 +392,15 @@ impl Worker {
         let wanted = 2 * (period + self.spare * block);
         let size = sink.samples.buffer().capacity();
         while size - sink.samples.slots() < wanted.min(size - 4 * block) {
-            self.ready.clear();
-            resampler.process(&self.desk.play(), &mut self.ready);
-            for sample in &self.ready {
+            let mix = self.desk.play();
+            for (side, resampler) in resamplers.iter_mut().enumerate() {
+                self.ready[side].clear();
+                resampler.process(&mix.map(|moment| moment[side]), &mut self.ready[side]);
+            }
+            for (left, right) in self.ready[0].iter().zip(&self.ready[1]) {
                 // There is room, as was just checked.
-                let _ = sink.samples.push(*sample);
-                let _ = sink.samples.push(*sample);
+                let _ = sink.samples.push(*left);
+                let _ = sink.samples.push(*right);
             }
         }
     }
@@ -483,7 +487,7 @@ mod tests {
                 if let Event::Packet(packet) = event
                     && let Some(other) = &*other.lock().expect("nobody panics")
                 {
-                    other.receive(1, 1, packet);
+                    other.receive(Track::Voice(1), 1, packet);
                 }
             })
             .expect("threads can be started");

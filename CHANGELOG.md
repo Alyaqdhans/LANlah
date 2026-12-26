@@ -2,6 +2,22 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0
+
+Show each other something.
+
+- Everybody in a voice can show a screen or a window, with its sound, and several people can do that at once
+- Letters stay sharp and games stay fluent: LANlah notices what is shown, and encodes it with the processor or the graphics adapter, in the newest format that everybody who watches can show (AV1, HEVC or H.264)
+- Everybody gets as much as their connection can carry. Whoever can carry far less than the others gets a lighter version. Voices always go first
+- What others show hangs from the line like a projection screen. Pull the rod to make it larger, push it up to stop watching. It can also fill the screen, or have a window of its own that stays in front of a game
+- How loud a show is for you, and in numbers how well it arrives
+- Choosing works the way every system wants it: a list with small pictures on Windows and X11, the dialog of the desktop on Wayland, and on macOS 14 and later the window of the system, for which LANlah needs no permission
+- A page in the settings for how good shows are at most
+- Voices come on time where several people use the same wireless network, and when a connection suddenly gets slower
+- LANlah is under the GNU General Public License now, version 3 or any later version. Whoever passes it on has to pass on the source code as well, so it stays open for good. Older versions keep the MIT license
+- The licenses of all other programs inside LANlah come with it, see the settings
+- For contributors: building needs NASM and Perl now
+
 ## 0.2.1
 
 More ways to install.

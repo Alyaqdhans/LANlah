@@ -2,9 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use lanlah_engine::Command;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::MAX_NAME;
+use lanlah_engine::{Catalogue, Command, Offer};
 
 use crate::ui::field::Draft;
 use crate::ui::i18n::Phrase;
@@ -36,6 +36,13 @@ pub(crate) enum Dialog {
     AddAddress { address: Draft },
     /// Give somebody another name.
     Nickname { peer: PeerId, name: Draft },
+    /// Show a screen or a window to everybody in the voice.
+    Show {
+        /// Looks for what there is as long as it exists. Some systems show a dialog of
+        /// their own instead.
+        catalogue: Option<Catalogue>,
+        offers: Vec<Offer>,
+    },
     /// Make sure.
     Confirm(Question),
 }
@@ -139,7 +146,7 @@ impl Dialog {
             | Self::EditGroup { name, .. }
             | Self::Nickname { name, .. }
             | Self::AddAddress { address: name } => Some(name),
-            Self::AddPeople { .. } | Self::Confirm(_) => None,
+            Self::AddPeople { .. } | Self::Show { .. } | Self::Confirm(_) => None,
         }
     }
 
@@ -165,6 +172,7 @@ impl Dialog {
             Self::AddPeople { members, .. } => !members.is_empty(),
             Self::AddAddress { address } => is_address(&address.text()),
             Self::Nickname { .. } | Self::Confirm(_) => true,
+            Self::Show { .. } => false,
         }
     }
 }

@@ -10,13 +10,15 @@ mod home;
 mod menus;
 mod post;
 mod settings;
+mod show;
+mod showing;
 mod sidebar;
 mod sound;
 mod voice;
 mod welcome;
 
 use iced::widget::{Column, Space, Stack, container};
-use iced::{Color, Fill, Shrink};
+use iced::{Color, Fill, Shrink, window};
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
@@ -24,6 +26,7 @@ use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 use crate::app::chat::Chat;
 use crate::app::{App, FieldName, Menu, Message, Tone};
 use crate::ui::controls::raised;
+use crate::ui::easel::Easel;
 use crate::ui::field::Field;
 use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Phrase};
@@ -45,8 +48,25 @@ const COLUMN: f32 = 44.0;
 /// Distance between the line and the text on the page.
 const INDENT: f32 = 36.0;
 
-/// The whole window.
-pub(crate) fn root(app: &App) -> Element<'_, Message> {
+/// Everything in a window.
+pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
+    let content = if window == app.window {
+        everything(app)
+    } else {
+        // It is closed in a moment if there is nothing to be seen any more.
+        show::own_window(app, window).unwrap_or_else(|| Space::new().into())
+    };
+    #[cfg(feature = "remote")]
+    let content = Element::new(crate::remote::Puppet::new(
+        content,
+        window,
+        window == app.window,
+    ));
+    Easel::new(content).into()
+}
+
+/// Everything in the main window.
+fn everything(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let main = if app.is_new() {
         welcome::view(app)
@@ -66,22 +86,23 @@ pub(crate) fn root(app: &App) -> Element<'_, Message> {
     if let Some((menu, place)) = &app.menu {
         layers.push(menus::view(app, menu, *place));
     }
+    if let Some(cinema) = show::filled_screen(app) {
+        layers = vec![cinema];
+    }
     if !app.toasts.is_empty() {
         layers.push(toasts(app));
     }
 
     let colors = ui.colors;
-    let everything = container(Stack::with_children(layers))
+    container(Stack::with_children(layers))
         .width(Fill)
         .height(Fill)
         .style(move |_| container::Style {
             background: Some(colors.sheet.into()),
             text_color: Some(colors.ink),
             ..container::Style::default()
-        });
-    #[cfg(feature = "remote")]
-    let everything = crate::remote::Puppet::new(everything.into(), app.window);
-    Element::new(everything)
+        })
+        .into()
 }
 
 fn is_narrow(app: &App) -> bool {

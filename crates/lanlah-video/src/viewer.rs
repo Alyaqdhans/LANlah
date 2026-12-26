@@ -1,0 +1,670 @@
+//! Watches what somebody else shows.
+//!
+//! Pictures can overtake each other on the way, and some may never arrive. A
+//! thread puts them into order, decodes them, and always has the newest one
+//! ready. Nothing is held back to make up for an uneven network: whoever watches
+//! a game wants to see it as early as possible.
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use lanlah_shield::shielded;
+
+use crate::codec::{self, Decode, VideoError};
+use crate::format::Format;
+use crate::picture::{Planes, Size};
+
+/// How long a missing picture may take before a fresh start is asked for.
+const PATIENCE: Duration = Duration::from_millis(120);
+/// Time between two times of asking.
+const AGAIN: Duration = Duration::from_millis(400);
+/// Pictures that may wait for a missing one, and their size in bytes.
+const SHELF: usize = 240;
+const WEIGHT: usize = 64 * 1024 * 1024;
+/// How old pictures may become, and how long it may take to catch up again. A computer
+/// that does not decode fast enough for that skips to a fresh start.
+const BEHIND: Duration = Duration::from_millis(700);
+const EFFORT: Duration = Duration::from_millis(350);
+/// While pictures are waiting, only the last one is painted, unless that takes longer
+/// than this.
+const PAUSE: Duration = Duration::from_millis(100);
+/// How many starts in a row have to fail before a format is given up.
+const CHANCES: u32 = 3;
+/// How long the figures look back.
+const WINDOW: Duration = Duration::from_secs(1);
+
+/// An encoded picture that has arrived.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Arrival {
+    /// The layer it belongs to.
+    pub layer: u8,
+    /// Counts the pictures of the layer.
+    pub number: u32,
+    /// Whether it does not build on the one before.
+    pub is_start: bool,
+    /// When it was taken, since the beginning of the show.
+    pub time: Duration,
+    /// Its size. What is encoded may be larger.
+    pub size: Size,
+    /// How it is encoded.
+    pub format: Format,
+    /// The picture itself.
+    pub data: Bytes,
+}
+
+/// Something happened to a viewer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ViewerEvent {
+    /// There is a new picture to look at.
+    Painted,
+    /// Pictures are missing, and only one that builds on no other helps.
+    Lost,
+    /// The pictures cannot be decoded. [`crate::known_formats`] does not name their
+    /// format any more, unless there is no other.
+    Broken(VideoError),
+}
+
+/// How a show arrives.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Figures {
+    /// Size of the pictures.
+    pub size: Size,
+    /// How they are encoded.
+    pub format: Option<Format>,
+    /// Pictures per second.
+    pub rate: f32,
+    /// Bits per second.
+    pub bits: u32,
+    /// How much later than the quickest one pictures arrive.
+    pub delay: Duration,
+    /// How long decoding takes.
+    pub decoding: Duration,
+}
+
+enum Message {
+    Arrival(Arrival),
+    Quit,
+}
+
+/// What the thread has ready for others.
+#[derive(Debug, Default)]
+struct Shared {
+    picture: Option<Arc<Planes>>,
+    figures: Figures,
+}
+
+/// Watches a show until it is dropped.
+pub struct Viewer {
+    inbox: Sender<Message>,
+    shared: Arc<Mutex<Shared>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl fmt::Debug for Viewer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Viewer").finish_non_exhaustive()
+    }
+}
+
+impl Viewer {
+    /// Gets ready for the first picture.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the system does not have a thread to spare.
+    pub fn open(report: impl Fn(ViewerEvent) + Send + 'static) -> std::io::Result<Self> {
+        let (inbox, messages) = mpsc::channel();
+        let shared = Arc::<Mutex<Shared>>::default();
+        let own = Arc::clone(&shared);
+        let thread = thread::Builder::new()
+            .name("viewer".to_owned())
+            .spawn(move || {
+                let worker = Worker {
+                    inbox: messages,
+                    shared: own,
+                    report: Box::new(report),
+                    decoder: None,
+                    failures: 0,
+                    shelf: Vec::new(),
+                    last: None,
+                    missing: None,
+                    asked: None,
+                    effort: Duration::ZERO,
+                    history: VecDeque::new(),
+                    quickest: None,
+                };
+                worker.run();
+            })?;
+        Ok(Self {
+            inbox,
+            shared,
+            thread: Some(thread),
+        })
+    }
+
+    /// Takes a picture that has arrived.
+    pub fn receive(&self, arrival: Arrival) {
+        // The thread only ends together with this value.
+        drop(self.inbox.send(Message::Arrival(arrival)));
+    }
+
+    fn shared<T>(&self, look: impl FnOnce(&Shared) -> T) -> T {
+        look(&self.shared.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The newest picture.
+    #[must_use]
+    pub fn picture(&self) -> Option<Arc<Planes>> {
+        self.shared(|shared| shared.picture.clone())
+    }
+
+    /// How the show arrives.
+    #[must_use]
+    pub fn figures(&self) -> Figures {
+        self.shared(|shared| shared.figures)
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        drop(self.inbox.send(Message::Quit));
+        if let Some(thread) = self.thread.take() {
+            drop(thread.join());
+        }
+    }
+}
+
+/// What is remembered about a picture for the figures.
+struct Mark {
+    arrived: Instant,
+    bytes: usize,
+    delay: Duration,
+    decoding: Duration,
+}
+
+struct Worker {
+    inbox: Receiver<Message>,
+    shared: Arc<Mutex<Shared>>,
+    report: Box<dyn Fn(ViewerEvent) + Send>,
+    /// Only knows one format.
+    decoder: Option<(Format, Box<dyn Decode>)>,
+    /// How many starts have failed since the last one that was fine.
+    failures: u32,
+    /// Pictures that have arrived too early.
+    shelf: Vec<Arrival>,
+    /// Layer, number and time of the last picture that was decoded.
+    last: Option<(u8, u32, Duration)>,
+    /// Since when something is missing.
+    missing: Option<Instant>,
+    /// When a fresh start was asked for.
+    asked: Option<Instant>,
+    /// How long decoding a picture usually takes.
+    effort: Duration,
+    history: VecDeque<Mark>,
+    /// The smallest difference between our clock and theirs.
+    quickest: Option<(Instant, Duration)>,
+}
+
+impl Worker {
+    fn run(mut self) {
+        loop {
+            let wait = self.missing.map(|since| {
+                (since + PATIENCE)
+                    .max(self.asked.map_or(since, |asked| asked + AGAIN))
+                    .saturating_duration_since(Instant::now())
+            });
+            let message = match wait {
+                Some(wait) => self.inbox.recv_timeout(wait),
+                None => self
+                    .inbox
+                    .recv()
+                    .map_err(|_gone| RecvTimeoutError::Disconnected),
+            };
+            match message {
+                Ok(Message::Arrival(arrival)) => self.shelve(arrival),
+                Err(RecvTimeoutError::Timeout) => {}
+                Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
+            }
+            if !self.unload() || !self.catch_up() {
+                return;
+            }
+        }
+    }
+
+    /// Takes everything that has arrived in the meantime, so that nobody paints a
+    /// picture that is outdated already. Returns whether the show goes on.
+    fn unload(&mut self) -> bool {
+        loop {
+            match self.inbox.try_recv() {
+                Ok(Message::Arrival(arrival)) => self.shelve(arrival),
+                Ok(Message::Quit) => return false,
+                Err(_) => return true,
+            }
+        }
+    }
+
+    fn shelve(&mut self, arrival: Arrival) {
+        let now = Instant::now();
+        let delay = self.delay(now, arrival.time);
+        self.history.push_back(Mark {
+            arrived: now,
+            bytes: arrival.data.len(),
+            delay,
+            decoding: Duration::ZERO,
+        });
+        let is_late = self.last.is_some_and(|(_, _, time)| arrival.time <= time);
+        if !is_late {
+            self.shelf.push(arrival);
+        }
+    }
+
+    /// How much later than the quickest picture this one has arrived.
+    fn delay(&mut self, now: Instant, time: Duration) -> Duration {
+        let start = self.quickest.map_or(now, |(start, _)| start);
+        // Our clock and theirs begin at different times, which cancels out.
+        let ours = now.saturating_duration_since(start) + Duration::from_secs(3600);
+        let distance = ours.saturating_sub(time);
+        let quickest = self
+            .quickest
+            .map_or(distance, |(_, best)| best.min(distance));
+        self.quickest = Some((start, quickest));
+        distance.saturating_sub(quickest)
+    }
+
+    /// The place of the picture on the shelf that comes next.
+    fn next(&self) -> Option<usize> {
+        // A fresh start makes everything before it pointless.
+        let start = self
+            .shelf
+            .iter()
+            .enumerate()
+            .filter(|(_, arrival)| arrival.is_start)
+            .max_by_key(|(_, arrival)| arrival.time);
+        if let Some((place, _)) = start {
+            return Some(place);
+        }
+        let (layer, number, _) = self.last?;
+        let number = number.wrapping_add(1);
+        self.shelf
+            .iter()
+            .position(|arrival| arrival.layer == layer && arrival.number == number)
+    }
+
+    /// Whether there are pictures that are a lot newer than this one, and too many to
+    /// decode all of them in a moment.
+    fn is_behind(&self, arrival: &Arrival) -> bool {
+        let newest = self.shelf.iter().map(|other| other.time).max();
+        let age = newest.map_or(Duration::ZERO, |time| time.saturating_sub(arrival.time));
+        age > BEHIND && self.effort * self.shelf.len() as u32 > EFFORT
+    }
+
+    /// Decodes everything that can be decoded, and paints the last of it. Returns
+    /// whether the show goes on.
+    fn catch_up(&mut self) -> bool {
+        let mut painted = Instant::now();
+        while let Some(place) = self.next() {
+            let arrival = self.shelf.swap_remove(place);
+            if !arrival.is_start && self.is_behind(&arrival) {
+                tracing::debug!("this computer cannot keep up with a show");
+                self.last = None;
+                self.shelf.clear();
+                self.lose(Instant::now());
+                break;
+            }
+            self.shelf.retain(|other| other.time > arrival.time);
+            self.last = Some((arrival.layer, arrival.number, arrival.time));
+            self.missing = None;
+            let is_wanted = self.next().is_none() || painted.elapsed() >= PAUSE;
+            if self.decode(&arrival, is_wanted) {
+                painted = Instant::now();
+                (self.report)(ViewerEvent::Painted);
+            }
+            // That may have taken a while.
+            if !self.unload() {
+                return false;
+            }
+        }
+        self.count();
+
+        if self.shelf.is_empty() {
+            return true;
+        }
+        let now = Instant::now();
+        let since = *self.missing.get_or_insert(now);
+        let weight: usize = self.shelf.iter().map(|arrival| arrival.data.len()).sum();
+        let is_full = self.shelf.len() > SHELF || weight > WEIGHT;
+        let is_overdue = now - since >= PATIENCE || is_full;
+        if is_overdue && self.asked.is_none_or(|asked| now - asked >= AGAIN) {
+            self.lose(now);
+        }
+        if is_full {
+            self.shelf.clear();
+        }
+        true
+    }
+
+    /// Asks for a fresh start.
+    fn lose(&mut self, now: Instant) {
+        self.asked = Some(now);
+        (self.report)(ViewerEvent::Lost);
+    }
+
+    /// Returns whether there is a new picture to look at.
+    fn decode(&mut self, arrival: &Arrival, is_wanted: bool) -> bool {
+        let begin = Instant::now();
+        let format = arrival.format;
+        let mut decoder = match self.decoder.take() {
+            Some((known, decoder)) if known == format => decoder,
+            _ => match codec::decoder(format) {
+                Ok(decoder) => decoder,
+                Err(error) => {
+                    tracing::warn!(%error, "a show cannot be watched");
+                    codec::distrust(format);
+                    (self.report)(ViewerEvent::Broken(error));
+                    return false;
+                }
+            },
+        };
+        let shown = is_wanted.then_some(arrival.size);
+        let panicked = || VideoError::Broken("the decoder has panicked".to_owned());
+        let result = shielded(|| decoder.decode(&arrival.data, shown));
+        let picture = match result.unwrap_or_else(|| Err(panicked())) {
+            Ok(picture) => picture,
+            Err(error) => {
+                // Nobody knows what state it is in.
+                shielded(|| drop(decoder));
+                tracing::debug!(%error, number = arrival.number, "a picture is damaged");
+                // The next ones build on it.
+                self.last = None;
+                self.shelf.clear();
+                self.failures += u32::from(arrival.is_start);
+                if self.failures == CHANCES {
+                    self.failures = 0;
+                    codec::distrust(format);
+                    (self.report)(ViewerEvent::Broken(error));
+                    return false;
+                }
+                if self.asked.is_none_or(|asked| begin - asked >= AGAIN) {
+                    self.lose(begin);
+                }
+                return false;
+            }
+        };
+        self.decoder = Some((format, decoder));
+        if arrival.is_start {
+            self.failures = 0;
+        }
+        let spent = begin.elapsed();
+        self.effort = (4 * self.effort + spent) / 5;
+        if let Some(mark) = self.history.back_mut() {
+            mark.decoding = spent;
+        }
+        let Some(picture) = picture else {
+            return false;
+        };
+        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.figures.size = picture.size();
+        shared.figures.format = Some(format);
+        shared.picture = Some(picture);
+        true
+    }
+
+    /// Brings the figures up to date.
+    fn count(&mut self) {
+        let now = Instant::now();
+        while self
+            .history
+            .front()
+            .is_some_and(|mark| now.saturating_duration_since(mark.arrived) > WINDOW)
+        {
+            self.history.pop_front();
+        }
+        let count = self.history.len().max(1) as u32;
+        let average =
+            |value: fn(&Mark) -> Duration| self.history.iter().map(value).sum::<Duration>() / count;
+        let (delay, decoding) = (average(|mark| mark.delay), average(|mark| mark.decoding));
+        let bytes: usize = self.history.iter().map(|mark| mark.bytes).sum();
+        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.figures = Figures {
+            size: shared.figures.size,
+            format: shared.figures.format,
+            rate: self.history.len() as f32 / WINDOW.as_secs_f32(),
+            bits: (bytes * 8) as u32,
+            delay,
+            decoding,
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture::Target;
+    use crate::fidelity::Fidelity;
+    use crate::scenery::{Label, Scene, Scenery};
+    use crate::studio::{Order, Shot, Studio, StudioEvent};
+
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    impl From<Shot> for Arrival {
+        fn from(shot: Shot) -> Self {
+            Self {
+                layer: shot.layer as u8,
+                number: shot.number,
+                is_start: shot.is_start,
+                time: shot.time,
+                size: shot.size,
+                format: shot.format,
+                data: shot.data,
+            }
+        }
+    }
+
+    fn studio(height: u32) -> (Studio, Receiver<Shot>) {
+        let (sender, shots) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        let target = Target::Scenery(Scene {
+            label: Label::Number,
+            ..Scene::default()
+        });
+        let fidelity = Fidelity {
+            height: Some(height),
+            rate: 30,
+            ..Fidelity::default()
+        };
+        let report = move |event| match event {
+            StudioEvent::Shot(shot) => drop(sender.lock().unwrap().send(shot)),
+            StudioEvent::Ended(error) => panic!("{error}"),
+        };
+        (Studio::open(target, fidelity, report).unwrap(), shots)
+    }
+
+    fn order(bits: u32) -> Order {
+        Order {
+            bits,
+            formats: codec::known_formats(),
+            room: Size::new(9999, 9999),
+        }
+    }
+
+    fn viewer() -> (Viewer, Receiver<ViewerEvent>) {
+        let (sender, events) = mpsc::channel();
+        let viewer = Viewer::open(move |event| drop(sender.send(event))).unwrap();
+        (viewer, events)
+    }
+
+    #[test]
+    fn a_show_can_be_watched() {
+        let (studio, shots) = studio(360);
+        let (viewer, events) = viewer();
+        assert_eq!(viewer.picture(), None);
+        studio.order(0, Some(order(2_000_000)));
+        let mut seen = Vec::new();
+        for count in 0..40 {
+            let shot = shots.recv_timeout(PATIENCE).unwrap();
+            assert_eq!(shot.is_start, count == 0);
+            assert_eq!(shot.number, count);
+            viewer.receive(shot.into());
+            assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+            let picture = viewer.picture().unwrap();
+            assert_eq!(picture.size(), Size::new(640, 360));
+            seen.push(Scenery::read(&picture).unwrap());
+        }
+        assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
+        let figures = viewer.figures();
+        // A busy computer manages less than was asked for.
+        assert!(figures.rate > 5.0 && figures.rate < 40.0, "{figures:?}");
+        assert!(figures.bits > 5_000, "{figures:?}");
+
+        // Another size begins with a picture that stands alone.
+        studio.set_fidelity(Fidelity {
+            height: Some(180),
+            rate: 30,
+            ..Fidelity::default()
+        });
+        loop {
+            let shot = shots.recv_timeout(PATIENCE).unwrap();
+            let is_done = shot.size == Size::new(320, 180);
+            assert_eq!(shot.is_start, is_done);
+            viewer.receive(shot.into());
+            assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+            if is_done {
+                break;
+            }
+        }
+        assert_eq!(viewer.picture().unwrap().size(), Size::new(320, 180));
+
+        // Nothing is done while nobody watches.
+        studio.order(0, None);
+        while shots.recv_timeout(Duration::from_millis(400)).is_ok() {}
+    }
+
+    #[test]
+    fn order_does_not_matter_but_gaps_do() {
+        let (studio, shots) = studio(180);
+        studio.order(0, Some(order(1_000_000)));
+        let take = |count| -> Vec<Arrival> {
+            (0..count)
+                .map(|_| shots.recv_timeout(PATIENCE).unwrap().into())
+                .collect()
+        };
+        let mut arrivals = take(10);
+        let (viewer, events) = viewer();
+        let last = {
+            let (viewer, _events) = self::viewer();
+            for arrival in arrivals.clone() {
+                viewer.receive(arrival);
+            }
+            while viewer.figures().rate < 10.0 {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Scenery::read(&viewer.picture().unwrap())
+        };
+        // Everything arrives in the wrong order, except for the beginning.
+        let start = arrivals.remove(0);
+        viewer.receive(start);
+        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+        let missing = arrivals.remove(3);
+        arrivals.reverse();
+        for arrival in arrivals {
+            viewer.receive(arrival);
+        }
+        // The first three are decoded, and then something is missing.
+        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Lost));
+        assert_ne!(Scenery::read(&viewer.picture().unwrap()), last);
+        // It arrives after all.
+        viewer.receive(missing);
+        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+        assert_eq!(Scenery::read(&viewer.picture().unwrap()), last);
+
+        // This time it does not, but there is a fresh start.
+        let mut arrivals = take(5);
+        arrivals.remove(0);
+        for arrival in arrivals {
+            assert!(!arrival.is_start);
+            viewer.receive(arrival);
+        }
+        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Lost));
+        studio.refresh(0);
+        loop {
+            let arrival = take(1).remove(0);
+            let is_start = arrival.is_start;
+            viewer.receive(arrival);
+            if is_start {
+                break;
+            }
+        }
+        while events.recv_timeout(PATIENCE).unwrap() != ViewerEvent::Painted {}
+    }
+
+    #[test]
+    fn whoever_is_too_slow_skips_a_part() {
+        let (_inbox, messages) = mpsc::channel();
+        let mut worker = Worker {
+            inbox: messages,
+            shared: Arc::default(),
+            report: Box::new(|_| {}),
+            decoder: None,
+            failures: 0,
+            shelf: Vec::new(),
+            last: None,
+            missing: None,
+            asked: None,
+            effort: Duration::from_millis(3),
+            history: VecDeque::new(),
+            quickest: None,
+        };
+        let arrival = |number: u32| Arrival {
+            layer: 0,
+            number,
+            is_start: false,
+            time: Duration::from_millis(16) * number,
+            size: Size::new(2, 2),
+            format: Format::Av1,
+            data: Bytes::new(),
+        };
+        // The network has stood still for a second. That is made up for quickly.
+        worker.shelf = (1..60).map(arrival).collect();
+        assert!(!worker.is_behind(&arrival(0)));
+        // This computer would need more than a second for it.
+        worker.effort = Duration::from_millis(20);
+        assert!(worker.is_behind(&arrival(0)));
+        // A few pictures are no problem.
+        assert!(!worker.is_behind(&arrival(30)));
+    }
+
+    #[test]
+    fn damage_does_not_stop_a_show() {
+        let (studio, shots) = studio(180);
+        studio.order(0, Some(order(1_000_000)));
+        let (viewer, events) = viewer();
+        for _ in 0..5 {
+            viewer.receive(shots.recv_timeout(PATIENCE).unwrap().into());
+        }
+        let mut damaged: Arrival = shots.recv_timeout(PATIENCE).unwrap().into();
+        damaged.data = Bytes::from_static(&[0, 0, 0, 1, 0x65, 0xff, 0x12, 0x00, 0x99]);
+        viewer.receive(damaged);
+        // Whether the decoder complains or not, a fresh start repairs everything.
+        studio.refresh(0);
+        loop {
+            let arrival: Arrival = shots.recv_timeout(PATIENCE).unwrap().into();
+            let is_start = arrival.is_start;
+            viewer.receive(arrival);
+            if is_start {
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(200));
+        while events.try_recv().is_ok() {}
+        viewer.receive(shots.recv_timeout(PATIENCE).unwrap().into());
+        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+        assert!(Scenery::read(&viewer.picture().unwrap()).is_some());
+    }
+}

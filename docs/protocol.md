@@ -44,6 +44,9 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Contacts` | People the sender is connected to and where they can be reached |
 | `Voice` | Where the sender takes part in a voice, since when, and whether they are muted or hear nobody. Nothing when they left |
 | `Decline` | The sender does not want to answer a call |
+| `Show` | What the sender shows, since when, whether it is a screen or a window, and whether it can be heard. Nothing when it is over |
+| `Watch` | The sender wants to watch what the receiver shows: how large, in which formats, and whether with the sound. Nothing when they do not any more |
+| `Refresh` | The sender has missed pictures and needs one that does not build on any other |
 
 `Contacts` is how a network without broadcasts becomes a full mesh: it is enough to know one person. Only people who agreed to be found are introduced.
 
@@ -66,7 +69,43 @@ Everybody sends their own voice to everybody else who is in the same one, as QUI
 | … | The packet before, if there is one |
 | … | This packet: [Opus](https://www.rfc-editor.org/rfc/rfc6716), one channel, 10 to 60 ms |
 
-The packet before is sent along while more than 1 % of the packets get lost. A packet of a single byte marks the beginning of a pause. Datagrams that begin with another number are ignored.
+The packet before is sent along while more than 1 % of the packets get lost. A packet of a single byte marks the beginning of a pause. Datagrams that begin with a number that a client does not know are ignored.
+
+## Shows
+
+Whoever takes part in a voice can show something to everybody else in it, and tells them with `Show`. Nothing is sent before somebody asks for it with `Watch`. The message is sent again when something about it changes, for instance the size, and after a new connection.
+
+Every picture has a stream of its own, so one that got stuck does not hold up the others. Numbers are little-endian here as well:
+
+| Bytes | Content |
+|---|---|
+| 1 | 1, for something that comes with a label |
+| 1 | Length of the label |
+| 24 | The label of a picture, see below |
+| … | The picture, at most 16 MiB, until the stream ends |
+
+| Bytes of the label | Content |
+|---|---|
+| 1 | 1, for a picture |
+| 1 | Format: 1 is H.264, 2 is HEVC, both with start codes. 3 is AV1 as a row of open bitstream units |
+| 1 | Layer |
+| 1 | 1 if it does not build on any other picture, otherwise 0 |
+| 4 | Number of the show |
+| 4 | Number of the picture in its layer |
+| 8 | Microseconds since the show began |
+| 2 + 2 | Width and height |
+
+A picture builds on the one with the number before in the same layer. The sender decides which layer somebody gets, and going to another one begins with a picture that stands alone. When there is one, everything before it is pointless: streams that are still on their way are reset. A client that has missed something and cannot go on sends `Refresh`.
+
+The sound of a show consists of datagrams like those of a voice, in two channels and with 20 ms each:
+
+| Bytes | Content |
+|---|---|
+| 1 | 2, for a piece of the sound of a show |
+| 4 | Number of the show |
+| … | From the number of the packet on, everything is the same as in a voice |
+
+Versions before 0.3.0 skip all of this. They can still talk to people who show something.
 
 ## Operations
 
@@ -95,5 +134,7 @@ When two changes compete, the later one wins. A change to a message that has not
 | Line about oneself | 190 characters |
 | Members of a group | 100 |
 | Control message | 4 MiB |
+| Picture of a show | 16 MiB |
+| Pictures of one person that have not arrived completely | 48 MiB |
 
 A client cuts or ignores whatever exceeds them.

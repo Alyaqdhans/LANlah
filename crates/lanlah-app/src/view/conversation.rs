@@ -8,7 +8,7 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Kind};
 
-use super::{INDENT, conversation_letter, details, field, post, sidebar, voice};
+use super::{INDENT, conversation_letter, details, field, post, show, sidebar, voice};
 use crate::app::chat::{Chat, Post, Purpose, Row};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk};
 use crate::ui::block::Block;
@@ -35,7 +35,8 @@ const SEND: (f32, f32) = (64.0, 56.0);
 /// What lies next to the list.
 pub(super) fn page<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
     Column::new()
-        .push(voice::stage(app, chat, socket))
+        .push(voice::stage(app, chat, socket.clone()))
+        .push(show::screens(app, chat, socket))
         .push(timeline(app, chat))
         .push(footer(app, chat))
         .width(Fill)

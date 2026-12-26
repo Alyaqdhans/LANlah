@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use iced::{Pixels, Size, window};
-use lanlah_engine::{Engine, Event, Lock, Paths, StartError, VERSION, load_settings};
+use lanlah_engine::load_settings;
+use lanlah_engine::{Bell, Engine, Event, Lock, Paths, StartError, Surroundings, VERSION};
 use mimalloc::MiMalloc;
 
 use app::{App, Start};
@@ -64,11 +65,14 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
 
     let settings = load_settings(&paths);
     render::wish(settings.graphics.clone());
-    #[cfg(not(feature = "remote"))]
-    let hardware = lanlah_engine::Hardware::Real;
-    #[cfg(feature = "remote")]
-    let hardware = remote::hardware();
-    let (engine, mut events) = Engine::start_with(paths.clone(), settings.clone(), hardware)?;
+    let surroundings = Surroundings {
+        #[cfg(feature = "remote")]
+        hardware: remote::hardware(),
+        #[cfg(not(feature = "remote"))]
+        hardware: lanlah_engine::Hardware::Real,
+        bell: Bell::new(render::next_picture),
+    };
+    let (engine, mut events) = Engine::start_in(paths.clone(), settings.clone(), surroundings)?;
     let Some(Event::Ready(ready)) = events.blocking_recv() else {
         anyhow::bail!("the engine stopped right away");
     };
@@ -94,17 +98,15 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         events,
         ready: *ready,
     }));
-    iced::application(
+    iced::daemon(
         move || App::boot(start.take().expect("the application starts once")),
         App::update,
         view::root,
     )
     .settings(system)
-    .window(window())
-    .exit_on_close_request(false)
     .title(App::title)
-    .theme(App::theme)
-    .scale_factor(App::scale)
+    .theme(|app: &App, _window| app.theme())
+    .scale_factor(|app, _window| app.scale())
     .subscription(App::subscription)
     .run()
     .context("the window could not be opened")
@@ -124,11 +126,13 @@ fn claim(paths: &Paths, follows: bool) -> Result<Lock, StartError> {
     }
 }
 
+/// What all windows have in common. This is the main one.
 fn window() -> window::Settings {
     let pixels = include_bytes!("../../../assets/icon/window-64.rgba");
     window::Settings {
         size: app::SIZE,
         min_size: Some(SMALLEST),
+        exit_on_close_request: false,
         // Tests stay out of the way of whoever is using the computer.
         #[cfg(all(feature = "remote", windows))]
         position: window::Position::Specific(iced::Point::new(-5000.0, 0.0)),

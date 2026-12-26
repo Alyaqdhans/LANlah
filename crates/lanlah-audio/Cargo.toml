@@ -15,6 +15,7 @@ publish.workspace = true
 [dependencies]
 bytes.workspace = true
 cpal.workspace = true
+lanlah-shield.workspace = true
 neteq.workspace = true
 nnnoiseless.workspace = true
 opus.workspace = true
@@ -25,10 +26,33 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+windows-core.workspace = true
 windows-sys = { workspace = true, features = ["Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+]
+
+[target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
+pulseaudio.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+dispatch2.workspace = true
+libc.workspace = true
+objc2.workspace = true
+objc2-core-audio-types.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-media.workspace = true
+objc2-foundation.workspace = true
+objc2-screen-capture-kit.workspace = true
 
 [lints]
 workspace = true

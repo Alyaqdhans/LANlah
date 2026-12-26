@@ -16,21 +16,23 @@ use std::time::Duration;
 
 use quinn::{AckFrequencyConfig, IdleTimeout, TransportConfig, VarInt};
 
-// Streams and files come with the next versions. Until then only the tests use
-// what is made for them.
-#[cfg(test)]
+mod courier;
+mod director;
 mod meter;
+mod pilot;
 #[cfg(test)]
 mod sim;
 mod steady;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
+pub use courier::{Backlog, Parcel};
+pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Order, PARCEL};
+pub use director::{Cut, Director, LAYERS, Place};
 pub(crate) use meter::Meter;
-#[cfg(test)]
-pub(crate) use steady::Urgency;
-pub(crate) use steady::{Gauge, SteadyConfig};
+pub(crate) use pilot::Pilot;
+pub use pilot::View;
+pub(crate) use steady::{Gauge, SteadyConfig, Urgency};
 
 /// Voice packets that wait for a connection. Older ones are of no use.
 const VOICES: usize = 16 * 1024;

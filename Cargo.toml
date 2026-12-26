@@ -4,10 +4,10 @@ members = ["crates/*"]
 default-members = ["crates/lanlah-app"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.93"
-license = "MIT"
+license = "GPL-3.0-or-later"
 authors = ["Alyaqdhans"]
 repository = "https://github.com/Alyaqdhans/LANlah"
 keywords = ["lan", "chat", "voip", "screen-sharing", "p2p"]
@@ -17,11 +17,13 @@ publish = false
 
 [workspace.dependencies]
 # Workspace crates
-lanlah-wire = { path = "crates/lanlah-wire", version = "0.2.1" }
-lanlah-store = { path = "crates/lanlah-store", version = "0.2.1" }
-lanlah-net = { path = "crates/lanlah-net", version = "0.2.1" }
-lanlah-audio = { path = "crates/lanlah-audio", version = "0.2.1" }
-lanlah-engine = { path = "crates/lanlah-engine", version = "0.2.1" }
+lanlah-shield = { path = "crates/lanlah-shield", version = "0.3.0" }
+lanlah-wire = { path = "crates/lanlah-wire", version = "0.3.0" }
+lanlah-store = { path = "crates/lanlah-store", version = "0.3.0" }
+lanlah-net = { path = "crates/lanlah-net", version = "0.3.0" }
+lanlah-audio = { path = "crates/lanlah-audio", version = "0.3.0" }
+lanlah-video = { path = "crates/lanlah-video", version = "0.3.0" }
+lanlah-engine = { path = "crates/lanlah-engine", version = "0.3.0" }
 
 # Foundations
 anyhow = "1.0.105"
@@ -41,6 +43,7 @@ tracing-appender = "0.2.6"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 
 # Async and networking
+futures-util = { version = "0.3.34", default-features = false }
 if-addrs = "0.16"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 quinn-proto = { version = "0.11.19", default-features = false }
@@ -53,8 +56,32 @@ cpal = { version = "0.18.2", features = ["pulseaudio"] }
 neteq = { version = "1.0.4", default-features = false }
 nnnoiseless = { version = "0.5.2", default-features = false }
 opus = "0.4.0"
+pulseaudio = "0.3.2"
 rtrb = "0.3.6"
 sonora = "0.3.0"
+
+# Video
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+libaom-sys = { version = "0.18.1", default-features = false, features = ["av1_encoder"] }
+objc2 = "0.6.5"
+objc2-core-audio-types = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-core-media = "0.3.2"
+objc2-core-video = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-screen-capture-kit = "0.3.2"
+objc2-video-toolbox = "0.3.2"
+# Version 1.1.0 ends the whole process when a picture is damaged. The repair and the
+# safe interface are waiting for 1.2.0: https://github.com/memorysafety/rav1d/pull/1536
+rav1d = { version = "1.1.1", git = "https://github.com/memorysafety/rav1d", rev = "570ea3be127c0ab01793c4da04ec409e56333ba6" }
+windows = "0.101"
+windows-core = "0.101"
+windows-numerics = "0.101"
+x11rb = "0.13.2"
+yuv = "0.8.23"
+zbus = { version = "6.8", default-features = false, features = ["proxy", "tokio"] }
 
 # Persistence
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -142,11 +169,15 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
+[profile.dev.package.lanlah-video]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-panic = "abort"
+# Panics end the program, except where decoders work, see `lanlah-shield`.
+panic = "unwind"
 strip = "symbols"
 
 # Release behaviour without the long link step, for local measurements.

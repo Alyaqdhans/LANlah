@@ -6,7 +6,8 @@
 //!
 //! They greet everybody they meet, start a group with them, and answer when they
 //! are spoken to or called. Whoever sends them a 📞 or asks "Shall we talk?" is
-//! called, or finds them in the voice of the group. Everything they know is kept in
+//! called, or finds them in the voice of the group. With a 📺 or "Show us!", two of
+//! them show something there. Everything they know is kept in
 //! the folder. With the name of a network, they stay away from all others; the first
 //! line they print does the same for the settings of the application.
 
@@ -18,7 +19,8 @@ use std::time::Duration;
 
 use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths, babble};
+use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths};
+use lanlah_engine::{Scene, Surroundings, Target, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
 
@@ -126,11 +128,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         settings.network.ignored.clone_from(&ignored);
         settings.voice.activation = Activation::Always;
         // They babble and hear nothing, whatever this computer has.
-        let hardware = Hardware::Imagined {
-            microphone: babble(index as u32 + 1),
-            speakers: Arc::new(|_| {}),
+        let surroundings = Surroundings {
+            hardware: Hardware::Imagined {
+                microphone: babble(index as u32 + 1),
+                speakers: Arc::new(|_| {}),
+            },
+            ..Surroundings::default()
         };
-        let (engine, mut events) = Engine::start_with(paths, settings, hardware)?;
+        let (engine, mut events) = Engine::start_in(paths, settings, surroundings)?;
         let Some(Event::Ready(ready)) = events.blocking_recv() else {
             return Err("the engine stopped right away".into());
         };
@@ -186,6 +191,23 @@ async fn perform(mut company: Vec<Actor>) {
                             let actor = &company[index];
                             sleep(Duration::from_millis(250)).await;
                             actor.engine.send(Command::JoinVoice(conversation));
+                            continue;
+                        }
+                        // Two of them have something to show to whoever asks.
+                        let is_curious = added.iter().any(|entry| {
+                            !everybody.contains(&entry.author)
+                                && matches!(&entry.content, Content::Message { text, .. }
+                                    if text.contains('📺') || text == "Show us!")
+                        });
+                        if is_curious {
+                            if index < 2 {
+                                let target = Target::Scenery(Scene {
+                                    seed: index as u32,
+                                    ..Scene::default()
+                                });
+                                let show = Command::StartShow(target);
+                                company[index].engine.send(show);
+                            }
                             continue;
                         }
                         let is_question = added.iter().any(|entry| {

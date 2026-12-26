@@ -1,8 +1,8 @@
 //! The settings window and everything it changes.
 
 use lanlah_engine::settings::{
-    Activation, Adapter, Appearance, Backend, Clock, Density, Key, Language, Noise, Settings,
-    Sheet, Theme, Wire,
+    Activation, Adapter, Appearance, Backend, Clock, Density, Focus, Key, Language, Noise,
+    Settings, Sheet, Theme, Wire,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
@@ -19,17 +19,19 @@ pub(crate) enum Page {
     Appearance,
     Chat,
     Voice,
+    Show,
     Graphics,
     Network,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
         Self::Voice,
+        Self::Show,
         Self::Graphics,
         Self::Network,
         Self::About,
@@ -41,6 +43,7 @@ impl Page {
             Self::Appearance => Phrase::PageAppearance,
             Self::Chat => Phrase::PageChat,
             Self::Voice => Phrase::PageVoice,
+            Self::Show => Phrase::PageShow,
             Self::Graphics => Phrase::PageGraphics,
             Self::Network => Phrase::PageNetwork,
             Self::About => Phrase::PageAbout,
@@ -108,6 +111,15 @@ pub(crate) enum Change {
     Packet(u8),
     /// In milliseconds, or `None` for as little as possible.
     Buffer(Option<u16>),
+    ShowFocus(Focus),
+    /// In pixels, or zero for as it is.
+    ShowHeight(u16),
+    ShowRate(u16),
+    /// In megabits per second, or zero for a good value.
+    ShowBitrate(u16),
+    ShowPointer(bool),
+    ShowSound(bool),
+    ShowSoundBitrate(u16),
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
@@ -144,6 +156,13 @@ impl Change {
             Self::Bitrate(kilobits) => settings.voice.bitrate = kilobits,
             Self::Packet(milliseconds) => settings.voice.packet = milliseconds,
             Self::Buffer(milliseconds) => settings.voice.buffer = milliseconds,
+            Self::ShowFocus(focus) => settings.show.focus = focus,
+            Self::ShowHeight(height) => settings.show.height = height,
+            Self::ShowRate(rate) => settings.show.rate = rate,
+            Self::ShowBitrate(megabits) => settings.show.bitrate = megabits,
+            Self::ShowPointer(on) => settings.show.pointer = on,
+            Self::ShowSound(on) => settings.show.sound = on,
+            Self::ShowSoundBitrate(kilobits) => settings.show.sound_bitrate = kilobits,
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,
