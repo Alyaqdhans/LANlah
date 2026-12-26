@@ -20,7 +20,7 @@ No server, no account, no internet needed. Written in Rust for Windows, macOS an
 [![Linux](https://img.shields.io/badge/Linux-x86--64%20%7C%20ARM64-9f4417?style=flat-square&labelColor=182120&logo=linux&logoColor=white)](#install)
 [![Languages](https://img.shields.io/badge/speaks-English%20%7C%20Arabic-9f4417?style=flat-square&labelColor=182120)](README.ar.md)
 
-[![Rust](https://img.shields.io/badge/Rust-2024%20edition-9f4417?style=flat-square&labelColor=182120&logo=rust&logoColor=white)](Cargo.toml)
+[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FAlyaqdhans%2FLANlah%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=Rust&style=flat-square&labelColor=182120&color=9f4417&logo=rust&logoColor=white)](rust-toolchain.toml)
 [![iced and wgpu](https://img.shields.io/badge/window-iced%20%2B%20wgpu-9f4417?style=flat-square&labelColor=182120&logo=webgpu&logoColor=white)](#the-window)
 [![QUIC](https://img.shields.io/badge/network-QUIC-9f4417?style=flat-square&labelColor=182120)](#formats-and-standards)
 [![Encryption](https://img.shields.io/badge/encryption-TLS%201.3%20%2B%20ML--KEM-9f4417?style=flat-square&labelColor=182120)](#security-and-privacy)
