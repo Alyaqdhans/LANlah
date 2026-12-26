@@ -12,6 +12,7 @@ mod notices;
 mod placement;
 #[cfg(windows)]
 mod registry;
+mod shade;
 mod tray;
 
 pub use crate::activation::activate;
@@ -21,6 +22,7 @@ pub use crate::dock::watch_dock;
 pub use crate::door::{Door, Knock, knock};
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
 pub use crate::placement::Placement;
+pub use crate::shade::Shade;
 pub use crate::tray::{Face, Item, Picture, Touch, Tray};
 
 /// What a desktop gives to whoever may bring a window to the front. Only some of them do, and

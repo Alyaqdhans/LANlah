@@ -514,8 +514,19 @@ impl App {
         }
     }
 
-    pub(crate) fn theme(&self) -> iced::Theme {
-        self.ui.colors.theme()
+    /// Says whether a window is dark. A Mac only tells about changes of its own theme as long
+    /// as nobody has said anything about the one of the window.
+    pub(crate) fn theme(&self) -> Option<iced::Theme> {
+        let is_usual = self.settings.appearance.theme == Theme::System;
+        (!is_usual || cfg!(not(target_os = "macos"))).then(|| self.ui.colors.theme())
+    }
+
+    /// What is behind everything in a window.
+    pub(crate) fn ground(&self) -> iced::theme::Style {
+        iced::theme::Style {
+            background_color: self.ui.colors.sheet,
+            text_color: self.ui.colors.ink,
+        }
     }
 
     pub(crate) fn scale(&self) -> f32 {
@@ -659,12 +670,13 @@ impl App {
         self.show_icon();
         self.follow_notices();
         self.follow_keys();
+        let dyed = self.follow_shade();
         #[cfg(feature = "remote")]
         {
             crate::remote::count_pictures(self.pictures().len());
             crate::remote::catch_keys(self.keys.catching.is_some());
         }
-        task
+        Task::batch([task, dyed])
     }
 
     #[expect(
@@ -679,7 +691,13 @@ impl App {
                     .map(|event| self.hear(event))
                     .collect::<Vec<_>>(),
             ),
-            Message::Window(id, event) => self.handle_window(id, event),
+            Message::Window(id, event) => {
+                let dyed = match event {
+                    WindowEvent::Opened(_) => self.dye(id),
+                    _ => Task::none(),
+                };
+                Task::batch([self.handle_window(id, event), dyed])
+            }
             Message::Knocked(knock) => self.raise(knock.token),
             Message::Touched(touch) => self.handle_touch(touch),
             Message::Announce(conversation) => {

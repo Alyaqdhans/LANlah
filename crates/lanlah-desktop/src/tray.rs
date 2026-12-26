@@ -8,7 +8,7 @@ use std::fmt;
 use std::io;
 use std::sync::Arc;
 
-use crate::Token;
+use crate::{Shade, Token};
 
 #[cfg_attr(windows, path = "tray/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "tray/macos.rs")]
@@ -68,6 +68,8 @@ pub struct Face {
     pub menu: Vec<Item>,
     /// Whether the menu is read from right to left.
     pub is_rtl: bool,
+    /// What the menu looks like, unless the desktop shows it by itself.
+    pub shade: Shade,
 }
 
 #[cfg_attr(

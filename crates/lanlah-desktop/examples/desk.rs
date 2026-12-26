@@ -1,15 +1,17 @@
 //! Shows everything this crate has to offer for a while, and says what somebody does with it.
 //!
 //! ```text
-//! cargo run -p lanlah-desktop --example desk -- <PNG file with an icon> [seconds]
+//! cargo run -p lanlah-desktop --example desk -- <PNG file with an icon> [seconds] [dark|light]
 //! ```
+//!
+//! The menu looks like the system unless it is told otherwise.
 //!
 //! On macOS, it only works as part of a bundle.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lanlah_desktop::{Button, Face, Herald, Item, Notice, Picture, Reply, Tray, Urgency};
+use lanlah_desktop::{Button, Face, Herald, Item, Notice, Picture, Reply, Shade, Tray, Urgency};
 
 const COPPER: [u8; 3] = [216, 130, 84];
 const LIGHT: [u8; 3] = [240, 240, 230];
@@ -58,6 +60,13 @@ fn face(color: [u8; 3], tip: &str) -> Face {
             choice(2, "Quit", None),
         ],
         is_rtl: false,
+        shade: match std::env::args().nth(3).as_deref() {
+            Some(name) => Shade {
+                is_dark: name == "dark",
+                is_usual: false,
+            },
+            None => Shade::default(),
+        },
     }
 }
 

@@ -119,6 +119,11 @@ impl State {
         self.windows.iter().any(|own| own.peer == peer)
     }
 
+    /// All windows besides the main one.
+    pub(crate) fn windows(&self) -> impl Iterator<Item = window::Id> {
+        self.windows.iter().map(|own| own.id)
+    }
+
     pub(crate) fn own_window(&self, id: window::Id) -> Option<&OwnWindow> {
         self.windows.iter().find(|own| own.id == id)
     }

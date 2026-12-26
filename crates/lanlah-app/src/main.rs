@@ -115,6 +115,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     .settings(system)
     .title(App::title)
     .theme(|app: &App, _window| app.theme())
+    .style(|app, _theme| app.ground())
     .scale_factor(|app, _window| app.scale())
     .subscription(App::subscription)
     .run()

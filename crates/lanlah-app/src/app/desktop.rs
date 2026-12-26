@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use iced::futures::stream;
 use iced::window::{self, Mode};
 use iced::{Size, Task};
-use lanlah_desktop::{Autostart, Face, Item, Picture, Placement, Token, Touch, Tray};
+use lanlah_desktop::{Autostart, Face, Item, Picture, Placement, Shade, Token, Touch, Tray};
+use lanlah_engine::settings::Theme;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::ConversationId;
 use lanlah_engine::{Paths, Settings};
@@ -93,6 +94,7 @@ struct Look {
     tip: String,
     menu: Vec<Item>,
     is_rtl: bool,
+    shade: Shade,
 }
 
 impl Look {
@@ -109,6 +111,7 @@ impl Look {
             tip: self.tip,
             menu: self.menu,
             is_rtl: self.is_rtl,
+            shade: self.shade,
         }
     }
 }
@@ -201,6 +204,8 @@ pub(crate) struct State {
     pub(crate) starts: Option<bool>,
     tray: Option<Tray>,
     look: Option<Look>,
+    /// What the frames of the windows look like.
+    shade: Shade,
     touches: UnboundedSender<Touch>,
     /// Whether somebody knows when the icon in the Dock is pressed.
     #[cfg(target_os = "macos")]
@@ -219,6 +224,7 @@ impl State {
             starts: None,
             tray: None,
             look: None,
+            shade: Shade::default(),
             touches,
             #[cfg(target_os = "macos")]
             watches_dock: false,
@@ -286,7 +292,34 @@ impl App {
             tip: self.tip(),
             menu: self.touchables(),
             is_rtl: self.ui.rtl(),
+            shade: self.shade(),
         }
+    }
+
+    /// What everything should look like that the system draws.
+    fn shade(&self) -> Shade {
+        Shade {
+            is_dark: self.ui.colors.dark,
+            is_usual: self.settings.appearance.theme == Theme::System,
+        }
+    }
+
+    /// Lets the frame of a window look like what is in it.
+    pub(super) fn dye(&self, id: window::Id) -> Task<Message> {
+        let shade = self.shade();
+        window::run(id, move |window| shade.dye(window)).discard()
+    }
+
+    /// Does that for all windows as soon as they look different.
+    pub(super) fn follow_shade(&mut self) -> Task<Message> {
+        let shade = self.shade();
+        if self.desktop.shade == shade {
+            return Task::none();
+        }
+        self.desktop.shade = shade;
+        let main = self.desktop.has_window.then_some(self.window);
+        let all = main.into_iter().chain(self.show.windows());
+        Task::batch(all.map(|id| self.dye(id)))
     }
 
     /// The name of where the user talks, if they do.
