@@ -2,6 +2,12 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.3.1
+
+Connections and Markdown.
+
+- See live how the connections to everybody in a voice are doing: a line for each person that runs the higher, the longer packets take. A press shows the last five minutes, the average, how much it varies, lost packets, what is sent and received at the moment, the network, and what all that means
+
 ## 0.3.0
 
 Show each other something.

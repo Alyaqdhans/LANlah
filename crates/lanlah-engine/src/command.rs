@@ -127,8 +127,6 @@ pub enum Command {
     WatchShow(PeerId, Size),
     /// Do not watch what somebody shows any more.
     LeaveShow(PeerId),
-    /// Start or stop reporting how well connections perform.
-    Watch(bool),
     /// Say goodbye and stop.
     Quit,
 }

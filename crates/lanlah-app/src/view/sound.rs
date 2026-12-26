@@ -5,8 +5,8 @@ use iced::widget::{Column, Space, container};
 use lanlah_engine::settings::{Activation, Noise, Voice};
 use lanlah_engine::{Device, Side as End, Trouble};
 
+use super::connections;
 use super::settings::{Sections, change, heading, setting, spaced, texts, toggle};
-use super::voice;
 use crate::app::preferences::Change;
 use crate::app::voice::Action;
 use crate::app::{App, Message};
@@ -345,8 +345,7 @@ fn arrivals(app: &App) -> Sections<'_> {
     let everybody: Vec<_> = app
         .participants(place)
         .iter()
-        .map(|one| (one.peer, voice::numbers(app, one.peer)))
-        .filter(|(_, numbers)| !numbers.is_empty())
+        .filter_map(|one| Some((one.peer, connections::numbers(app, one.peer)?)))
         .collect();
     let Some((_, names)) = everybody.first() else {
         return Vec::new();

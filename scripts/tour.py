@@ -213,6 +213,18 @@ def tour(walk, texts):
     walk.wait(700)
     walk.picture("volume")
     walk.key("Escape")
+    # How the connections are doing. Here all of them are perfect, so better pretend.
+    walk.say("weather")
+    walk.wait()
+    walk.click(90, -88)
+    walk.say("weather")
+    walk.wait(700)
+    walk.picture("connections")
+    walk.click(200, -313)
+    walk.say("weather")
+    walk.wait(700)
+    walk.picture("connection")
+    walk.key("Escape")
 
     # Some of the others show something as soon as they are asked to.
     walk.type("📺")

@@ -45,8 +45,8 @@ const GOSSIP: Duration = Duration::from_secs(2);
 const ASK_AGAIN: Duration = Duration::from_secs(3);
 /// Settings are written once they have not changed for this long.
 const SAVE_AFTER: Duration = Duration::from_millis(400);
-/// How often the quality of connections is reported.
-const WATCH_EVERY: Duration = Duration::from_secs(1);
+/// How often the ways of voices are looked at.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// People somebody may introduce at once.
 const MAX_CONTACTS: usize = 256;
 
@@ -87,7 +87,6 @@ pub(crate) struct Actor {
     /// Conversations other members should be asked to compare, and when.
     gossip: HashMap<ConversationId, Instant>,
     unsaved: Option<Instant>,
-    watch: Option<Instant>,
     voices: Switchboard,
     /// When the ways of voices are looked at next.
     look: Option<Instant>,
@@ -176,7 +175,6 @@ impl Actor {
             presence: Presence::default(),
             gossip: HashMap::new(),
             unsaved: None,
-            watch: None,
             voices,
             look: None,
             theatre,
@@ -204,7 +202,6 @@ impl Actor {
                 .values()
                 .copied()
                 .chain(self.unsaved)
-                .chain(self.watch)
                 .chain(self.look)
                 .chain(self.rehearsal)
                 .chain(self.voices.wake())
@@ -421,7 +418,6 @@ impl Actor {
                 let link = self.sessions.get(&peer).map(|session| &session.link);
                 self.theatre.look_away(peer, link);
             }
-            Command::Watch(on) => self.watch = on.then(Instant::now),
             Command::Quit => {}
         }
         Ok(())
@@ -587,7 +583,7 @@ impl Actor {
         let sessions = &self.sessions;
         let link = |peer| Some(sessions.get(&peer)?.link.clone());
         let outcomes = self.voices.join(conversation, partner, &link);
-        self.look = Some(Instant::now() + WATCH_EVERY);
+        self.look = Some(Instant::now() + LOOK_EVERY);
         self.follow(outcomes)
     }
 
@@ -929,9 +925,12 @@ impl Actor {
         person.presence = hello.presence.sanitized();
         person.version = Some(lanlah_wire::control::clean(&hello.version, 32));
         person.last_seen = Timestamp::now();
+        let now = std::time::Instant::now();
         person.connection = Some(Connection {
             address: link.address(),
             kind: link.kind(),
+            since: now.checked_sub(link.age()).unwrap_or(now),
+            record: link.record(),
         });
         self.remember(peer)?;
         self.show_person(peer);
@@ -1114,13 +1113,8 @@ impl Actor {
         if self.unsaved.is_some_and(|due| due <= now) {
             self.save_settings();
         }
-        if self.watch.is_some_and(|due| due <= now) {
-            self.watch = Some(now + WATCH_EVERY);
-            let quality = |(peer, session): (&PeerId, &Session)| (*peer, session.link.quality());
-            self.emit(Event::Quality(self.sessions.iter().map(quality).collect()));
-        }
         if self.look.is_some_and(|due| due <= now) {
-            self.look = Some(now + WATCH_EVERY);
+            self.look = Some(now + LOOK_EVERY);
             self.voices.look();
             self.theatre.look();
         }
@@ -1163,7 +1157,7 @@ impl Actor {
         let Some(person) = self.people.get(&peer) else {
             return Ok(());
         };
-        let address = person.connection.map(|connection| connection.address);
+        let address = person.connection.as_ref().map(|known| known.address);
         self.store.save_peer(peer, &person.profile, address)
     }
 

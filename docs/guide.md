@@ -4,6 +4,7 @@
 - [Finding people](#finding-people)
 - [Virtual networks](#virtual-networks)
 - [Talking](#talking)
+- [How the connection is doing](#how-the-connection-is-doing)
 - [Showing something](#showing-something)
 - [Writing](#writing)
 - [Groups](#groups)
@@ -57,18 +58,30 @@ Networks you do not want to use can be switched off one by one in **Settings →
 
 While you talk, a row above your own name shows where, no matter what else you look at. Switch off your microphone there, stop hearing the others, or hang up.
 
-Press a letter on the line to change how loud that person is for you, from nothing to twice as loud. LANlah remembers it. The numbers below say how they reach you:
-
-| Number | Meaning |
-|---|---|
-| There and back | How long a packet takes to them and back |
-| Lost | Packets that never arrive. Above 1 %, LANlah sends everything twice |
-| Held back | How long their voice waits so that late packets are not missed |
-| Made up | How much of the sound had to be filled in |
+Press a letter on the line to change how loud that person is for you, from nothing to twice as loud. LANlah remembers it.
 
 LANlah notices when you talk and sends nothing in between. If it cuts you off, or if it sends your keyboard as well, **Settings → Voice** has everything for that: a volume from which on you are heard, a key to hold while you talk, and stronger removal of noise. The key also works while a game is in front, on Windows and macOS. On Linux it works while LANlah is in front.
 
 Your microphone is only open while you are in a voice or try it out in the settings.
+
+## How the connection is doing
+
+While you are in a voice, a small curve next to the time shows how long packets take there and back, for whoever has the most trouble. Press it, and everybody gets a line of their own. The higher a line runs, the longer packets take, and the same height means the same time for everybody.
+
+Press somebody for everything about this one connection. The same is in the menu of every person who is connected, and in the details of a private conversation, also when nobody talks:
+
+![Everybody has a line that shows how long packets take](pictures/connections.png)
+
+| You see | It means |
+|---|---|
+| The curve | The last minutes. The haze above it reaches up to the slowest packet of each second, and a red mark below it says that something got lost |
+| Average, varies by, slowest packet | How long packets took there and back in the last minutes |
+| Lost | Share of what you sent that never arrived. Above 1 %, LANlah sends every piece of a voice twice |
+| You send, you receive | What goes back and forth at the moment, and what it consists of |
+| Voice held back | How long their voice waits so that late packets are not missed |
+| Voice made up | How much of the sound had to be filled in |
+
+Below the largest number, a sentence says what all this means and what helps. If only one person has trouble, it is usually their connection, and if everybody has it, it is usually yours. The button at the top copies all numbers, for whoever helps you.
 
 ## Showing something
 
@@ -193,7 +206,7 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 2. **Settings → Voice → Try it** lets you hear yourself. If you hear nothing, choose another microphone.
 3. The system may forbid it. On Windows, allow desktop apps to use the microphone in **Settings → Privacy → Microphone**. On macOS, allow LANlah in **System Settings → Privacy & Security → Microphone**.
 
-**Voices break up.** Press a letter and look at the numbers. If a lot is lost or made up, the network is the reason, often a weak Wi-Fi. If somebody else in your home fills the connection, voices arrive late, and there is little LANlah can do about that.
+**Voices break up.** Press [the small curve](#how-the-connection-is-doing) next to the time. If packets get lost or a lot is made up, the network is the reason, often a weak Wi-Fi. If somebody else in your home fills the connection, voices arrive late, and there is little LANlah can do about that.
 
 **I hear both, but they do not hear each other.** Voices go straight from one computer to the other. Two people who have no network in common do not reach each other, even if you reach both. Meet on the same virtual network.
 

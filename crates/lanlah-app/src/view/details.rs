@@ -8,7 +8,7 @@ use iced::widget::{Column, Space, container};
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, Person};
 
-use super::{COLUMN, Deed, listed, network_label, standing};
+use super::{COLUMN, Deed, connections, listed, network_label, standing};
 use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
 use crate::app::{App, Menu, Message};
@@ -61,15 +61,20 @@ fn person<'a>(app: &'a App, info: &Conversation, peer: PeerId) -> Content<'a> {
             let about = ui.paragraph(text, size::BODY, ui.colors.ink);
             content = content.push(labelled(ui, Phrase::About, about));
         }
-        if let Some(connection) = person.connection {
+        if let Some(connection) = &person.connection {
             let mut parts = vec![network_label(ui, connection.kind).to_owned()];
             let address = connection.address.ip().to_canonical().to_string();
             parts.push(i18n::isolate(&address));
-            if let Some(quality) = app.quality.get(&peer) {
-                parts.push(i18n::isolate(&milliseconds(quality.round_trip)));
-            }
+            parts.extend(connections::ping_of(app, peer));
             let line = ui.paragraph(parts.join(" · "), size::BODY, ui.colors.ink);
-            content = content.push(labelled(ui, Phrase::Connection, line));
+            let line = labelled(ui, Phrase::Connection, line);
+            let tile = Tile::new(line, Look::row(&ui.colors))
+                .width(Fill)
+                .selected(matches!(app.menu, Some((Menu::Connection(_), _))))
+                .on_press_at(move |area| {
+                    Message::OpenMenu(Menu::Connection(peer), Place::Beside(area))
+                });
+            content = content.push(tile);
         }
     }
     let id = peer.to_string();
@@ -208,6 +213,10 @@ fn member(app: &App, peer: PeerId, is_owner: bool) -> Tile<'_, Message> {
     if is_owner {
         let crown = icons::CROWN.view(16.0, ui.colors.muted);
         parts.push(tip(ui, crown, ui.say(Phrase::Owner), Side::Top));
+    }
+    if let Some(time) = connections::ping_of(app, peer) {
+        let time = Line::new(time).size(size::SMALL).color(ui.colors.muted);
+        parts.push(time.into());
     }
     Tile::new(ui.row(parts).spacing(14.0), Look::row(&ui.colors))
         .height(42.0)

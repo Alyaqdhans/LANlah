@@ -47,6 +47,18 @@ def main():
     walk.wait(3600)
     walk.hover(-300, -10)
     walk.picture("voice")
+    # In a real network, connections are not all the same.
+    walk.say("weather")
+    walk.wait()
+    walk.click(90, -88)
+    walk.say("weather")
+    walk.wait(700)
+    walk.picture("connections")
+    walk.click(200, -313)
+    walk.say("weather")
+    walk.wait(700)
+    walk.picture("connection")
+    walk.key("Escape")
     # Two of them have something to show. The one who was asked last is large.
     walk.type("Show us!")
     walk.key("Enter")

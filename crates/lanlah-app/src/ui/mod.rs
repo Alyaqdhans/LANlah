@@ -39,6 +39,7 @@ pub(crate) mod switchboard;
 pub(crate) mod theme;
 pub(crate) mod tile;
 pub(crate) mod toggle;
+pub(crate) mod trace;
 pub(crate) mod wire;
 
 use iced::alignment::Horizontal;

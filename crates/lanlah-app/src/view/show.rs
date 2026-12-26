@@ -109,10 +109,10 @@ fn caption<'a>(app: &'a App, peer: PeerId, viewer: Option<&Arc<Viewer>>) -> Elem
 /// Size, pictures and bits per second, the format, and how far behind it is.
 fn numbers(app: &App, peer: PeerId, viewer: &Viewer) -> String {
     let figures = viewer.figures();
-    let way = app
-        .quality
-        .get(&peer)
-        .map_or_else(Default::default, |quality| quality.round_trip / 2);
+    let trip = app
+        .record(peer)
+        .and_then(|record| record.read().summary(2).now);
+    let way = trip.unwrap_or_default() / 2;
     let behind = way + figures.delay + figures.decoding;
     let rate = i18n::tell(
         app.ui.lang,

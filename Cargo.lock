@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-app"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "emojis",
@@ -2004,7 +2004,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-audio"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2034,7 +2034,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-engine"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "directories",
  "lanlah-audio",
@@ -2052,7 +2052,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-net"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bytes",
  "if-addrs",
@@ -2071,11 +2071,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-shield"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "lanlah-store"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "lanlah-wire",
  "postcard",
@@ -2088,7 +2088,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-video"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-wire"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aws-lc-rs",
  "blake3",

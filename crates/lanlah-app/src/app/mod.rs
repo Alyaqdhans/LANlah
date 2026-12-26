@@ -28,7 +28,7 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
     Command, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Offer, Part, Paths,
-    PeerPreferences, Person, Quality, Ready, Settings,
+    PeerPreferences, Person, Ready, Record, Settings,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -107,6 +107,10 @@ pub(crate) enum Menu {
     Emoji(EmojiFor),
     Pinned,
     Backend,
+    /// How the connections to everybody in the voice of the user are doing.
+    Connections,
+    /// How the connection to somebody is doing.
+    Connection(PeerId),
 }
 
 /// What an emoji is picked for.
@@ -255,10 +259,6 @@ pub(crate) struct Start {
 }
 
 /// The application.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "all combinations are possible"
-)]
 pub(crate) struct App {
     pub(crate) ui: Ui,
     pub(crate) settings: Settings,
@@ -276,15 +276,12 @@ pub(crate) struct App {
     pub(crate) people: HashMap<PeerId, Person>,
     pub(crate) chats: HashMap<ConversationId, Chat>,
     pub(crate) networks: Vec<Network>,
-    pub(crate) quality: HashMap<PeerId, Quality>,
     pub(crate) adapters: Option<Vec<Gpu>>,
     pub(crate) voice: voice::State,
     pub(crate) show: show::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
-    /// Whether the engine measures the quality of connections.
-    is_watching: bool,
     /// Messages the user has sent since the start.
     pub(crate) sent: u64,
     pub(crate) search: Draft,
@@ -372,7 +369,6 @@ impl App {
                 .collect(),
             chats: chats.collect(),
             networks: Vec::new(),
-            quality: HashMap::new(),
             adapters: None,
             voice: voice::State {
                 ears,
@@ -381,7 +377,6 @@ impl App {
             show: show::State::default(),
             open: None,
             shows_details: false,
-            is_watching: false,
             sent: 0,
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
@@ -469,6 +464,12 @@ impl App {
             .map_or_else(|| peer.short(), Person::name)
     }
 
+    /// What has happened lately on the connection to somebody, while there is one.
+    pub(crate) fn record(&self, peer: PeerId) -> Option<&Arc<Record>> {
+        let person = self.people.get(&peer)?;
+        Some(&person.connection.as_ref()?.record)
+    }
+
     /// Whether somebody wants to be reached, or `None` if they are not there.
     pub(crate) fn availability_of(&self, peer: PeerId) -> Option<Availability> {
         if peer == self.me {
@@ -518,7 +519,9 @@ impl App {
         let is_somebody_writing = self
             .current()
             .is_some_and(|chat| !chat.writers().is_empty());
-        let shows_seconds = self.voice.voices.own.is_some();
+        let shows_connection = matches!(self.menu, Some((Menu::Connection(_), _)));
+        let shows_seconds =
+            self.voice.voices.own.is_some() || self.shows_details || shows_connection;
         let pause = if is_somebody_writing || shows_seconds {
             1
         } else {
@@ -676,6 +679,15 @@ impl App {
             Message::Remote(id, order) => match order {
                 crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
                 crate::remote::Order::Resize(size) => window::resize(id, size),
+                crate::remote::Order::Weather => {
+                    let mut people: Vec<_> = self.people.values_mut().collect();
+                    people.sort_by_cached_key(|person| person.profile.name.clone());
+                    let connections = people.into_iter().map(|person| &mut person.connection);
+                    for (number, connection) in connections.flatten().enumerate() {
+                        connection.record = Arc::new(crate::remote::weather(number));
+                    }
+                    Task::none()
+                }
                 crate::remote::Order::Quit => self.quit(),
             },
         }
@@ -684,15 +696,6 @@ impl App {
     fn send(&self, command: Command) {
         if let Some(engine) = &self.engine {
             engine.send(command);
-        }
-    }
-
-    /// Has the quality of connections measured while somebody might look at it.
-    fn watch(&mut self) {
-        let is_wanted = self.shows_details || self.voice.voices.own.is_some();
-        if self.is_watching != is_wanted {
-            self.is_watching = is_wanted;
-            self.send(Command::Watch(is_wanted));
         }
     }
 
@@ -993,7 +996,6 @@ impl App {
                 }
             }
             Event::Networks(networks) => self.networks = networks,
-            Event::Quality(quality) => self.quality = quality.into_iter().collect(),
             Event::Notice(notice) => {
                 let about = |phrase, peer| i18n::tell(self.ui.lang, phrase, &self.name(peer), "");
                 let text = match notice {
@@ -1075,7 +1077,6 @@ impl App {
             Talk::GoTo(message, time) => wanted = chat.go_to(message, time),
             Talk::ToggleDetails => {
                 self.shows_details = !self.shows_details;
-                self.watch();
             }
         }
         self.load(conversation, wanted);
