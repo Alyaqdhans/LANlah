@@ -1,15 +1,10 @@
-//! The key that is held to talk.
-//!
-//! It has to work while a game is in front, and the game has to notice the key
-//! as well. So instead of waiting for messages about pressed keys, the thread
-//! that works on voices asks the system whether this one key is down. No other
-//! key is ever looked at.
+//! The keys of a keyboard, and the buttons of a mouse.
 
 use serde::{Deserialize, Serialize};
 
 /// Marks codes of Windows that are virtual keys instead of positions.
 #[cfg(any(windows, test))]
-const VIRTUAL: u32 = 0x1_0000;
+pub(crate) const VIRTUAL: u32 = 0x1_0000;
 
 macro_rules! keys {
     ($($name:ident $label:literal $windows:literal $macos:literal,)*) => {
@@ -43,8 +38,8 @@ macro_rules! keys {
             }
 
             /// Where Windows finds it: its position, or a virtual key.
-            #[cfg(any(windows, test))]
-            const fn windows(self) -> u32 {
+            #[cfg(any(windows, target_os = "linux", test))]
+            pub(crate) const fn windows(self) -> u32 {
                 match self {
                     $(Self::$name => $windows,)*
                 }
@@ -52,7 +47,7 @@ macro_rules! keys {
 
             /// Where macOS finds it. Buttons of the mouse start at 1000.
             #[cfg(any(target_os = "macos", test))]
-            const fn macos(self) -> u16 {
+            pub(crate) const fn macos(self) -> u16 {
                 match self {
                     $(Self::$name => $macos,)*
                 }
@@ -176,49 +171,52 @@ impl Default for Key {
     }
 }
 
-/// Whether the system says which keys are down while another window is in front.
-pub(crate) const IS_KNOWN: bool = cfg!(any(windows, target_os = "macos"));
-
-/// Whether a key is down right now, no matter which window is in front.
-#[cfg(windows)]
-pub(crate) fn is_down(key: Key) -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW,
-    };
-    let code = key.windows();
-    let virtual_key = if code >= VIRTUAL {
-        code - VIRTUAL
-    } else {
-        // SAFETY: only looks something up.
-        unsafe { MapVirtualKeyW(code, MAPVK_VSC_TO_VK_EX) }
-    };
-    // SAFETY: only reads the state of a key.
-    let state = unsafe { GetAsyncKeyState(virtual_key as i32) };
-    state < 0
-}
-
-/// Whether a key is down right now, no matter which window is in front.
-#[cfg(target_os = "macos")]
-pub(crate) fn is_down(key: Key) -> bool {
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
-        fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+#[cfg(any(target_os = "linux", test))]
+impl Key {
+    /// Its code in the kernel of Linux, see `input-event-codes.h`. Buttons of the mouse have
+    /// none here.
+    pub(crate) const fn kernel(self) -> u16 {
+        match self {
+            Self::ControlRight => 97,
+            Self::AltRight => 100,
+            Self::Home => 102,
+            Self::ArrowUp => 103,
+            Self::PageUp => 104,
+            Self::ArrowLeft => 105,
+            Self::ArrowRight => 106,
+            Self::End => 107,
+            Self::ArrowDown => 108,
+            Self::PageDown => 109,
+            Self::Insert => 110,
+            Self::Delete => 111,
+            Self::F13 => 183,
+            Self::F14 => 184,
+            Self::F15 => 185,
+            Self::F16 => 186,
+            Self::F17 => 187,
+            Self::F18 => 188,
+            Self::F19 => 189,
+            Self::F20 => 190,
+            Self::Numpad0 => 82,
+            Self::Numpad1 => 79,
+            Self::Numpad2 => 80,
+            Self::Numpad3 => 81,
+            Self::Numpad4 => 75,
+            Self::Numpad5 => 76,
+            Self::Numpad6 => 77,
+            Self::Numpad7 => 71,
+            Self::Numpad8 => 72,
+            Self::Numpad9 => 73,
+            Self::NumpadMultiply => 55,
+            Self::NumpadAdd => 78,
+            Self::NumpadSubtract => 74,
+            Self::NumpadDecimal => 83,
+            Self::NumpadDivide => 98,
+            Self::MouseMiddle | Self::MouseBack | Self::MouseForward => 0,
+            // All others have the numbers they had on the first computers with Windows.
+            other => other.windows() as u16,
+        }
     }
-    /// What the hardware says.
-    const HARDWARE: i32 = 1;
-    match key.macos().checked_sub(1000) {
-        // SAFETY: only reads the state of a button.
-        Some(button) => unsafe { CGEventSourceButtonState(HARDWARE, button.into()) },
-        // SAFETY: only reads the state of a key.
-        None => unsafe { CGEventSourceKeyState(HARDWARE, key.macos()) },
-    }
-}
-
-/// Nobody knows here.
-#[cfg(not(any(windows, target_os = "macos")))]
-pub(crate) fn is_down(_key: Key) -> bool {
-    false
 }
 
 #[cfg(test)]
@@ -235,6 +233,11 @@ mod tests {
         let labels: HashSet<_> = Key::ALL.iter().map(|key| key.label()).collect();
         assert_eq!(labels.len(), Key::ALL.len());
         assert!(Key::ALL.iter().all(|key| key.windows() < VIRTUAL + 256));
+        let codes: HashSet<_> = Key::ALL.iter().map(|key| key.kernel()).collect();
+        // The buttons of the mouse are not among them.
+        assert_eq!(codes.len(), Key::ALL.len() - 2);
+        assert!(codes.iter().all(|code| *code < 256));
+        assert_eq!((Key::KeyA.kernel(), Key::F12.kernel()), (30, 88));
     }
 
     #[test]
@@ -245,9 +248,8 @@ mod tests {
         assert_eq!(Key::from_name("Escape"), None);
     }
 
-    #[cfg(windows)]
     #[test]
     fn nobody_holds_the_last_function_key() {
-        assert!(!is_down(Key::F20));
+        assert!(!crate::is_held(Key::F20.into()));
     }
 }

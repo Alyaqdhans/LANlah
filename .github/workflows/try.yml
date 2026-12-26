@@ -1,23 +1,26 @@
-name: Try the desktop
+name: Try the keys
 on:
   push:
     branches: ["try/**"]
 permissions:
   contents: read
 jobs:
-  macos:
-    runs-on: macos-26
+  keys:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo test -p lanlah-desktop
-      - run: cargo build -p lanlah-desktop --example desk
-      - name: Look at it
-        timeout-minutes: 8
-        run: bash try/mac.sh
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desk-macos
-          path: shots
+      - run: cargo test -p lanlah-keys
+      - run: cargo build -p lanlah-keys --example listen
+      - if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./try/keys.ps1
+      - if: runner.os == 'macOS'
+        timeout-minutes: 3
+        run: bash try/keys.sh

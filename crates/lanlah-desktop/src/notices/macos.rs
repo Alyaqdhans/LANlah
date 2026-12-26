@@ -120,8 +120,7 @@ fn category(name: &str, notice: &Notice) -> Retained<UNNotificationCategory> {
     for button in notice.buttons.iter().rev() {
         let (id, title) = (text(&button.id), text(&button.text));
         let options = UNNotificationActionOptions::empty();
-        let action =
-            UNNotificationAction::actionWithIdentifier_title_options(&id, &title, options);
+        let action = UNNotificationAction::actionWithIdentifier_title_options(&id, &title, options);
         actions.push(action);
     }
     UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
@@ -185,7 +184,10 @@ impl Herald {
                 known.remove(0);
             }
             known.push((name.clone(), category(&name, notice)));
-            let all: Vec<_> = known.iter().map(|(_, category)| category.retain()).collect();
+            let all: Vec<_> = known
+                .iter()
+                .map(|(_, category)| category.retain())
+                .collect();
             self.center
                 .setNotificationCategories(&NSSet::from_retained_slice(&all));
         }

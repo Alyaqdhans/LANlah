@@ -267,9 +267,7 @@ mod system {
         pub(super) fn add(&self, program: &Path, arguments: &[OsString]) -> io::Result<()> {
             let program = program.as_os_str().to_owned();
             let words = std::iter::once(&program).chain(arguments);
-            let words: Vec<_> = words
-                .map(|word| escaped(&word.to_string_lossy()))
-                .collect();
+            let words: Vec<_> = words.map(|word| escaped(&word.to_string_lossy())).collect();
             let words = words.join("</string>\n\t\t<string>");
             let text = format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -477,7 +475,10 @@ mod tests {
     #[test]
     fn a_command_begins_with_a_program() {
         assert_eq!(first_word(r#""C:\a b\x.exe" --y"#), Some(r"C:\a b\x.exe"));
-        assert_eq!(first_word("/usr/bin/lanlah --hidden"), Some("/usr/bin/lanlah"));
+        assert_eq!(
+            first_word("/usr/bin/lanlah --hidden"),
+            Some("/usr/bin/lanlah")
+        );
         assert_eq!(first_word("  "), None);
     }
 }

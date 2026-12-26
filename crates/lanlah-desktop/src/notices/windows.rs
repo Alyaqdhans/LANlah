@@ -76,7 +76,10 @@ fn describe(notice: &Notice) -> String {
         // Writing to a string cannot fail.
         let _ = xml.write_fmt(text);
     };
-    add(format_args!(" launch=\"{}\"", argument(&["open", &notice.tag])));
+    add(format_args!(
+        " launch=\"{}\"",
+        argument(&["open", &notice.tag])
+    ));
     if notice.urgency == Urgency::Call {
         add(format_args!(" scenario=\"incomingCall\""));
     }
@@ -390,9 +393,20 @@ mod tests {
             document.LoadXml(&HSTRING::from(describe(&notice))).unwrap();
         }
         let document = XmlDocument::new().unwrap();
-        document.LoadXml(&HSTRING::from(describe(&notice()))).unwrap();
-        let texts = document.GetElementsByTagName(&HSTRING::from("text")).unwrap();
-        let said = |place| texts.Item(place).unwrap().InnerText().unwrap().to_string_lossy();
+        document
+            .LoadXml(&HSTRING::from(describe(&notice())))
+            .unwrap();
+        let texts = document
+            .GetElementsByTagName(&HSTRING::from("text"))
+            .unwrap();
+        let said = |place| {
+            texts
+                .Item(place)
+                .unwrap()
+                .InnerText()
+                .unwrap()
+                .to_string_lossy()
+        };
         assert_eq!(said(0), "Basma & <سالم>");
         assert_eq!(said(1), "\"one\"\ntwo");
     }

@@ -18,6 +18,7 @@ publish = false
 [workspace.dependencies]
 # Workspace crates
 lanlah-desktop = { path = "crates/lanlah-desktop", version = "0.6.0" }
+lanlah-keys = { path = "crates/lanlah-keys", version = "0.6.0" }
 lanlah-shield = { path = "crates/lanlah-shield", version = "0.6.0" }
 lanlah-wire = { path = "crates/lanlah-wire", version = "0.6.0" }
 lanlah-store = { path = "crates/lanlah-store", version = "0.6.0" }
@@ -118,6 +119,9 @@ rustix = { version = "1.1", default-features = false, features = ["std", "time"]
 sys-locale = "0.3.2"
 unicode-script = "0.5.8"
 unicode-segmentation = "1.14"
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 windows-sys = "0.101"
 
 # Building

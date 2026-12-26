@@ -72,8 +72,8 @@ mod system {
         }
         let place = found.rcNormalPosition;
         // Whoever was maximised before they were minimised will be again.
-        let is_maximized = found.showCmd == SW_SHOWMAXIMIZED as u32
-            || found.flags & WPF_RESTORETOMAXIMIZED != 0;
+        let is_maximized =
+            found.showCmd == SW_SHOWMAXIMIZED as u32 || found.flags & WPF_RESTORETOMAXIMIZED != 0;
         Some(Placement {
             x: place.left.into(),
             y: place.top.into(),

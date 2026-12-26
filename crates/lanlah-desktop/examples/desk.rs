@@ -45,9 +45,7 @@ fn face(color: [u8; 3], tip: &str) -> Face {
         choice(22, "Do not disturb", Some(false)),
     ];
     Face {
-        pictures: [16, 20, 24, 32, 48]
-            .map(|side| picture(side, color))
-            .into(),
+        pictures: [16, 20, 24, 32, 48].map(|side| picture(side, color)).into(),
         tip: tip.to_owned(),
         menu: vec![
             choice(1, "Open LANlah", None),

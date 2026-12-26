@@ -115,7 +115,10 @@ impl Herald {
     /// # Errors
     ///
     /// Fails when there is no such place on this system.
-    pub fn new(icon: PathBuf, answered: impl Fn(Answer) + Send + Sync + 'static) -> io::Result<Self> {
+    pub fn new(
+        icon: PathBuf,
+        answered: impl Fn(Answer) + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         system::Herald::new(icon, Arc::new(answered)).map(Self)
     }
 

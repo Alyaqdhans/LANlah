@@ -121,7 +121,11 @@ impl Teller {
             notice.text.clone()
         };
         // As long as the desktop thinks is right, or for ever.
-        let time = if notice.urgency == Urgency::Call { 0 } else { -1 };
+        let time = if notice.urgency == Urgency::Call {
+            0
+        } else {
+            -1
+        };
         let icon = self.icon.to_string_lossy();
         let title = notice.title.as_str();
         let call = (
