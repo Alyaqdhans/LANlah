@@ -139,6 +139,8 @@ pub(crate) enum Talk {
     CorrectLatest,
     JustSay,
     React(OpId, String, bool),
+    /// Ticks a task of a message, or not any more. Says where its mark is in the text.
+    Tick(OpId, usize, bool),
     Pin(OpId, bool),
     See(Sight),
     GoToNewest,
@@ -1071,6 +1073,13 @@ impl App {
                 emoji,
                 on,
             }),
+            Talk::Tick(message, at, is_done) => {
+                let text = chat.post(message).and_then(chat::Post::text);
+                if let Some(text) = text.and_then(|text| tick(text, at, is_done)) {
+                    self.send(Command::Edit(conversation, message, text));
+                }
+                return Task::none();
+            }
             Talk::Pin(message, on) => self.send(Command::Pin(conversation, message, on)),
             Talk::See(sight) => wanted = chat.look_at(sight),
             Talk::GoToNewest => wanted = chat.go_to_newest(),
@@ -1522,6 +1531,14 @@ fn batches(
     })
 }
 
+/// Ticks a task in a text, or not any more. Its mark is between two brackets.
+fn tick(text: &str, at: usize, is_done: bool) -> Option<String> {
+    let (before, rest) = text.split_at_checked(at)?;
+    let after = rest.strip_prefix([' ', 'x', 'X'])?;
+    let mark = if is_done { 'x' } else { ' ' };
+    (before.ends_with('[') && after.starts_with(']')).then(|| format!("{before}{mark}{after}"))
+}
+
 /// The name the user has on this computer, as a first suggestion.
 fn user_name() -> String {
     let name = std::env::var("USERNAME").or_else(|_missing| std::env::var("USER"));
@@ -1600,4 +1617,24 @@ fn save_picture(path: &std::path::Path, picture: &Screenshot) -> std::io::Result
     let (pixels, _) = picture.rgba.as_chunks::<4>();
     content.extend(pixels.iter().flat_map(|pixel| &pixel[..3]));
     std::fs::write(path, content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tick;
+
+    #[test]
+    fn only_marks_are_ticked() {
+        let text = "- [ ] مرحبا\n- [x] b";
+        assert_eq!(tick(text, 3, true).as_deref(), Some("- [x] مرحبا\n- [x] b"));
+        let second = text.rfind('x').unwrap();
+        assert_eq!(
+            tick(text, second, false).as_deref(),
+            Some("- [ ] مرحبا\n- [ ] b")
+        );
+        // The message has changed in the meantime.
+        for at in [0, 4, 7, 100] {
+            assert_eq!(tick(text, at, true), None, "{at}");
+        }
+    }
 }

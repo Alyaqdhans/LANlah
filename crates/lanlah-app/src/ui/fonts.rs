@@ -16,11 +16,13 @@ use unicode_script::Script;
 
 use super::shaped::with_fonts;
 
-const FILES: [&[u8]; 11] = [
+const FILES: [&[u8]; 13] = [
     include_bytes!("../../../../assets/fonts/LANlahSans-Regular.ttf"),
     include_bytes!("../../../../assets/fonts/LANlahSans-Medium.ttf"),
     include_bytes!("../../../../assets/fonts/LANlahSans-SemiBold.ttf"),
     include_bytes!("../../../../assets/fonts/LANlahSans-Bold.ttf"),
+    include_bytes!("../../../../assets/fonts/LANlahSans-Italic.ttf"),
+    include_bytes!("../../../../assets/fonts/LANlahSans-BoldItalic.ttf"),
     include_bytes!("../../../../assets/fonts/LANlahDisplay-Regular.ttf"),
     include_bytes!("../../../../assets/fonts/LANlahDisplay-Medium.ttf"),
     include_bytes!("../../../../assets/fonts/LANlahDisplay-SemiBold.ttf"),
@@ -49,6 +51,15 @@ pub(crate) fn install() {
         let fallback = OwnFirst::new();
         *fonts = FontSystem::new_with_locale_and_db_and_fallback(locale, known, fallback);
     });
+}
+
+/// Whether everything in a text has italic letters of its own. The other scripts have none,
+/// and get slanted instead.
+pub(crate) fn has_italic(text: &str) -> bool {
+    text.chars().all(|c| {
+        matches!(c, '\u{20}'..='\u{24f}' | '\u{370}'..='\u{52f}' | '\u{1e00}'..='\u{1eff}'
+            | '\u{2010}'..='\u{2026}')
+    })
 }
 
 /// Whether an emoji is in our font and therefore looks the same everywhere.
@@ -113,15 +124,23 @@ impl Fallback for OwnFirst {
 
 #[cfg(test)]
 mod tests {
+    use iced::advanced::graphics::text::cosmic_text::Style;
+
     use super::*;
 
     /// The fonts a text is drawn with, one entry per visible glyph. Glyphs that
     /// exist nowhere are `None`.
     fn drawn_with(family: &str, text: &str) -> Vec<Option<String>> {
+        let attrs = Attrs::new().family(Family::Name(family));
+        let faces = faces(&attrs, text).into_iter();
+        faces.map(|face| face.map(|(name, _)| name)).collect()
+    }
+
+    /// The same with the style of the letters.
+    fn faces(attrs: &Attrs<'_>, text: &str) -> Vec<Option<(String, Style)>> {
         with_fonts(|fonts| {
             let mut buffer = Buffer::new(fonts, Metrics::new(14.0, 20.0));
-            let attrs = Attrs::new().family(Family::Name(family));
-            buffer.set_text(fonts, text, &attrs, Shaping::Advanced, None);
+            buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
             buffer.shape_until_scroll(fonts, false);
             let runs = buffer.layout_runs();
             let glyphs = runs
@@ -133,10 +152,26 @@ mod tests {
                         .db()
                         .face(glyph.font_id)
                         .filter(|_| glyph.glyph_id != 0)?;
-                    face.families.first().map(|(name, _)| name.clone())
+                    let name = face.families.first().map(|(name, _)| name.clone());
+                    name.map(|name| (name, face.style))
                 })
                 .collect()
         })
+    }
+
+    #[test]
+    fn italic_letters_are_complete() {
+        install();
+        let attrs = Attrs::new().family(Family::Name(SANS));
+        let own = |style| Some((SANS.to_owned(), style));
+        let letters = (' '..'\u{2100}').filter(|c| has_italic(&c.to_string()));
+        for letter in letters.map(String::from) {
+            if faces(&attrs, &letter) == [own(Style::Normal)] {
+                let italic = faces(&attrs.clone().style(Style::Italic), &letter);
+                assert_eq!(italic, [own(Style::Italic)], "{letter:?}");
+            }
+        }
+        assert!(has_italic("naïve, Мария") && !has_italic("قهوة") && !has_italic("ok 👍"));
     }
 
     #[test]

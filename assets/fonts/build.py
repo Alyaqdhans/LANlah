@@ -5,6 +5,7 @@
 The folder needs these files:
 
     PlexSans.ttf              google/fonts, ofl/ibmplexsans/IBMPlexSans[wdth,wght].ttf
+    PlexSansItalic.ttf        the same, IBMPlexSans-Italic[wdth,wght].ttf
     PlexArabic-<Weight>.ttf   google/fonts, ofl/ibmplexsansarabic, for Medium,
                               SemiBold and Bold
     PlexMono.ttf              google/fonts, ofl/ibmplexmono/IBMPlexMono-Regular.ttf
@@ -20,7 +21,8 @@ list of icons in the application crate.
 
 Latin and Arabic live in one family because font fallback differs between
 operating systems. One file per weight looks the same everywhere. Arabic is a
-step heavier than the Latin next to it, or its dots would get lost.
+step heavier than the Latin next to it, or its dots would get lost. It has no
+italic, so the application slants it.
 """
 
 import json
@@ -41,6 +43,7 @@ ICONS_RS = HERE.parents[1] / "crates/lanlah-app/src/ui/icons.rs"
 # The weight of the Latin letters, and the file with the Arabic ones.
 WEIGHTS = {"Regular": (400, "Medium"), "Medium": (500, "SemiBold"),
            "SemiBold": (600, "Bold"), "Bold": (700, "Bold")}
+ITALICS = {"Italic": 400, "BoldItalic": 700}
 DISPLAY = {"Regular": 400, "Medium": 500, "SemiBold": 600}
 
 LATIN = [
@@ -64,17 +67,18 @@ chevron-right chevron-up circle circle-alert circle-check circle-dot circle-minu
 circle-question-mark circle-stop circle-x clipboard clock code copy corner-down-left cpu
 crown download ellipsis ellipsis-vertical ethernet-port external-link eye eye-off file
 file-archive file-code file-headphone file-image file-play file-text files flag folder
-folder-open gauge globe gpu grid-2x2 hard-drive hash headphone-off headphones heart house
-image inbox info italic key-round keyboard languages layout-grid leaf link list lock
-log-out map-pin maximize maximize-2 menu message-circle message-square mic mic-off
-minimize minimize-2 minus monitor monitor-off monitor-up moon mouse-pointer-2 network
-palette panel-left panel-right paperclip pause pencil phone phone-call phone-incoming
-phone-off picture-in-picture-2 pin pin-off play plus power quote radio refresh-cw reply
-rotate-ccw router save scissors screen-share screen-share-off search send-horizontal settings
-share-2 shield shield-check signal signal-high signal-low signal-medium signal-zero
-sliders-horizontal smile smile-plus sparkles square star star-off strikethrough sun
-sun-moon trash-2 triangle-alert type undo-2 upload user user-minus user-plus user-x users
-video video-off volume-1 volume-2 volume-x wifi wifi-off x zap
+folder-open gauge globe gpu grid-2x2 hard-drive hash heading headphone-off headphones heart
+house image inbox info italic key-round keyboard languages layout-grid leaf link list
+list-ordered list-todo lock log-out map-pin maximize maximize-2 menu message-circle
+message-square mic mic-off minimize minimize-2 minus monitor monitor-off monitor-up moon
+mouse-pointer-2 network palette panel-left panel-right paperclip pause pencil phone
+phone-call phone-incoming phone-off picture-in-picture-2 pin pin-off play plus power quote
+radio refresh-cw reply rotate-ccw router save scissors screen-share screen-share-off search
+send-horizontal settings share-2 shield shield-check signal signal-high signal-low
+signal-medium signal-zero sliders-horizontal smile smile-plus sparkles square square-code
+star star-off strikethrough sun sun-moon table trash-2 triangle-alert type undo-2 upload user
+user-minus user-plus user-x users video video-off volume-1 volume-2 volume-x wifi wifi-off x
+zap
 """.split()
 
 
@@ -122,10 +126,11 @@ def add_invisible(font):
 
 def finish(font, family, style, weight, notice):
     """Names a font and saves it next to this script."""
+    is_bold, is_italic = weight == 700, "Italic" in style
     os2 = font["OS/2"]
     os2.usWeightClass = weight
-    os2.fsSelection = 0x20 if weight == 700 else 0x40
-    font["head"].macStyle = 1 if weight == 700 else 0
+    os2.fsSelection = 0x20 * is_bold + 0x01 * is_italic or 0x40
+    font["head"].macStyle = 1 * is_bold + 2 * is_italic
     rename(font, family, style, notice)
     name = family.replace(" ", "") + (f"-{style}" if family in ("LANlah Sans", "LANlah Display") else "")
     font.save(HERE / f"{name}.ttf")
@@ -150,6 +155,14 @@ def build_sans(source, work, style, weight, arabic_style):
     os2 = merged["OS/2"]
     os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap = *metrics, 0
     finish(merged, "LANlah Sans", style, weight, "Copyright 2017 IBM Corp.")
+
+
+def build_italic(source, style, weight):
+    font = TTFont(source / "PlexSansItalic.ttf")
+    font = instancer.instantiateVariableFont(font, {"wght": weight, "wdth": 100})
+    cut(font, points(LATIN), ["kern", "mark", "mkmk", "ccmp", "locl", "liga", "tnum", "case"])
+    add_invisible(font)
+    finish(font, "LANlah Sans", style, weight, "Copyright 2017 IBM Corp.")
 
 
 def build_display(source, style, weight):
@@ -213,6 +226,7 @@ def main():
     work.mkdir(exist_ok=True)
     with ProcessPoolExecutor() as pool:
         jobs = [pool.submit(build_sans, source, work, style, *how) for style, how in WEIGHTS.items()]
+        jobs += [pool.submit(build_italic, source, *item) for item in ITALICS.items()]
         jobs += [pool.submit(build_display, source, *item) for item in DISPLAY.items()]
         jobs += [pool.submit(job, source) for job in (build_mono, build_emblem, build_icons)]
         for job in jobs:

@@ -36,6 +36,7 @@ pub(crate) mod shaped;
 pub(crate) mod slider;
 pub(crate) mod stage;
 pub(crate) mod switchboard;
+pub(crate) mod table;
 pub(crate) mod theme;
 pub(crate) mod tile;
 pub(crate) mod toggle;
@@ -116,6 +117,14 @@ impl Ui {
         items: impl IntoIterator<Item = Element<'a, Message>>,
     ) -> Row<'a, Message> {
         Row::new(items.into_iter().collect(), self.rtl())
+    }
+
+    /// The same in the reading order of what is in it, for instance a message.
+    pub(crate) fn row_of<'a, Message: 'a>(
+        is_rtl: bool,
+        items: impl IntoIterator<Item = Element<'a, Message>>,
+    ) -> Row<'a, Message> {
+        Row::new(items.into_iter().collect(), is_rtl)
     }
 
     /// Text over as many lines as necessary.

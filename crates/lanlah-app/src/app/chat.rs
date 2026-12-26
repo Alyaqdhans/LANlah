@@ -45,10 +45,11 @@ impl Post {
             Content::Message { text, .. } => text.as_str(),
             _ => "",
         };
+        let blocks = markup::parse(text);
         Self {
             at: i18n::local(entry.time),
-            blocks: markup::parse(text),
-            is_jumbo: markup::is_emoji_only(text),
+            is_jumbo: markup::is_emoji_only(&blocks),
+            blocks,
             entry,
         }
     }

@@ -7,9 +7,10 @@
 //! They greet everybody they meet, start a group with them, and answer when they
 //! are spoken to or called. Whoever sends them a 📞 or asks "Shall we talk?" is
 //! called, or finds them in the voice of the group. With a 📺 or "Show us!", two of
-//! them show something there. Everything they know is kept in
-//! the folder. With the name of a network, they stay away from all others; the first
-//! line they print does the same for the settings of the application.
+//! them show something there. A 📝 or "What is the plan?" gets an answer that uses all
+//! of Markdown. Everything they know is kept in the folder. With the name of a network,
+//! they stay away from all others; the first line they print does the same for the
+//! settings of the application.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
@@ -95,6 +96,53 @@ const TALK: [(usize, &str, Option<usize>); 12] = [
         None,
     ),
     (1, "رائع! نلتقي يوم الجمعة إن شاء الله", Some(10)),
+];
+
+/// What they answer when somebody wants to know the plan.
+const PLANS: [&str; 2] = [
+    "# The plan for Friday
+Three rounds, **no excuses**. The rest is in `rules.md`.
+1. Everybody is on the network by 19:30
+2. We make teams
+   - Salim and Maya
+   - نورة and عمر
+3. The first round starts at 20:00
+
+| Round | Map | Players |
+|---|:-:|--:|
+| 1 | Harbour | 4 |
+| 2 | Old town | 8 |
+| 3 | *we vote* | 8 |
+
+- [x] The server is ready
+- [ ] Snacks
+- [ ] Better excuses than ~~last week~~ ever
+> Whoever loses brings the coffee.
+
+```rust
+fn main() {
+    let players = 8; // for now
+    println!(\"see you at {players}\");
+}
+```
+All of it is [on GitHub](https://github.com/Alyaqdhans/LANlah) :coffee:",
+    "## خطة يوم الجمعة
+ثلاث جولات، **بلا أعذار**. الباقي في `rules.md`.
+١. الجميع على الشبكة قبل الساعة ٧:٣٠
+٢. نقسم الفرق
+   - سالم ومايا
+   - نورة و Omar
+٣. تبدأ الجولة الأولى الساعة ٨
+
+| الجولة | الخريطة | اللاعبون |
+|---|:-:|--:|
+| ١ | الميناء | ٤ |
+| ٢ | البلدة القديمة | ٨ |
+| ٣ | *نصوّت* | ٨ |
+
+- [x] الخادم جاهز
+- [ ] القهوة والتمر
+> من يخسر يحضر القهوة.",
 ];
 
 struct Actor {
@@ -207,6 +255,18 @@ async fn perform(mut company: Vec<Actor>) {
                                 });
                                 let show = Command::StartShow(target);
                                 company[index].engine.send(show);
+                            }
+                            continue;
+                        }
+                        let wants_plan = added.iter().any(|entry| {
+                            !everybody.contains(&entry.author)
+                                && matches!(&entry.content, Content::Message { text, .. }
+                                    if text.contains('📝') || text == "What is the plan?")
+                        });
+                        if wants_plan {
+                            if let Some(plan) = PLANS.get(index) {
+                                sleep(Duration::from_millis(150)).await;
+                                company[index].engine.send(post(conversation, plan, None));
                             }
                             continue;
                         }

@@ -1990,6 +1990,7 @@ dependencies = [
  "lexopt",
  "mimalloc",
  "open",
+ "proptest",
  "rfd",
  "sys-locale",
  "tokio",

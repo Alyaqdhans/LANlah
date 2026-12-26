@@ -200,6 +200,13 @@ def tour(walk, texts):
     walk.wait(900)
     walk.picture("hung-up")
     walk.click(140, 184)
+    # Two of the others answer with everything Markdown can do.
+    walk.type("📝")
+    walk.key("Enter")
+    walk.wait(1500)
+    walk.picture("plan")
+    walk.scroll(700, 300, 11)
+    walk.picture("plan-above")
     walk.type("📞")
     walk.key("Enter")
     walk.wait(2000)

@@ -6,22 +6,26 @@ use std::sync::Arc;
 
 use iced::advanced::clipboard::{self, Clipboard};
 use iced::advanced::graphics::text::cosmic_text::{
-    Buffer, BufferRef, Edit, Editor, Family, Metrics, Selection, Shaping, Style, Wrap,
+    Attrs, Buffer, BufferRef, CacheKeyFlags, Edit, Editor, Family, Metrics, Selection, Shaping,
+    Style, Wrap,
 };
 use iced::advanced::graphics::text::{Raw, Renderer as _, to_attributes, to_color};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Renderer as _, Shell, mouse, renderer};
-use iced::{Color, Element, Event, Length, Point, Rectangle, Size, Theme, border, keyboard};
+use iced::{Color, Element, Event, Font, Length, Point, Rectangle, Size, Theme, border, keyboard};
 
-use super::fonts::EMOJI;
-use super::markup::{self, Span};
+use super::fonts::{EMOJI, has_italic};
+use super::markup::{self, Shade, Span};
 use super::shaped::{self, Pointing, highlight, with_fonts};
-use super::theme::{BOLD, Colors, MONO, SANS, size};
+use super::theme::{BOLD, Colors, MONO, SANS, mix, size};
 use crate::render::Renderer;
 
 /// Height of a line relative to the size of the text.
 const LEADING: f32 = 1.5;
+/// Stands between two styles within a word, or all of it would be drawn like its
+/// beginning. It cannot be seen, and no line ends there.
+const JOINER: &str = "\u{2060}";
 
 /// The colours besides that of the text.
 #[derive(Clone, Copy, Debug)]
@@ -30,6 +34,10 @@ struct Shades {
     suffix: Color,
     code: Color,
     selection: Color,
+    /// Texts and numbers in code.
+    value: Color,
+    good: Color,
+    bad: Color,
 }
 
 /// Styled text that can be selected and copied.
@@ -39,7 +47,7 @@ pub(crate) struct Prose<'a, Message> {
     suffix: Option<&'static str>,
     text_size: f32,
     color: Color,
-    mono: bool,
+    font: Font,
     shades: Shades,
     on_link: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_link_menu: Option<Box<dyn Fn(String, Point) -> Message + 'a>>,
@@ -53,29 +61,25 @@ impl<'a, Message> Prose<'a, Message> {
             suffix: None,
             text_size,
             color: colors.ink,
-            mono: false,
+            font: SANS,
             shades: Shades {
                 link: colors.line,
                 suffix: colors.muted,
                 code: colors.pressed,
                 selection: colors.selection,
+                value: mix(colors.ink, colors.line, 0.5),
+                good: colors.good,
+                bad: colors.bad,
             },
             on_link: None,
             on_link_menu: None,
         }
     }
 
-    /// Shows text exactly as written, in a fixed-width font.
-    pub(crate) fn code(text: &str, text_size: f32, colors: &Colors) -> Self {
-        let span = Span {
-            text: text.to_owned(),
-            ..Span::default()
-        };
-        Self {
-            spans: Cow::Owned(vec![span]),
-            mono: true,
-            ..Self::new(&[], text_size, colors)
-        }
+    /// Changes the font of ordinary text.
+    pub(crate) const fn font(mut self, font: Font) -> Self {
+        self.font = font;
+        self
     }
 
     /// Adds a small remark after the text. It is never copied.
@@ -113,7 +117,7 @@ impl<'a, Message> Prose<'a, Message> {
         self.suffix.hash(&mut hasher);
         self.shades.suffix.into_rgba8().hash(&mut hasher);
         self.text_size.to_bits().hash(&mut hasher);
-        self.mono.hash(&mut hasher);
+        self.font.hash(&mut hasher);
         self.shades.link.into_rgba8().hash(&mut hasher);
         hasher.finish()
     }
@@ -123,30 +127,51 @@ impl<'a, Message> Prose<'a, Message> {
             let metrics = Metrics::new(self.text_size, (self.text_size * LEADING).round());
             let mut buffer = Buffer::new(fonts, metrics);
             buffer.set_wrap(fonts, Wrap::WordOrGlyph);
-            let base = to_attributes(if self.mono { MONO } else { SANS });
+            let base = to_attributes(self.font);
+            let joiner = base.clone().metadata(usize::MAX);
             let spans = self.spans.iter().enumerate().flat_map(|(index, span)| {
+                let before = index
+                    .checked_sub(1)
+                    .and_then(|before| self.spans.get(before));
+                let is_joined = before.is_some_and(|before| is_one_word(before, span));
+                let joiner = is_joined.then(|| (JOINER, joiner.clone()));
                 let mut attrs = if span.code {
                     let small = self.text_size * 0.92;
                     to_attributes(MONO).metrics(Metrics::new(small, metrics.line_height))
-                } else if span.bold {
+                } else if span.bold && self.font == SANS {
                     to_attributes(BOLD)
                 } else {
                     base.clone()
                 };
-                if span.italic {
-                    attrs = attrs.style(Style::Italic);
-                }
-                if span.link.is_some() {
-                    attrs = attrs.color(to_color(self.shades.link));
+                let color = match span.shade {
+                    _ if span.link.is_some() => Some(self.shades.link),
+                    Shade::Plain => None,
+                    Shade::Comment => Some(self.shades.suffix),
+                    Shade::Keyword => Some(self.shades.link),
+                    Shade::Value => Some(self.shades.value),
+                    Shade::Added => Some(self.shades.good),
+                    Shade::Removed => Some(self.shades.bad),
+                };
+                if let Some(color) = color {
+                    attrs = attrs.color(to_color(color));
                 }
                 attrs = attrs.metadata(index);
-                markup::pieces(&span.text).map(move |(is_emoji, text)| {
+                let has_own = !span.code && self.font.family == SANS.family;
+                let pieces = markup::pieces(&span.text).flat_map(move |(is_emoji, text)| {
                     let mut attrs = attrs.clone();
                     if is_emoji && !span.code {
                         attrs.family = Family::Name(EMOJI);
                     }
-                    (text, attrs)
-                })
+                    // Emoji stay upright.
+                    let is_italic = span.italic && !is_emoji;
+                    let whole = (!is_italic).then_some((text, attrs.clone()));
+                    let words = is_italic.then(|| text.split_inclusive(' '));
+                    let words = words.into_iter().flatten();
+                    whole
+                        .into_iter()
+                        .chain(words.map(move |word| (word, slanted(attrs.clone(), word, has_own))))
+                });
+                joiner.into_iter().chain(pieces)
             });
             let small = Metrics::new(size::TINY, metrics.line_height);
             let faint = base
@@ -161,7 +186,8 @@ impl<'a, Message> Prose<'a, Message> {
     }
 
     /// Copied text as its author wrote it.
-    fn without_suffix(&self, mut text: String) -> String {
+    fn without_suffix(&self, text: &str) -> String {
+        let mut text = text.replace(JOINER, "");
         if let Some(remark) = self.suffix
             && let Some(own) = text.strip_suffix(remark)
         {
@@ -210,8 +236,10 @@ impl<'a, Message> Prose<'a, Message> {
                 for glyph in run.glyphs {
                     let matches = self.spans.get(glyph.metadata).is_some_and(&wanted);
                     match &mut open {
-                        Some((index, _, right)) if matches && *index == glyph.metadata => {
-                            *right = glyph.x + glyph.w;
+                        // From right to left, every letter is on the other side.
+                        Some((index, left, right)) if matches && *index == glyph.metadata => {
+                            *left = left.min(glyph.x);
+                            *right = right.max(glyph.x + glyph.w);
                         }
                         _ => {
                             close(&mut open);
@@ -224,6 +252,23 @@ impl<'a, Message> Prose<'a, Message> {
                 close(&mut open);
             }
         });
+    }
+}
+
+/// Whether the style changes in the middle of a word.
+fn is_one_word(before: &Span, span: &Span) -> bool {
+    let style = |span: &Span| (span.bold, span.italic, span.code);
+    style(before) != style(span)
+        && before.text.ends_with(|c: char| c.is_ascii_graphic())
+        && span.text.starts_with(|c: char| c.is_ascii_graphic())
+}
+
+/// Leans letters to the side. Those that have no italic of their own are slanted.
+fn slanted<'a>(attrs: Attrs<'a>, word: &str, has_own: bool) -> Attrs<'a> {
+    if has_own && has_italic(word) {
+        attrs.style(Style::Italic)
+    } else {
+        attrs.cache_key_flags(CacheKeyFlags::FAKE_ITALIC)
     }
 }
 
@@ -388,7 +433,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
                 && !shell.is_event_captured() =>
             {
                 let text = state.editor.as_ref().and_then(Edit::copy_selection);
-                let text = text.map(|text| self.without_suffix(text));
+                let text = text.map(|text| self.without_suffix(&text));
                 if let Some(text) = text.filter(|text| !text.is_empty()) {
                     clipboard.write(clipboard::Kind::Standard, text);
                     shell.capture_event();
@@ -502,5 +547,85 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
 impl<'a, Message: 'a> From<Prose<'a, Message>> for Element<'a, Message, Theme, Renderer> {
     fn from(prose: Prose<'a, Message>) -> Self {
         Self::new(prose)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::advanced::graphics::text::cosmic_text::Cursor;
+    use lanlah_engine::settings::{Sheet, Wire};
+
+    use super::*;
+    use crate::ui::fonts;
+
+    /// Works with a single paragraph as it is drawn.
+    fn with(text: &str, work: impl FnOnce(&Prose<'_, ()>, &mut Editor<'static>)) {
+        fonts::install();
+        let blocks = markup::parse(text);
+        let [markup::Block::Text(spans)] = blocks.as_slice() else {
+            panic!("{blocks:?}");
+        };
+        let colors = Colors::new(true, Sheet::default(), Wire::default());
+        let prose = Prose::new(spans, 15.0, &colors);
+        let mut editor = prose.shape();
+        with_fonts(|fonts| {
+            editor.with_buffer_mut(|buffer| {
+                buffer.set_size(fonts, Some(400.0), None);
+                buffer.shape_until_scroll(fonts, false);
+            });
+        });
+        work(&prose, &mut editor);
+    }
+
+    #[test]
+    fn a_style_ends_where_it_was_ended() {
+        with("**bold**, `code`: a***b***c", |prose, editor| {
+            let faces: Vec<_> = editor.with_buffer(|buffer| {
+                let glyphs = buffer.layout_runs().flat_map(|run| run.glyphs);
+                let seen = glyphs.filter(|glyph| glyph.w > 0.0);
+                seen.map(|glyph| glyph.font_id).collect()
+            });
+            let faces: Vec<(String, u16)> = with_fonts(|fonts| {
+                let faces = faces.into_iter().filter_map(|id| fonts.db().face(id));
+                faces
+                    .map(|face| (face.post_script_name.clone(), face.weight.0))
+                    .collect()
+            });
+            let names = |range: std::ops::Range<usize>| -> Vec<&str> {
+                faces[range].iter().map(|(name, _)| name.as_str()).collect()
+            };
+            // The letters of "bold", and what follows.
+            assert_eq!(names(3..5), ["LANlahSans-Bold", "LANlahSans-Regular"]);
+            assert_eq!(names(9..11), ["LANlahMono-Regular", "LANlahSans-Regular"]);
+            let last = [
+                "LANlahSans-Regular",
+                "LANlahSans-BoldItalic",
+                "LANlahSans-Regular",
+            ];
+            assert_eq!(names(12..15), last);
+
+            editor.set_cursor(Cursor::new(0, 0));
+            editor.set_selection(Selection::Line(Cursor::new(0, 0)));
+            let copied = editor.copy_selection().unwrap();
+            assert!(copied.contains(JOINER));
+            assert_eq!(prose.without_suffix(&copied).trim_end(), "bold, code: abc");
+        });
+    }
+
+    #[test]
+    fn code_is_marked_in_every_direction() {
+        let texts = [
+            "see `rules.md` first",
+            "الباقي في `rules.md` كله",
+            "شغّل `الخادم` now",
+        ];
+        for text in texts {
+            let mut areas = Vec::new();
+            with(text, |prose, editor| {
+                prose.decorate(editor, |span| span.code, |area, _| areas.push(area));
+            });
+            assert_eq!(areas.len(), 1, "{text}");
+            assert!((30.0..120.0).contains(&areas[0].width), "{text}: {areas:?}");
+        }
     }
 }

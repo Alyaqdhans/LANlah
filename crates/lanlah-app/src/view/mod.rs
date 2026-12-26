@@ -15,6 +15,7 @@ mod show;
 mod showing;
 mod sidebar;
 mod sound;
+mod text;
 mod voice;
 mod welcome;
 

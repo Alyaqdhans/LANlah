@@ -7,6 +7,7 @@ Every version of LANlah and what is new in it. Version numbers follow [Semantic 
 Connections and Markdown.
 
 - See live how the connections to everybody in a voice are doing: a line for each person that runs the higher, the longer packets take. A press shows the last five minutes, the average, how much it varies, lost packets, what is sent and received at the moment, the network, and what all that means
+- All of Markdown: titles, lists inside of lists, tasks to tick, tables, quotes inside of quotes, links with a name, lines that divide, and code in the colours of its language with a button that copies it. Italic letters are real ones now
 
 ## 0.3.0
 
