@@ -114,6 +114,26 @@ phrases! {
     EditingMessage: "Editing message", "تعديل الرسالة";
     Attachment: "Attachment", "مرفق";
 
+    // Formats
+    Formatting: "Formatting", "التنسيق";
+    Bold: "Bold", "عريض";
+    Italic: "Italic", "مائل";
+    Struck: "Struck through", "مشطوب";
+    LinkTo: "Link", "رابط";
+    Title: "Title", "عنوان";
+    Bullets: "List", "قائمة";
+    Numbers: "Numbered list", "قائمة مرقّمة";
+    Tasks: "Tasks", "مهام";
+    Quote: "Quote", "اقتباس";
+    Code: "Code", "شيفرة";
+    CodeBlock: "Block of code", "كتلة شيفرة";
+    Table: "Table", "جدول";
+    Column: "Column", "عمود";
+    Rule: "Dividing line", "خط فاصل";
+    MoreRoom: "More room to write", "مساحة أكبر للكتابة";
+    LessRoom: "Back to the conversation", "العودة إلى المحادثة";
+    Preview: "This is how others will see it", "هكذا سيراها الآخرون";
+
     BeginningDirect: "This is the beginning of your conversation with {a}.",
         "هذه بداية محادثتك مع {a}.";
     BeginningGroup: "This is the beginning of {a}.", "هذه بداية {a}.";
@@ -243,6 +263,42 @@ phrases! {
     Identity: "ID", "المعرّف";
     Connection: "Connection", "الاتصال";
 
+    // Connections
+    Connections: "Connections", "الاتصالات";
+    SeeConnections: "How the connections are doing", "حال الاتصالات";
+    ThereAndBack: "There and back", "ذهابًا وإيابًا";
+    Average: "Average", "المتوسط";
+    VariesBy: "Varies by", "التفاوت";
+    SlowestPacket: "Slowest packet", "أبطأ حزمة";
+    LostPackets: "Lost", "مفقود";
+    YouSend: "You send", "ترسل";
+    YouReceive: "You receive", "تستقبل";
+    TrafficSound: "Sound", "الصوت";
+    TrafficPictures: "Pictures", "الصور";
+    TrafficMessages: "Messages", "الرسائل";
+    HeldBack: "Held back", "تأخير";
+    MadeUp: "Made up", "معوَّض";
+    VoiceHeldBack: "Voice held back", "تأخير الصوت";
+    VoiceMadeUp: "Voice made up", "المعوَّض من الصوت";
+    Encryption: "Encryption", "التشفير";
+    ConnectedFor: "Connected for", "مدة الاتصال";
+    Now: "Now", "الآن";
+    CopyNumbers: "Copy all numbers", "نسخ كل الأرقام";
+    NothingMeasured: "Nothing has been measured yet", "لم يُقس شيء بعد";
+    NobodyConnected: "Nobody else is connected", "لا أحد غيرك متصل";
+    LinkGood: "Everything arrives in time.", "كل شيء يصل في وقته.";
+    LinkFar: "The way is long, so answers come a little late.", "الطريق طويل، لذلك تتأخر الردود قليلًا.";
+    LinkBusy: "Packets wait in a queue. One of the two connections is busy, for instance with a download.",
+        "تنتظر الحزم في طابور. أحد الاتصالين مشغول، بتنزيل مثلًا.";
+    LinkRestless: "The time varies a lot, as with a weak Wi-Fi. A cable helps, or less distance to the router.",
+        "الزمن يتفاوت كثيرًا، كما مع شبكة لاسلكية ضعيفة. يفيد الكابل أو الاقتراب من الموجّه.";
+    LinkLossy: "Packets get lost. On a Wi-Fi, a cable helps, or less distance to the router.",
+        "تضيع حزم في الطريق. في الشبكة اللاسلكية يفيد الكابل أو الاقتراب من الموجّه.";
+    EverybodyAffected: "It is the same with everybody, so it is probably your own connection.",
+        "الحال نفسه مع الجميع، فالسبب غالبًا اتصالك أنت.";
+    SomebodyAffected: "Only the connection to {a} has trouble, so yours is probably fine.",
+        "المشكلة في الاتصال مع {a} فقط، فاتصالك سليم غالبًا.";
+
     // Dialogs
     GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
     NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
@@ -355,10 +411,6 @@ phrases! {
         "لا تتأخر الأصوات إلا بقدر ما تفرضه الشبكة.";
     LeastBuffer: "Hold back at least", "أقل مدة للتأخير";
     HowTheyArrive: "How everybody arrives", "كيف يصلك الجميع";
-    ThereAndBack: "There and back", "ذهابًا وإيابًا";
-    LostPackets: "Lost", "مفقود";
-    HeldBack: "Held back", "تأخير";
-    MadeUp: "Made up", "معوَّض";
     AboutYou: "About you", "نبذة عنك";
     AboutYouHint: "Shown on your profile", "تظهر في ملفك الشخصي";
     YourId: "Your ID", "معرّفك";
@@ -400,6 +452,9 @@ phrases! {
         "تتيح للآخرين معرفة أنك قرأت رسائلهم";
     TypingNotices: "Typing notices", "إشعارات الكتابة";
     TypingNoticesHint: "Lets others see that you are writing", "تتيح للآخرين معرفة أنك تكتب";
+    Controls: "Controls for formatting", "أزرار التنسيق";
+    ControlsHint: "Bold text, lists, tables and more, right above what you write. Aa next to the text does the same.",
+        "نص عريض وقوائم وجداول وغيرها، فوق ما تكتبه مباشرة. الزر Aa بجانب النص يفعل الشيء نفسه.";
     GraphicsAdapter: "Graphics adapter", "بطاقة الرسومات";
     GraphicsAdapterHint: "Draws the window. On a laptop, the integrated one saves battery.",
         "ترسم النافذة. في الحاسوب المحمول توفّر المدمجة طاقة البطارية.";
@@ -615,6 +670,12 @@ fn reads_rtl(text: &str) -> Option<bool> {
 pub(crate) fn list(lang: Lang, names: &[String]) -> String {
     let names: Vec<String> = names.iter().map(|name| embed(name)).collect();
     names.join(lang.pick(", ", "، "))
+}
+
+/// Several things in a row, in the reading order of the interface, whatever language they
+/// are in.
+pub(crate) fn in_order(lang: Lang, text: &str) -> String {
+    format!("{}{text}", lang.pick('\u{200e}', '\u{200f}'))
 }
 
 /// Keeps a value such as `192.168.1.5` or `25 MB` in left-to-right order inside

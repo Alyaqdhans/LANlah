@@ -28,7 +28,7 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
     Command, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Offer, Part, Paths,
-    PeerPreferences, Person, Quality, Ready, Settings,
+    PeerPreferences, Person, Ready, Record, Settings,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -37,6 +37,7 @@ use crate::render::{self, Gpu};
 use crate::ui::Ui;
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
+use crate::ui::format::Format;
 use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
@@ -105,8 +106,14 @@ pub(crate) enum Menu {
     Field(FieldName),
     Link(String),
     Emoji(EmojiFor),
+    /// How many columns and rows a table gets.
+    Table,
     Pinned,
     Backend,
+    /// How the connections to everybody in the voice of the user are doing.
+    Connections,
+    /// How the connection to somebody is doing.
+    Connection(PeerId),
 }
 
 /// What an emoji is picked for.
@@ -135,11 +142,19 @@ pub(crate) enum Talk {
     CorrectLatest,
     JustSay,
     React(OpId, String, bool),
+    /// Ticks a task of a message, or not any more. Says where its mark is in the text.
+    Tick(OpId, usize, bool),
     Pin(OpId, bool),
     See(Sight),
     GoToNewest,
     GoTo(OpId, Timestamp),
     ToggleDetails,
+    /// Gives the selected text another format, or takes that away.
+    Format(Format),
+    /// Shows the controls for that.
+    Controls(bool),
+    /// Takes all the room there is for writing, or gives it back.
+    Enlarge(bool),
 }
 
 /// A key combination that works everywhere.
@@ -151,6 +166,8 @@ pub(crate) enum Shortcut {
     Larger,
     Smaller,
     NormalSize,
+    /// More room for writing, or less.
+    Enlarge,
     Quit,
     /// The conversation above or below in the list.
     Neighbour {
@@ -194,6 +211,8 @@ pub(crate) enum Message {
     /// Text that no field was interested in.
     Typed(window::Id, String),
     Edited(FieldName),
+    /// The caret is somewhere else.
+    Moved,
     Submitted(FieldName),
     Editing(FieldName, Editing),
     Pasted(FieldName, Option<String>),
@@ -255,10 +274,6 @@ pub(crate) struct Start {
 }
 
 /// The application.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "all combinations are possible"
-)]
 pub(crate) struct App {
     pub(crate) ui: Ui,
     pub(crate) settings: Settings,
@@ -276,15 +291,12 @@ pub(crate) struct App {
     pub(crate) people: HashMap<PeerId, Person>,
     pub(crate) chats: HashMap<ConversationId, Chat>,
     pub(crate) networks: Vec<Network>,
-    pub(crate) quality: HashMap<PeerId, Quality>,
     pub(crate) adapters: Option<Vec<Gpu>>,
     pub(crate) voice: voice::State,
     pub(crate) show: show::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
-    /// Whether the engine measures the quality of connections.
-    is_watching: bool,
     /// Messages the user has sent since the start.
     pub(crate) sent: u64,
     pub(crate) search: Draft,
@@ -372,7 +384,6 @@ impl App {
                 .collect(),
             chats: chats.collect(),
             networks: Vec::new(),
-            quality: HashMap::new(),
             adapters: None,
             voice: voice::State {
                 ears,
@@ -381,7 +392,6 @@ impl App {
             show: show::State::default(),
             open: None,
             shows_details: false,
-            is_watching: false,
             sent: 0,
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
@@ -469,6 +479,12 @@ impl App {
             .map_or_else(|| peer.short(), Person::name)
     }
 
+    /// What has happened lately on the connection to somebody, while there is one.
+    pub(crate) fn record(&self, peer: PeerId) -> Option<&Arc<Record>> {
+        let person = self.people.get(&peer)?;
+        Some(&person.connection.as_ref()?.record)
+    }
+
     /// Whether somebody wants to be reached, or `None` if they are not there.
     pub(crate) fn availability_of(&self, peer: PeerId) -> Option<Availability> {
         if peer == self.me {
@@ -518,7 +534,9 @@ impl App {
         let is_somebody_writing = self
             .current()
             .is_some_and(|chat| !chat.writers().is_empty());
-        let shows_seconds = self.voice.voices.own.is_some();
+        let shows_connection = matches!(self.menu, Some((Menu::Connection(_), _)));
+        let shows_seconds =
+            self.voice.voices.own.is_some() || self.shows_details || shows_connection;
         let pause = if is_somebody_writing || shows_seconds {
             1
         } else {
@@ -615,11 +633,16 @@ impl App {
             // There is nothing to write in the others.
             Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
+            Message::Moved => Task::none(),
             Message::Submitted(field) => self.submitted(field),
             Message::Editing(field, editing) => self.edit(field, editing),
             Message::Pasted(field, text) => {
                 if let (Some(draft), Some(text)) = (self.draft(field), text) {
-                    draft.insert(&text);
+                    if field == FieldName::Composer {
+                        draft.paste(&text);
+                    } else {
+                        draft.insert(&text);
+                    }
                 }
                 self.edited(field)
             }
@@ -676,6 +699,15 @@ impl App {
             Message::Remote(id, order) => match order {
                 crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
                 crate::remote::Order::Resize(size) => window::resize(id, size),
+                crate::remote::Order::Weather => {
+                    let mut people: Vec<_> = self.people.values_mut().collect();
+                    people.sort_by_cached_key(|person| person.profile.name.clone());
+                    let connections = people.into_iter().map(|person| &mut person.connection);
+                    for (number, connection) in connections.flatten().enumerate() {
+                        connection.record = Arc::new(crate::remote::weather(number));
+                    }
+                    Task::none()
+                }
                 crate::remote::Order::Quit => self.quit(),
             },
         }
@@ -684,15 +716,6 @@ impl App {
     fn send(&self, command: Command) {
         if let Some(engine) = &self.engine {
             engine.send(command);
-        }
-    }
-
-    /// Has the quality of connections measured while somebody might look at it.
-    fn watch(&mut self) {
-        let is_wanted = self.shows_details || self.voice.voices.own.is_some();
-        if self.is_watching != is_wanted {
-            self.is_watching = is_wanted;
-            self.send(Command::Watch(is_wanted));
         }
     }
 
@@ -849,6 +872,9 @@ impl App {
                 if self.form.is_some() {
                     return self.handle_preferences(preferences::Action::Close);
                 }
+                if self.current().is_some_and(|chat| chat.preview.is_some()) {
+                    return self.talk(Talk::Enlarge(false));
+                }
                 if !self.search.is_blank() {
                     self.search.set("");
                     self.found.clear();
@@ -878,6 +904,13 @@ impl App {
             }
             Shortcut::NormalSize => {
                 self.configure(|settings| settings.appearance.scale = 100);
+                Task::none()
+            }
+            Shortcut::Enlarge => {
+                let is_large = self.current().is_some_and(|chat| chat.preview.is_some());
+                if self.is_talking() && self.current().is_some_and(|chat| chat.info.joined) {
+                    return self.talk(Talk::Enlarge(!is_large));
+                }
                 Task::none()
             }
             Shortcut::Quit => self.quit(),
@@ -993,7 +1026,6 @@ impl App {
                 }
             }
             Event::Networks(networks) => self.networks = networks,
-            Event::Quality(quality) => self.quality = quality.into_iter().collect(),
             Event::Notice(notice) => {
                 let about = |phrase, peer| i18n::tell(self.ui.lang, phrase, &self.name(peer), "");
                 let text = match notice {
@@ -1069,14 +1101,32 @@ impl App {
                 emoji,
                 on,
             }),
+            Talk::Tick(message, at, is_done) => {
+                let text = chat.post(message).and_then(chat::Post::text);
+                if let Some(text) = text.and_then(|text| tick(text, at, is_done)) {
+                    self.send(Command::Edit(conversation, message, text));
+                }
+                return Task::none();
+            }
             Talk::Pin(message, on) => self.send(Command::Pin(conversation, message, on)),
             Talk::See(sight) => wanted = chat.look_at(sight),
             Talk::GoToNewest => wanted = chat.go_to_newest(),
             Talk::GoTo(message, time) => wanted = chat.go_to(message, time),
             Talk::ToggleDetails => {
                 self.shows_details = !self.shows_details;
-                self.watch();
             }
+            Talk::Format(format) => {
+                let title = self.ui.say(Phrase::Column);
+                chat.draft.format(format, title);
+                let edited = self.edited(FieldName::Composer);
+                self.menu = None;
+                return Task::batch([edited, self.refocus()]);
+            }
+            Talk::Controls(on) => self.configure(|settings| settings.chat.controls = on),
+            Talk::Enlarge(is_large) => chat.enlarge(is_large),
+        }
+        if let Some(chat) = self.chats.get_mut(&conversation) {
+            chat.refresh();
         }
         self.load(conversation, wanted);
         if is_sight {
@@ -1107,6 +1157,7 @@ impl App {
         if !matches!(purpose, Purpose::Correct(_)) {
             chat.draft.set("");
         }
+        chat.enlarge(false);
         chat.just_say();
         chat.told_typing = None;
         if !matches!(purpose, Purpose::Correct(_)) {
@@ -1150,6 +1201,9 @@ impl App {
             FieldName::Composer => {
                 let tells = self.settings.chat.typing_notices;
                 let now = time::Instant::now();
+                if let Some(chat) = self.current_mut() {
+                    chat.refresh();
+                }
                 if let Some(chat) = self.current_mut()
                     && tells
                     && !chat.draft.is_blank()
@@ -1521,6 +1575,14 @@ fn batches(
     })
 }
 
+/// Ticks a task in a text, or not any more. Its mark is between two brackets.
+fn tick(text: &str, at: usize, is_done: bool) -> Option<String> {
+    let (before, rest) = text.split_at_checked(at)?;
+    let after = rest.strip_prefix([' ', 'x', 'X'])?;
+    let mark = if is_done { 'x' } else { ' ' };
+    (before.ends_with('[') && after.starts_with(']')).then(|| format!("{before}{mark}{after}"))
+}
+
 /// The name the user has on this computer, as a first suggestion.
 fn user_name() -> String {
     let name = std::env::var("USERNAME").or_else(|_missing| std::env::var("USER"));
@@ -1586,6 +1648,7 @@ fn shortcut(key: &Key, latin: Option<char>, modifiers: Modifiers) -> Option<Shor
         '+' | '=' => Some(Shortcut::Larger),
         '-' => Some(Shortcut::Smaller),
         '0' => Some(Shortcut::NormalSize),
+        'e' | 'E' if modifiers.shift() => Some(Shortcut::Enlarge),
         // Windows has Alt+F4 instead.
         'q' if !cfg!(windows) => Some(Shortcut::Quit),
         _ => None,
@@ -1599,4 +1662,24 @@ fn save_picture(path: &std::path::Path, picture: &Screenshot) -> std::io::Result
     let (pixels, _) = picture.rgba.as_chunks::<4>();
     content.extend(pixels.iter().flat_map(|pixel| &pixel[..3]));
     std::fs::write(path, content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tick;
+
+    #[test]
+    fn only_marks_are_ticked() {
+        let text = "- [ ] مرحبا\n- [x] b";
+        assert_eq!(tick(text, 3, true).as_deref(), Some("- [x] مرحبا\n- [x] b"));
+        let second = text.rfind('x').unwrap();
+        assert_eq!(
+            tick(text, second, false).as_deref(),
+            Some("- [ ] مرحبا\n- [ ] b")
+        );
+        // The message has changed in the meantime.
+        for at in [0, 4, 7, 100] {
+            assert_eq!(tick(text, at, true), None, "{at}");
+        }
+    }
 }

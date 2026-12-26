@@ -58,6 +58,7 @@ Text and the line. Every other shade is mixed from the sheet they lie on. By day
 | Large letters, numbers, titles | Kufam | 400, because large type gets lighter |
 | Names | Kufam | 500, unread 600 |
 | Everything that is read | IBM Plex Sans | 400 |
+| Emphasis in messages | IBM Plex Sans Italic. Arabic has no italic and is slanted | 400 |
 | Code, addresses, identities | IBM Plex Mono | 400 |
 
 Arabic is one weight heavier than the Latin next to it, or its dots would get lost. Nothing is smaller than 12 pixels.

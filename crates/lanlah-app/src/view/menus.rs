@@ -10,7 +10,8 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::{Kind, Person};
 
 use super::{
-    Deed, availability_phrase, availability_text, details, entry, field, nothing, standing,
+    Deed, availability_phrase, availability_text, connections, details, entry, field, nothing,
+    standing,
 };
 use crate::app::chat::Post;
 use crate::app::dialog::{self, Dialog, Question};
@@ -19,6 +20,8 @@ use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk};
 use crate::ui::choices::Choices;
 use crate::ui::controls::{Side, icon_button, lined, tip};
 use crate::ui::floating::{Floating, Place};
+use crate::ui::format::Format;
+use crate::ui::grid::Grid;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
@@ -74,11 +77,19 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
             Deed::new(icons::COPY, Phrase::CopyLink, Message::Copy(link.clone())).in_menu(ui),
         ],
         Menu::Emoji(purpose) => vec![emoji(app, *purpose)],
+        Menu::Table => {
+            let table = |columns, rows| Message::Talk(Talk::Format(Format::Table(columns, rows)));
+            vec![container(Grid::new(ui, table)).padding([6.0, 18.0]).into()]
+        }
         Menu::Pinned => vec![pinned(app)],
         Menu::Backend => backends(app),
+        Menu::Connections => vec![connections::all(app)],
+        Menu::Connection(peer) => vec![connections::one(app, *peer)],
     };
     let width = match menu {
-        Menu::Emoji(_) | Menu::Pinned => Shrink,
+        Menu::Emoji(_) | Menu::Table | Menu::Pinned | Menu::Connections | Menu::Connection(_) => {
+            Shrink
+        }
         _ => WIDTH.into(),
     };
     let content = Column::with_children(items).width(width);
@@ -198,6 +209,7 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     }
     let meet = Message::Meet(peer);
     items.push(Deed::new(icons::MESSAGE_CIRCLE, Phrase::SendMessage, meet).in_menu(ui));
+    items.extend(connection(app, peer));
     if let Some(person) = person {
         let nickname = Message::Dialog(dialog::Action::Nickname(peer));
         items.push(Deed::new(icons::PENCIL, Phrase::Nickname, nickname).in_menu(ui));
@@ -221,7 +233,29 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     items
 }
 
-/// How loud somebody is for the user, and how well they arrive.
+/// How long packets to somebody take. Leads to everything else about the connection.
+fn connection(app: &App, peer: PeerId) -> Option<Element<'_, Message>> {
+    let ui = &app.ui;
+    let time = connections::ping_of(app, peer)?;
+    let time = Line::new(time).size(size::SMALL).color(ui.colors.muted);
+    let label = Line::new(ui.say(Phrase::Connection)).fill(ui.start());
+    let icon = container(icons::ACTIVITY.view(18.0, ui.colors.muted)).center_x(22.0);
+    let row = ui
+        .row([icon.into(), label.into(), time.into()])
+        .spacing(12.0);
+    let place = app
+        .menu
+        .as_ref()
+        .map_or(Place::Pointer, |(_, place)| *place);
+    let item = Tile::new(row, Look::row(&ui.colors))
+        .height(38.0)
+        .padding([0.0, 18.0])
+        .width(Fill)
+        .on_press(Message::OpenMenu(Menu::Connection(peer), place));
+    Some(item.into())
+}
+
+/// How loud somebody is for the user.
 fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
     use crate::app::voice::Action;
 
@@ -252,15 +286,6 @@ fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
             .push(title(Phrase::VolumeOfShow, percent))
             .push(slider);
     }
-    content = content.extend(
-        super::voice::numbers(app, peer)
-            .into_iter()
-            .map(|(name, value)| {
-                let line = |text: String| Line::new(text).size(size::SMALL).color(colors.muted);
-                let name = line(ui.say(name).to_owned()).fill(ui.start());
-                ui.row([name.into(), line(value).into()]).into()
-            }),
-    );
     content = content.push(space());
     let (icon, phrase) = if preferences.muted {
         (icons::VOLUME_2, Phrase::HearSomebody)

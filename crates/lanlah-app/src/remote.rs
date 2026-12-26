@@ -18,6 +18,7 @@
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
+//! weather           pretend that the connections to others are better and worse ones
 //! switch            go on with the other window, which shows something, or go back
 //! windows           leave out everything until `end` if there can be only one window
 //! quit              close the window
@@ -37,7 +38,7 @@ use iced::keyboard::key::{Named, NativeCode, Physical};
 use iced::keyboard::{self, Key, Location, Modifiers};
 use iced::time::Instant;
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
-use lanlah_engine::{Hardware, babble};
+use lanlah_engine::{Hardware, Record, Second, babble};
 
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
@@ -68,6 +69,7 @@ enum Step {
 #[derive(Clone, Debug)]
 pub(crate) enum Order {
     Shot(PathBuf),
+    Weather,
     Resize(Size),
     Quit,
 }
@@ -95,6 +97,39 @@ pub(crate) fn hardware() -> Hardware {
         microphone: babble(0),
         speakers: Arc::new(|_| {}),
     }
+}
+
+/// What a connection could have been like lately: a good one, one that is busy, one that
+/// loses packets, and one that is hardly worth mentioning, in turn.
+pub(crate) fn weather(number: usize) -> Record {
+    let second = |second: u32| {
+        // The same every time, but it does not look like that.
+        let noise = |speed: f32| (second as f32 * speed + number as f32).sin();
+        let shiver = noise(2.3) * noise(1.7) + 0.6 * noise(5.1);
+        let (usual, worst, loss) = match number % 4 {
+            0 => (24.0 + 1.5 * shiver, 5.0, 0),
+            1 => {
+                let rush = if (110..170).contains(&second) {
+                    60.0
+                } else {
+                    0.0
+                };
+                (52.0 + rush + 7.0 * shiver, 18.0, 0)
+            }
+            2 => {
+                let is_lossy = noise(0.21) > 0.3 && noise(3.3) > 0.0;
+                (78.0 + 34.0 * shiver, 60.0, if is_lossy { 9 } else { 1 })
+            }
+            _ => (2.0 + 0.3 * shiver, 1.0, 0),
+        };
+        let time = |millis: f32| Duration::from_secs_f32(millis.max(0.2) / 1000.0);
+        let mut second = Second::measured(time(usual), time(usual + worst), 100 - loss, loss);
+        second.up.sound = 9_600;
+        second.down.sound = 11_200;
+        second.up.pictures = if number == 1 { 540_000 } else { 0 };
+        second
+    };
+    Record::imagined((0..300).map(second))
 }
 
 /// The window the user was working in before ours opened.
@@ -189,6 +224,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
                 Step::Wait(Duration::from_millis(150)),
             ]
         }
+        "weather" => vec![Step::Order(Order::Weather)],
         "quit" => vec![Step::Order(Order::Quit)],
         _ => return None,
     })
@@ -231,6 +267,7 @@ fn key(combination: &str) -> Option<Step> {
         "End" => Named::End,
         "PageUp" => Named::PageUp,
         "PageDown" => Named::PageDown,
+        "Tab" => Named::Tab,
         character => return Some(press(Key::Character(character.into()), modifiers, None)),
     };
     Some(press(Key::Named(named), modifiers, None))

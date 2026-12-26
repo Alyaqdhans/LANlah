@@ -10,11 +10,14 @@ pub(crate) mod choices;
 pub(crate) mod cinema;
 pub(crate) mod controls;
 pub(crate) mod crowd;
+pub(crate) mod desk;
 pub(crate) mod easel;
 pub(crate) mod field;
 pub(crate) mod film;
 pub(crate) mod floating;
 pub(crate) mod fonts;
+pub(crate) mod format;
+pub(crate) mod grid;
 pub(crate) mod hook;
 pub(crate) mod i18n;
 pub(crate) mod icon;
@@ -36,9 +39,11 @@ pub(crate) mod shaped;
 pub(crate) mod slider;
 pub(crate) mod stage;
 pub(crate) mod switchboard;
+pub(crate) mod table;
 pub(crate) mod theme;
 pub(crate) mod tile;
 pub(crate) mod toggle;
+pub(crate) mod trace;
 pub(crate) mod wire;
 
 use iced::alignment::Horizontal;
@@ -115,6 +120,14 @@ impl Ui {
         items: impl IntoIterator<Item = Element<'a, Message>>,
     ) -> Row<'a, Message> {
         Row::new(items.into_iter().collect(), self.rtl())
+    }
+
+    /// The same in the reading order of what is in it, for instance a message.
+    pub(crate) fn row_of<'a, Message: 'a>(
+        is_rtl: bool,
+        items: impl IntoIterator<Item = Element<'a, Message>>,
+    ) -> Row<'a, Message> {
+        Row::new(items.into_iter().collect(), is_rtl)
     }
 
     /// Text over as many lines as necessary.

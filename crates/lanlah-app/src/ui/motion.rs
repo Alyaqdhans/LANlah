@@ -30,6 +30,10 @@ const LONGEST_STEP: f32 = 0.034;
 const SWING: Duration = Duration::from_millis(16);
 /// The same while the user is busy with another window.
 const SWING_ASIDE: Duration = Duration::from_millis(66);
+/// Time between two pictures of something that moves slowly.
+const CREEP: Duration = Duration::from_millis(33);
+/// The same while the user is busy with another window.
+const CREEP_ASIDE: Duration = Duration::from_millis(250);
 
 /// Whether everything arrives at once.
 static IS_STILL: AtomicBool = AtomicBool::new(false);
@@ -62,6 +66,12 @@ pub(crate) fn keep_swinging<Message>(shell: &mut Shell<'_, Message>, now: Instan
         SWING
     };
     shell.request_redraw_at(now + pause);
+}
+
+/// Asks for the next picture of something that moves so slowly that few pictures are enough.
+pub(crate) fn keep_creeping<Message>(shell: &mut Shell<'_, Message>, now: Instant) {
+    let is_aside = IS_ASIDE.load(Ordering::Relaxed) || !is_allowed();
+    shell.request_redraw_at(now + if is_aside { CREEP_ASIDE } else { CREEP });
 }
 
 /// How many times slower than usual everything moves, so that tests can look at

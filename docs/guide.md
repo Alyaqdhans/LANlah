@@ -4,6 +4,7 @@
 - [Finding people](#finding-people)
 - [Virtual networks](#virtual-networks)
 - [Talking](#talking)
+- [How the connection is doing](#how-the-connection-is-doing)
 - [Showing something](#showing-something)
 - [Writing](#writing)
 - [Groups](#groups)
@@ -57,18 +58,32 @@ Networks you do not want to use can be switched off one by one in **Settings →
 
 While you talk, a row above your own name shows where, no matter what else you look at. Switch off your microphone there, stop hearing the others, or hang up.
 
-Press a letter on the line to change how loud that person is for you, from nothing to twice as loud. LANlah remembers it. The numbers below say how they reach you:
-
-| Number | Meaning |
-|---|---|
-| There and back | How long a packet takes to them and back |
-| Lost | Packets that never arrive. Above 1 %, LANlah sends everything twice |
-| Held back | How long their voice waits so that late packets are not missed |
-| Made up | How much of the sound had to be filled in |
+Press a letter on the line to change how loud that person is for you, from nothing to twice as loud. LANlah remembers it.
 
 LANlah notices when you talk and sends nothing in between. If it cuts you off, or if it sends your keyboard as well, **Settings → Voice** has everything for that: a volume from which on you are heard, a key to hold while you talk, and stronger removal of noise. The key also works while a game is in front, on Windows and macOS. On Linux it works while LANlah is in front.
 
 Your microphone is only open while you are in a voice or try it out in the settings.
+
+## How the connection is doing
+
+While you are in a voice, a small curve next to the time shows how long packets take there and back, for whoever has the most trouble. Press it, and everybody gets a line of their own. The higher a line runs, the longer packets take, and the same height means the same time for everybody.
+
+![Everybody has a line that shows how long packets take](pictures/connections.png)
+
+Press somebody for everything about this one connection. The same is in the menu of every person who is connected, and in the details of a private conversation, also when nobody talks.
+
+![The last five minutes of one connection, its numbers, and what they mean](pictures/connection.png)
+
+| You see | It means |
+|---|---|
+| The curve | The last minutes. The haze above it reaches up to the slowest packet of each second, and a red mark below it says that something got lost |
+| Average, varies by, slowest packet | How long packets took there and back in the last minutes |
+| Lost | Share of what you sent that never arrived. Above 1 %, LANlah sends every piece of a voice twice |
+| You send, you receive | What goes back and forth at the moment, and what it consists of |
+| Voice held back | How long their voice waits so that late packets are not missed |
+| Voice made up | How much of the sound had to be filled in |
+
+Below the largest number, a sentence says what all this means and what helps. If only one person has trouble, it is usually their connection, and if everybody has it, it is usually yours. The button at the top copies all numbers, for whoever helps you.
 
 ## Showing something
 
@@ -113,14 +128,34 @@ On Linux, the processor does all the work, because LANlah cannot use the graphic
 
 Enter sends, Shift+Enter starts a new line. You can swap that in **Settings → Chat**.
 
-| You write | You get |
-|---|---|
-| `**bold**` | **bold** |
-| `*italic*` or `_italic_` | *italic* |
-| `~~struck~~` | ~~struck~~ |
-| `` `code` `` | `code` |
-| three backticks before and after | a block of code |
-| `> ` at the beginning of a line | a quote |
+Messages are Markdown, which you may know from GitHub. While you write, the text already looks the way it is going to, and the signs around it stand back. You do not have to know any of them: **Aa** next to the text unfolds a control for each. Whatever is on where you write stands on a piece of the line.
+
+![Controls above the text, and above them what others are going to see](pictures/writing.png)
+
+| You write | You get | Keys |
+|---|---|---|
+| `**bold**` | **bold** | Ctrl+B |
+| `*italic*` or `_italic_` | *italic* | Ctrl+I |
+| `~~struck~~` | ~~struck~~ | Ctrl+Shift+X |
+| `` `code` `` | `code` | Ctrl+E |
+| `[the wiki](https://example.com)` | a link with a name | Ctrl+Shift+U, or select some words and paste an address over them |
+| `# ` to `###### ` at the beginning of a line | a title, from large to small | Ctrl+Shift+H |
+| `- ` or `* ` | a list | Ctrl+Shift+8 |
+| `1. ` or `١. ` | a numbered list | Ctrl+Shift+7 |
+| `- [ ] ` or `- [x] ` | a task, open or done | Ctrl+Shift+L |
+| `> ` | a quote | Ctrl+Shift+9 |
+| three backticks above and below, the first ones with the name of a language if you like | a block of code, in the colours of that language | Ctrl+Shift+C |
+| `---` | a line that divides | |
+| `:coffee:` | ☕ | |
+
+- **Lists** go on by themselves with the next line, and an empty entry ends them. Tab moves an entry further in, Shift+Tab further out.
+- **Tasks** in your own messages can be ticked by pressing their box, and everybody sees that.
+- **Tables** are easiest with their control: point at the size you want and fill in the cells. Tab goes to the next one, and behind the last one another row begins. In the line below the head, colons say which side a column is aligned to: `:---`, `:---:` or `---:`.
+- **Code:** in the middle of it, Enter starts a new line instead of sending. Ctrl+Enter sends from everywhere.
+- **Something long** gets all the room when you press the arrows at the end of the controls, or Ctrl+Shift+E. Next to it, or above it, you see what others are going to see. Escape brings the conversation back.
+- A backslash takes the meaning away from the sign behind it: `\*` is just a star.
+
+Somebody with an older version of LANlah sees some of the signs instead of what they mean.
 
 Point at a message to react to it, answer, or see more. Right-click works as well. The up key in an empty field corrects your last message.
 
@@ -143,8 +178,9 @@ A group has up to 100 members. New members see what was written before they came
 | Escape | Close whatever is open |
 | Ctrl+, | Settings |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Larger, smaller, normal size |
+| Ctrl+Shift+E | All the room for writing, or the conversation again |
 
-On a Mac, use Command instead of Ctrl. Just start typing to write, there is no need to click into the field first.
+The keys for bold text, lists and so on are [above](#writing). On a Mac, use Command instead of Ctrl. Just start typing to write, there is no need to click into the field first.
 
 ## Settings
 
@@ -152,7 +188,7 @@ On a Mac, use Command instead of Ctrl. Just start typing to write, there is no n
 
 **Look.** Language, light or dark, background, the colour of the line, the size of everything, time format, and whether things move.
 
-**Chat.** What Enter does, and whether others see that you have read or are writing something.
+**Chat.** What Enter does, whether others see that you have read or are writing something, and whether the controls for formatting are there.
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes. New devices are used at once, and when one is unplugged, the usual one takes over.
 
@@ -193,7 +229,7 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 2. **Settings → Voice → Try it** lets you hear yourself. If you hear nothing, choose another microphone.
 3. The system may forbid it. On Windows, allow desktop apps to use the microphone in **Settings → Privacy → Microphone**. On macOS, allow LANlah in **System Settings → Privacy & Security → Microphone**.
 
-**Voices break up.** Press a letter and look at the numbers. If a lot is lost or made up, the network is the reason, often a weak Wi-Fi. If somebody else in your home fills the connection, voices arrive late, and there is little LANlah can do about that.
+**Voices break up.** Press [the small curve](#how-the-connection-is-doing) next to the time. If packets get lost or a lot is made up, the network is the reason, often a weak Wi-Fi. If somebody else in your home fills the connection, voices arrive late, and there is little LANlah can do about that.
 
 **I hear both, but they do not hear each other.** Voices go straight from one computer to the other. Two people who have no network in common do not reach each other, even if you reach both. Meet on the same virtual network.
 

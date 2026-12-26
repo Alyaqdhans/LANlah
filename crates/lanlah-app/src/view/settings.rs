@@ -482,6 +482,13 @@ fn chat(app: &App) -> Sections<'_> {
             chat.typing_notices,
             Change::TypingNotices,
         ),
+        toggle(
+            ui,
+            Phrase::Controls,
+            Some(Phrase::ControlsHint),
+            chat.controls,
+            Change::Controls,
+        ),
     ]
 }
 

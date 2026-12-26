@@ -32,6 +32,23 @@ def chat(walk, *messages):
     walk.hover(-300, -10)
 
 
+def write(walk, lines):
+    """Writes something long. Lists go on by themselves, so only what is new is typed."""
+    walk.key("ctrl+shift+e")
+    walk.wait(700)
+    walk.say("focus")
+    for line in lines:
+        walk.say(f"type {line}")
+        walk.key("shift+Enter")
+    walk.wait(700)
+    walk.hover(-300, -10)
+    walk.picture("arabic-writing" if walk.is_mirrored else "writing")
+    walk.key("Escape")
+    walk.key("ctrl+a")
+    walk.key("Backspace")
+    walk.wait(700)
+
+
 def main():
     options = tour.arguments(__doc__.splitlines()[0]).parse_args()
 
@@ -40,6 +57,10 @@ def main():
     walk.picture("home")
     chat(walk, "Count me in", "I can host this time, no lag I promise 😄")
     walk.picture("chat")
+    write(walk, ["## Friday", "Three rounds, **no excuses**. The rules are in `rules.md`.",
+                 "- [x] Update the game", "Bring snacks", "", "",
+                 "| Round | Map | Players |", "|---|:-:|--:|", "| 1 | Harbour | 4 |",
+                 "| 2 | Old town | 8 |"])
     walk.type("Shall we talk?")
     walk.key("Enter")
     walk.wait(2200)
@@ -47,6 +68,18 @@ def main():
     walk.wait(3600)
     walk.hover(-300, -10)
     walk.picture("voice")
+    # In a real network, connections are not all the same.
+    walk.say("weather")
+    walk.wait()
+    walk.click(90, -88)
+    walk.say("weather")
+    walk.wait(700)
+    walk.picture("connections")
+    walk.click(200, -313)
+    walk.say("weather")
+    walk.wait(700)
+    walk.picture("connection")
+    walk.key("Escape")
     # Two of them have something to show. The one who was asked last is large.
     walk.type("Show us!")
     walk.key("Enter")
@@ -90,6 +123,10 @@ def main():
     walk.picture("arabic")
     chat(walk, "احسبوني معكم", "سأستضيف اللعب هذه المرة 😄")
     walk.picture("arabic-chat")
+    write(walk, ["## الجمعة", "ثلاث جولات، **بلا أعذار**. القواعد في `rules.md`.",
+                 "- [x] تحديث اللعبة", "إحضار القهوة", "", "",
+                 "| الجولة | الخريطة | اللاعبون |", "|---|:-:|--:|", "| ١ | الميناء | ٤ |",
+                 "| ٢ | البلدة القديمة | ٨ |"])
     walk.say("quit")
     tour.go(walk, options, "arabic", "light")
     save(walk, options.pictures)

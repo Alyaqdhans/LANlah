@@ -13,8 +13,11 @@ use iced::advanced::mouse::click;
 use unicode_segmentation::UnicodeSegmentation;
 
 use cosmic_text::{
-    Action, Affinity, Buffer, Cursor, Edit, Editor, FontSystem, LayoutRun, Motion, Selection,
+    Action, Affinity, Align, Buffer, BufferLine, Cursor, Edit, Editor, FontSystem, LayoutRun,
+    Motion, Selection,
 };
+
+use super::{format, markup};
 
 /// Borrows the fonts, which all text in the application shares.
 pub(super) fn with_fonts<T>(work: impl FnOnce(&mut FontSystem) -> T) -> T {
@@ -241,6 +244,62 @@ fn hit(buffer: &Buffer, at: Point) -> Option<Cursor> {
         None => (glyph.end, Affinity::Before),
     };
     Some(Cursor::new_with_affinity(run.line_i, index, affinity))
+}
+
+/// Lines in which nothing says which way they are read, such as a few emoji or a list that
+/// has just begun, start where the ones above them do. `rtl` is for the first one. The mark
+/// of a task that is done is a Latin letter, which says nothing about the words behind it.
+pub(super) fn align(editor: &mut Editor<'_>, rtl: bool) {
+    let mut before = rtl;
+    let wanted: Vec<Option<Align>> = editor.with_buffer(|buffer| {
+        let lines = buffer.lines.iter().map(BufferLine::text);
+        let aligns = lines.map(|line| {
+            let laid_out = markup::direction(line);
+            before = markup::direction(format::content(line)).unwrap_or(before);
+            let is_misplaced = laid_out != Some(true) && !line.is_empty();
+            (before && is_misplaced).then_some(Align::Right)
+        });
+        aligns.collect()
+    });
+    let is_so = editor.with_buffer(|buffer| {
+        let mut lines = buffer.lines.iter().zip(&wanted);
+        lines.all(|(line, align)| line.align() == *align)
+    });
+    // Changing anything makes a new copy, and what has been drawn points to the old one.
+    if !is_so {
+        editor.with_buffer_mut(|buffer| {
+            for (line, align) in buffer.lines.iter_mut().zip(wanted) {
+                line.set_align(align);
+            }
+        });
+    }
+}
+
+/// Reports from where to where letters are marked in a line, by what their style carries.
+pub(super) fn stretches(
+    run: &LayoutRun<'_>,
+    is_wanted: impl Fn(usize) -> bool,
+    mut report: impl FnMut(f32, f32),
+) {
+    let mut open: Option<(f32, f32)> = None;
+    for glyph in run.glyphs {
+        let (left, right) = (glyph.x, glyph.x + glyph.w);
+        match &mut open {
+            Some((from, to)) if is_wanted(glyph.metadata) => {
+                *from = from.min(left);
+                *to = to.max(right);
+            }
+            None if is_wanted(glyph.metadata) => open = Some((left, right)),
+            _ => {
+                if let Some((from, to)) = open.take() {
+                    report(from, to - from);
+                }
+            }
+        }
+    }
+    if let Some((from, to)) = open {
+        report(from, to - from);
+    }
 }
 
 /// Reports the horizontal extents of a selection within one laid out line.

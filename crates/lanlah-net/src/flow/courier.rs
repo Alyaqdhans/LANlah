@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 
 use super::{Gauge, Meter, Urgency};
 use crate::precision::Precision;
+use crate::record::{self, Way};
 
 /// First byte of a stream that carries a parcel.
 pub(crate) const PARCEL: u8 = 1;
@@ -180,7 +181,10 @@ impl Courier {
                 continue;
             }
             match self.hand_over((packets * packet).min(PIECE)).await {
-                Ok(size) => meter.spend(size, Urgency::Urgent),
+                Ok(size) => {
+                    meter.spend(size, Urgency::Urgent);
+                    self.gauge.record.pass(Way::Up, record::pictures(size));
+                }
                 Err(error) => {
                     tracing::debug!(%error, "parcels can no longer be sent");
                     return;

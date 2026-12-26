@@ -3,6 +3,7 @@
 //! Every function in here turns a part of the [`App`] into widgets. Nothing in
 //! here changes anything.
 
+mod connections;
 mod conversation;
 mod details;
 mod dialogs;
@@ -14,6 +15,7 @@ mod show;
 mod showing;
 mod sidebar;
 mod sound;
+mod text;
 mod voice;
 mod welcome;
 

@@ -7,6 +7,7 @@ use lanlah_engine::wire::op::Body;
 use lanlah_engine::{Content, Quote, Reaction};
 
 use super::INDENT;
+use super::text::Hand;
 use crate::app::chat::{Chat, Post};
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, raised, tip};
@@ -16,8 +17,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::markup::{self, Block};
-use crate::ui::prose::Prose;
+use crate::ui::markup;
 use crate::ui::switchboard::EDGE;
 use crate::ui::theme::{EMOJI, LOUD, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -91,7 +91,7 @@ fn body<'a>(
             if let Some(reply) = reply {
                 body = body.push(quote(app, reply));
             }
-            body = body.extend(text(app, post, *edited));
+            body = body.push(words(app, post, *edited));
             if !entry.reactions.is_empty() {
                 body = body.push(reactions(app, post));
             }
@@ -191,46 +191,17 @@ fn others<'a>(
         .into()
 }
 
-/// The text of a message, block by block.
-fn text<'a>(app: &'a App, post: &'a Post, edited: bool) -> Vec<Element<'a, Message>> {
+/// What a message says.
+fn words<'a>(app: &App, post: &'a Post, edited: bool) -> Element<'a, Message> {
     let ui = &app.ui;
-    let colors = &ui.colors;
-    let text_size = if post.is_jumbo { JUMBO } else { size::BODY };
-    let last = post.blocks.len().saturating_sub(1);
-    let blocks = post.blocks.iter().enumerate().map(|(index, block)| {
-        let suffix = (edited && index == last).then(|| ui.say(Phrase::Edited));
-        match block {
-            Block::Text(spans) => Prose::new(spans, text_size, colors)
-                .suffix(suffix)
-                .on_link(Message::OpenLink)
-                .on_link_menu(link_menu)
-                .into(),
-            Block::Quote(spans) => {
-                let words = Prose::new(spans, text_size, colors)
-                    .suffix(suffix)
-                    .color(colors.muted)
-                    .on_link(Message::OpenLink)
-                    .on_link_menu(link_menu);
-                let bar =
-                    container(Space::new().width(THIN).height(Fill)).style(filled(colors.faint));
-                ui.row([bar.into(), words.into()])
-                    .spacing(12.0)
-                    .height(Shrink)
-                    .into()
-            }
-            Block::Code(code) => raised(
-                ui,
-                Prose::code(code, size::SMALL + 0.5, colors).suffix(suffix),
-            )
-            .padding([12.0, 16.0])
-            .into(),
-        }
-    });
-    blocks.collect()
-}
-
-fn link_menu(link: String, at: iced::Point) -> Message {
-    Message::OpenMenu(Menu::Link(link), Spot::At(at))
+    let is_mine = post.entry.author == app.me;
+    let hand = Hand {
+        text_size: if post.is_jumbo { JUMBO } else { size::BODY },
+        remark: edited.then(|| ui.say(Phrase::Edited)),
+        ticks: is_mine.then_some(post.entry.id),
+        ..Hand::new(ui)
+    };
+    hand.write(&post.blocks)
 }
 
 /// Something that takes the place of a message.

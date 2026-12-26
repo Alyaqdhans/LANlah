@@ -2,6 +2,18 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.3.1
+
+Connections and Markdown.
+
+- See live how the connections to everybody in a voice are doing: a line for each person that runs the higher, the longer packets take. A press shows the last five minutes, the average, how much it varies, lost packets, what is sent and received at the moment, the network, and what all that means
+- All of Markdown: titles, lists inside of lists, tasks to tick, tables, quotes inside of quotes, links with a name, lines that divide, and code in the colours of its language with a button that copies it. Italic letters are real ones now
+- Text looks the way it is going to while you write it. **Aa** next to it unfolds controls for everything Markdown can do, and there are keys for them such as Ctrl+B
+- Lists go on by themselves, Tab moves entries and goes from cell to cell in tables, and an address pasted over some words makes a link of them
+- All the room for something long, with a view of what others are going to see: press the arrows at the end of the controls, or Ctrl+Shift+E
+- In the middle of some code, Enter starts a new line instead of sending
+- Messages that are made to keep others waiting, for instance out of thousands of stars, do not work any more
+
 ## 0.3.0
 
 Show each other something.

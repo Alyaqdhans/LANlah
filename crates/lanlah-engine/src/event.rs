@@ -1,9 +1,11 @@
 //! What the engine tells an interface.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Instant;
 
 use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
-use lanlah_net::{Network, NetworkKind, Quality};
+use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{Conversation, Entry, PeerPreferences, PeerRecord};
 use lanlah_wire::control::{Availability, Presence, Profile};
 use lanlah_wire::id::{ConversationId, PeerId};
@@ -12,12 +14,24 @@ use lanlah_wire::op::Timestamp;
 use crate::{Part, Shows, VideoError, Voices};
 
 /// How somebody is connected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Connection {
     /// Where they are.
     pub address: SocketAddr,
     /// The kind of network that leads there.
     pub kind: NetworkKind,
+    /// When the connection was made.
+    pub since: Instant,
+    /// What has happened on it in the last minutes. It keeps up with whatever happens
+    /// next, so it can be looked at without asking the engine.
+    pub record: Arc<Record>,
+}
+
+impl PartialEq for Connection {
+    fn eq(&self, other: &Self) -> bool {
+        // Every connection has a record of its own.
+        Arc::ptr_eq(&self.record, &other.record)
+    }
 }
 
 /// Somebody else.
@@ -173,8 +187,6 @@ pub enum Event {
     Seen(ConversationId, PeerId, Timestamp),
     /// The networks this computer is attached to.
     Networks(Vec<Network>),
-    /// How well connections perform.
-    Quality(Vec<(PeerId, Quality)>),
     /// Somebody joined or left a voice, is calling, or changed how they take
     /// part.
     Voices(Box<Voices>),

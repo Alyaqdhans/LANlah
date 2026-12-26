@@ -24,6 +24,9 @@ use quinn_proto::RttEstimator;
 use quinn_proto::congestion::{Controller, ControllerFactory};
 use tokio::sync::Notify;
 
+use super::UNKNOWN_TRIP;
+use crate::record::Record;
+
 /// Packets that may always be on their way.
 const LEAST: f64 = 3.0;
 /// Packets that may be on their way in the beginning.
@@ -129,6 +132,8 @@ pub(crate) struct Gauge {
     figures: Mutex<Figures>,
     /// Told about news from the network.
     bell: Notify,
+    /// What happened lately, for whoever wants to look at it.
+    pub(crate) record: Arc<Record>,
 }
 
 impl Gauge {
@@ -512,6 +517,10 @@ impl Controller for Steady {
         rtt: &RttEstimator,
     ) {
         self.average = rtt.get().as_secs_f64();
+        let is_known = rtt.min() != UNKNOWN_TRIP;
+        let usual = if is_known { rtt.get() } else { Duration::ZERO };
+        let worst = rtt.conservative();
+        self.gauge.record.arrive(now, usual, worst, bytes);
         let trip = now.saturating_duration_since(sent);
         self.lowest.see(now, trip);
         self.latest = Some(self.latest.map_or(trip, |latest| latest.min(trip)));
@@ -556,11 +565,12 @@ impl Controller for Steady {
 
     fn on_congestion_event(
         &mut self,
-        _now: Instant,
+        now: Instant,
         _sent: Instant,
         is_persistent_congestion: bool,
         lost_bytes: u64,
     ) {
+        self.gauge.record.lose(now, lost_bytes);
         self.lost += lost_bytes as f64;
         self.round.lost += lost_bytes;
         self.total += lost_bytes as f64;

@@ -14,6 +14,7 @@ mod link;
 mod mesh;
 mod networks;
 mod precision;
+mod record;
 mod tailscale;
 mod tls;
 
@@ -31,6 +32,7 @@ pub use crate::flow::{Backlog, Cut, Director, LAYERS, Parcel, Place, View};
 pub use crate::link::{Farewell, Link, Quality};
 pub use crate::mesh::Mesh;
 pub use crate::networks::{Network, NetworkKind, attached, kind_towards};
+pub use crate::record::{Past, Record, Second, Summary, Traffic};
 
 /// Port that beacons are sent to unless configured otherwise.
 ///
