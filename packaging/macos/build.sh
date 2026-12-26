@@ -32,5 +32,7 @@ codesign --verify --strict "$app"
 ln -s /Applications "$stage/Applications"
 image="$output/LANlah-$version-macos-universal.dmg"
 rm -f "$image"
-hdiutil create -quiet -volname LANlah -srcfolder "$stage" -format ULFO "$image"
+# With APFS, which is the default, the image is now and then too small for a program that is
+# as large as this one: "No space left on device".
+hdiutil create -fs HFS+ -volname LANlah -srcfolder "$stage" -format ULFO "$image"
 echo "$image"
