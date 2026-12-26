@@ -18,6 +18,7 @@ publish = false
 [workspace.dependencies]
 # Workspace crates
 lanlah-desktop = { path = "crates/lanlah-desktop", version = "0.6.0" }
+lanlah-hush = { path = "crates/lanlah-hush", version = "0.6.0" }
 lanlah-keys = { path = "crates/lanlah-keys", version = "0.6.0" }
 lanlah-shield = { path = "crates/lanlah-shield", version = "0.6.0" }
 lanlah-wire = { path = "crates/lanlah-wire", version = "0.6.0" }
@@ -62,6 +63,7 @@ neteq = { version = "1.0.4", default-features = false }
 nnnoiseless = { version = "0.5.2", default-features = false }
 opus = "0.4.0"
 pulseaudio = "0.3.2"
+realfft = "3.5.1"
 rtrb = "0.3.6"
 sonora = "0.3.0"
 
@@ -192,6 +194,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+[profile.dev.package.lanlah-hush]
+opt-level = 3
 
 [profile.dev.package.lanlah-video]
 opt-level = 2

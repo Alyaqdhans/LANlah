@@ -392,9 +392,16 @@ pub enum Noise {
     /// None.
     Kept,
     /// Steady noise such as fans.
-    #[default]
+    #[serde(rename = "hum")]
     Steady,
+    /// Most of what is not a voice, with next to no work.
+    Most,
     /// Everything that is not a voice.
+    ///
+    /// Before version 0.6.0, nobody had to choose [`Noise::Steady`] to get it, and this was
+    /// not there yet.
+    #[default]
+    #[serde(alias = "steady")]
     Everything,
 }
 
@@ -434,6 +441,8 @@ pub struct Voice {
     pub echo: bool,
     /// Which noise is removed.
     pub noise: Noise,
+    /// Which noise is removed once the user does not want to keep it any more.
+    pub usual_noise: Noise,
     /// Even out how loud the user is.
     pub level: bool,
     /// Kilobits per second of the own voice.
@@ -459,8 +468,28 @@ impl Voice {
     /// Buffers that are offered, in milliseconds.
     pub const BUFFERS: std::ops::RangeInclusive<u16> = 0..=300;
 
+    /// Changes which noise is removed.
+    pub fn set_noise(&mut self, noise: Noise) {
+        if self.noise != Noise::Kept {
+            self.usual_noise = self.noise;
+        }
+        self.noise = noise;
+    }
+
+    /// Keeps all noise, or removes as much of it again as before.
+    pub fn keep_noise(&mut self, is_kept: bool) {
+        self.set_noise(if is_kept {
+            Noise::Kept
+        } else {
+            self.usual_noise
+        });
+    }
+
     /// Puts values that make no sense back into their limits.
     fn restrain(&mut self) {
+        if self.usual_noise == Noise::Kept {
+            self.usual_noise = Noise::default();
+        }
         let volumes = Self::VOLUMES;
         self.gain = self.gain.clamp(*volumes.start(), *volumes.end());
         self.volume = self.volume.clamp(*volumes.start(), *volumes.end());
@@ -486,6 +515,7 @@ impl Voice {
                 noise: match self.noise {
                     Noise::Kept => lanlah_audio::Noise::Kept,
                     Noise::Steady => lanlah_audio::Noise::Steady,
+                    Noise::Most => lanlah_audio::Noise::Most,
                     Noise::Everything => lanlah_audio::Noise::Everything,
                 },
                 level: self.level,
@@ -519,6 +549,7 @@ impl Default for Voice {
             key: Chord::default(),
             echo: true,
             noise: Noise::default(),
+            usual_noise: Noise::default(),
             level: true,
             bitrate: 64,
             adapts: true,
@@ -541,6 +572,8 @@ pub struct Keys {
     pub answer: Option<Chord>,
     /// Declines a call, or leaves the voice.
     pub leave: Option<Chord>,
+    /// Keeps the noise around the user, and removes it again.
+    pub noise: Option<Chord>,
     /// Whether a desktop that listens to keys by itself is asked to do so.
     pub asks: bool,
 }
@@ -838,6 +871,31 @@ mod tests {
         assert!(!is_damaged);
         assert_eq!(settings.voice.key, Chord::from(Key::ControlRight));
         assert_eq!(settings.keys, Keys::default());
+    }
+
+    #[test]
+    fn noise_is_kept_for_a_while() {
+        let mut voice = Voice::default();
+        assert_eq!(voice.noise, Noise::Everything);
+        for noise in [Noise::Most, Noise::Steady, Noise::Everything] {
+            voice.set_noise(noise);
+            voice.keep_noise(true);
+            assert_eq!(voice.noise, Noise::Kept);
+            voice.keep_noise(true);
+            voice.keep_noise(false);
+            assert_eq!(voice.noise, noise);
+        }
+        // What nobody has chosen in an older version is what nobody has chosen now.
+        for (old, new) in [
+            ("steady", Noise::Everything),
+            ("everything", Noise::Everything),
+            ("kept", Noise::Kept),
+            ("hum", Noise::Steady),
+        ] {
+            let (settings, is_damaged) = Settings::from_toml(&format!("voice.noise = \"{old}\""));
+            assert!(!is_damaged);
+            assert_eq!(settings.voice.noise, new);
+        }
     }
 
     #[test]

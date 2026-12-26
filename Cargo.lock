@@ -2359,6 +2359,7 @@ dependencies = [
  "bytes",
  "cpal",
  "dispatch2",
+ "lanlah-hush",
  "lanlah-keys",
  "lanlah-shield",
  "libc",
@@ -2452,6 +2453,13 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "lanlah-hush"
+version = "0.6.0"
+dependencies = [
+ "realfft",
 ]
 
 [[package]]

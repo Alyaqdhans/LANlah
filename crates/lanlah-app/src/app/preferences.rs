@@ -220,7 +220,7 @@ impl Change {
             Self::Threshold(threshold) => settings.voice.threshold = threshold,
             Self::Keys(act, chord) => act.choose(settings, chord),
             Self::Echo(on) => settings.voice.echo = on,
-            Self::Noise(noise) => settings.voice.noise = noise,
+            Self::Noise(noise) => settings.voice.set_noise(noise),
             Self::EvenVoice(on) => settings.voice.level = on,
             Self::Bitrate(kilobits) => settings.voice.bitrate = kilobits,
             Self::AdaptVoice(on) => settings.voice.adapts = on,

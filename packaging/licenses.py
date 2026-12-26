@@ -124,7 +124,8 @@ def main():
         for text in own[name, version] or substitute(package, known, families):
             wording.setdefault(plain(text), text)
             shared[plain(text)].append(f"{name} {version}")
-    others = sorted((ROOT / "assets").glob("*/licenses/*.txt"))
+    others = [*ROOT.glob("assets/*/licenses/*.txt"), *ROOT.glob("crates/*/licenses/*.txt")]
+    others.sort(key=lambda other: other.stem)
 
     parts = ["LANlah is made of many other free programs. This is what their authors want you to\n"
              "know. LANlah itself is licensed under the GNU General Public License, see LICENSE.\n",
@@ -132,7 +133,7 @@ def main():
     for (name, version), package in sorted(everything.items()):
         source = package["repository"] or package["homepage"] or "https://crates.io/crates/" + name
         parts.append(f"{name} {version}, {package['license'] or 'see below'}\n    {source}\n")
-    parts.append("\nFonts, pictures and words\n-------------------------\n")
+    parts.append("\nFonts, pictures, words and networks\n-----------------------------------\n")
     parts += [f"{other.stem}\n" for other in others]
     for key, users in sorted(shared.items(), key=lambda entry: (-len(entry[1]), entry[1])):
         names = ", ".join(users)

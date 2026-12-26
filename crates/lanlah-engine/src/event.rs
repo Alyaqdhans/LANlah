@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
+use lanlah_audio::{Devices, Effort, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{
     Audit, Chain, Conversation, Entry, Keep, Origin, PeerPreferences, PeerRecord, Proposal, Rules,
@@ -389,6 +389,9 @@ pub enum Event {
     },
     /// How well the voices of others arrive, once per second.
     Receptions(Vec<(PeerId, Reception)>),
+    /// What it takes at the moment to remove everything from the own voice that does not belong
+    /// to it.
+    Effort(Effort),
     /// What everybody in the same voice gets to hear from the user, whenever that changes.
     Servings(Vec<(PeerId, Serving)>),
     /// The microphones and speakers of this computer.

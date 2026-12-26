@@ -135,6 +135,7 @@ phrases! {
     KeyTalk: "Talk while it is held", "التحدث ما دام مضغوطًا";
     KeyMute: "Microphone off and on", "إيقاف الميكروفون وتشغيله";
     KeyDeafen: "Hear nobody, and everybody again", "عدم سماع أحد، ثم سماع الجميع";
+    KeyNoise: "Remove the noise around you, and keep it again", "إزالة الضجيج من حولك، ثم إبقاؤه";
     KeyAnswer: "Answer a call", "الرد على مكالمة";
     KeyLeave: "Hang up", "إنهاء المكالمة";
     KeyLeaveHint: "Declines a call, or leaves the voice", "رفض مكالمة أو مغادرة المحادثة الصوتية";
@@ -337,6 +338,8 @@ phrases! {
     LeaveVoice: "Leave the voice", "مغادرة المحادثة الصوتية";
     MicrophoneOff: "Turn the microphone off", "إغلاق الميكروفون";
     MicrophoneOn: "Turn the microphone on", "فتح الميكروفون";
+    RemoveNoise: "Remove the noise around you", "إزالة الضجيج من حولك";
+    KeepNoise: "Let others hear the noise around you", "دع الآخرين يسمعون الضجيج من حولك";
     HearNobody: "Stop hearing everybody", "إيقاف سماع الجميع";
     HearEverybody: "Hear everybody again", "سماع الجميع من جديد";
     LostTheLine: "Lost the line…", "انقطع الخط…";
@@ -754,11 +757,16 @@ phrases! {
     RemoveEchoHint: "Others do not hear themselves through your speakers.",
         "لا يسمع الآخرون أنفسهم من سماعاتك.";
     NoiseTitle: "Noise around you", "الضجيج من حولك";
-    NoiseTitleHint: "Removing everything also swallows music.",
-        "إزالة كل شيء تحذف الموسيقى أيضًا.";
+    NoiseTitleHint: "Removing everything also removes music, and others hear you 40 ms later.",
+        "إزالة كل شيء تحذف الموسيقى أيضًا، ويسمعك الآخرون متأخرًا بـ 40 مللي ثانية.";
     NoiseKept: "Leave it", "إبقاؤه";
     NoiseSteady: "Remove hum", "إزالة الأزيز";
+    NoiseMost: "Remove most", "إزالة معظمه";
     NoiseEverything: "Remove everything", "إزالة كل شيء";
+    NoiseEffort: "At the moment, this takes {a} of one processor core.",
+        "يستهلك هذا الآن {a} من نواة واحدة في المعالج.";
+    NoiseTooMuch: "This computer is too slow to remove everything, so most of it is removed.",
+        "هذا الجهاز أبطأ من أن يزيل كل شيء، لذلك يُزال معظمه.";
     EvenVoice: "Even out your volume", "موازنة قوة صوتك";
     EvenVoiceHint: "Quiet words become louder and loud ones quieter.",
         "ترتفع الكلمات الخافتة وتنخفض العالية.";

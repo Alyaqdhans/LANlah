@@ -11,7 +11,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use super::desktop::Choice;
 use super::preferences::{Action as Preference, Change};
-use super::{App, Message, Tone};
+use super::{App, Message, Tone, voice};
 use crate::ui::i18n::Phrase;
 
 /// What a key can do.
@@ -21,6 +21,8 @@ pub(crate) enum Act {
     Talk,
     Mute,
     Deafen,
+    /// Removes the noise around the user, or keeps it again.
+    Noise,
     /// Answers whoever is calling.
     Answer,
     /// Declines a call, or leaves the voice.
@@ -28,10 +30,11 @@ pub(crate) enum Act {
 }
 
 impl Act {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Talk,
         Self::Mute,
         Self::Deafen,
+        Self::Noise,
         Self::Answer,
         Self::Leave,
     ];
@@ -42,6 +45,7 @@ impl Act {
             Self::Talk => Some(settings.voice.key),
             Self::Mute => settings.keys.mute,
             Self::Deafen => settings.keys.deafen,
+            Self::Noise => settings.keys.noise,
             Self::Answer => settings.keys.answer,
             Self::Leave => settings.keys.leave,
         }
@@ -53,6 +57,7 @@ impl Act {
         let places = [
             (Self::Mute, &mut keys.mute),
             (Self::Deafen, &mut keys.deafen),
+            (Self::Noise, &mut keys.noise),
             (Self::Answer, &mut keys.answer),
             (Self::Leave, &mut keys.leave),
         ];
@@ -75,6 +80,7 @@ impl Act {
             Self::Talk => "talk",
             Self::Mute => "mute",
             Self::Deafen => "deafen",
+            Self::Noise => "noise",
             Self::Answer => "answer",
             Self::Leave => "leave",
         }
@@ -166,7 +172,7 @@ impl App {
         let voices = &self.voice.voices;
         let acts = Act::ALL.into_iter().filter(|act| match act {
             Act::Talk => false,
-            Act::Mute | Act::Deafen => voices.own.is_some(),
+            Act::Mute | Act::Deafen | Act::Noise => voices.own.is_some(),
             Act::Answer => !voices.calls.is_empty(),
             Act::Leave => voices.own.is_some() || !voices.calls.is_empty(),
         });
@@ -281,6 +287,7 @@ impl App {
                 let is_called = !self.voice.voices.calls.is_empty();
                 let choice = match act {
                     Act::Talk => return Task::none(),
+                    Act::Noise => return self.handle_voice(voice::Action::Noise),
                     Act::Mute => Choice::Mute,
                     Act::Deafen => Choice::Deafen,
                     Act::Answer => Choice::Answer,

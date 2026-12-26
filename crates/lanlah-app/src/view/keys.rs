@@ -22,6 +22,7 @@ impl Act {
             Self::Talk => Phrase::KeyTalk,
             Self::Mute => Phrase::KeyMute,
             Self::Deafen => Phrase::KeyDeafen,
+            Self::Noise => Phrase::KeyNoise,
             Self::Answer => Phrase::KeyAnswer,
             Self::Leave => Phrase::KeyLeave,
         }

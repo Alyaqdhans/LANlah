@@ -907,4 +907,4 @@ fn licenses() -> Option<&'static PathBuf> {
 /// What others have made. Twemoji asks to be mentioned, the rest deserves it.
 const CREDITS: &str = "\u{2066}IBM Plex (IBM), Kufam (Wael Morcos, Artur Schmal), Noto Emoji \
      (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, wgpu, quinn, SQLite, \
-     Opus, WebRTC, libaom, rav1d, Rust\u{2069}";
+     Opus, WebRTC, DPDFNet (Ceva), libaom, rav1d, Rust\u{2069}";

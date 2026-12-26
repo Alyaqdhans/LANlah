@@ -645,6 +645,7 @@ fn report(audience: &Audience, heard: Heard) -> Option<Event> {
                 .filter_map(|(who, reception)| Some((peers(who)?, reception)))
                 .collect(),
         ),
+        Heard::Effort(effort) => Event::Effort(effort),
         Heard::Devices(devices) => Event::Devices(devices),
         Heard::Trouble(side, trouble) => Event::SoundTrouble(side, trouble),
         _ => return None,

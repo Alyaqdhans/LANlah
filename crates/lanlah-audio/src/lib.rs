@@ -27,7 +27,7 @@ mod weight;
 
 pub use audio::{Audio, AudioError, Event};
 pub use babble::babble;
-pub use cleaner::{Cleaning, Noise};
+pub use cleaner::{Cleaning, Effort, Noise};
 pub use desk::Settings;
 pub use devices::{Device, Devices, Ear, Hardware, Side, Trouble, Voice};
 pub use encoder::Packet;

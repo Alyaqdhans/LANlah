@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use lanlah_keys::Reach;
 
+use crate::cleaner::Effort;
 use crate::desk::{Desk, Settings};
 use crate::devices::{
     Attendant, Choice, Devices, Hardware, News, Order, Side, Sink, Source, Trouble, Wish,
@@ -48,6 +49,8 @@ pub enum Event {
     },
     /// How well everybody was received in the last second.
     Receptions(Vec<(Who, Reception)>),
+    /// What it took in the last second to remove noise.
+    Effort(Effort),
     /// The devices of this computer, as asked for.
     Devices(Devices),
     /// A device does not work, or it works again.
@@ -315,7 +318,7 @@ impl Worker {
             Message::Settings(settings) => desk.configure(*settings),
             Message::Talk(is_talking) => {
                 desk.hush(&mut send);
-                desk.is_sending = is_talking;
+                desk.set_sending(is_talking);
             }
             Message::Mute(is_muted) => {
                 if is_muted {
@@ -450,6 +453,9 @@ impl Worker {
             let receptions = self.desk.receptions();
             if !receptions.is_empty() {
                 (self.report)(Event::Receptions(receptions));
+            }
+            if let Some(effort) = self.desk.effort() {
+                (self.report)(Event::Effort(effort));
             }
         }
     }

@@ -76,6 +76,7 @@ fn cleaning(app: &App) -> Sections<'_> {
     let noises = [
         (Phrase::NoiseKept, Noise::Kept),
         (Phrase::NoiseSteady, Noise::Steady),
+        (Phrase::NoiseMost, Noise::Most),
         (Phrase::NoiseEverything, Noise::Everything),
     ]
     .map(|(phrase, noise)| {
@@ -84,10 +85,11 @@ fn cleaning(app: &App) -> Sections<'_> {
     });
     let title = ui.say(Phrase::NoiseTitle);
     let hint = Some(ui.say(Phrase::NoiseTitleHint));
-    // Three phrases do not fit next to an explanation.
+    // So many phrases do not fit next to an explanation.
     let noise = Column::new()
         .push(texts(ui, title, hint))
         .push(segmented(ui, noises))
+        .push(effort(app))
         .align_x(ui.start());
     vec![
         toggle(
@@ -106,6 +108,25 @@ fn cleaning(app: &App) -> Sections<'_> {
         ),
         spaced(noise),
     ]
+}
+
+/// What it takes to remove everything, for whoever wants to know, or if it is too much.
+fn effort(app: &App) -> Option<Element<'_, Message>> {
+    let ui = &app.ui;
+    let effort = app.voice.effort?;
+    if app.settings.voice.noise != Noise::Everything {
+        return None;
+    }
+    let text = if effort.is_too_much {
+        ui.say(Phrase::NoiseTooMuch).to_owned()
+    } else if app.settings.appearance.details {
+        let share = i18n::isolate(&format!("{:.0} %", effort.share * 100.0));
+        i18n::tell(ui.lang, Phrase::NoiseEffort, &share, "")
+    } else {
+        return None;
+    };
+    let text = ui.paragraph(&text, size::SMALL, ui.colors.muted);
+    Some(container(text).padding([6.0, 0.0]).into())
 }
 
 fn speakers(app: &App) -> Sections<'_> {

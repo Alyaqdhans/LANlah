@@ -7,6 +7,7 @@
 use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Shrink};
 use lanlah_engine::Kind;
+use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 
 use super::{COLUMN, INDENT, is_narrow};
@@ -68,7 +69,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     let end: Element<'a, Message> = if !is_here {
         entrance(app, id, partner)
     } else if is_narrow(app) {
-        container(controls(app)).padding([6.0, 0.0]).into()
+        container(controls(app, 38.0)).padding([6.0, 0.0]).into()
     } else {
         Space::new().into()
     };
@@ -196,8 +197,8 @@ fn entrance(
         .into()
 }
 
-/// Microphone, headphones, and the way out.
-fn controls(app: &App) -> Element<'_, Message> {
+/// Microphone, headphones, and the way out, each of them this wide.
+fn controls(app: &App, width: f32) -> Element<'_, Message> {
     let ui = &app.ui;
     let voices = &app.voice.voices;
     let is_call = app
@@ -218,7 +219,7 @@ fn controls(app: &App) -> Element<'_, Message> {
             ..Look::ghost(&ui.colors)
         };
         let button = Tile::new(icon.inherit(19.0), look)
-            .width(38.0)
+            .width(width)
             .height(38.0)
             .centered()
             .on_press(act(action));
@@ -238,15 +239,24 @@ fn controls(app: &App) -> Element<'_, Message> {
         (Phrase::HearEverybody, Phrase::HearNobody),
         Action::Deafen,
     );
+    let noise = switch(
+        app.settings.voice.noise == Noise::Kept,
+        icons::WIND,
+        icons::WIND_OFF,
+        (Phrase::RemoveNoise, Phrase::KeepNoise),
+        Action::Noise,
+    );
     let leave = if is_call {
         Phrase::HangUp
     } else {
         Phrase::LeaveVoice
     };
-    let out = icon_button(ui, icons::PHONE_OFF, 38.0).on_press(act(Action::Leave));
+    let out = icon_button(ui, icons::PHONE_OFF, 38.0)
+        .width(width)
+        .on_press(act(Action::Leave));
     let out = tip(ui, out, ui.say(leave), Side::Top);
-    let screen = super::show::switch(app);
-    ui.row([microphone, headphones, screen, out]).into()
+    let screen = super::show::switch(app, width);
+    ui.row([microphone, noise, headphones, screen, out]).into()
 }
 
 /// Where the user is talking, while they are.
@@ -298,7 +308,7 @@ pub(super) fn live(app: &App) -> Option<Element<'_, Message>> {
         .on_press(Message::Open(place));
     let texts = Column::new().push(name).push(state).width(Fill);
     let row = ui
-        .row([texts.into(), controls(app)])
+        .row([texts.into(), controls(app, 30.0)])
         .padding(ui.pad(8.0, 14.0, 4.0, 0.0));
     Some(row.into())
 }

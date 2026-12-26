@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lanlah_keys::Chord;
 
-use crate::cleaner::{Cleaner, Cleaning};
+use crate::cleaner::{Cleaner, Cleaning, Effort};
 use crate::encoder::{Kind, Rack};
 use crate::gate::Gate;
 use crate::limiter::Limiter;
@@ -142,6 +142,19 @@ impl Desk {
         }
     }
 
+    /// Starts or stops to send what the microphone hears.
+    pub(crate) fn set_sending(&mut self, is_sending: bool) {
+        if is_sending && !self.is_sending {
+            self.cleaner.begin();
+        }
+        self.is_sending = is_sending;
+    }
+
+    /// What it takes at the moment to remove noise.
+    pub(crate) fn effort(&self) -> Option<Effort> {
+        self.cleaner.effort()
+    }
+
     pub(crate) fn is_testing(&self) -> bool {
         self.test.is_some()
     }
@@ -193,9 +206,11 @@ impl Desk {
         for sample in &mut block {
             *sample = (*sample * self.settings.gain).clamp(-1.0, 1.0);
         }
-        let voice = self.cleaner.clean(&mut block);
+        let is_silent = self.is_muted || self.is_deafened;
+        let is_wanted = self.test.is_some() || self.is_sending && !is_silent;
+        let voice = self.cleaner.clean(&mut block, is_wanted);
         let was_open = self.gate.is_open();
-        let is_heard = if self.is_muted || self.is_deafened {
+        let is_heard = if is_silent {
             self.gate.close();
             false
         } else {
@@ -228,7 +243,7 @@ impl Desk {
             if was_open {
                 self.encoders.pause(send);
             }
-            if self.is_muted || self.is_deafened {
+            if is_silent {
                 // Nothing that is said now may be heard later.
                 self.remembered.clear();
             } else {
@@ -622,7 +637,7 @@ mod tests {
                 desk.cleaner.hear(&played);
                 room.push_back(played.map(|sample| sample * 0.4));
                 let mut heard = room.pop_front().expect("there are six");
-                desk.cleaner.clean(&mut heard);
+                desk.cleaner.clean(&mut heard, true);
                 if step >= 900 {
                     left += decibels(&heard) / 300.0;
                 }
@@ -635,7 +650,7 @@ mod tests {
 
     #[test]
     fn steady_noise_is_removed() {
-        for kind in [Noise::Steady, Noise::Everything] {
+        for kind in [Noise::Steady, Noise::Most, Noise::Everything] {
             let mut cleaner = Cleaner::new(Cleaning {
                 echo: false,
                 noise: kind,
@@ -646,7 +661,7 @@ mod tests {
             for step in 0..600 {
                 let mut block = fan();
                 let loud = decibels(&block);
-                cleaner.clean(&mut block);
+                cleaner.clean(&mut block, true);
                 if step >= 400 {
                     before += loud / 200.0;
                     after += decibels(&block) / 200.0;

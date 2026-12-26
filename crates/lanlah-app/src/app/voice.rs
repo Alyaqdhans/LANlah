@@ -7,9 +7,12 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 use iced::window::{self, UserAttention};
+use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::control::Participation;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
-use lanlah_engine::{Command, Devices, Event, Level, Reception, Serving, Side, Trouble, Voices};
+use lanlah_engine::{
+    Command, Devices, Effort, Event, Level, Reception, Serving, Side, Trouble, Voices,
+};
 
 use super::{App, Message};
 use crate::render;
@@ -28,6 +31,8 @@ pub(crate) enum Action {
     Mute,
     /// Stops hearing others, or hears them again.
     Deafen,
+    /// Removes the noise around the user, or keeps it again.
+    Noise,
     /// Makes somebody louder or quieter, in percent.
     Volume(PeerId, u16),
     /// Does not hear somebody, or hears them again.
@@ -44,6 +49,8 @@ pub(crate) struct State {
     pub(super) since: Option<Instant>,
     pub(crate) ears: Arc<Ears>,
     pub(crate) receptions: HashMap<PeerId, Reception>,
+    /// What it takes to remove the noise around the user.
+    pub(crate) effort: Option<Effort>,
     /// What everybody in the voice of the user gets to hear from them.
     pub(crate) servings: HashMap<PeerId, Serving>,
     pub(crate) devices: Option<Devices>,
@@ -175,6 +182,10 @@ impl App {
             }
             Action::Decline(peer) => self.send(Command::Decline(peer)),
             Action::Leave => self.send(Command::LeaveVoice),
+            Action::Noise => self.configure(|settings| {
+                let is_kept = settings.voice.noise == Noise::Kept;
+                settings.voice.keep_noise(!is_kept);
+            }),
             Action::Mute => {
                 // Whoever wants to be heard wants to hear as well.
                 if self.voice.voices.is_deafened {
@@ -240,6 +251,7 @@ impl App {
                 if voices.own.is_none() {
                     state.receptions.clear();
                     state.servings.clear();
+                    state.effort = None;
                     state.ears.close();
                 }
                 let place = state.place();
@@ -256,6 +268,7 @@ impl App {
             Event::Receptions(receptions) => {
                 state.receptions = receptions.into_iter().collect();
             }
+            Event::Effort(effort) => state.effort = Some(effort),
             Event::Servings(servings) => state.servings = servings.into_iter().collect(),
             Event::Devices(devices) => state.devices = Some(devices),
             Event::SoundTrouble(side, Some(trouble)) => {

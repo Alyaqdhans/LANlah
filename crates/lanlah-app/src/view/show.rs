@@ -73,7 +73,7 @@ pub(super) fn screens<'a>(
 }
 
 /// Lets the user show something, or ends it.
-pub(super) fn switch(app: &App) -> Element<'_, Message> {
+pub(super) fn switch(app: &App, width: f32) -> Element<'_, Message> {
     let ui = &app.ui;
     let is_showing = app.show.shows.own.is_some();
     let (icon, color, phrase, action) = if is_showing {
@@ -88,7 +88,7 @@ pub(super) fn switch(app: &App) -> Element<'_, Message> {
         ..Look::ghost(&ui.colors)
     };
     let button = Tile::new(icon.inherit(19.0), look)
-        .width(38.0)
+        .width(width)
         .height(38.0)
         .centered()
         .on_press(act(action));

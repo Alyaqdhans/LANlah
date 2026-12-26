@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use lanlah_engine::settings::{Activation, Settings};
+use lanlah_engine::settings::{Activation, Noise, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{Command, Content, Draft, Engine, Event, Hardware, Kind, Notice, Paths};
@@ -187,6 +187,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         character.about.clone_into(&mut settings.profile.about);
         settings.network.ignored.clone_from(&ignored);
         settings.voice.activation = Activation::Always;
+        // They speak clearly, and all of them share one processor.
+        settings.voice.noise = Noise::Kept;
         // Everybody wants everything, slowly enough to see how it gets around. What is
         // large elsewhere would only keep the disk busy here.
         settings.files.fetch_large = true;

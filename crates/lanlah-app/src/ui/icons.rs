@@ -174,5 +174,7 @@ pub(crate) const VOLUME_X: Icon = Icon('\u{e1ac}');
 pub(crate) const VOTE: Icon = Icon('\u{e3ad}');
 pub(crate) const WIFI: Icon = Icon('\u{e1ae}');
 pub(crate) const WIFI_OFF: Icon = Icon('\u{e1af}');
+pub(crate) const WIND: Icon = Icon('\u{e1b0}');
+pub(crate) const WIND_OFF: Icon = Icon('\u{f01b0}');
 pub(crate) const X: Icon = Icon('\u{e1b2}');
 pub(crate) const ZAP: Icon = Icon('\u{e1b4}');
