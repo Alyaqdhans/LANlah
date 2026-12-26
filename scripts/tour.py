@@ -125,6 +125,10 @@ def tour(walk, texts):
     walk.click(560, 554)
     walk.picture("versions")
     walk.key("Escape")
+    walk.menu(480, 365)
+    walk.click(560, 590)
+    walk.picture("origin")
+    walk.key("Escape")
     walk.scroll(700, 300, -80)
     walk.wait()
     walk.hover(700, 300)
@@ -149,6 +153,11 @@ def tour(walk, texts):
     walk.click(430, 511)
     walk.wait(700)
     walk.picture("agreed")
+    # Who has voted when.
+    walk.click(679, 411)
+    walk.wait()
+    walk.picture("voters")
+    walk.click(679, 411)
     walk.click(140, 404)
     walk.click(200, 364)
     walk.wait()
@@ -209,10 +218,13 @@ def tour(walk, texts):
 
     walk.click(278, -42)
     walk.picture("settings-you")
-    pages = ["look", "chat", "files", "voice", "showing", "graphics", "network", "storage",
-             "about"]
+    pages = ["look", "chat", "notifications", "files", "voice", "showing", "keys", "graphics",
+             "network", "storage", "desktop", "about"]
     for index, page in enumerate(pages):
-        walk.click(100, 177 + 46 * index)
+        if page == "desktop":
+            # There are more than fit into a small window.
+            walk.scroll(100, 400, -80)
+        walk.click(100, 177 + 46 * index if index < 10 else -30 - 46 * (len(pages) - 1 - index))
         # Looking for graphics adapters takes a while.
         walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
@@ -257,7 +269,12 @@ def tour(walk, texts):
     walk.picture("voice")
     walk.click(-67, 52)
     walk.wait(2500)
-    walk.click(203, -100)
+    # Others hear the noise around the user, and then nothing at all.
+    walk.click(192, -100)
+    walk.wait(700)
+    walk.picture("noise-kept")
+    walk.click(192, -100)
+    walk.click(222, -100)
     walk.wait(700)
     walk.picture("voice-muted")
     walk.click(368, 52)
@@ -303,16 +320,16 @@ def tour(walk, texts):
     walk.click(372, 122)
     walk.wait(1500)
     walk.say("end")
-    walk.click(241, -102)
+    walk.click(252, -102)
     walk.wait(1500)
     walk.picture("what-to-show")
     walk.click(370, 190)
     walk.wait(1500)
     walk.picture("showing")
-    walk.click(241, -102)
+    walk.click(252, -102)
     walk.wait(700)
     walk.click(278, -42)
-    walk.click(100, 177 + 46 * 3)
+    walk.click(100, 177 + 46 * 4)
     walk.wait(700)
     walk.scroll(700, 400, -80)
     walk.picture("numbers")
