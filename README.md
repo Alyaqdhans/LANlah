@@ -5,7 +5,7 @@
 # LANlah
 
 **One line between you and everyone on your network.**<br>
-Talk and chat without a server, without an account and without the internet.
+Talk, chat and show your screen without a server, without an account and without the internet.
 
 [Download](https://github.com/Alyaqdhans/LANlah/releases/latest) ·
 [User guide](docs/guide.md) ·
@@ -22,19 +22,24 @@ LANlah finds the people on your network and connects you to them directly. That 
 
 - **Finds people on its own.** Open it, and whoever else has it open appears.
 - **Talk to each other.** Every group has a voice to join and leave, and a single person can be called. Echo and noise are removed, and voices stay clear no matter what else uses the network.
+- **Show your screen.** A whole screen or a single window, with its sound, to everybody in the voice, and several people at once. Letters stay sharp, games stay fluent, and everybody gets as much as their connection can carry.
 - **Groups and private chats** with replies, reactions, editing, deleting, pinned messages, search, read receipts, code and links.
 - **Waits for people who are away.** Messages arrive as soon as both of you are online, and any member of a group can pass on what others have missed.
 - **Arabic and English**, including a fully mirrored layout and text that mixes both.
 - **Private.** Every connection is encrypted, also against future quantum computers, and everybody proves who they are with a key that never leaves their computer.
 - **Lets you choose the graphics adapter**, like a game does. On a laptop, the integrated one saves battery.
-- **Light.** The installer is 10 MB, and while nothing happens LANlah uses no processor time. It can stay open next to a game.
+- **Light.** The installer is 13 MB, and while nothing happens LANlah uses no processor time. It can stay open next to a game.
 - Runs on **Windows, macOS and Linux**.
 
-[Screen sharing](https://github.com/Alyaqdhans/LANlah/milestone/3) and [files](https://github.com/Alyaqdhans/LANlah/milestone/4) come next, one version at a time.
+[Files](https://github.com/Alyaqdhans/LANlah/milestone/4) come next.
 
 ![Four people talk to each other, and the line swings below the one who is heard](docs/pictures/voice.png)
 
 Whoever is in a voice stands on the line, and it swings below the one who is talking.
+
+![Two people show something at the same time. Their pictures hang from the line](docs/pictures/show.png)
+
+What they show is let down from the line. Pull the rod to make it larger, push it up when you have seen enough.
 
 <table>
 <tr>
@@ -76,7 +81,7 @@ Other ways:
 
 1. Open `LANlah-…-macos-universal.dmg` and drag LANlah into Applications.
 2. Open it. macOS refuses the first time. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
-3. Allow it to find devices on local networks, and to use the microphone when you want to talk.
+3. Allow it to find devices on local networks, and to use the microphone when you want to talk. Showing your screen needs macOS 14 or later, but no permission.
 </details>
 
 <details>

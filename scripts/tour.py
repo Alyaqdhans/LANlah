@@ -64,6 +64,11 @@ class Walk:
     def wait(self, milliseconds=450):
         self.say(f"wait {milliseconds}")
 
+    def seconds(self):
+        """How long everything takes so far, at least."""
+        return sum(int(order.split()[1]) for order in self.orders
+                   if order.startswith("wait ")) / 1000
+
     def click(self, x, y):
         self.say(f"click {self.place(x, y)}")
         self.wait()

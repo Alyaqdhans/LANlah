@@ -36,7 +36,9 @@ cargo test --workspace --all-features
 
 If you changed something on screen, look at it in English and Arabic, light and dark, and in a small window. [`scripts/tour.py`](scripts/tour.py) walks through all screens and takes pictures. [The design](docs/design.md) explains the rules everything on screen follows.
 
-GitHub runs all of this again on Windows, macOS and Linux.
+If you changed something about the network, voices or shows, [`scripts/meeting.py`](scripts/meeting.py) holds meetings of real clients in slow networks and says who would complain. It needs Linux and the rights of an administrator, so a virtual machine is a good place for it.
+
+GitHub runs everything except for the meetings again on Windows, macOS and Linux.
 
 ## Conventions
 

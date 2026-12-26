@@ -4,6 +4,7 @@
 - [Finding people](#finding-people)
 - [Virtual networks](#virtual-networks)
 - [Talking](#talking)
+- [Showing something](#showing-something)
 - [Writing](#writing)
 - [Groups](#groups)
 - [Keyboard](#keyboard)
@@ -26,6 +27,7 @@ One line runs from the person you talk to down to the place where you write. It 
 | No line and a grey letter | They are not there |
 | The line also runs along the top | People talk to each other here |
 | It swings below somebody | This is who you hear |
+| A screen hangs from it | Somebody shows something, and you watch |
 
 Press the name of the open conversation to unroll everything about it: members, pinned messages, the connection, muting, blocking.
 
@@ -67,6 +69,45 @@ Press a letter on the line to change how loud that person is for you, from nothi
 LANlah notices when you talk and sends nothing in between. If it cuts you off, or if it sends your keyboard as well, **Settings → Voice** has everything for that: a volume from which on you are heard, a key to hold while you talk, and stronger removal of noise. The key also works while a game is in front, on Windows and macOS. On Linux it works while LANlah is in front.
 
 Your microphone is only open while you are in a voice or try it out in the settings.
+
+## Showing something
+
+While you are in a voice, everybody in it can show a screen or a window to the others, several people at the same time.
+
+**To show something,** press the screen with the arrow in the row above your own name, and choose what. Below the pictures you can say how good it should be:
+
+![Screens and windows hang from a line, and below them is how good they should be](pictures/choose.png)
+
+| Choice | What it does |
+|---|---|
+| Good for | **Automatic** keeps every letter sharp, and changes over when everything moves, as in a game. **Text** and **Movement** decide it for good |
+| Height at most | 1080 is enough for most. More shows more detail, and takes more of the network |
+| Pictures per second at most | 60 for games, 30 is enough for everything else |
+| With its sound | Others hear the program of the window, or the whole computer when you show a screen. They never hear each other come back |
+
+Everybody gets as much as their connection can carry, and nobody gets more than fits into their window. If somebody has a slow connection, the others do not notice. Voices always go first.
+
+Your own place on the line says how many people watch. Press that to show something else or to change how good it is. The same button in the row above your name ends it. Nothing leaves your computer before the first of the others watches.
+
+**To watch,** press **Watch** below the name of whoever shows something. The picture is let down from the line.
+
+- Pull the rod at its lower end to make it larger or smaller. Push it all the way up to stop.
+- Move the pointer over it for everything else: the sound, how well it arrives, a window of its own, and the whole screen. A double click also fills the screen, and Escape leaves it.
+- In a window of its own, it can stay in front of everything else, for instance next to a game. Close that window to bring it back.
+- When several people show something, press a small picture to make it the large one.
+- Press a letter on the line to change how loud somebody's show is for you, next to how loud they are themselves.
+
+What systems can do differs:
+
+| System | Showing | Choosing |
+|---|---|---|
+| Windows 10 and 11 | Screens and windows, with sound | In LANlah. Windows 10 draws a yellow frame around a window that is shown |
+| macOS 14 and later | Screens, windows and programs, with sound | In a window of macOS. You do not have to give LANlah any permission for that |
+| macOS 11 to 13 | Nothing, but you can watch | |
+| Linux with Wayland | Whatever your desktop offers, with the sound of the whole computer | In a dialog of your desktop |
+| Linux with X11 | Screens and windows, with sound | In LANlah |
+
+On Linux, the processor does all the work, because LANlah cannot use the graphics adapter for this there yet. For a game, choose a height of 720.
 
 ## Writing
 
@@ -115,6 +156,8 @@ On a Mac, use Command instead of Ctrl. Just start typing to write, there is no n
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes. New devices are used at once, and when one is unplugged, the usual one takes over.
 
+**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound.
+
 **Graphics.** Which graphics adapter draws the window. Laptops usually have two: the integrated one saves battery, the dedicated one is fast. Chat needs little, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
 
 **Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other.
@@ -153,6 +196,12 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 **Voices break up.** Press a letter and look at the numbers. If a lot is lost or made up, the network is the reason, often a weak Wi-Fi. If somebody else in your home fills the connection, voices arrive late, and there is little LANlah can do about that.
 
 **I hear both, but they do not hear each other.** Voices go straight from one computer to the other. Two people who have no network in common do not reach each other, even if you reach both. Meet on the same virtual network.
+
+**The picture is blurry or stands still now and then.** Move the pointer over it and press the gauge. The numbers say what arrives: the size, pictures and megabits per second, and how late they are. If there are few megabits, one of the two connections has no room for more. Usually it is the upload of whoever shows something, which all viewers share.
+
+**I cannot show anything on Linux.** On Wayland, that needs the portal of your desktop: `xdg-desktop-portal` and the part of it that belongs to your desktop, for instance `xdg-desktop-portal-gnome` or `xdg-desktop-portal-kde`, and PipeWire. Nearly every distribution brings them along.
+
+**Others see what I show, but they do not hear it.** On Windows, sound needs Windows 10 with all updates or Windows 11. On Linux, it needs PipeWire or PulseAudio.
 
 **It says that LANlah is already running.** Two copies cannot share a folder. Look for the other window.
 

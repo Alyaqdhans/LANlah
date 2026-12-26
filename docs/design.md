@@ -20,6 +20,7 @@ The line is not decoration. It says how the connection is:
 | It runs below a word | This is the choice that applies |
 | It branches off to the top of the page | People talk to each other here |
 | It swings below a letter | This is who is heard |
+| It comes back below the people, and a screen hangs from it | Somebody shows something |
 | It is plucked again and again | Somebody is calling, or being called |
 
 ## Letters instead of pictures
@@ -33,6 +34,16 @@ How large something is says how much it wants attention: the open conversation i
 A line that connects people who talk is a string. So it swings, and what it sounds like is a string as well: joining, leaving and ringing are plucked tones. The swinging is drawn the way the eye sees it, as two waves with a haze between them, because a string is too fast to follow. It passes behind the letters, which stay where they are.
 
 People in a voice stand next to each other above the page. The list shows the same in small, so one sees from anywhere who is talking where.
+
+## Shows
+
+What somebody shows is a projection screen. It is let down from the line that people stand on, with a rod at its lower end. The rod is the control: pull it to give the picture more room or less, or push it all the way up to roll it up. The name of whoever shows it stands below, like everywhere else.
+
+Several screens hang next to each other. The one that was chosen last is large and stands where reading begins. A press on another one swaps them.
+
+Pictures have no frame, no rounded corners and nothing on top of them. What can be done with one appears when the pointer moves over it, and leaves again. In a window of its own, a show is nothing but the picture.
+
+Choosing what to show looks the same in small: everything that could be shown hangs from one line that winds from row to row, and each picture is let down as soon as it is there.
 
 ## Two colours
 
@@ -64,6 +75,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | The conversation moves up | something new has arrived below |
 | The wheel pushes the list, and its end gives way | there is more, or there is not |
 | The line swings like a string, as far as somebody is loud | who is talking |
+| A screen is let down, follows the hand on its rod, and is rolled up | that somebody shows something, and who decides how large it is |
 
 What never moves: anything when a screen opens, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.
 
