@@ -151,7 +151,7 @@ LANlah takes the short way.
 
 ### Stay out of the way
 
-- The installer has 13 MB. While nothing happens, LANlah uses no processor time.
+- The installer has 16 MB. While nothing happens, LANlah uses no processor time.
 - One program, no browser inside, no service in the background, nothing that reports home.
 
 Next come [notifications, a tray icon and more](https://github.com/Alyaqdhans/LANlah/milestone/5).
@@ -494,7 +494,7 @@ Files pay little for that: in the third situation, they arrive with 67 Mbit/s in
 
 | What | How much |
 |---|---|
-| Installer | 13 MB |
+| Installer | 16 MB |
 | Processor while nothing happens | 0 % |
 | Processor in a voice, or while watching a screen | 10 to 20 % of one core |
 | Memory while watching a screen | 160 to 195 MB |
@@ -628,9 +628,9 @@ Before a version is published, every package is built, installed, started and re
 | [0.2.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.1) | RPM and MSI packages | Released |
 | [0.3.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.0) | Screen sharing | Released |
 | [0.3.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.1) | See live how connections are doing. Write with all of Markdown | Released |
-| [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | **Released, the latest** |
-| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | Files and folders of any size, from several people at once. Pictures in the chat. Limits, so that no disk is ever full | Being built |
-| [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | Notifications, tray icon, keys that work everywhere, news about new versions, taking your identity along | Planned |
+| [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | Released |
+| [0.5.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.5.0) | Files and folders of any size, from several people at once, with all details for whoever wants them. Pictures in the chat. Limits, so that no disk is ever full. Clocks that are wrong are noticed | **Released, the latest** |
+| [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | Notifications, tray icon, keys that work everywhere, news about new versions, taking your identity along, the details of everything for whoever wants them | Being built |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) tracks every single step, and [the changes](CHANGELOG.md) list what is new in each version.
 
