@@ -453,6 +453,22 @@ fn clearing_hides_history_until_something_new_arrives() {
     alice.pull(&bob, chat);
     assert!(!alice.store.conversation(chat).unwrap().unwrap().hidden);
     assert_eq!(alice.texts(chat), ["new"]);
+
+    // A group stays in the list, or its members could not write there first. Unless they are
+    // not members any more.
+    let friends = group(&mut alice, &[bob.id()]);
+    alice.say(friends, "old");
+    let mut clears = |chat| {
+        alice.store.clear(chat).unwrap();
+        let cleared = alice.store.conversation(chat).unwrap().unwrap();
+        assert_eq!(alice.texts(chat), [""; 0]);
+        (cleared.hidden, cleared.has_forgotten)
+    };
+    assert_eq!(clears(friends), (false, true));
+    let peer = alice.id();
+    alice.write(friends, Body::MemberRemoved { peer });
+    alice.store.clear(friends).unwrap();
+    assert!(alice.store.conversation(friends).unwrap().unwrap().hidden);
 }
 
 #[test]

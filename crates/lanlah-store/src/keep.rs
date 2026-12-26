@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::log::{self, Hole, Place, kind};
-use crate::{Result, Store, StoreError, apply, votes};
+use crate::{Outcome, Result, Store, StoreError, apply, votes};
 
 /// For how long messages are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -96,7 +96,15 @@ pub struct Usage {
     pub bytes: u64,
     /// When the oldest message was written.
     pub since: Option<Timestamp>,
+    /// For how long messages are kept.
+    pub keep: Keep,
+    /// Whether the members can vote on something at the moment.
+    pub has_vote: bool,
 }
+
+/// A conversation, how many operations and messages it has, how many bytes are in them, and
+/// when the first message was written.
+type Counted = (i64, i64, i64, i64, Option<i64>);
 
 /// Pages of the database that are tidied up at once.
 const PAGES: i64 = 250;
@@ -356,8 +364,8 @@ impl Store {
         Ok(pruned)
     }
 
-    /// Clears a conversation on this device and hides it until something new
-    /// happens in it. Other members keep their copies.
+    /// Clears a conversation on this device. Unless it is a group of the user, it is also
+    /// hidden until something new happens in it. Other members keep their copies.
     ///
     /// # Errors
     ///
@@ -383,9 +391,12 @@ impl Store {
             usize::MAX >> 1,
         )?;
         tx.execute(
-            "UPDATE conversation SET cleared = latest, read_up_to = latest, hidden = 1
+            "UPDATE conversation SET cleared = latest, read_up_to = latest,
+                 hidden = peer IS NOT NULL OR NOT EXISTS (
+                     SELECT 1 FROM member WHERE conversation = ?1 AND present = 1
+                         AND peer = (SELECT n FROM peer WHERE id = ?2))
              WHERE n = ?1",
-            [row],
+            params![row, self.me.as_bytes()],
         )?;
         tx.commit()?;
         Ok(())
@@ -400,20 +411,31 @@ impl Store {
         let Some(row) = log::conversation_row(&self.db, conversation)? else {
             return Ok(None);
         };
-        let (count, messages, bytes, since): (i64, i64, i64, Option<i64>) = self
+        let fields = self
             .db
             .prepare_cached(
-                "SELECT COUNT(*), COALESCE(SUM(kind = 1), 0), COALESCE(SUM(LENGTH(tail)), 0),
-                        MIN(CASE WHEN kind = 1 THEN time END)
-                 FROM op WHERE conversation = ?1",
+                "SELECT conversation, COUNT(*), COALESCE(SUM(kind = 1), 0),
+                        COALESCE(SUM(LENGTH(tail)), 0), MIN(CASE WHEN kind = 1 THEN time END)
+                 FROM op WHERE conversation = ?1 GROUP BY conversation",
             )?
-            .query_row([row], |row| row.try_into())?;
-        Ok(Some(Usage {
+            .query_row([row], |row| row.try_into())
+            .optional()?;
+        let fields = fields.unwrap_or((row, 0, 0, 0, None));
+        Ok(Some(self.describe(conversation, fields)?))
+    }
+
+    fn describe(&self, conversation: ConversationId, counted: Counted) -> Result<Usage> {
+        let (row, count, messages, bytes, since) = counted;
+        let is_open = |_, outcome| outcome == Outcome::Open;
+        let votes = votes::count(&self.db, row, Timestamp::now(), is_open)?;
+        Ok(Usage {
             conversation,
             messages: messages as u64,
             bytes: bytes as u64 + count as u64 * OVERHEAD,
             since: since.map(|time| Timestamp::from_raw(time as u64)),
-        }))
+            keep: keep(&self.db, row, self.usual)?,
+            has_vote: !votes.is_empty(),
+        })
     }
 
     /// How much room every conversation takes, the largest first.
@@ -422,8 +444,7 @@ impl Store {
     ///
     /// Fails when the database cannot be read.
     pub fn usage(&self) -> Result<Vec<Usage>> {
-        type Fields = (i64, i64, i64, i64, Option<i64>);
-        let rows: Vec<Fields> = self
+        let rows: Vec<Counted> = self
             .db
             .prepare_cached(
                 "SELECT conversation, COUNT(*), SUM(kind = 1), SUM(LENGTH(tail)),
@@ -437,17 +458,10 @@ impl Store {
             .prepare_cached("SELECT n, id FROM conversation")?
             .query_map([], |row| row.try_into())?
             .collect::<Result<_, _>>()?;
-        let usage = rows
-            .into_iter()
-            .map(|(row, count, messages, bytes, since)| {
-                let id = ids.get(&row).ok_or(StoreError::Damaged)?;
-                Ok(Usage {
-                    conversation: ConversationId::from_bytes(*id),
-                    messages: messages as u64,
-                    bytes: bytes as u64 + count as u64 * OVERHEAD,
-                    since: since.map(|time| Timestamp::from_raw(time as u64)),
-                })
-            });
+        let usage = rows.into_iter().map(|counted| {
+            let id = ids.get(&counted.0).ok_or(StoreError::Damaged)?;
+            self.describe(ConversationId::from_bytes(*id), counted)
+        });
         let mut usage: Vec<Usage> = usage.collect::<Result<_>>()?;
         usage.sort_by_key(|usage| std::cmp::Reverse(usage.bytes));
         Ok(usage)

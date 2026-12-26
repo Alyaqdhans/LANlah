@@ -364,11 +364,14 @@ impl Store {
         Ok(self
             .db
             .prepare_cached(
-                "SELECT 1 FROM gone WHERE conversation = ?1 AND time < COALESCE(
+                "WITH first AS (SELECT COALESCE(
                      (SELECT time FROM op WHERE conversation = ?1 AND kind > 0 AND kind = 1
-                      ORDER BY time LIMIT 1), 9223372036854775807)",
+                      ORDER BY time LIMIT 1), 9223372036854775807) AS time)
+                 SELECT 1 FROM gone, first WHERE conversation = ?1 AND gone.time < first.time
+                 UNION ALL SELECT 1 FROM first, log JOIN op USING (conversation, author, seq)
+                 WHERE conversation = ?1 AND kind = ?2 AND op.time < first.time",
             )?
-            .exists([conversation])?)
+            .exists(params![conversation, kind::ANCHOR])?)
     }
 
     /// Current members of a group, in the order they joined.

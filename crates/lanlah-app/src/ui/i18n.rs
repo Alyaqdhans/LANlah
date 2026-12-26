@@ -381,6 +381,7 @@ phrases! {
     LeaveGroupText: "You need an invitation to come back.", "ستحتاج إلى دعوة للعودة.";
     ClearHistoryTitle: "Clear this chat?", "مسح هذه المحادثة؟";
     BlockTitle: "Block this person?", "حظر هذا الشخص؟";
+    ClearEverythingTitle: "Clear all conversations?", "مسح كل المحادثات؟";
     ForgetTitle: "Delete older messages?", "حذف الرسائل الأقدم؟";
     ForgetText: "Some messages here are older than that. They disappear from this computer, and others keep theirs.",
         "بعض الرسائل هنا أقدم من ذلك. ستختفي من هذا الجهاز وتبقى لدى الآخرين.";
@@ -566,6 +567,10 @@ phrases! {
     AsAgreedHint: "Every group decides about that together. Until it does, that is a year.",
         "تقرر كل مجموعة ذلك معًا، وإلى أن تفعل فالمدة سنة.";
     EveryConversation: "Every conversation", "كل محادثة";
+    KeptFor: "{a}, kept {b}", "{a}، تُحفظ {b}";
+    ClearEverything: "Clear everything", "مسح كل شيء";
+    ClearEverythingHint: "All messages disappear from this computer. Others keep theirs.",
+        "تختفي كل الرسائل من هذا الجهاز وتبقى لدى الآخرين.";
     EveryConversationHint: "Press one to keep it longer or shorter, or to clear it.",
         "اضغط على إحداها للاحتفاظ بها مدة أطول أو أقصر أو لمسحها.";
     KindLocal: "Local network", "شبكة محلية";

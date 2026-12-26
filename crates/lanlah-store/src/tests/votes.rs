@@ -31,6 +31,9 @@ fn more_than_half_have_to_agree() {
     assert_eq!(outcome(alice, chat), Outcome::Open);
     bob.pull(alice, chat);
     // It wants an answer, so it is as important as a message.
+    let usage = bob.store.usage().unwrap().remove(0);
+    assert_eq!((usage.has_vote, usage.keep), (true, Keep::USUAL));
+    assert_eq!(bob.store.usage_of(chat).unwrap(), Some(usage));
     let listed = bob.store.conversation(chat).unwrap().unwrap();
     assert_eq!(listed.unread, 1);
     assert_eq!(listed.preview.unwrap().rule, Some(YEAR));

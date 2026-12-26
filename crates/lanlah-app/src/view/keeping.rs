@@ -11,7 +11,7 @@ use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Usage, Version};
 use super::connections::fact;
 use super::{COLUMN, Deed, details, entry, is_narrow, settings};
 use crate::app::chat::{Chat, Check};
-use crate::app::dialog;
+use crate::app::dialog::{self, Question};
 use crate::app::keeping::{self, Action};
 use crate::app::{App, Menu, Message};
 use crate::ui::braid::{self, Braid};
@@ -531,6 +531,14 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
             .iter()
             .filter_map(|usage| Some((usage, app.chats.get(&usage.conversation)?)));
         sections.extend(known.map(|(usage, chat)| conversation(app, chat, usage, most)));
+        let (title, hint) = (Phrase::ClearEverything, Phrase::ClearEverythingHint);
+        let ask = dialog::Action::Ask(Question::ClearEverything);
+        let clear = word(ui, ui.say(Phrase::Delete), Some(Message::Dialog(ask)));
+        let texts = settings::texts(ui, ui.say(title), Some(ui.say(hint)));
+        sections.push(Space::new().height(18.0).into());
+        sections.push(settings::spaced(
+            ui.row([texts, clear.into()]).spacing(24.0),
+        ));
     }
     sections
 }
@@ -548,6 +556,9 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
         }
         None => count,
     };
+    let kept = keeping::keep_for(ui.lang, usage.keep);
+    let count = ui.say(Phrase::KeptFor).replace("{a}", &count);
+    let count = count.replace("{b}", &kept);
     let name = Line::new(app.conversation_name(&chat.info)).font(NAME);
     let about = Line::new(count).size(size::SMALL).color(colors.muted);
     let texts = Column::new()
@@ -563,8 +574,13 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
         .align_y(Bottom)
         .padding(iced::Padding::ZERO.bottom(4.0));
     let bytes = Line::new(i18n::bytes(usage.bytes)).color(colors.muted);
+    let vote = usage.has_vote.then(|| {
+        let icon = icons::VOTE.view(17.0, colors.line);
+        tip(ui, icon, ui.say(Phrase::VoteBegan), Side::Top)
+    });
+    let first = [letter.into(), texts.into()].into_iter().chain(vote);
     let row = ui
-        .row([letter.into(), texts.into(), bytes.into()])
+        .row(first.chain([bytes.into()]))
         .spacing(14.0)
         .height(Fill);
     let share = (usage.bytes * 1000 / most.max(1)).clamp(1, 999) as u16;

@@ -229,17 +229,21 @@ pub(crate) fn keep(lang: i18n::Lang, keep: Keep) -> String {
     }
 }
 
+/// The same for the middle of a sentence.
+pub(crate) fn keep_for(lang: i18n::Lang, time: Keep) -> String {
+    match time {
+        Keep::Forever => Phrase::ForEver.get(lang).to_owned(),
+        Keep::Days(_) => Phrase::For.get(lang).replace("{a}", &keep(lang, time)),
+    }
+}
+
 /// A rule in a few words.
 pub(crate) fn rule(lang: i18n::Lang, rule: Rule) -> String {
     let room = |mebibytes: u32| i18n::bytes(u64::from(mebibytes) << 20);
     let (phrase, about) = match rule {
-        Rule::Keep(None) => (Phrase::RuleKeep, Phrase::ForEver.get(lang).to_owned()),
-        Rule::Keep(Some(days)) => {
-            let time = keep(lang, Keep::Days(days));
-            (
-                Phrase::RuleKeep,
-                Phrase::For.get(lang).replace("{a}", &time),
-            )
+        Rule::Keep(days) => {
+            let time = days.map_or(Keep::Forever, Keep::Days);
+            (Phrase::RuleKeep, keep_for(lang, time))
         }
         Rule::Room(mebibytes) => (Phrase::RuleRoom, room(mebibytes)),
         Rule::Large(mebibytes) => (Phrase::RuleLarge, room(mebibytes)),

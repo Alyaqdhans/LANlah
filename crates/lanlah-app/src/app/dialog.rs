@@ -60,6 +60,7 @@ pub(crate) enum Question {
     DeleteMessage(ConversationId, OpId),
     Leave(ConversationId),
     Clear(ConversationId),
+    ClearEverything,
     /// Keep messages of a conversation for a shorter time.
     Forget(ConversationId, Option<Keep>),
     /// The same for all of them.
@@ -86,6 +87,11 @@ impl Question {
                 Phrase::ClearHistoryTitle,
                 Phrase::ClearHistoryHint,
                 Phrase::ClearHistory,
+            ),
+            Self::ClearEverything => (
+                Phrase::ClearEverythingTitle,
+                Phrase::ClearEverythingHint,
+                Phrase::ClearEverything,
             ),
             Self::Forget(..) | Self::ForgetEverywhere(_) => {
                 (Phrase::ForgetTitle, Phrase::ForgetText, Phrase::Delete)
@@ -199,8 +205,7 @@ impl Dialog {
 }
 
 impl Question {
-    /// What the engine has to do once the user agrees. Blocking somebody and changing the
-    /// settings are not commands of their own.
+    /// What the engine has to do once the user agrees, if a single command says it.
     pub(crate) fn command(self, me: PeerId) -> Option<Command> {
         match self {
             Self::DeleteMessage(conversation, message) => {
@@ -210,7 +215,7 @@ impl Question {
             Self::Clear(conversation) => Some(Command::Clear(conversation)),
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
             Self::RemoveMember(group, peer) => Some(Command::RemoveMember(group, peer)),
-            Self::ForgetEverywhere(_) | Self::Block(_) => None,
+            Self::ClearEverything | Self::ForgetEverywhere(_) | Self::Block(_) => None,
         }
     }
 }

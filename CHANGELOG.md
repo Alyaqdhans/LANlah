@@ -12,7 +12,8 @@ Groups you can rely on, and a history that does not grow for ever.
 - **Groups vote.** Anybody can propose for how long the group keeps its messages, and more than half of the members decide about it within three days. Whoever agrees stands on the line, whoever does not hangs below it
 - See what a message said before it was edited
 - What is deleted or forgotten is really gone from the disk, and what is kept takes about a third of the room
-- A page in the settings for all of this: how much room everything takes, how long it is kept, and what every single conversation has to do with that
+- A page in the settings for all of this: how much room everything takes, how long it is kept, what every single conversation has to do with that, where a vote is open, and a way to clear one of them or everything
+- A group that somebody clears stays in the list. Before, it was gone until somebody else wrote there
 - Whoever reads something further up stays there, no matter how much arrives in the meantime
 - In the middle of a long conversation, the button that leads to the newest message is there again
 - In Arabic, the large number of a connection stands where reading begins

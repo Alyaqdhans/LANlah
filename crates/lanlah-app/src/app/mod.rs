@@ -1498,6 +1498,11 @@ impl App {
                 match question {
                     Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
                     Question::ForgetEverywhere(keep) => self.keep_all(keep),
+                    Question::ClearEverything => {
+                        for conversation in self.chats.keys() {
+                            self.send(Command::Clear(*conversation));
+                        }
+                    }
                     other => {
                         if let Some(command) = other.command(self.me) {
                             self.send(command);

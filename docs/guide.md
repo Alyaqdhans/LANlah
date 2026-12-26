@@ -215,7 +215,7 @@ If something does not fit, LANlah tells you at once. From then on, there is a re
 
 An edited message keeps its earlier versions. Right-click it and choose **What it said before**. When a message is deleted, all of its versions disappear for everybody.
 
-People with a version before 0.4 can still take part. What they write is signed, but does not name what was there before, so it is only held by what others write after it. They do not see votes either.
+People with a version before 0.4 can still take part. What they write is signed, but does not name what was there before, so it is only held by what others write after it. They do not see votes either, so they count as undecided.
 
 ## Keyboard
 
@@ -265,6 +265,8 @@ You decide for how long:
 | **Propose a rule** in the same menu | The whole group, [if it agrees](#deciding-together) |
 
 If you choose a shorter time and something would disappear, LANlah asks first. What you forget stays with the others, but you do not get it back from them: LANlah only asks for what it is supposed to keep.
+
+**To clear** a single conversation, press it in the same list. **Clear everything** below the list does that for all of them. Only your own copy disappears.
 
 If the clock of your computer leaps ahead by more than a week, nothing is forgotten until it has been like that for two days. So setting it ahead for a game does not cost you any messages.
 
