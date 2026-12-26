@@ -11,6 +11,7 @@ use lanlah_store::{
     Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules,
     Standing, Usage, Version, Whereabouts,
 };
+use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Presence, Profile};
 use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
@@ -54,6 +55,9 @@ pub struct Person {
     pub connection: Option<Connection>,
     /// Version of their client.
     pub version: Option<String>,
+    /// How far their clock is ahead of the right time, or of the time that the user goes by if
+    /// nobody knows which one is right, in milliseconds. Versions before 0.5.0 do not say.
+    pub ahead: Option<i64>,
     /// When they were last connected.
     pub last_seen: Timestamp,
 }
@@ -67,6 +71,7 @@ impl Person {
             preferences: PeerPreferences::default(),
             connection: None,
             version: None,
+            ahead: None,
             last_seen: Timestamp::default(),
         }
     }
@@ -113,6 +118,8 @@ pub struct Ready {
     pub people: Vec<Person>,
     /// All conversations, the most recent ones first.
     pub conversations: Vec<Conversation>,
+    /// What time it is, even if the clock of this computer is wrong.
+    pub clock: Clock,
 }
 
 /// How a conversation is kept.
@@ -204,8 +211,8 @@ pub struct FileNote {
     pub name: String,
     /// The conversation.
     pub conversation: ConversationId,
-    /// When it was sent.
-    pub time: Timestamp,
+    /// Where its message stands there.
+    pub place: Timestamp,
 }
 
 /// Something worth telling the user in passing.
@@ -238,6 +245,12 @@ pub enum Notice {
     FileSaved(PathBuf),
     /// A file could not be copied there.
     FileNotSaved(PathBuf, FileTrouble),
+    /// The clock of this computer is ahead by so many milliseconds, or behind if that is less
+    /// than nothing. Everything goes by the clocks of the others.
+    ClockWrong(i64),
+    /// The clock of somebody is so many milliseconds ahead of that of this computer, and nobody
+    /// can say which of them is right.
+    ClocksDiffer(PeerId, i64),
 }
 
 /// Something changed.

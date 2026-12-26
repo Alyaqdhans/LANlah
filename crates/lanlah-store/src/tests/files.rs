@@ -284,7 +284,10 @@ fn what_an_older_version_could_not_read_appears_after_the_update() {
     store
         .db
         .execute_batch(
-            "DROP TABLE attachment; DROP TABLE content; DROP TABLE standing;
+            "DROP TABLE attachment; DROP TABLE content; DROP TABLE standing; DROP TABLE clock;
+             DROP INDEX op_by_date; DROP INDEX op_guessed;
+             ALTER TABLE op DROP COLUMN date; ALTER TABLE op DROP COLUMN is_guess;
+             ALTER TABLE conversation DROP COLUMN active;
              UPDATE op SET kind = -2 WHERE n = 2; DELETE FROM message_text WHERE rowid = 2;
              DELETE FROM reaction; PRAGMA user_version = 2;",
         )

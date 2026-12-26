@@ -63,10 +63,16 @@ impl Timestamp {
         Self::from_millis(elapsed.as_millis() as u64)
     }
 
-    /// The current time, or just after `latest` if the clock is behind it.
+    /// This time, or just after `latest` if that is not earlier.
     #[must_use]
-    pub fn after(latest: Self) -> Self {
-        Self::now().max(Self(latest.0 + 1))
+    pub fn after(self, latest: Self) -> Self {
+        self.max(Self(latest.0 + 1))
+    }
+
+    /// This time and so many milliseconds.
+    #[must_use]
+    pub const fn shifted(self, millis: i64) -> Self {
+        Self::from_millis(self.as_millis().saturating_add_signed(millis))
     }
 
     /// Builds a timestamp from milliseconds since the Unix epoch.
@@ -181,6 +187,15 @@ struct Extra {
     /// Positions of the attachments that are only sent once.
     #[serde(with = "serde_bytes")]
     once: Vec<u8>,
+    /// When the operation was written, in milliseconds since the Unix epoch, unless that is
+    /// what the header says.
+    date: Option<u64>,
+}
+
+impl Extra {
+    fn is_empty(&self) -> bool {
+        self.once.is_empty() && self.date.is_none()
+    }
 }
 
 /// The content of a chat message.
@@ -310,38 +325,43 @@ impl Body {
     /// Reads the body of an operation out of what is stored of it, see [`SignedOp::parts`].
     #[must_use]
     pub fn read(tail: &[u8]) -> Option<Self> {
-        Self::split(tail).map(|(body, _rest)| body)
+        Self::split(tail).map(|(body, _date, _rest)| body)
     }
 
-    /// Reads the body of an operation, and returns what follows it.
-    fn split(tail: &[u8]) -> Option<(Self, &[u8])> {
+    /// Reads the body of an operation, and returns when it was written, if that is not what
+    /// the header says, and everything that follows the body.
+    fn split(tail: &[u8]) -> Option<(Self, Option<Timestamp>, &[u8])> {
         let (mut body, rest) = postcard::take_from_bytes::<Self>(tail).ok()?;
-        if let Self::Posted(message) = &mut body
-            && !message.attachments.is_empty()
-        {
-            let extra = &rest[..Links::find(rest).map_or(rest.len(), |links| links.start)];
-            if let Ok((extra, _unknown)) = postcard::take_from_bytes::<Extra>(extra) {
-                for position in extra.once {
-                    if let Some(file) = message.attachments.get_mut(usize::from(position)) {
-                        file.is_once = true;
-                    }
+        let extra = &rest[..Links::find(rest).map_or(rest.len(), |links| links.start)];
+        if extra.is_empty() {
+            return Some((body, None, rest));
+        }
+        let extra = postcard::take_from_bytes::<Extra>(extra);
+        let extra = extra.map_or_else(|_unknown| Extra::default(), |(extra, _unknown)| extra);
+        if let Self::Posted(message) = &mut body {
+            for position in extra.once {
+                if let Some(file) = message.attachments.get_mut(usize::from(position)) {
+                    file.is_once = true;
                 }
             }
         }
-        Some((body, rest))
+        Some((body, extra.date.map(Timestamp::from_millis), rest))
     }
 
-    /// Writes what belongs to the body but stands behind it.
-    fn write_extra(&self, encoded: &mut Vec<u8>) -> Result<(), OpError> {
-        let Self::Posted(message) = self else {
-            return Ok(());
+    /// Writes what stands behind the body.
+    fn write_extra(&self, date: Option<Timestamp>, encoded: &mut Vec<u8>) -> Result<(), OpError> {
+        let files = match self {
+            Self::Posted(message) => message.attachments.as_slice(),
+            _ => &[],
         };
-        let files = message.attachments.iter().enumerate();
-        let once = files.filter(|(_, file)| file.is_once);
-        let once: Vec<u8> = once.map(|(position, _)| position as u8).collect();
-        if !once.is_empty() {
-            let extra = postcard::to_stdvec(&Extra { once });
-            encoded.extend(extra.map_err(|_rejected| OpError::Malformed)?);
+        let once = files.iter().enumerate().filter(|(_, file)| file.is_once);
+        let extra = Extra {
+            once: once.map(|(position, _)| position as u8).collect(),
+            date: date.map(Timestamp::as_millis),
+        };
+        if !extra.is_empty() {
+            let extra = postcard::to_stdvec(&extra).map_err(|_rejected| OpError::Malformed)?;
+            encoded.extend(extra);
         }
         Ok(())
     }
@@ -433,7 +453,8 @@ pub struct Header {
     pub author: PeerId,
     /// Position in the author's own sequence, starting at 1.
     pub seq: u64,
-    /// When it was written.
+    /// Where it stands in the conversation, which is behind everything that its author had
+    /// seen. Usually that is when it was written. See [`Op::date`].
     pub time: Timestamp,
 }
 
@@ -591,13 +612,13 @@ impl SignedOp {
     }
 
     fn open(header: Header, tail: &[u8], signed: Self) -> Result<Op, OpError> {
-        let (body, links) = match Body::split(tail) {
+        let (body, date, links) = match Body::split(tail) {
             // This is where older versions stop.
-            Some((body, [])) => (Some(body), None),
-            Some((body, rest)) => (Some(body), Links::read(rest)),
+            Some((body, _, [])) => (Some(body), None, None),
+            Some((body, date, rest)) => (Some(body), date, Links::read(rest)),
             // A body from a newer version decodes to `None`. It is kept and passed
             // on, so members who can read it still receive it.
-            None => (None, Links::read(tail)),
+            None => (None, None, Links::read(tail)),
         };
         if header.seq == 0 || body.as_ref().is_some_and(|body| !body.is_within_limits()) {
             return Err(OpError::OutOfLimits);
@@ -605,6 +626,7 @@ impl SignedOp {
         Ok(Op {
             id: OpId::of(&signed.encoded),
             header,
+            date: date.filter(|date| *date < header.time),
             body,
             links,
             signed,
@@ -648,13 +670,15 @@ pub fn verify_all(ops: Vec<SignedOp>) -> Vec<Result<Op, OpError>> {
 pub struct Op {
     id: OpId,
     header: Header,
+    /// When it was written, if that is not what the header says.
+    date: Option<Timestamp>,
     body: Option<Body>,
     links: Option<Links>,
     signed: SignedOp,
 }
 
 impl Op {
-    /// Creates and signs an operation.
+    /// Creates and signs an operation that is written at the time that its header says.
     ///
     /// # Errors
     ///
@@ -664,6 +688,26 @@ impl Op {
     ///
     /// Panics when the header names a different author than `identity`.
     pub fn sign(
+        header: Header,
+        body: Body,
+        links: Links,
+        identity: &Identity,
+    ) -> Result<Self, OpError> {
+        Self::sign_at(header.time, header, body, links, identity)
+    }
+
+    /// Creates and signs an operation that is written at `date`. The time in its header can be
+    /// later, but not earlier.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the body exceeds the protocol limits.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the header names a different author than `identity`.
+    pub fn sign_at(
+        date: Timestamp,
         header: Header,
         body: Body,
         links: Links,
@@ -679,13 +723,16 @@ impl Op {
         }
         let mut encoded =
             postcard::to_stdvec(&(&header, &body)).map_err(|_rejected| OpError::Malformed)?;
-        body.write_extra(&mut encoded)?;
+        // Older versions only know the header.
+        let date = (date < header.time).then(|| Timestamp::from_millis(date.as_millis()));
+        body.write_extra(date, &mut encoded)?;
         links.write(&mut encoded)?;
         let encoded = Bytes::from(encoded);
         let signature = identity.sign(&encoded);
         Ok(Self {
             id: OpId::of(&encoded),
             header,
+            date,
             body: Some(body),
             links: Some(links),
             signed: SignedOp { encoded, signature },
@@ -702,6 +749,16 @@ impl Op {
     #[must_use]
     pub const fn header(&self) -> &Header {
         &self.header
+    }
+
+    /// When it was written, as far as its author could tell.
+    ///
+    /// What the header says can be later, because it is always behind everything that the
+    /// author had seen. If one computer in a conversation has a clock that is ahead, that is
+    /// true for everything that is written after it.
+    #[must_use]
+    pub fn date(&self) -> Timestamp {
+        self.date.unwrap_or(self.header.time)
     }
 
     /// What it does, or `None` if it comes from a newer version of LANlah.
@@ -807,6 +864,33 @@ mod tests {
             // And this is what has nothing behind it.
             let older = sign_like_before(&header, &body(is_once), &identity);
             assert_eq!(older.verify().unwrap().body(), Some(&body(false)));
+        }
+    }
+
+    #[test]
+    fn older_versions_skip_the_date() {
+        let identity = Identity::generate().unwrap();
+        let (now, ahead) = (Timestamp::from_millis(1_000), Timestamp::from_millis(9_000));
+        let header = Header {
+            time: ahead,
+            ..header(&identity, 1)
+        };
+        let bodies = [message("hi"), Body::Called { seconds: Some(7) }];
+        for body in bodies {
+            let op = Op::sign_at(now, header, body.clone(), links(), &identity).unwrap();
+            assert_eq!((op.date(), op.header().time), (now, ahead));
+            assert_eq!(op.signed().clone().verify().unwrap(), op);
+            let (tail, _) = op.signed().parts().unwrap();
+            let (older, rest) = postcard::take_from_bytes::<Body>(tail).unwrap();
+            assert_eq!((older, Links::read(rest)), (body.clone(), Some(links())));
+
+            // If there is nothing special about it, it is as before.
+            let usual = Op::sign(header, body.clone(), links(), &identity).unwrap();
+            assert_eq!(usual.date(), ahead);
+            assert!(usual.signed().size() < op.signed().size());
+            let late = Timestamp::from_millis(10_000);
+            let late = Op::sign_at(late, header, body, links(), &identity).unwrap();
+            assert_eq!(late, usual);
         }
     }
 
@@ -961,8 +1045,14 @@ mod tests {
 
     #[test]
     fn time_never_runs_backwards() {
-        let ahead = Timestamp::from_millis(Timestamp::now().as_millis() + 60_000);
-        assert!(Timestamp::after(ahead) > ahead);
+        let now = Timestamp::now();
+        let (ahead, behind) = (now.shifted(60_000), now.shifted(-60_000));
+        assert!(now.after(ahead) > ahead);
+        assert_eq!(
+            (now.after(ahead).since(ahead), now.after(behind)),
+            (Duration::ZERO, now)
+        );
         assert_eq!(Timestamp::from_millis(1_234).as_millis(), 1_234);
+        assert_eq!(Timestamp::from_millis(5).shifted(-9), Timestamp::default());
     }
 }

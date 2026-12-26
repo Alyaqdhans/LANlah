@@ -239,7 +239,7 @@ fn availability_text(ui: &Ui, person: Option<&Person>) -> String {
             format!(
                 "{} {}",
                 ui.say(Phrase::LastSeen),
-                i18n::ago(ui.lang, person.last_seen)
+                i18n::ago(ui.lang, person.last_seen, ui.time.now())
             )
         }
         _ => ui.say(availability_phrase(availability)).to_owned(),

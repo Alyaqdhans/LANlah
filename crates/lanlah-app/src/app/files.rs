@@ -426,7 +426,7 @@ impl App {
 
     /// Gets a picture ready that was copied from somewhere.
     fn paste(&mut self, conversation: ConversationId, picture: Arc<Raw>) {
-        let now = jiff::ZonedDateTime::now();
+        let now = self.ui.now();
         let name = format!(
             "{} {}",
             self.ui.say(Phrase::PastedPicture),
@@ -558,7 +558,7 @@ impl App {
     fn hear_file_notice(&mut self, notice: Notice) -> Result<Task<Message>, Event> {
         let lang = self.ui.lang;
         let about =
-            |note: &FileNote| Message::OpenAt(note.conversation, note.of.message, note.time);
+            |note: &FileNote| Message::OpenAt(note.conversation, note.of.message, note.place);
         let (tone, text, target) = match notice {
             Notice::FileWanted(peer, note) => {
                 let text = i18n::tell(lang, Phrase::FileWanted, &self.name(peer), &note.name);

@@ -1,5 +1,19 @@
 -- What version 3 of the schema has in addition to version 2. `schema.sql` contains it as well.
 
+ALTER TABLE conversation ADD COLUMN active INTEGER NOT NULL DEFAULT 0;
+UPDATE conversation SET active = latest;
+
+ALTER TABLE op ADD COLUMN date INTEGER;
+ALTER TABLE op ADD COLUMN is_guess INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX op_by_date ON op (conversation, date) WHERE date IS NOT NULL;
+CREATE INDEX op_guessed ON op (conversation, time) WHERE is_guess = 1;
+
+CREATE TABLE clock (
+    time         INTEGER NOT NULL,
+    shift        INTEGER NOT NULL,
+    is_proven    INTEGER NOT NULL
+) STRICT;
+
 -- Files that were sent with messages. Derived from those.
 CREATE TABLE attachment (
     message      INTEGER NOT NULL,

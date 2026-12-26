@@ -12,6 +12,7 @@ use std::time::Duration;
 use lanlah_audio::{Audio, AudioError, Event as Heard, Hardware, Packet, Sound, Track, Who};
 use lanlah_net::Link;
 use lanlah_store::PeerPreferences;
+use lanlah_wire::clock::Clock;
 use lanlah_wire::control::Participation;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::Timestamp;
@@ -110,6 +111,7 @@ pub(crate) struct Switchboard {
     me: PeerId,
     audio: Arc<Audio>,
     audience: Arc<Audience>,
+    clock: Clock,
     events: mpsc::UnboundedSender<Event>,
     own: Option<Own>,
     is_muted: bool,
@@ -125,6 +127,7 @@ impl Switchboard {
         me: PeerId,
         settings: &Settings,
         hardware: Hardware,
+        clock: Clock,
         events: mpsc::UnboundedSender<Event>,
     ) -> Result<Self, AudioError> {
         let audience = Arc::<Audience>::default();
@@ -158,6 +161,7 @@ impl Switchboard {
             me,
             audio: Arc::new(audio),
             audience,
+            clock,
             events,
             own: None,
             is_muted: false,
@@ -260,7 +264,7 @@ impl Switchboard {
         self.own = Some(Own {
             participation: Participation {
                 conversation,
-                since: Timestamp::now(),
+                since: self.clock.now(),
                 is_muted: self.is_muted,
                 is_deafened: self.is_deafened,
             },

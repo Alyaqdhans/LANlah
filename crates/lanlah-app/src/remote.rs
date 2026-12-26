@@ -77,6 +77,8 @@ pub(crate) enum Order {
     Paste(PathBuf),
     /// In percent, or `None` if nothing is missing.
     Away(Option<u64>),
+    /// Milliseconds that the clock of this computer is said to be ahead.
+    Clock(i64),
     Resize(Size),
     Quit,
 }
@@ -244,6 +246,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             let percent = Some(percent).filter(|percent| *percent < 100);
             vec![Step::Order(Order::Away(percent))]
         }
+        "clock" => vec![Step::Order(Order::Clock(rest.parse().ok()?))],
         "quit" => vec![Step::Order(Order::Quit)],
         _ => return None,
     })

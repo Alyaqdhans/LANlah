@@ -262,7 +262,7 @@ impl Actor {
         if membership {
             self.update_mesh()?;
         }
-        Ok(())
+        self.consider_clocks()
     }
 
     /// Somebody is not connected any more. Others have to help out.

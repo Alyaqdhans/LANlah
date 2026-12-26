@@ -2369,12 +2369,14 @@ dependencies = [
  "lanlah-wire",
  "postcard",
  "proptest",
+ "rustix 1.1.7",
  "serde",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
  "toml",
  "tracing",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

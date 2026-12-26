@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use lanlah_wire::id::{ConversationId, OpId};
 use lanlah_wire::op::{Rule, Timestamp};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
 use crate::log::{self, Hole, Place, kind};
@@ -137,14 +137,6 @@ pub(crate) fn keep(db: &Connection, conversation: i64, usual: Option<Keep>) -> R
     Ok(rules.keep.unwrap_or(Keep::USUAL))
 }
 
-pub(crate) fn horizon(
-    db: &Connection,
-    conversation: i64,
-    usual: Option<Keep>,
-) -> Result<Timestamp> {
-    Ok(keep(db, conversation, usual)?.horizon(Timestamp::now()))
-}
-
 /// Whether the clock of this computer is good enough to decide what is too old. Some people
 /// set it years ahead for a while, for instance because of a game, and whatever was forgotten
 /// then would be lost.
@@ -194,23 +186,30 @@ const FORGETTABLE: &str = "(kind IN (0, 1, 3, 4, -4) OR kind < -50)
         SELECT 1 FROM op AS other JOIN state ON message = other.n
         WHERE other.id = op.target AND pinned = 1))";
 
-/// Forgets up to `limit` operations of a conversation from before a time, and says how many.
-pub(crate) fn forget(
-    db: &Connection,
-    conversation: i64,
-    before: Timestamp,
-    limit: usize,
-) -> Result<usize> {
-    type Old = (i64, i64, i64, [u8; 16], i64);
-    let before = before.as_raw() as i64;
+/// What is forgotten of a conversation.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Old {
+    /// Whatever was written before this time.
+    pub(crate) before: Timestamp,
+    /// Whatever stands here or before, no matter when it was written.
+    pub(crate) up_to: Timestamp,
+}
+
+/// Forgets up to `limit` operations of a conversation that are old, and says how many.
+pub(crate) fn forget(db: &Connection, conversation: i64, old: Old, limit: usize) -> Result<usize> {
+    type Fields = (i64, i64, i64, [u8; 16], i64);
+    let date = old.before.as_raw() as i64;
+    // Nothing is written later than its place says.
+    let place = date.max(old.up_to.as_raw() as i64 + 1);
     // The newest one of everybody has to stay, or nothing would prove how many there were.
-    // Nobody gets to see it any more.
+    // Nobody gets to see it any more. A cross join keeps the database from starting with the
+    // operations, of which there are many more.
     let anchors: Vec<i64> = db
         .prepare_cached(&format!(
-            "SELECT op.n FROM log JOIN op USING (conversation, author, seq)
-             WHERE conversation = ?1 AND log.time < ?2 AND {FORGETTABLE}"
+            "SELECT op.n FROM log CROSS JOIN op USING (conversation, author, seq)
+             WHERE conversation = ?1 AND (op.time < ?2 OR op.date < ?3) AND {FORGETTABLE}"
         ))?
-        .query_map([conversation, before], |row| row.get(0))?
+        .query_map([conversation, place, date], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     for row in &anchors {
         forget_view(db, *row)?;
@@ -218,18 +217,28 @@ pub(crate) fn forget(
             .execute([*row, kind::ANCHOR])?;
     }
 
-    let mut old: Vec<Old> = db
-        .prepare_cached(&format!(
-            "SELECT n, author, seq, id, time FROM op
-             WHERE conversation = ?1 AND time < ?2 AND {FORGETTABLE}
-               AND NOT EXISTS (SELECT 1 FROM log WHERE log.conversation = op.conversation
-                               AND log.author = op.author AND log.seq = op.seq)
-             ORDER BY time LIMIT ?3"
-        ))?
-        .query_map(params![conversation, before, limit as i64], |row| {
-            row.try_into()
-        })?
-        .collect::<Result<_, _>>()?;
+    let find = |condition: &str, values: &[i64]| -> Result<Vec<Fields>> {
+        Ok(db
+            .prepare_cached(&format!(
+                "SELECT n, author, seq, id, time FROM op
+                 WHERE conversation = ?1 AND {FORGETTABLE}
+                   AND NOT EXISTS (SELECT 1 FROM log WHERE log.conversation = op.conversation
+                                   AND log.author = op.author AND log.seq = op.seq)
+                   AND {condition}"
+            ))?
+            .query_map(params_from_iter(values), |row| row.try_into())?
+            .collect::<Result<_, _>>()?)
+    };
+    // As one condition, this would mean that everything has to be looked at.
+    let mut old = find(
+        "time < ?2 ORDER BY time LIMIT ?3",
+        &[conversation, place, limit as i64],
+    )?;
+    let left = limit.saturating_sub(old.len()) as i64;
+    old.extend(find(
+        "date < ?2 AND time >= ?3 ORDER BY date LIMIT ?4",
+        &[conversation, date, place, left],
+    )?);
     // What belongs together becomes a single hole.
     old.sort_unstable_by_key(|(_, author, seq, ..)| (*author, *seq));
     let mut open: Option<(i64, Hole)> = None;
@@ -282,7 +291,7 @@ impl Store {
 
     /// The oldest time that is kept of a conversation.
     pub(crate) fn horizon(&self, conversation: i64) -> Result<Timestamp> {
-        horizon(&self.db, conversation, self.usual)
+        Ok(keep(&self.db, conversation, self.usual)?.horizon(self.clock.now()))
     }
 
     /// For how long messages of a conversation are kept at the moment.
@@ -350,13 +359,15 @@ impl Store {
             if left == 0 {
                 break;
             }
-            let horizon = keep(&tx, row, usual)?.horizon(now);
-            // What has been cleared does not come back either.
-            let horizon = horizon.max(Timestamp::from_raw(cleared as u64));
-            if horizon == Timestamp::default() {
+            let old = Old {
+                before: keep(&tx, row, usual)?.horizon(now),
+                // What has been cleared does not come back either.
+                up_to: Timestamp::from_raw(cleared as u64),
+            };
+            if old.before.max(old.up_to) == Timestamp::default() {
                 continue;
             }
-            let count = forget(&tx, row, horizon, left)?;
+            let count = forget(&tx, row, old, left)?;
             if count > 0 {
                 pruned.count += count;
                 pruned.conversations.push(ConversationId::from_bytes(id));
@@ -387,12 +398,11 @@ impl Store {
              WHERE message IN (SELECT n FROM op WHERE conversation = ?1)",
             [row],
         )?;
-        forget(
-            &tx,
-            row,
-            Timestamp::from_raw(latest as u64 + 1),
-            usize::MAX >> 1,
-        )?;
+        let old = Old {
+            before: Timestamp::default(),
+            up_to: Timestamp::from_raw(latest as u64),
+        };
+        forget(&tx, row, old, usize::MAX >> 1)?;
         tx.execute(
             "UPDATE conversation SET cleared = latest, read_up_to = latest,
                  hidden = peer IS NOT NULL OR NOT EXISTS (
@@ -418,7 +428,8 @@ impl Store {
             .db
             .prepare_cached(
                 "SELECT conversation, COUNT(*), COALESCE(SUM(kind = 1), 0),
-                        COALESCE(SUM(LENGTH(tail)), 0), MIN(CASE WHEN kind = 1 THEN time END)
+                        COALESCE(SUM(LENGTH(tail)), 0),
+                        MIN(CASE WHEN kind = 1 THEN COALESCE(date, time) END)
                  FROM op WHERE conversation = ?1 GROUP BY conversation",
             )?
             .query_row([row], |row| row.try_into())
@@ -430,7 +441,7 @@ impl Store {
     fn describe(&self, conversation: ConversationId, counted: Counted) -> Result<Usage> {
         let (row, count, messages, bytes, since) = counted;
         let is_open = |_, outcome| outcome == Outcome::Open;
-        let votes = votes::count(&self.db, row, Timestamp::now(), is_open)?;
+        let votes = votes::count(&self.db, row, self.clock.now(), is_open)?;
         let files: i64 = self
             .db
             .prepare_cached(
@@ -460,7 +471,7 @@ impl Store {
             .db
             .prepare_cached(
                 "SELECT conversation, COUNT(*), SUM(kind = 1), SUM(LENGTH(tail)),
-                        MIN(CASE WHEN kind = 1 THEN time END)
+                        MIN(CASE WHEN kind = 1 THEN COALESCE(date, time) END)
                  FROM op GROUP BY conversation",
             )?
             .query_map([], |row| row.try_into())?

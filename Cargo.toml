@@ -109,6 +109,7 @@ lexopt = "0.3.2"
 mimalloc = { version = "3.7", default-features = false }
 opener = { version = "0.9", features = ["reveal"] }
 rfd = "0.18"
+rustix = { version = "1.1", default-features = false, features = ["std", "time"] }
 sys-locale = "0.3.2"
 unicode-script = "0.5.8"
 unicode-segmentation = "1.14"

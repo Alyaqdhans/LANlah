@@ -58,7 +58,9 @@ pub(crate) mod wire;
 use iced::alignment::Horizontal;
 use iced::widget::{Space, container};
 use iced::{Color, Fill, Padding};
+use jiff::ZonedDateTime;
 use lanlah_engine::settings::Clock;
+use lanlah_engine::wire::clock::Clock as Time;
 
 use crate::render::Renderer;
 use field::FieldColors;
@@ -71,11 +73,14 @@ use theme::{Colors, size};
 pub(crate) type Element<'a, Message> = iced::Element<'a, Message, iced::Theme, Renderer>;
 
 /// How things are shown: in which language, direction and colours.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Ui {
     pub(crate) colors: Colors,
     pub(crate) lang: Lang,
+    /// How times are written.
     pub(crate) clock: Clock,
+    /// What time it is, even if the clock of this computer is wrong.
+    pub(crate) time: Time,
     pub(crate) compact: bool,
 }
 
@@ -83,6 +88,11 @@ impl Ui {
     /// A phrase in the language of the interface.
     pub(crate) const fn say(&self, phrase: Phrase) -> &'static str {
         phrase.get(self.lang)
+    }
+
+    /// What time it is, in the user's time zone.
+    pub(crate) fn now(&self) -> ZonedDateTime {
+        i18n::local(self.time.now())
     }
 
     /// Whether the interface runs from right to left.

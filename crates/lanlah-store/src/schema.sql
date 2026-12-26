@@ -31,6 +31,8 @@ CREATE TABLE conversation (
     created      INTEGER NOT NULL DEFAULT 0,
     -- Time of the newest operation, which also drives the logical clock.
     latest       INTEGER NOT NULL DEFAULT 0,
+    -- When something was last written in it, see dates.rs.
+    active       INTEGER NOT NULL DEFAULT 0,
     read_up_to   INTEGER NOT NULL DEFAULT 0,
     muted        INTEGER NOT NULL DEFAULT 0,
     hidden       INTEGER NOT NULL DEFAULT 0,
@@ -54,6 +56,14 @@ CREATE TABLE upkeep (
 
 INSERT INTO upkeep VALUES (0, NULL, 0);
 
+-- What is known about the clock of this computer, see `ClockNote` in dates.rs. There is at
+-- most one row.
+CREATE TABLE clock (
+    time         INTEGER NOT NULL,
+    shift        INTEGER NOT NULL,
+    is_proven    INTEGER NOT NULL
+) STRICT;
+
 -- Signed operations. The header is spread over the columns, and `tail` is everything
 -- behind it. What has been deleted has neither tail nor signature any more.
 CREATE TABLE op (
@@ -62,7 +72,12 @@ CREATE TABLE op (
     conversation INTEGER NOT NULL,
     author       INTEGER NOT NULL,
     seq          INTEGER NOT NULL,
+    -- Where it stands in the conversation, which is usually when it was written.
     time         INTEGER NOT NULL,
+    -- When it was written, if that is something else. See dates.rs.
+    date         INTEGER,
+    -- Whether that is not known for sure.
+    is_guess     INTEGER NOT NULL DEFAULT 0,
     -- See `kind` in log.rs. Everything above zero is an entry of the timeline.
     kind         INTEGER NOT NULL,
     -- The operation that it changes.
@@ -76,6 +91,8 @@ CREATE TABLE op (
 CREATE UNIQUE INDEX op_by_id ON op (id);
 CREATE UNIQUE INDEX op_by_author ON op (conversation, author, seq);
 CREATE INDEX op_by_time ON op (conversation, time);
+CREATE INDEX op_by_date ON op (conversation, date) WHERE date IS NOT NULL;
+CREATE INDEX op_guessed ON op (conversation, time) WHERE is_guess = 1;
 CREATE INDEX op_by_target ON op (target) WHERE target IS NOT NULL;
 CREATE INDEX op_unlinked ON op (conversation) WHERE is_linked = 0;
 -- Who is in a group and what its rules are. There is little of that among many messages.

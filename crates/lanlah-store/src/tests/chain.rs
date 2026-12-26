@@ -3,6 +3,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::keep::Old;
 
 /// An operation that its author has signed, but that LANlah would never write.
 fn odd(
@@ -98,7 +99,7 @@ fn telling_people_different_things_is_noticed() {
         previous: Some(for_alice.id()),
         ..Links::default()
     };
-    let next = odd(&mallory, chat, 2, Timestamp::after(time), "really", links);
+    let next = odd(&mallory, chat, 2, time.after(time), "really", links);
     assert!(applied(alice.store.insert(&next).unwrap()));
     assert!(applied(bob.store.insert(&next).unwrap()));
     assert_eq!(doubts(&alice, chat), [(1, Doubt::Split)]);
@@ -366,8 +367,12 @@ fn live(deeds: &[Deed], may_forget: bool) -> (Vec<Person>, ConversationId) {
                     let row = log::conversation_row(&store.db, chat).unwrap().unwrap();
                     let time = entries
                         .first()
-                        .map_or(Timestamp::default(), |entry| entry.time);
-                    crate::keep::forget(&store.db, row, time, 1000).unwrap();
+                        .map_or(Timestamp::default(), |entry| entry.place);
+                    let old = Old {
+                        before: time,
+                        up_to: Timestamp::default(),
+                    };
+                    crate::keep::forget(&store.db, row, old, 1000).unwrap();
                 }
                 (0, None)
             }

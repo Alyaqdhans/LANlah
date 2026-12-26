@@ -5,6 +5,7 @@
 //! here; everything that waits for the network runs elsewhere.
 
 mod catching_up;
+mod clock;
 mod files;
 mod keeping;
 
@@ -15,6 +16,7 @@ use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
 use lanlah_store::{Access, Change, Entry, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
+use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Contact, Control, Hello, Participation};
 use lanlah_wire::control::{Presence, Profile, Show, Subject};
 use lanlah_wire::frame;
@@ -25,6 +27,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::backlog::Backlog;
+use crate::clocks::Clocks;
 use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
 use crate::settings::Settings;
@@ -111,6 +114,8 @@ struct Touched {
     files: Vec<OpId>,
     /// Whether files may have gone with something.
     has_lost_files: bool,
+    /// Whether it is known better now when something was written that is there already.
+    has_new_dates: bool,
 }
 
 pub(crate) struct Actor {
@@ -119,6 +124,12 @@ pub(crate) struct Actor {
     store: Store,
     settings: Settings,
     paths: Paths,
+    /// What time it is, and whose clock is wrong.
+    clock: Clock,
+    clocks: Clocks,
+    told: clock::Told,
+    /// When the clock is looked at next.
+    watch: Instant,
     mesh: Mesh,
     events: mpsc::UnboundedSender<Event>,
     people: HashMap<PeerId, Person>,
@@ -190,6 +201,8 @@ impl Actor {
         people: &[PeerRecord],
         settings: Settings,
         paths: Paths,
+        clock: Clock,
+        clocks: Clocks,
         mesh: Mesh,
         voices: Switchboard,
         theatre: Theatre,
@@ -216,6 +229,10 @@ impl Actor {
             store,
             settings,
             paths,
+            clock,
+            clocks,
+            told: clock::Told::default(),
+            watch: Instant::now(),
             mesh,
             events,
             people,
@@ -241,6 +258,8 @@ impl Actor {
         mut cues: mpsc::UnboundedReceiver<Cue>,
         mut reports: mpsc::UnboundedReceiver<Report>,
     ) {
+        let result = self.watch_first();
+        self.check(result);
         let result = self.resume_files();
         self.check(result);
         let conversations = self.store.conversations();
@@ -250,6 +269,7 @@ impl Actor {
             port: self.mesh.port(),
             people: self.people.values().cloned().collect(),
             conversations,
+            clock: self.clock.clone(),
         })));
         loop {
             let wake = self
@@ -263,7 +283,8 @@ impl Actor {
                 .chain(self.backlog.wake())
                 .chain(self.depot.wake())
                 .chain(self.memory.wake())
-                .chain([self.tidy])
+                .chain(self.told.wake())
+                .chain([self.tidy, self.watch])
                 .min();
             let result = tokio::select! {
                 command = commands.recv() => match command {
@@ -296,6 +317,8 @@ impl Actor {
             let result = self.remember(id);
             self.check(result);
         }
+        let result = self.store.note_clock(self.clocks.note());
+        self.check(result);
         let mut left = self.rest_files();
         let latest = Self::goodbye();
         while left > 0
@@ -336,6 +359,8 @@ impl Actor {
         reason = "one short arm per command reads best in one place"
     )]
     fn handle(&mut self, command: Command) -> Result<(), StoreError> {
+        // Whatever is written now needs the right time.
+        self.watch_clock()?;
         match command {
             Command::Configure(settings) => self.configure(*settings)?,
             Command::SetPresence(presence) => {
@@ -544,6 +569,7 @@ impl Actor {
             self.tell_everybody(&Control::Profile(self.profile()));
         }
         if before.network != self.settings.network {
+            // This looks at the clocks as well.
             self.update_mesh()?;
         }
         if before.files != self.settings.files {
@@ -583,12 +609,14 @@ impl Actor {
             Part::Between(first, last) => {
                 let just_before = Timestamp::from_raw(first.as_raw().saturating_sub(1));
                 let mut entries = self.store.newer(conversation, just_before, SPAN)?;
-                entries.retain(|entry| entry.time <= last);
+                entries.retain(|entry| entry.place <= last);
                 entries
             }
         };
         let (older, newer) = match (entries.first(), entries.last()) {
-            (Some(first), Some(last)) => self.store.goes_on(conversation, first.time, last.time)?,
+            (Some(first), Some(last)) => {
+                self.store.goes_on(conversation, first.place, last.place)?
+            }
             _ => (false, false),
         };
         self.show_files_of(&entries)?;
@@ -611,14 +639,15 @@ impl Actor {
         }
     }
 
-    fn update_mesh(&self) -> Result<(), StoreError> {
+    /// Something has changed about whom the user has something to do with.
+    fn update_mesh(&mut self) -> Result<(), StoreError> {
         let choices = self
             .people
             .values()
             .map(|person| (person.id, &person.preferences));
         self.mesh
             .configure(configuration(&self.settings, &self.store, choices)?);
-        Ok(())
+        self.settle_clock()
     }
 
     /// Writes an operation by the user and hands it to everybody concerned. Returns the entry
@@ -806,7 +835,7 @@ impl Actor {
             Target::Chosen(choice) if choice.is_window() => Subject::Window,
             _ => Subject::Screen,
         };
-        let since = Timestamp::now();
+        let since = self.clock.now();
         let show = Show {
             id: since.as_millis() as u32,
             conversation: own.conversation,
@@ -882,19 +911,24 @@ impl Actor {
     // --- The network ----------------------------------------------------------
 
     fn arrive(&mut self, arrival: Arrival) -> Result<(), StoreError> {
+        self.watch_clock()?;
         match arrival {
             Arrival::Up(link) => self.greet(link),
             Arrival::Down { peer, .. } => {
                 let session = self.sessions.remove(&peer);
                 self.lose_source(peer)?;
                 self.depot.lose(peer);
+                self.clocks.lose(peer);
+                self.settle_clock()?;
                 if session.is_some_and(|session| session.is_greeted()) {
                     self.voices.lose(peer);
                     self.theatre.lose(peer);
                     self.remember(peer)?;
+                    let now = self.clock.now();
                     let person = self.person(peer);
                     person.connection = None;
-                    person.last_seen = Timestamp::now();
+                    person.ahead = None;
+                    person.last_seen = now;
                     self.show_person(peer);
                 }
                 Ok(())
@@ -927,6 +961,7 @@ impl Actor {
             presence: self.presence.clone(),
             discoverable: self.settings.network.visible,
         }));
+        link.send(&self.clocks.own());
         self.voices.listen(link.clone(), self.theatre.ear(peer));
         self.theatre.listen(link.clone());
         self.depot.listen(link.clone());
@@ -988,6 +1023,12 @@ impl Actor {
             Control::Holds { of, parts } => self.hear_holds(link, of, parts)?,
             Control::Ask(of) => self.hear_ask(link, of)?,
             Control::Allow { of, peers } => self.hear_allow(link, of, peers)?,
+            Control::Time { now, is_proven } => {
+                if self.sessions.get(&peer).is_some_and(Session::is_greeted) {
+                    self.clocks.hear(peer, now, is_proven);
+                    self.settle_clock()?;
+                }
+            }
             Control::Typing(conversation) => {
                 if self.store.access(conversation, peer)? == Access::Full {
                     self.emit(Event::Typing(conversation, peer));
@@ -1035,11 +1076,12 @@ impl Actor {
         };
         session.version = Some(version_of(&hello.version));
         session.discoverable = hello.discoverable;
+        let time = self.clock.now();
         let person = self.person(peer);
         person.profile = hello.profile.sanitized();
         person.presence = hello.presence.sanitized();
         person.version = Some(lanlah_wire::control::clean(&hello.version, 32));
-        person.last_seen = Timestamp::now();
+        person.last_seen = time;
         let now = std::time::Instant::now();
         person.connection = Some(Connection {
             address: link.address(),
@@ -1115,6 +1157,7 @@ impl Actor {
 
     fn tick(&mut self) -> Result<(), StoreError> {
         let now = Instant::now();
+        self.watch_clock()?;
         if self.unsaved.is_some_and(|due| due <= now) {
             self.save_settings();
         }
@@ -1219,6 +1262,9 @@ impl Actor {
             self.drop_orphans()?;
         }
         self.consider(&touched.files)?;
+        if touched.has_new_dates {
+            self.emit(Event::Reload(id));
+        }
         if touched.added.len() > RELOAD {
             self.tidy_soon();
             self.emit(Event::Reload(id));
@@ -1252,11 +1298,12 @@ impl Actor {
 
 impl Touched {
     const fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.changed.is_empty() && !self.membership
+        self.added.is_empty() && self.changed.is_empty() && !self.membership && !self.has_new_dates
     }
 
     fn note(&mut self, change: Change) {
         self.membership |= change.conversation_changed;
+        self.has_new_dates |= change.has_new_dates;
         let Some(entry) = change.entry else {
             return;
         };

@@ -2,7 +2,6 @@
 
 use iced::widget::{Column, Space, container};
 use iced::{Shrink, Top};
-use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::op::Timestamp;
 use lanlah_engine::{Outcome, Proposal};
@@ -25,7 +24,7 @@ const MEASURE: f32 = 560.0;
 pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let outcome = outcome(proposal, Timestamp::now());
+    let outcome = outcome(proposal, ui.time.now());
     let is_open = outcome == Outcome::Open;
     let who = if proposal.author == app.me {
         ui.say(Phrase::ProposedByYou).to_owned()
@@ -144,7 +143,7 @@ fn status(app: &App, proposal: &Proposal, outcome: Outcome) -> String {
         Outcome::Open => {
             let missing = proposal.needed().saturating_sub(proposal.agree.len());
             let ends = i18n::local(proposal.ends);
-            let ends = i18n::moment(lang, ui.clock, &ends, &ZonedDateTime::now());
+            let ends = i18n::moment(lang, ui.clock, &ends, &ui.now());
             let parts = [
                 count(Phrase::AgreeOf, &proposal.agree),
                 Counted::MoreVotes.say(lang, missing),
@@ -170,6 +169,7 @@ mod tests {
         let day = |day: u64| Timestamp::from_millis(day * 86_400_000);
         let mut proposal = Proposal {
             id: OpId::from_bytes([1; 16]),
+            place: day(1),
             author: PeerId::from_bytes([1; 32]),
             time: day(1),
             rule: Rule::Keep(None),

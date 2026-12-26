@@ -6,6 +6,7 @@
 use jiff::civil::Weekday;
 use jiff::{Timestamp as Instant, ZonedDateTime, tz::TimeZone};
 use lanlah_engine::settings::{Clock, Language};
+use lanlah_engine::wire::clock::DRIFT;
 use lanlah_engine::wire::op::Timestamp;
 
 /// A language of the interface.
@@ -412,6 +413,10 @@ phrases! {
     VoiceHeldBack: "Voice held back", "تأخير الصوت";
     VoiceMadeUp: "Voice made up", "المعوَّض من الصوت";
     Encryption: "Encryption", "التشفير";
+    TheirClock: "Clock", "الساعة";
+    IsRight: "right", "صحيحة";
+    IsAhead: "{a} ahead", "متقدمة بمقدار {a}";
+    IsBehind: "{a} behind", "متأخرة بمقدار {a}";
     ConnectedFor: "Connected for", "مدة الاتصال";
     Now: "Now", "الآن";
     CopyNumbers: "Copy all numbers", "نسخ كل الأرقام";
@@ -665,6 +670,20 @@ phrases! {
     DiscoveryPort: "Discovery port", "منفذ الاكتشاف";
     DiscoveryPortHint: "Must be the same for everybody", "يجب أن يكون نفسه لدى الجميع";
     ListeningOn: "Listening on port", "يستمع على المنفذ";
+    Time: "Time", "الوقت";
+    CommonTime: "Go by the clocks of the others", "اعتماد ساعات الآخرين";
+    CommonTimeHint: "If the clock of this computer is wrong, LANlah uses the time that most of the others have. It never changes the clock itself.",
+        "إن كانت ساعة هذا الجهاز خاطئة، يستخدم LANlah الوقت الذي تتفق عليه ساعات معظم الآخرين، ولا يغيّر الساعة نفسها أبدًا.";
+    ClockAgrees: "The clock of this computer agrees with those of the others.",
+        "ساعة هذا الجهاز متوافقة مع ساعات الآخرين.";
+    ClockIsAhead: "The clock of this computer is {a} ahead.",
+        "ساعة هذا الجهاز متقدمة بمقدار {a}.";
+    ClockIsBehind: "The clock of this computer is {a} behind.",
+        "ساعة هذا الجهاز متأخرة بمقدار {a}.";
+    ZoneIsWrong: "If it looks right to you, its time zone is wrong.",
+        "إن بدت لك صحيحة، فالخطأ في منطقتها الزمنية.";
+    ClockIsUnknown: "Nobody can say yet whether the clock of this computer is right.",
+        "لا يمكن القول بعد إن كانت ساعة هذا الجهاز صحيحة.";
     StorageText: "That is all the room your conversations take on this computer. There is no server, so everybody in a conversation has a copy of it.",
         "هذه كل المساحة التي تشغلها محادثاتك على هذا الجهاز. لا يوجد خادم، فلكل من في المحادثة نسخة منها.";
     KeepMessagesHint: "Older ones are forgotten little by little. Pinned messages stay, and so does whatever says who is in a group.",
@@ -700,6 +719,12 @@ phrases! {
     NoticeLimits: "That is empty or too long", "النص فارغ أو طويل جدًا";
     NoticeStorage: "Your data could not be stored", "تعذر حفظ بياناتك";
     NoticeSettings: "Your settings could not be stored", "تعذر حفظ إعداداتك";
+    NoticeClockAhead: "Your clock is {a} ahead, so LANlah goes by the clocks of the others.",
+        "ساعتك متقدمة بمقدار {a}، لذلك يعتمد LANlah على ساعات الآخرين.";
+    NoticeClockBehind: "Your clock is {a} behind, so LANlah goes by the clocks of the others.",
+        "ساعتك متأخرة بمقدار {a}، لذلك يعتمد LANlah على ساعات الآخرين.";
+    NoticeClocksDiffer: "Your clock and the one of {a} are {b} apart. Nobody can say which of them is right.",
+        "تختلف ساعتك عن ساعة {a} بفارق {b}، ولا أحد يعرف أيهما الصحيحة.";
 
     // Start
     AlreadyRunning: "LANlah is already running", "برنامج LANlah يعمل بالفعل";
@@ -738,6 +763,9 @@ pub(crate) enum Counted {
     Minutes,
     Hours,
     Days,
+    /// How far two clocks are apart. Longer times are said as below.
+    ApartMinutes,
+    ApartHours,
     /// How long something is kept.
     KeptDays,
     KeptMonths,
@@ -811,6 +839,14 @@ impl Counted {
                     "ينقص {} صوتًا",
                     "ينقص {} صوت",
                 ],
+            ),
+            Self::ApartMinutes => (
+                ["1 minute", "{} minutes"],
+                ["دقيقة واحدة", "دقيقتين", "{} دقائق", "{} دقيقة", "{} دقيقة"],
+            ),
+            Self::ApartHours => (
+                ["1 hour", "{} hours"],
+                ["ساعة واحدة", "ساعتين", "{} ساعات", "{} ساعة", "{} ساعة"],
             ),
             Self::KeptDays => (
                 ["1 day", "{} days"],
@@ -1111,9 +1147,34 @@ pub(crate) fn short_time(
     }
 }
 
+/// About how far two clocks are apart, given in milliseconds.
+pub(crate) fn span(lang: Lang, millis: u64) -> String {
+    let minutes = (millis + 30_000) / 60_000;
+    let hours = (minutes + 30) / 60;
+    let days = (hours + 12) / 24;
+    let (what, count) = match (minutes, hours, days) {
+        (..90, _, _) => (Counted::ApartMinutes, minutes.max(1)),
+        (_, ..48, _) => (Counted::ApartHours, hours),
+        (_, _, ..60) => (Counted::KeptDays, days),
+        (_, _, ..350) => (Counted::KeptMonths, (days + 15) / 30),
+        _ => (Counted::KeptYears, (days + 182) / 365),
+    };
+    what.say(lang, count as usize)
+}
+
+/// Whether a clock that is so many milliseconds off may look right to whoever sits in front of
+/// it. Then it is its time zone that is wrong, and those are quarters of an hour apart.
+pub(crate) fn may_be_the_zone(millis: u64) -> bool {
+    const QUARTER: u64 = 15 * 60_000;
+    let drift = DRIFT.as_millis() as u64;
+    let beside = millis % QUARTER;
+    let is_even = beside <= drift || beside >= QUARTER - drift;
+    is_even && (2 * QUARTER - drift..=26 * 4 * QUARTER + drift).contains(&millis)
+}
+
 /// How long ago something happened.
-pub(crate) fn ago(lang: Lang, time: Timestamp) -> String {
-    let minutes = (Timestamp::now().since(time).as_secs() / 60) as usize;
+pub(crate) fn ago(lang: Lang, time: Timestamp, now: Timestamp) -> String {
+    let minutes = (now.since(time).as_secs() / 60) as usize;
     match minutes {
         0 => Phrase::JustNow.get(lang).to_owned(),
         1..60 => Counted::Minutes.say(lang, minutes),
@@ -1193,6 +1254,40 @@ mod tests {
                 "0 KB", "1 KB", "39 KB", "1 MB", "12.4 MB", "700 MB", "5 GB", "5 TB"
             ]
         );
+    }
+
+    #[test]
+    fn it_is_clear_how_far_a_clock_is_off() {
+        const MINUTE: u64 = 60_000;
+        const DAY: u64 = 24 * 60 * MINUTE;
+        for (millis, english, arabic) in [
+            (61_000, "1 minute", "دقيقة واحدة"),
+            (2 * MINUTE + 29_000, "2 minutes", "دقيقتين"),
+            (89 * MINUTE, "89 minutes", "89 دقيقة"),
+            (3 * 60 * MINUTE - 900, "3 hours", "3 ساعات"),
+            (26 * 60 * MINUTE, "26 hours", "26 ساعة"),
+            (3 * DAY, "3 days", "3 أيام"),
+            (90 * DAY, "3 months", "3 أشهر"),
+            (365 * DAY, "1 year", "سنة واحدة"),
+            (56 * 365 * DAY, "56 years", "56 سنة"),
+        ] {
+            assert_eq!(span(Lang::En, millis), english);
+            assert_eq!(span(Lang::Ar, millis), arabic);
+        }
+        for (minutes, may_be) in [
+            (1, false),
+            (15, false),
+            (30, true),
+            (60, true),
+            (67, false),
+            (345, true),
+            (26 * 60, true),
+            (48 * 60, false),
+            (365 * 24 * 60, false),
+        ] {
+            assert_eq!(may_be_the_zone(minutes * MINUTE), may_be, "{minutes}");
+            assert_eq!(may_be_the_zone(minutes * MINUTE - 20_000), may_be);
+        }
     }
 
     #[test]

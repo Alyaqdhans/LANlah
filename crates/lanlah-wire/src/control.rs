@@ -320,6 +320,16 @@ pub enum Control {
         /// Everybody who may have it.
         peers: Vec<PeerId>,
     },
+    /// What the clock of the sender's computer says. Everybody tells everybody else when they
+    /// connect and whenever there is something new about it, so all of them can find out whose
+    /// clock is wrong.
+    Time {
+        /// The time.
+        now: Timestamp,
+        /// Whether it has agreed with the clocks of others before, and has gone on evenly
+        /// since.
+        is_proven: bool,
+    },
 }
 
 /// Strips control characters, trims and shortens user-provided text.

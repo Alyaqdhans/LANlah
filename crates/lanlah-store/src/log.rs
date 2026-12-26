@@ -12,6 +12,7 @@ use lanlah_wire::identity::Signature;
 use lanlah_wire::op::{Header, Links, MAX_SEEN, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use crate::dates::Date;
 use crate::{Access, Result, Store, StoreError};
 
 /// What an operation is to the timeline. Everything above zero is shown.
@@ -189,14 +190,14 @@ pub(crate) fn links(db: &Connection, place: Place) -> Result<Links> {
 }
 
 /// Writes an operation down.
-pub(crate) fn write(db: &Connection, place: Place, op: &Op, kind: i64) -> Result<i64> {
+pub(crate) fn write(db: &Connection, place: Place, op: &Op, kind: i64, date: Date) -> Result<i64> {
     let header = op.header();
     let (tail, signature) = op.signed().parts()?;
     let target = op.body().and_then(lanlah_wire::op::Body::target);
     db.prepare_cached(
-        "INSERT INTO op (id, conversation, author, seq, time, kind, target, is_linked, tail,
-                         signature)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO op (id, conversation, author, seq, time, date, is_guess, kind, target,
+                         is_linked, tail, signature)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?
     .execute(params![
         op.id().as_bytes(),
@@ -204,6 +205,8 @@ pub(crate) fn write(db: &Connection, place: Place, op: &Op, kind: i64) -> Result
         place.author,
         header.seq as i64,
         header.time.as_raw() as i64,
+        (date.time != header.time).then_some(date.time.as_raw() as i64),
+        date.is_guess,
         kind,
         target.map(|id| *id.as_bytes()),
         op.links().is_some(),
@@ -215,7 +218,13 @@ pub(crate) fn write(db: &Connection, place: Place, op: &Op, kind: i64) -> Result
 
 /// Ties an operation that has just been written down to those it names, and notes what does
 /// not fit.
-pub(crate) fn tie(db: &Connection, place: Place, op: &Op, before: Option<Tip>) -> Result<()> {
+pub(crate) fn tie(
+    db: &Connection,
+    place: Place,
+    op: &Op,
+    before: Option<Tip>,
+    now: Timestamp,
+) -> Result<()> {
     let header = op.header();
     let time = header.time.as_raw() as i64;
     let is_expected = db
@@ -246,10 +255,10 @@ pub(crate) fn tie(db: &Connection, place: Place, op: &Op, before: Option<Tip>) -
     let previous = before.filter(|before| before.seq + 1 == header.seq as i64);
     if let Some(previous) = previous {
         if links.previous != Some(previous.id) {
-            doubt(db, place, header.seq, Doubt::Split)?;
+            doubt(db, place, header.seq, Doubt::Split, now)?;
         }
         if previous.time >= time {
-            doubt(db, place, header.seq, Doubt::Backdated)?;
+            doubt(db, place, header.seq, Doubt::Backdated, now)?;
         }
     }
     for id in &links.seen {
@@ -259,7 +268,7 @@ pub(crate) fn tie(db: &Connection, place: Place, op: &Op, before: Option<Tip>) -
             .optional()?;
         if let Some(seen) = known {
             if seen >= time {
-                doubt(db, place, header.seq, Doubt::Backdated)?;
+                doubt(db, place, header.seq, Doubt::Backdated, now)?;
             }
             db.prepare_cached("UPDATE log SET is_named = 1 WHERE conversation = ?1 AND id = ?2")?
                 .execute(params![place.conversation, id.as_bytes()])?;
@@ -280,7 +289,13 @@ pub(crate) fn tie(db: &Connection, place: Place, op: &Op, before: Option<Tip>) -
 }
 
 /// Notes that something is not right.
-pub(crate) fn doubt(db: &Connection, place: Place, seq: u64, doubt: Doubt) -> Result<()> {
+pub(crate) fn doubt(
+    db: &Connection,
+    place: Place,
+    seq: u64,
+    doubt: Doubt,
+    now: Timestamp,
+) -> Result<()> {
     db.prepare_cached(
         "INSERT OR IGNORE INTO flaw (conversation, author, seq, kind, time)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -290,7 +305,7 @@ pub(crate) fn doubt(db: &Connection, place: Place, seq: u64, doubt: Doubt) -> Re
         place.author,
         seq as i64,
         doubt.code(),
-        Timestamp::now().as_raw() as i64,
+        now.as_raw() as i64,
     ])?;
     Ok(())
 }
@@ -524,7 +539,7 @@ impl Store {
                 })
                 .optional()?;
             if same.is_some_and(|id| id != *head.id.as_bytes()) {
-                doubt(&self.db, place, head.seq, Doubt::Split)?;
+                doubt(&self.db, place, head.seq, Doubt::Split, self.clock.now())?;
             }
         }
         Ok(lacking)
@@ -547,7 +562,7 @@ impl Store {
                 "SELECT peer.id, first, last FROM gone
                  JOIN op USING (conversation, author) JOIN peer ON peer.n = gone.author
                  WHERE gone.conversation = ?1 AND is_own = 0
-                   AND op.seq = last + 1 AND op.time >= ?2",
+                   AND op.seq = last + 1 AND COALESCE(op.date, op.time) >= ?2",
             )?
             .query_map(params![row, self.horizon(row)?.as_raw() as i64], |row| {
                 Ok(Stretch {

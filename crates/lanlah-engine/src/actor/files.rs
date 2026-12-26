@@ -147,14 +147,16 @@ impl Actor {
     }
 
     /// Something that the user sends is here.
-    fn hold_own(&mut self, holding: Holding) -> Result<(), StoreError> {
+    fn hold_own(&mut self, mut holding: Holding) -> Result<(), StoreError> {
         let hash = holding.hash;
+        let now = self.clock.now();
+        holding.used = now;
         if let Some(known) = self.store.holding(hash)? {
             let is_there = known.is_complete() && Path::new(&known.path).exists();
             if is_there && holding.place == Whereabouts::Kept {
                 // It was sent before.
                 self.depot.discard(holding);
-                return self.store.mark_used(hash, Timestamp::now());
+                return self.store.mark_used(hash, now);
             }
             if !known.is_complete() {
                 self.depot.drop_wish(hash);
@@ -339,12 +341,12 @@ impl Actor {
             hash,
             of,
             conversation,
-            time,
+            place,
         } in sought
         {
             for (peer, access) in &members[&conversation] {
                 // One message is enough for them to know what it is about.
-                if access.covers(time) && asked.insert((*peer, hash)) {
+                if access.covers(place) && asked.insert((*peer, hash)) {
                     lists.entry(*peer).or_default().push(of);
                 }
             }
@@ -366,7 +368,7 @@ impl Actor {
             return Ok(None);
         };
         let access = self.store.access(attached.conversation, peer)?;
-        let mut may = access.covers(attached.time);
+        let mut may = access.covers(attached.place);
         if may && attached.file.is_once {
             may = with(&self.store.standings(of)?, Standing::Allowed).contains(&peer);
         }
@@ -488,7 +490,7 @@ impl Actor {
             return Ok(());
         };
         let access = self.store.access(attached.conversation, peer)?;
-        if attached.author != self.me || !attached.file.is_once || !access.covers(attached.time) {
+        if attached.author != self.me || !attached.file.is_once || !access.covers(attached.place) {
             return Ok(());
         }
         let standings = self.store.standings(of)?;
@@ -599,7 +601,7 @@ impl Actor {
             Ok(settings.fetch_large && taken <= bytes(settings.large_room))
         };
         if holding.is_none() && (has_asked || fits()?) {
-            return self.want(attached, None, Timestamp::now());
+            return self.want(attached, None, self.clock.now());
         }
         if holding.is_some_and(|holding| !holding.is_complete()) {
             self.seek(Some(attached.file.hash), None)?;
@@ -644,7 +646,7 @@ impl Actor {
                 return Ok(());
             }
         }
-        self.want(&attached, to, Timestamp::now())
+        self.want(&attached, to, self.clock.now())
     }
 
     pub(super) fn pause_file(&mut self, of: AttachmentId) -> Result<(), StoreError> {
@@ -969,11 +971,8 @@ impl Actor {
     pub(super) fn show_files_of(&mut self, entries: &[Entry]) -> Result<(), StoreError> {
         let mut news = Vec::new();
         let mut here = Vec::new();
-        let long_ago = Timestamp::from_millis(
-            Timestamp::now()
-                .as_millis()
-                .saturating_sub(USED.as_millis() as u64),
-        );
+        let now = self.clock.now();
+        let long_ago = now.shifted(-(USED.as_millis() as i64));
         for entry in entries {
             let Content::Message { attachments, .. } = &entry.content else {
                 continue;
@@ -988,7 +987,7 @@ impl Actor {
                     && holding.is_complete()
                 {
                     if holding.used < long_ago {
-                        self.store.mark_used(file.hash, Timestamp::now())?;
+                        self.store.mark_used(file.hash, now)?;
                     }
                     here.push(holding);
                 }
@@ -1090,7 +1089,7 @@ fn note(of: AttachmentId, attached: &Attached) -> FileNote {
         of,
         name: attached.file.name.clone(),
         conversation: attached.conversation,
-        time: attached.time,
+        place: attached.place,
     }
 }
 

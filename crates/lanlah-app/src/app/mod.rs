@@ -25,6 +25,7 @@ use iced::widget::operation;
 use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
 use lanlah_engine::settings::{Density, Graphics, Theme};
+use lanlah_engine::wire::clock::Clock;
 use lanlah_engine::wire::control::{Availability, Presence, clean};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
@@ -356,7 +357,7 @@ fn scale(settings: &Settings) -> f32 {
     f32::from(settings.appearance.scale) / 100.0
 }
 
-fn style(settings: &Settings, system_is_dark: bool) -> Ui {
+fn style(settings: &Settings, system_is_dark: bool, time: &Clock) -> Ui {
     let look = &settings.appearance;
     motion::allow(look.motion);
     let is_dark = match look.theme {
@@ -368,8 +369,14 @@ fn style(settings: &Settings, system_is_dark: bool) -> Ui {
         colors: Colors::new(is_dark, look.sheet, look.wire),
         lang: Lang::resolve(look.language),
         clock: look.clock,
+        time: time.clone(),
         compact: look.density == Density::Compact,
     }
+}
+
+/// Leads to what the user can decide about clocks.
+const fn about_the_clock() -> Message {
+    Message::Preferences(preferences::Action::Open(Page::Network))
 }
 
 impl App {
@@ -398,7 +405,7 @@ impl App {
             .map(|info| (info.id, Chat::new(info)));
         let app = Self {
             // The answer to what the system prefers arrives a moment later.
-            ui: style(&settings, true),
+            ui: style(&settings, true, &ready.clock),
             drawn_with: settings.graphics.clone(),
             options,
             paths,
@@ -605,7 +612,7 @@ impl App {
             Message::Window(id, event) => self.handle_window(id, event),
             Message::SystemTheme(mode) => {
                 self.system_is_dark = mode != Mode::Light;
-                self.ui = style(&self.settings, self.system_is_dark);
+                self.ui = style(&self.settings, self.system_is_dark, &self.ui.time);
                 Task::none()
             }
             Message::Tick => {
@@ -761,6 +768,12 @@ impl App {
                     }
                     Task::none()
                 }
+                crate::remote::Order::Clock(ahead) => {
+                    self.ui.time.imagine(ahead);
+                    // The engine looks at the clock whenever it hears something.
+                    self.send(Command::ListDevices);
+                    Task::none()
+                }
                 crate::remote::Order::Away(percent) => {
                     let mut from: Vec<_> = self.people.values().collect();
                     from.sort_by_cached_key(|person| person.profile.name.clone());
@@ -859,7 +872,7 @@ impl App {
 
     fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings);
-        self.ui = style(&self.settings, self.system_is_dark);
+        self.ui = style(&self.settings, self.system_is_dark, &self.ui.time);
         self.send(Command::Configure(Box::new(self.settings.clone())));
     }
 
@@ -1112,24 +1125,43 @@ impl App {
                 }
             }
             Event::Networks(networks) => self.networks = networks,
-            Event::Notice(notice) => {
-                let about = |phrase, peer| i18n::tell(self.ui.lang, phrase, &self.name(peer), "");
-                let text = match notice {
-                    Notice::NotMember => self.ui.say(Phrase::NoticeNotMember).to_owned(),
-                    Notice::OutOfLimits => self.ui.say(Phrase::NoticeLimits).to_owned(),
-                    Notice::SettingsFailed(_) => self.ui.say(Phrase::NoticeSettings).to_owned(),
-                    Notice::Declined(peer) => about(Phrase::CallDeclined, peer),
-                    Notice::NoAnswer(peer) => about(Phrase::NoAnswer, peer),
-                    Notice::NoVoice(peer) => about(Phrase::NoVoice, peer),
-                    Notice::ShowFailed(_) => self.ui.say(Phrase::ShowFailed).to_owned(),
-                    Notice::ShowSilent(_) => self.ui.say(Phrase::ShowIsSilent).to_owned(),
-                    _ => self.ui.say(Phrase::NoticeStorage).to_owned(),
-                };
-                return self.toast(Tone::Bad, text);
-            }
+            Event::Notice(notice) => return self.hear_notice(&notice),
             _ => {}
         }
         Task::none()
+    }
+
+    /// Something that the user should know in passing.
+    fn hear_notice(&mut self, notice: &Notice) -> Task<Message> {
+        let lang = self.ui.lang;
+        let about = |phrase, peer| i18n::tell(lang, phrase, &self.name(peer), "");
+        let text = match *notice {
+            Notice::ClockWrong(ahead) => {
+                let phrase = if ahead > 0 {
+                    Phrase::NoticeClockAhead
+                } else {
+                    Phrase::NoticeClockBehind
+                };
+                let span = i18n::span(lang, ahead.unsigned_abs());
+                let text = i18n::tell(lang, phrase, &span, "");
+                return self.toast_about(Tone::Bad, text, Some(about_the_clock()));
+            }
+            Notice::ClocksDiffer(peer, ahead) => {
+                let span = i18n::span(lang, ahead.unsigned_abs());
+                let text = i18n::tell(lang, Phrase::NoticeClocksDiffer, &self.name(peer), &span);
+                return self.toast_about(Tone::Bad, text, Some(about_the_clock()));
+            }
+            Notice::NotMember => self.ui.say(Phrase::NoticeNotMember).to_owned(),
+            Notice::OutOfLimits => self.ui.say(Phrase::NoticeLimits).to_owned(),
+            Notice::SettingsFailed(_) => self.ui.say(Phrase::NoticeSettings).to_owned(),
+            Notice::Declined(peer) => about(Phrase::CallDeclined, peer),
+            Notice::NoAnswer(peer) => about(Phrase::NoAnswer, peer),
+            Notice::NoVoice(peer) => about(Phrase::NoVoice, peer),
+            Notice::ShowFailed(_) => self.ui.say(Phrase::ShowFailed).to_owned(),
+            Notice::ShowSilent(_) => self.ui.say(Phrase::ShowIsSilent).to_owned(),
+            _ => self.ui.say(Phrase::NoticeStorage).to_owned(),
+        };
+        self.toast(Tone::Bad, text)
     }
 
     fn hear_conversation(&mut self, info: Conversation) -> Task<Message> {

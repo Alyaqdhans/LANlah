@@ -1,6 +1,6 @@
 //! Versions before 0.4.0, and what they have left behind.
 
-use super::keep::in_days;
+use super::keep::everything;
 use super::*;
 
 /// What versions before 0.4.0 have written.
@@ -51,7 +51,7 @@ fn older_versions_take_part() {
         .unwrap()
         .unwrap();
     alice.say(chat, "one more");
-    crate::keep::forget(&alice.store.db, row, in_days(1), 100).unwrap();
+    crate::keep::forget(&alice.store.db, row, everything(), 100).unwrap();
     let nothing = Holdings {
         conversation: chat,
         heads: Vec::new(),

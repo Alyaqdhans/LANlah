@@ -71,6 +71,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         #[cfg(not(feature = "remote"))]
         hardware: lanlah_engine::Hardware::Real,
         bell: Bell::new(render::next_picture),
+        ..Surroundings::default()
     };
     let (engine, mut events) = Engine::start_in(paths.clone(), settings.clone(), surroundings)?;
     let Some(Event::Ready(ready)) = events.blocking_recv() else {

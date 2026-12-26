@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use iced::Task;
 use lanlah_engine::settings::Files;
 use lanlah_engine::wire::id::{ConversationId, OpId};
-use lanlah_engine::wire::op::{Rule, Timestamp};
+use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{Command, Content, Entry, Event, Keep, Outcome, Rules, Stored, Version};
 
 use super::chat::Check;
@@ -99,13 +99,13 @@ impl App {
             .or(insight.rules.keep)
             .unwrap_or(Keep::USUAL);
         let oldest = insight.usage.and_then(|usage| usage.since);
-        oldest.is_some_and(|oldest| oldest < keep.horizon(Timestamp::now()))
+        oldest.is_some_and(|oldest| oldest < keep.horizon(self.ui.time.now()))
     }
 
     /// The same for all conversations together. Which of them have an agreement or a choice of
     /// their own is not known here, so they count as well.
     fn would_forget_somewhere(&self, keep: Option<Keep>) -> bool {
-        let horizon = keep.unwrap_or(Keep::USUAL).horizon(Timestamp::now());
+        let horizon = keep.unwrap_or(Keep::USUAL).horizon(self.ui.time.now());
         let usage = self.keeping.stored.iter().flat_map(|stored| &stored.usage);
         usage
             .filter_map(|usage| usage.since)

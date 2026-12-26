@@ -4,7 +4,7 @@
 //! and is cut off at the far end, so that even a conversation of many years
 //! stays light.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use iced::time::Instant;
@@ -72,7 +72,7 @@ impl Post {
     }
 
     fn order(&self) -> (Timestamp, OpId) {
-        (self.entry.time, self.entry.id)
+        (self.entry.place, self.entry.id)
     }
 }
 
@@ -272,13 +272,22 @@ impl Chat {
         self.absence.map(|absence| absence.since)
     }
 
+    /// What time it was at a place in the conversation. Where the clock of somebody was ahead,
+    /// the place itself says something else, and only the posts there know.
+    pub(crate) fn time_of(&self, place: Timestamp, now: Timestamp) -> Option<ZonedDateTime> {
+        let after = self.posts.partition_point(|post| post.entry.place <= place);
+        let post = after.checked_sub(1).map(|index| &self.posts[index]);
+        post.map(|post| post.at.clone())
+            .or_else(|| (place <= now).then(|| i18n::local(place)))
+    }
+
     /// How many messages are new since the user left off.
     pub(crate) fn news(&self, me: PeerId) -> u32 {
         let Some(Absence { since, count, .. }) = self.absence else {
             return 0;
         };
         let is_new = |post: &&Post| {
-            post.entry.time > since && post.entry.author != me && post.text().is_some()
+            post.entry.place > since && post.entry.author != me && post.text().is_some()
         };
         let known = self.posts.iter().filter(is_new).count() as u32;
         if self.reaches(since) && !self.has_newer {
@@ -293,7 +302,7 @@ impl Chat {
     fn count_news(&mut self, me: PeerId) {
         if let Some(absence) = self.absence.as_mut().filter(|_| self.catching_up.is_some()) {
             let posts = self.posts.iter().rev();
-            let new = posts.take_while(|post| post.entry.time > absence.since);
+            let new = posts.take_while(|post| post.entry.place > absence.since);
             let known = new.filter(|post| post.entry.author != me && post.text().is_some());
             let known = known.count() as u32;
             absence.count = absence.count.max(known).max(self.info.unread);
@@ -322,7 +331,7 @@ impl Chat {
             || self
                 .posts
                 .first()
-                .is_some_and(|first| first.entry.time <= time)
+                .is_some_and(|first| first.entry.place <= time)
     }
 
     fn load(&mut self, part: Part) -> Part {
@@ -352,7 +361,7 @@ impl Chat {
         }
         let stretch = self.posts.first().zip(self.posts.last());
         if let Some((first, last)) = stretch.filter(|_| !is_at_end) {
-            let (first, last) = (first.entry.time, last.entry.time);
+            let (first, last) = (first.entry.place, last.entry.place);
             return Some(self.load(Part::Between(first, last)));
         }
         self.goal = Some(Goal::Newest);
@@ -414,8 +423,8 @@ impl Chat {
             return None;
         }
         let (first, last) = (
-            self.posts.first()?.entry.time,
-            self.posts.last()?.entry.time,
+            self.posts.first()?.entry.place,
+            self.posts.last()?.entry.place,
         );
         if self.has_newer && sight.near_end.is_some() {
             return Some(self.load(Part::After(last)));
@@ -457,8 +466,8 @@ impl Chat {
                 if self.posts.len() > KEPT {
                     // The next page begins behind the last one, so nothing that was written
                     // at the same moment may be left out.
-                    let last = self.posts[KEPT - 1].entry.time;
-                    let end = self.posts.partition_point(|post| post.entry.time <= last);
+                    let last = self.posts[KEPT - 1].entry.place;
+                    let end = self.posts.partition_point(|post| post.entry.place <= last);
                     if end < self.posts.len() {
                         self.posts.truncate(end);
                         self.has_newer = true;
@@ -475,10 +484,10 @@ impl Chat {
 
     fn drop_oldest(&mut self) {
         let surplus = self.posts.len().saturating_sub(KEPT);
-        let Some(first) = self.posts.get(surplus).map(|post| post.entry.time) else {
+        let Some(first) = self.posts.get(surplus).map(|post| post.entry.place) else {
             return;
         };
-        let start = self.posts.partition_point(|post| post.entry.time < first);
+        let start = self.posts.partition_point(|post| post.entry.place < first);
         if start > 0 {
             self.posts.drain(..start);
             self.has_older = true;
@@ -534,7 +543,7 @@ impl Chat {
 
     /// The point up to which the user has read by now, if that is news.
     pub(crate) fn newly_read(&self) -> Option<Timestamp> {
-        let last = self.posts.last()?.entry.time;
+        let last = self.posts.last()?.entry.place;
         let is_read = self.is_loaded && !self.has_newer && self.sees_end();
         (is_read && last > self.info.read_up_to).then_some(last)
     }
@@ -643,16 +652,21 @@ impl Chat {
         let mut rows = Vec::with_capacity(self.posts.len() + 8);
         let mut previous: Option<&Post> = None;
         let mut is_divided = false;
+        let mut days = HashSet::new();
         for (index, post) in self.posts.iter().enumerate() {
             let is_new_day = previous.is_none_or(|p| p.at.date() != post.at.date());
             if is_new_day {
-                rows.push((day_key(post), Row::Day(index)));
+                // The same day comes back if the clock of somebody was wrong in between.
+                let day = day_key(post);
+                let is_back = !days.insert(day);
+                let day = if is_back { !key(post.entry.id) } else { day };
+                rows.push((day, Row::Day(index)));
             }
             let is_first_unread = !is_divided
                 && post.entry.author != me
                 && self
                     .unread_since()
-                    .is_some_and(|time| post.entry.time > time);
+                    .is_some_and(|time| post.entry.place > time);
             if is_first_unread {
                 rows.push((NEW, Row::New));
                 is_divided = true;
@@ -662,7 +676,7 @@ impl Chat {
                     && is_plain(p)
                     && is_plain(post)
                     && !is_reply(post)
-                    && post.entry.time.since(p.entry.time) < TOGETHER
+                    && apart(post, p) < TOGETHER
             });
             let is_head = is_new_day || is_first_unread || !continues;
             if !is_head && let Some((_, Row::Post { is_tail, .. })) = rows.last_mut() {
@@ -678,6 +692,13 @@ impl Chat {
         }
         rows
     }
+}
+
+/// How much time has passed between two posts. If the clock of somebody was wrong, the later
+/// one can be from an earlier time.
+fn apart(one: &Post, other: &Post) -> Duration {
+    let (one, other) = (one.entry.time, other.entry.time);
+    one.since(other).max(other.since(one))
 }
 
 /// The row above the first unread message.
@@ -718,6 +739,7 @@ mod tests {
             id: OpId::from_bytes(id),
             conversation: ConversationId::direct(ME, FRIEND),
             author,
+            place: Timestamp::from_millis(NOON + minutes * 60_000),
             time: Timestamp::from_millis(NOON + minutes * 60_000),
             content: Content::Message {
                 text: number.to_string(),
@@ -866,12 +888,67 @@ mod tests {
         let part = chat.look_at(everything()).unwrap();
         assert_eq!(
             part,
-            Part::After(entry(last - 1, ME, u64::from(last - 1)).time)
+            Part::After(entry(last - 1, ME, u64::from(last - 1)).place)
         );
         chat.take_page(part, page(last, 1001), true, false);
         assert_eq!(chat.posts.len(), KEPT);
         assert_eq!(numbers(&chat).last(), Some(&"1000"));
         assert!(chat.has_older && !chat.has_newer);
+    }
+
+    #[test]
+    fn a_wrong_clock_does_not_mix_up_the_order() {
+        const DAY: u64 = 24 * 60;
+        // Nobody could put the second one right, and all others stand behind it.
+        let at = |number, author, place, time| Entry {
+            time: Timestamp::from_millis(NOON + time * 60_000),
+            ..entry(number, author, place)
+        };
+        let mut chat = chat(2);
+        chat.info.read_up_to = entry(0, ME, 40 * DAY).place;
+        chat.enter();
+        let page = vec![
+            at(1, FRIEND, 1, 1),
+            at(2, FRIEND, 40 * DAY, 40 * DAY),
+            at(3, FRIEND, 40 * DAY + 1, 2),
+            at(4, FRIEND, 40 * DAY + 2, 3),
+        ];
+        chat.take_page(Part::Newest, page, false, false);
+        chat.take(vec![at(5, ME, 40 * DAY + 3, 9)], Vec::new(), ME);
+        assert_eq!(numbers(&chat), ["1", "2", "3", "4", "5"]);
+        assert_eq!(chat.newly_read(), None);
+        assert_eq!(chat.news(ME), 2);
+        let rows = chat.rows(ME);
+        let kinds: Vec<_> = rows.iter().map(|(_, row)| row).collect();
+        let post = |index, is_head, is_tail| Row::Post {
+            index,
+            is_head,
+            is_tail,
+        };
+        let expected = [
+            Row::Day(0),
+            post(0, true, true),
+            Row::Day(1),
+            post(1, true, true),
+            Row::Day(2),
+            Row::New,
+            post(2, true, false),
+            post(3, false, true),
+            post(4, true, true),
+        ];
+        assert_eq!(kinds, expected.iter().collect::<Vec<_>>());
+        let keys: HashSet<Key> = rows.iter().map(|(key, _)| *key).collect();
+        assert_eq!(keys.len(), rows.len());
+
+        // What is said about the time goes by what was written there, and not by the place.
+        let now = Timestamp::from_millis(NOON + DAY * 60_000);
+        let since = chat.unread_since().unwrap();
+        let time = chat.time_of(since, now).unwrap();
+        assert_eq!(time, chat.posts[1].at);
+        chat.posts.clear();
+        assert_eq!(chat.time_of(since, now), None);
+        let usual = Timestamp::from_millis(NOON);
+        assert_eq!(chat.time_of(usual, now), Some(i18n::local(usual)));
     }
 
     fn is_led_to_the_first_unread_message(chat: &Chat) -> bool {
@@ -909,7 +986,7 @@ mod tests {
         // While more arrives, they stay where they are.
         chat.look_at(Sight::default());
         let (serial, stretch) = (chat.steer.0, chat.reload().unwrap());
-        let times = (entry(1, ME, 5).time, entry(30, ME, 34).time);
+        let times = (entry(1, ME, 5).place, entry(30, ME, 34).place);
         assert_eq!(stretch, Part::Between(times.0, times.1));
         // Another change in the meantime does not make it any newer.
         assert_eq!(chat.reload(), None);
@@ -981,8 +1058,8 @@ mod tests {
         chat.take_page(Part::Newest, vec![entry(1, FRIEND, 9)], false, false);
         assert_eq!(chat.newly_read(), None);
         chat.look_at(everything());
-        assert_eq!(chat.newly_read(), Some(entry(1, FRIEND, 9).time));
-        chat.info.read_up_to = entry(1, FRIEND, 9).time;
+        assert_eq!(chat.newly_read(), Some(entry(1, FRIEND, 9).place));
+        chat.info.read_up_to = entry(1, FRIEND, 9).place;
         assert_eq!(chat.newly_read(), None);
     }
 

@@ -1,6 +1,7 @@
 //! What has to hold no matter who talks to whom, and when.
 
 mod chain;
+mod dates;
 mod files;
 mod keep;
 mod older;
@@ -389,7 +390,7 @@ fn access_ends_with_membership() {
     let left = removal.header().time;
     assert_eq!(access(&alice, chat, &bob), Access::Until(left));
     assert!(access(&alice, chat, &bob).covers(left));
-    assert!(!access(&alice, chat, &bob).covers(Timestamp::after(left)));
+    assert!(!access(&alice, chat, &bob).covers(left.after(left)));
     assert_eq!(alice.store.shared_with(bob.id()).unwrap(), [direct, chat]);
 }
 
@@ -516,13 +517,13 @@ fn history_can_be_read_in_both_directions() {
         alice.say(chat, &number.to_string());
     }
     let all = alice.store.timeline(chat, None, 100).unwrap();
-    let older = alice.store.timeline(chat, Some(all[5].time), 3).unwrap();
+    let older = alice.store.timeline(chat, Some(all[5].place), 3).unwrap();
     assert_eq!(older, all[2..5]);
-    let newer = alice.store.newer(chat, all[5].time, 3).unwrap();
+    let newer = alice.store.newer(chat, all[5].place, 3).unwrap();
     assert_eq!(newer, all[6..9]);
-    assert_eq!(alice.store.newer(chat, all[9].time, 3).unwrap(), []);
+    assert_eq!(alice.store.newer(chat, all[9].place, 3).unwrap(), []);
     let goes_on = |first: usize, last: usize| {
-        let (first, last) = (all[first].time, all[last].time);
+        let (first, last) = (all[first].place, all[last].place);
         alice.store.goes_on(chat, first, last).unwrap()
     };
     assert_eq!(goes_on(0, 9), (false, false));
@@ -533,7 +534,7 @@ fn history_can_be_read_in_both_directions() {
 fn nothing_written_at_the_same_moment_is_left_out() {
     let (mut alice, bob) = (Person::new(), Person::new());
     let chat = group(&mut alice, &[bob.id()]);
-    let time = Timestamp::after(alice.chain_time(chat));
+    let time = Timestamp::now().after(alice.chain_time(chat));
     let header = |person: &Person, seq, time| Header {
         conversation: chat,
         author: person.id(),
@@ -548,7 +549,7 @@ fn nothing_written_at_the_same_moment_is_left_out() {
             let op = Op::sign(header, body, Links::default(), &person.identity).unwrap();
             let store = &alice.store.db;
             assert!(matches!(
-                insert(store, alice.id(), None, &op, None).unwrap(),
+                insert(store, &alice.store.scope(), &op, None).unwrap(),
                 Inserted::Applied(_)
             ));
         }
@@ -560,7 +561,7 @@ fn nothing_written_at_the_same_moment_is_left_out() {
         let Some(first) = page.first() else {
             break;
         };
-        before = Some(first.time);
+        before = Some(first.place);
         seen.push(page.len());
     }
     assert_eq!(seen, [2, 2, 2, 1]);

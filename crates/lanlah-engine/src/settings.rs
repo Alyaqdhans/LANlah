@@ -595,6 +595,8 @@ pub struct Network {
     pub ignored: BTreeSet<String>,
     /// Addresses that are called directly.
     pub manual: Vec<String>,
+    /// Go by the clocks of the others if that of this computer is wrong.
+    pub common_time: bool,
 }
 
 impl Default for Network {
@@ -605,6 +607,7 @@ impl Default for Network {
             discovery_port: DISCOVERY_PORT,
             ignored: BTreeSet::new(),
             manual: Vec::new(),
+            common_time: true,
         }
     }
 }

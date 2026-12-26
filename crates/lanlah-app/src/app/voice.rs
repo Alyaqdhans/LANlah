@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::keyboard::{self, key::Physical};
 use iced::window::{self, UserAttention};
@@ -11,7 +11,6 @@ use iced::{Event as Input, Task, event, mouse};
 use lanlah_engine::settings::Key;
 use lanlah_engine::wire::control::Participation;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
-use lanlah_engine::wire::op::Timestamp;
 use lanlah_engine::{Command, Devices, Event, Level, Reception, Side, Trouble, Voices};
 
 use super::preferences::{Action as Preference, Change};
@@ -48,6 +47,8 @@ pub(crate) enum Action {
 #[derive(Debug, Default)]
 pub(crate) struct State {
     pub(crate) voices: Voices,
+    /// Since when the user has been where they are now.
+    pub(super) since: Option<Instant>,
     pub(crate) ears: Arc<Ears>,
     pub(crate) receptions: HashMap<PeerId, Reception>,
     pub(crate) devices: Option<Devices>,
@@ -138,8 +139,7 @@ impl State {
 
     /// How long the user has been there.
     pub(crate) fn duration(&self) -> Duration {
-        let since = self.voices.own.map(|own| own.since);
-        Timestamp::now().since(since.unwrap_or_else(Timestamp::now))
+        self.since.map(|since| since.elapsed()).unwrap_or_default()
     }
 
     /// Whether anything has to be told about keys.
@@ -283,7 +283,11 @@ impl App {
                     state.receptions.clear();
                     state.ears.close();
                 }
+                let before = state.place();
                 state.voices = *voices;
+                if state.place() != before {
+                    state.since = state.place().map(|_| Instant::now());
+                }
                 if is_called && !self.is_focused {
                     let urgent = Some(UserAttention::Critical);
                     return Ok(window::request_user_attention(self.window, urgent));

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Rectangle};
+use lanlah_engine::wire::clock::DRIFT;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Past, Record, Summary, Traffic};
 
@@ -422,6 +423,17 @@ fn parts(ui: &Ui, traffic: Traffic) -> String {
     }
 }
 
+/// What there is to say about a clock that is so many milliseconds ahead.
+fn clock(ui: &Ui, ahead: i64) -> String {
+    let phrase = match ahead {
+        _ if u128::from(ahead.unsigned_abs()) <= DRIFT.as_millis() => Phrase::IsRight,
+        1.. => Phrase::IsAhead,
+        _ => Phrase::IsBehind,
+    };
+    let span = i18n::span(ui.lang, ahead.unsigned_abs());
+    i18n::tell(ui.lang, phrase, &span, "")
+}
+
 /// Everything that is known about a connection, by name.
 fn facts(app: &App, peer: PeerId, past: &Past) -> Vec<(Phrase, String)> {
     let ui = &app.ui;
@@ -450,6 +462,9 @@ fn facts(app: &App, peer: PeerId, past: &Past) -> Vec<(Phrase, String)> {
     facts.push((Phrase::Encryption, i18n::isolate(ENCRYPTION)));
     let seconds = connection.since.elapsed().as_secs();
     facts.push((Phrase::ConnectedFor, i18n::duration(seconds)));
+    if let Some(ahead) = person.and_then(|person| person.ahead) {
+        facts.push((Phrase::TheirClock, clock(ui, ahead)));
+    }
     if let Some(version) = person.and_then(|person| person.version.as_deref()) {
         let version = i18n::isolate(&format!("LANlah {version}"));
         facts.push((Phrase::Version, version));

@@ -9,12 +9,13 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Body, Header, Message, Op, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::dates::{self, Date};
 use crate::log::{self, Place, Stored, kind, peer_row};
-use crate::{Change, Result, StoreError, files, search};
+use crate::{Change, Result, Scope, StoreError, files, search};
 
 /// Whether an operation from another peer belongs into this database at all.
-pub(crate) fn is_admissible(db: &Connection, me: PeerId, op: &Op) -> Result<bool> {
-    let header = op.header();
+pub(crate) fn is_admissible(db: &Connection, scope: &Scope, op: &Op) -> Result<bool> {
+    let (me, header) = (scope.me, op.header());
     let known: Option<(i64, Option<i64>)> = db
         .prepare_cached("SELECT n, peer FROM conversation WHERE id = ?1")?
         .query_row([header.conversation.as_bytes()], |row| row.try_into())
@@ -37,7 +38,8 @@ pub(crate) fn is_admissible(db: &Connection, me: PeerId, op: &Op) -> Result<bool
             Ok(was_member)
         }
         None if header.conversation == ConversationId::direct(me, header.author) => {
-            create_direct(db, header.conversation, header.author, header.time)?;
+            let created = op.date().min(scope.now);
+            create_direct(db, header.conversation, header.author, created)?;
             Ok(true)
         }
         None => Ok(false),
@@ -93,21 +95,22 @@ const fn kind_of(body: Option<&Body>) -> i64 {
 }
 
 /// Finds out where an operation belongs. The one that starts a group makes that place.
-fn place_of(db: &Connection, op: &Op) -> Result<Place> {
+fn place_of(db: &Connection, op: &Op, date: Date) -> Result<Place> {
     let header = op.header();
     let author = peer_row(db, header.author)?;
     let time = header.time.as_raw() as i64;
     if let Some(Body::GroupCreated { name, emblem, .. }) = op.body() {
         db.execute(
             "INSERT INTO conversation (id, owner, name, emblem, look_time, look_by, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 header.conversation.as_bytes(),
                 author,
                 name,
                 emblem,
                 time,
-                header.author.as_bytes()
+                header.author.as_bytes(),
+                date.time.as_raw() as i64,
             ],
         )?;
     }
@@ -149,16 +152,26 @@ fn judge(db: &Connection, place: Place, op: &Op) -> Result<i64> {
 }
 
 /// Writes an operation down and applies it to the derived tables.
-pub(crate) fn apply(db: &Connection, me: PeerId, op: &Op) -> Result<Change> {
-    let place = place_of(db, op)?;
+pub(crate) fn apply(db: &Connection, scope: &Scope, op: &Op) -> Result<Change> {
+    let date = dates::find(db, scope, op)?;
+    let place = place_of(db, op, date)?;
     let kind = judge(db, place, op)?;
-    let row = log::write(db, place, op, kind)?;
-    db.prepare_cached("UPDATE conversation SET latest = MAX(latest, ?2) WHERE n = ?1")?
-        .execute(params![
-            place.conversation,
-            op.header().time.as_raw() as i64
-        ])?;
-    enact(db, me, place, op, row, kind)
+    let row = log::write(db, place, op, kind, date)?;
+    db.prepare_cached(
+        "UPDATE conversation SET latest = MAX(latest, ?2), active = MAX(active, ?3) WHERE n = ?1",
+    )?
+    .execute(params![
+        place.conversation,
+        op.header().time.as_raw() as i64,
+        date.time.as_raw() as i64,
+    ])?;
+    let says_when = op.date() < op.header().time && !date.is_guess;
+    let has_new_dates = says_when && dates::narrow(db, place.conversation, op)?;
+    let change = enact(db, scope.me, place, op, row, kind)?;
+    Ok(Change {
+        has_new_dates,
+        ..change
+    })
 }
 
 /// Applies operations that nobody here could read before, because they came from a newer
@@ -192,9 +205,10 @@ pub(crate) fn reconsider(db: &Connection, me: PeerId) -> Result<()> {
         };
         let kind = judge(db, place, &op)?;
         let target = body.target().map(|id| *id.as_bytes());
+        let date = (op.date() < op.header().time).then(|| op.date().as_raw() as i64);
         db.execute(
-            "UPDATE op SET kind = ?2, target = ?3 WHERE n = ?1",
-            params![row, kind, target],
+            "UPDATE op SET kind = ?2, target = ?3, date = ?4 WHERE n = ?1",
+            params![row, kind, target, date],
         )?;
         enact(db, me, place, &op, row, kind)?;
     }
@@ -219,6 +233,7 @@ fn enact(
         added: false,
         conversation_changed: false,
         has_files: false,
+        has_new_dates: false,
     };
     let Some(body) = op.body() else {
         return Ok(change);

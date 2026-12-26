@@ -129,8 +129,8 @@ pub struct Sought {
     pub of: AttachmentId,
     /// The conversation of that message.
     pub conversation: ConversationId,
-    /// When it was written.
-    pub time: Timestamp,
+    /// Where it stands there.
+    pub place: Timestamp,
 }
 
 /// Something that was sent with a message.
@@ -138,6 +138,8 @@ pub struct Sought {
 pub struct Attached {
     /// The conversation of the message.
     pub conversation: ConversationId,
+    /// Where the message stands there.
+    pub place: Timestamp,
     /// Who has sent it.
     pub author: PeerId,
     /// When.
@@ -188,11 +190,12 @@ impl Store {
     ///
     /// Fails when the database cannot be read.
     pub fn attached(&self, of: AttachmentId) -> Result<Option<Attached>> {
-        type Fields = ([u8; 16], [u8; 32], i64, Vec<u8>);
+        type Fields = ([u8; 16], [u8; 32], i64, i64, Vec<u8>);
         let found: Option<Fields> = self
             .db
             .prepare_cached(
-                "SELECT conversation.id, peer.id, op.time, op.tail FROM op
+                "SELECT conversation.id, peer.id, op.time, COALESCE(op.date, op.time), op.tail
+                 FROM op
                  JOIN conversation ON conversation.n = op.conversation
                  JOIN peer ON peer.n = op.author
                  JOIN attachment ON attachment.message = op.n AND attachment.position = ?2
@@ -202,7 +205,7 @@ impl Store {
                 row.try_into()
             })
             .optional()?;
-        let Some((conversation, author, time, tail)) = found else {
+        let Some((conversation, author, place, time, tail)) = found else {
             return Ok(None);
         };
         let Some(Body::Posted(mut message)) = Body::read(&tail) else {
@@ -214,6 +217,7 @@ impl Store {
         }
         Ok(Some(Attached {
             conversation: ConversationId::from_bytes(conversation),
+            place: Timestamp::from_raw(place as u64),
             author: PeerId::from_bytes(author),
             time: Timestamp::from_raw(time as u64),
             file: message.attachments.swap_remove(position),
@@ -362,7 +366,7 @@ impl Store {
                         position: row.get(2)?,
                     },
                     conversation: ConversationId::from_bytes(row.get(3)?),
-                    time: Timestamp::from_raw(row.get::<_, i64>(4)? as u64),
+                    place: Timestamp::from_raw(row.get::<_, i64>(4)? as u64),
                 })
             })?
             .collect::<Result<_, _>>()?)

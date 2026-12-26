@@ -1,5 +1,6 @@
 //! Complete clients talking to each other over the loopback interface.
 
+mod clocks;
 mod files;
 mod keeping;
 
@@ -9,6 +10,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use lanlah_wire::clock::Clock;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{Body, Timestamp};
 use tempfile::TempDir;
@@ -31,6 +33,8 @@ struct Client {
     port: u16,
     /// What the client plays, one channel.
     ears: Arc<Mutex<Vec<f32>>>,
+    /// The clock of its computer.
+    clock: Clock,
 }
 
 /// The tone in which somebody speaks.
@@ -63,9 +67,16 @@ impl Client {
         Self::with(name, |_settings| {})
     }
 
-    /// Starts a client that ignores the real networks, so that tests neither
-    /// disturb each other nor anybody nearby.
+    /// Starts a client with other settings.
     fn with(name: &str, change: impl FnOnce(&mut Settings)) -> Self {
+        let mut settings = Self::settings(name);
+        change(&mut settings);
+        Self::open(tempfile::tempdir().unwrap(), settings)
+    }
+
+    /// Settings of a client that ignores the real networks, so that tests neither
+    /// disturb each other nor anybody nearby.
+    fn settings(name: &str) -> Settings {
         let mut settings = Settings::default();
         settings.profile.name = name.to_owned();
         settings.network.port = 0;
@@ -80,15 +91,19 @@ impl Client {
             .into_iter()
             .map(|network| network.name)
             .collect();
-        change(&mut settings);
-        Self::open(tempfile::tempdir().unwrap(), settings)
+        settings
     }
 
     fn open(home: TempDir, settings: Settings) -> Self {
+        Self::open_at(home, settings, Clock::default())
+    }
+
+    fn open_at(home: TempDir, settings: Settings, clock: Clock) -> Self {
         let paths = Paths::within(home.path());
         let ears = Arc::<Mutex<Vec<f32>>>::default();
         let surroundings = Surroundings {
             hardware: hardware(&settings.profile.name, &ears),
+            clock: clock.clone(),
             ..Surroundings::default()
         };
         let (engine, mut events) = Engine::start_in(paths, settings.clone(), surroundings).unwrap();
@@ -103,12 +118,15 @@ impl Client {
             me: ready.me,
             port: ready.port,
             ears,
+            clock,
         }
     }
 
     fn restart(mut self) -> Self {
         self.engine.take().unwrap().quit();
-        Self::open(self.home, self.settings)
+        // Only the clock of the computer goes on.
+        self.clock.set(0, false);
+        Self::open_at(self.home, self.settings, self.clock)
     }
 
     /// Another client of the same person, as if this one had crashed.
@@ -210,7 +228,7 @@ impl Client {
         loop {
             let (mut page, older, _) = self.load(conversation, part);
             if let Some(first) = page.first() {
-                part = Part::Before(first.time);
+                part = Part::Before(first.place);
             }
             page.append(&mut all);
             all = page;
@@ -264,13 +282,13 @@ fn messages_written_offline_arrive_later() {
     let history = bob.history(chat);
     assert_eq!(texts(&history), ["are you there?", "أهلا"]);
 
-    bob.send(Command::MarkRead(chat, history[1].time));
+    bob.send(Command::MarkRead(chat, history[1].place));
     bob.conversation(|c| c.unread == 0);
     let read = alice.wait("a read receipt", |event| match event {
         Event::Seen(conversation, peer, up_to) => Some((conversation, peer, up_to)),
         _ => None,
     });
-    assert_eq!(read, (chat, bob.me, history[1].time));
+    assert_eq!(read, (chat, bob.me, history[1].place));
 }
 
 #[test]
@@ -413,13 +431,13 @@ fn history_opens_around_a_message() {
     alice.hears("99");
 
     let all = alice.history(chat);
-    let (page, older, newer) = alice.load(chat, Part::Around(all[50].time));
+    let (page, older, newer) = alice.load(chat, Part::Around(all[50].place));
     assert!(older && newer);
     assert_eq!(page, all[21..81]);
-    let (page, older, newer) = alice.load(chat, Part::After(all[80].time));
+    let (page, older, newer) = alice.load(chat, Part::After(all[80].place));
     assert!(older && !newer);
     assert_eq!(page, all[81..]);
-    let (page, older, newer) = alice.load(chat, Part::Around(all[2].time));
+    let (page, older, newer) = alice.load(chat, Part::Around(all[2].place));
     assert!(!older && newer);
     assert_eq!(texts(&page).first(), Some(&"0"));
 }

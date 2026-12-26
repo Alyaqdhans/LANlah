@@ -573,7 +573,7 @@ fn pinned(app: &App) -> Element<'_, Message> {
     let Some(posts) = &chat.pinned else {
         return content.push(Space::new().height(60.0)).into();
     };
-    let now = ZonedDateTime::now();
+    let now = ui.now();
     let rows: Vec<_> = posts
         .iter()
         .filter(|post| post.text().is_some() && !app.is_blocked(post.entry.author))
@@ -633,7 +633,7 @@ fn excerpt<'a>(
     Tile::new(content, Look::row(colors))
         .padding([8.0, 20.0])
         .width(Fill)
-        .on_press(Message::Talk(Talk::GoTo(id, post.entry.time)))
+        .on_press(Message::Talk(Talk::GoTo(id, post.entry.place)))
         .into()
 }
 

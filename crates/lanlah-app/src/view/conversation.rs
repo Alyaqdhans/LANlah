@@ -97,7 +97,7 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         rows.push((BEGINNING, beginning(app, chat)));
         shown.push(None);
     }
-    let now = ZonedDateTime::now();
+    let now = ui.now();
     for (key, row) in chat.rows(app.me) {
         let (element, post) = match row {
             Row::Day(index) => {
@@ -184,7 +184,7 @@ fn readers(app: &App, chat: &Chat) -> HashMap<usize, Vec<PeerId>> {
         .collect();
     seen.sort_unstable();
     for (time, peer) in seen {
-        let after = chat.posts.partition_point(|post| post.entry.time <= time);
+        let after = chat.posts.partition_point(|post| post.entry.place <= time);
         let is_member = chat.info.members.contains(&peer) && peer != app.me;
         let Some(index) = after.checked_sub(1).filter(|_| is_member) else {
             continue;
@@ -210,10 +210,10 @@ fn news(app: &App, chat: &Chat, now: &ZonedDateTime) -> String {
     };
     // Whoever has just been brought into a group has not left off anywhere.
     let since = chat.unread_since().filter(|since| since.as_millis() > 0);
-    let Some(since) = since else {
+    let Some(since) = since.and_then(|since| chat.time_of(since, ui.time.now())) else {
         return what;
     };
-    let since = i18n::moment(ui.lang, ui.clock, &i18n::local(since), now);
+    let since = i18n::moment(ui.lang, ui.clock, &since, now);
     i18n::tell(ui.lang, Phrase::NewSince, &what, &since)
 }
 

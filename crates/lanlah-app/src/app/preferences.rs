@@ -151,6 +151,7 @@ pub(crate) enum Change {
     Backend(Backend),
     Vsync(bool),
     Visible(bool),
+    CommonTime(bool),
     /// Whether a network is used.
     Network(String, bool),
     ForgetAddress(String),
@@ -205,6 +206,7 @@ impl Change {
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,
             Self::Visible(on) => settings.network.visible = on,
+            Self::CommonTime(on) => settings.network.common_time = on,
             Self::Network(name, true) => {
                 settings.network.ignored.remove(&name);
             }

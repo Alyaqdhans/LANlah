@@ -148,12 +148,7 @@ pub(super) fn viewer<'a>(app: &'a App, current: &Shown) -> Element<'a, Message> 
         .fill(ui.start());
     let facts = [
         app.name(current.author),
-        i18n::moment(
-            ui.lang,
-            ui.clock,
-            &i18n::local(current.time),
-            &jiff::ZonedDateTime::now(),
-        ),
+        i18n::moment(ui.lang, ui.clock, &i18n::local(current.time), &ui.now()),
         i18n::isolate(&format!("{} × {}", current.width, current.height)),
         i18n::bytes(current.bytes),
     ];

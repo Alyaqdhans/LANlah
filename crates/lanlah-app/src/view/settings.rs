@@ -694,7 +694,37 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
 
     sections.push(heading(ui, Phrase::Ports, None));
     sections.push(ports(app));
+
+    sections.push(heading(ui, Phrase::Time, None));
+    sections.push(toggle(
+        ui,
+        Phrase::CommonTime,
+        Some(Phrase::CommonTimeHint),
+        settings.common_time,
+        Change::CommonTime,
+    ));
+    if settings.common_time {
+        let text = ui.paragraph(own_clock(ui), size::SMALL + 0.5, ui.colors.muted);
+        sections.push(text.into());
+    }
     sections
+}
+
+/// What is known about the clock of this computer.
+fn own_clock(ui: &Ui) -> String {
+    let shift = ui.time.shift();
+    let phrase = match shift {
+        _ if !ui.time.is_sure() => Phrase::ClockIsUnknown,
+        0 => Phrase::ClockAgrees,
+        1.. => Phrase::ClockIsBehind,
+        _ => Phrase::ClockIsAhead,
+    };
+    let span = i18n::span(ui.lang, shift.unsigned_abs());
+    let mut text = i18n::tell(ui.lang, phrase, &span, "");
+    if ui.time.is_sure() && i18n::may_be_the_zone(shift.unsigned_abs()) {
+        text = format!("{text} {}", ui.say(Phrase::ZoneIsWrong));
+    }
+    text
 }
 
 /// A network this computer is attached to.

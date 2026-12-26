@@ -13,8 +13,9 @@ use crate::{Proposal, Result, Store, StoreError, search, votes};
 const EXCERPT: usize = 120;
 
 /// Columns every timeline query selects, in the order [`Raw::read`] reads them.
-const ENTRY: &str = "op.n, op.id, conversation.id, peer.id, op.time, op.kind, op.tail,
-    edit.tail, COALESCE(state.deleted, 0), COALESCE(state.pinned, 0), op.conversation";
+const ENTRY: &str = "op.n, op.id, conversation.id, peer.id, op.time,
+    COALESCE(op.date, op.time), op.kind, op.tail, edit.tail, COALESCE(state.deleted, 0),
+    COALESCE(state.pinned, 0), op.conversation";
 /// Where they come from. Everything that is shown is of a kind above zero.
 const FROM: &str = "op JOIN conversation ON conversation.n = op.conversation
     JOIN peer ON peer.n = op.author LEFT JOIN state ON state.message = op.n
@@ -122,8 +123,8 @@ pub struct Quote {
 pub struct Original {
     /// Who said it.
     pub author: PeerId,
-    /// When.
-    pub time: Timestamp,
+    /// Where it stands in the conversation.
+    pub place: Timestamp,
     /// The beginning of the text.
     pub text: String,
     /// Names of the files sent along.
@@ -177,9 +178,13 @@ pub struct Entry {
     pub id: OpId,
     /// The conversation it belongs to.
     pub conversation: ConversationId,
+    /// Where it stands there, which is behind everything that its author had seen. Whatever is
+    /// about the order of entries goes by this and not by the time.
+    pub place: Timestamp,
     /// Who caused it.
     pub author: PeerId,
-    /// When.
+    /// When, as far as anybody can tell. If the clock of somebody was wrong, that can be
+    /// earlier than for the entry before.
     pub time: Timestamp,
     /// What it shows.
     pub content: Content,
@@ -195,6 +200,7 @@ struct Raw {
     id: [u8; 16],
     conversation: [u8; 16],
     author: [u8; 32],
+    place: i64,
     time: i64,
     kind: i64,
     tail: Vec<u8>,
@@ -211,13 +217,14 @@ impl Raw {
             id: row.get(1)?,
             conversation: row.get(2)?,
             author: row.get(3)?,
-            time: row.get(4)?,
-            kind: row.get(5)?,
-            tail: row.get(6)?,
-            edit: row.get(7)?,
-            deleted: row.get(8)?,
-            pinned: row.get(9)?,
-            conversation_row: row.get(10)?,
+            place: row.get(4)?,
+            time: row.get(5)?,
+            kind: row.get(6)?,
+            tail: row.get(7)?,
+            edit: row.get(8)?,
+            deleted: row.get(9)?,
+            pinned: row.get(10)?,
+            conversation_row: row.get(11)?,
         })
     }
 
@@ -261,7 +268,7 @@ impl Store {
                 "SELECT id FROM conversation AS c
                  WHERE peer IS NOT NULL
                     OR EXISTS (SELECT 1 FROM member WHERE conversation = c.n AND peer = ?1)
-                 ORDER BY latest DESC, created DESC",
+                 ORDER BY active DESC, created DESC",
             )?
             .query_map([known_peer(&self.db, self.me)?], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -294,7 +301,7 @@ impl Store {
         let fields: Option<Fields> = self
             .db
             .prepare_cached(
-                "SELECT c.n, other.id, owner.id, name, emblem, latest, read_up_to, muted, hidden,
+                "SELECT c.n, other.id, owner.id, name, emblem, active, read_up_to, muted, hidden,
                         created, cleared
                  FROM conversation AS c LEFT JOIN peer AS other ON other.n = c.peer
                  LEFT JOIN peer AS owner ON owner.n = c.owner
@@ -308,7 +315,7 @@ impl Store {
             owner,
             name,
             emblem,
-            latest,
+            active,
             read_up_to,
             muted,
             hidden,
@@ -358,7 +365,7 @@ impl Store {
             read_up_to: Timestamp::from_raw(read_up_to as u64),
             muted,
             hidden,
-            latest: Timestamp::from_raw(latest.max(created) as u64),
+            latest: Timestamp::from_raw(active.max(created) as u64),
             has_forgotten: self.has_forgotten(row)?,
             flaws: self
                 .db
@@ -584,7 +591,7 @@ impl Store {
         let found: Vec<(i64, Vec<u8>)> = self
             .db
             .prepare_cached(
-                "SELECT time, tail FROM op AS changed
+                "SELECT COALESCE(date, time), tail FROM op AS changed
                  WHERE (id = ?1 AND kind = 1) OR (target = ?1 AND kind = -4
                      AND author = (SELECT author FROM op WHERE id = ?1))
                  ORDER BY time",
@@ -646,7 +653,7 @@ impl Store {
              WHERE {candidates} AND op.kind > 0 AND op.kind = 1
                AND COALESCE(state.deleted, 0) = 0
                AND (?2 IS NULL OR conversation.id = ?2) AND op.time > conversation.cleared
-             ORDER BY op.time DESC"
+             ORDER BY COALESCE(op.date, op.time) DESC"
         ))?;
         let mut rows = statement.query(params![expression, scope])?;
         let mut found = Vec::new();
@@ -687,7 +694,7 @@ impl Store {
             if raw.kind == kind::PROPOSAL && !proposals.contains_key(&raw.conversation_row) {
                 let row = raw.conversation_row;
                 let is_shown = |id, _| shown.contains(&id);
-                let votes = votes::count(&self.db, row, Timestamp::now(), is_shown)?;
+                let votes = votes::count(&self.db, row, self.clock.now(), is_shown)?;
                 proposals.insert(row, votes);
             }
         }
@@ -724,6 +731,7 @@ impl Store {
         Ok(Entry {
             id,
             conversation: ConversationId::from_bytes(raw.conversation),
+            place: Timestamp::from_raw(raw.place as u64),
             author: PeerId::from_bytes(raw.author),
             time: Timestamp::from_raw(raw.time as u64),
             content,
@@ -746,7 +754,7 @@ impl Store {
             let message = raw.message()?;
             Some(Original {
                 author: PeerId::from_bytes(raw.author),
-                time: Timestamp::from_raw(raw.time as u64),
+                place: Timestamp::from_raw(raw.place as u64),
                 text: excerpt(&message.text),
                 files: names(&message),
             })

@@ -4,7 +4,7 @@ use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{Body, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, params};
 
-use crate::{Inserted, Keep, Result, SCHEMA_VERSION, StoreError, apply, files, insert};
+use crate::{Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert};
 
 /// A private conversation: its identifier, the other person, and since when it exists.
 type Direct = ([u8; 16], [u8; 32], i64);
@@ -60,6 +60,13 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
         apply::create_direct(&tx, id, PeerId::from_bytes(peer), created)?;
     }
 
+    // Nothing is too old here. What is gets forgotten later, as always.
+    let scope = Scope {
+        me,
+        usual: Some(Keep::Forever),
+        now: Timestamp::now(),
+        is_sure: false,
+    };
     let mut lost = 0;
     {
         let mut ops = tx.prepare("SELECT signed FROM old_op ORDER BY time, author, seq")?;
@@ -69,9 +76,8 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
             let op: Result<Op> = postcard::from_bytes::<SignedOp>(&signed)
                 .map_err(|_rejected| StoreError::Damaged)
                 .and_then(|signed| Ok(signed.trust()?));
-            // Nothing is too old here. What is gets forgotten later, as always.
             let outcome = match op {
-                Ok(op) => insert(&tx, me, Some(Keep::Forever), &op, None)?,
+                Ok(op) => insert(&tx, &scope, &op, None)?,
                 Err(_damaged) => Inserted::Refused,
             };
             lost += usize::from(!matches!(outcome, Inserted::Applied(_)));

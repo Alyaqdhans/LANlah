@@ -275,7 +275,7 @@ fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
     };
     Tile::new(content, look)
         .padding([2.0, 0.0])
-        .on_press(Message::Talk(Talk::GoTo(quote.id, original.time)))
+        .on_press(Message::Talk(Talk::GoTo(quote.id, original.place)))
         .into()
 }
 

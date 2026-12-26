@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use lanlah_store::{Store, StoreError, Whereabouts};
 use lanlah_wire::id::ConversationId;
-use lanlah_wire::op::Timestamp;
 use tokio::time::Instant;
 
 use super::Actor;
@@ -34,7 +33,8 @@ impl Actor {
         // Even if something fails, it must not be tried without end.
         self.tidy = now + TIDY_EVERY;
         self.tidy_files()?;
-        let pruned = self.store.prune(Timestamp::now(), PART)?;
+        self.store.note_clock(self.clocks.note())?;
+        let pruned = self.store.prune(self.earliest_now(), PART)?;
         for conversation in pruned.conversations {
             self.show_conversation(conversation)?;
             self.emit(Event::Reload(conversation));

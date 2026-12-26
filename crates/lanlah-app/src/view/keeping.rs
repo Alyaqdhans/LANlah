@@ -263,7 +263,7 @@ fn facts(ui: &Ui, insight: &Insight) -> Vec<(Phrase, String)> {
     facts.extend(others.map(|(name, count)| (name, number(count))));
     if let Some(usage) = &insight.usage {
         if let Some(since) = usage.since {
-            let day = i18n::day(ui.lang, &i18n::local(since), &ZonedDateTime::now());
+            let day = i18n::day(ui.lang, &i18n::local(since), &ui.now());
             facts.push((Phrase::OldestMessage, day));
         }
         facts.push((Phrase::RoomOnDisk, i18n::bytes(usage.bytes)));
@@ -403,7 +403,7 @@ pub(super) fn suggestion<'a>(ui: &Ui, insight: &Insight, topic: Topic) -> Elemen
         let label = ui.say(Phrase::VoteOn).replace("{a}", &about);
         let icon = icons::VOTE.view(18.0, ui.colors.line);
         return entry(ui, icon, &label, ui.colors.ink)
-            .on_press(Message::OpenAt(insight.conversation, open.id, open.time))
+            .on_press(Message::OpenAt(insight.conversation, open.id, open.place))
             .into();
     }
     let ask = dialog::Action::Propose(insight.conversation, topic);
@@ -483,7 +483,7 @@ pub(super) fn versions(app: &App, message: OpId) -> Element<'_, Message> {
     let Some((_, versions)) = known.filter(|(id, _)| *id == message) else {
         return content.push(Space::new().height(60.0)).into();
     };
-    let now = ZonedDateTime::now();
+    let now = app.ui.now();
     // The last one is what it says today, which is there to be seen already.
     let earlier = versions.iter().rev().skip(1).zip(0..);
     let rows: Vec<_> = earlier
@@ -600,7 +600,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
     let count = Counted::Messages.say(ui.lang, usage.messages as usize);
     let count = match usage.since {
         Some(since) => {
-            let since = i18n::day_within(ui.lang, &i18n::local(since), &ZonedDateTime::now());
+            let since = i18n::day_within(ui.lang, &i18n::local(since), &ui.now());
             i18n::tell(ui.lang, Phrase::NewSince, &count, &since)
         }
         None => count,

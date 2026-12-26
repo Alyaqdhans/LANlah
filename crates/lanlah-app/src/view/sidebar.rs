@@ -431,7 +431,7 @@ fn results<'a>(app: &'a App, query: &str) -> Vec<Row<'a>> {
         .filter(|p| matches(&p.name()) && !listed.contains(&p.id));
     rows.extend(people.map(|person| (list::key(person.id.as_bytes()), nearby(app, person))));
 
-    let now = ZonedDateTime::now();
+    let now = app.ui.now();
     let hits: Vec<Row<'a>> = app
         .found
         .iter()
@@ -487,6 +487,6 @@ fn hit<'a>(app: &'a App, entry: &Entry, now: &ZonedDateTime) -> Option<Element<'
     )
     .padding(ui.pad(8.0, 22.0, 8.0, 22.0))
     .width(Fill)
-    .on_press(Message::OpenAt(entry.conversation, entry.id, entry.time));
+    .on_press(Message::OpenAt(entry.conversation, entry.id, entry.place));
     Some(row.into())
 }
