@@ -133,8 +133,9 @@ impl Actor {
         if let Some(was_told) = self.backlog.finish(conversation)
             && was_told
         {
-            self.emit(Event::CatchingUp(conversation, None));
+            // Everything has been counted before it is over.
             self.show_conversation(conversation)?;
+            self.emit(Event::CatchingUp(conversation, None));
             self.emit(Event::Reload(conversation));
         }
         Ok(())

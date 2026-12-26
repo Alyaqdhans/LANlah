@@ -3,7 +3,9 @@
 //! On one side is a list, on the other what was picked there. The line starts
 //! below what was picked, runs down between the two sides and curls under the
 //! page: an L, and in Arabic a ل. Where there is no connection it is cut, and
-//! what has been written meanwhile waits on it.
+//! what has been written meanwhile waits on it. Whoever comes back catches up
+//! with what has happened: messages run along the line, and the part below the
+//! page only grows as far as they have arrived.
 //!
 //! While people talk to each other, the line also leads up and along the top of
 //! the page, like a track behind a switch. They stand on it, and it swings below
@@ -12,6 +14,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -21,7 +24,7 @@ use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::bowstring::Tune;
 use super::motion::{GLIDE, PRESS, Pace, Spring, is_allowed, keep_swinging};
-use super::wire::{BEND, Path, Pen, WIDTH};
+use super::wire::{BEND, Path, Pen, THIN, WIDTH};
 use super::{Element, Ui};
 use crate::render::Renderer;
 
@@ -38,6 +41,8 @@ pub(crate) const NARROW: f32 = 16.0;
 const START: f32 = 22.0;
 /// How long a message takes to run along the line, in seconds.
 const RUN: f32 = 0.6;
+/// The shortest time between two messages that arrive.
+const NEXT: Duration = Duration::from_millis(220);
 /// Messages on the line that are drawn. More would not be counted anyway.
 const WAITING: usize = 6;
 /// Distance between them.
@@ -143,14 +148,18 @@ pub(crate) fn sway(loudness: f32, most: f32) -> f32 {
 }
 
 /// What the line says.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Connection {
+    /// Tells conversations apart.
+    pub(crate) key: u64,
     /// Whether nobody can be reached.
     pub(crate) is_cut: bool,
     /// Messages that wait for somebody to come back.
     pub(crate) waiting: usize,
     /// Messages the user has sent since the start.
     pub(crate) sent: u64,
+    /// While somebody catches up, how much of it has arrived, from 0 to 1.
+    pub(crate) arrived: Option<f32>,
 }
 
 /// A list, a page, and the line that connects them.
@@ -161,6 +170,7 @@ pub(crate) struct Switchboard<'a, Message> {
     connection: Connection,
     rtl: bool,
     line: Color,
+    faint: Color,
     ink: Color,
     sheet: Color,
 }
@@ -179,13 +189,14 @@ impl<'a, Message> Switchboard<'a, Message> {
             connection: Connection::default(),
             rtl: ui.rtl(),
             line: ui.colors.line,
+            faint: ui.colors.faint,
             ink: ui.colors.ink,
             sheet: ui.colors.sheet,
         }
     }
 
     /// Says how the connection is.
-    pub(crate) fn connection(mut self, connection: Connection) -> Self {
+    pub(crate) const fn connection(mut self, connection: Connection) -> Self {
         self.connection = connection;
         self
     }
@@ -210,7 +221,37 @@ struct State {
     /// Messages on their way, from 0 to 1.
     running: Vec<Spring>,
     sent: u64,
+    /// How much of the part below the page is there, from 0 to 1.
+    grown: Spring,
+    /// What the line was last told about that, and which conversation it is about.
+    arrived: Option<f32>,
+    key: u64,
+    /// Messages on their way here, from 0 to 1, and when the last one set out.
+    arriving: Vec<Spring>,
+    set_out: Option<Instant>,
     pace: Pace,
+}
+
+impl State {
+    /// Lets the line grow as far as messages have arrived.
+    fn catch_up(&mut self, connection: Connection, now: Instant) {
+        let arrived = connection.arrived;
+        if self.key != connection.key {
+            // What is there of another conversation has nothing to do with this one.
+            self.key = connection.key;
+            self.grown.jump(arrived.unwrap_or(1.0));
+            self.arriving.clear();
+        }
+        self.grown.aim(arrived.unwrap_or(1.0));
+        let may_set_out = self.set_out.is_none_or(|last| now - last >= NEXT);
+        if arrived > self.arrived && may_set_out && is_allowed() {
+            let mut message = Spring::at(0.0, RUN);
+            message.aim(1.0);
+            self.arriving.push(message);
+            self.set_out = Some(now);
+        }
+        self.arrived = arrived;
+    }
 }
 
 /// The corners of the line from left to right, for a window of a given size.
@@ -306,6 +347,15 @@ impl<Message> Switchboard<'_, Message> {
         }
         let laid = length * state.laid.value();
         let cut = state.cut.value();
+        // Below the page, it may still have to grow.
+        let below = match corners.as_slice() {
+            [.., bend, end] => (bend.distance(*end) - BEND).max(0.0),
+            _ => 0.0,
+        };
+        let tip = (length - below * (1.0 - state.grown.value())).min(laid);
+        if tip < laid {
+            pen.line(&whole.part(tip, laid), THIN, self.faint);
+        }
         // The far end, on which messages are written, waits and travels.
         let mut far = 0.0;
         let gap = opening(&state.contact, &whole).filter(|_| cut > 0.001);
@@ -314,11 +364,17 @@ impl<Message> Switchboard<'_, Message> {
             let near_end = whole.part(0.0, (from + (1.0 - cut) * (to - from) / 2.0).min(laid));
             pen.line(&near_end, WIDTH, self.line);
             far = to - (1.0 - cut) * (to - from) / 2.0;
-            let loose = whole.part(far, laid).fine(5.0);
+            let loose = whole.part(far, tip).fine(5.0);
             let push = Vector::new(sideways * 11.0 * cut, 0.0);
             pen.line(&loose.slack(true, 34.0, push), WIDTH, self.line);
         } else {
-            pen.line(&whole.part(0.0, laid), WIDTH, self.line);
+            pen.line(&whole.part(0.0, tip), WIDTH, self.line);
+        }
+        for message in &state.arriving {
+            // They come from the others and stay where the line ends for now.
+            let at = tip * message.value();
+            let size = ((tip - at) / 40.0).clamp(0.0, 1.0);
+            self.draw_message(pen, whole.at(at), size * 0.8);
         }
 
         // A cut line keeps what is sent; a whole one lets it through.
@@ -426,6 +482,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             cut: Spring::at(if self.connection.is_cut { 1.0 } else { 0.0 }, GLIDE),
             running: Vec::new(),
             sent: self.connection.sent,
+            grown: Spring::at(self.connection.arrived.unwrap_or(1.0), GLIDE),
+            arrived: self.connection.arrived,
+            key: self.connection.key,
+            arriving: Vec::new(),
+            set_out: None,
             pace: Pace::default(),
         })
     }
@@ -534,6 +595,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             state.laid.aim(1.0);
         }
         state.contact = contact;
+        state.catch_up(self.connection, *now);
         state
             .cut
             .aim(if self.connection.is_cut { 1.0 } else { 0.0 });
@@ -585,7 +647,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             || state.raised.is_moving()
             || state.back.is_moving()
             || state.cut.is_moving()
-            || !state.running.is_empty();
+            || state.grown.is_moving()
+            || !state.running.is_empty()
+            || !state.arriving.is_empty();
         let is_swinging = is_loud || state.swings.values().any(Spring::is_moving);
         if is_moving {
             shell.request_redraw();
@@ -601,13 +665,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         state.raised.step(seconds);
         state.back.step(seconds);
         state.cut.step(seconds);
+        state.grown.step(seconds);
         for swing in state.swings.values_mut() {
             swing.step(seconds);
         }
-        for message in &mut state.running {
+        for message in state.running.iter_mut().chain(&mut state.arriving) {
             message.step(seconds);
         }
         state.running.retain(Spring::is_moving);
+        state.arriving.retain(Spring::is_moving);
     }
 
     fn mouse_interaction(

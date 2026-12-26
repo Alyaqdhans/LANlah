@@ -86,6 +86,7 @@ const fn kind_of(body: Option<&Body>) -> i64 {
         Some(Body::Called { seconds: Some(_) }) => kind::CALL,
         Some(Body::Voted { .. }) => kind::VOTE,
         Some(Body::Edited { .. }) => kind::EDIT,
+        Some(Body::Proposed { .. }) => kind::PROPOSAL,
         Some(body) if body.is_about_the_group() => kind::EVENT,
         Some(_) => kind::CHANGE,
     }
@@ -177,19 +178,20 @@ pub(crate) fn apply(db: &Connection, me: PeerId, op: &Op) -> Result<Change> {
         return Ok(change);
     }
 
+    if matches!(
+        body,
+        Body::Posted(_) | Body::Called { .. } | Body::Proposed { .. }
+    ) {
+        db.prepare_cached("UPDATE conversation SET hidden = 0 WHERE n = ?1")?
+            .execute([conversation])?;
+    }
+    if header.author == me && matches!(body, Body::Posted(_) | Body::Proposed { .. }) {
+        // Writing in a conversation implies having read it.
+        db.prepare_cached("UPDATE conversation SET read_up_to = MAX(read_up_to, ?2) WHERE n = ?1")?
+            .execute(params![conversation, time])?;
+    }
     match body {
-        Body::Posted(_) => {
-            replay(db, conversation, op.id())?;
-            db.prepare_cached("UPDATE conversation SET hidden = 0 WHERE n = ?1")?
-                .execute([conversation])?;
-            if header.author == me {
-                // Writing in a conversation implies having read it.
-                db.prepare_cached(
-                    "UPDATE conversation SET read_up_to = MAX(read_up_to, ?2) WHERE n = ?1",
-                )?
-                .execute(params![conversation, time])?;
-            }
-        }
+        Body::Posted(_) => replay(db, conversation, op.id())?,
         Body::Edited { .. } | Body::Deleted { .. } | Body::Reacted { .. } | Body::Pinned { .. } => {
             if let Some(target) = body.target()
                 && modify(db, place, header, row, target, body)?
@@ -228,10 +230,7 @@ pub(crate) fn apply(db: &Connection, me: PeerId, op: &Op) -> Result<Change> {
             set_member(db, place, header, *peer, false)?;
             change.conversation_changed = true;
         }
-        Body::Called { .. } => {
-            db.prepare_cached("UPDATE conversation SET hidden = 0 WHERE n = ?1")?
-                .execute([conversation])?;
-        }
+        Body::Called { .. } => {}
         // `Body` is open-ended; anything newer decodes to `None` above.
         _ => return Ok(change),
     }

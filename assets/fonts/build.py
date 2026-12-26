@@ -66,11 +66,11 @@ ICONS = """
 a-large-small activity app-window arrow-down arrow-left arrow-right at-sign audio-lines ban
 battery bell bell-off bold bug calendar camera cast check chevron-down chevron-left
 chevron-right chevron-up circle circle-alert circle-check circle-dot circle-minus
-circle-question-mark circle-stop circle-x clipboard clock code copy corner-down-left cpu
-crown download ellipsis ellipsis-vertical ethernet-port external-link eye eye-off file
-file-archive file-code file-headphone file-image file-play file-text files flag folder
-folder-open gauge globe gpu grid-2x2 hard-drive hash heading headphone-off headphones heart
-house image inbox info italic key-round keyboard languages layout-grid leaf link list
+circle-question-mark circle-stop circle-x clipboard clock clock-fading code copy
+corner-down-left cpu crown download ellipsis ellipsis-vertical ethernet-port external-link eye
+eye-off file file-archive file-code file-headphone file-image file-play file-text files flag
+folder folder-open gauge globe gpu grid-2x2 hard-drive hash heading headphone-off headphones
+heart history house image inbox info italic key-round keyboard languages layout-grid leaf link list
 list-ordered list-todo lock log-out map-pin maximize maximize-2 menu message-circle
 message-square mic mic-off minimize minimize-2 minus monitor monitor-off monitor-up moon
 mouse-pointer-2 network palette panel-left panel-right paperclip pause pencil phone
@@ -79,8 +79,8 @@ radio refresh-cw reply rotate-ccw router save scissors screen-share screen-share
 send-horizontal settings share-2 shield shield-check signal signal-high signal-low
 signal-medium signal-zero sliders-horizontal smile smile-plus sparkles square square-code
 star star-off strikethrough sun sun-moon table trash-2 triangle-alert type undo-2 upload user
-user-minus user-plus user-x users video video-off volume-1 volume-2 volume-x wifi wifi-off x
-zap
+user-minus user-plus user-x users video video-off volume-1 volume-2 volume-x vote wifi wifi-off
+x zap
 """.split()
 # Icons with something in front of lines of text. In Arabic, that is on the right.
 SIDED = ["list", "list-ordered", "list-todo"]

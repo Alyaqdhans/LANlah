@@ -12,7 +12,7 @@ use crate::{Result, Store};
 const PART: i64 = 2000;
 
 /// What came of checking a conversation from its beginning to its end.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Audit {
     /// Operations that are here.
     pub checked: u64,

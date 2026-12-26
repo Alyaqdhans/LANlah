@@ -387,7 +387,10 @@ impl Links {
         Ok(())
     }
 
-    fn read(tail: &[u8]) -> Option<Self> {
+    /// Reads them from what follows the header. Versions before 0.4.0 did not write any, but
+    /// what they wrote can look like it.
+    #[must_use]
+    pub fn read(tail: &[u8]) -> Option<Self> {
         let (length, before) = tail.split_last()?;
         let start = before.len().checked_sub(usize::from(*length))?;
         let (links, rest) = postcard::take_from_bytes::<Self>(&before[start..]).ok()?;

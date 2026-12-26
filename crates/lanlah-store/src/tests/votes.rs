@@ -30,6 +30,10 @@ fn more_than_half_have_to_agree() {
     let proposal = alice.write(chat, Body::Proposed { rule: YEAR }).id();
     assert_eq!(outcome(alice, chat), Outcome::Open);
     bob.pull(alice, chat);
+    // It wants an answer, so it is as important as a message.
+    let listed = bob.store.conversation(chat).unwrap().unwrap();
+    assert_eq!(listed.unread, 1);
+    assert_eq!(listed.preview.unwrap().rule, Some(YEAR));
     vote(bob, chat, proposal, true);
     // Two of four are only half.
     alice.pull(bob, chat);
@@ -50,7 +54,11 @@ fn more_than_half_have_to_agree() {
     let Content::Proposal(shown) = entry.content else {
         panic!("{entry:?}");
     };
-    assert_eq!((shown.agree.len(), shown.needed(), shown.voters), (3, 3, 4));
+    assert_eq!(shown.undecided, [dave.id()]);
+    assert_eq!(
+        (shown.agree.len(), shown.needed(), shown.voters()),
+        (3, 3, 4)
+    );
 
     // Once it is decided, it is.
     vote(carol, chat, proposal, false);

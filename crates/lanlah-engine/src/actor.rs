@@ -32,6 +32,8 @@ use crate::{Target, VERSION, VideoError, files};
 
 /// Entries loaded at a time.
 const PAGE: usize = 60;
+/// Entries loaded again at a time.
+const SPAN: usize = 400;
 /// Matches shown for a search.
 const MATCHES: usize = 100;
 /// Beyond this many new entries at once, loading again beats adding them.
@@ -505,6 +507,12 @@ impl Actor {
                 let store = &self.store;
                 let mut entries = store.timeline(conversation, Some(just_after), PAGE / 2)?;
                 entries.extend(store.newer(conversation, time, PAGE / 2)?);
+                entries
+            }
+            Part::Between(first, last) => {
+                let just_before = Timestamp::from_raw(first.as_raw().saturating_sub(1));
+                let mut entries = self.store.newer(conversation, just_before, SPAN)?;
+                entries.retain(|entry| entry.time <= last);
                 entries
             }
         };
@@ -1118,13 +1126,12 @@ impl Actor {
     fn show_touched(&mut self, id: ConversationId, touched: Touched) -> Result<(), StoreError> {
         self.show_conversation(id)?;
         if touched.membership {
-            // That includes rules, which say how long something is kept.
+            // Somebody who proposes something alone has decided it already.
             self.tidy_soon();
-        }
-        if touched.membership {
             self.check_voice(id)?;
         }
         if touched.added.len() > RELOAD {
+            self.tidy_soon();
             self.emit(Event::Reload(id));
             return Ok(());
         }
@@ -1133,6 +1140,15 @@ impl Actor {
             entries.filter_map(Result::transpose).collect()
         };
         let (added, changed) = (load(touched.added)?, load(touched.changed)?);
+        let is_decided = |entry: &Entry| match &entry.content {
+            lanlah_store::Content::Proposal(proposal) => {
+                proposal.outcome != lanlah_store::Outcome::Open
+            }
+            _ => false,
+        };
+        if changed.iter().any(is_decided) {
+            self.tidy_soon();
+        }
         if !added.is_empty() || !changed.is_empty() {
             self.emit(Event::Entries {
                 conversation: id,

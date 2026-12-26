@@ -33,7 +33,7 @@ use crate::log::{Hole, Place, Stored, kind};
 
 pub use crate::audit::Audit;
 pub use crate::keep::{Keep, Pruned, Usage};
-pub use crate::log::{Chain, Doubt, Flaw};
+pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::view::{
     Access, Content, Conversation, Entry, Kind, Original, Preview, Quote, Reaction, Version,
 };

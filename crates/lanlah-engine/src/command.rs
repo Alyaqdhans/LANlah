@@ -21,6 +21,9 @@ pub enum Part {
     After(Timestamp),
     /// Both sides of a point in time.
     Around(Timestamp),
+    /// Everything between two points in time, which belong to it. If that is too much, only
+    /// the beginning of it.
+    Between(Timestamp, Timestamp),
 }
 
 /// Something the user wants to happen.

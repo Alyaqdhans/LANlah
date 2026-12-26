@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::MAX_NAME;
-use lanlah_engine::{Catalogue, Command, Offer};
+use lanlah_engine::{Catalogue, Command, Keep, Offer};
 
 use crate::ui::field::Draft;
 use crate::ui::i18n::Phrase;
@@ -36,6 +36,13 @@ pub(crate) enum Dialog {
     AddAddress { address: Draft },
     /// Give somebody another name.
     Nickname { peer: PeerId, name: Draft },
+    /// Propose to a group for how long messages should be kept.
+    Propose {
+        group: ConversationId,
+        keep: Option<Keep>,
+        /// What holds now.
+        current: Keep,
+    },
     /// Show a screen or a window to everybody in the voice.
     Show {
         /// Looks for what there is as long as it exists. Some systems show a dialog of
@@ -53,6 +60,10 @@ pub(crate) enum Question {
     DeleteMessage(ConversationId, OpId),
     Leave(ConversationId),
     Clear(ConversationId),
+    /// Keep messages of a conversation for a shorter time.
+    Forget(ConversationId, Option<Keep>),
+    /// The same for all of them.
+    ForgetEverywhere(Option<Keep>),
     Block(PeerId),
     RemoveMember(ConversationId, PeerId),
 }
@@ -76,6 +87,9 @@ impl Question {
                 Phrase::ClearHistoryHint,
                 Phrase::ClearHistory,
             ),
+            Self::Forget(..) | Self::ForgetEverywhere(_) => {
+                (Phrase::ForgetTitle, Phrase::ForgetText, Phrase::Delete)
+            }
             Self::Block(_) => (Phrase::BlockTitle, Phrase::BlockHint, Phrase::Block),
             Self::RemoveMember(..) => (
                 Phrase::RemoveMemberTitle,
@@ -94,10 +108,13 @@ pub(crate) enum Action {
     AddPeople(ConversationId),
     AddAddress,
     Nickname(PeerId),
+    Propose(ConversationId),
     Ask(Question),
     /// Pick or unpick somebody.
     Toggle(PeerId),
     Emblem(String),
+    /// Pick for how long messages should be kept.
+    Keep(Keep),
     Submit,
     Close,
 }
@@ -146,7 +163,10 @@ impl Dialog {
             | Self::EditGroup { name, .. }
             | Self::Nickname { name, .. }
             | Self::AddAddress { address: name } => Some(name),
-            Self::AddPeople { .. } | Self::Show { .. } | Self::Confirm(_) => None,
+            Self::AddPeople { .. }
+            | Self::Propose { .. }
+            | Self::Show { .. }
+            | Self::Confirm(_) => None,
         }
     }
 
@@ -171,6 +191,7 @@ impl Dialog {
             Self::NewGroup { name, .. } | Self::EditGroup { name, .. } => !name.is_blank(),
             Self::AddPeople { members, .. } => !members.is_empty(),
             Self::AddAddress { address } => is_address(&address.text()),
+            Self::Propose { keep, .. } => keep.is_some(),
             Self::Nickname { .. } | Self::Confirm(_) => true,
             Self::Show { .. } => false,
         }
@@ -178,8 +199,8 @@ impl Dialog {
 }
 
 impl Question {
-    /// What the engine has to do once the user agrees. Blocking somebody is not
-    /// a command of its own.
+    /// What the engine has to do once the user agrees. Blocking somebody and changing the
+    /// settings are not commands of their own.
     pub(crate) fn command(self, me: PeerId) -> Option<Command> {
         match self {
             Self::DeleteMessage(conversation, message) => {
@@ -187,8 +208,9 @@ impl Question {
             }
             Self::Leave(group) => Some(Command::RemoveMember(group, me)),
             Self::Clear(conversation) => Some(Command::Clear(conversation)),
+            Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
             Self::RemoveMember(group, peer) => Some(Command::RemoveMember(group, peer)),
-            Self::Block(_) => None,
+            Self::ForgetEverywhere(_) | Self::Block(_) => None,
         }
     }
 }

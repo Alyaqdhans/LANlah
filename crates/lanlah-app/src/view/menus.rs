@@ -7,11 +7,11 @@ use jiff::ZonedDateTime;
 use lanlah_engine::settings::Backend;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::{Kind, Person};
+use lanlah_engine::{Content, Kind, Person};
 
 use super::{
-    Deed, availability_phrase, availability_text, connections, details, entry, field, nothing,
-    standing,
+    Deed, availability_phrase, availability_text, connections, details, entry, field, keeping,
+    nothing, standing,
 };
 use crate::app::chat::Post;
 use crate::app::dialog::{self, Dialog, Question};
@@ -82,14 +82,21 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
             vec![container(Grid::new(ui, table)).padding([6.0, 18.0]).into()]
         }
         Menu::Pinned => vec![pinned(app)],
+        Menu::Versions(message) => vec![keeping::versions(app, *message)],
+        Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
+        Menu::Keep(conversation) => keeping::times(app, *conversation),
         Menu::Backend => backends(app),
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
     };
     let width = match menu {
-        Menu::Emoji(_) | Menu::Table | Menu::Pinned | Menu::Connections | Menu::Connection(_) => {
-            Shrink
-        }
+        Menu::Emoji(_)
+        | Menu::Table
+        | Menu::Pinned
+        | Menu::Versions(_)
+        | Menu::Chain(_)
+        | Menu::Connections
+        | Menu::Connection(_) => Shrink,
         _ => WIDTH.into(),
     };
     let content = Column::with_children(items).width(width);
@@ -148,6 +155,15 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     }
     let text = post.text().unwrap_or_default().to_owned();
     items.push(Deed::new(icons::COPY, Phrase::CopyText, Message::Copy(text)).in_menu(ui));
+    if matches!(message.content, Content::Message { edited: true, .. }) {
+        let place = app
+            .menu
+            .as_ref()
+            .map_or(Place::Pointer, |(_, place)| *place);
+        let versions = Message::OpenMenu(Menu::Versions(id), place);
+        let versions = Deed::new(icons::HISTORY, Phrase::EarlierVersions, versions);
+        items.push(versions.in_menu(ui));
+    }
     if may_delete && chat.info.joined {
         let ask = dialog::Action::Ask(Question::DeleteMessage(chat.info.id, id));
         let delete = Deed::bad(icons::TRASH_2, Phrase::Delete, Message::Dialog(ask));

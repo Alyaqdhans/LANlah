@@ -257,7 +257,11 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let info = &chat.info;
     let is_loud = info.unread > 0 && !info.muted;
     let is_somebody_writing = !chat.writers().is_empty();
-    let text = if is_somebody_writing {
+    let text = if let Some(progress) = &chat.catching_up {
+        let share = progress.done * 100 / progress.total.max(1);
+        let share = i18n::isolate(&format!("{share} %"));
+        ui.say(Phrase::CatchingUpShort).replace("{a}", &share)
+    } else if is_somebody_writing {
         ui.say(Phrase::Writing).to_owned()
     } else {
         summary(app, chat)
@@ -266,7 +270,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         letter: conversation_letter(app, info, letter_size(is_loud)),
         name: app.conversation_name(info),
         text,
-        is_live: is_somebody_writing,
+        is_live: is_somebody_writing || chat.catching_up.is_some(),
         end: None,
     };
     let id = info.id;
@@ -370,6 +374,9 @@ fn summary(app: &App, chat: &Chat) -> String {
             Kind::Group { .. } => Counted::Members.say(ui.lang, info.members.len()),
         };
     };
+    if preview.rule.is_some() {
+        return ui.say(Phrase::VoteBegan).to_owned();
+    }
     let text = if preview.text.trim().is_empty() && preview.attachments > 0 {
         ui.say(Phrase::Attachment).to_owned()
     } else {

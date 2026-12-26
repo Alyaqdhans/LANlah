@@ -63,6 +63,10 @@ fn everything_names_what_was_there_before() {
     assert_eq!(chain, alice.chain(chat));
     assert_eq!((chain.length, chain.kept, chain.unlinked), (6, 6, 0));
     assert_eq!((chain.expected, chain.flaws.len()), (0, 0));
+    let names: Vec<_> = chain.newest.iter().map(|knot| &knot.names[..]).collect();
+    let expected: [&[usize]; 6] = [&[], &[0], &[1], &[2], &[3], &[2, 4]];
+    assert_eq!(names, expected);
+    assert_eq!(chain.newest[3].author, bob.id());
     let audit = bob.store.audit(chat).unwrap();
     assert!(audit.is_whole());
     assert_eq!((audit.checked, audit.gone), (6, 0));
@@ -396,14 +400,15 @@ proptest! {
             all.filter(|entry| entry.content != Content::Deleted).collect()
         };
         let conversation = |person: &Person| person.store.conversation(chat).unwrap().unwrap();
+        let chain = |person: &Person| Chain { newest: Vec::new(), ..person.chain(chat) };
         for other in others {
             prop_assert_eq!(timeline(other), timeline(first));
             prop_assert_eq!(other.store.pinned(chat).unwrap(), first.store.pinned(chat).unwrap());
-            prop_assert_eq!(other.chain(chat), first.chain(chat));
+            prop_assert_eq!(chain(other), chain(first));
             prop_assert_eq!(other.store.rules(chat).unwrap(), first.store.rules(chat).unwrap());
             prop_assert_eq!(conversation(other).kind, conversation(first).kind);
         }
-        let chain = first.chain(chat);
+        let chain = chain(first);
         prop_assert_eq!((chain.expected, chain.flaws.len(), chain.unlinked), (0, 0, 0));
         prop_assert!(first.store.audit(chat).unwrap().is_whole());
     }

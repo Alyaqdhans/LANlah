@@ -4,6 +4,8 @@
 //! and the newest ones by others. This is where that is checked, and where it is noted what
 //! is not here any more.
 
+use std::collections::HashMap;
+
 use lanlah_wire::control::{Head, Piece, State, Stretch};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::Signature;
@@ -21,7 +23,8 @@ pub(crate) mod kind {
     pub(crate) const EVENT: i64 = 2;
     pub(crate) const MISSED_CALL: i64 = 3;
     pub(crate) const CALL: i64 = 4;
-    /// Never forgotten either.
+    /// Neither this nor what others think of it is ever forgotten.
+    pub(crate) const PROPOSAL: i64 = 5;
     pub(crate) const VOTE: i64 = -1;
     /// From a newer version. Nobody here can say whether it may be forgotten.
     pub(crate) const UNKNOWN: i64 = -2;
@@ -37,6 +40,8 @@ pub(crate) mod kind {
     }
 }
 
+/// Operations at the end of a chain that are described one by one.
+const KNOTS: i64 = 36;
 /// How far behind somebody can be who names an operation, in the units of a [`Timestamp`].
 /// Usually they name the newest one, but they may have been away.
 const AWAY: i64 = Timestamp::from_millis(7 * 24 * 60 * 60 * 1000).as_raw() as i64;
@@ -81,6 +86,18 @@ pub struct Flaw {
     pub time: Timestamp,
 }
 
+/// An operation at the end of a chain, and what it holds on to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Knot {
+    /// Who wrote it.
+    pub author: PeerId,
+    /// When.
+    pub time: Timestamp,
+    /// Those that it names, as positions in [`Chain::newest`]. Whatever is older than all of
+    /// them is left out.
+    pub names: Vec<usize>,
+}
+
 /// How the chain of a conversation is doing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chain {
@@ -97,6 +114,8 @@ pub struct Chain {
     pub flaws: Vec<Flaw>,
     /// The same for everybody who has the same history.
     pub code: [u8; 8],
+    /// Its end, oldest first.
+    pub newest: Vec<Knot>,
 }
 
 /// The number of somebody, who is added if necessary.
@@ -677,6 +696,50 @@ impl Store {
             expected: count("SELECT COUNT(*) FROM expected WHERE conversation = ?1")?,
             flaws,
             code: self.state(conversation, Access::Full)?.code(),
+            newest: self.newest_knots(row)?,
         }))
+    }
+
+    /// The newest operations with what they name.
+    fn newest_knots(&self, conversation: i64) -> Result<Vec<Knot>> {
+        type Fields = ([u8; 16], [u8; 32], i64, i64, bool, Vec<u8>);
+        let mut ops: Vec<Fields> = self
+            .db
+            .prepare_cached(
+                "SELECT op.id, peer.id, seq, time, is_linked, tail
+                 FROM op JOIN peer ON peer.n = op.author
+                 WHERE conversation = ?1 ORDER BY time DESC, op.id DESC LIMIT ?2",
+            )?
+            .query_map([conversation, KNOTS], |row| row.try_into())?
+            .collect::<Result<_, _>>()?;
+        ops.reverse();
+        let places: HashMap<[u8; 16], usize> = ops
+            .iter()
+            .zip(0..)
+            .map(|((id, ..), at)| (*id, at))
+            .collect();
+        let numbers: HashMap<([u8; 32], i64), usize> = ops
+            .iter()
+            .zip(0..)
+            .map(|((_, author, seq, ..), at)| ((*author, *seq), at))
+            .collect();
+        let knots = ops.iter().map(|(_, author, seq, time, is_linked, tail)| {
+            let links = Links::read(tail).filter(|_| *is_linked);
+            let mut names: Vec<usize> = links
+                .iter()
+                .flat_map(Links::all)
+                .filter_map(|id| places.get(id.as_bytes()).copied())
+                .collect();
+            if links.is_none() {
+                // Whatever has been deleted still follows the one before it.
+                names.extend(numbers.get(&(*author, seq - 1)));
+            }
+            Knot {
+                author: PeerId::from_bytes(*author),
+                time: Timestamp::from_raw(*time as u64),
+                names,
+            }
+        });
+        Ok(knots.collect())
     }
 }

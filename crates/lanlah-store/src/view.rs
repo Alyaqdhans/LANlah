@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::op::{Attachment, Body, Message, Timestamp};
+use lanlah_wire::op::{Attachment, Body, Message, Rule, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
 
 use crate::log::{conversation_row, kind, known_peer};
@@ -70,6 +70,8 @@ pub struct Preview {
     pub text: String,
     /// Number of files sent along.
     pub attachments: usize,
+    /// The rule that they have proposed, if it is no message.
+    pub rule: Option<Rule>,
 }
 
 /// A conversation as listed in the sidebar.
@@ -85,8 +87,8 @@ pub struct Conversation {
     pub joined: bool,
     /// Newest message, if there is one.
     pub preview: Option<Preview>,
-    /// Messages by others and missed calls since this user last read the
-    /// conversation.
+    /// Messages and proposals by others and missed calls since this user last read
+    /// the conversation.
     pub unread: u32,
     /// How far this user has read.
     pub read_up_to: Timestamp,
@@ -322,7 +324,7 @@ impl Store {
             .db
             .prepare_cached(
                 "SELECT COUNT(*) FROM op LEFT JOIN state ON message = n
-                 WHERE conversation = ?1 AND time > ?2 AND kind > 0 AND kind IN (1, 3)
+                 WHERE conversation = ?1 AND time > ?2 AND kind > 0 AND kind IN (1, 3, 5)
                    AND author <> COALESCE(?3, 0) AND COALESCE(deleted, 0) = 0",
             )?
             .query_row(
@@ -362,8 +364,8 @@ impl Store {
             .db
             .prepare_cached(&format!(
                 "SELECT {ENTRY} FROM {FROM}
-                 WHERE op.conversation = ?1 AND op.kind > 0 AND op.kind = 1 AND op.time > ?2
-                   AND COALESCE(state.deleted, 0) = 0
+                 WHERE op.conversation = ?1 AND op.kind > 0 AND op.kind IN (1, 5)
+                   AND op.time > ?2 AND COALESCE(state.deleted, 0) = 0
                  ORDER BY op.time DESC LIMIT 1"
             ))?
             .query_row([conversation, cleared], Raw::read)
@@ -371,12 +373,17 @@ impl Store {
         let Some(raw) = newest else {
             return Ok(None);
         };
-        let message = raw.message().ok_or(StoreError::Damaged)?;
+        let rule = match Body::read(&raw.tail) {
+            Some(Body::Proposed { rule }) => Some(rule),
+            _ => None,
+        };
+        let message = raw.message().unwrap_or_default();
         Ok(Some(Preview {
             author: PeerId::from_bytes(raw.author),
             time: Timestamp::from_raw(raw.time as u64),
             text: excerpt(&message.text),
             attachments: message.attachments.len(),
+            rule,
         }))
     }
 
@@ -640,9 +647,7 @@ impl Store {
         // Counting votes means going through all of them, so that happens once.
         let mut proposals: HashMap<i64, Vec<Proposal>> = HashMap::new();
         for raw in all {
-            let is_proposal = raw.kind == kind::EVENT
-                && matches!(Body::read(&raw.tail), Some(Body::Proposed { .. }));
-            if is_proposal && !proposals.contains_key(&raw.conversation_row) {
+            if raw.kind == kind::PROPOSAL && !proposals.contains_key(&raw.conversation_row) {
                 let votes = votes::count(&self.db, raw.conversation_row, Timestamp::now())?;
                 proposals.insert(raw.conversation_row, votes);
             }

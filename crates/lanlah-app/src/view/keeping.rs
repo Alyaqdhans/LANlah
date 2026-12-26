@@ -1,0 +1,631 @@
+//! How conversations are kept: what holds them together, for how long, and how much room
+//! they take.
+
+use iced::widget::{Column, Space, container};
+use iced::{Bottom, Color, Fill, FillPortion, Length, Shrink};
+use jiff::ZonedDateTime;
+use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::wire::op::Rule;
+use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Outcome, Usage, Version};
+
+use super::connections::fact;
+use super::{COLUMN, Deed, details, entry, is_narrow, settings};
+use crate::app::chat::{Chat, Check};
+use crate::app::dialog;
+use crate::app::keeping::{self, Action};
+use crate::app::{App, Menu, Message};
+use crate::ui::braid::{self, Braid};
+use crate::ui::controls::{Side, choices_apart, icon_button, tip, word};
+use crate::ui::floating::Place;
+use crate::ui::i18n::{self, Counted, Phrase};
+use crate::ui::icon::Icon;
+use crate::ui::letter::Letter;
+use crate::ui::line::Line;
+use crate::ui::list::List;
+use crate::ui::markup;
+use crate::ui::theme::{DISPLAY, MONO, NAME, size};
+use crate::ui::tile::{Look, Tile};
+use crate::ui::wire::THIN;
+use crate::ui::{Element, Ui, filled, gap, icons};
+
+/// Width of the menu about a chain.
+const WIDTH: f32 = 468.0;
+/// Width of the letter of a conversation in the settings.
+const LETTER: f32 = 36.0;
+/// People whose latest knots are shown.
+const ROWS: usize = 7;
+/// What can be chosen for a single conversation.
+const TIMES: [Keep; 6] = [
+    Keep::Days(30),
+    Keep::Days(90),
+    Keep::Days(180),
+    Keep::Days(365),
+    Keep::Days(730),
+    Keep::Forever,
+];
+/// What can be chosen for all of them at once. There is less room for it.
+const FEW_TIMES: [Keep; 4] = [
+    Keep::Days(30),
+    Keep::Days(90),
+    Keep::Days(365),
+    Keep::Forever,
+];
+
+type Items<'a> = Vec<Element<'a, Message>>;
+
+// --- The details of a conversation ----------------------------------------------
+
+/// What there is to know about how a conversation is kept, as rows of the list.
+pub(super) fn rows<'a>(app: &'a App, chat: &Chat) -> [Element<'a, Message>; 2] {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let id = chat.info.id;
+    let insight = chat.insight.as_ref();
+    let is_broken = insight.is_some_and(|insight| !insight.chain.flaws.is_empty());
+    let length = insight.map(|insight| i18n::number(insight.chain.length));
+    let length: Option<Element<'a, Message>> = if is_broken {
+        Some(icons::TRIANGLE_ALERT.view(16.0, colors.bad).into())
+    } else {
+        length.map(|length| value(ui, length))
+    };
+    let time = insight.map(|insight| value(ui, keeping::keep(ui.lang, insight.keep)));
+    [
+        row(app, icons::LINK, Phrase::Chain, length, Menu::Chain(id)),
+        row(
+            app,
+            icons::CLOCK_FADING,
+            Phrase::KeepMessages,
+            time,
+            Menu::Keep(id),
+        ),
+    ]
+}
+
+fn value<'a>(ui: &Ui, text: String) -> Element<'a, Message> {
+    let line = Line::new(text).size(size::SMALL + 0.5);
+    line.color(ui.colors.muted).into()
+}
+
+/// A row that leads to a menu and says the most important thing in it.
+fn row<'a>(
+    app: &'a App,
+    icon: Icon,
+    label: Phrase,
+    value: Option<Element<'a, Message>>,
+    menu: Menu,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let icon = container(icon.view(18.0, ui.colors.muted)).center_x(COLUMN);
+    let label = Line::new(ui.say(label)).fill(ui.start());
+    let parts = [icon.into(), label.into()];
+    let row = ui.row(parts.into_iter().chain(value)).spacing(14.0);
+    let is_open = app.menu.as_ref().is_some_and(|(open, _)| *open == menu);
+    Tile::new(row, Look::row(&ui.colors))
+        .height(38.0)
+        .padding(ui.pad(0.0, 22.0, 0.0, 18.0))
+        .width(Fill)
+        .selected(is_open)
+        .on_press_at(move |area| Message::OpenMenu(menu.clone(), Place::Beside(area)))
+        .into()
+}
+
+// --- The chain -------------------------------------------------------------------
+
+/// Everything about what holds a conversation together.
+pub(super) fn chain(app: &App, id: ConversationId) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let title = Line::new(ui.say(Phrase::Chain))
+        .size(size::TITLE)
+        .font(DISPLAY)
+        .fill(ui.start());
+    let content = Column::new()
+        .push(container(title).padding([8.0, 20.0]))
+        .width(WIDTH);
+    let chat = app.chats.get(&id);
+    let Some((chat, insight)) = chat.and_then(|chat| Some((chat, chat.insight.as_ref()?))) else {
+        // It arrives in a moment.
+        return content.push(Space::new().height(320.0)).into();
+    };
+    let chain = &insight.chain;
+    let length = Line::new(i18n::number(chain.length))
+        .size(40.0)
+        .font(DISPLAY);
+    let what = Line::new(ui.say(Phrase::ChainLength))
+        .size(size::SMALL)
+        .color(ui.colors.muted);
+    let what = container(what).padding(ui.pad(0.0, 0.0, 7.0, 0.0));
+    let length = ui
+        .row([length.into(), what.into(), gap()])
+        .spacing(10.0)
+        .align_y(Bottom);
+    let (text, is_bad) = verdict(app, chain);
+    let color = if is_bad {
+        ui.colors.bad
+    } else {
+        ui.colors.muted
+    };
+    let head = Column::new()
+        .push(length)
+        .push(ui.paragraph(text, size::SMALL, color))
+        .push(Space::new().height(14.0))
+        .push(weave(app, chain))
+        .push(Space::new().height(10.0));
+    let facts = facts(ui, insight).into_iter();
+    let facts = facts.map(|(name, value)| fact(ui, name, value));
+    let page = Column::new()
+        .push(container(head).padding([0.0, 20.0]))
+        .extend(facts)
+        .push(Space::new().height(10.0))
+        .push(container(code(ui, chain)).padding(ui.pad(0.0, 14.0, 0.0, 20.0)))
+        .push(
+            container(check(app, id, chat.check))
+                .width(Fill)
+                .align_x(ui.start())
+                .padding([8.0, 20.0]),
+        );
+    let page = List::page(ui, 0, page).shrink();
+    let room = (app.height() - 96.0).max(200.0);
+    content.push(container(page).max_height(room)).into()
+}
+
+/// Whether the chain holds, and whether that is bad news.
+fn verdict(app: &App, chain: &Chain) -> (String, bool) {
+    let ui = &app.ui;
+    if let Some(flaw) = chain.flaws.first() {
+        let phrase = match flaw.doubt {
+            Doubt::Split => Phrase::ChainSplit,
+            Doubt::Backdated => Phrase::ChainBackdated,
+        };
+        let number = i18n::number(flaw.seq);
+        let text = i18n::tell(ui.lang, phrase, &app.name(flaw.author), &number);
+        return (text, true);
+    }
+    let phrase = if chain.expected > 0 {
+        Phrase::ChainWaits
+    } else if chain.unlinked > 0 {
+        Phrase::ChainPartly
+    } else {
+        Phrase::ChainWhole
+    };
+    (ui.say(phrase).to_owned(), false)
+}
+
+/// Everybody who has written lately, and where that begins. There is only room for so many
+/// people.
+fn latest(chain: &Chain) -> (Vec<PeerId>, usize) {
+    let mut people: Vec<PeerId> = Vec::new();
+    let mut first = chain.newest.len();
+    for (position, knot) in chain.newest.iter().enumerate().rev() {
+        if !people.contains(&knot.author) {
+            if people.len() == ROWS {
+                break;
+            }
+            people.push(knot.author);
+        }
+        first = position;
+    }
+    (people, first)
+}
+
+/// The knots from `first` on, in the rows of these people.
+fn knots(chain: &Chain, first: usize, people: &[PeerId]) -> Vec<braid::Knot> {
+    let knots = chain.newest[first..].iter().map(|knot| {
+        let row = people.iter().position(|peer| *peer == knot.author);
+        let names = knot.names.iter();
+        braid::Knot {
+            row: row.unwrap_or_default(),
+            names: names.filter_map(|name| name.checked_sub(first)).collect(),
+        }
+    });
+    knots.collect()
+}
+
+/// Shows how the latest entries are woven together.
+fn weave<'a>(app: &'a App, chain: &Chain) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let (mut people, first) = latest(chain);
+    // Nobody changes their place when somebody writes.
+    people.sort_by_cached_key(|peer| (app.name(*peer).to_lowercase(), *peer));
+    let knots = knots(chain, first, &people);
+    let rows = people.len();
+    let letters = people.into_iter().map(|peer| {
+        let name = app.name(peer);
+        let letter = Letter::person(ui, &name, 17.0).width(20.0).grounded();
+        let letter = container(letter).center_y(braid::ROW);
+        tip(ui, letter, name, Side::Top)
+    });
+    let braid = Braid::new(ui, knots, rows, ui.colors.raised);
+    ui.row([Column::with_children(letters).into(), braid.into()])
+        .spacing(12.0)
+        .into()
+}
+
+fn facts(ui: &Ui, insight: &Insight) -> Vec<(Phrase, String)> {
+    let chain = &insight.chain;
+    let number = |count| i18n::number(count);
+    let mut facts = vec![(Phrase::ChainHere, number(chain.kept))];
+    let others = [
+        (Phrase::ChainGone, chain.length.saturating_sub(chain.kept)),
+        (Phrase::ChainExpected, chain.expected),
+        (Phrase::ChainUnlinked, chain.unlinked),
+    ];
+    let others = others.into_iter().filter(|(_, count)| *count > 0);
+    facts.extend(others.map(|(name, count)| (name, number(count))));
+    if let Some(usage) = &insight.usage {
+        if let Some(since) = usage.since {
+            let day = i18n::day(ui.lang, &i18n::local(since), &ZonedDateTime::now());
+            facts.push((Phrase::OldestMessage, day));
+        }
+        facts.push((Phrase::RoomOnDisk, i18n::bytes(usage.bytes)));
+    }
+    facts
+}
+
+/// What two people can compare to know that they have the same.
+fn code<'a>(ui: &Ui, chain: &Chain) -> Element<'a, Message> {
+    let (pairs, _) = chain.code.as_chunks::<2>();
+    let groups = pairs.iter().map(|[a, b]| format!("{a:02x}{b:02x}"));
+    let groups: Vec<_> = groups.collect();
+    let code = groups.join(" ");
+    let hint = Line::new(ui.say(Phrase::ChainCode))
+        .size(size::SMALL)
+        .color(ui.colors.muted);
+    let shown = Line::new(i18n::isolate(&code)).font(MONO);
+    let copy = icon_button(ui, icons::COPY, 32.0).on_press(Message::Copy(code));
+    let texts = Column::new()
+        .push(hint.fill(ui.start()))
+        .push(shown.fill(ui.start()));
+    ui.row([texts.into(), tip(ui, copy, ui.say(Phrase::Copy), Side::Top)])
+        .spacing(10.0)
+        .into()
+}
+
+/// Goes through everything again, and says what has come of it.
+fn check<'a>(app: &App, id: ConversationId, check: Option<Check>) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let ask = word(
+        ui,
+        ui.say(Phrase::CheckAll),
+        Some(Message::Keeping(Action::Check(id))),
+    );
+    let (icon, text) = match check {
+        None => return ask.into(),
+        Some(Check::Running) => {
+            let text = Line::new(ui.say(Phrase::Checking)).color(colors.muted);
+            return container(text.fill(ui.start())).center_y(36.0).into();
+        }
+        Some(Check::Done(audit)) if audit.is_whole() => {
+            let count = i18n::number(audit.checked);
+            let text = i18n::tell(ui.lang, Phrase::AuditWhole, &count, "");
+            (icons::SHIELD_CHECK.view(18.0, colors.good), text)
+        }
+        Some(Check::Done(audit)) => {
+            let count = i18n::number(audit.forged + audit.missing + audit.broken);
+            let text = i18n::tell(ui.lang, Phrase::AuditBroken, &count, "");
+            (icons::TRIANGLE_ALERT.view(18.0, colors.bad), text)
+        }
+    };
+    let text = ui.paragraph(text, size::SMALL + 0.5, colors.ink);
+    container(ui.row([icon.into(), text.into()]).spacing(12.0))
+        .center_y(Shrink)
+        .padding([8.0, 0.0])
+        .into()
+}
+
+// --- For how long ------------------------------------------------------------------
+
+/// What holds for a conversation if the user decides nothing about it, and why.
+fn usual(app: &App, insight: &Insight) -> (Phrase, Keep) {
+    match (app.settings.storage.keep, insight.rules.keep) {
+        (Some(keep), _) => (Phrase::AsInSettings, keep),
+        (None, Some(keep)) => (Phrase::AsAgreedShort, keep),
+        (None, None) => (Phrase::AsUsual, Keep::USUAL),
+    }
+}
+
+/// For how long messages of a conversation are kept on this computer, and what the group
+/// thinks about that.
+pub(super) fn times(app: &App, id: ConversationId) -> Items<'_> {
+    let ui = &app.ui;
+    let Some(chat) = app.chats.get(&id) else {
+        return Vec::new();
+    };
+    let Some(insight) = &chat.insight else {
+        return Vec::new();
+    };
+    let own = insight.own_keep;
+    let choice = |label: &str, value: Option<String>, keep: Option<Keep>| {
+        let color = if keep == own {
+            ui.colors.line
+        } else {
+            Color::TRANSPARENT
+        };
+        let mark = container(icons::CHECK.view(18.0, color)).center_x(22.0);
+        let label = Line::new(label).fill(ui.start());
+        let value = value.map(|text| self::value(ui, text));
+        let row = [mark.into(), label.into()].into_iter().chain(value);
+        Tile::new(ui.row(row).spacing(12.0), Look::row(&ui.colors))
+            .height(38.0)
+            .padding([0.0, 18.0])
+            .width(Fill)
+            .on_press(Message::Keeping(Action::Keep(id, keep)))
+            .into()
+    };
+    let (reason, keep) = usual(app, insight);
+    let title = Line::new(ui.say(Phrase::KeepMessages))
+        .size(size::SMALL)
+        .color(ui.colors.muted)
+        .fill(ui.start());
+    let usual = keeping::keep(ui.lang, keep);
+    let mut items: Items<'_> = vec![
+        container(title).padding([6.0, 18.0]).into(),
+        choice(ui.say(reason), Some(usual), None),
+    ];
+    let mut times = TIMES.to_vec();
+    // Somebody may have written something else into the settings.
+    times.extend(own.filter(|own| !TIMES.contains(own)));
+    items.extend(times.into_iter().map(|time| {
+        let label = keeping::keep(ui.lang, time);
+        choice(&label, None, Some(time))
+    }));
+    let is_group = matches!(chat.info.kind, Kind::Group { .. });
+    if is_group && chat.info.joined {
+        items.push(Space::new().height(10.0).into());
+        items.push(suggestion(ui, insight));
+    }
+    if app.form.is_some() {
+        items.push(Space::new().height(10.0).into());
+        items.push(details::clear(&chat.info).in_menu(ui));
+    }
+    items
+}
+
+/// Leads to the vote that is going on, or to a new proposal.
+fn suggestion<'a>(ui: &Ui, insight: &Insight) -> Element<'a, Message> {
+    let open = insight.proposals.iter().rev().find(|proposal| {
+        proposal.outcome == Outcome::Open && matches!(proposal.rule, Rule::Keep(_))
+    });
+    if let Some(open) = open
+        && let Rule::Keep(days) = open.rule
+    {
+        let time = keeping::keep(ui.lang, days.map_or(Keep::Forever, Keep::Days));
+        let label = ui.say(Phrase::VoteOn).replace("{a}", &time.to_lowercase());
+        let icon = icons::VOTE.view(18.0, ui.colors.line);
+        return entry(ui, icon, &label, ui.colors.ink)
+            .on_press(Message::OpenAt(insight.conversation, open.id, open.time))
+            .into();
+    }
+    let ask = Message::Dialog(dialog::Action::Propose(insight.conversation));
+    Deed::new(icons::VOTE, Phrase::ProposeRule, ask).in_menu(ui)
+}
+
+/// Lets the user pick what to propose to a group. `current` is what holds now.
+pub(super) fn proposals<'a>(ui: &Ui, chosen: Option<Keep>, current: Keep) -> Element<'a, Message> {
+    let colors = &ui.colors;
+    let rows = TIMES.into_iter().map(|time| {
+        let label = Line::new(keeping::keep(ui.lang, time))
+            .font(NAME)
+            .fill(ui.start());
+        if time == current {
+            // Nobody has to vote on what holds already.
+            let now = value(ui, ui.say(Phrase::Now).to_owned());
+            let row = ui.row([label.color(colors.muted).into(), now]);
+            return row.height(44.0).padding([0.0, 28.0]).into();
+        }
+        let (mark, color) = if chosen == Some(time) {
+            (colors.line, colors.line)
+        } else {
+            (Color::TRANSPARENT, colors.ink)
+        };
+        let mark = icons::CHECK.view(21.0, mark);
+        let parts = [label.color(color).into(), mark.into()];
+        Tile::new(ui.row(parts).spacing(12.0), Look::row(colors))
+            .height(44.0)
+            .padding([0.0, 28.0])
+            .width(Fill)
+            .on_press(Message::Dialog(dialog::Action::Keep(time)))
+            .into()
+    });
+    Column::with_children(rows).into()
+}
+
+// --- What it said before -------------------------------------------------------------
+
+/// What a message has said until now, the newest text first.
+pub(super) fn versions(app: &App, message: OpId) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let title = Line::new(ui.say(Phrase::EarlierVersions))
+        .size(size::TITLE)
+        .font(DISPLAY)
+        .fill(ui.start());
+    let content = Column::new()
+        .push(container(title).padding([8.0, 20.0]))
+        .width(380.0);
+    let known = app.keeping.versions.as_ref();
+    let Some((_, versions)) = known.filter(|(id, _)| *id == message) else {
+        return content.push(Space::new().height(60.0)).into();
+    };
+    let now = ZonedDateTime::now();
+    // The last one is what it says today, which is there to be seen already.
+    let earlier = versions.iter().rev().skip(1).zip(0..);
+    let rows: Vec<_> = earlier
+        .map(|(version, key)| (key, version_row(app, version, &now)))
+        .collect();
+    let list = List::new(ui, rows).shrink();
+    content.push(container(list).max_height(380.0)).into()
+}
+
+fn version_row<'a>(app: &App, version: &Version, now: &ZonedDateTime) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let time = i18n::moment(ui.lang, ui.clock, &i18n::local(version.time), now);
+    let time = Line::new(time).size(size::TINY).color(ui.colors.muted);
+    let text = markup::plain(&version.text);
+    let content = Column::new().push(time.fill(ui.start())).push(ui.paragraph(
+        text,
+        size::BODY,
+        ui.colors.ink,
+    ));
+    container(content).padding([7.0, 20.0]).width(Fill).into()
+}
+
+// --- The settings ------------------------------------------------------------------------
+
+/// How much room everything takes, and for how long it is kept.
+pub(super) fn page(app: &App) -> settings::Sections<'_> {
+    let ui = &app.ui;
+    let stored = app.keeping.stored.as_ref();
+    let sum = stored.map_or_else(|| "…".to_owned(), |stored| i18n::bytes(stored.size));
+    let sum = Line::new(sum).size(54.0).font(DISPLAY).fill(ui.start());
+
+    let own = app.settings.storage.keep;
+    let choice = |label: String, keep: Option<Keep>| {
+        let message = Message::Keeping(Action::KeepAll(keep));
+        (label, own == keep, message)
+    };
+    let mut times = FEW_TIMES.to_vec();
+    times.extend(own.filter(|own| !FEW_TIMES.contains(own)));
+    let times = times.into_iter().map(|time| {
+        let label = keeping::keep(ui.lang, time);
+        choice(label, Some(time))
+    });
+    let agreed = choice(ui.say(Phrase::AsAgreedShort).to_owned(), None);
+    // All of them have to fit into the smallest window.
+    let spacing = if is_narrow(app) { 15.0 } else { 24.0 };
+    let times = choices_apart(ui, spacing, [agreed].into_iter().chain(times));
+    let hint = if own.is_none() {
+        Phrase::AsAgreedHint
+    } else {
+        Phrase::KeepMessagesHint
+    };
+    let title = settings::texts(ui, ui.say(Phrase::KeepMessages), Some(ui.say(hint)));
+    let times = Column::new()
+        .push(title)
+        .push(times)
+        .spacing(6.0)
+        .align_x(ui.start());
+
+    let folder = app.paths.data().display().to_string();
+    let open = word(
+        ui,
+        ui.say(Phrase::OpenFolder),
+        Some(Message::OpenDataFolder),
+    );
+    let folder = settings::texts(
+        ui,
+        ui.say(Phrase::DataFolder),
+        Some(&i18n::isolate(&folder)),
+    );
+    let mut sections: settings::Sections<'_> = vec![
+        sum.into(),
+        ui.hint(Phrase::StorageText).into(),
+        Space::new().height(20.0).into(),
+        settings::spaced(times),
+        settings::spaced(ui.row([folder, open.into()]).spacing(24.0)),
+    ];
+    let usage = stored.map_or(&[][..], |stored| &stored.usage);
+    if !usage.is_empty() {
+        let hint = Some(Phrase::EveryConversationHint);
+        sections.push(settings::heading(ui, Phrase::EveryConversation, hint));
+        let most = usage.iter().map(|usage| usage.bytes).max().unwrap_or(1);
+        let known = usage
+            .iter()
+            .filter_map(|usage| Some((usage, app.chats.get(&usage.conversation)?)));
+        sections.extend(known.map(|(usage, chat)| conversation(app, chat, usage, most)));
+    }
+    sections
+}
+
+/// A conversation on a line that is as long as the room it takes.
+fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let id = chat.info.id;
+    let count = Counted::Messages.say(ui.lang, usage.messages as usize);
+    let count = match usage.since {
+        Some(since) => {
+            let since = i18n::day_within(ui.lang, &i18n::local(since), &ZonedDateTime::now());
+            i18n::tell(ui.lang, Phrase::NewSince, &count, &since)
+        }
+        None => count,
+    };
+    let name = Line::new(app.conversation_name(&chat.info)).font(NAME);
+    let about = Line::new(count).size(size::SMALL).color(colors.muted);
+    let texts = Column::new()
+        .push(name.fill(ui.start()))
+        .push(about.fill(ui.start()));
+    // It always stands on that line, whether or not anybody is there.
+    let letter = match &chat.info.kind {
+        Kind::Direct(peer) => Letter::person(ui, &app.name(*peer), 30.0),
+        Kind::Group { name, emblem, .. } => Letter::group(ui, name, emblem, 30.0),
+    };
+    let letter = container(letter.width(LETTER).grounded())
+        .height(Fill)
+        .align_y(Bottom)
+        .padding(iced::Padding::ZERO.bottom(4.0));
+    let bytes = Line::new(i18n::bytes(usage.bytes)).color(colors.muted);
+    let row = ui
+        .row([letter.into(), texts.into(), bytes.into()])
+        .spacing(14.0)
+        .height(Fill);
+    let share = (usage.bytes * 1000 / most.max(1)).clamp(1, 999) as u16;
+    let line = |width: Length| {
+        let line = container(Space::new().width(Fill).height(THIN));
+        Element::from(line.style(filled(colors.line)).width(width))
+    };
+    let rest = Space::new().width(FillPortion(1000 - share));
+    let line = ui.row([line(LETTER.into()), line(FillPortion(share)), rest.into()]);
+    let is_open = matches!(app.menu, Some((Menu::Keep(open), _)) if open == id);
+    let tile = Tile::new(row, Look::row(colors))
+        .height(54.0)
+        .width(Fill)
+        .selected(is_open)
+        .on_press_at(move |area| Message::OpenMenu(Menu::Keep(id), Place::Beside(area)));
+    Column::new().push(tile).push(line).width(Fill).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use lanlah_engine::Knot;
+    use lanlah_engine::wire::op::Timestamp;
+
+    use super::*;
+
+    fn knot(author: u8, names: &[usize]) -> Knot {
+        Knot {
+            author: PeerId::from_bytes([author; 32]),
+            time: Timestamp::default(),
+            names: names.to_vec(),
+        }
+    }
+
+    #[test]
+    fn only_as_many_people_are_woven_together_as_fit() {
+        let chain = |newest| Chain {
+            length: 0,
+            kept: 0,
+            unlinked: 0,
+            expected: 0,
+            flaws: Vec::new(),
+            code: [0; 8],
+            newest,
+        };
+        let two = chain(vec![knot(1, &[]), knot(2, &[0]), knot(1, &[0, 1])]);
+        let (people, first) = latest(&two);
+        assert_eq!((people.len(), first), (2, 0));
+        let woven = knots(&two, first, &[1, 2].map(|n| PeerId::from_bytes([n; 32])));
+        let rows: Vec<_> = woven.iter().map(|knot| knot.row).collect();
+        assert_eq!(rows, [0, 1, 0]);
+        assert_eq!(woven[2].names, [0, 1]);
+
+        // Everybody has written once, each of them after the one before.
+        let many = (0..20_u8).map(|n| knot(n, &[usize::from(n).saturating_sub(1)]));
+        let many = chain(many.collect());
+        let (people, first) = latest(&many);
+        assert_eq!((people.len(), first), (ROWS, 20 - ROWS));
+        let woven = knots(&many, first, &people);
+        assert_eq!(woven[0].names, [0_usize; 0], "the one before is not shown");
+        assert_eq!(woven[1].names, [0]);
+        assert_eq!(latest(&chain(Vec::new())), (Vec::new(), 0));
+    }
+}

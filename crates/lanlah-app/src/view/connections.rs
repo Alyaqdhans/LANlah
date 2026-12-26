@@ -23,7 +23,7 @@ use crate::ui::theme::{DISPLAY, LOUD, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::trace::{self, Trace};
 use crate::ui::wire::THIN;
-use crate::ui::{Element, Ui, filled, icons};
+use crate::ui::{Element, Ui, filled, gap, icons};
 
 /// Width of both menus.
 const WIDTH: f32 = 468.0;
@@ -293,7 +293,7 @@ pub(super) fn one(app: &App, peer: PeerId) -> Element<'_, Message> {
         .color(ui.colors.muted);
     let what = container(what).padding(ui.pad(0.0, 0.0, 7.0, 0.0));
     let now = ui
-        .row([time.into(), what.into()])
+        .row([time.into(), what.into(), gap()])
         .spacing(10.0)
         .align_y(Bottom);
     let verdict = judge(&past);
@@ -387,7 +387,7 @@ fn curve<'a>(ui: &Ui, record: &Arc<Record>, past: &Past) -> Element<'a, Message>
 }
 
 /// A number with its name.
-fn fact<'a>(ui: &Ui, name: Phrase, value: String) -> Element<'a, Message> {
+pub(super) fn fact<'a>(ui: &Ui, name: Phrase, value: String) -> Element<'a, Message> {
     let name = Line::new(ui.say(name))
         .size(size::SMALL)
         .color(ui.colors.muted);

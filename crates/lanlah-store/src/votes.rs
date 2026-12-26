@@ -4,7 +4,7 @@
 //! the operations alone, so everybody comes to the same result, no matter in which order
 //! they have heard of the votes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Body, Rule, Timestamp, VOTING};
@@ -43,17 +43,23 @@ pub struct Proposal {
     pub agree: Vec<PeerId>,
     /// Who does not.
     pub disagree: Vec<PeerId>,
-    /// How many people could vote.
-    pub voters: usize,
+    /// Who could vote as well, but has not done so.
+    pub undecided: Vec<PeerId>,
     /// How it has ended.
     pub outcome: Outcome,
 }
 
 impl Proposal {
+    /// How many people can vote.
+    #[must_use]
+    pub const fn voters(&self) -> usize {
+        self.agree.len() + self.disagree.len() + self.undecided.len()
+    }
+
     /// How many have to agree.
     #[must_use]
     pub const fn needed(&self) -> usize {
-        self.voters / 2 + 1
+        self.voters() / 2 + 1
     }
 }
 
@@ -74,12 +80,12 @@ pub(crate) fn count(db: &Connection, conversation: i64, now: Timestamp) -> Resul
     let ops: Vec<Fields> = db
         .prepare_cached(
             "SELECT op.id, peer.id, op.time, op.tail FROM op JOIN peer ON peer.n = op.author
-             WHERE conversation = ?1 AND kind IN (2, -1) ORDER BY time, peer.id, seq",
+             WHERE conversation = ?1 AND kind IN (2, 5, -1) ORDER BY time, peer.id, seq",
         )?
         .query_map([conversation], |row| row.try_into())?
         .collect::<Result<_, _>>()?;
     let mut members: BTreeSet<PeerId> = BTreeSet::new();
-    let mut proposals: Vec<(Proposal, BTreeSet<PeerId>, BTreeMap<PeerId, bool>)> = Vec::new();
+    let mut proposals: Vec<Proposal> = Vec::new();
     for (id, author, time, tail) in ops {
         let Some(body) = Body::read(&tail) else {
             continue;
@@ -106,48 +112,60 @@ pub(crate) fn count(db: &Connection, conversation: i64, now: Timestamp) -> Resul
                     ends,
                     agree: Vec::new(),
                     disagree: Vec::new(),
-                    voters: members.len(),
+                    undecided: members.iter().copied().collect(),
                     outcome: Outcome::Open,
                 };
-                let votes = BTreeMap::from([(author, true)]);
-                settle(&mut proposal, &votes, time);
-                proposals.push((proposal, members.clone(), votes));
+                vote(&mut proposal, author, true, time);
+                proposals.push(proposal);
             }
             Body::Voted { target, agrees } => {
-                let mut all = proposals.iter_mut();
-                let voted = all.find(|(proposal, ..)| proposal.id == target);
-                if let Some((proposal, voters, votes)) = voted
+                let voted = proposals.iter_mut().find(|proposal| proposal.id == target);
+                if let Some(proposal) = voted
                     && proposal.outcome == Outcome::Open
                     && time <= proposal.ends
-                    && voters.contains(&author)
                 {
-                    votes.insert(author, agrees);
-                    settle(proposal, votes, time);
+                    vote(proposal, author, agrees, time);
                 }
             }
             _ => {}
         }
     }
-    let proposals = proposals.into_iter().map(|(mut proposal, ..)| {
+    for proposal in &mut proposals {
         if proposal.outcome == Outcome::Open && now > proposal.ends {
             proposal.outcome = Outcome::Expired;
         }
-        proposal
-    });
-    Ok(proposals.collect())
+    }
+    Ok(proposals)
 }
 
-/// Finds out whether it is decided.
-fn settle(proposal: &mut Proposal, votes: &BTreeMap<PeerId, bool>, time: Timestamp) {
-    let who = |wanted: bool| {
-        let votes = votes.iter().filter(|(_, agrees)| **agrees == wanted);
-        votes.map(|(peer, _)| *peer).collect::<Vec<_>>()
-    };
-    (proposal.agree, proposal.disagree) = (who(true), who(false));
+/// Counts a vote, and finds out whether that decides it. Whoever was not a member when it was
+/// proposed has none.
+fn vote(proposal: &mut Proposal, voter: PeerId, agrees: bool, time: Timestamp) {
+    let sides = [
+        &mut proposal.agree,
+        &mut proposal.disagree,
+        &mut proposal.undecided,
+    ];
+    let mut may_vote = false;
+    for side in sides {
+        if let Some(position) = side.iter().position(|peer| *peer == voter) {
+            side.remove(position);
+            may_vote = true;
+        }
+    }
+    if !may_vote {
+        return;
+    }
+    // Whoever votes stands behind those who have done so before.
+    if agrees {
+        proposal.agree.push(voter);
+    } else {
+        proposal.disagree.push(voter);
+    }
     let needed = proposal.needed();
     if proposal.agree.len() >= needed {
         proposal.outcome = Outcome::Accepted(time);
-    } else if proposal.voters - proposal.disagree.len().min(proposal.voters) < needed {
+    } else if proposal.voters() - proposal.disagree.len() < needed {
         proposal.outcome = Outcome::Rejected;
     }
 }

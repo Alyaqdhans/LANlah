@@ -8,9 +8,12 @@
 //! are spoken to or called. Whoever sends them a 📞 or asks "Shall we talk?" is
 //! called, or finds them in the voice of the group. With a 📺 or "Show us!", two of
 //! them show something there. A 📝 or "What is the plan?" gets an answer that uses all
-//! of Markdown. Everything they know is kept in the folder. With the name of a network,
-//! they stay away from all others; the first line they print does the same for the
-//! settings of the application.
+//! of Markdown. In their group, one of them proposes a rule, and the newcomer decides about
+//! it. After a 📚 or "Keep writing!", they write a lot as soon as whoever asked for it is
+//! gone, so that there is something to catch up with; every further 📚 means as much again.
+//! Everything they know is kept in the
+//! folder. With the name of a network, they stay away from all others; the first line they
+//! print does the same for the settings of the application.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
@@ -20,6 +23,7 @@ use std::time::Duration;
 
 use lanlah_engine::settings::{Activation, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{Command, Content, Engine, Event, Hardware, Kind, Paths};
 use lanlah_engine::{Scene, Surroundings, Target, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -66,7 +70,7 @@ const CAST: [Character; 4] = [
 /// Who says what in the group, and which line is an answer to which.
 const TALK: [(usize, &str, Option<usize>); 12] = [
     (0, "Alright, who is in for Friday?", None),
-    (2, "me obviously", None),
+    (2, "me obviosly", None),
     (1, "أنا معكم، لكن بعد الساعة ٨", None),
     (
         3,
@@ -145,6 +149,9 @@ All of it is [on GitHub](https://github.com/Alyaqdhans/LANlah) :coffee:",
 > من يخسر يحضر القهوة.",
 ];
 
+/// Messages they write for each 📚 while somebody is away.
+const MEANWHILE: usize = 3000;
+
 struct Actor {
     character: &'static Character,
     engine: Engine,
@@ -202,10 +209,42 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// What somebody else wants from them.
+#[derive(Clone, Copy)]
+enum Wish {
+    /// An answer.
+    Hear,
+    Talk,
+    Watch,
+    /// To know the plan.
+    Know,
+    /// Something to catch up with: so many messages.
+    Miss(usize),
+}
+
+impl Wish {
+    fn of(text: &str) -> Self {
+        let says = |emoji: char, sentence: &str| text.contains(emoji) || text == sentence;
+        if says('📚', "Keep writing!") {
+            Self::Miss(text.matches('📚').count().max(1) * MEANWHILE)
+        } else if says('📞', "Shall we talk?") {
+            Self::Talk
+        } else if says('📺', "Show us!") {
+            Self::Watch
+        } else if says('📝', "What is the plan?") {
+            Self::Know
+        } else {
+            Self::Hear
+        }
+    }
+}
+
 async fn perform(mut company: Vec<Actor>) {
     let everybody: HashSet<PeerId> = company.iter().map(|actor| actor.me).collect();
     let mut greeted = HashSet::new();
     let mut turn = 0;
+    // Where a lot has to be written, how much, and who has to be gone first.
+    let mut meanwhile: Option<(ConversationId, usize, PeerId)> = None;
     loop {
         for index in 0..company.len() {
             while let Ok(event) = company[index].events.try_recv() {
@@ -221,62 +260,50 @@ async fn perform(mut company: Vec<Actor>) {
                             play(&mut company, person.id).await;
                         }
                     }
+                    Event::Person(person) if person.connection.is_none() => {
+                        let gone = meanwhile.take_if(|(.., reader)| *reader == person.id);
+                        if let Some((conversation, count, _)) = gone {
+                            write_a_lot(&company, conversation, count).await;
+                        }
+                    }
                     Event::Entries {
                         conversation,
                         added,
                         ..
                     } => {
-                        let is_invited = added.iter().any(|entry| {
-                            !everybody.contains(&entry.author)
-                                && matches!(&entry.content, Content::Message { text, .. }
-                                    if text.contains('📞') || text == "Shall we talk?")
-                        });
-                        let is_direct = greeted.iter().any(|(_, peer)| {
-                            conversation == ConversationId::direct(company[index].me, *peer)
-                        });
-                        // One of them prefers to listen from afar.
-                        if is_invited && (is_direct || index != company.len() - 1) {
-                            let actor = &company[index];
-                            sleep(Duration::from_millis(250)).await;
-                            actor.engine.send(Command::JoinVoice(conversation));
-                            continue;
-                        }
-                        // Two of them have something to show to whoever asks.
-                        let is_curious = added.iter().any(|entry| {
-                            !everybody.contains(&entry.author)
-                                && matches!(&entry.content, Content::Message { text, .. }
-                                    if text.contains('📺') || text == "Show us!")
-                        });
-                        if is_curious {
-                            if index < 2 {
-                                let target = Target::Scenery(Scene {
-                                    seed: index as u32,
-                                    ..Scene::default()
-                                });
-                                let show = Command::StartShow(target);
-                                company[index].engine.send(show);
+                        let wish = added.iter().find_map(|entry| match &entry.content {
+                            Content::Message { text, .. } if !everybody.contains(&entry.author) => {
+                                Some((Wish::of(text), entry.author))
                             }
-                            continue;
-                        }
-                        let wants_plan = added.iter().any(|entry| {
-                            !everybody.contains(&entry.author)
-                                && matches!(&entry.content, Content::Message { text, .. }
-                                    if text.contains('📝') || text == "What is the plan?")
-                        });
-                        if wants_plan {
-                            if let Some(plan) = PLANS.get(index) {
-                                sleep(Duration::from_millis(150)).await;
-                                company[index].engine.send(post(conversation, plan, None));
-                            }
-                            continue;
-                        }
-                        let is_question = added.iter().any(|entry| {
-                            matches!(entry.content, Content::Message { .. })
-                                && !everybody.contains(&entry.author)
+                            _ => None,
                         });
                         turn += 1;
-                        if is_question && (is_direct || turn % company.len() == index) {
-                            answer(&company[index], conversation, turn).await;
+                        let Some((wish, reader)) = wish else {
+                            continue;
+                        };
+                        if let Wish::Miss(count) = wish {
+                            meanwhile = Some((conversation, count, reader));
+                        }
+                        let actor = &company[index];
+                        let is_direct = conversation == ConversationId::direct(actor.me, reader);
+                        let has_turn = is_direct || turn % company.len() == index;
+                        // One of them prefers to listen from afar.
+                        let is_shy = index == company.len() - 1 && !is_direct;
+                        match wish {
+                            Wish::Hear if has_turn => answer(actor, conversation, turn).await,
+                            Wish::Talk if !is_shy => {
+                                sleep(Duration::from_millis(250)).await;
+                                actor.engine.send(Command::JoinVoice(conversation));
+                            }
+                            // Two of them have something to show.
+                            Wish::Watch if index < 2 => show(actor, index as u32),
+                            Wish::Know => {
+                                if let Some(plan) = PLANS.get(index) {
+                                    sleep(Duration::from_millis(150)).await;
+                                    actor.engine.send(post(conversation, plan, None));
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     Event::Voices(voices) => {
@@ -293,6 +320,14 @@ async fn perform(mut company: Vec<Actor>) {
         }
         sleep(Duration::from_millis(50)).await;
     }
+}
+
+fn show(actor: &Actor, seed: u32) {
+    let target = Target::Scenery(Scene {
+        seed,
+        ..Scene::default()
+    });
+    actor.engine.send(Command::StartShow(target));
 }
 
 async fn greet(actor: &Actor, peer: PeerId) {
@@ -319,6 +354,19 @@ async fn answer(actor: &Actor, conversation: ConversationId, turn: usize) {
     actor
         .engine
         .send(post(conversation, answers[turn % answers.len()], None));
+}
+
+/// Goes on without the newcomer.
+async fn write_a_lot(company: &[Actor], conversation: ConversationId, count: usize) {
+    for number in 0..count {
+        let actor = &company[number % company.len()];
+        let line = TALK[number % TALK.len()].1;
+        let text = format!("{line} ({number})");
+        actor.engine.send(post(conversation, &text, None));
+        if number % 100 == 0 {
+            sleep(Duration::from_millis(5)).await;
+        }
+    }
 }
 
 /// Starts a group with the newcomer and performs the conversation.
@@ -383,4 +431,32 @@ async fn play(company: &mut [Actor], newcomer: PeerId) {
         });
     }
     company[0].engine.send(Command::Pin(group, lines[5], true));
+    let corrected = Command::Edit(group, lines[1], "me obviously".to_owned());
+    company[2].engine.send(corrected);
+    vote(company, group).await;
+}
+
+/// One of them proposes a rule. Two agree, one does not, and one has not made up her mind.
+async fn vote(company: &mut [Actor], conversation: ConversationId) {
+    let rule = Rule::Keep(Some(180));
+    let proposal = Command::Propose(conversation, rule);
+    company[0].engine.send(proposal);
+    for (index, agrees) in [(2, true), (3, false)] {
+        let actor = &mut company[index];
+        while let Some(event) = actor.events.recv().await {
+            let Event::Entries { added, .. } = event else {
+                continue;
+            };
+            let mut added = added.iter();
+            let proposal = added.find(|entry| matches!(entry.content, Content::Proposal(_)));
+            if let Some(proposal) = proposal {
+                actor.engine.send(Command::Vote {
+                    conversation,
+                    proposal: proposal.id,
+                    agrees,
+                });
+                break;
+            }
+        }
+    }
 }
