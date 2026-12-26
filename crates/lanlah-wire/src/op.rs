@@ -26,7 +26,7 @@ pub const MAX_ATTACHMENTS: usize = 10;
 pub const MAX_MEMBERS: usize = 100;
 /// Longest file name, in characters.
 pub const MAX_FILE_NAME: usize = 255;
-/// Largest inline image preview, in bytes.
+/// Largest preview of an image that is part of a message, in bytes.
 pub const MAX_PREVIEW: usize = 1_024;
 
 /// Bits of a [`Timestamp`] reserved for ordering within one millisecond.
@@ -89,8 +89,48 @@ impl Timestamp {
     }
 }
 
+/// The small version of a picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Miniature {
+    /// Hash of its content.
+    pub hash: BlobHash,
+    /// Size in bytes.
+    pub size: u32,
+}
+
+/// What can be shown of a picture before it has arrived. It is what the `preview` of an
+/// [image](Media::Image) contains.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Glimpse {
+    /// Its colours, as a [ThumbHash](https://evanw.github.io/thumbhash/).
+    #[serde(with = "serde_bytes")]
+    pub blur: Vec<u8>,
+    /// A small version, which is fetched on its own.
+    pub miniature: Option<Miniature>,
+    /// Whether it moves.
+    pub is_animated: bool,
+}
+
+impl Glimpse {
+    /// Writes it down.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: it is plain data.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        postcard::to_stdvec(self).expect("a glimpse is plain data")
+    }
+
+    /// Reads it. Whatever cannot be read shows nothing.
+    #[must_use]
+    pub fn decode(preview: &[u8]) -> Self {
+        postcard::from_bytes(preview).unwrap_or_default()
+    }
+}
+
 /// What kind of file an attachment is, with enough detail to lay it out before
-/// its content has arrived.
+/// its content has arrived. New variants are only ever added at the end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Media {
     /// Any file without a preview.
@@ -101,7 +141,7 @@ pub enum Media {
         width: u32,
         /// Height in pixels.
         height: u32,
-        /// A tiny encoded placeholder, possibly empty.
+        /// An encoded [`Glimpse`], possibly empty.
         #[serde(with = "serde_bytes")]
         preview: Vec<u8>,
     },
@@ -110,16 +150,21 @@ pub enum Media {
         /// Length in milliseconds.
         duration_ms: u32,
     },
+    /// A folder with everything in it.
+    Folder {
+        /// Number of files, including those in folders inside.
+        files: u32,
+    },
 }
 
 /// A file offered with a message. The content is fetched separately, by hash.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Attachment {
-    /// Hash of the content.
+    /// Hash of the content. For a folder, that of its [listing](crate::file::Listing).
     pub hash: BlobHash,
     /// File name as shown to people.
     pub name: String,
-    /// Size in bytes.
+    /// Size in bytes. For a folder, that of all files in it.
     pub size: u64,
     /// Kind of content.
     pub media: Media,
@@ -254,7 +299,7 @@ impl Body {
                             && text(&file.name, MAX_FILE_NAME)
                             && match &file.media {
                                 Media::Image { preview, .. } => preview.len() <= MAX_PREVIEW,
-                                Media::File | Media::Audio { .. } => true,
+                                Media::File | Media::Audio { .. } | Media::Folder { .. } => true,
                             }
                     })
             }
@@ -500,6 +545,23 @@ mod tests {
             &identity,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn glimpses_fit_into_a_message() {
+        let glimpse = Glimpse {
+            blur: vec![7; 25],
+            miniature: Some(Miniature {
+                hash: BlobHash::of(b"small"),
+                size: 90_000,
+            }),
+            is_animated: true,
+        };
+        let preview = glimpse.encode();
+        assert!(preview.len() < MAX_PREVIEW / 8, "{} bytes", preview.len());
+        assert_eq!(Glimpse::decode(&preview), glimpse);
+        assert_eq!(Glimpse::decode(&[]), Glimpse::default());
+        assert_eq!(Glimpse::decode(&[200, 1]), Glimpse::default());
     }
 
     #[test]

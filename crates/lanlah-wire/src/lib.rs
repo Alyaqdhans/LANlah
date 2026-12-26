@@ -11,12 +11,15 @@
 //! - [`sound`]: pieces of voices and of what a show sounds like, which travel next
 //!   to the control stream.
 //! - [`show`]: captions for the pictures of screens that somebody shares.
+//! - [`file`]: how files are cut into parts that can be checked on their own, listed
+//!   and asked for.
 //!
 //! Everything is encoded with [`postcard`]. Enums only ever grow at the end, and
 //! a peer that cannot decode a message skips it, so older and newer versions can
 //! talk to each other.
 
 pub mod control;
+pub mod file;
 pub mod frame;
 pub mod id;
 pub mod identity;

@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::file::{AttachmentId, Held};
 use crate::id::{BlobHash, ConversationId, PeerId};
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
 use crate::show::Codecs;
@@ -200,6 +201,16 @@ pub enum Control {
     /// The sender has missed pictures of this show and needs one that does not
     /// build on them.
     Refresh(u32),
+    /// All attachments that the sender still needs something of. Whoever has some of
+    /// it answers with `Holds`, and again whenever they have more.
+    Seek(Vec<AttachmentId>),
+    /// What the sender has of an attachment that the receiver looks for.
+    Holds {
+        /// The attachment.
+        of: AttachmentId,
+        /// What they have of it.
+        parts: Held,
+    },
 }
 
 /// Strips control characters, trims and shortens user-provided text.

@@ -84,6 +84,12 @@ identifier!(
     BlobHash,
     32
 );
+identifier!(
+    /// The hash of a part of a file. Together with the others, it leads to the hash of
+    /// the whole, see [`file`](crate::file).
+    PartHash,
+    32
+);
 
 impl PeerId {
     /// A short, human-comparable form such as `k3fa-9q2m`.
