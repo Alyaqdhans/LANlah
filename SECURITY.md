@@ -13,11 +13,13 @@ The latest release is the only one that gets fixes.
 | Content on the way | QUIC with TLS 1.3 and a key exchange that is meant to resist quantum computers |
 | Who you talk to | Everybody proves that they own the key that is their ID. Compare IDs in person if it matters |
 | History in groups | Every message is signed by its author, so members who pass it on cannot change it |
+| Files | Every part is checked against what the sender has signed, no matter who hands it over. Only members get a file, and only what was sent while they were there |
 | The past | Every message also names those before it, so whatever is changed, left out or slipped in later does not fit any more. [How that works](docs/protocol.md#the-chain) |
 
 | Not protected | Why |
 |---|---|
-| History on your disk | It is not encrypted. Use the encryption of your system if you need that. **Check everything** in the details of a conversation finds out whether somebody has changed it |
+| Against what is in a file | A program that somebody sends you can do whatever programs can do. LANlah asks before it opens one, and tells the system that it comes from somebody else |
+| History and files on your disk | They are not encrypted. Use the encryption of your system if you need that. **Check everything** in the details of a conversation finds out whether somebody has changed a message |
 | That you use LANlah | Others on the network can see its beacons with your ID. Switch off "Visible to people nearby" to stop them |
 | Your address | Whoever is connected to you knows it, that is how direct connections work |
 | Against members of a group | Whoever may read a message can copy it. Deleting asks other clients to forget it, but cannot force them |

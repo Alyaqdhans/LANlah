@@ -11,6 +11,8 @@ LANlah is one program without a server. This page explains how it is put togethe
 | [`lanlah-net`](../crates/lanlah-net) | Finding people and one encrypted connection to each of them | wire |
 | [`lanlah-audio`](../crates/lanlah-audio) | Records, cleans, encodes, repairs and plays voices, and the sound of what people show | shield |
 | [`lanlah-video`](../crates/lanlah-video) | Captures, encodes and decodes what people show | shield |
+| [`lanlah-files`](../crates/lanlah-files) | Cuts files into parts, checks them, and puts them together again | wire |
+| [`lanlah-pictures`](../crates/lanlah-pictures) | Opens pictures of all kinds, and writes those that are pasted | shield |
 | [`lanlah-shield`](../crates/lanlah-shield) | Ends the program when something is wrong with it, except where a decoder stumbles over what somebody else has sent | nothing |
 | [`lanlah-engine`](../crates/lanlah-engine) | Everything LANlah does, without a window | all of the above |
 | [`lanlah-app`](../crates/lanlah-app) | The window | engine |
@@ -42,11 +44,13 @@ A conversation is not a list of messages but a log of operations: *posted*, *edi
 
 Times are hybrid logical clocks. They look like normal time but never run backwards in a conversation, so an answer always comes after what it answers, even if a computer's clock is wrong.
 
+**Wrong clocks.** If one clock is a year ahead, everything after it has to stand behind that, and would be dated a year ahead as well. So everything has a place, which decides about the order, and a date, which says when it was written ([`dates.rs`](../crates/lanlah-store/src/dates.rs)). Clients tell each other what their clocks say, and [`clocks.rs`](../crates/lanlah-engine/src/clocks.rs) finds out which of them are right. A second clock that nobody can set ([`steady.rs`](../crates/lanlah-engine/src/steady.rs)) notices at once when somebody changes the first one, even if nobody else is there. [The protocol](protocol.md#times) has the rules.
+
 **A chain.** Every operation also names the one before it by the same author and the newest ones by others, and its author signs that as well ([`log.rs`](../crates/lanlah-store/src/log.rs)). That fixes the past: whoever changes something in it breaks every operation that came later, and others have signed those. It is a blockchain without blocks and without mining, because nobody has to agree on a single order. [The protocol](protocol.md#the-chain) has the details. [`audit.rs`](../crates/lanlah-store/src/audit.rs) goes through a whole conversation and checks all of it again.
 
 **Catching up.** Whoever connects says what they hold, and whoever lacks something asks for it. [`backlog.rs`](../crates/lanlah-engine/src/backlog.rs) decides whom to ask for what: everybody who has it, one portion at a time. It knows how much is still to come, which is what the line in the window shows.
 
-**Forgetting.** Old messages go in small portions while nothing else happens ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). What is left has to stay provable, so a gap is always followed by an operation that names the last one of it. The newest operation of everybody is therefore never removed, only hidden. The index for searching and the file are tidied up in small portions as well, because doing that at once would keep everything else waiting for seconds. And since what is forgotten is lost, the clock of the computer has to be believable first.
+**Forgetting.** Old messages go in small portions while nothing else happens ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). What is left has to stay provable, so a gap is always followed by an operation that names the last one of it. The newest operation of everybody is therefore never removed, only hidden. The index for searching and the file are tidied up in small portions as well, because doing that at once would keep everything else waiting for seconds. And since what is forgotten is lost, the clock of the computer has to be believable first, and whatever is about to be forgotten has to be too old by every clock that anybody knows of.
 
 **Votes** are operations like all others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them whenever somebody wants to know, and everybody who has the same operations comes to the same result.
 
@@ -59,8 +63,9 @@ A voice is worth nothing when it comes late, and it has to share the network wit
 - [`steady.rs`](../crates/lanlah-net/src/flow/steady.rs) measures how long packets wait on the way and keeps that at a few milliseconds. It finds out by itself what a connection can carry, notices when that changes, and holds its ground next to somebody who fills the queue.
 - [`meter.rs`](../crates/lanlah-net/src/flow/meter.rs) hands everything large to the connection no faster than that, pictures before files. What has to wait waits in the computer, where a voice can overtake it.
 - Several connections over the same uplink, or through the air of the same wireless network, see the same queue, so they share it without having to agree on anything.
+- Files get a share that grows until even the quickest packets find a queue, because then it is there all the time. Behind a picture there is one for a moment, and files do not have to make way for that. While somebody shows something, a quarter of the usual queue is enough to make them slower. That way, they use most of what is free, a show keeps nearly everything that it had before, and voices come up to ten milliseconds later.
 
-That is proven in [a simulated network](../crates/lanlah-net/src/flow/sim.rs) in which the real QUIC code runs over lines with a rate, a buffer, delay, loss and pauses. A minute passes in a moment. `cargo test -p lanlah-net flow -- --show-output` prints how everything went. Real clients prove it as well: [`meeting.py`](../scripts/meeting.py) gives each of them a network of its own that is as slow as that of a real home, and measures how late voices and pictures arrive.
+That is proven in [a simulated network](../crates/lanlah-net/src/flow/sim.rs) in which the real QUIC code runs over lines with a rate, a buffer, delay, loss and pauses. A minute passes in a moment. `cargo test -p lanlah-net flow -- --show-output` prints how everything went. Real clients prove it as well: [`meeting.py`](../scripts/meeting.py) gives each of them a network of its own that is as slow as that of a real home, and measures how late voices and pictures arrive, also while people send each other large files.
 
 The sound itself is the work of one thread, in blocks of ten milliseconds:
 
@@ -111,6 +116,28 @@ On Windows and macOS, a picture stays on the graphics adapter from the screen to
 
 **Several windows.** When a show has a new picture, only the windows in which something has changed are drawn ([`easel.rs`](../crates/lanlah-app/src/ui/easel.rs)), and all of them have their turn even if drawing one takes long ([`turns.rs`](../crates/lanlah-app/src/render/turns.rs)).
 
+## Files
+
+```
+ hash ─► listing ─► plan ─┬─► ask Maya for parts 0 to 15 ──┐
+                    ▲     └─► ask Omar for parts 40 to 55 ─┼─► right? ─► where they belong
+                    └───────── who has what ◄──────────────┘
+```
+
+A file is known by its content, not by its name. [`pack.rs`](../crates/lanlah-files/src/pack.rs) reads it with several threads at once and notes the hash of every part. Whoever receives it checks each part as soon as it is there, writes it to where it belongs, and can hand it on right away ([`stock.rs`](../crates/lanlah-files/src/stock.rs)). A file has another name until all of it is there, so nobody opens half of one.
+
+- **Who is asked for what** is decided by [`plan.rs`](../crates/lanlah-engine/src/depot/plan.rs). Whoever has all of it is asked for what nobody else has yet, everybody begins somewhere else, and when an answer takes too long, somebody else helps out.
+- **What moves between whom** is noted in a [ledger](../crates/lanlah-engine/src/depot/ledger.rs) for every file. As long as somebody looks at its details, the engine reads it four times a second and asks the others how much they have.
+- **Going on after a restart** needs a note about which parts have arrived. It is written every 15 seconds, after making sure that they really are on the disk.
+- **Who may have what** is decided anew for every single question, by the one that knows the history: only members, only what was sent while they were there, and large files only if their sender allows it ([`actor/files.rs`](../crates/lanlah-engine/src/actor/files.rs)).
+- **What LANlah keeps by itself** lies in numbered folders under its real name, so it can be found without LANlah as well ([`rack.rs`](../crates/lanlah-engine/src/depot/rack.rs)). What a user has saved somewhere stays there until they remove it themselves.
+- **Names from other systems** are made to fit: `aux.txt`, `a:b`, two names that only differ in capital letters, or one that is far too long ([`names.rs`](../crates/lanlah-files/src/names.rs)).
+- What arrives is marked as coming from somebody else, so the system asks before it starts a program.
+
+Files never get in the way of voices, because they go through the same [queue](#voices-that-arrive-on-time) and come last there.
+
+**Pictures** are opened by a thread of their own, no larger than they are shown and with the right side up ([`open.rs`](../crates/lanlah-pictures/src/open.rs)). They come from other people, so none of the decoders is written in C, the memory they may use is limited, and one that stumbles does not take LANlah along. JPEG, PNG, GIF, WebP, BMP, TIFF, ICO and QOI come from [image](https://github.com/image-rs/image), AVIF from [rav1d](https://github.com/memorysafety/rav1d) and JPEG XL from [jxl-rs](https://github.com/libjxl/jxl-rs), the decoder that browsers use as well.
+
 ## The window
 
 LANlah uses [iced](https://iced.rs), which redraws on the graphics adapter and only when something changes. What iced does not have is in [`ui`](../crates/lanlah-app/src/ui):
@@ -118,6 +145,7 @@ LANlah uses [iced](https://iced.rs), which redraws on the graphics adapter and o
 - text fields and selectable text in which Arabic and English can be mixed, with a caret that is where it should be ([`field.rs`](../crates/lanlah-app/src/ui/field.rs), [`shaped.rs`](../crates/lanlah-app/src/ui/shaped.rs))
 - mirrored layouts ([`row.rs`](../crates/lanlah-app/src/ui/row.rs))
 - a list that keeps its place while messages arrive above and below ([`list.rs`](../crates/lanlah-app/src/ui/list.rs))
+- pictures that open in the background, fade in where their colours were before, and are forgotten when nobody looks at them any more ([`print.rs`](../crates/lanlah-app/src/ui/print.rs), [`gallery.rs`](../crates/lanlah-app/src/ui/gallery.rs))
 - the line and everything that hangs on it ([`switchboard.rs`](../crates/lanlah-app/src/ui/switchboard.rs), [`wire.rs`](../crates/lanlah-app/src/ui/wire.rs))
 - opening exactly the graphics adapter the user picked ([`render.rs`](../crates/lanlah-app/src/render.rs))
 
@@ -132,5 +160,5 @@ Every phrase is declared once with its English and Arabic text in [`i18n.rs`](..
 - Unit tests next to the code, property tests for whatever must hold for any input.
 - Complete clients that talk to each other over the loopback interface. Their microphones only exist in memory: everybody hums a tone of their own, and the test listens who is heard. What they show are dunes that do not exist either, with a number in the corner that says which picture arrived.
 - A simulated network for everything about congestion.
-- [`meeting.py`](../scripts/meeting.py) holds meetings of real clients in slow networks, on Linux and by hand.
+- [`meeting.py`](../scripts/meeting.py) holds meetings of real clients in slow networks, on Linux and by hand. They talk, show something and send files at the same time.
 - [`tour.py`](../scripts/tour.py) starts the real application together with four simulated people, walks through every screen and takes pictures. It runs on Windows, macOS and Linux for every change.

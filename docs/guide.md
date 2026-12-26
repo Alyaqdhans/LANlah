@@ -7,10 +7,13 @@
 - [How the connection is doing](#how-the-connection-is-doing)
 - [Showing something](#showing-something)
 - [Writing](#writing)
+- [Sending files](#sending-files)
+- [Pictures](#pictures)
 - [Groups](#groups)
 - [Deciding together](#deciding-together)
 - [When you were away](#when-you-were-away)
 - [What nobody can change](#what-nobody-can-change)
+- [When a clock is wrong](#when-a-clock-is-wrong)
 - [Keyboard](#keyboard)
 - [Settings](#settings)
 - [Your data](#your-data)
@@ -165,6 +168,53 @@ Point at a message to react to it, answer, or see more. Right-click works as wel
 
 If somebody is not there, write anyway. The message waits on your computer and is delivered when both of you are online. In a group, any member who already has it can pass it on, and nobody can change it on the way because every message is signed by its author.
 
+## Sending files
+
+Drop files or folders into the window, or press the paper clip next to the text. They stand above the text until you send them, with a message or without one, up to ten at a time. There is no limit for how large they are.
+
+![Files in a conversation. The line below one of them has come a quarter of the way](pictures/files.png)
+
+The line below a file shows how it is doing. A whole line means that it is here, a part of it that it is on its way, and no line that you do not have it. Press the name to open a file. Right-click it for everything else: show it in its folder, save it somewhere else, or remove it from your disk.
+
+Every part is checked when it arrives, so you get exactly what was sent. When a connection breaks or you close LANlah, it goes on from there the next time. If several people have a file, or only parts of it, it comes from all of them at once.
+
+A file for a group does not go to one person after the other. Everybody gets a different part from its sender, and they pass their parts on to each other. So its sender uploads about one copy, no matter how many of you there are.
+
+**Details.** Press the small arrow behind the size to see what is going on, and press it again when you have seen enough:
+
+![The details of a file that four people hand to each other](pictures/file-details.png)
+
+- Everybody has a line that stands for the whole file. It is solid where they have parts already, and coloured where parts move between them and you right now.
+- Below that is what has come from them (↓) and what has gone to them (↑), and how fast that is at the moment.
+- At the end are the numbers: how many parts there are, how many are on their way, how long it has taken, and how many copies you have sent. That is seldom more than one, no matter how many of you there are.
+- The fingerprint is the BLAKE3 hash of the content. The program `b3sum` prints the same one, so anybody can check that two files are equal. For a folder, it is that of its list of contents.
+
+Pictures have the same in their menu, with a right-click. If you always want to see all of it, let the details open by themselves in **Settings, Files**. Everybody in a conversation can see who has how much of its files.
+
+Files never get in the way of voices or of what somebody shows. They take what is left, so on a narrow line they are slow while somebody shows a screen.
+
+**Small files** belong to everybody in the conversation. They come by themselves, LANlah keeps them, and whoever comes back later gets them from anybody who has them. They have 5 GB of room. When that is used up, whatever nobody has looked at for the longest time goes first, and the files of pinned messages go last.
+
+**Large files,** from 100 MB on, are sent once, to those who are on the line. That way, nobody has to keep the films of everybody else. They go to your folder for downloads when you press **Download**. Whoever was not there sees what was sent and by whom, but cannot download it. They can press **Ask for it**, and whoever has sent it decides.
+
+Your own large files stay where they are, so do not move them before the others have them. Below the file you see who has got it and who can still get it.
+
+A group can [agree](#deciding-together) on how much room small files get, and from which size on a file is large. Your own limits always count more.
+
+People with a version before 0.5 do not see files. LANlah tells you who that is when you send one.
+
+## Pictures
+
+Pictures stand in the conversation as soon as they arrive, and those that move do so. JPEG, PNG, GIF, WebP, AVIF, JPEG XL, BMP, TIFF, ICO and QOI are shown.
+
+**To send one that you have copied,** for instance a part of your screen, press Ctrl+V. It is packed as JPEG XL, which loses nothing.
+
+**Press a picture** to give it all the room there is:
+
+![A picture with all the room there is, and the others of the conversation below it](pictures/viewer.png)
+
+Turn the wheel to come closer, and pull the picture to see another part of it. The arrow keys go on to the next one, and Escape goes back. The buttons at the bottom copy the picture, save it somewhere else, or show it in its folder. A JPEG XL can also be saved as PNG, for programs that do not know it yet.
+
 ## Groups
 
 Press the plus sign, choose **New group**, give it a name and pick people. Everybody in a group can rename it, add people and pin messages. The person who started it can remove people and delete any message. Deleting removes a message for everybody.
@@ -173,9 +223,9 @@ A group has up to 100 members. New members see what was written before they came
 
 ## Deciding together
 
-Some things concern the whole group, for instance for how long it keeps its messages. Nobody decides about that alone, not even whoever started the group.
+Some things concern the whole group: for how long it keeps its messages, how much room small files get, and from which size on a file is only sent once. Nobody decides about that alone, not even whoever started the group.
 
-**To propose something,** press the name of the group, then **Keep messages** and **Propose a rule**, and choose for how long. Everybody finds the vote in the conversation:
+**To propose something,** press the name of the group, then **Keep messages** or **Files**, and choose what to propose. Everybody finds the vote in the conversation:
 
 ![A vote in a group. Two people stand on the line, one hangs below it](pictures/vote.png)
 
@@ -211,11 +261,21 @@ Press the name of a conversation and then **Chain** to see it:
 | **Check everything** | Goes through all entries again, with every signature and every link. For a long conversation, that takes some seconds |
 | Deleted, or too old to be kept | How many entries are not here any more. The chain still proves that there was something, and how much |
 
-If something does not fit, LANlah tells you at once. From then on, there is a red mark next to **Chain**, and the sentence below the number says what it is. Two things can happen. Somebody has signed two different things with the same number, which is what happens when the same `identity.key` is used on two computers at once. Or an entry claims to be older than what it answers, usually because a clock was wrong.
+If something does not fit, LANlah tells you at once. From then on, there is a red mark next to **Chain**, and the sentence below the number says what it is. Two things can happen. Somebody has signed two different things with the same number, which is what happens when the same `identity.key` is used on two computers at once. Or an entry claims to be older than what it answers, which no version of LANlah would do by itself.
 
 An edited message keeps its earlier versions. Right-click it and choose **What it said before**. When a message is deleted, all of its versions disappear for everybody.
 
 People with a version before 0.4 can still take part. What they write is signed, but does not name what was there before, so it is only held by what others write after it. They do not see votes either, so they count as undecided.
+
+## When a clock is wrong
+
+Some computers have the wrong time, because their battery is empty or because somebody has changed it for a game. LANlah compares the clocks of everybody who is connected. If yours is wrong and the others agree, it tells you so and goes by theirs. It never changes the clock itself.
+
+If only two of you are there and nobody knows whose clock is right, both of you are told. As soon as a third person is there, it is clear.
+
+**Settings → Network → Time** says how your clock is doing. If it is ahead by a few hours but looks right to you, its time zone is wrong. How the clocks of the others are doing is in the details of their [connection](#how-the-connection-is-doing).
+
+Messages that were written with a clock that is ahead are shown with the time at which they really were written, as far as anybody can tell. Before version 0.5, a single one of them moved everything after it into the future.
 
 ## Keyboard
 
@@ -229,6 +289,8 @@ People with a version before 0.4 can still take part. What they write is signed,
 | Ctrl+, | Settings |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Larger, smaller, normal size |
 | Ctrl+Shift+E | All the room for writing, or the conversation again |
+| Ctrl+V with a copied picture | Send it with the next message |
+| Left and right in a picture | The one before or after it |
 
 The keys for bold text, lists and so on are [above](#writing). On a Mac, use Command instead of Ctrl. Just start typing to write, there is no need to click into the field first.
 
@@ -240,15 +302,17 @@ The keys for bold text, lists and so on are [above](#writing). On a Mac, use Com
 
 **Chat.** What Enter does, whether others see that you have read or are writing something, and whether the controls for formatting are there.
 
+**Files.** What comes without asking, how much room small and large files may take, from which size on a file is large, where downloads go and whether to ask every time, whether others get your large files again without asking you, and how fast files are sent and received at most.
+
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes. New devices are used at once, and when one is unplugged, the usual one takes over.
 
 **Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound.
 
 **Graphics.** Which graphics adapter draws the window. Laptops usually have two: the integrated one saves battery, the dedicated one is fast. Chat needs little, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
 
-**Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other.
+**Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other. Also whether LANlah goes by the clocks of the others when yours is [wrong](#when-a-clock-is-wrong).
 
-**Storage.** How much room your conversations take, for how long messages are kept, and what every single conversation has to do with that. [More below](#your-data).
+**Storage.** How much room your conversations and files take, for how long messages are kept, and what every single conversation has to do with that. [More below](#your-data).
 
 ## Your data
 
@@ -268,13 +332,17 @@ If you choose a shorter time and something would disappear, LANlah asks first. W
 
 **To clear** a single conversation, press it in the same list. **Clear everything** below the list does that for all of them. Only your own copy disappears.
 
-If the clock of your computer leaps ahead by more than a week, nothing is forgotten until it has been like that for two days. So setting it ahead for a game does not cost you any messages.
+**Files** have a [limit of their own](#sending-files). A file goes when the last message it belongs to goes, except for those in your folder for downloads, which are yours. **Remove small files** removes everything that LANlah keeps by itself. As long as somebody else still has something, you can download it again.
+
+If the clock of your computer leaps ahead by more than a week, nothing is forgotten until it has been like that for two days, or until the clocks of others say the same. So setting it ahead for a game does not cost you any messages.
 
 | System | Folder |
 |---|---|
 | Windows | `%LOCALAPPDATA%\LANlah\data`, settings in `%APPDATA%\LANlah\config` |
 | macOS | `~/Library/Application Support/LANlah` |
 | Linux | `~/.local/share/lanlah`, settings in `~/.config/lanlah` |
+
+Files that LANlah keeps by itself are in `files` inside of this folder, in numbered folders but under their real names.
 
 `identity.key` is your identity. Whoever has this file can pretend to be you, so do not give it to anybody. Copy it to a new computer if you want to stay the same person there, but do not use it on two computers at once.
 
@@ -306,6 +374,10 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 **I cannot show anything on Linux.** On Wayland, that needs the portal of your desktop: `xdg-desktop-portal` and the part of it that belongs to your desktop, for instance `xdg-desktop-portal-gnome` or `xdg-desktop-portal-kde`, and PipeWire. Nearly every distribution brings them along.
 
 **Others see what I show, but they do not hear it.** On Windows, sound needs Windows 10 with all updates or Windows 11. On Linux, it needs PipeWire or PulseAudio.
+
+**A file does not arrive.** The line of text below it says what it is waiting for. Somebody who has it must be on the line, and for a large file that is usually only its sender. If their computer says that the original is gone, they have moved it. When all of it has arrived, Windows still checks large files for viruses, which takes a few seconds.
+
+**Dropping files does not work on Linux.** With Wayland, use the paper clip for now.
 
 **It says that LANlah is already running.** Two copies cannot share a folder. Look for the other window.
 

@@ -2,6 +2,24 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.5.0
+
+Files, pictures, and clocks that are wrong.
+
+- **Send files and folders of any size.** Drop them into the window or press the paper clip. Every part is checked, so what arrives is what was sent, and after an interruption or a restart it goes on from there
+- **From several people at once.** Whoever has a part already hands it on, so a file for a whole group often leaves its sender's computer only once. Voices and screens still go first
+- **See exactly what happens.** The small arrow next to a file opens its details: a line for everybody that shows which parts they have, what moves between whom at this moment, how fast that is, and how many copies you have sent. They are closed unless you want to see them
+- **Small files belong to everybody in a conversation.** They come by themselves, and whoever comes back later gets them from anybody who has them. LANlah has 5 GB for them, and when that is used up, whatever nobody has looked at for the longest time goes first
+- **Large files are sent once,** to those who are on the line. Everybody else sees that there was something and can ask its sender for it, so nobody has to keep the films of all others
+- **Pictures stand in the conversation,** and those that move do so. Press one to give it all the room there is, turn the wheel to come closer, and go on with the arrow keys
+- Paste a picture right from the clipboard. It travels as JPEG XL, which loses nothing
+- Groups can vote on how much room small files get, and from which size on a file is only sent once. Your own limits always count more
+- A page in the settings for all of this: what comes without asking, how much room it may take, where downloads go, and how fast files are sent and received
+- **One wrong clock does not spoil a conversation any more.** LANlah compares the clocks of everybody who is connected. If yours is wrong, it tells you so and goes by the others, and what somebody has written with a clock that was a year ahead gets the right time
+- Left and right cannot trade places any more in what others show while the computer is very busy
+- Older versions can still take part, but they do not see files. LANlah tells you who that is when you send one
+- The history is taken over at the first start. After that, versions before 0.5 cannot open it any more
+
 ## 0.4.0
 
 Groups you can rely on, and a history that does not grow for ever.

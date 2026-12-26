@@ -50,6 +50,11 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Show` | What the sender shows, since when, whether it is a screen or a window, and whether it can be heard. Nothing when it is over |
 | `Watch` | The sender wants to watch what the receiver shows: how large, in which formats, and whether with the sound. Nothing when they do not any more |
 | `Refresh` | The sender has missed pictures and needs one that does not build on any other |
+| `Seek` | The [files](#files) that the sender still needs something of |
+| `Holds` | What the sender has of a file that the receiver looks for |
+| `Ask` | The sender has missed a [large file](#large-files) of the receiver and would like to have it |
+| `Allow` | Who may have a large file at the moment. It comes from whoever has sent the file |
+| `Time` | What the clock of the sender's computer says, and whether it has proven right. See [times](#times) |
 
 `Contacts` is how a network without broadcasts becomes a full mesh: it is enough to know one person. Only people who agreed to be found are introduced.
 
@@ -110,9 +115,39 @@ The sound of a show consists of datagrams like those of a voice, in two channels
 
 Versions before 0.3.0 skip all of this. They can still talk to people who show something.
 
+## Files
+
+A message only names what was sent with it: the BLAKE3 hash of the content, name, size, and what kind of thing it is. Whoever wants to have it asks for it.
+
+**Parts.** BLAKE3 is a tree, so the hash of a file also follows from the hashes of its parts. Whoever knows those can check every part on its own, no matter who has sent it and in which order they arrive. A part has 256 KiB. Files of more than 64 GiB are cut into larger ones, up to 16 MiB, so that there are never too many.
+
+**Folders** are known by the hash of their listing. It names everything inside, with sizes and the hashes of all parts, and the parts are counted through all files.
+
+**Who has what.** Whoever needs something tells everybody in the conversation with `Seek`, which names messages and positions. So does whoever only wants to see how it gets around, even if they have all of it. Whoever has some of it answers with `Holds`: everything, or rows of parts. Those who are still getting it themselves say so again whenever they have more, up to twice a second.
+
+**Asking.** Every question has a QUIC stream of its own. The answer comes back in the same one:
+
+| Question | Answer |
+|---|---|
+| `Listing` of a file | The hashes of its parts, 32 bytes each. A file with a single part does not need that, because both hashes are the same |
+| `Listing` of a folder | Its listing |
+| `Parts`: the first one, how many, and whether to send them gently | Their content |
+
+An answer begins with a 1, or it is a single 0 if there is nothing to hand over. It only leaves while no message, voice or picture waits, so files take what is left. Whoever asks says `gently` while somebody shows something, to them or to others. Then the answer makes way as soon as there is the [shortest queue](architecture.md#voices-that-arrive-on-time), because the show may come over the same line.
+
+Everybody is asked for 1 MiB at first, and for up to 16 MiB at a time if the answers come quickly. Whoever has the whole file is asked for what nobody else has yet, and those who are only getting it hand the rest to each other. That way, its sender often has to send no more than one copy, no matter how many people want to have it.
+
+**Pictures** come with their width and height and a [ThumbHash](https://evanw.github.io/thumbhash/), at most 25 bytes that show their colours until they have arrived.
+
+### Large files
+
+From 100 MiB on, or whatever a group has [agreed on](#votes), a file is only sent once. Its sender decides who may have it, which is everybody who is connected in that moment. `Allow` tells them who else is among them, so that they can hand parts to each other, and nobody hands anything to anybody else. Whoever comes later asks the sender with `Ask`, and the answer is another `Allow`, with or without them.
+
+What says that a file is only sent once stands between the body of a message and its [links](#the-chain), so versions before 0.5.0 can still read the message. They do not show files.
+
 ## Operations
 
-An operation has a header (conversation, author, number, time), a body and [links](#the-chain), and is signed as a whole. Authors number their operations in a conversation from 1 on, without a gap. The ID of an operation is a BLAKE3 hash of all that has been signed.
+An operation has a header (conversation, author, number, [time](#times)), a body and [links](#the-chain), and is signed as a whole. Authors number their operations in a conversation from 1 on, without a gap. The ID of an operation is a BLAKE3 hash of all that has been signed.
 
 | Body | Who may do it |
 |---|---|
@@ -128,6 +163,21 @@ An operation has a header (conversation, author, number, time), a body and [link
 Everybody applies these rules on their own. An operation that breaks them has no effect, no matter who hands it over.
 
 When two changes compete, the later one wins. A change to a message that has not arrived yet waits for it.
+
+## Times
+
+The time in the header of an operation is its place in the conversation. It is the current time, or just after the newest operation that its author knows, whichever is later. So an answer always comes after what it answers, and everybody sees the same order.
+
+If the clock of one person is ahead, everybody else has to go behind that. Since version 0.5.0, an operation says in addition when it was written, in milliseconds since 1970, if that is more than a minute before its place. This stands between the body and the links as well. The order goes by the place. What is shown, for how long something is kept, and when a vote is over go by the time at which it was written.
+
+**Whose clock is right.** Both sides send `Time` right after `Hello`, and again whenever there is something new about their clock. There is no server for that, so everybody finds out what time it is on their own:
+
+- Clocks that are less than a minute apart say the same.
+- A clock counts 2. It counts 4 if it has agreed with others before and has gone on evenly since, which a second clock shows that nobody can set.
+- What counts most is the time, provided that it counts at least 3 and nothing else counts as much. So two people who know nothing about each other and disagree cannot decide it, and a third one can.
+- Only those count with whom one shares a conversation.
+
+Whoever finds out that their own clock is wrong goes by the others. Whatever claims to have been written later than now comes from a clock that is ahead. It is shown with the time of what follows it, or with the one at which it has arrived.
 
 ## The chain
 
@@ -184,7 +234,7 @@ A rule says what members do unless they decide otherwise on their own computer. 
 
 ## What is forgotten
 
-Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its earlier versions. Others learn of both with `Gone`.
+Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its earlier versions. Others learn of both with `Gone`. A file goes together with the last message it belongs to.
 
 ## Limits
 
@@ -195,6 +245,10 @@ Everybody removes what is too old from their own computer. What says who is in a
 | Line about oneself | 190 characters |
 | Members of a group | 100 |
 | Operations that one names | 13 |
+| Files of a message | 10 |
+| Name of a file | 255 characters |
+| Files in a folder, and folders inside of each other | 1000000, and 100 |
+| Listing of a folder | 256 MiB |
 | Days that messages are kept | 36500, or for ever |
 | Control message | 4 MiB |
 | Picture of a show | 16 MiB |
