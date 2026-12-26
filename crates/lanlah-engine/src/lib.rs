@@ -6,6 +6,7 @@
 //! neither a slow network nor a slow disk can make the window stutter.
 
 mod actor;
+mod backlog;
 mod command;
 mod event;
 mod files;
@@ -32,7 +33,8 @@ use tokio::sync::mpsc;
 pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Trouble, babble};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_store::{
-    Content, Conversation, Entry, Kind, Original, PeerPreferences, Preview, Quote, Reaction,
+    Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Keep, Kind, Original, Outcome,
+    PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Usage, Version,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,
@@ -40,8 +42,9 @@ pub use lanlah_video::{
 };
 pub use lanlah_wire as wire;
 
+pub use crate::backlog::Progress;
 pub use crate::command::{Command, Part};
-pub use crate::event::{Connection, Event, Notice, Person, Ready};
+pub use crate::event::{Connection, Event, Insight, Notice, Person, Ready, Stored};
 pub use crate::files::{Lock, load_settings};
 pub use crate::paths::Paths;
 pub use crate::settings::Settings;

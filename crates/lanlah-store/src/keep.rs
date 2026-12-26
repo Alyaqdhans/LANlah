@@ -1,0 +1,443 @@
+//! What is kept, for how long, and how much room it takes.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use lanlah_wire::id::{ConversationId, OpId};
+use lanlah_wire::op::{Rule, Timestamp};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+use crate::log::{self, Hole, Place, kind};
+use crate::{Result, Store, StoreError, apply, votes};
+
+/// For how long messages are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Keep {
+    /// For so many days.
+    Days(u32),
+    /// Until somebody deletes them.
+    Forever,
+}
+
+impl Keep {
+    /// What happens if nobody decides anything.
+    pub const USUAL: Self = Self::Days(365);
+
+    /// The oldest time that is kept.
+    #[must_use]
+    pub fn horizon(self, now: Timestamp) -> Timestamp {
+        match self {
+            Self::Days(days) => {
+                let days = Duration::from_hours(24) * days;
+                Timestamp::from_millis(now.as_millis().saturating_sub(days.as_millis() as u64))
+            }
+            Self::Forever => Timestamp::default(),
+        }
+    }
+
+    /// As it is in the database.
+    pub(crate) fn code(self) -> i64 {
+        match self {
+            Self::Days(days) => i64::from(days.max(1)),
+            Self::Forever => 0,
+        }
+    }
+
+    pub(crate) fn from_code(code: i64) -> Self {
+        match u32::try_from(code) {
+            Ok(days) if days > 0 => Self::Days(days),
+            _ => Self::Forever,
+        }
+    }
+
+    /// What a group has agreed on.
+    pub(crate) fn from_rule(rule: Rule) -> Option<Self> {
+        match rule {
+            Rule::Keep(Some(days)) => Some(Self::Days(days)),
+            Rule::Keep(None) => Some(Self::Forever),
+            _ => None,
+        }
+    }
+}
+
+/// What [`Store::prune`] has done.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pruned {
+    /// Conversations that have lost something.
+    pub conversations: Vec<ConversationId>,
+    /// How many operations are gone.
+    pub count: usize,
+    /// Whether there may be more.
+    pub is_unfinished: bool,
+}
+
+/// How much room a conversation takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Usage {
+    /// The conversation.
+    pub conversation: ConversationId,
+    /// How many messages there are.
+    pub messages: u64,
+    /// About how many bytes everything in it takes.
+    pub bytes: u64,
+    /// When the oldest message was written.
+    pub since: Option<Timestamp>,
+}
+
+/// Bytes that a message takes besides its content: columns, indexes and what makes it
+/// possible to search for it. This is an average.
+const OVERHEAD: u64 = 240;
+
+/// For how long messages of a conversation are kept, by what counts first: the choice of the
+/// user for this conversation, the one for all of them, what the group has agreed on, and
+/// otherwise a year.
+pub(crate) fn keep(db: &Connection, conversation: i64, usual: Option<Keep>) -> Result<Keep> {
+    let own: Option<i64> = db
+        .prepare_cached("SELECT keep FROM conversation WHERE n = ?1")?
+        .query_row([conversation], |row| row.get(0))
+        .optional()?
+        .flatten();
+    if let Some(keep) = own.map(Keep::from_code).or(usual) {
+        return Ok(keep);
+    }
+    let rules = votes::rules(db, conversation)?;
+    Ok(rules.keep.unwrap_or(Keep::USUAL))
+}
+
+pub(crate) fn horizon(
+    db: &Connection,
+    conversation: i64,
+    usual: Option<Keep>,
+) -> Result<Timestamp> {
+    Ok(keep(db, conversation, usual)?.horizon(Timestamp::now()))
+}
+
+/// Removes an operation together with everything that is derived from it.
+pub(crate) fn drop(db: &Connection, row: i64) -> Result<()> {
+    forget_view(db, row)?;
+    db.prepare_cached("DELETE FROM op WHERE n = ?1")?
+        .execute([row])?;
+    Ok(())
+}
+
+/// Removes everything that is derived from a message.
+fn forget_view(db: &Connection, row: i64) -> Result<()> {
+    apply::unindex(db, row)?;
+    db.prepare_cached("DELETE FROM state WHERE message = ?1")?
+        .execute([row])?;
+    db.prepare_cached("DELETE FROM reaction WHERE message = ?1")?
+        .execute([row])?;
+    Ok(())
+}
+
+/// What can be forgotten once it is old enough. Whatever says who is in a group and what its
+/// rules are stays, and so do pinned messages with everything about them.
+const FORGETTABLE: &str = "(kind IN (0, 1, 3, 4, -4) OR kind < -50)
+    AND NOT EXISTS (SELECT 1 FROM state WHERE message = op.n AND pinned = 1)
+    AND (target IS NULL OR NOT EXISTS (
+        SELECT 1 FROM op AS other JOIN state ON message = other.n
+        WHERE other.id = op.target AND pinned = 1))";
+
+/// Forgets up to `limit` operations of a conversation from before a time, and says how many.
+pub(crate) fn forget(
+    db: &Connection,
+    conversation: i64,
+    before: Timestamp,
+    limit: usize,
+) -> Result<usize> {
+    type Old = (i64, i64, i64, [u8; 16], i64);
+    let before = before.as_raw() as i64;
+    // The newest one of everybody has to stay, or nothing would prove how many there were.
+    // Nobody gets to see it any more.
+    let anchors: Vec<i64> = db
+        .prepare_cached(&format!(
+            "SELECT op.n FROM log JOIN op USING (conversation, author, seq)
+             WHERE conversation = ?1 AND log.time < ?2 AND {FORGETTABLE}"
+        ))?
+        .query_map([conversation, before], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for row in &anchors {
+        forget_view(db, *row)?;
+        db.prepare_cached("UPDATE op SET kind = ?2 WHERE n = ?1")?
+            .execute([*row, kind::ANCHOR])?;
+    }
+
+    let mut old: Vec<Old> = db
+        .prepare_cached(&format!(
+            "SELECT n, author, seq, id, time FROM op
+             WHERE conversation = ?1 AND time < ?2 AND {FORGETTABLE}
+               AND NOT EXISTS (SELECT 1 FROM log WHERE log.conversation = op.conversation
+                               AND log.author = op.author AND log.seq = op.seq)
+             ORDER BY time LIMIT ?3"
+        ))?
+        .query_map(params![conversation, before, limit as i64], |row| {
+            row.try_into()
+        })?
+        .collect::<Result<_, _>>()?;
+    // What belongs together becomes a single hole.
+    old.sort_unstable_by_key(|(_, author, seq, ..)| (*author, *seq));
+    let mut open: Option<(i64, Hole)> = None;
+    for (row, author, seq, id, time) in &old {
+        drop(db, *row)?;
+        let hole = Hole {
+            first: *seq,
+            last: *seq,
+            id: OpId::from_bytes(*id),
+            time: *time,
+            is_own: true,
+        };
+        match &mut open {
+            Some((same, stretch)) if same == author && stretch.last + 1 == *seq => {
+                *stretch = Hole {
+                    first: stretch.first,
+                    ..hole
+                };
+            }
+            _ => {
+                if let Some((author, done)) = open.replace((*author, hole)) {
+                    log::dig(
+                        db,
+                        Place {
+                            conversation,
+                            author,
+                        },
+                        done,
+                    )?;
+                }
+            }
+        }
+    }
+    if let Some((author, done)) = open {
+        let place = Place {
+            conversation,
+            author,
+        };
+        log::dig(db, place, done)?;
+    }
+    Ok(old.len() + anchors.len())
+}
+
+impl Store {
+    /// Says how long the user wants to keep messages. Without a choice, every group decides
+    /// that for itself.
+    pub const fn set_usual(&mut self, keep: Option<Keep>) {
+        self.usual = keep;
+    }
+
+    /// The oldest time that is kept of a conversation.
+    pub(crate) fn horizon(&self, conversation: i64) -> Result<Timestamp> {
+        horizon(&self.db, conversation, self.usual)
+    }
+
+    /// For how long messages of a conversation are kept at the moment.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn keep(&self, conversation: ConversationId) -> Result<Keep> {
+        match log::conversation_row(&self.db, conversation)? {
+            Some(row) => keep(&self.db, row, self.usual),
+            None => Ok(self.usual.unwrap_or(Keep::USUAL)),
+        }
+    }
+
+    /// The choice of the user for a single conversation.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn own_keep(&self, conversation: ConversationId) -> Result<Option<Keep>> {
+        let keep: Option<Option<i64>> = self
+            .db
+            .prepare_cached("SELECT keep FROM conversation WHERE id = ?1")?
+            .query_row([conversation.as_bytes()], |row| row.get(0))
+            .optional()?;
+        Ok(keep.flatten().map(Keep::from_code))
+    }
+
+    /// Decides how long messages of a single conversation are kept, or leaves that to the
+    /// usual rules.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn set_own_keep(&mut self, conversation: ConversationId, keep: Option<Keep>) -> Result<()> {
+        self.db.execute(
+            "UPDATE conversation SET keep = ?2 WHERE id = ?1",
+            params![conversation.as_bytes(), keep.map(Keep::code)],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets what is older than it has to be, at most `limit` operations at once so that
+    /// nobody has to wait for long.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn prune(&mut self, now: Timestamp, limit: usize) -> Result<Pruned> {
+        let usual = self.usual;
+        let tx = self.db.transaction()?;
+        let all: Vec<(i64, [u8; 16], i64)> = tx
+            .prepare_cached("SELECT n, id, cleared FROM conversation")?
+            .query_map([], |row| row.try_into())?
+            .collect::<Result<_, _>>()?;
+        let mut pruned = Pruned::default();
+        for (row, id, cleared) in all {
+            let left = limit.saturating_sub(pruned.count);
+            if left == 0 {
+                break;
+            }
+            let horizon = keep(&tx, row, usual)?.horizon(now);
+            // What has been cleared does not come back either.
+            let horizon = horizon.max(Timestamp::from_raw(cleared as u64));
+            if horizon == Timestamp::default() {
+                continue;
+            }
+            let count = forget(&tx, row, horizon, left)?;
+            if count > 0 {
+                pruned.count += count;
+                pruned.conversations.push(ConversationId::from_bytes(id));
+            }
+        }
+        tx.commit()?;
+        pruned.is_unfinished = pruned.count >= limit;
+        Ok(pruned)
+    }
+
+    /// Clears a conversation on this device and hides it until something new
+    /// happens in it. Other members keep their copies.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn clear(&mut self, conversation: ConversationId) -> Result<()> {
+        let tx = self.db.transaction()?;
+        let found: Option<(i64, i64)> = tx
+            .prepare_cached("SELECT n, latest FROM conversation WHERE id = ?1")?
+            .query_row([conversation.as_bytes()], |row| row.try_into())
+            .optional()?;
+        let Some((row, latest)) = found else {
+            return Ok(());
+        };
+        tx.execute(
+            "UPDATE state SET pinned = 0
+             WHERE message IN (SELECT n FROM op WHERE conversation = ?1)",
+            [row],
+        )?;
+        forget(
+            &tx,
+            row,
+            Timestamp::from_raw(latest as u64 + 1),
+            usize::MAX >> 1,
+        )?;
+        tx.execute(
+            "UPDATE conversation SET cleared = latest, read_up_to = latest, hidden = 1
+             WHERE n = ?1",
+            [row],
+        )?;
+        tx.commit()?;
+        self.shrink()
+    }
+
+    /// How much room a single conversation takes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn usage_of(&self, conversation: ConversationId) -> Result<Option<Usage>> {
+        let Some(row) = log::conversation_row(&self.db, conversation)? else {
+            return Ok(None);
+        };
+        let (count, messages, bytes, since): (i64, i64, i64, Option<i64>) = self
+            .db
+            .prepare_cached(
+                "SELECT COUNT(*), COALESCE(SUM(kind = 1), 0), COALESCE(SUM(LENGTH(tail)), 0),
+                        MIN(CASE WHEN kind = 1 THEN time END)
+                 FROM op WHERE conversation = ?1",
+            )?
+            .query_row([row], |row| row.try_into())?;
+        Ok(Some(Usage {
+            conversation,
+            messages: messages as u64,
+            bytes: bytes as u64 + count as u64 * OVERHEAD,
+            since: since.map(|time| Timestamp::from_raw(time as u64)),
+        }))
+    }
+
+    /// How much room every conversation takes, the largest first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn usage(&self) -> Result<Vec<Usage>> {
+        type Fields = (i64, i64, i64, i64, Option<i64>);
+        let rows: Vec<Fields> = self
+            .db
+            .prepare_cached(
+                "SELECT conversation, COUNT(*), SUM(kind = 1), SUM(LENGTH(tail)),
+                        MIN(CASE WHEN kind = 1 THEN time END)
+                 FROM op GROUP BY conversation",
+            )?
+            .query_map([], |row| row.try_into())?
+            .collect::<Result<_, _>>()?;
+        let ids: BTreeMap<i64, [u8; 16]> = self
+            .db
+            .prepare_cached("SELECT n, id FROM conversation")?
+            .query_map([], |row| row.try_into())?
+            .collect::<Result<_, _>>()?;
+        let usage = rows
+            .into_iter()
+            .map(|(row, count, messages, bytes, since)| {
+                let id = ids.get(&row).ok_or(StoreError::Damaged)?;
+                Ok(Usage {
+                    conversation: ConversationId::from_bytes(*id),
+                    messages: messages as u64,
+                    bytes: bytes as u64 + count as u64 * OVERHEAD,
+                    since: since.map(|time| Timestamp::from_raw(time as u64)),
+                })
+            });
+        let mut usage: Vec<Usage> = usage.collect::<Result<_>>()?;
+        usage.sort_by_key(|usage| std::cmp::Reverse(usage.bytes));
+        Ok(usage)
+    }
+
+    /// Bytes that the database takes on the disk, without what is about to be written.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn size(&self) -> Result<u64> {
+        let pages: i64 = self
+            .db
+            .pragma_query_value(None, "page_count", |row| row.get(0))?;
+        let page: i64 = self
+            .db
+            .pragma_query_value(None, "page_size", |row| row.get(0))?;
+        Ok(pages as u64 * page as u64)
+    }
+
+    /// Gives room that is not needed any more back to the disk.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn shrink(&mut self) -> Result<()> {
+        // What was deleted is only marked in the index until its parts are put together.
+        self.db.execute(
+            "INSERT INTO message_text (message_text) VALUES ('optimize')",
+            [],
+        )?;
+        // Every step gives back a single page.
+        let mut statement = self.db.prepare("PRAGMA incremental_vacuum")?;
+        let mut pages = statement.query([])?;
+        while pages.next()?.is_some() {}
+        // In memory, there is nothing to write back.
+        let _ = self
+            .db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_row| Ok(()));
+        Ok(())
+    }
+}

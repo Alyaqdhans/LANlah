@@ -1,4 +1,12 @@
-use lanlah_wire::op::Message;
+//! What has to hold no matter who talks to whom, and when.
+
+mod chain;
+mod keep;
+mod older;
+mod votes;
+
+use lanlah_wire::control::Piece;
+use lanlah_wire::op::{Links, Message};
 
 use super::*;
 
@@ -29,22 +37,50 @@ impl Person {
         self.write(conversation, posted(text)).id()
     }
 
-    /// Pulls everything `other` has that this person lacks.
+    /// Fetches everything `other` has that this person lacks, a few at a time.
     fn pull(&mut self, other: &Self, conversation: ConversationId) {
-        loop {
-            let theirs = self.store.holdings(conversation).unwrap();
-            let missing = other.store.missing(&theirs, 3).unwrap();
-            if missing.is_empty() {
+        for _ in 0..1000 {
+            let theirs = other.store.state(conversation, Access::Full).unwrap();
+            let lacking = self.store.lacking(&theirs).unwrap();
+            if lacking.is_empty() {
                 return;
             }
-            for (_, signed) in missing {
-                let op = signed.verify().unwrap();
-                assert!(matches!(
-                    self.store.insert(&op).unwrap(),
-                    Inserted::Applied(_)
-                ));
+            let pieces = other.store.collect(conversation, &lacking, Access::Full, 5);
+            let outcomes = self.take(&pieces.unwrap());
+            let is_fine = |outcome: &Inserted| matches!(outcome, Inserted::Applied(_));
+            assert!(outcomes.iter().all(is_fine), "{outcomes:?}");
+            assert_ne!(outcomes, []);
+        }
+        panic!("it never ends");
+    }
+
+    /// Takes what somebody hands over.
+    fn take(&mut self, pieces: &[Piece]) -> Vec<Inserted> {
+        let mut ops = Vec::new();
+        let mut claim = None;
+        for piece in pieces {
+            match piece {
+                Piece::Op(signed) => ops.push((signed.clone().verify().unwrap(), claim.take())),
+                Piece::Gone { stretch, id, time } => {
+                    claim = Some(Claim {
+                        stretch: *stretch,
+                        id: *id,
+                        time: *time,
+                    });
+                }
             }
         }
+        self.store.insert_all(&ops).unwrap()
+    }
+
+    /// When something was last written.
+    fn chain_time(&self, conversation: ConversationId) -> Timestamp {
+        let conversation = self.store.conversation(conversation).unwrap().unwrap();
+        conversation.latest
+    }
+
+    fn chain(&self, conversation: ConversationId) -> Chain {
+        self.store.chain(conversation).unwrap().unwrap()
     }
 
     fn texts(&self, conversation: ConversationId) -> Vec<String> {
@@ -54,7 +90,7 @@ impl Person {
             .filter_map(|entry| match entry.content {
                 Content::Message { text, .. } => Some(text),
                 Content::Deleted => Some("<deleted>".into()),
-                Content::Event(_) => None,
+                Content::Event(_) | Content::Proposal(_) => None,
             })
             .collect()
     }
@@ -243,7 +279,13 @@ fn strangers_and_impostors_are_refused() {
         seq: 1,
         time: Timestamp::now(),
     };
-    let op = Op::sign(header, posted("let me in"), &mallory.identity).unwrap();
+    let op = Op::sign(
+        header,
+        posted("let me in"),
+        Links::default(),
+        &mallory.identity,
+    )
+    .unwrap();
     assert_eq!(bob.store.insert(&op).unwrap(), Inserted::Refused);
 
     // A forged creation of somebody else's group.
@@ -253,7 +295,7 @@ fn strangers_and_impostors_are_refused() {
         emblem: String::new(),
         members: vec![],
     };
-    let op = Op::sign(header, forged, &mallory.identity).unwrap();
+    let op = Op::sign(header, forged, Links::default(), &mallory.identity).unwrap();
     assert_eq!(alice.store.insert(&op).unwrap(), Inserted::Refused);
 
     // Changing someone else's message has no effect.
@@ -462,4 +504,48 @@ fn history_can_be_read_in_both_directions() {
     let newer = alice.store.newer(chat, all[5].time, 3).unwrap();
     assert_eq!(newer, all[6..9]);
     assert_eq!(alice.store.newer(chat, all[9].time, 3).unwrap(), []);
+    let goes_on = |first: usize, last: usize| {
+        let (first, last) = (all[first].time, all[last].time);
+        alice.store.goes_on(chat, first, last).unwrap()
+    };
+    assert_eq!(goes_on(0, 9), (false, false));
+    assert_eq!(goes_on(1, 8), (true, true));
+}
+
+#[test]
+fn nothing_written_at_the_same_moment_is_left_out() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id()]);
+    let time = Timestamp::after(alice.chain_time(chat));
+    let header = |person: &Person, seq, time| Header {
+        conversation: chat,
+        author: person.id(),
+        seq,
+        time,
+    };
+    for (seq, person) in [(2, &alice), (1, &bob)] {
+        for number in 0..3 {
+            let time = Timestamp::from_raw(time.as_raw() + number);
+            let header = header(person, seq + number, time);
+            let body = posted(&number.to_string());
+            let op = Op::sign(header, body, Links::default(), &person.identity).unwrap();
+            let store = &alice.store.db;
+            assert!(matches!(
+                insert(store, alice.id(), None, &op, None).unwrap(),
+                Inserted::Applied(_)
+            ));
+        }
+    }
+    let mut seen = Vec::new();
+    let mut before = None;
+    loop {
+        let page = alice.store.timeline(chat, before, 1).unwrap();
+        let Some(first) = page.first() else {
+            break;
+        };
+        before = Some(first.time);
+        seen.push(page.len());
+    }
+    assert_eq!(seen, [2, 2, 2, 1]);
+    assert_eq!(alice.store.newer(chat, time, 1).unwrap().len(), 2);
 }

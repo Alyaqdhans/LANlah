@@ -6,12 +6,15 @@ use std::time::Instant;
 
 use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Record};
-use lanlah_store::{Conversation, Entry, PeerPreferences, PeerRecord};
+use lanlah_store::{
+    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules, Usage,
+    Version,
+};
 use lanlah_wire::control::{Availability, Presence, Profile};
-use lanlah_wire::id::{ConversationId, PeerId};
+use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::Timestamp;
 
-use crate::{Part, Shows, VideoError, Voices};
+use crate::{Part, Progress, Shows, VideoError, Voices};
 
 /// How somebody is connected.
 #[derive(Clone, Debug)]
@@ -110,6 +113,34 @@ pub struct Ready {
     pub conversations: Vec<Conversation>,
 }
 
+/// How a conversation is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Insight {
+    /// The conversation.
+    pub conversation: ConversationId,
+    /// What holds it together.
+    pub chain: Chain,
+    /// How much room it takes. Nothing if there is nothing in it.
+    pub usage: Option<Usage>,
+    /// For how long messages are kept at the moment.
+    pub keep: Keep,
+    /// What the user has decided on for this conversation alone.
+    pub own_keep: Option<Keep>,
+    /// What the group has agreed on.
+    pub rules: Rules,
+    /// Everything that was ever proposed, oldest first.
+    pub proposals: Vec<Proposal>,
+}
+
+/// How much room everything takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stored {
+    /// Bytes on the disk.
+    pub size: u64,
+    /// What every conversation has to do with that, the largest first.
+    pub usage: Vec<Usage>,
+}
+
 /// Something worth telling the user in passing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -181,6 +212,17 @@ pub enum Event {
         /// The matches.
         entries: Vec<Entry>,
     },
+    /// How far a conversation has caught up with what has happened while the user was away.
+    /// Nothing once it is complete.
+    CatchingUp(ConversationId, Option<Progress>),
+    /// How a conversation is kept.
+    Insight(Box<Insight>),
+    /// What came of checking a conversation again.
+    Audited(ConversationId, Audit),
+    /// What a message has said until now, oldest first.
+    Versions(OpId, Vec<Version>),
+    /// How much room everything takes.
+    Stored(Box<Stored>),
     /// Somebody is writing.
     Typing(ConversationId, PeerId),
     /// Somebody has read a conversation up to a point in time.

@@ -2,10 +2,10 @@
 
 use std::net::SocketAddr;
 
-use lanlah_store::PeerPreferences;
+use lanlah_store::{Keep, PeerPreferences};
 use lanlah_wire::control::Presence;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::op::Timestamp;
+use lanlah_wire::op::{Rule, Timestamp};
 
 use crate::settings::Settings;
 use crate::{Size, Target};
@@ -97,6 +97,28 @@ pub enum Command {
     SetMuted(ConversationId, bool),
     /// Clear a conversation on this device only.
     Clear(ConversationId),
+    /// Decide how long messages of a conversation are kept on this device, or leave that to
+    /// the settings and the group.
+    SetKeep(ConversationId, Option<Keep>),
+    /// Propose a rule to a group.
+    Propose(ConversationId, Rule),
+    /// Vote on a proposal.
+    Vote {
+        /// The group.
+        conversation: ConversationId,
+        /// The proposal.
+        proposal: OpId,
+        /// Whether the user agrees.
+        agrees: bool,
+    },
+    /// Find out how a conversation is kept: its chain, its rules and how much room it takes.
+    Inspect(ConversationId),
+    /// Check every signature and every link of a conversation again.
+    Audit(ConversationId),
+    /// Load what a message has said until now.
+    LoadVersions(OpId),
+    /// Find out how much room everything takes.
+    Measure,
     /// The user is writing in a conversation.
     Typing(ConversationId),
     /// Take part in the voice of a conversation. In a direct conversation this

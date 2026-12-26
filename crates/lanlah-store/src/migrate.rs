@@ -1,0 +1,83 @@
+//! Brings the database of an older version up to date.
+
+use lanlah_wire::id::{ConversationId, PeerId};
+use lanlah_wire::op::{Op, SignedOp, Timestamp};
+use rusqlite::{Connection, params};
+
+use crate::{Inserted, Keep, Result, SCHEMA_VERSION, StoreError, apply, insert};
+
+/// A private conversation: its identifier, the other person, and since when it exists.
+type Direct = ([u8; 16], [u8; 32], i64);
+/// What only this user knows of a conversation: its identifier, how far they have read,
+/// whether it is muted or hidden, and what they have cleared.
+type Own = ([u8; 16], i64, bool, bool, i64);
+
+/// Version 1 kept every operation twice and referred to everything by its full identifier.
+/// Nothing of it is changed in place: all operations go through the front door again.
+pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<()> {
+    let tx = db.transaction()?;
+    tx.execute_batch(
+        "DROP INDEX op_by_time; DROP INDEX op_by_target; DROP INDEX message_by_time;
+         ALTER TABLE op RENAME TO old_op;
+         ALTER TABLE conversation RENAME TO old_conversation;
+         ALTER TABLE peer RENAME TO old_peer;
+         DROP TABLE member; DROP TABLE message; DROP TABLE reaction; DROP TABLE message_text;",
+    )?;
+    tx.execute_batch(include_str!("schema.sql"))?;
+    tx.execute_batch(
+        "INSERT INTO peer (id, profile, preferences, last_seen, address)
+         SELECT id, profile, preferences, last_seen, address FROM old_peer;",
+    )?;
+
+    // Private conversations can exist before anybody has said anything.
+    let direct: Vec<Direct> = tx
+        .prepare("SELECT id, peer, created FROM old_conversation WHERE peer IS NOT NULL")?
+        .query_map([], |row| row.try_into())?
+        .collect::<Result<_, _>>()?;
+    for (id, peer, created) in direct {
+        let created = Timestamp::from_raw(created as u64);
+        let id = ConversationId::from_bytes(id);
+        apply::create_direct(&tx, id, PeerId::from_bytes(peer), created)?;
+    }
+
+    let mut lost = 0;
+    {
+        let mut ops = tx.prepare("SELECT signed FROM old_op ORDER BY time, author, seq")?;
+        let mut rows = ops.query([])?;
+        while let Some(row) = rows.next()? {
+            let signed: Vec<u8> = row.get(0)?;
+            let op: Result<Op> = postcard::from_bytes::<SignedOp>(&signed)
+                .map_err(|_rejected| StoreError::Damaged)
+                .and_then(|signed| Ok(signed.trust()?));
+            // Nothing is too old here. What is gets forgotten later, as always.
+            let outcome = match op {
+                Ok(op) => insert(&tx, me, Some(Keep::Forever), &op, None)?,
+                Err(_damaged) => Inserted::Refused,
+            };
+            lost += usize::from(!matches!(outcome, Inserted::Applied(_)));
+        }
+    }
+    if lost > 0 {
+        // Others still have them, and will hand them over.
+        tracing::warn!(lost, "some messages could not be taken over");
+    }
+
+    let own: Vec<Own> = tx
+        .prepare("SELECT id, read_up_to, muted, hidden, cleared FROM old_conversation")?
+        .query_map([], |row| row.try_into())?
+        .collect::<Result<_, _>>()?;
+    for (id, read_up_to, muted, hidden, cleared) in own {
+        tx.execute(
+            "UPDATE conversation SET read_up_to = ?2, muted = ?3, hidden = ?4, cleared = ?5
+             WHERE id = ?1",
+            params![id, read_up_to, muted, hidden, cleared],
+        )?;
+    }
+    tx.execute_batch("DROP TABLE old_op; DROP TABLE old_conversation; DROP TABLE old_peer;")?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
+    // From now on, the file can become smaller. That takes a complete copy once.
+    db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+    db.execute_batch("VACUUM")?;
+    Ok(())
+}

@@ -4,14 +4,17 @@
 //! nothing here needs a lock. Database calls take microseconds and happen right
 //! here; everything that waits for the network runs elsewhere.
 
+mod catching_up;
+mod keeping;
+
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
-use lanlah_store::{Access, Change, Entry, Inserted, Kind, PeerPreferences, PeerRecord};
+use lanlah_store::{Access, Change, Entry, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
-use lanlah_wire::control::{Availability, Contact, Control, Hello, Holdings, Participation};
+use lanlah_wire::control::{Availability, Contact, Control, Hello, Participation};
 use lanlah_wire::control::{Presence, Profile, Show, Subject};
 use lanlah_wire::frame;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
@@ -20,6 +23,7 @@ use lanlah_wire::op::{Body, Message, SignedOp, Timestamp};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use crate::backlog::Backlog;
 use crate::settings::Settings;
 use crate::shows::{Cue, REHEARSAL, Theatre};
 use crate::voice::{Outcome, Switchboard};
@@ -57,8 +61,14 @@ struct Session {
     greeted: bool,
     /// Whether others may be told where to find them.
     discoverable: bool,
+    /// Whether their version asks for what it lacks.
+    asks: bool,
     /// When they were last asked about a conversation.
     asked: HashMap<ConversationId, Instant>,
+    /// What they were last told about what is held here.
+    told: HashMap<ConversationId, [u8; 8]>,
+    /// Conversations for which they were asked about what others did not have any more.
+    searched: HashSet<ConversationId>,
     /// Where they say they take part, whether or not they may.
     voice: Option<Participation>,
     /// What they say they show, whether or not they may.
@@ -86,6 +96,12 @@ pub(crate) struct Actor {
     presence: Presence,
     /// Conversations other members should be asked to compare, and when.
     gossip: HashMap<ConversationId, Instant>,
+    /// What is missing here and who has it.
+    backlog: Backlog,
+    /// When old messages are looked for next.
+    tidy: Instant,
+    /// Whether something was forgotten since the file became smaller.
+    has_forgotten: bool,
     unsaved: Option<Instant>,
     voices: Switchboard,
     /// When the ways of voices are looked at next.
@@ -140,7 +156,7 @@ impl Actor {
     #[expect(clippy::too_many_arguments, reason = "called in a single place")]
     pub(crate) fn new(
         identity: Identity,
-        store: Store,
+        mut store: Store,
         people: &[PeerRecord],
         settings: Settings,
         paths: Paths,
@@ -162,6 +178,7 @@ impl Actor {
         for person in people.values() {
             voices.set_volume(person.id, &person.preferences);
         }
+        store.set_usual(settings.storage.keep);
         Self {
             me: identity.peer(),
             identity,
@@ -174,6 +191,9 @@ impl Actor {
             sessions: HashMap::new(),
             presence: Presence::default(),
             gossip: HashMap::new(),
+            backlog: Backlog::default(),
+            tidy: Instant::now() + keeping::TIDY_FIRST,
+            has_forgotten: false,
             unsaved: None,
             voices,
             look: None,
@@ -205,6 +225,8 @@ impl Actor {
                 .chain(self.look)
                 .chain(self.rehearsal)
                 .chain(self.voices.wake())
+                .chain(self.backlog.wake())
+                .chain([self.tidy])
                 .min();
             let result = tokio::select! {
                 command = commands.recv() => match command {
@@ -376,6 +398,26 @@ impl Actor {
                 self.show_conversation(conversation)?;
                 self.emit(Event::Reload(conversation));
             }
+            Command::SetKeep(conversation, keep) => {
+                self.store.set_own_keep(conversation, keep)?;
+                self.inspect(conversation)?;
+                self.tidy_soon();
+            }
+            Command::Propose(conversation, rule) => {
+                self.write(conversation, Body::Proposed { rule })?;
+            }
+            Command::Vote {
+                conversation,
+                proposal: target,
+                agrees,
+            } => self.write(conversation, Body::Voted { target, agrees })?,
+            Command::Inspect(conversation) => self.inspect(conversation)?,
+            Command::Audit(conversation) => self.audit(conversation),
+            Command::LoadVersions(message) => {
+                let versions = self.store.versions(message)?;
+                self.emit(Event::Versions(message, versions));
+            }
+            Command::Measure => self.measure()?,
             Command::Typing(conversation) => {
                 if self.settings.chat.typing_notices {
                     self.tell_members(conversation, &Control::Typing(conversation))?;
@@ -435,6 +477,10 @@ impl Actor {
         if before.network != self.settings.network {
             self.update_mesh()?;
         }
+        if before.storage != self.settings.storage {
+            self.store.set_usual(self.settings.storage.keep);
+            self.tidy_soon();
+        }
         if before.voice != self.settings.voice {
             let voice = self.settings.voice.to_audio();
             self.voices.audio().configure(voice);
@@ -450,41 +496,21 @@ impl Actor {
     }
 
     fn load(&self, conversation: ConversationId, part: Part) -> Result<(), StoreError> {
-        // One more than wanted tells whether there is more.
-        let before = |time, limit| -> Result<_, StoreError> {
-            let mut entries = self.store.timeline(conversation, time, limit + 1)?;
-            let more = entries.len() > limit;
-            if more {
-                entries.remove(0);
-            }
-            Ok((entries, more))
-        };
-        let after = |time, limit| -> Result<_, StoreError> {
-            let mut entries = self.store.newer(conversation, time, limit + 1)?;
-            let more = entries.len() > limit;
-            entries.truncate(limit);
-            Ok((entries, more))
-        };
-        let (entries, older, newer) = match part {
-            Part::Newest => {
-                let (entries, older) = before(None, PAGE)?;
-                (entries, older, false)
-            }
-            Part::Before(time) => {
-                let (entries, older) = before(Some(time), PAGE)?;
-                (entries, older, true)
-            }
-            Part::After(time) => {
-                let (entries, newer) = after(time, PAGE)?;
-                (entries, true, newer)
-            }
+        let entries = match part {
+            Part::Newest => self.store.timeline(conversation, None, PAGE)?,
+            Part::Before(time) => self.store.timeline(conversation, Some(time), PAGE)?,
+            Part::After(time) => self.store.newer(conversation, time, PAGE)?,
             Part::Around(time) => {
                 let just_after = Timestamp::from_raw(time.as_raw().saturating_add(1));
-                let (mut entries, older) = before(Some(just_after), PAGE / 2)?;
-                let (rest, newer) = after(time, PAGE / 2)?;
-                entries.extend(rest);
-                (entries, older, newer)
+                let store = &self.store;
+                let mut entries = store.timeline(conversation, Some(just_after), PAGE / 2)?;
+                entries.extend(store.newer(conversation, time, PAGE / 2)?);
+                entries
             }
+        };
+        let (older, newer) = match (entries.first(), entries.last()) {
+            (Some(first), Some(last)) => self.store.goes_on(conversation, first.time, last.time)?,
+            _ => (false, false),
         };
         self.emit(Event::History {
             conversation,
@@ -773,11 +799,9 @@ impl Actor {
         match arrival {
             Arrival::Up(link) => self.greet(link),
             Arrival::Down { peer, .. } => {
-                if self
-                    .sessions
-                    .remove(&peer)
-                    .is_some_and(|session| session.greeted)
-                {
+                let session = self.sessions.remove(&peer);
+                self.lose_source(peer)?;
+                if session.is_some_and(|session| session.greeted) {
                     self.voices.lose(peer);
                     self.theatre.lose(peer);
                     self.remember(peer)?;
@@ -807,7 +831,7 @@ impl Actor {
         .sanitized()
     }
 
-    /// Introduces the user on a new connection and compares logs.
+    /// Introduces the user on a new connection.
     fn greet(&mut self, link: Link) -> Result<(), StoreError> {
         let peer = link.peer();
         link.send(&Control::Hello(Hello {
@@ -830,7 +854,10 @@ impl Actor {
             link,
             greeted: false,
             discoverable: false,
+            asks: false,
             asked: HashMap::new(),
+            told: HashMap::new(),
+            searched: HashSet::new(),
             voice: None,
             show: None,
         };
@@ -839,22 +866,7 @@ impl Actor {
             // for them to say.
             self.voices.lose(peer);
             self.theatre.lose(peer);
-        }
-        let shared = self.store.shared_with(peer)?;
-        self.compare(peer, &shared)
-    }
-
-    /// Asks somebody to compare logs.
-    fn compare(&self, peer: PeerId, conversations: &[ConversationId]) -> Result<(), StoreError> {
-        let Some(session) = self.sessions.get(&peer) else {
-            return Ok(());
-        };
-        for part in conversations.chunks(COMPARED) {
-            let holdings = part.iter().map(|id| self.store.holdings(*id));
-            session.link.send(&Control::Sync {
-                holdings: holdings.collect::<Result<_, _>>()?,
-                reply: false,
-            });
+            self.lose_source(peer)?;
         }
         Ok(())
     }
@@ -874,6 +886,16 @@ impl Actor {
             }
             Control::Sync { holdings, reply } => self.answer(link, &holdings, reply)?,
             Control::Ops { ops, more } => self.take(link, ops, more)?,
+            Control::States(states) => self.hear_states(link, states)?,
+            Control::Fetch {
+                conversation,
+                stretches,
+            } => self.hand_over(link, conversation, &stretches)?,
+            Control::Pieces {
+                conversation,
+                pieces,
+                is_last,
+            } => self.take_pieces(link, conversation, pieces, is_last)?,
             Control::Typing(conversation) => {
                 if self.store.access(conversation, peer)? == Access::Full {
                     self.emit(Event::Typing(conversation, peer));
@@ -912,7 +934,8 @@ impl Actor {
         Ok(())
     }
 
-    /// Somebody introduced themselves; they count as connected from now on.
+    /// Somebody introduced themselves; they count as connected from now on, and logs can be
+    /// compared.
     fn meet(&mut self, link: &Link, hello: Hello) -> Result<(), StoreError> {
         let peer = link.peer();
         let Some(session) = self.sessions.get_mut(&peer) else {
@@ -920,6 +943,7 @@ impl Actor {
         };
         session.greeted = true;
         session.discoverable = hello.discoverable;
+        session.asks = catching_up::asks(&hello.version);
         let person = self.person(peer);
         person.profile = hello.profile.sanitized();
         person.presence = hello.presence.sanitized();
@@ -935,6 +959,8 @@ impl Actor {
         self.remember(peer)?;
         self.show_person(peer);
         self.introduce(peer);
+        let shared = self.store.shared_with(peer)?;
+        self.compare(peer, &shared)?;
 
         if self.settings.chat.read_receipts {
             for id in self.store.shared_with(peer)? {
@@ -985,119 +1011,6 @@ impl Actor {
         }
     }
 
-    /// Hands over what the other side lacks, and asks for what it has more of.
-    fn answer(&self, link: &Link, theirs: &[Holdings], reply: bool) -> Result<(), StoreError> {
-        let mut behind = Vec::new();
-        for theirs in theirs.iter().take(COMPARED) {
-            let conversation = theirs.conversation;
-            let access = self.store.access(conversation, link.peer())?;
-            if access != Access::Nothing {
-                let (ops, more) = self.batch(theirs, access)?;
-                if !ops.is_empty() {
-                    link.send(&Control::Ops { ops, more });
-                }
-            }
-            if !reply {
-                let ours = self.store.holdings(conversation)?;
-                let lacking = theirs.heads.iter().any(|(author, theirs)| {
-                    let held = ours.heads.iter().find(|(known, _)| known == author);
-                    held.is_none_or(|(_, ours)| ours < theirs)
-                });
-                if lacking {
-                    behind.push(ours);
-                }
-            }
-        }
-        if !behind.is_empty() {
-            link.send(&Control::Sync {
-                holdings: behind,
-                reply: true,
-            });
-        }
-        Ok(())
-    }
-
-    /// The next operations somebody lacks, and whether there are more.
-    fn batch(
-        &self,
-        theirs: &Holdings,
-        access: Access,
-    ) -> Result<(Vec<SignedOp>, bool), StoreError> {
-        let missing = self.store.missing(theirs, BATCH + 1)?;
-        let mut ops = Vec::with_capacity(missing.len());
-        let mut size = 0;
-        for (header, op) in missing {
-            if !access.covers(header.time) {
-                continue;
-            }
-            size += op.size();
-            if ops.len() == BATCH || (size > BATCH_BYTES && !ops.is_empty()) {
-                return Ok((ops, true));
-            }
-            ops.push(op);
-        }
-        Ok((ops, false))
-    }
-
-    /// Applies operations received from somebody, whoever wrote them.
-    fn take(&mut self, link: &Link, ops: Vec<SignedOp>, more: bool) -> Result<(), StoreError> {
-        let peer = link.peer();
-        let mut touched: HashMap<ConversationId, Touched> = HashMap::new();
-        let mut incomplete: HashSet<ConversationId> = HashSet::new();
-        let mut last = None;
-        for signed in ops {
-            let op = match signed.verify() {
-                Ok(op) => op,
-                Err(error) => {
-                    tracing::warn!(%error, ?peer, "refused an operation");
-                    continue;
-                }
-            };
-            let conversation = op.header().conversation;
-            last = Some(conversation);
-            match self.store.insert(&op)? {
-                Inserted::Applied(change) => touched.entry(conversation).or_default().note(change),
-                Inserted::Known => {}
-                Inserted::Gap | Inserted::Refused => {
-                    incomplete.insert(conversation);
-                }
-            }
-        }
-
-        // An honest sender with more to give made progress just now.
-        if more && let Some(conversation) = last.filter(|id| touched.contains_key(id)) {
-            incomplete.remove(&conversation);
-            link.send(&Control::Sync {
-                holdings: vec![self.store.holdings(conversation)?],
-                reply: true,
-            });
-        }
-        let now = Instant::now();
-        if let Some(session) = self.sessions.get_mut(&peer) {
-            incomplete.retain(|conversation| {
-                let asked = session.asked.insert(*conversation, now);
-                asked.is_none_or(|at| now - at > ASK_AGAIN)
-            });
-            for conversation in incomplete {
-                link.send(&Control::Sync {
-                    holdings: vec![self.store.holdings(conversation)?],
-                    reply: true,
-                });
-            }
-        }
-
-        let mut membership = false;
-        for (conversation, touched) in touched {
-            membership |= touched.membership;
-            self.gossip.entry(conversation).or_insert(now + GOSSIP);
-            self.show_touched(conversation, touched)?;
-        }
-        if membership {
-            self.update_mesh()?;
-        }
-        Ok(())
-    }
-
     /// Plans the next look at the viewers, if there are any.
     fn rehearse(&mut self) {
         self.rehearsal = self
@@ -1122,6 +1035,10 @@ impl Actor {
             self.theatre.direct();
             self.rehearse();
         }
+        if self.tidy <= now {
+            self.tidy()?;
+        }
+        self.check_backlog(now)?;
         if self.voices.wake().is_some_and(|due| due <= now) {
             let (outcomes, silent) = self.voices.tick();
             if let Some(peer) = silent {
@@ -1201,6 +1118,10 @@ impl Actor {
     fn show_touched(&mut self, id: ConversationId, touched: Touched) -> Result<(), StoreError> {
         self.show_conversation(id)?;
         if touched.membership {
+            // That includes rules, which say how long something is kept.
+            self.tidy_soon();
+        }
+        if touched.membership {
             self.check_voice(id)?;
         }
         if touched.added.len() > RELOAD {
@@ -1224,6 +1145,10 @@ impl Actor {
 }
 
 impl Touched {
+    const fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.changed.is_empty() && !self.membership
+    }
+
     fn note(&mut self, change: Change) {
         self.membership |= change.conversation_changed;
         let Some(entry) = change.entry else {

@@ -1,17 +1,24 @@
 //! Read models: conversations and timelines as an interface wants to show them.
 
+use std::collections::HashMap;
+
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::op::{Attachment, Body, Timestamp};
+use lanlah_wire::op::{Attachment, Body, Message, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::{Result, Store, StoreError, search};
+use crate::log::{conversation_row, kind, known_peer};
+use crate::{Proposal, Result, Store, StoreError, search, votes};
 
 /// Characters kept of a message when it is quoted or previewed.
 const EXCERPT: usize = 120;
 
-/// Columns every timeline query selects, in the order [`entry`] reads them.
-const ENTRY: &str = "id, conversation, author, time, event, text, reply_to, attachments, edited, \
-                     deleted, pinned";
+/// Columns every timeline query selects, in the order [`Raw::read`] reads them.
+const ENTRY: &str = "op.n, op.id, conversation.id, peer.id, op.time, op.kind, op.tail,
+    edit.tail, COALESCE(state.deleted, 0), COALESCE(state.pinned, 0), op.conversation";
+/// Where they come from. Everything that is shown is of a kind above zero.
+const FROM: &str = "op JOIN conversation ON conversation.n = op.conversation
+    JOIN peer ON peer.n = op.author LEFT JOIN state ON state.message = op.n
+    LEFT JOIN op AS edit ON edit.n = state.edit";
 
 /// What kind of conversation it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +145,17 @@ pub enum Content {
     Deleted,
     /// Something that happened to the group.
     Event(Body),
+    /// Somebody proposed a rule, and this is how the vote is going.
+    Proposal(Proposal),
+}
+
+/// What a message said at some point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    /// Since when.
+    pub time: Timestamp,
+    /// The text.
+    pub text: String,
 }
 
 /// One entry in a conversation's timeline.
@@ -161,34 +179,46 @@ pub struct Entry {
 
 /// An entry as stored, before quotes and reactions are looked up.
 struct Raw {
+    row: i64,
     id: [u8; 16],
     conversation: [u8; 16],
     author: [u8; 32],
     time: i64,
-    event: Option<Vec<u8>>,
-    text: String,
-    reply_to: Option<[u8; 16]>,
-    attachments: Option<Vec<u8>>,
-    edited: i64,
+    kind: i64,
+    tail: Vec<u8>,
+    edit: Option<Vec<u8>>,
     deleted: bool,
     pinned: bool,
+    conversation_row: i64,
 }
 
 impl Raw {
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
-            id: row.get(0)?,
-            conversation: row.get(1)?,
-            author: row.get(2)?,
-            time: row.get(3)?,
-            event: row.get(4)?,
-            text: row.get(5)?,
-            reply_to: row.get(6)?,
-            attachments: row.get(7)?,
-            edited: row.get(8)?,
-            deleted: row.get(9)?,
-            pinned: row.get(10)?,
+            row: row.get(0)?,
+            id: row.get(1)?,
+            conversation: row.get(2)?,
+            author: row.get(3)?,
+            time: row.get(4)?,
+            kind: row.get(5)?,
+            tail: row.get(6)?,
+            edit: row.get(7)?,
+            deleted: row.get(8)?,
+            pinned: row.get(9)?,
+            conversation_row: row.get(10)?,
         })
+    }
+
+    /// The message as it is now, unless it was deleted.
+    fn message(&self) -> Option<Message> {
+        let Some(Body::Posted(mut message)) = Body::read(&self.tail).filter(|_| !self.deleted)
+        else {
+            return None;
+        };
+        if let Some(Body::Edited { text, .. }) = self.edit.as_deref().and_then(Body::read) {
+            message.text = text;
+        }
+        Some(message)
     }
 }
 
@@ -197,12 +227,6 @@ fn excerpt(text: &str) -> String {
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .take(EXCERPT)
         .collect()
-}
-
-fn decode_attachments(encoded: Option<&[u8]>) -> Result<Vec<Attachment>> {
-    encoded.map_or(Ok(Vec::new()), |bytes| {
-        postcard::from_bytes(bytes).map_err(|_rejected| StoreError::Damaged)
-    })
 }
 
 impl Store {
@@ -218,10 +242,10 @@ impl Store {
             .prepare_cached(
                 "SELECT id FROM conversation AS c
                  WHERE peer IS NOT NULL
-                    OR EXISTS (SELECT 1 FROM member WHERE conversation = c.id AND peer = ?1)
+                    OR EXISTS (SELECT 1 FROM member WHERE conversation = c.n AND peer = ?1)
                  ORDER BY latest DESC, created DESC",
             )?
-            .query_map([self.me.as_bytes()], |row| row.get(0))?
+            .query_map([known_peer(&self.db, self.me)?], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         let mut conversations = Vec::with_capacity(ids.len());
         for id in ids {
@@ -237,6 +261,7 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn conversation(&self, id: ConversationId) -> Result<Option<Conversation>> {
         type Fields = (
+            i64,
             Option<[u8; 32]>,
             Option<[u8; 32]>,
             String,
@@ -251,13 +276,27 @@ impl Store {
         let fields: Option<Fields> = self
             .db
             .prepare_cached(
-                "SELECT peer, owner, name, emblem, latest, read_up_to, muted, hidden, created, cleared
-                 FROM conversation WHERE id = ?1",
+                "SELECT c.n, other.id, owner.id, name, emblem, latest, read_up_to, muted, hidden,
+                        created, cleared
+                 FROM conversation AS c LEFT JOIN peer AS other ON other.n = c.peer
+                 LEFT JOIN peer AS owner ON owner.n = c.owner
+                 WHERE c.id = ?1",
             )?
             .query_row([id.as_bytes()], |row| row.try_into())
             .optional()?;
-        let Some((peer, owner, name, emblem, latest, read_up_to, muted, hidden, created, cleared)) =
-            fields
+        let Some((
+            row,
+            peer,
+            owner,
+            name,
+            emblem,
+            latest,
+            read_up_to,
+            muted,
+            hidden,
+            created,
+            cleared,
+        )) = fields
         else {
             return Ok(None);
         };
@@ -274,21 +313,20 @@ impl Store {
                     name,
                     emblem,
                 };
-                (kind, self.members(id)?)
+                (kind, self.members(row)?)
             }
             (None, None) => return Err(StoreError::Damaged),
         };
 
-        let missed = postcard::to_stdvec(&Body::Called { seconds: None })
-            .map_err(|_unrepresentable| StoreError::Damaged)?;
         let unread = self
             .db
             .prepare_cached(
-                "SELECT COUNT(*) FROM message WHERE conversation = ?1 AND time > ?2 AND author <> ?3
-                 AND (event IS NULL OR event = ?4) AND deleted = 0",
+                "SELECT COUNT(*) FROM op LEFT JOIN state ON message = n
+                 WHERE conversation = ?1 AND time > ?2 AND kind > 0 AND kind IN (1, 3)
+                   AND author <> COALESCE(?3, 0) AND COALESCE(deleted, 0) = 0",
             )?
             .query_row(
-                params![id.as_bytes(), read_up_to, self.me.as_bytes(), missed],
+                params![row, read_up_to, known_peer(&self.db, self.me)?],
                 |row| row.get(0),
             )?;
 
@@ -297,7 +335,7 @@ impl Store {
             kind,
             joined: members.contains(&self.me),
             members,
-            preview: self.preview(id, cleared)?,
+            preview: self.preview(row, cleared)?,
             unread,
             read_up_to: Timestamp::from_raw(read_up_to as u64),
             muted,
@@ -307,40 +345,38 @@ impl Store {
     }
 
     /// Current members of a group, in the order they joined.
-    fn members(&self, group: ConversationId) -> Result<Vec<PeerId>> {
+    fn members(&self, group: i64) -> Result<Vec<PeerId>> {
         Ok(self
             .db
             .prepare_cached(
-                "SELECT peer FROM member WHERE conversation = ?1 AND present = 1 ORDER BY time, peer",
+                "SELECT peer.id FROM member JOIN peer ON peer.n = member.peer
+                 WHERE conversation = ?1 AND present = 1 ORDER BY time, peer.id",
             )?
-            .query_map([group.as_bytes()], |row| {
-                row.get(0).map(PeerId::from_bytes)
-            })?
+            .query_map([group], |row| row.get(0).map(PeerId::from_bytes))?
             .collect::<Result<_, _>>()?)
     }
 
     /// The newest message of a conversation, shortened for a list.
-    fn preview(&self, conversation: ConversationId, cleared: i64) -> Result<Option<Preview>> {
-        type Fields = ([u8; 32], i64, String, Option<Vec<u8>>);
-        let newest: Option<Fields> = self
+    fn preview(&self, conversation: i64, cleared: i64) -> Result<Option<Preview>> {
+        let newest = self
             .db
-            .prepare_cached(
-                "SELECT author, time, text, attachments FROM message
-                 WHERE conversation = ?1 AND event IS NULL AND deleted = 0 AND time > ?2
-                 ORDER BY time DESC LIMIT 1",
-            )?
-            .query_row(params![conversation.as_bytes(), cleared], |row| {
-                row.try_into()
-            })
+            .prepare_cached(&format!(
+                "SELECT {ENTRY} FROM {FROM}
+                 WHERE op.conversation = ?1 AND op.kind > 0 AND op.kind = 1 AND op.time > ?2
+                   AND COALESCE(state.deleted, 0) = 0
+                 ORDER BY op.time DESC LIMIT 1"
+            ))?
+            .query_row([conversation, cleared], Raw::read)
             .optional()?;
-        let Some((author, time, text, attachments)) = newest else {
+        let Some(raw) = newest else {
             return Ok(None);
         };
+        let message = raw.message().ok_or(StoreError::Damaged)?;
         Ok(Some(Preview {
-            author: PeerId::from_bytes(author),
-            time: Timestamp::from_raw(time as u64),
-            text: excerpt(&text),
-            attachments: decode_attachments(attachments.as_deref())?.len(),
+            author: PeerId::from_bytes(raw.author),
+            time: Timestamp::from_raw(raw.time as u64),
+            text: excerpt(&message.text),
+            attachments: message.attachments.len(),
         }))
     }
 
@@ -354,17 +390,21 @@ impl Store {
         if conversation == ConversationId::direct(self.me, peer) {
             return Ok(Access::Full);
         }
+        let (Some(row), Some(somebody)) = (
+            conversation_row(&self.db, conversation)?,
+            known_peer(&self.db, peer)?,
+        ) else {
+            return Ok(Access::Nothing);
+        };
         let membership: Option<(bool, i64)> = self
             .db
             .prepare_cached(
                 "SELECT present, time FROM member WHERE conversation = ?1 AND peer = ?2
-                 UNION ALL
-                 SELECT 1, 0 FROM conversation WHERE id = ?1 AND peer IS NOT NULL AND ?2 = ?3",
+                 UNION ALL SELECT 1, 0 FROM conversation WHERE n = ?1 AND peer IS NOT NULL AND ?3",
             )?
-            .query_row(
-                params![conversation.as_bytes(), peer.as_bytes(), self.me.as_bytes()],
-                |row| row.try_into(),
-            )
+            .query_row(params![row, somebody, peer == self.me], |row| {
+                row.try_into()
+            })
             .optional()?;
         Ok(match membership {
             Some((true, _)) => Access::Full,
@@ -383,16 +423,19 @@ impl Store {
             .db
             .prepare_cached(
                 "SELECT id FROM conversation WHERE peer = ?1
-                 UNION ALL SELECT conversation FROM member WHERE peer = ?1",
+                 UNION ALL SELECT conversation.id FROM member
+                 JOIN conversation ON conversation.n = member.conversation
+                 WHERE member.peer = ?1",
             )?
-            .query_map([peer.as_bytes()], |row| {
+            .query_map([known_peer(&self.db, peer)?], |row| {
                 row.get(0).map(ConversationId::from_bytes)
             })?
             .collect::<Result<_, _>>()?;
         Ok(ids)
     }
 
-    /// Up to `limit` entries older than `before`, oldest first.
+    /// About `limit` entries older than `before`, oldest first. If several were written at
+    /// the same moment, none of them is left out, so there can be a few more.
     ///
     /// # Errors
     ///
@@ -404,20 +447,22 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<Entry>> {
         let before = before.map_or(i64::MAX, |time| time.as_raw() as i64);
+        let row = conversation_row(&self.db, conversation)?;
         let mut entries = self.select(
-            &format!(
-                "SELECT {ENTRY} FROM message
-                 WHERE conversation = ?1 AND time < ?2
-                   AND time > (SELECT cleared FROM conversation WHERE id = ?1)
-                 ORDER BY time DESC, id DESC LIMIT ?3"
-            ),
-            params![conversation.as_bytes(), before, limit as i64],
+            "op.conversation = ?1 AND op.kind > 0
+             AND op.time < ?2 AND op.time > conversation.cleared
+             AND op.time >= COALESCE((SELECT time FROM op
+                 WHERE conversation = ?1 AND kind > 0 AND time < ?2
+                 ORDER BY time DESC LIMIT 1 OFFSET ?3), 0)
+             ORDER BY op.time DESC, op.id DESC",
+            params![row, before, limit.saturating_sub(1) as i64],
         )?;
         entries.reverse();
         Ok(entries)
     }
 
-    /// Up to `limit` entries newer than `after`, oldest first.
+    /// About `limit` entries newer than `after`, oldest first. As above, there can be a few
+    /// more.
     ///
     /// # Errors
     ///
@@ -428,15 +473,53 @@ impl Store {
         after: Timestamp,
         limit: usize,
     ) -> Result<Vec<Entry>> {
+        let found: Option<(i64, i64)> = self
+            .db
+            .prepare_cached("SELECT n, cleared FROM conversation WHERE id = ?1")?
+            .query_row([conversation.as_bytes()], |row| row.try_into())
+            .optional()?;
+        let Some((row, cleared)) = found else {
+            return Ok(Vec::new());
+        };
         self.select(
-            &format!(
-                "SELECT {ENTRY} FROM message
-                 WHERE conversation = ?1 AND time > ?2
-                   AND time > (SELECT cleared FROM conversation WHERE id = ?1)
-                 ORDER BY time, id LIMIT ?3"
-            ),
-            params![conversation.as_bytes(), after.as_raw() as i64, limit as i64],
+            "op.conversation = ?1 AND op.kind > 0 AND op.time > ?2
+             AND op.time <= COALESCE((SELECT time FROM op
+                 WHERE conversation = ?1 AND kind > 0 AND time > ?2
+                 ORDER BY time LIMIT 1 OFFSET ?3), ?4)
+             ORDER BY op.time, op.id",
+            params![
+                row,
+                cleared.max(after.as_raw() as i64),
+                limit.saturating_sub(1) as i64,
+                i64::MAX
+            ],
         )
+    }
+
+    /// Whether there are entries before and after two points in time.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn goes_on(
+        &self,
+        conversation: ConversationId,
+        before: Timestamp,
+        after: Timestamp,
+    ) -> Result<(bool, bool)> {
+        let is_there = |condition: &str, time: Timestamp| -> Result<bool> {
+            Ok(self
+                .db
+                .prepare_cached(&format!(
+                    "SELECT 1 FROM op JOIN conversation ON conversation.n = op.conversation
+                     WHERE conversation.id = ?1 AND kind > 0 AND time > cleared AND {condition}"
+                ))?
+                .exists(params![conversation.as_bytes(), time.as_raw() as i64])?)
+        };
+        Ok((
+            is_there("time < ?2", before)?,
+            is_there("time > ?2", after)?,
+        ))
     }
 
     /// One timeline entry, or `None` if it does not exist.
@@ -445,11 +528,38 @@ impl Store {
     ///
     /// Fails when the database cannot be read.
     pub fn entry(&self, id: OpId) -> Result<Option<Entry>> {
-        let found = self.select(
-            &format!("SELECT {ENTRY} FROM message WHERE id = ?1"),
-            [id.as_bytes()],
-        )?;
+        let found = self.select("op.id = ?1 AND op.kind > 0", [id.as_bytes()])?;
         Ok(found.into_iter().next())
+    }
+
+    /// What a message has said until now, oldest first. The last one is what it says today.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn versions(&self, message: OpId) -> Result<Vec<Version>> {
+        let found: Vec<(i64, Vec<u8>)> = self
+            .db
+            .prepare_cached(
+                "SELECT time, tail FROM op AS changed
+                 WHERE (id = ?1 AND kind = 1) OR (target = ?1 AND kind = -4
+                     AND author = (SELECT author FROM op WHERE id = ?1))
+                 ORDER BY time",
+            )?
+            .query_map([message.as_bytes()], |row| row.try_into())?
+            .collect::<Result<_, _>>()?;
+        let versions = found.into_iter().filter_map(|(time, tail)| {
+            let text = match Body::read(&tail)? {
+                Body::Posted(message) => message.text,
+                Body::Edited { text, .. } => text,
+                _ => return None,
+            };
+            Some(Version {
+                time: Timestamp::from_raw(time as u64),
+                text,
+            })
+        });
+        Ok(versions.collect())
     }
 
     /// Pinned messages, newest first.
@@ -459,10 +569,8 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn pinned(&self, conversation: ConversationId) -> Result<Vec<Entry>> {
         self.select(
-            &format!(
-                "SELECT {ENTRY} FROM message WHERE conversation = ?1 AND pinned = 1
-                 ORDER BY pin_time DESC"
-            ),
+            "conversation.id = ?1 AND op.n IN (SELECT message FROM state WHERE pinned = 1)
+             ORDER BY state.pin_time DESC",
             [conversation.as_bytes()],
         )
     }
@@ -478,97 +586,134 @@ impl Store {
         conversation: Option<ConversationId>,
         limit: usize,
     ) -> Result<Vec<Entry>> {
-        let scope = conversation.map(|id| *id.as_bytes());
-        let visible = "deleted = 0 AND (?2 IS NULL OR conversation = ?2)
-             AND time > (SELECT cleared FROM conversation c WHERE c.id = message.conversation)
-             ORDER BY time DESC LIMIT ?3";
-        if let Some(expression) = search::expression(query) {
-            self.select(
-                &format!(
-                    "SELECT {ENTRY} FROM message
-                     WHERE n IN (SELECT rowid FROM message_text WHERE message_text MATCH ?1)
-                       AND {visible}"
-                ),
-                params![expression, scope, limit as i64],
-            )
-        } else {
-            let folded = search::fold(query.trim());
-            if folded.is_empty() {
-                return Ok(Vec::new());
-            }
-            self.select(
-                &format!(
-                    "SELECT {ENTRY} FROM message
-                     WHERE n IN (SELECT rowid FROM message_text WHERE instr(text, ?1) > 0)
-                       AND {visible}"
-                ),
-                params![folded, scope, limit as i64],
-            )
+        let words = search::words(query);
+        if words.is_empty() {
+            return Ok(Vec::new());
         }
+        // The index only knows which messages could be meant. Without it, all of them could.
+        let expression = search::expression(&words);
+        let scope = conversation.map(|id| *id.as_bytes());
+        let candidates = if expression.is_some() {
+            "op.n IN (SELECT rowid FROM message_text WHERE message_text MATCH ?1)"
+        } else {
+            "?1 IS NULL"
+        };
+        let mut statement = self.db.prepare_cached(&format!(
+            "SELECT {ENTRY} FROM {FROM}
+             WHERE {candidates} AND op.kind > 0 AND op.kind = 1
+               AND COALESCE(state.deleted, 0) = 0
+               AND (?2 IS NULL OR conversation.id = ?2) AND op.time > conversation.cleared
+             ORDER BY op.time DESC"
+        ))?;
+        let mut rows = statement.query(params![expression, scope])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            let raw = Raw::read(row)?;
+            let Some(message) = raw.message() else {
+                continue;
+            };
+            let names = message.attachments.iter().map(|file| file.name.as_str());
+            let parts: Vec<&str> = std::iter::once(message.text.as_str())
+                .chain(names)
+                .collect();
+            let text = search::fold(&parts.join("\n"));
+            if words.iter().all(|word| text.contains(word.as_str())) {
+                found.push(raw);
+                if found.len() == limit {
+                    break;
+                }
+            }
+        }
+        self.complete_all(&found)
     }
 
-    fn select(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Entry>> {
+    fn select(&self, condition: &str, params: impl rusqlite::Params) -> Result<Vec<Entry>> {
         let raw: Vec<Raw> = self
             .db
-            .prepare_cached(sql)?
+            .prepare_cached(&format!("SELECT {ENTRY} FROM {FROM} WHERE {condition}"))?
             .query_map(params, Raw::read)?
             .collect::<Result<_, _>>()?;
-        raw.into_iter().map(|raw| self.complete(raw)).collect()
+        self.complete_all(&raw)
     }
 
-    fn complete(&self, raw: Raw) -> Result<Entry> {
+    fn complete_all(&self, all: &[Raw]) -> Result<Vec<Entry>> {
+        // Counting votes means going through all of them, so that happens once.
+        let mut proposals: HashMap<i64, Vec<Proposal>> = HashMap::new();
+        for raw in all {
+            let is_proposal = raw.kind == kind::EVENT
+                && matches!(Body::read(&raw.tail), Some(Body::Proposed { .. }));
+            if is_proposal && !proposals.contains_key(&raw.conversation_row) {
+                let votes = votes::count(&self.db, raw.conversation_row, Timestamp::now())?;
+                proposals.insert(raw.conversation_row, votes);
+            }
+        }
+        all.iter()
+            .map(|raw| {
+                let votes = proposals.get(&raw.conversation_row);
+                self.complete(raw, votes.map_or(&[], Vec::as_slice))
+            })
+            .collect()
+    }
+
+    fn complete(&self, raw: &Raw, proposals: &[Proposal]) -> Result<Entry> {
         let id = OpId::from_bytes(raw.id);
-        let conversation = ConversationId::from_bytes(raw.conversation);
-        let content = if let Some(event) = raw.event {
-            Content::Event(postcard::from_bytes(&event).map_err(|_rejected| StoreError::Damaged)?)
-        } else if raw.deleted {
+        let content = if raw.deleted {
             Content::Deleted
-        } else {
+        } else if raw.kind == kind::MESSAGE {
+            let message = raw.message().ok_or(StoreError::Damaged)?;
             Content::Message {
-                text: raw.text,
-                reply: match raw.reply_to {
-                    Some(id) => Some(self.quote(conversation, OpId::from_bytes(id))?),
+                text: message.text,
+                reply: match message.reply_to {
+                    Some(id) => Some(self.quote(raw.conversation_row, id)?),
                     None => None,
                 },
-                attachments: decode_attachments(raw.attachments.as_deref())?,
-                edited: raw.edited > 0,
+                attachments: message.attachments,
+                edited: raw.edit.is_some(),
+            }
+        } else {
+            let mut own = proposals.iter();
+            match own.find(|proposal| proposal.id == id) {
+                Some(proposal) => Content::Proposal(proposal.clone()),
+                None => Content::Event(Body::read(&raw.tail).ok_or(StoreError::Damaged)?),
             }
         };
         Ok(Entry {
             id,
-            conversation,
+            conversation: ConversationId::from_bytes(raw.conversation),
             author: PeerId::from_bytes(raw.author),
             time: Timestamp::from_raw(raw.time as u64),
             content,
             pinned: raw.pinned,
-            reactions: self.reactions(id)?,
+            reactions: self.reactions(raw.row)?,
         })
     }
 
     /// The quoted message, which must not come from another conversation.
-    fn quote(&self, conversation: ConversationId, id: OpId) -> Result<Quote> {
-        let original = self
+    fn quote(&self, conversation: i64, id: OpId) -> Result<Quote> {
+        let found = self
             .db
-            .prepare_cached(
-                "SELECT author, time, text FROM message
-                 WHERE id = ?1 AND conversation = ?2 AND event IS NULL AND deleted = 0",
-            )?
-            .query_row(params![id.as_bytes(), conversation.as_bytes()], |row| {
-                Ok(Original {
-                    author: PeerId::from_bytes(row.get(0)?),
-                    time: Timestamp::from_raw(row.get::<_, i64>(1)? as u64),
-                    text: excerpt(&row.get::<_, String>(2)?),
-                })
-            })
+            .prepare_cached(&format!(
+                "SELECT {ENTRY} FROM {FROM}
+                 WHERE op.id = ?1 AND op.conversation = ?2 AND op.kind = 1"
+            ))?
+            .query_row(params![id.as_bytes(), conversation], Raw::read)
             .optional()?;
+        let original = found.and_then(|raw| {
+            Some(Original {
+                author: PeerId::from_bytes(raw.author),
+                time: Timestamp::from_raw(raw.time as u64),
+                text: excerpt(&raw.message()?.text),
+            })
+        });
         Ok(Quote { id, original })
     }
 
-    fn reactions(&self, message: OpId) -> Result<Vec<Reaction>> {
+    fn reactions(&self, message: i64) -> Result<Vec<Reaction>> {
         let mut statement = self.db.prepare_cached(
-            "SELECT emoji, author FROM reaction WHERE message = ?1 AND present = 1 ORDER BY time",
+            "SELECT emoji, peer.id FROM reaction JOIN peer ON peer.n = author
+             WHERE message = ?1 AND present = 1 ORDER BY time",
         )?;
-        let rows = statement.query_map([message.as_bytes()], |row| {
+        let rows = statement.query_map([message], |row| {
             Ok((row.get::<_, String>(0)?, PeerId::from_bytes(row.get(1)?)))
         })?;
         let mut reactions: Vec<Reaction> = Vec::new();
