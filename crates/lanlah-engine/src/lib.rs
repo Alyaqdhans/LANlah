@@ -34,7 +34,7 @@ use lanlah_wire::clock::Clock;
 use lanlah_wire::identity::IdentityError;
 use tokio::sync::mpsc;
 
-pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Trouble, babble};
+pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Shape, Side, Trouble, babble};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
 pub use lanlah_store::{
@@ -55,6 +55,7 @@ pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote
 pub use crate::event::{Handover, Insight, Notice, Partner, Person, Ready, Stored};
 pub use crate::files::{Lock, load_settings};
 pub use crate::paths::Paths;
+pub use crate::route::Serving;
 pub use crate::settings::Settings;
 pub use crate::shows::{Bell, Shows};
 pub use crate::voice::Voices;

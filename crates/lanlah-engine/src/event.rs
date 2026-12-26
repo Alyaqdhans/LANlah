@@ -17,7 +17,7 @@ use lanlah_wire::file::{AttachmentId, Held};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
 
-use crate::{FileTrouble, Part, Progress, Shows, VideoError, Voices, Way};
+use crate::{FileTrouble, Part, Progress, Serving, Shows, VideoError, Voices, Way};
 
 /// How somebody is connected.
 #[derive(Clone, Debug)]
@@ -389,6 +389,8 @@ pub enum Event {
     },
     /// How well the voices of others arrive, once per second.
     Receptions(Vec<(PeerId, Reception)>),
+    /// What everybody in the same voice gets to hear from the user, whenever that changes.
+    Servings(Vec<(PeerId, Serving)>),
     /// The microphones and speakers of this computer.
     Devices(Devices),
     /// A microphone or speakers do not work, or work again.

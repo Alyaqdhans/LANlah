@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         match event {
             Event::Devices(devices) => println!("after {time:?}: {devices:#?}"),
-            Event::Packet(packet) => {
+            Event::Packet(_, packet) => {
                 first.get_or_insert(time);
                 packets += 1;
                 bytes += packet.data.len();

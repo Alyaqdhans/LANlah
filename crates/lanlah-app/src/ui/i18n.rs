@@ -581,6 +581,10 @@ phrases! {
     HeldBack: "Held back", "تأخير";
     MadeUp: "Made up", "معوَّض";
     VoiceFormat: "Voice", "الصوت";
+    VoiceForThem: "Your voice for them", "صوتك إليه";
+    ShowForThem: "Sound of your show", "صوت عرضك";
+    IsLighter: "lighter", "أخف";
+    IsTwice: "sent twice", "يُرسل مرتين";
     VoiceHeldBack: "Voice held back", "تأخير الصوت";
     VoiceMadeUp: "Voice made up", "المعوَّض من الصوت";
     Encryption: "Encryption", "التشفير";
@@ -601,6 +605,8 @@ phrases! {
         "الزمن يتفاوت كثيرًا، كما مع شبكة لاسلكية ضعيفة. يفيد الكابل أو الاقتراب من الموجّه.";
     LinkLossy: "Packets get lost. On a Wi-Fi, a cable helps, or less distance to the router.",
         "تضيع حزم في الطريق. في الشبكة اللاسلكية يفيد الكابل أو الاقتراب من الموجّه.";
+    LinkTooWeak: "This connection cannot carry your best sound, so a lighter one is sent.",
+        "لا يتسع هذا الاتصال لأفضل صوت لديك، لذلك يُرسل صوت أخف.";
     EverybodyAffected: "It is the same with everybody, so it is probably your own connection.",
         "الحال نفسه مع الجميع، فالسبب غالبًا اتصالك أنت.";
     SomebodyAffected: "Only the connection to {a} has trouble, so yours is probably fine.",
@@ -757,8 +763,11 @@ phrases! {
     EvenVoiceHint: "Quiet words become louder and loud ones quieter.",
         "ترتفع الكلمات الخافتة وتنخفض العالية.";
     SoundQuality: "Quality", "الجودة";
-    SoundQualityHint: "Kilobits per second, for everybody who hears you.",
-        "كيلوبت في الثانية لكل من يسمعك.";
+    SoundQualityHint: "Kilobits per second at most, for everybody who hears you.",
+        "كيلوبت في الثانية على الأكثر لكل من يسمعك.";
+    AdaptVoice: "Automatic quality", "جودة تلقائية";
+    AdaptVoiceHint: "Whoever has a weak connection gets a lighter voice, so that it arrives in time. Nothing changes for the others.",
+        "من كان اتصاله ضعيفًا يصله صوت أخف ليصل في وقته. ولا يتغير شيء للبقية.";
     PacketLength: "Delay of a packet", "تأخير الحزمة";
     PacketLengthHint: "In milliseconds. Shorter packets arrive sooner and take a little more of the network.",
         "بالمللي ثانية. الحزم الأقصر تصل أسرع وتستهلك الشبكة أكثر قليلًا.";

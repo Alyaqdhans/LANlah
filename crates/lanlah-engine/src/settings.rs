@@ -438,6 +438,8 @@ pub struct Voice {
     pub level: bool,
     /// Kilobits per second of the own voice.
     pub bitrate: u16,
+    /// Whether whoever has a weak connection gets a lighter voice.
+    pub adapts: bool,
     /// Length of a packet, in milliseconds.
     pub packet: u8,
     /// Milliseconds for which voices are held back at least, or `None` for as
@@ -496,8 +498,10 @@ impl Voice {
                 Activation::Always => lanlah_audio::Activation::Always,
             },
             key: self.key,
-            bitrate: u32::from(self.bitrate) * 1000,
-            packet: millis(self.packet.into()),
+            shape: lanlah_audio::Shape {
+                bitrate: u32::from(self.bitrate) * 1000,
+                packet: millis(self.packet.into()),
+            },
             buffer: self.buffer.map(millis),
         }
     }
@@ -517,6 +521,7 @@ impl Default for Voice {
             noise: Noise::default(),
             level: true,
             bitrate: 64,
+            adapts: true,
             packet: 20,
             buffer: None,
         }

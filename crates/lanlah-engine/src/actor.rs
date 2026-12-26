@@ -58,7 +58,7 @@ const ASK_AGAIN: Duration = Duration::from_secs(3);
 /// Settings are written once they have not changed for this long.
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 /// How often the ways of voices are looked at.
-const LOOK_EVERY: Duration = Duration::from_secs(1);
+const LOOK_EVERY: Duration = lanlah_net::LOOK;
 /// People somebody may introduce at once.
 const MAX_CONTACTS: usize = 256;
 
@@ -605,8 +605,7 @@ impl Actor {
             self.tidy_soon();
         }
         if before.voice != self.settings.voice {
-            let voice = self.settings.voice.to_audio();
-            self.voices.audio().configure(voice);
+            self.voices.configure(&self.settings.voice);
         }
         if before.show != self.settings.show {
             self.theatre.set_fidelity(self.settings.show.to_video());
@@ -1202,8 +1201,8 @@ impl Actor {
         }
         if self.look.is_some_and(|due| due <= now) {
             self.look = Some(now + LOOK_EVERY);
-            self.voices.look();
             self.theatre.look();
+            self.voices.look(&self.theatre);
         }
         if self.rehearsal.is_some_and(|due| due <= now) {
             self.theatre.direct();

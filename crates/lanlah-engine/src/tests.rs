@@ -3,6 +3,7 @@
 mod clocks;
 mod files;
 mod keeping;
+mod narrow;
 
 use std::collections::HashSet;
 use std::f32::consts::TAU;
@@ -151,7 +152,17 @@ impl Client {
     }
 
     /// Waits for an event that `pick` is interested in.
-    fn wait<T>(&mut self, what: &str, mut pick: impl FnMut(Event) -> Option<T>) -> T {
+    fn wait<T>(&mut self, what: &str, pick: impl FnMut(Event) -> Option<T>) -> T {
+        self.wait_for(what, PATIENCE.as_secs(), pick)
+    }
+
+    /// The same for something that takes up to so many seconds.
+    fn wait_for<T>(
+        &mut self,
+        what: &str,
+        seconds: u64,
+        mut pick: impl FnMut(Event) -> Option<T>,
+    ) -> T {
         let start = Instant::now();
         loop {
             match self.events.try_recv() {
@@ -160,7 +171,7 @@ impl Client {
                         return found;
                     }
                 }
-                Err(TryRecvError::Empty) if start.elapsed() < PATIENCE => {
+                Err(TryRecvError::Empty) if start.elapsed().as_secs() < seconds => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("{what} never happened: {error}"),
@@ -520,14 +531,23 @@ impl Client {
 /// Two people who know each other and have a direct conversation.
 fn acquaintances() -> (Client, Client, ConversationId) {
     let (mut anna, mut bob) = (Client::new("Anna"), Client::new("Bob"));
-    anna.meet(&bob);
+    let port = bob.port;
+    let chat = meeting_point(&mut anna, &mut bob, port);
+    (anna, bob, chat)
+}
+
+/// Two people get to know each other through a port where the second one can be reached, and
+/// open a direct conversation.
+fn meeting_point(anna: &mut Client, bob: &mut Client, port: u16) -> ConversationId {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    anna.send(Command::Introduce(bob.me, address));
     anna.online(bob.me);
     bob.online(anna.me);
     anna.send(Command::OpenDirect(bob.me));
     let chat = anna.opened();
     bob.send(Command::OpenDirect(anna.me));
     assert_eq!(bob.opened(), chat);
-    (anna, bob, chat)
+    chat
 }
 
 #[test]

@@ -137,6 +137,13 @@ fn quality(app: &App) -> Sections<'_> {
     });
     let mut sections = vec![
         words(ui, bitrates),
+        toggle(
+            ui,
+            Phrase::AdaptVoice,
+            Some(Phrase::AdaptVoiceHint),
+            voice.adapts,
+            Change::AdaptVoice,
+        ),
         setting(
             app,
             Phrase::PacketLength,

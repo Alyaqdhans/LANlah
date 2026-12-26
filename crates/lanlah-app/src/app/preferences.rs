@@ -141,6 +141,7 @@ pub(crate) enum Change {
     EvenVoice(bool),
     /// In kilobits per second.
     Bitrate(u16),
+    AdaptVoice(bool),
     /// In milliseconds.
     Packet(u8),
     /// In milliseconds, or `None` for as little as possible.
@@ -222,6 +223,7 @@ impl Change {
             Self::Noise(noise) => settings.voice.noise = noise,
             Self::EvenVoice(on) => settings.voice.level = on,
             Self::Bitrate(kilobits) => settings.voice.bitrate = kilobits,
+            Self::AdaptVoice(on) => settings.voice.adapts = on,
             Self::Packet(milliseconds) => settings.voice.packet = milliseconds,
             Self::Buffer(milliseconds) => settings.voice.buffer = milliseconds,
             Self::ShowFocus(focus) => settings.show.focus = focus,

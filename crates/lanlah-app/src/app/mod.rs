@@ -895,9 +895,15 @@ impl App {
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
-                    let connections = people.into_iter().map(|person| &mut person.connection);
-                    for (number, connection) in connections.flatten().enumerate() {
+                    let connections = people
+                        .into_iter()
+                        .filter_map(|person| Some((person.id, person.connection.as_mut()?)));
+                    for (number, (peer, connection)) in connections.enumerate() {
                         connection.record = Arc::new(crate::remote::weather(number));
+                        let serving = self.voice.servings.get_mut(&peer);
+                        if let Some(serving) = serving.filter(|_| [1, 2].contains(&(number % 4))) {
+                            *serving = crate::remote::weak(number % 4 == 2);
+                        }
                     }
                     Task::none()
                 }

@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use lanlah_audio::{Audio, Origin, Packet, Soundtrack, Track, Trouble};
+use lanlah_audio::{Audio, Origin, Packet, Shape, Soundtrack, Track, Trouble, Weight};
 use lanlah_net::{Director, Link, Parcel, Place, View};
 use lanlah_video::{
     Arrival, Fidelity, Format, Formats, Makings, Order, Shot, Size, Studio, StudioEvent, Target,
@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::Event;
-use crate::route::{Megaphone, Route, who};
+use crate::route::{Route, who};
 
 /// How often the director looks at the connections.
 pub(crate) const REHEARSAL: Duration = Duration::from_millis(100);
@@ -142,12 +142,12 @@ impl Audience {
         }
     }
 
-    /// Sends a piece of the sound to everybody who wants to hear it.
-    fn play(&self, megaphone: &mut Megaphone, packet: Packet) {
+    /// Sends a piece of the sound to everybody who wants to hear it and gets this weight.
+    fn play(&self, weight: Weight, packet: &Packet) {
         let seats = self.seats();
-        let seats = seats.values().filter(|seat| seat.watching.hears);
-        let routes = seats.map(|seat| &seat.route);
-        megaphone.send(Source::Show(self.show), packet, routes);
+        for seat in seats.values().filter(|seat| seat.watching.hears) {
+            seat.route.send(Source::Show(self.show), weight, packet);
+        }
     }
 
     fn is_heard(&self) -> bool {
@@ -384,9 +384,8 @@ impl Theatre {
         }
         let (audience, stage) = (Arc::clone(&own.audience), self.stage.clone());
         let id = own.show.id;
-        let mut megaphone = Megaphone::default();
         let report = move |result| match result {
-            Ok(packet) => audience.play(&mut megaphone, packet),
+            Ok((weight, packet)) => audience.play(weight, &packet),
             // The engine may already be gone while quitting.
             Err(trouble) => drop(stage.send(Cue::Silent(id, trouble))),
         };
@@ -400,6 +399,42 @@ impl Theatre {
     pub(crate) fn look(&self) {
         if let Some(own) = &self.own {
             own.audience.seats().values().for_each(|s| s.route.look());
+        }
+    }
+
+    /// What the sound of the user's show looks like at best, if somebody hears it.
+    pub(crate) fn sound(&self, peer: PeerId) -> Option<Shape> {
+        let own = self.own.as_ref().filter(|own| own.show.has_sound)?;
+        let hears = |seat: &Seat| seat.watching.hears;
+        own.audience.seats().get(&peer).filter(|seat| hears(seat))?;
+        self.sound.map(Soundtrack::shape)
+    }
+
+    /// Whether somebody was sent any of that sound since this was asked for last.
+    pub(crate) fn was_heard(&self, peer: PeerId) -> bool {
+        self.own.as_ref().is_some_and(|own| {
+            let seats = own.audience.seats();
+            seats.get(&peer).is_some_and(|seat| seat.route.was_used())
+        })
+    }
+
+    /// Changes how heavy that sound is for somebody, and whether they get everything twice.
+    pub(crate) fn serve(&self, peer: PeerId, weight: Weight, is_doubled: bool) {
+        if let Some(own) = &self.own
+            && let Some(seat) = own.audience.seats().get(&peer)
+        {
+            seat.route.serve(weight, is_doubled);
+        }
+    }
+
+    /// Makes packets of all weights that somebody needs, and no others.
+    pub(crate) fn offer(&self) {
+        if let Some(own) = &self.own
+            && let Some(soundtrack) = &own.soundtrack
+        {
+            let seats = own.audience.seats();
+            let hearing = seats.values().filter(|seat| seat.watching.hears);
+            soundtrack.serve(hearing.map(|seat| seat.route.wanted()).collect());
         }
     }
 

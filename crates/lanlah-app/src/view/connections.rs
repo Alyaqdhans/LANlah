@@ -10,7 +10,7 @@ use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Rectangle};
 use lanlah_engine::wire::clock::DRIFT;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Past, Record, Summary, Traffic};
+use lanlah_engine::{Past, Record, Serving, Shape, Summary, Traffic};
 
 use super::details::milliseconds;
 use super::{network_label, standing};
@@ -333,6 +333,12 @@ pub(super) fn one(app: &App, peer: PeerId) -> Element<'_, Message> {
     } else {
         verdict.phrase()
     };
+    let mut judgement = Column::new().push(ui.paragraph(ui.say(phrase), size::SMALL, color));
+    let serving = app.voice.servings.get(&peer);
+    if serving.is_some_and(|serving| serving.is_lighter) {
+        let text = ui.say(Phrase::LinkTooWeak);
+        judgement = judgement.push(ui.paragraph(text, size::SMALL, ui.colors.muted));
+    }
     let facts = facts(app, peer, &past)
         .into_iter()
         .zip(0..)
@@ -343,7 +349,7 @@ pub(super) fn one(app: &App, peer: PeerId) -> Element<'_, Message> {
     content = content.push(
         Column::new()
             .push(now)
-            .push(ui.paragraph(ui.say(phrase), size::SMALL, color))
+            .push(judgement)
             .push(Space::new().height(14.0))
             .push(curve(ui, &connection.record, &past))
             .push(Space::new().height(14.0))
@@ -448,6 +454,23 @@ fn parts(ui: &Ui, traffic: Traffic) -> String {
     }
 }
 
+/// What a sound looks like that is sent to somebody.
+fn sound(ui: &Ui, serving: &Serving, shape: Shape, is_lighter: bool) -> String {
+    let format = format!(
+        "{} kbit/s · {} ms",
+        shape.bitrate / 1000,
+        shape.packet.as_millis()
+    );
+    let mut parts = vec![i18n::isolate(&format)];
+    if is_lighter {
+        parts.push(ui.say(Phrase::IsLighter).to_owned());
+    }
+    if serving.is_twice {
+        parts.push(ui.say(Phrase::IsTwice).to_owned());
+    }
+    i18n::in_order(ui.lang, &parts.join(" · "))
+}
+
 /// What there is to say about a clock that is so many milliseconds ahead.
 fn clock(ui: &Ui, ahead: i64) -> String {
     let phrase = match ahead {
@@ -482,6 +505,17 @@ fn facts(app: &App, peer: PeerId, past: &Past) -> Vec<(Phrase, String)> {
         facts.push((Phrase::VoiceFormat, i18n::isolate(&format)));
         facts.push((Phrase::VoiceHeldBack, time(reception.buffer)));
         facts.push((Phrase::VoiceMadeUp, share(reception.invented.into())));
+    }
+    if let Some(serving) = app.voice.servings.get(&peer) {
+        let best = u32::from(app.settings.voice.bitrate) * 1000;
+        let is_lighter = serving.voice.bitrate < best;
+        let voice = sound(ui, serving, serving.voice, is_lighter);
+        facts.push((Phrase::VoiceForThem, voice));
+        if let Some(show) = serving.show {
+            let best = u32::from(app.settings.show.sound_bitrate) * 1000;
+            let show = sound(ui, serving, show, show.bitrate < best);
+            facts.push((Phrase::ShowForThem, show));
+        }
     }
     let address = connection.address.ip().to_canonical().to_string();
     let network = network_label(ui, connection.kind);

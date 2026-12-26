@@ -156,6 +156,20 @@ pub(crate) fn hardware() -> Hardware {
     }
 }
 
+/// What somebody gets to hear whose connection is too weak.
+pub(crate) fn weak(is_twice: bool) -> lanlah_engine::Serving {
+    let shape = |bitrate| lanlah_engine::Shape {
+        bitrate,
+        packet: Duration::from_millis(40),
+    };
+    lanlah_engine::Serving {
+        voice: shape(24_000),
+        show: Some(shape(48_000)),
+        is_lighter: true,
+        is_twice,
+    }
+}
+
 /// What a connection could have been like lately: a good one, one that is busy, one that
 /// loses packets, and one that is hardly worth mentioning, in turn.
 pub(crate) fn weather(number: usize) -> Record {

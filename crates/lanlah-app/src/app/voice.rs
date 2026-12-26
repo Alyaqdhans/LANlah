@@ -9,7 +9,7 @@ use iced::Task;
 use iced::window::{self, UserAttention};
 use lanlah_engine::wire::control::Participation;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
-use lanlah_engine::{Command, Devices, Event, Level, Reception, Side, Trouble, Voices};
+use lanlah_engine::{Command, Devices, Event, Level, Reception, Serving, Side, Trouble, Voices};
 
 use super::{App, Message};
 use crate::render;
@@ -44,6 +44,8 @@ pub(crate) struct State {
     pub(super) since: Option<Instant>,
     pub(crate) ears: Arc<Ears>,
     pub(crate) receptions: HashMap<PeerId, Reception>,
+    /// What everybody in the voice of the user gets to hear from them.
+    pub(crate) servings: HashMap<PeerId, Serving>,
     pub(crate) devices: Option<Devices>,
     pub(crate) troubles: HashMap<Side, Trouble>,
     /// Whether the user hears themselves.
@@ -237,6 +239,7 @@ impl App {
                     .any(|peer| !state.voices.calls.contains(peer));
                 if voices.own.is_none() {
                     state.receptions.clear();
+                    state.servings.clear();
                     state.ears.close();
                 }
                 let place = state.place();
@@ -253,6 +256,7 @@ impl App {
             Event::Receptions(receptions) => {
                 state.receptions = receptions.into_iter().collect();
             }
+            Event::Servings(servings) => state.servings = servings.into_iter().collect(),
             Event::Devices(devices) => state.devices = Some(devices),
             Event::SoundTrouble(side, Some(trouble)) => {
                 state.troubles.insert(side, trouble);

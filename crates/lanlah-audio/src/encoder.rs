@@ -1,9 +1,10 @@
 //! Turns samples into small packets.
 
 use bytes::Bytes;
-use opus::{Application, Bitrate, Channels, Signal};
+use opus::{Application, Bitrate, Channels, Signal, packet};
 
-use crate::RATE;
+use crate::weight::{Shape, Weight, Weights};
+use crate::{BLOCK, RATE};
 
 /// The largest packet that is ever made.
 const LARGEST: usize = 1000;
@@ -30,8 +31,128 @@ pub struct Packet {
     pub data: Bytes,
 }
 
+impl Packet {
+    /// Counts the samples up to the end of this packet. A pause has no length.
+    #[must_use]
+    pub fn end(&self) -> u32 {
+        let length = if self.data.len() > 1 {
+            packet::get_nb_samples(&self.data, RATE).unwrap_or_default()
+        } else {
+            0
+        };
+        self.time.wrapping_add(length as u32)
+    }
+}
+
+/// Samples per packet.
+fn length(shape: Shape) -> usize {
+    let blocks = match shape.packet.as_millis() {
+        0..15 => 1,
+        15..30 => 2,
+        30..50 => 4,
+        _ => 6,
+    };
+    blocks * BLOCK
+}
+
+/// Turns the same sound into packets of every weight that somebody needs.
+pub(crate) struct Rack {
+    kind: Kind,
+    /// What the heaviest packets look like.
+    full: Shape,
+    wanted: Weights,
+    encoders: [Option<Encoder>; Weight::ALL.len()],
+}
+
+impl Rack {
+    pub(crate) fn new(kind: Kind, full: Shape) -> Result<Self, opus::Error> {
+        let mut rack = Self {
+            kind,
+            full,
+            wanted: Weight::Full.into(),
+            encoders: [const { None }; Weight::ALL.len()],
+        };
+        rack.encoders[Weight::Full as usize] = Some(rack.encoder(Weight::Full)?);
+        Ok(rack)
+    }
+
+    fn shape(&self, weight: Weight) -> Shape {
+        match self.kind {
+            Kind::Voice => weight.voice(self.full),
+            Kind::Everything => weight.show(self.full),
+        }
+    }
+
+    fn encoder(&self, weight: Weight) -> Result<Encoder, opus::Error> {
+        let shape = self.shape(weight);
+        Encoder::new(self.kind, shape.bitrate, length(shape))
+    }
+
+    /// Changes what the heaviest packets look like.
+    pub(crate) fn set(&mut self, full: Shape) {
+        if self.full == full {
+            return;
+        }
+        self.full = full;
+        for weight in Weight::ALL {
+            let shape = self.shape(weight);
+            if let Some(encoder) = &mut self.encoders[weight as usize] {
+                encoder.set(shape.bitrate, length(shape));
+                // The packets of all weights have to begin at the same time.
+                encoder.waiting.clear();
+            }
+        }
+    }
+
+    /// Changes which weights somebody needs.
+    pub(crate) fn want(&mut self, weights: Weights) {
+        self.wanted = weights;
+    }
+
+    /// Gets encoders for all weights that somebody needs, and no others. This has to wait
+    /// until a packet of every weight has just ended: then whoever gets another weight
+    /// misses nothing.
+    fn arrange(&mut self) {
+        let is_between = |encoder: &Encoder| encoder.waiting.is_empty();
+        if !self.encoders.iter().flatten().all(is_between) {
+            return;
+        }
+        for weight in Weight::ALL {
+            let place = weight as usize;
+            if !self.wanted.has(weight) {
+                self.encoders[place] = None;
+            } else if self.encoders[place].is_none() {
+                match self.encoder(weight) {
+                    Ok(encoder) => self.encoders[place] = Some(encoder),
+                    Err(error) => tracing::error!(%error, ?weight, "there is no encoder"),
+                }
+            }
+        }
+    }
+
+    fn all(&mut self) -> impl Iterator<Item = (Weight, &mut Encoder)> {
+        let encoders = Weight::ALL.into_iter().zip(&mut self.encoders);
+        encoders.filter_map(|(weight, encoder)| Some((weight, encoder.as_mut()?)))
+    }
+
+    /// Adds a block that was recorded at the given time.
+    pub(crate) fn push(&mut self, time: u32, block: &[f32], send: &mut impl FnMut(Weight, Packet)) {
+        self.arrange();
+        for (weight, encoder) in self.all() {
+            encoder.push(time, block, &mut |packet| send(weight, packet));
+        }
+    }
+
+    /// Ends what was said.
+    pub(crate) fn pause(&mut self, send: &mut impl FnMut(Weight, Packet)) {
+        for (weight, encoder) in self.all() {
+            encoder.pause(&mut |packet| send(weight, packet));
+        }
+    }
+}
+
 /// Turns samples into small packets.
-pub(crate) struct Encoder {
+struct Encoder {
     opus: opus::Encoder,
     /// How many samples there are for every moment.
     channels: usize,
@@ -47,7 +168,7 @@ pub(crate) struct Encoder {
 }
 
 impl Encoder {
-    pub(crate) fn new(kind: Kind, bitrate: u32, length: usize) -> Result<Self, opus::Error> {
+    fn new(kind: Kind, bitrate: u32, length: usize) -> Result<Self, opus::Error> {
         let (channels, application, signal) = match kind {
             Kind::Voice => (Channels::Mono, Application::Voip, Signal::Voice),
             Kind::Everything => (Channels::Stereo, Application::Audio, Signal::Auto),
@@ -68,19 +189,15 @@ impl Encoder {
         })
     }
 
-    pub(crate) fn set(&mut self, bitrate: u32, length: usize) {
+    fn set(&mut self, bitrate: u32, length: usize) {
         if let Err(error) = self.opus.set_bitrate(Bitrate::Bits(bitrate as i32)) {
             tracing::warn!(%error, bitrate, "the bitrate cannot be used");
         }
-        if self.length != length {
-            // Opus only knows certain lengths, and what waits may not fit any.
-            self.waiting.clear();
-            self.length = length;
-        }
+        self.length = length;
     }
 
     /// Adds a block that was recorded at the given time.
-    pub(crate) fn push(&mut self, time: u32, block: &[f32], send: &mut impl FnMut(Packet)) {
+    fn push(&mut self, time: u32, block: &[f32], send: &mut impl FnMut(Packet)) {
         if self.waiting.is_empty() {
             self.time = time;
         }
@@ -91,7 +208,7 @@ impl Encoder {
     }
 
     /// Ends what was said. Two packets say so, because one could get lost.
-    pub(crate) fn pause(&mut self, send: &mut impl FnMut(Packet)) {
+    fn pause(&mut self, send: &mut impl FnMut(Packet)) {
         if !self.waiting.is_empty() {
             self.waiting.resize(self.length * self.channels, 0.0);
             self.encode(send);

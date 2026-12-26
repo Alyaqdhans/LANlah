@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use super::STEPS;
 use super::sim::{Flow, Line, Load, Net, Style};
 
 /// Time for everything to settle.
@@ -900,5 +901,232 @@ fn somebody_joins_late() {
     }
     for stream in [streams[0], streams[1], late] {
         assert!(net.rate(stream) > 2.2);
+    }
+}
+
+/// How it went for somebody who hears a voice that adapts to them.
+struct Heard {
+    /// For which share of the time they got the best sounds, and for which one the lightest.
+    best: f64,
+    least: f64,
+    /// How often they got something else.
+    changes: usize,
+    /// Milliseconds that half of the pieces needed at most, and 99 % of them.
+    usual: f64,
+    late: f64,
+    missing: f64,
+}
+
+impl Net {
+    /// Adds somebody with these ways up and down.
+    fn person(&mut self, up: Line, down: Line) -> usize {
+        let (up, down) = (self.line(up), self.line(down));
+        self.host(up, down, Style::Steady)
+    }
+
+    /// Connects somebody with everybody else.
+    fn gather(&mut self) {
+        for other in 1..self.count() {
+            self.connect(0, other);
+        }
+    }
+
+    /// Somebody talks to everybody else for so many seconds.
+    fn listen(&mut self, title: &str, seconds: u64) -> Vec<Heard> {
+        let others: Vec<_> = (1..self.count()).collect();
+        let voices = self.talk(0, &others);
+        self.run(SETTLE);
+        self.hear(&voices, title, seconds)
+    }
+
+    /// Finds out how it goes for everybody who hears something.
+    fn hear(&mut self, voices: &[usize], title: &str, seconds: u64) -> Vec<Heard> {
+        self.forget();
+        self.run(Duration::from_secs(seconds));
+        println!("\n{title}");
+        let heard = voices.iter().map(|voice| {
+            let (times, changes) = self.steps(*voice);
+            let all: f64 = times.iter().sum();
+            let flow = self.flow(*voice);
+            let heard = Heard {
+                // The first two steps only differ in the sound of a show.
+                best: (times[0] + times[1]) / all,
+                least: times[STEPS - 1] / all,
+                changes,
+                usual: flow.delay(0.5).as_secs_f64() * 1000.0,
+                late: flow.late(),
+                missing: flow.missing(),
+            };
+            println!(
+                "  best {:3.0} %, lightest {:3.0} %, {:2} changes, delay {:5.1} {:5.1} ms, missing {:4.1} %",
+                100.0 * heard.best,
+                100.0 * heard.least,
+                heard.changes,
+                heard.usual,
+                heard.late,
+                100.0 * heard.missing
+            );
+            heard
+        });
+        heard.collect()
+    }
+}
+
+/// A line that anybody may have today.
+const GOOD: Line = Line::new(50.0, 100, 10_000);
+
+#[test]
+fn only_a_weak_way_gets_a_lighter_voice() {
+    for (rate, buffer, least, late) in [
+        (0.07, 300, 0.0, 300.0),
+        (0.07, 1500, 0.0, 300.0),
+        (0.05, 50, 0.0, 130.0),
+        (0.03, 600, 0.8, 800.0),
+    ] {
+        let mut net = Net::new();
+        net.person(GOOD, GOOD);
+        net.person(GOOD, GOOD);
+        net.person(GOOD, Line::new(rate, buffer, 10_000));
+        net.person(GOOD, GOOD);
+        net.gather();
+        let title = format!("one of three has {rate} Mbit/s and a queue of {buffer} ms");
+        let heard = net.listen(&title, 60);
+        for place in [0, 2] {
+            assert_eq!(heard[place].changes, 0);
+            assert!(heard[place].best > 0.99 && heard[place].late < 25.0);
+        }
+        let weak = &heard[1];
+        assert!(weak.best < 0.1 && weak.least >= least, "{title}");
+        assert!(weak.usual < 80.0 && weak.late < late, "{title}");
+        assert!(weak.missing < 0.03, "{title}");
+    }
+}
+
+#[test]
+fn a_weak_way_up_is_used_well() {
+    // How many of six listeners get the best voice, which needs 0.09 Mbit/s.
+    for (rate, least, most) in [(0.3, 0, 2), (0.45, 1, 4), (1.0, 6, 6)] {
+        let mut net = Net::new();
+        net.person(Line::new(rate, 400, 10_000), GOOD);
+        for _ in 0..6 {
+            net.person(GOOD, GOOD);
+        }
+        net.gather();
+        let title = format!("six people hear somebody with {rate} Mbit/s up");
+        let heard = net.listen(&title, 180);
+        let best = heard.iter().filter(|heard| heard.best > 0.5).count();
+        assert!((least..=most).contains(&best), "{title}: {best}");
+        for heard in heard {
+            assert!(heard.usual < 60.0 && heard.late < 260.0, "{title}");
+            assert!(heard.missing < 0.01 && heard.changes < 9, "{title}");
+        }
+    }
+}
+
+#[test]
+fn nobody_gets_a_lighter_voice_without_a_reason() {
+    let line = |loss, pauses, pause, delay| Line {
+        loss,
+        pauses,
+        pause: Duration::from_millis(pause),
+        ..Line::new(20.0, 200, delay)
+    };
+    let mobile = |batch, pause, delay| Line {
+        batch: Duration::from_millis(batch),
+        ..line(0.005, 1.5, pause, delay)
+    };
+    for (name, line) in [
+        ("a wireless network", line(0.003, 5.0, 10, 500)),
+        ("a weak wireless network", line(0.02, 8.0, 25, 2000)),
+        ("somebody who naps", line(0.0, 0.2, 400, 2000)),
+        ("a mobile network", mobile(10, 40, 20_000)),
+        ("a bad mobile network", mobile(20, 120, 50_000)),
+        ("a satellite", line(0.005, 0.5, 60, 300_000)),
+    ] {
+        let mut net = Net::new();
+        // A connection that cannot be made at once is tried again later, but not here.
+        let calm = Line {
+            loss: 0.0,
+            pauses: 0.0,
+            ..line
+        };
+        let lines: Vec<_> = (0..6).map(|_| net.line(calm)).collect();
+        for pair in lines.chunks(2) {
+            net.host(pair[0], pair[1], Style::Steady);
+        }
+        net.gather();
+        for calm in lines {
+            net.change(calm, line);
+        }
+        for heard in net.listen(name, 60) {
+            assert!(heard.best > 0.7, "{name}: {}", heard.best);
+        }
+    }
+}
+
+#[test]
+fn a_better_connection_is_noticed() {
+    let mut net = Net::new();
+    net.person(GOOD, GOOD);
+    let up = net.line(GOOD);
+    let down = net.line(Line::new(0.06, 300, 10_000));
+    net.host(up, down, Style::Steady);
+    net.connect(0, 1);
+    let voices = net.talk(0, &[1]);
+    net.run(SETTLE);
+    let weak = net.hear(&voices, "a weak connection", 20);
+    assert!(weak[0].best < 0.2);
+    net.change(down, GOOD);
+    // By now, somebody may have to wait for half a minute.
+    net.run(Duration::from_secs(45));
+    let good = net.hear(&voices, "that has become a good one", 20);
+    assert!(good[0].best > 0.99);
+    assert_eq!(good[0].changes, 0);
+    net.change(down, Line::new(0.06, 300, 10_000));
+    net.run(SETTLE);
+    let weak = net.hear(&voices, "and a weak one again", 20);
+    assert!(weak[0].best < 0.2 && weak[0].usual < 60.0);
+}
+
+/// Somebody else in the same home fills the queue with a download, no matter how little is
+/// sent next to it.
+#[test]
+fn a_lighter_voice_is_no_help_against_a_rival() {
+    let mut net = Net::new();
+    net.person(GOOD, GOOD);
+    let (up, down) = (net.line(GOOD), net.line(Line::new(5.0, 250, 10_000)));
+    net.host(up, down, Style::Steady);
+    net.host(up, down, Style::Cubic);
+    let far = net.line(GOOD);
+    net.host(far, far, Style::Cubic);
+    net.connect(0, 1);
+    net.connect(3, 2);
+    let voices = net.talk(0, &[1]);
+    net.run(SETTLE);
+    net.send(3, 2, Load::File);
+    net.hear(&voices, "somebody else begins a download", 60);
+    let heard = net.hear(&voices, "and goes on", 60);
+    assert!(heard[0].best > 0.7, "{}", heard[0].best);
+}
+
+/// The narrower the way, the lighter the sounds next to a show, so that there is something
+/// left for the pictures.
+#[test]
+fn a_show_and_its_sound_share_a_narrow_way() {
+    for (rate, pictures, late) in [(0.45, 0.2, 150.0), (0.6, 0.3, 160.0), (2.0, 1.2, 60.0)] {
+        let mut net = Net::new();
+        net.person(GOOD, GOOD);
+        net.person(GOOD, Line::new(rate, 300, 10_000));
+        net.connect(0, 1);
+        let voices = net.talk(0, &[1]);
+        let sounds = net.music(0);
+        let show = net.stream(0, &[1], 6.0)[0];
+        net.run(Duration::from_secs(5));
+        let title = format!("a show with sound over {rate} Mbit/s");
+        let heard = net.hear(&voices, &title, 40);
+        println!("  pictures {:.2} Mbit/s", net.rate(show));
+        assert!(net.rate(show) > pictures, "{title}");
+        assert!(heard[0].late < late && heard[0].missing < 0.02, "{title}");
+        assert!(net.flow(sounds[0]).missing() < 0.02, "{title}");
     }
 }

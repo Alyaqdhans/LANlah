@@ -14,6 +14,7 @@ use crate::devices::{
     Attendant, Choice, Devices, Hardware, News, Order, Side, Sink, Source, Trouble, Wish,
 };
 use crate::resample::Resampler;
+use crate::weight::{Weight, Weights};
 use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who, priority};
 
 /// Time between two reports about how loud everybody is.
@@ -35,8 +36,9 @@ pub struct AudioError(String);
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Event {
-    /// A piece of the own voice is ready to be sent.
-    Packet(Packet),
+    /// A piece of the own voice is ready to be sent to everybody who gets a voice of this
+    /// weight.
+    Packet(Weight, Packet),
     /// How loud everybody is at the moment.
     Levels {
         /// The own voice.
@@ -58,6 +60,7 @@ enum Message {
     Mute(bool),
     Deafen(bool),
     Press(bool),
+    Serve(Weights),
     Test(bool),
     Receive(Track, u32, Packet),
     Remove(Track),
@@ -180,6 +183,12 @@ impl Audio {
         self.tell(Message::Press(is_held));
     }
 
+    /// Changes how heavy the packets of the own voice are that somebody needs. At first,
+    /// everybody gets [the heaviest ones](Weight::Full).
+    pub fn serve(&self, weights: Weights) {
+        self.tell(Message::Serve(weights));
+    }
+
     /// Starts or stops to play what the microphone hears.
     pub fn test(&self, is_testing: bool) {
         self.tell(Message::Test(is_testing));
@@ -300,7 +309,7 @@ impl Worker {
 
     fn handle(&mut self, message: Message) {
         let report = Arc::clone(&self.report);
-        let mut send = |packet| report(Event::Packet(packet));
+        let mut send = |weight, packet| report(Event::Packet(weight, packet));
         let desk = &mut self.desk;
         match message {
             Message::Settings(settings) => desk.configure(*settings),
@@ -321,6 +330,7 @@ impl Worker {
                 desk.is_deafened = is_deafened;
             }
             Message::Press(is_held) => desk.is_key_held = is_held,
+            Message::Serve(weights) => desk.serve(weights),
             Message::Test(is_testing) => desk.set_testing(is_testing),
             Message::Receive(track, session, packet) => desk.receive(track, session, &packet),
             Message::Remove(track) => desk.remove(track),
@@ -372,8 +382,9 @@ impl Worker {
         let report = &self.report;
         let (blocks, _) = self.heard.as_chunks::<BLOCK>();
         for block in blocks {
-            self.desk
-                .record(*block, &mut |packet| report(Event::Packet(packet)));
+            self.desk.record(*block, &mut |weight, packet| {
+                report(Event::Packet(weight, packet));
+            });
         }
         let done = blocks.len() * BLOCK;
         self.heard.drain(..done);
@@ -486,7 +497,7 @@ mod tests {
                 speakers,
             };
             let audio = Audio::start(settings.clone(), hardware, move |event| {
-                if let Event::Packet(packet) = event
+                if let Event::Packet(_, packet) = event
                     && let Some(other) = &*other.lock().expect("nobody panics")
                 {
                     other.receive(Track::Voice(1), 1, packet);

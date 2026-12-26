@@ -53,6 +53,14 @@ const UNEVEN: f64 = 0.5;
 /// Nobody else is blamed for a queue of less than this many seconds. It may be that of
 /// others who keep it short as well, and it would become long if everybody did that.
 const SUSPICIOUS: f64 = 0.015;
+/// A queue is only put down to others if it is this many times as long as the one that next
+/// to nothing makes.
+const OWN_MOST: f64 = 1.5;
+/// They have taken something if less than this share arrives of what did before.
+const TAKEN: f64 = 0.7;
+/// If next to nothing is sent for this many rounds and the queue is still there, it is
+/// theirs in any case.
+const STARVING: u32 = 8;
 /// The largest delay that is put down to how a network works.
 const USUAL_MOST: f64 = 0.03;
 /// The window is reviewed after a round trip and this many seconds, so that
@@ -116,6 +124,8 @@ pub(crate) struct Figures {
     spent: u64,
     /// What had to wait since then.
     waiting: Option<Urgency>,
+    /// When something had to wait at last, which means that the network was full.
+    full: Option<Instant>,
     /// Whether files hold back, because somebody shows something.
     gently: bool,
 }
@@ -126,6 +136,9 @@ impl Figures {
         self.average
     }
 }
+
+/// For so long, a network that was full shows how much it can take.
+const FRESH: Duration = Duration::from_secs(2);
 
 /// How soon something has to arrive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -170,6 +183,15 @@ impl Gauge {
     /// Says whether files hold back from now on.
     pub(crate) fn set_gently(&self, gently: bool) {
         self.with(|figures| figures.gently = gently);
+    }
+
+    /// Bytes per second that the network can take, if that is known because it was full
+    /// lately.
+    pub(crate) fn limit(&self, now: Instant) -> Option<f64> {
+        let figures = self.read();
+        let is_fresh = |full| now.saturating_duration_since(full) < FRESH;
+        figures.full.filter(|full| is_fresh(*full))?;
+        Some(figures.average)
     }
 
     pub(super) fn want(&self, urgency: Urgency) {
@@ -308,6 +330,10 @@ struct Steady {
     queue: f64,
     /// The same for the last round alone.
     last: f64,
+    /// The most bytes per second that arrived in a round lately.
+    best: f64,
+    /// For how many rounds next to nothing was on its way.
+    starving: u32,
     /// When a queue was found to be the work of somebody else.
     foreign: Option<Instant>,
     /// Until when a rival is taken for granted.
@@ -340,6 +366,8 @@ impl Steady {
             average: 0.0,
             queue: 0.0,
             last: 0.0,
+            best: 0.0,
+            starving: 0,
             foreign: None,
             rival: None,
             braked: None,
@@ -402,6 +430,19 @@ impl Steady {
         };
     }
 
+    /// Whether there is a queue that somebody else makes, because next to nothing is sent
+    /// already. `before` is how long it was in the last round.
+    fn is_helpless(&self, queue: f64, before: f64, rate: f64) -> bool {
+        if self.starving == 0 {
+            return false;
+        }
+        // On a slow network, even next to nothing makes a queue.
+        let own = (LEAST * self.mtu / rate.max(1.0) - self.lowest()).max(0.0);
+        // What was sent before that leaves the queue.
+        let is_lasting = queue > Trouble::ALIKE * before && queue > OWN_MOST * own;
+        is_lasting && (rate < TAKEN * self.best || self.starving > STARVING)
+    }
+
     /// Decides how much may be on its way from now on.
     fn review(&mut self, now: Instant) {
         let round = std::mem::replace(&mut self.round, Round::new(now));
@@ -411,6 +452,9 @@ impl Steady {
         let rate = round.delivered as f64 / (now - round.since).as_secs_f64();
         let (spent, waiting, peak, gently) = self.gauge.with(|figures| {
             figures.queue = Duration::from_secs_f64(queue);
+            if figures.waiting.is_some() {
+                figures.full = Some(now);
+            }
             (
                 std::mem::take(&mut figures.spent),
                 figures.waiting.take(),
@@ -420,7 +464,10 @@ impl Steady {
         });
         self.peak = (0.95 * self.peak).max(peak as f64);
         self.queue = queue.min(self.last);
-        self.last = queue;
+        let before = std::mem::replace(&mut self.last, queue);
+        self.best = (0.97 * self.best).max(rate);
+        let is_least = self.window <= LEAST * self.mtu;
+        self.starving = if is_least { self.starving + 1 } else { 0 };
         if spent == 0 {
             // Nothing large is being sent, so there is nothing to decide. What
             // is measured now shows how the network usually behaves.
@@ -467,11 +514,10 @@ impl Steady {
         } else if queue > target {
             self.growth = GROWTH;
             let window = self.window;
+            let is_helpless = self.is_helpless(queue, before, rate);
             let trouble = self.trouble.get_or_insert(Trouble { window, trip, rate });
             trouble.note(trip, rate);
-            // Nobody can send less than next to nothing.
-            let is_least = window <= LEAST * self.mtu;
-            if (is_least || trouble.is_foreign(shortest, rate)) && queue > SUSPICIOUS {
+            if (is_helpless || trouble.is_foreign(shortest, rate)) && queue > SUSPICIOUS {
                 let window = trouble.window;
                 self.usual = (trip - shortest).min(USUAL_MOST);
                 self.blame_others(now, round.shortest, window, waiting);

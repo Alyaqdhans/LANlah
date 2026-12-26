@@ -1,17 +1,18 @@
 //! The sound of what somebody shows.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::devices::Trouble;
-use crate::encoder::{Encoder, Kind};
+use crate::encoder::{Kind, Rack};
 use crate::tap::{Origin, Sample, Tap};
+use crate::weight::{Shape, Weight, Weights};
 use crate::{BLOCK, Packet, RATE, priority};
 
-/// Moments per packet. Twenty milliseconds.
-const LENGTH: usize = 2 * BLOCK;
+/// Length of the heaviest packets.
+const LENGTH: Duration = Duration::from_millis(20);
 /// Blocks without any sound after which nothing is sent any more.
 const PATIENCE: u32 = 30;
 /// What nobody can hear, not even with the volume turned up.
@@ -19,15 +20,34 @@ const FAINT: f32 = 1e-5;
 /// How long to wait before a lost sound is looked for again.
 const PAUSE: Duration = Duration::from_millis(500);
 
+/// What the thread that listens has to know.
+#[derive(Debug)]
+struct Wishes {
+    /// Whether it should go on.
+    is_wanted: AtomicBool,
+    /// Bits per second of the heaviest packets.
+    bitrate: AtomicU32,
+    /// How heavy the packets are that somebody needs.
+    weights: AtomicU8,
+}
+
 /// Records what the computer plays and encodes it, for as long as it exists.
 #[derive(Debug)]
 pub struct Soundtrack {
-    is_wanted: Arc<AtomicBool>,
-    bitrate: Arc<AtomicU32>,
+    wishes: Arc<Wishes>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Soundtrack {
+    /// What the packets look like for everybody whose connection is good enough.
+    #[must_use]
+    pub const fn shape(bitrate: u32) -> Shape {
+        Shape {
+            bitrate,
+            packet: LENGTH,
+        }
+    }
+
     /// Starts to listen. The times of the packets count from `began`.
     ///
     /// `report` is called for every packet from the thread that listens. If the
@@ -40,32 +60,41 @@ impl Soundtrack {
         origin: Origin,
         bitrate: u32,
         began: Instant,
-        report: impl FnMut(Result<Packet, Trouble>) + Send + 'static,
+        report: impl FnMut(Result<(Weight, Packet), Trouble>) + Send + 'static,
     ) -> std::io::Result<Self> {
-        let is_wanted = Arc::new(AtomicBool::new(true));
-        let bitrate = Arc::new(AtomicU32::new(bitrate));
+        let wishes = Arc::new(Wishes {
+            is_wanted: AtomicBool::new(true),
+            bitrate: AtomicU32::new(bitrate),
+            weights: AtomicU8::new(Weights::from(Weight::Full).to_bits()),
+        });
         let thread = {
-            let (is_wanted, bitrate) = (Arc::clone(&is_wanted), Arc::clone(&bitrate));
+            let wishes = Arc::clone(&wishes);
             thread::Builder::new()
                 .name("soundtrack".to_owned())
-                .spawn(move || record(&origin, &is_wanted, &bitrate, began, report))?
+                .spawn(move || record(&origin, &wishes, began, report))?
         };
         Ok(Self {
-            is_wanted,
-            bitrate,
+            wishes,
             thread: Some(thread),
         })
     }
 
-    /// Changes how many bits per second are used.
+    /// Changes how many bits per second are used at most.
     pub fn set_bitrate(&self, bitrate: u32) {
-        self.bitrate.store(bitrate, Ordering::Relaxed);
+        self.wishes.bitrate.store(bitrate, Ordering::Relaxed);
+    }
+
+    /// Changes how heavy the packets are that somebody needs. At first, everybody gets [the
+    /// heaviest ones](Weight::Full).
+    pub fn serve(&self, weights: Weights) {
+        let weights = weights.to_bits();
+        self.wishes.weights.store(weights, Ordering::Relaxed);
     }
 }
 
 impl Drop for Soundtrack {
     fn drop(&mut self) {
-        self.is_wanted.store(false, Ordering::Relaxed);
+        self.wishes.is_wanted.store(false, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
             drop(thread.join());
@@ -75,13 +104,12 @@ impl Drop for Soundtrack {
 
 fn record(
     origin: &Origin,
-    is_wanted: &AtomicBool,
-    bitrate: &AtomicU32,
+    wishes: &Wishes,
     began: Instant,
-    mut report: impl FnMut(Result<Packet, Trouble>),
+    mut report: impl FnMut(Result<(Weight, Packet), Trouble>),
 ) {
     priority::raise();
-    let mut press = match Press::new(bitrate.load(Ordering::Relaxed)) {
+    let mut press = match Press::new(wishes.bitrate.load(Ordering::Relaxed)) {
         Ok(press) => press,
         Err(error) => {
             tracing::error!(%error, "there is no encoder for the sound of a show");
@@ -93,9 +121,12 @@ fn record(
         Err(trouble) => return report(Err(trouble)),
     };
     press.jump(began.elapsed());
-    while is_wanted.load(Ordering::Relaxed) {
-        press.set_bitrate(bitrate.load(Ordering::Relaxed));
-        let mut send = |packet| report(Ok(packet));
+    while wishes.is_wanted.load(Ordering::Relaxed) {
+        let bitrate = wishes.bitrate.load(Ordering::Relaxed);
+        let weights = wishes.weights.load(Ordering::Relaxed);
+        press.encoders.set(Soundtrack::shape(bitrate));
+        press.encoders.want(Weights::from_bits(weights));
+        let mut send = |weight, packet| report(Ok((weight, packet)));
         let result = tap.listen(&mut |samples| press.take(samples, &mut send));
         if result.is_err() {
             // This happens when somebody restarts the sound of the whole computer.
@@ -112,8 +143,7 @@ fn record(
 
 /// Makes packets out of samples.
 struct Press {
-    encoder: Encoder,
-    bitrate: u32,
+    encoders: Rack,
     /// Moments since the show began.
     clock: u32,
     /// Samples that do not fill a block yet.
@@ -125,19 +155,11 @@ struct Press {
 impl Press {
     fn new(bitrate: u32) -> Result<Self, opus::Error> {
         Ok(Self {
-            encoder: Encoder::new(Kind::Everything, bitrate, LENGTH)?,
-            bitrate,
+            encoders: Rack::new(Kind::Everything, Soundtrack::shape(bitrate))?,
             clock: 0,
             waiting: Vec::with_capacity(2 * BLOCK),
             quiet: PATIENCE,
         })
-    }
-
-    fn set_bitrate(&mut self, bitrate: u32) {
-        if self.bitrate != bitrate {
-            self.bitrate = bitrate;
-            self.encoder.set(bitrate, LENGTH);
-        }
     }
 
     /// Goes on at a later time.
@@ -145,7 +167,7 @@ impl Press {
         self.clock = (time.as_micros() * u128::from(RATE) / 1_000_000) as u32;
     }
 
-    fn take(&mut self, samples: &[Sample], send: &mut impl FnMut(Packet)) {
+    fn take(&mut self, samples: &[Sample], send: &mut impl FnMut(Weight, Packet)) {
         self.waiting.extend_from_slice(samples);
         let (blocks, _) = self.waiting.as_chunks::<BLOCK>();
         let done = blocks.len() * BLOCK;
@@ -157,9 +179,9 @@ impl Press {
                 self.quiet = self.quiet.saturating_add(1);
             }
             if self.quiet < PATIENCE {
-                self.encoder.push(self.clock, samples, send);
+                self.encoders.push(self.clock, samples, send);
             } else if self.quiet == PATIENCE {
-                self.encoder.pause(send);
+                self.encoders.pause(send);
             }
             self.clock = self.clock.wrapping_add(BLOCK as u32);
         }
@@ -167,11 +189,11 @@ impl Press {
     }
 
     /// Nothing will be heard for a while.
-    fn rest(&mut self, send: &mut impl FnMut(Packet)) {
+    fn rest(&mut self, send: &mut impl FnMut(Weight, Packet)) {
         self.waiting.clear();
         if self.quiet < PATIENCE {
             self.quiet = PATIENCE;
-            self.encoder.pause(send);
+            self.encoders.pause(send);
         }
     }
 }
@@ -213,7 +235,7 @@ mod tests {
         let mut heard = Vec::new();
         for count in 0..60 {
             let packet = packets.recv_timeout(Duration::from_secs(5)).unwrap();
-            let packet = packet.unwrap();
+            let (_, packet) = packet.unwrap();
             if count == 0 {
                 // It has begun a second later than the show.
                 assert!((48_000..60_000).contains(&packet.time), "{}", packet.time);
@@ -245,7 +267,7 @@ mod tests {
             for _ in 0..blocks {
                 let block: [Sample; BLOCK] =
                     std::array::from_fn(|i| [(i as f32 * 0.1).sin() * loudness; 2]);
-                press.take(&block, &mut |packet| packets.push(packet));
+                press.take(&block, &mut |_, packet| packets.push(packet));
             }
             packets.clone()
         };
@@ -267,7 +289,8 @@ mod tests {
     fn the_own_sound_is_only_heard_on_its_own() {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-        const PITCH: f32 = 1000.0;
+        // Whatever else the computer plays at the moment has next to nothing up here.
+        const PITCH: f32 = 17_000.0;
         const LOUDNESS: f32 = 0.001;
 
         let Some(device) = crate::devices::host().default_output_device() else {

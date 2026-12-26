@@ -29,7 +29,9 @@ use std::net::IpAddr;
 use lanlah_wire::control::Control;
 use lanlah_wire::id::PeerId;
 
-pub use crate::flow::{Backlog, Cut, Director, LAYERS, Parcel, Place, View};
+pub use crate::flow::{
+    Backlog, Cut, Director, Ear, Hearing, LAYERS, LOOK, Parcel, Place, STEPS, View, conduct, need,
+};
 pub use crate::link::{Farewell, Link, Quality};
 pub use crate::mesh::Mesh;
 pub use crate::networks::{Network, NetworkKind, attached, kind_towards};

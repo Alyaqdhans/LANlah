@@ -23,6 +23,7 @@ mod sounds;
 mod soundtrack;
 mod speaker;
 mod tap;
+mod weight;
 
 pub use audio::{Audio, AudioError, Event};
 pub use babble::babble;
@@ -38,6 +39,7 @@ pub use speaker::{Reception, Track, Who};
 #[cfg(target_os = "macos")]
 pub use tap::Filter;
 pub use tap::Origin;
+pub use weight::{Shape, Weight, Weights};
 
 /// Samples per second, everywhere except in the devices.
 const RATE: u32 = 48_000;
