@@ -1,4 +1,10 @@
 //! Splits running text into pieces with a style each.
+//!
+//! Anybody can send any text, so reading one must not take longer than its length allows.
+//! Nothing here looks for the same thing twice.
+
+use std::collections::HashMap;
+use std::ops::Range;
 
 use super::Span;
 
@@ -9,12 +15,50 @@ const ESCAPED: &str = "*_~`#|[]()!<>-+.:";
 const SHRUG: &str = r"¯\_(ツ)_/¯";
 /// The longest name of an emoji.
 const LONGEST_NAME: usize = 40;
+/// How deep styles can be inside of each other. There are only a few, but somebody could
+/// send a thousand stars.
+const DEEPEST: usize = 8;
 
 /// Splits running text into styled spans.
 pub(crate) fn inline(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     style(text, &Span::default(), &mut spans);
     close_words(spans)
+}
+
+/// Whoever wants to know what is in a text, part by part.
+pub(super) trait Reader<'a> {
+    /// Text in a style.
+    fn text(&mut self, part: &'a str, style: &Span);
+
+    /// Signs that say what the text next to them looks like.
+    fn mark(&mut self, part: &'a str, style: &Span);
+
+    /// Something that reads differently from how it is written. `inside` is the part of it
+    /// that is not just signs.
+    fn found(&mut self, part: &'a str, found: Found);
+}
+
+/// Something that reads differently from how it is written.
+pub(super) struct Found {
+    pub(super) spans: Vec<Span>,
+    length: usize,
+    pub(super) inside: Range<usize>,
+}
+
+/// Only what is meant to be read matters.
+impl<'a> Reader<'a> for Vec<Span> {
+    fn text(&mut self, part: &'a str, style: &Span) {
+        push(part, style, self);
+    }
+
+    fn mark(&mut self, _part: &'a str, _style: &Span) {}
+
+    fn found(&mut self, _part: &'a str, found: Found) {
+        for span in found.spans {
+            join(span, self);
+        }
+    }
 }
 
 /// Lets styles end where words do, in text written from right to left. The text
@@ -55,7 +99,24 @@ const PAIRS: [(&str, Apply); 5] = [
     ("_", |span| span.italic = true),
 ];
 
-fn style(text: &str, base: &Span, spans: &mut Vec<Span>) {
+/// Reads a text aloud, in the order in which it is written.
+pub(super) fn style<'a>(text: &'a str, base: &Span, reader: &mut impl Reader<'a>) {
+    within(text, base, 0, reader);
+}
+
+/// Reads what is inside of so many styles.
+fn within<'a>(text: &'a str, base: &Span, depth: usize, reader: &mut impl Reader<'a>) {
+    if depth >= DEEPEST {
+        return reader.text(text, base);
+    }
+    // A link cannot contain another one.
+    let brackets = if base.link.is_none() {
+        brackets(text)
+    } else {
+        HashMap::new()
+    };
+    // Marks that nothing closes from here on.
+    let mut is_unclosed = [false; PAIRS.len()];
     let mut plain = 0;
     let mut at = 0;
     while at < text.len() {
@@ -68,37 +129,53 @@ fn style(text: &str, base: &Span, spans: &mut Vec<Span>) {
             continue;
         }
         if let Some(escaped) = escaped(rest) {
-            push(&text[plain..at], base, spans);
+            reader.text(&text[plain..at], base);
+            reader.mark(&text[at..=at], base);
             plain = at + 1;
             at = plain + escaped;
             continue;
         }
-        // What replaces the text, and how much of it.
-        let found = code(rest, base)
-            .or_else(|| named_link(rest, base))
-            .or_else(|| link(rest, before, base))
-            .or_else(|| emoji(rest, before, base));
-        if let Some((new, length)) = found {
-            push(&text[plain..at], base, spans);
-            for span in new {
-                join(span, spans);
+        let found = match ticks(rest) {
+            Ticks::Unclosed(width) => {
+                at += width;
+                continue;
             }
-            at += length;
+            Ticks::Code(length, width) => Some(code(rest, length, width, base)),
+            Ticks::None if base.link.is_some() => emoji(rest, before, base),
+            Ticks::None => named_link(text, at, &brackets, base)
+                .or_else(|| link(rest, before, base))
+                .or_else(|| emoji(rest, before, base)),
+        };
+        if let Some(found) = found {
+            reader.text(&text[plain..at], base);
+            let part = &rest[..found.length];
+            at += found.length;
+            reader.found(part, found);
             plain = at;
             continue;
         }
-        if let Some((mark, apply, length)) = pair(rest, before) {
-            push(&text[plain..at], base, spans);
-            let mut inner = base.clone();
-            apply(&mut inner);
-            style(&rest[mark.len()..mark.len() + length], &inner, spans);
-            at += length + 2 * mark.len();
-            plain = at;
-            continue;
+        let pair = PAIRS.iter().position(|(mark, _)| rest.starts_with(mark));
+        if let Some(index) = pair.filter(|index| !is_unclosed[*index])
+            && let Some(inside) = opened(rest, before, PAIRS[index].0)
+        {
+            let (mark, apply) = PAIRS[index];
+            if let Some(length) = closed(inside, mark) {
+                reader.text(&text[plain..at], base);
+                let mut inner = base.clone();
+                apply(&mut inner);
+                let end = mark.len() + length;
+                reader.mark(&rest[..mark.len()], &inner);
+                within(&inside[..length], &inner, depth + 1, reader);
+                reader.mark(&rest[end..end + mark.len()], &inner);
+                at += end + mark.len();
+                plain = at;
+                continue;
+            }
+            is_unclosed[index] = true;
         }
         at += step;
     }
-    push(&text[plain..], base, spans);
+    reader.text(&text[plain..], base);
 }
 
 /// The length of a character that has lost its meaning to a backslash before it.
@@ -107,27 +184,47 @@ fn escaped(rest: &str) -> Option<usize> {
     ESCAPED.contains(next).then_some(next.len_utf8())
 }
 
-/// The length of code at the start of `rest`, and that of its marks.
-fn code_length(rest: &str) -> Option<(usize, usize)> {
+/// What the backticks at the start of a text are.
+enum Ticks {
+    None,
+    /// So many that nothing closes.
+    Unclosed(usize),
+    /// The beginning of code: its length, and that of the marks on each side.
+    Code(usize, usize),
+}
+
+fn ticks(rest: &str) -> Ticks {
     let width = rest.len() - rest.trim_start_matches('`').len();
     if width == 0 {
-        return None;
+        return Ticks::None;
     }
     let mark = &rest[..width];
     let mut from = width;
-    loop {
-        let end = from + rest[from..].find(mark)?;
+    while let Some(end) = rest[from..].find(mark) {
+        let end = from + end;
         let after = &rest[end + width..];
-        if end == width || !after.starts_with('`') {
-            return (end > width).then_some((end - width, width));
+        if !after.starts_with('`') {
+            return Ticks::Code(end - width, width);
         }
         // Longer rows of marks belong to the code.
         from = end + width + (after.len() - after.trim_start_matches('`').len());
     }
+    Ticks::Unclosed(width)
 }
 
-fn code(rest: &str, base: &Span) -> Option<(Vec<Span>, usize)> {
-    let (length, width) = code_length(rest)?;
+/// How far to go so as not to look into code or at signs that have lost their meaning.
+fn skipped(rest: &str) -> Option<usize> {
+    if let Some(length) = escaped(rest) {
+        return Some(1 + length);
+    }
+    match ticks(rest) {
+        Ticks::None => None,
+        Ticks::Unclosed(width) => Some(width),
+        Ticks::Code(length, width) => Some(length + 2 * width),
+    }
+}
+
+fn code(rest: &str, length: usize, width: usize, base: &Span) -> Found {
     let mut text = &rest[width..width + length];
     if width > 1 {
         // A space keeps marks at the edges of the code apart from those around it.
@@ -139,49 +236,62 @@ fn code(rest: &str, base: &Span) -> Option<(Vec<Span>, usize)> {
         code: true,
         ..base.clone()
     };
-    Some((vec![span], length + 2 * width))
+    Found {
+        spans: vec![span],
+        length: length + 2 * width,
+        inside: width..width + length,
+    }
 }
 
-/// Length of what is between two brackets, which may contain others.
-fn enclosed(rest: &str, open: char, close: char) -> Option<usize> {
-    let inside = rest.strip_prefix(open)?;
-    let mut depth = 0;
-    let mut at = 0;
-    while at < inside.len() {
-        let here = &inside[at..];
-        if let Some(length) = escaped(here) {
-            at += 1 + length;
-            continue;
-        }
-        if let Some((length, width)) = code_length(here) {
-            at += length + 2 * width;
-            continue;
-        }
-        let c = here.chars().next()?;
-        if c == close {
-            if depth == 0 {
-                return Some(at);
-            }
-            depth -= 1;
-        } else if c == open {
-            depth += 1;
-        } else if c == '\n' {
-            return None;
-        }
-        at += c.len_utf8();
+/// For every bracket that opens something, where that is closed. Nothing goes on in the next
+/// line.
+fn brackets(text: &str) -> HashMap<usize, usize> {
+    let mut closed = HashMap::new();
+    if !text.contains("](") {
+        return closed;
     }
-    None
+    let (mut square, mut round) = (Vec::new(), Vec::new());
+    let mut at = 0;
+    while let Some(sign) = text[at..].chars().next() {
+        if let Some(length) = skipped(&text[at..]) {
+            at += length;
+            continue;
+        }
+        match sign {
+            '[' => square.push(at),
+            '(' => round.push(at),
+            ']' => closed.extend(square.pop().map(|open| (open, at))),
+            ')' => closed.extend(round.pop().map(|open| (open, at))),
+            '\n' => {
+                square.clear();
+                round.clear();
+            }
+            _ => {}
+        }
+        at += sign.len_utf8();
+    }
+    closed
 }
 
 /// A link with a name of its own, or a picture, which is only opened when somebody wants to.
-fn named_link(rest: &str, base: &Span) -> Option<(Vec<Span>, usize)> {
-    let is_picture = rest.starts_with("![");
-    let start = &rest[usize::from(is_picture)..];
-    let length = enclosed(start, '[', ']')?;
-    let name = &start[1..=length];
-    let target = &start[length + 2..];
-    let target_length = enclosed(target, '(', ')')?;
-    let inside = target[1..=target_length].trim();
+fn named_link(
+    text: &str,
+    at: usize,
+    brackets: &HashMap<usize, usize>,
+    base: &Span,
+) -> Option<Found> {
+    let is_picture = text[at..].starts_with("![");
+    let open = at + usize::from(is_picture);
+    if !text[open..].starts_with('[') {
+        return None;
+    }
+    let close = *brackets.get(&open)?;
+    let target = close + 1;
+    if !text[target..].starts_with('(') {
+        return None;
+    }
+    let end = *brackets.get(&target)?;
+    let inside = text[target + 1..end].trim();
     // A title in quotes says nothing that the name does not.
     let address = inside.split_once(char::is_whitespace);
     let address = address.map_or(inside, |(address, title)| {
@@ -195,18 +305,11 @@ fn named_link(rest: &str, base: &Span) -> Option<(Vec<Span>, usize)> {
         ..base.clone()
     };
     let mut spans = Vec::new();
-    let name = name.trim();
+    let name = text[open + 1..close].trim();
     if name.is_empty() {
         push(&address, &base, &mut spans);
     } else {
-        // The name cannot contain another link.
-        style(name, &Span::default(), &mut spans);
-        for span in &mut spans {
-            span.link.clone_from(&base.link);
-            span.bold |= base.bold;
-            span.italic |= base.italic;
-            span.struck |= base.struck;
-        }
+        style(name, &base, &mut spans);
     }
     let shown: String = spans.iter().map(|span| span.text.as_str()).collect();
     if is_misleading(&shown, &address) {
@@ -214,8 +317,11 @@ fn named_link(rest: &str, base: &Span) -> Option<(Vec<Span>, usize)> {
         let real = format!(" ({})", host(&address).unwrap_or(&address));
         push(&real, &base, &mut spans);
     }
-    let length = usize::from(is_picture) + length + 2 + target_length + 2;
-    Some((spans, length))
+    Some(Found {
+        spans,
+        length: end + 1 - at,
+        inside: open + 1 - at..close - at,
+    })
 }
 
 /// An address that can be opened.
@@ -261,7 +367,7 @@ fn is_misleading(name: &str, address: &str) -> bool {
 }
 
 /// A link as it is.
-fn link(rest: &str, before: Option<char>, base: &Span) -> Option<(Vec<Span>, usize)> {
+fn link(rest: &str, before: Option<char>, base: &Span) -> Option<Found> {
     if before.is_some_and(char::is_alphanumeric) {
         return None;
     }
@@ -270,7 +376,11 @@ fn link(rest: &str, before: Option<char>, base: &Span) -> Option<(Vec<Span>, usi
         let length = inside.find('>')?;
         let address = &inside[..length];
         (link_length(address)? == length).then_some(())?;
-        return Some((linked(address, address, base), length + 2));
+        return Some(linked(address, address, base, 1));
+    }
+    // Nor does one begin in the middle of another.
+    if before.is_some_and(|c| matches!(c, '.' | '-')) {
+        return None;
     }
     let length = link_length(rest)?;
     let address = &rest[..length];
@@ -282,19 +392,25 @@ fn link(rest: &str, before: Option<char>, base: &Span) -> Option<(Vec<Span>, usi
     } else {
         address.to_owned()
     };
-    Some((linked(address, &full, base), length))
+    Some(linked(address, &full, base, 0))
 }
 
-fn linked(text: &str, address: &str, base: &Span) -> Vec<Span> {
-    vec![Span {
+/// A link with so many signs on each side of it.
+fn linked(text: &str, address: &str, base: &Span, margin: usize) -> Found {
+    let span = Span {
         text: text.to_owned(),
         link: Some(address.to_owned()),
         ..base.clone()
-    }]
+    };
+    Found {
+        spans: vec![span],
+        length: text.len() + 2 * margin,
+        inside: margin..margin + text.len(),
+    }
 }
 
 /// An emoji that somebody has written as `:name:`.
-fn emoji(rest: &str, before: Option<char>, base: &Span) -> Option<(Vec<Span>, usize)> {
+fn emoji(rest: &str, before: Option<char>, base: &Span) -> Option<Found> {
     let inside = rest.strip_prefix(':')?;
     if before.is_some_and(char::is_alphanumeric) {
         return None;
@@ -307,34 +423,35 @@ fn emoji(rest: &str, before: Option<char>, base: &Span) -> Option<(Vec<Span>, us
     let emoji = emojis::get_by_shortcode(&inside[..length])?;
     let mut spans = Vec::new();
     push(emoji.as_str(), base, &mut spans);
-    Some((spans, length + 2))
+    Some(Found {
+        spans,
+        length: length + 2,
+        inside: 0..length + 2,
+    })
 }
 
-/// Finds a pair of marks at the start of `rest`, and the length of what they
-/// enclose.
-fn pair(rest: &str, before: Option<char>) -> Option<(&'static str, Apply, usize)> {
-    let (mark, apply) = PAIRS.into_iter().find(|(mark, _)| rest.starts_with(mark))?;
-    let is_underscore = mark.starts_with('_');
+/// What follows a mark at the start of `rest`, if something can begin there.
+fn opened<'a>(rest: &'a str, before: Option<char>, mark: &str) -> Option<&'a str> {
     let inside = &rest[mark.len()..];
     // Marks hug the words they style, which keeps `2 * 3 * 4` intact.
     if inside.starts_with(char::is_whitespace) {
         return None;
     }
     // Underscores inside words are part of names such as `snake_case`.
-    if is_underscore && before.is_some_and(char::is_alphanumeric) {
-        return None;
-    }
+    let is_name = mark.starts_with('_') && before.is_some_and(char::is_alphanumeric);
+    (!is_name).then_some(inside)
+}
+
+/// The length of what a mark encloses that has been opened right before `inside`. If nothing
+/// closes it, nothing closes the same mark further on either.
+fn closed(inside: &str, mark: &str) -> Option<usize> {
     let single = &mark[..1];
     let mut length = 0;
     while length < inside.len() {
         let here = &inside[length..];
         // Neither code nor escaped signs end anything.
-        if let Some(escaped) = escaped(here) {
-            length += 1 + escaped;
-            continue;
-        }
-        if let Some((code, width)) = code_length(here) {
-            length += code + 2 * width;
+        if let Some(skipped) = skipped(here) {
+            length += skipped;
             continue;
         }
         if !here.starts_with(mark) {
@@ -348,12 +465,12 @@ fn pair(rest: &str, before: Option<char>) -> Option<(&'static str, Apply, usize)
             continue;
         }
         let hugs = length > 0 && !inside[..length].ends_with(char::is_whitespace);
-        let ends_word = !is_underscore || after.is_none_or(|c| !c.is_alphanumeric());
+        let ends_word = !mark.starts_with('_') || after.is_none_or(|c| !c.is_alphanumeric());
         // `*` must not stop at the first half of `**`.
         let is_whole = mark.len() == 2
             || !(here[1..].starts_with(single) || inside[..length].ends_with(single));
         if hugs && ends_word && is_whole {
-            return Some((mark, apply, length));
+            return Some(length);
         }
         length += mark.len();
     }
@@ -394,23 +511,38 @@ fn link_length(text: &str) -> Option<usize> {
         text.get(..scheme.len())
             .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
     })?;
+    if scheme == "www." {
+        // What cannot be a name is not worth a closer look.
+        let is_part = |c: char| c.is_alphanumeric() || matches!(c, '-' | '.');
+        let name = &text[..text.find(|c| !is_part(c)).unwrap_or(text.len())];
+        full_address(name.trim_end_matches(['.', '-']))?;
+    }
     let end = text
         .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '|'))
         .unwrap_or(text.len());
     let mut link = &text[..end];
+    // How many more brackets are closed than opened.
+    let unmatched = |open: char, close: char| {
+        let signs = link.chars();
+        signs.fold(0_isize, |sum, c| {
+            sum + isize::from(c == close) - isize::from(c == open)
+        })
+    };
+    let (mut round, mut square) = (unmatched('(', ')'), unmatched('[', ']'));
     while let Some(last) = link.chars().next_back() {
-        let is_unmatched = |open: char, close: char| {
-            last == close && link.matches(close).count() > link.matches(open).count()
+        let is_trailing = match last {
+            '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '~' | '_' | '،' | '؛' | '؟' | '»' => {
+                true
+            }
+            ')' => round > 0,
+            ']' => square > 0,
+            _ => false,
         };
-        let trailing = matches!(
-            last,
-            '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '~' | '_'
-        ) || matches!(last, '،' | '؛' | '؟' | '»')
-            || is_unmatched('(', ')')
-            || is_unmatched('[', ']');
-        if !trailing {
+        if !is_trailing {
             break;
         }
+        round -= isize::from(last == ')');
+        square -= isize::from(last == ']');
         link = &link[..link.len() - last.len_utf8()];
     }
     let is_complete = scheme != "www." || full_address(link).is_some();

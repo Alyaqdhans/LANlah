@@ -98,7 +98,8 @@ LANlah takes the short way.
 - Echo and noise are removed, everybody is about equally loud, and nothing is sent while nobody speaks.
 - **Voices go first.** They stay clear while others show their screens over the same connection.
 - Talk when you speak, while you hold a key, or always. The key also works while a game is in front, on Windows and macOS.
-- Set how loud every single person is, from nothing to twice as loud, and see in numbers how they reach you.
+- Set how loud every single person is, from nothing to twice as loud.
+- **See live how every connection is doing:** how long packets take, how much that varies, what gets lost, and what all of it means.
 
 ### Show your screen
 
@@ -110,7 +111,8 @@ LANlah takes the short way.
 ### Write
 
 - Groups of up to 100 people, and private chats.
-- Replies, reactions, editing, deleting, pinned messages, read receipts, code, quotes and links.
+- **All of Markdown:** titles, lists, tasks to tick, tables, quotes, links, and code in the colours of its language. The text looks right while you write it, and there is a control for everything, so nobody has to know the signs.
+- Replies, reactions, editing, deleting, pinned messages and read receipts.
 - Search that finds any part of a word, in Arabic and English.
 - Write to people who are away. The message arrives as soon as both of you are online, or another member of the group passes it on.
 
@@ -131,7 +133,7 @@ LANlah takes the short way.
 - The installer has 13 MB. While nothing happens, LANlah uses no processor time.
 - One program, no browser inside, no service in the background, nothing that reports home.
 
-Next come [a live view of your connections and all of Markdown](https://github.com/Alyaqdhans/LANlah/milestone/7), then [groups with a history that nobody can change](https://github.com/Alyaqdhans/LANlah/milestone/8), then [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
+Next come [groups with a history that nobody can change](https://github.com/Alyaqdhans/LANlah/milestone/8), then [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
 
 ## What it looks like
 
@@ -153,6 +155,14 @@ What they show is let down from the line. Pull the rod to make it larger, push i
 <tr>
 <td>Whoever is online stands on the line.</td>
 <td>In Arabic everything is mirrored.</td>
+</tr>
+<tr>
+<td><img src="docs/pictures/writing.png" alt="A list and a table being written, and above them what others are going to see"></td>
+<td><img src="docs/pictures/connections.png" alt="Every connection has a line that shows how long packets take"></td>
+</tr>
+<tr>
+<td>Something long gets all the room, and shows what others are going to see.</td>
+<td>How every connection is doing at the moment.</td>
 </tr>
 <tr>
 <td><img src="docs/pictures/away.png" alt="The line is cut, two messages wait on it"></td>
@@ -423,7 +433,7 @@ No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeti
 |---|---|
 | **You** | Name, a line about you, your ID |
 | **Look** | Language, light or dark, paper, colour of the line, size, space between messages, clock, movement |
-| **Chat** | What Enter does, read receipts, whether others see that you write |
+| **Chat** | What Enter does, read receipts, whether others see that you write, the controls for formatting |
 | **Voice** | Microphone, speakers, volumes, a test, when you are heard and from which volume on, key to talk, echo, noise, level, bitrate, length of packets, buffer |
 | **Showing** | Text or movement, height, pictures per second, bitrate, pointer, sound and its bitrate, whether windows stay in front |
 | **Graphics** | The list of adapters, the graphics interface, whether to wait for the screen |
@@ -505,10 +515,10 @@ LANlah is a workspace of eight crates. The arrows between them only point one wa
 
 GitHub does this on Windows, macOS and Linux for every change:
 
-- **Almost 300 tests,** some of them with random input for whatever must hold for any input.
+- **More than 300 tests,** some of them with random input for whatever must hold for any input.
 - **Complete clients that talk to each other.** Their microphones exist only in memory. Everybody hums a tone of their own, and the test listens who is heard. What they show are dunes with a number in the corner that says which picture arrived.
 - **27 simulated networks** with rates, buffers, delay, loss and pauses, in which a minute passes in a moment.
-- **A walk through the real application** in both languages, together with four simulated people. It takes 40 pictures.
+- **A walk through the real application** in both languages, together with four simulated people. It takes 47 pictures.
 - Lints, formatting, and the licenses and known problems of all dependencies.
 
 Before a version is published, every package is built, installed, started and removed again.

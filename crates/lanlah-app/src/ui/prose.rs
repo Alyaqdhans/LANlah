@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use iced::advanced::clipboard::{self, Clipboard};
 use iced::advanced::graphics::text::cosmic_text::{
-    Attrs, Buffer, BufferRef, CacheKeyFlags, Edit, Editor, Family, Metrics, Selection, Shaping,
-    Style, Wrap,
+    Buffer, BufferRef, Edit, Editor, Family, Metrics, Selection, Shaping, Wrap,
 };
 use iced::advanced::graphics::text::{Raw, Renderer as _, to_attributes, to_color};
 use iced::advanced::layout::{self, Layout};
@@ -15,10 +14,10 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Renderer as _, Shell, mouse, renderer};
 use iced::{Color, Element, Event, Font, Length, Point, Rectangle, Size, Theme, border, keyboard};
 
-use super::fonts::{EMOJI, has_italic};
-use super::markup::{self, Shade, Span};
-use super::shaped::{self, Pointing, highlight, with_fonts};
-use super::theme::{BOLD, Colors, MONO, SANS, mix, size};
+use super::fonts::{EMOJI, slanted};
+use super::markup::{self, LEFT_TO_RIGHT, Span};
+use super::shaped::{self, Pointing, align, highlight, with_fonts};
+use super::theme::{BOLD, Colors, MONO, SANS, size};
 use crate::render::Renderer;
 
 /// Height of a line relative to the size of the text.
@@ -26,19 +25,6 @@ const LEADING: f32 = 1.5;
 /// Stands between two styles within a word, or all of it would be drawn like its
 /// beginning. It cannot be seen, and no line ends there.
 const JOINER: &str = "\u{2060}";
-
-/// The colours besides that of the text.
-#[derive(Clone, Copy, Debug)]
-struct Shades {
-    link: Color,
-    suffix: Color,
-    code: Color,
-    selection: Color,
-    /// Texts and numbers in code.
-    value: Color,
-    good: Color,
-    bad: Color,
-}
 
 /// Styled text that can be selected and copied.
 pub(crate) struct Prose<'a, Message> {
@@ -48,7 +34,7 @@ pub(crate) struct Prose<'a, Message> {
     text_size: f32,
     color: Color,
     font: Font,
-    shades: Shades,
+    colors: Colors,
     on_link: Option<Box<dyn Fn(String) -> Message + 'a>>,
     on_link_menu: Option<Box<dyn Fn(String, Point) -> Message + 'a>>,
 }
@@ -62,15 +48,7 @@ impl<'a, Message> Prose<'a, Message> {
             text_size,
             color: colors.ink,
             font: SANS,
-            shades: Shades {
-                link: colors.line,
-                suffix: colors.muted,
-                code: colors.pressed,
-                selection: colors.selection,
-                value: mix(colors.ink, colors.line, 0.5),
-                good: colors.good,
-                bad: colors.bad,
-            },
+            colors: *colors,
             on_link: None,
             on_link_menu: None,
         }
@@ -115,10 +93,10 @@ impl<'a, Message> Prose<'a, Message> {
         let mut hasher = DefaultHasher::new();
         self.spans.hash(&mut hasher);
         self.suffix.hash(&mut hasher);
-        self.shades.suffix.into_rgba8().hash(&mut hasher);
+        self.colors.muted.into_rgba8().hash(&mut hasher);
         self.text_size.to_bits().hash(&mut hasher);
         self.font.hash(&mut hasher);
-        self.shades.link.into_rgba8().hash(&mut hasher);
+        self.colors.line.into_rgba8().hash(&mut hasher);
         hasher.finish()
     }
 
@@ -143,14 +121,9 @@ impl<'a, Message> Prose<'a, Message> {
                 } else {
                     base.clone()
                 };
-                let color = match span.shade {
-                    _ if span.link.is_some() => Some(self.shades.link),
-                    Shade::Plain => None,
-                    Shade::Comment => Some(self.shades.suffix),
-                    Shade::Keyword => Some(self.shades.link),
-                    Shade::Value => Some(self.shades.value),
-                    Shade::Added => Some(self.shades.good),
-                    Shade::Removed => Some(self.shades.bad),
+                let color = match span.link {
+                    Some(_) => Some(self.colors.line),
+                    None => self.colors.shade(span.shade),
                 };
                 if let Some(color) = color {
                     attrs = attrs.color(to_color(color));
@@ -176,18 +149,24 @@ impl<'a, Message> Prose<'a, Message> {
             let small = Metrics::new(size::TINY, metrics.line_height);
             let faint = base
                 .clone()
-                .color(to_color(self.shades.suffix))
+                .color(to_color(self.colors.muted))
                 .metrics(small);
             let remark = self.suffix.iter().flat_map(|remark| ["  ", remark]);
             let spans = spans.chain(remark.map(|text| (text, faint.clone().metadata(usize::MAX))));
             buffer.set_rich_text(fonts, spans, &base, Shaping::Advanced, None);
-            Editor::new(Arc::new(buffer))
+            let mut editor = Editor::new(Arc::new(buffer));
+            let mut directions = self.spans.iter().map(|span| markup::direction(&span.text));
+            align(
+                &mut editor,
+                directions.find_map(|is_rtl| is_rtl) == Some(true),
+            );
+            editor
         })
     }
 
     /// Copied text as its author wrote it.
     fn without_suffix(&self, text: &str) -> String {
-        let mut text = text.replace(JOINER, "");
+        let mut text = text.replace(JOINER, "").replace(LEFT_TO_RIGHT, "");
         if let Some(remark) = self.suffix
             && let Some(own) = text.strip_suffix(remark)
         {
@@ -261,15 +240,6 @@ fn is_one_word(before: &Span, span: &Span) -> bool {
     style(before) != style(span)
         && before.text.ends_with(|c: char| c.is_ascii_graphic())
         && span.text.starts_with(|c: char| c.is_ascii_graphic())
-}
-
-/// Leans letters to the side. Those that have no italic of their own are slanted.
-fn slanted<'a>(attrs: Attrs<'a>, word: &str, has_own: bool) -> Attrs<'a> {
-    if has_own && has_italic(word) {
-        attrs.style(Style::Italic)
-    } else {
-        attrs.cache_key_flags(CacheKeyFlags::FAKE_ITALIC)
-    }
 }
 
 #[derive(Default)]
@@ -497,7 +467,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
                 width: area.width + 2.0,
                 height: area.height - 4.0,
             };
-            paint(padded, self.shades.code, 0.0);
+            paint(padded, self.colors.pressed, 0.0);
         });
         if let Some((start, end)) = editor
             .selection_bounds()
@@ -510,7 +480,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
                             Point::new(x, run.line_top),
                             Size::new(width, run.line_height),
                         );
-                        paint(area, self.shades.selection, 0.0);
+                        paint(area, self.colors.selection, 0.0);
                     });
                 }
             });
@@ -521,7 +491,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
         };
         self.decorate(editor, has_line, |area, span| {
             let color = if span.link.is_some() {
-                self.shades.link
+                self.colors.line
             } else {
                 self.color
             };

@@ -141,6 +141,18 @@ def tour(walk, texts):
     walk.key("shift+Enter")
     walk.type("🎮 👍🏽 🇴🇲")
     walk.picture("writing")
+    # Controls unfold above the text, and it can have all the room there is.
+    walk.click(-168, -63)
+    walk.picture("controls")
+    walk.click(736, -132)
+    walk.picture("table-size")
+    walk.key("Enter")
+    walk.key("ctrl+shift+e")
+    walk.wait(700)
+    walk.picture("writing-large")
+    walk.key("Escape")
+    walk.wait(700)
+    walk.click(-168, -63)
     walk.key("ctrl+a")
     walk.key("Backspace")
 

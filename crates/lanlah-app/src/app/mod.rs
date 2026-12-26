@@ -37,6 +37,7 @@ use crate::render::{self, Gpu};
 use crate::ui::Ui;
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
+use crate::ui::format::Format;
 use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
@@ -105,6 +106,8 @@ pub(crate) enum Menu {
     Field(FieldName),
     Link(String),
     Emoji(EmojiFor),
+    /// How many columns and rows a table gets.
+    Table,
     Pinned,
     Backend,
     /// How the connections to everybody in the voice of the user are doing.
@@ -146,6 +149,12 @@ pub(crate) enum Talk {
     GoToNewest,
     GoTo(OpId, Timestamp),
     ToggleDetails,
+    /// Gives the selected text another format, or takes that away.
+    Format(Format),
+    /// Shows the controls for that.
+    Controls(bool),
+    /// Takes all the room there is for writing, or gives it back.
+    Enlarge(bool),
 }
 
 /// A key combination that works everywhere.
@@ -157,6 +166,8 @@ pub(crate) enum Shortcut {
     Larger,
     Smaller,
     NormalSize,
+    /// More room for writing, or less.
+    Enlarge,
     Quit,
     /// The conversation above or below in the list.
     Neighbour {
@@ -200,6 +211,8 @@ pub(crate) enum Message {
     /// Text that no field was interested in.
     Typed(window::Id, String),
     Edited(FieldName),
+    /// The caret is somewhere else.
+    Moved,
     Submitted(FieldName),
     Editing(FieldName, Editing),
     Pasted(FieldName, Option<String>),
@@ -620,11 +633,16 @@ impl App {
             // There is nothing to write in the others.
             Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
+            Message::Moved => Task::none(),
             Message::Submitted(field) => self.submitted(field),
             Message::Editing(field, editing) => self.edit(field, editing),
             Message::Pasted(field, text) => {
                 if let (Some(draft), Some(text)) = (self.draft(field), text) {
-                    draft.insert(&text);
+                    if field == FieldName::Composer {
+                        draft.paste(&text);
+                    } else {
+                        draft.insert(&text);
+                    }
                 }
                 self.edited(field)
             }
@@ -854,6 +872,9 @@ impl App {
                 if self.form.is_some() {
                     return self.handle_preferences(preferences::Action::Close);
                 }
+                if self.current().is_some_and(|chat| chat.preview.is_some()) {
+                    return self.talk(Talk::Enlarge(false));
+                }
                 if !self.search.is_blank() {
                     self.search.set("");
                     self.found.clear();
@@ -883,6 +904,13 @@ impl App {
             }
             Shortcut::NormalSize => {
                 self.configure(|settings| settings.appearance.scale = 100);
+                Task::none()
+            }
+            Shortcut::Enlarge => {
+                let is_large = self.current().is_some_and(|chat| chat.preview.is_some());
+                if self.is_talking() && self.current().is_some_and(|chat| chat.info.joined) {
+                    return self.talk(Talk::Enlarge(!is_large));
+                }
                 Task::none()
             }
             Shortcut::Quit => self.quit(),
@@ -1087,6 +1115,18 @@ impl App {
             Talk::ToggleDetails => {
                 self.shows_details = !self.shows_details;
             }
+            Talk::Format(format) => {
+                let title = self.ui.say(Phrase::Column);
+                chat.draft.format(format, title);
+                let edited = self.edited(FieldName::Composer);
+                self.menu = None;
+                return Task::batch([edited, self.refocus()]);
+            }
+            Talk::Controls(on) => self.configure(|settings| settings.chat.controls = on),
+            Talk::Enlarge(is_large) => chat.enlarge(is_large),
+        }
+        if let Some(chat) = self.chats.get_mut(&conversation) {
+            chat.refresh();
         }
         self.load(conversation, wanted);
         if is_sight {
@@ -1117,6 +1157,7 @@ impl App {
         if !matches!(purpose, Purpose::Correct(_)) {
             chat.draft.set("");
         }
+        chat.enlarge(false);
         chat.just_say();
         chat.told_typing = None;
         if !matches!(purpose, Purpose::Correct(_)) {
@@ -1160,6 +1201,9 @@ impl App {
             FieldName::Composer => {
                 let tells = self.settings.chat.typing_notices;
                 let now = time::Instant::now();
+                if let Some(chat) = self.current_mut() {
+                    chat.refresh();
+                }
                 if let Some(chat) = self.current_mut()
                     && tells
                     && !chat.draft.is_blank()
@@ -1604,6 +1648,7 @@ fn shortcut(key: &Key, latin: Option<char>, modifiers: Modifiers) -> Option<Shor
         '+' | '=' => Some(Shortcut::Larger),
         '-' => Some(Shortcut::Smaller),
         '0' => Some(Shortcut::NormalSize),
+        'e' | 'E' if modifiers.shift() => Some(Shortcut::Enlarge),
         // Windows has Alt+F4 instead.
         'q' if !cfg!(windows) => Some(Shortcut::Quit),
         _ => None,

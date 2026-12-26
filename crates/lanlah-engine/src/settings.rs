@@ -185,6 +185,10 @@ impl Default for Appearance {
 }
 
 /// How conversations behave.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Chat {
@@ -195,6 +199,8 @@ pub struct Chat {
     pub read_receipts: bool,
     /// Let others know when the user is writing.
     pub typing_notices: bool,
+    /// Controls for bold text, lists and so on are above the text being written.
+    pub controls: bool,
 }
 
 impl Default for Chat {
@@ -203,6 +209,7 @@ impl Default for Chat {
             enter_sends: true,
             read_receipts: true,
             typing_notices: true,
+            controls: false,
         }
     }
 }

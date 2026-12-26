@@ -14,6 +14,8 @@ use crate::render::Renderer;
 const GAP: f32 = 24.0;
 /// Room above and below the text of a cell.
 const REST: f32 = 7.0;
+/// Height of a row in which nothing has been written yet.
+const LINE: f32 = 23.0;
 
 /// Rows and columns.
 pub(crate) struct Table<'a, Message> {
@@ -102,7 +104,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Table<'_, Message> {
             });
             let arranged: Vec<Node> = arranged.collect();
             let height = arranged.iter().map(|node| node.size().height);
-            let height = height.fold(0.0, f32::max) + 2.0 * REST;
+            let height = height.fold(LINE, f32::max) + 2.0 * REST;
             let mut start = 0.0;
             for (column, node) in arranged.into_iter().enumerate() {
                 let slack = widths[column] - node.size().width;

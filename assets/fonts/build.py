@@ -25,6 +25,7 @@ step heavier than the Latin next to it, or its dots would get lost. It has no
 italic, so the application slants it.
 """
 
+import copy
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -36,6 +37,7 @@ from fontTools.merge import Options as MergeOptions
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.scaleUpem import scale_upem
+from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 from fontTools.varLib import instancer
 
 HERE = Path(__file__).resolve().parent
@@ -80,6 +82,8 @@ star star-off strikethrough sun sun-moon table trash-2 triangle-alert type undo-
 user-minus user-plus user-x users video video-off volume-1 volume-2 volume-x wifi wifi-off x
 zap
 """.split()
+# Icons with something in front of lines of text. In Arabic, that is on the right.
+SIDED = ["list", "list-ordered", "list-todo"]
 
 
 def points(ranges):
@@ -186,6 +190,33 @@ def build_emblem(source):
     finish(font, "LANlah Emblem", "Regular", 400, "Copyright 2013 Google LLC")
 
 
+def swap_sides(font, name, codepoint):
+    """Adds an icon whose left and right parts have changed places. Mirroring it would turn
+    the digits and ticks around as well."""
+    outlines, (width, _) = font["glyf"], font["hmtx"][name]
+    points, ends, flags = outlines[name].getCoordinates(outlines)
+    contours = [range(first, last + 1) for first, last in zip([0, *(e + 1 for e in ends)], ends)]
+    sides = {True: [], False: []}
+    for contour in contours:
+        middle = sum(points[i][0] for i in contour) / len(contour)
+        sides[middle < width * 0.38].extend(contour)
+    glyph = copy.deepcopy(outlines[name])
+    for side in sides.values():
+        shift = width - min(points[i][0] for i in side) - max(points[i][0] for i in side)
+        for i in side:
+            glyph.coordinates[i] = points[i][0] + shift, points[i][1]
+    other = f"{name}.right"
+    outlines[other] = glyph
+    font["hmtx"][other] = width, 0
+    font["cmap"].tables = [table for table in font["cmap"].tables if table.format != 12]
+    if not hasattr(font, "wide"):
+        font.wide = CmapSubtable.newSubtable(12)
+        font.wide.platformID, font.wide.platEncID, font.wide.language = 3, 10, 0
+        font.wide.cmap = dict(font.getBestCmap())
+    font.wide.cmap[codepoint] = other
+    font["cmap"].tables.append(font.wide)
+
+
 def build_icons(source):
     codepoints = json.loads((source / "lucide-codepoints.json").read_text("utf-8"))
     missing = [name for name in ICONS if name not in codepoints]
@@ -195,6 +226,11 @@ def build_icons(source):
     # Icons are addressed by code point, and the ligature table is malformed.
     del font["GSUB"]
     cut(font, [codepoints[name] for name in ICONS], [])
+    names = font.getBestCmap()
+    for icon in SIDED:
+        # A place for private use that nobody else needs.
+        codepoints[f"{icon}-rtl"] = codepoints[icon] - 0xE000 + 0xF0000
+        swap_sides(font, names[codepoints[icon]], codepoints[f"{icon}-rtl"])
     # It claims that every icon begins at 0, and renderers would move them there.
     outlines = font["glyf"]
     for name in font.getGlyphOrder():
@@ -213,7 +249,7 @@ def build_icons(source):
         "use super::icon::Icon;",
         "",
     ]
-    for name in sorted(set(ICONS)):
+    for name in sorted({*ICONS, *(f"{icon}-rtl" for icon in SIDED)}):
         constant = name.replace("-", "_").upper()
         lines.append(f"pub(crate) const {constant}: Icon = Icon('\\u{{{codepoints[name]:x}}}');")
     ICONS_RS.parent.mkdir(parents=True, exist_ok=True)

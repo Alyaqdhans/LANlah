@@ -296,3 +296,12 @@ fn code_block<'a>(ui: &Ui, code: &'a Code) -> Element<'a, Message> {
         .align_y(Top);
     raised(ui, row).into()
 }
+
+/// The markup of something that is still being written.
+pub(super) fn preview<'a>(ui: &Ui, blocks: &'a [Block]) -> Element<'a, Message> {
+    let content = Hand::new(ui).write(blocks);
+    let is_rtl = blocks.iter().find_map(Block::is_rtl);
+    let is_rtl = is_rtl.unwrap_or_else(|| ui.rtl());
+    let side = if is_rtl { iced::Right } else { iced::Left };
+    container(content).width(Fill).align_x(side).into()
+}

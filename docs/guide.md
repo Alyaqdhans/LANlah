@@ -68,9 +68,11 @@ Your microphone is only open while you are in a voice or try it out in the setti
 
 While you are in a voice, a small curve next to the time shows how long packets take there and back, for whoever has the most trouble. Press it, and everybody gets a line of their own. The higher a line runs, the longer packets take, and the same height means the same time for everybody.
 
-Press somebody for everything about this one connection. The same is in the menu of every person who is connected, and in the details of a private conversation, also when nobody talks:
-
 ![Everybody has a line that shows how long packets take](pictures/connections.png)
+
+Press somebody for everything about this one connection. The same is in the menu of every person who is connected, and in the details of a private conversation, also when nobody talks.
+
+![The last five minutes of one connection, its numbers, and what they mean](pictures/connection.png)
 
 | You see | It means |
 |---|---|
@@ -126,14 +128,34 @@ On Linux, the processor does all the work, because LANlah cannot use the graphic
 
 Enter sends, Shift+Enter starts a new line. You can swap that in **Settings → Chat**.
 
-| You write | You get |
-|---|---|
-| `**bold**` | **bold** |
-| `*italic*` or `_italic_` | *italic* |
-| `~~struck~~` | ~~struck~~ |
-| `` `code` `` | `code` |
-| three backticks before and after | a block of code |
-| `> ` at the beginning of a line | a quote |
+Messages are Markdown, which you may know from GitHub. While you write, the text already looks the way it is going to, and the signs around it stand back. You do not have to know any of them: **Aa** next to the text unfolds a control for each. Whatever is on where you write stands on a piece of the line.
+
+![Controls above the text, and above them what others are going to see](pictures/writing.png)
+
+| You write | You get | Keys |
+|---|---|---|
+| `**bold**` | **bold** | Ctrl+B |
+| `*italic*` or `_italic_` | *italic* | Ctrl+I |
+| `~~struck~~` | ~~struck~~ | Ctrl+Shift+X |
+| `` `code` `` | `code` | Ctrl+E |
+| `[the wiki](https://example.com)` | a link with a name | Ctrl+Shift+U, or select some words and paste an address over them |
+| `# ` to `###### ` at the beginning of a line | a title, from large to small | Ctrl+Shift+H |
+| `- ` or `* ` | a list | Ctrl+Shift+8 |
+| `1. ` or `١. ` | a numbered list | Ctrl+Shift+7 |
+| `- [ ] ` or `- [x] ` | a task, open or done | Ctrl+Shift+L |
+| `> ` | a quote | Ctrl+Shift+9 |
+| three backticks above and below, the first ones with the name of a language if you like | a block of code, in the colours of that language | Ctrl+Shift+C |
+| `---` | a line that divides | |
+| `:coffee:` | ☕ | |
+
+- **Lists** go on by themselves with the next line, and an empty entry ends them. Tab moves an entry further in, Shift+Tab further out.
+- **Tasks** in your own messages can be ticked by pressing their box, and everybody sees that.
+- **Tables** are easiest with their control: point at the size you want and fill in the cells. Tab goes to the next one, and behind the last one another row begins. In the line below the head, colons say which side a column is aligned to: `:---`, `:---:` or `---:`.
+- **Code:** in the middle of it, Enter starts a new line instead of sending. Ctrl+Enter sends from everywhere.
+- **Something long** gets all the room when you press the arrows at the end of the controls, or Ctrl+Shift+E. Next to it, or above it, you see what others are going to see. Escape brings the conversation back.
+- A backslash takes the meaning away from the sign behind it: `\*` is just a star.
+
+Somebody with an older version of LANlah sees some of the signs instead of what they mean.
 
 Point at a message to react to it, answer, or see more. Right-click works as well. The up key in an empty field corrects your last message.
 
@@ -156,8 +178,9 @@ A group has up to 100 members. New members see what was written before they came
 | Escape | Close whatever is open |
 | Ctrl+, | Settings |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Larger, smaller, normal size |
+| Ctrl+Shift+E | All the room for writing, or the conversation again |
 
-On a Mac, use Command instead of Ctrl. Just start typing to write, there is no need to click into the field first.
+The keys for bold text, lists and so on are [above](#writing). On a Mac, use Command instead of Ctrl. Just start typing to write, there is no need to click into the field first.
 
 ## Settings
 
@@ -165,7 +188,7 @@ On a Mac, use Command instead of Ctrl. Just start typing to write, there is no n
 
 **Look.** Language, light or dark, background, the colour of the line, the size of everything, time format, and whether things move.
 
-**Chat.** What Enter does, and whether others see that you have read or are writing something.
+**Chat.** What Enter does, whether others see that you have read or are writing something, and whether the controls for formatting are there.
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes. New devices are used at once, and when one is unplugged, the usual one takes over.
 

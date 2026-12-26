@@ -7,12 +7,14 @@
 mod blocks;
 mod code;
 mod inline;
+mod paint;
 
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) use blocks::parse;
 #[cfg(test)]
 pub(crate) use inline::inline;
+pub(crate) use paint::{Ink, Role, paint};
 
 /// A part of a message that stands on its own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -66,17 +68,42 @@ pub(crate) struct Code {
     pub(crate) language: String,
 }
 
+/// Says that the text behind it is read from left to right. It cannot be seen.
+pub(super) const LEFT_TO_RIGHT: char = '\u{200e}';
+
 impl Code {
     fn new(text: &str, language: &str) -> Self {
+        let mut spans = code::highlight(text, language);
+        // That is how code is read, in whatever language somebody comments on it. Without a
+        // mark, the first letter of a line would decide.
+        let mut lines = text.split('\n').map(|line| direction(line) == Some(true));
+        if lines.clone().any(|is_rtl| is_rtl) {
+            let mut is_rtl = lines.next();
+            for span in &mut spans {
+                let mut marked = String::with_capacity(span.text.len() + 8);
+                for piece in span.text.split_inclusive('\n') {
+                    // Only the first piece of a line still knows its direction.
+                    if is_rtl.take() == Some(true) {
+                        marked.push(LEFT_TO_RIGHT);
+                    }
+                    marked.push_str(piece);
+                    if piece.ends_with('\n') {
+                        is_rtl = lines.next();
+                    }
+                }
+                span.text = marked;
+            }
+        }
         Self {
-            spans: code::highlight(text, language),
+            spans,
             language: language.to_owned(),
         }
     }
 
     /// The code itself.
     pub(crate) fn text(&self) -> String {
-        self.spans.iter().map(|span| span.text.as_str()).collect()
+        let text: String = self.spans.iter().map(|span| span.text.as_str()).collect();
+        text.replace(LEFT_TO_RIGHT, "")
     }
 }
 
@@ -665,6 +692,82 @@ mod tests {
             "Friday ☑ map ☐ snacks a | b 1 | 2"
         );
         assert_eq!(plain("2. two\n3. three"), "2. two 3. three");
+    }
+
+    #[test]
+    fn code_is_read_from_left_to_right() {
+        let source = "# تعليق\nx = 1  # قيمة\n# نهاية";
+        let Some(Block::Code(code)) = parse(&format!("```py\n{source}\n```")).pop() else {
+            panic!("no code");
+        };
+        assert_eq!(code.text(), source);
+        let shown: String = code.spans.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(shown, "\u{200e}# تعليق\nx = 1  # قيمة\n\u{200e}# نهاية");
+    }
+
+    /// Whoever sends such a message does not mean well.
+    #[test]
+    fn nobody_can_keep_others_waiting() {
+        let nasty = [
+            "*a **b _c ~~d ",
+            "[a](b",
+            "[a",
+            "[a](b [",
+            "![",
+            "[[",
+            "((",
+            "](",
+            "`",
+            "`a ``b ```c ",
+            "\\",
+            "*",
+            "**a*",
+            "_a ",
+            "~~a ",
+            "***a ",
+            "https://a.b)",
+            "www.",
+            "www.,",
+            "www.-",
+            "https://",
+            "<https://a",
+            ":a",
+            ":",
+            "> ",
+            ">",
+            "- ",
+            "- a\n",
+            "\n",
+            "  - a\n",
+            "1. ",
+            "| a ",
+            "|",
+            "|-|\n",
+            "a | b\n--|--\n",
+            "```a```",
+            "```\n",
+            "```a\n",
+            "~~~\n",
+            "# ",
+            "- [ ] ",
+            "/*",
+            "\"",
+            "'",
+            "```c\n/* \" ' // ",
+            "🔥",
+            "أ*ب",
+        ];
+        for part in nasty {
+            for end in ["", "a", ")", "]", "\n- b", "\n```"] {
+                let mut text = part.repeat(8000 / part.chars().count());
+                text.push_str(end);
+                let start = std::time::Instant::now();
+                std::hint::black_box((parse(&text), paint(&text)));
+                let took = start.elapsed().as_millis();
+                // It takes a few milliseconds, even without any optimisation.
+                assert!(took < 1500, "{part:?} … {end:?} took {took} ms");
+            }
+        }
     }
 
     proptest! {

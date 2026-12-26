@@ -267,6 +267,7 @@ fn key(combination: &str) -> Option<Step> {
         "End" => Named::End,
         "PageUp" => Named::PageUp,
         "PageDown" => Named::PageDown,
+        "Tab" => Named::Tab,
         character => return Some(press(Key::Character(character.into()), modifiers, None)),
     };
     Some(press(Key::Named(named), modifiers, None))

@@ -114,6 +114,26 @@ phrases! {
     EditingMessage: "Editing message", "تعديل الرسالة";
     Attachment: "Attachment", "مرفق";
 
+    // Formats
+    Formatting: "Formatting", "التنسيق";
+    Bold: "Bold", "عريض";
+    Italic: "Italic", "مائل";
+    Struck: "Struck through", "مشطوب";
+    LinkTo: "Link", "رابط";
+    Title: "Title", "عنوان";
+    Bullets: "List", "قائمة";
+    Numbers: "Numbered list", "قائمة مرقّمة";
+    Tasks: "Tasks", "مهام";
+    Quote: "Quote", "اقتباس";
+    Code: "Code", "شيفرة";
+    CodeBlock: "Block of code", "كتلة شيفرة";
+    Table: "Table", "جدول";
+    Column: "Column", "عمود";
+    Rule: "Dividing line", "خط فاصل";
+    MoreRoom: "More room to write", "مساحة أكبر للكتابة";
+    LessRoom: "Back to the conversation", "العودة إلى المحادثة";
+    Preview: "This is how others will see it", "هكذا سيراها الآخرون";
+
     BeginningDirect: "This is the beginning of your conversation with {a}.",
         "هذه بداية محادثتك مع {a}.";
     BeginningGroup: "This is the beginning of {a}.", "هذه بداية {a}.";
@@ -432,6 +452,9 @@ phrases! {
         "تتيح للآخرين معرفة أنك قرأت رسائلهم";
     TypingNotices: "Typing notices", "إشعارات الكتابة";
     TypingNoticesHint: "Lets others see that you are writing", "تتيح للآخرين معرفة أنك تكتب";
+    Controls: "Controls for formatting", "أزرار التنسيق";
+    ControlsHint: "Bold text, lists, tables and more, right above what you write. Aa next to the text does the same.",
+        "نص عريض وقوائم وجداول وغيرها، فوق ما تكتبه مباشرة. الزر Aa بجانب النص يفعل الشيء نفسه.";
     GraphicsAdapter: "Graphics adapter", "بطاقة الرسومات";
     GraphicsAdapterHint: "Draws the window. On a laptop, the integrated one saves battery.",
         "ترسم النافذة. في الحاسوب المحمول توفّر المدمجة طاقة البطارية.";

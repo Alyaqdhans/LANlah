@@ -9,7 +9,7 @@ use super::inline::inline;
 use super::{Align, Block, Code, Digits, Item, List, Span, Table, Task};
 
 /// How deep quotes and lists can be inside of each other.
-const DEEPEST: usize = 6;
+pub(super) const DEEPEST: usize = 6;
 /// Columns of a table. Others are left out of the layout, not of the text.
 const COLUMNS: usize = 16;
 /// Rows of a table.
@@ -83,11 +83,10 @@ impl<'a> Parser<'a> {
         while let Some(line) = following.get(count - 1) {
             let marker = Marker::of(line).filter(|marker| marker.belongs_next_to(&first));
             if line.trim().is_empty() {
-                // It goes on after an empty line if what follows belongs to it.
-                let next = following[count - 1..]
-                    .iter()
-                    .find(|line| !line.trim().is_empty());
-                let goes_on = next.is_some_and(|next| {
+                // It goes on after empty lines if what follows belongs to it.
+                let rest = following[count - 1..].iter();
+                let blank = rest.take_while(|line| line.trim().is_empty()).count();
+                let goes_on = following.get(count - 1 + blank).is_some_and(|next| {
                     let marker = Marker::of(next);
                     indent(next) >= first.indent + 2
                         || marker.is_some_and(|marker| marker.belongs_next_to(&first))
@@ -95,8 +94,11 @@ impl<'a> Parser<'a> {
                 if !goes_on {
                     break;
                 }
-                items.last_mut()?.push("");
-            } else if let Some(marker) = marker {
+                items.last_mut()?.extend(std::iter::repeat_n("", blank));
+                count += blank;
+                continue;
+            }
+            if let Some(marker) = marker {
                 inside = marker.inside;
                 items.push(vec![marker.rest]);
             } else if indent(line) >= first.indent + 2 {
@@ -156,22 +158,21 @@ fn close(open: &mut Vec<&str>, blocks: &mut Vec<Block>) {
 
 /// Running text, in the middle of which there can be code of its own.
 fn paragraph(text: &str, blocks: &mut Vec<Block>) {
-    let mut push = |text: &str| {
+    let running = |text: &str| {
         let text = text.trim_matches('\n');
-        if !text.trim().is_empty() {
-            blocks.push(Block::Text(inline(text)));
-        }
+        (!text.trim().is_empty()).then(|| Block::Text(inline(text)))
     };
-    if let Some(start) = text.find("```")
-        && let Some(length) = text[start + 3..].find("```")
-        && !text[start + 3..start + 3 + length].trim().is_empty()
+    let mut rest = text;
+    while let Some(start) = rest.find("```")
+        && let Some(length) = rest[start + 3..].find("```")
+        && !rest[start + 3..start + 3 + length].trim().is_empty()
     {
-        push(&text[..start]);
-        let code = text[start + 3..start + 3 + length].trim_matches('\n');
+        blocks.extend(running(&rest[..start]));
+        let code = rest[start + 3..start + 3 + length].trim_matches('\n');
         blocks.push(Block::Code(Code::new(code, "")));
-        return paragraph(&text[start + 6 + length..], blocks);
+        rest = &rest[start + 6 + length..];
     }
-    push(text);
+    blocks.extend(running(rest));
 }
 
 /// Spaces at the beginning of a line.
@@ -196,7 +197,10 @@ fn outdent(line: &str, most: usize) -> &str {
 
 /// Code between fences: what is in it, how many more lines it takes, and what follows it in
 /// its last line.
-fn fence<'a>(line: &'a str, following: &[&'a str]) -> Option<(Code, usize, Option<&'a str>)> {
+pub(super) fn fence<'a>(
+    line: &'a str,
+    following: &[&'a str],
+) -> Option<(Code, usize, Option<&'a str>)> {
     let line = line.trim_start();
     let sign = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
     let width = line.len() - line.trim_start_matches(sign).len();
@@ -228,7 +232,7 @@ fn fence<'a>(line: &'a str, following: &[&'a str]) -> Option<(Code, usize, Optio
     (!code.trim().is_empty()).then(|| (Code::new(code, language), end + 1, after))
 }
 
-fn heading(line: &str) -> Option<Block> {
+pub(super) fn heading(line: &str) -> Option<Block> {
     let text = line.trim_start_matches('#');
     let level = line.len() - text.len();
     if !(1..=6).contains(&level) || !text.starts_with([' ', '\t']) {
@@ -244,7 +248,7 @@ fn heading(line: &str) -> Option<Block> {
 }
 
 /// Whether a line only divides.
-fn is_rule(line: &str) -> bool {
+pub(super) fn is_rule(line: &str) -> bool {
     let mut signs = line.chars().filter(|c| !matches!(c, ' ' | '\t'));
     let Some(sign @ ('-' | '*' | '_')) = signs.next() else {
         return false;
@@ -257,7 +261,7 @@ fn is_rule(line: &str) -> bool {
 }
 
 /// What a quoted line says. Faces such as `>_<` are not meant like that.
-fn unquote(line: &str) -> Option<&str> {
+pub(super) fn unquote(line: &str) -> Option<&str> {
     let rest = line.trim_start().strip_prefix('>')?;
     let text = rest.trim_start_matches('>');
     (text.is_empty() || text.starts_with([' ', '\t']))
@@ -266,7 +270,7 @@ fn unquote(line: &str) -> Option<&str> {
 
 /// What an entry of a list begins with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Marker<'a> {
+pub(super) struct Marker<'a> {
     indent: usize,
     /// The sign itself, or what follows the number.
     sign: char,
@@ -274,11 +278,11 @@ struct Marker<'a> {
     digits: Digits,
     /// How far the text of the entry is away from the beginning of the line.
     inside: usize,
-    rest: &'a str,
+    pub(super) rest: &'a str,
 }
 
 impl<'a> Marker<'a> {
-    fn of(line: &'a str) -> Option<Self> {
+    pub(super) fn of(line: &'a str) -> Option<Self> {
         let indent = indent(line);
         let text = line.trim_start_matches([' ', '\t']);
         let first = text.chars().next()?;
@@ -323,7 +327,7 @@ impl<'a> Marker<'a> {
 }
 
 /// A table, and how many lines it has.
-fn table(line: &str, following: &[&str]) -> Option<(Block, usize)> {
+pub(super) fn table(line: &str, following: &[&str]) -> Option<(Block, usize)> {
     let below = following.first().filter(|_| line.contains('|'))?;
     let head = cells(line);
     let aligns: Vec<Align> = cells(below)

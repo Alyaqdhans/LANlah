@@ -84,6 +84,14 @@ pub(crate) enum Purpose {
     Correct(OpId),
 }
 
+/// What a long message looks like while it is being written.
+#[derive(Debug, Default)]
+pub(crate) struct Preview {
+    pub(crate) blocks: Vec<Block>,
+    /// Goes up when the end should be in sight.
+    pub(crate) ends: u64,
+}
+
 /// Where to go once a page has arrived.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Goal {
@@ -132,6 +140,8 @@ pub(crate) struct Chat {
     /// Messages that arrived below what is in sight.
     pub(crate) missed: u32,
     pub(crate) draft: Draft,
+    /// There is one while the place to write at takes all the room.
+    pub(crate) preview: Option<Preview>,
     pub(crate) purpose: Purpose,
     /// What was being written before a message was corrected.
     set_aside: String,
@@ -158,6 +168,7 @@ impl Chat {
             unread_since: None,
             missed: 0,
             draft: Draft::new(MAX_TEXT),
+            preview: None,
             purpose: Purpose::Say,
             set_aside: String::new(),
             typing: HashMap::new(),
@@ -402,6 +413,20 @@ impl Chat {
         let mut posts = self.posts.iter().rev();
         let latest = posts.find(|p| p.entry.author == author && p.text().is_some())?;
         Some(latest.entry.id)
+    }
+
+    /// Takes all the room there is for writing, or gives it back.
+    pub(crate) fn enlarge(&mut self, is_large: bool) {
+        self.preview = is_large.then(Preview::default);
+        self.refresh();
+    }
+
+    /// Shows what the text has become.
+    pub(crate) fn refresh(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            preview.blocks = markup::parse(self.draft.text().trim());
+            preview.ends += u64::from(self.draft.is_at_end());
+        }
     }
 
     /// Goes back to writing a new message.

@@ -10,7 +10,8 @@ use std::sync::Arc;
 use emojis::{Emoji, EmojiVersion};
 use iced::advanced::graphics::text::cosmic_text::fontdb::{Database, Source};
 use iced::advanced::graphics::text::cosmic_text::{
-    Attrs, Buffer, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping,
+    Attrs, Buffer, CacheKeyFlags, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping,
+    Style,
 };
 use unicode_script::Script;
 
@@ -55,11 +56,21 @@ pub(crate) fn install() {
 
 /// Whether everything in a text has italic letters of its own. The other scripts have none,
 /// and get slanted instead.
-pub(crate) fn has_italic(text: &str) -> bool {
+fn has_italic(text: &str) -> bool {
     text.chars().all(|c| {
         matches!(c, '\u{20}'..='\u{24f}' | '\u{370}'..='\u{52f}' | '\u{1e00}'..='\u{1eff}'
             | '\u{2010}'..='\u{2026}')
     })
+}
+
+/// Leans the letters of a word to the side. `has_own` says whether the font they are
+/// written with comes with an italic.
+pub(super) fn slanted<'a>(attrs: Attrs<'a>, word: &str, has_own: bool) -> Attrs<'a> {
+    if has_own && has_italic(word) {
+        attrs.style(Style::Italic)
+    } else {
+        attrs.cache_key_flags(CacheKeyFlags::FAKE_ITALIC)
+    }
 }
 
 /// Whether an emoji is in our font and therefore looks the same everywhere.
@@ -124,8 +135,6 @@ impl Fallback for OwnFirst {
 
 #[cfg(test)]
 mod tests {
-    use iced::advanced::graphics::text::cosmic_text::Style;
-
     use super::*;
 
     /// The fonts a text is drawn with, one entry per visible glyph. Glyphs that

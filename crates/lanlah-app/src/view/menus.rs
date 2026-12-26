@@ -20,6 +20,8 @@ use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk};
 use crate::ui::choices::Choices;
 use crate::ui::controls::{Side, icon_button, lined, tip};
 use crate::ui::floating::{Floating, Place};
+use crate::ui::format::Format;
+use crate::ui::grid::Grid;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
@@ -75,13 +77,19 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
             Deed::new(icons::COPY, Phrase::CopyLink, Message::Copy(link.clone())).in_menu(ui),
         ],
         Menu::Emoji(purpose) => vec![emoji(app, *purpose)],
+        Menu::Table => {
+            let table = |columns, rows| Message::Talk(Talk::Format(Format::Table(columns, rows)));
+            vec![container(Grid::new(ui, table)).padding([6.0, 18.0]).into()]
+        }
         Menu::Pinned => vec![pinned(app)],
         Menu::Backend => backends(app),
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
     };
     let width = match menu {
-        Menu::Emoji(_) | Menu::Pinned | Menu::Connections | Menu::Connection(_) => Shrink,
+        Menu::Emoji(_) | Menu::Table | Menu::Pinned | Menu::Connections | Menu::Connection(_) => {
+            Shrink
+        }
         _ => WIDTH.into(),
     };
     let content = Column::with_children(items).width(width);
