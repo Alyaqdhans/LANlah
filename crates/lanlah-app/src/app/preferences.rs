@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 
 use lanlah_engine::settings::{
-    Activation, Adapter, Appearance, Backend, Clock, Density, Fetch, Focus, Key, Language, Noise,
+    Activation, Adapter, Appearance, Backend, Chord, Clock, Density, Fetch, Focus, Language, Noise,
     Settings, Sheet, Theme, Wire, Wording,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
 
 use super::dialog::is_address;
+use super::keys::Act;
 use crate::render::Gpu;
 use crate::ui::field::Draft;
 use crate::ui::i18n::Phrase;
@@ -24,6 +25,7 @@ pub(crate) enum Page {
     Files,
     Voice,
     Show,
+    Keys,
     Graphics,
     Network,
     Storage,
@@ -32,7 +34,7 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
@@ -40,6 +42,7 @@ impl Page {
         Self::Files,
         Self::Voice,
         Self::Show,
+        Self::Keys,
         Self::Graphics,
         Self::Network,
         Self::Storage,
@@ -56,6 +59,7 @@ impl Page {
             Self::Files => Phrase::TrafficFiles,
             Self::Voice => Phrase::PageVoice,
             Self::Show => Phrase::PageShow,
+            Self::Keys => Phrase::PageKeys,
             Self::Graphics => Phrase::PageGraphics,
             Self::Network => Phrase::PageNetwork,
             Self::Storage => Phrase::PageStorage,
@@ -130,7 +134,8 @@ pub(crate) enum Change {
     Activation(Activation),
     /// In decibels, or `None` to recognise voices.
     Threshold(Option<i8>),
-    TalkKey(Key),
+    /// The keys for something, or none.
+    Keys(Act, Option<Chord>),
     Echo(bool),
     Noise(Noise),
     EvenVoice(bool),
@@ -210,7 +215,7 @@ impl Change {
             Self::Volume(percent) => settings.voice.volume = percent,
             Self::Activation(activation) => settings.voice.activation = activation,
             Self::Threshold(threshold) => settings.voice.threshold = threshold,
-            Self::TalkKey(key) => settings.voice.key = key,
+            Self::Keys(act, chord) => act.choose(settings, chord),
             Self::Echo(on) => settings.voice.echo = on,
             Self::Noise(noise) => settings.voice.noise = noise,
             Self::EvenVoice(on) => settings.voice.level = on,

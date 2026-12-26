@@ -378,6 +378,7 @@ pub(crate) struct Steer<'a, Message> {
     content: Element<'a, Message>,
     rtl: bool,
     line: Color,
+    rests: bool,
 }
 
 impl<'a, Message> Steer<'a, Message> {
@@ -386,7 +387,14 @@ impl<'a, Message> Steer<'a, Message> {
             content: content.into(),
             rtl: ui.rtl(),
             line: ui.colors.line,
+            rests: false,
         }
+    }
+
+    /// Leaves all keys to somebody else for a while.
+    pub(crate) const fn rests(mut self, rests: bool) -> Self {
+        self.rests = rests;
+        self
     }
 }
 
@@ -803,7 +811,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Steer<'_, Message> {
                 key: Key::Named(key),
                 modifiers,
                 ..
-            }) if state.at.is_some() => {
+            }) if state.at.is_some() && !self.rests => {
                 let slides = state.at.is_some_and(|at| at.stop.kind == Kind::Slide);
                 let is_sideways = matches!(key, Named::ArrowLeft | Named::ArrowRight);
                 if slides && is_sideways {
@@ -844,7 +852,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Steer<'_, Message> {
                 key: Key::Named(key),
                 modifiers,
                 ..
-            }) if state.at.is_none() && !reach.shell.is_event_captured() => {
+            }) if state.at.is_none() && !self.rests && !reach.shell.is_event_captured() => {
                 let begins = *key == Named::Tab || Direction::of(*key).is_some();
                 if begins
                     && !modifiers.command()

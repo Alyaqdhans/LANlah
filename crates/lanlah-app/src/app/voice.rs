@@ -5,15 +5,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use iced::keyboard::{self, key::Physical};
+use iced::Task;
 use iced::window::{self, UserAttention};
-use iced::{Event as Input, Task, event, mouse};
-use lanlah_engine::settings::Key;
 use lanlah_engine::wire::control::Participation;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{Command, Devices, Event, Level, Reception, Side, Trouble, Voices};
 
-use super::preferences::{Action as Preference, Change};
 use super::{App, Message};
 use crate::render;
 use crate::ui::loudness::Loudness;
@@ -37,10 +34,6 @@ pub(crate) enum Action {
     Silence(PeerId, bool),
     /// Lets the user hear themselves, or not any more.
     Try,
-    /// Waits for the key that should be held to talk, or not any more.
-    Catch,
-    /// A key was pressed or released.
-    Key(Key, bool),
 }
 
 /// Everything about voices.
@@ -55,8 +48,6 @@ pub(crate) struct State {
     pub(crate) troubles: HashMap<Side, Trouble>,
     /// Whether the user hears themselves.
     pub(crate) is_trying: bool,
-    /// Whether the next key is the one to talk.
-    pub(crate) is_catching: bool,
 }
 
 /// How loud everybody is. It changes many times a second, so whoever receives
@@ -141,16 +132,6 @@ impl State {
     pub(crate) fn duration(&self) -> Duration {
         self.since.map(|since| since.elapsed()).unwrap_or_default()
     }
-
-    /// Whether anything has to be told about keys.
-    fn needs_keys(&self, app: &App) -> bool {
-        use lanlah_engine::settings::Activation;
-
-        // Elsewhere, the engine asks the system itself.
-        let is_deaf_system = cfg!(not(any(windows, target_os = "macos")));
-        let talks_by_key = app.settings.voice.activation == Activation::Key;
-        self.is_catching || (is_deaf_system && talks_by_key && self.voices.own.is_some())
-    }
 }
 
 impl App {
@@ -177,18 +158,6 @@ impl App {
             .collect();
         all.sort_by_key(|one| (one.participation.since, one.peer));
         all
-    }
-
-    /// Listens to keys while somebody wants to know about them.
-    pub(super) fn key_subscription(&self) -> iced::Subscription<Message> {
-        if self.voice.needs_keys(self) {
-            event::listen_with(|input, _, _| {
-                let (key, is_down) = key(&input)?;
-                Some(Message::Voice(Action::Key(key, is_down)))
-            })
-        } else {
-            iced::Subscription::none()
-        }
     }
 
     pub(super) fn handle_voice(&mut self, action: Action) -> Task<Message> {
@@ -231,19 +200,6 @@ impl App {
                     self.voice.ears.close();
                 }
             }
-            Action::Catch => self.voice.is_catching = !self.voice.is_catching,
-            Action::Key(key, is_down) if self.voice.is_catching => {
-                if is_down {
-                    self.voice.is_catching = false;
-                    let change = Preference::Change(Change::TalkKey(key));
-                    return self.handle(Message::Preferences(change));
-                }
-            }
-            Action::Key(key, is_down) => {
-                if key == self.settings.voice.key {
-                    self.send(Command::PressToTalk(is_down));
-                }
-            }
         }
         Task::none()
     }
@@ -263,7 +219,7 @@ impl App {
 
     /// Stops everything that only makes sense while the settings are open.
     pub(super) fn end_trial(&mut self) {
-        self.voice.is_catching = false;
+        self.keys.catching = None;
         if self.voice.is_trying {
             self.voice.is_trying = false;
             self.send(Command::TryMicrophone(false));
@@ -307,57 +263,5 @@ impl App {
             other => return Err(other),
         }
         Ok(Task::none())
-    }
-}
-
-/// The key behind an event, and whether it went down.
-fn key(input: &Input) -> Option<(Key, bool)> {
-    let named = |key: &Physical| match key {
-        Physical::Code(code) => Key::from_name(&format!("{code:?}")),
-        Physical::Unidentified(_) => None,
-    };
-    let button = |button: &mouse::Button| match button {
-        mouse::Button::Middle => Some(Key::MouseMiddle),
-        mouse::Button::Back => Some(Key::MouseBack),
-        mouse::Button::Forward => Some(Key::MouseForward),
-        _ => None,
-    };
-    match input {
-        Input::Keyboard(keyboard::Event::KeyPressed { physical_key, .. }) => {
-            Some((named(physical_key)?, true))
-        }
-        Input::Keyboard(keyboard::Event::KeyReleased { physical_key, .. }) => {
-            Some((named(physical_key)?, false))
-        }
-        Input::Mouse(mouse::Event::ButtonPressed(pressed)) => Some((button(pressed)?, true)),
-        Input::Mouse(mouse::Event::ButtonReleased(released)) => Some((button(released)?, false)),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use iced::keyboard::key::Code;
-
-    use super::*;
-
-    #[test]
-    fn keys_of_the_window_are_the_keys_of_the_engine() {
-        for (code, expected) in [
-            (Code::KeyV, Some(Key::KeyV)),
-            (Code::Backquote, Some(Key::Backquote)),
-            (Code::ControlRight, Some(Key::ControlRight)),
-            (Code::NumpadAdd, Some(Key::NumpadAdd)),
-            (Code::Digit5, Some(Key::Digit5)),
-            (Code::F13, Some(Key::F13)),
-            (Code::Escape, None),
-            (Code::Enter, None),
-        ] {
-            assert_eq!(Key::from_name(&format!("{code:?}")), expected, "{code:?}");
-        }
-        let back = Input::Mouse(mouse::Event::ButtonPressed(mouse::Button::Back));
-        assert_eq!(key(&back), Some((Key::MouseBack, true)));
-        let left = Input::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
-        assert_eq!(key(&left), None);
     }
 }

@@ -118,6 +118,37 @@ phrases! {
     ShowNotice: "Show", "إظهار";
     NoticeTrial: "This is what it looks like when something arrives.", "هكذا يبدو الأمر عندما يصلك شيء.";
 
+    // Keys
+    PageKeys: "Keys", "المفاتيح";
+    KeysEverywhere: "Whatever is in front", "أيًّا كان ما في المقدمة";
+    KeysEverywhereHint: "They work during a game as well, and the game still notices them. LANlah asks the system about these keys only, and never looks at any other.",
+        "تعمل أثناء اللعب أيضًا، وتستجيب لها اللعبة كذلك. لا يسأل LANlah النظام إلا عن هذه المفاتيح، ولا ينظر إلى غيرها أبدًا.";
+    KeysAskingHint: "Here, only the desktop may listen to keys. It asks you which ones you want to use.",
+        "هنا لا يحق إلا لسطح المكتب الاستماع إلى المفاتيح، وسيسألك أيها تريد استخدامه.";
+    KeysAsk: "Let the desktop listen to them", "السماح لسطح المكتب بالاستماع إليها";
+    KeysHereHint: "This desktop does not let anybody listen to keys while something else is in front.",
+        "لا يسمح سطح المكتب هذا لأحد بالاستماع إلى المفاتيح عندما يكون شيء آخر في المقدمة.";
+    KeysElsewhere: "Others are chosen in the settings of the desktop, among its shortcuts.",
+        "تُختار غيرها في إعدادات سطح المكتب، ضمن اختصاراته.";
+    ChooseKeys: "Choose…", "اختر…";
+    KeysTaken: "These are the keys to talk. Choose others.", "هذه مفاتيح التحدث، فاختر غيرها.";
+    KeyTalk: "Talk while it is held", "التحدث ما دام مضغوطًا";
+    KeyMute: "Microphone off and on", "إيقاف الميكروفون وتشغيله";
+    KeyDeafen: "Hear nobody, and everybody again", "عدم سماع أحد، ثم سماع الجميع";
+    KeyAnswer: "Answer a call", "الرد على مكالمة";
+    KeyLeave: "Hang up", "إنهاء المكالمة";
+    KeyLeaveHint: "Declines a call, or leaves the voice", "رفض مكالمة أو مغادرة المحادثة الصوتية";
+    KeysInWindow: "In the window", "في النافذة";
+    KeysInWindowHint: "Everything can be done without a mouse", "يمكن فعل كل شيء دون فأرة";
+    KeyNext: "The next thing, or the one before", "التالي أو السابق";
+    KeyAround: "Whatever is next in that direction", "ما يليه في ذلك الاتجاه";
+    KeyPress: "Press it, or open its menu", "الضغط عليه أو فتح قائمته";
+    KeyMenu: "Its menu", "قائمته";
+    KeyBack: "Back, and back to writing", "الرجوع، ثم إلى الكتابة";
+    KeyNeighbour: "The conversation above or below", "المحادثة السابقة أو التالية";
+    KeyCorrect: "Correct what you have just written", "تصحيح آخر ما كتبته";
+    KeySize: "Everything larger, smaller or as usual", "تكبير كل شيء أو تصغيره أو إعادته";
+
     // The desktop
     PageDesktop: "Desktop", "سطح المكتب";
     WindowTitle: "Window", "النافذة";
@@ -653,6 +684,8 @@ phrases! {
     TalkKey: "The key", "المفتاح";
     TalkKeyHint: "It works while a game is in front, and the game notices it as well.",
         "يعمل أثناء اللعب، وتستجيب له اللعبة أيضًا.";
+    TalkKeyHintAsked: "Your desktop listens to it. The page about keys says which one it is.",
+        "سطح المكتب يستمع إليه، وتجده في صفحة المفاتيح.";
     TalkKeyHintHere: "It works while this window is in front.",
         "يعمل عندما تكون هذه النافذة في المقدمة.";
     PressAnyKey: "Press a key…", "اضغط مفتاحًا…";

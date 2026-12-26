@@ -8,6 +8,7 @@ pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
 pub(crate) mod keeping;
+pub(crate) mod keys;
 pub(crate) mod notices;
 pub(crate) mod preferences;
 pub(crate) mod show;
@@ -28,7 +29,7 @@ use iced::widget::operation;
 use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
 use lanlah_desktop::{Answer, Door, Knock, Touch};
-use lanlah_engine::settings::{Density, Graphics, Theme};
+use lanlah_engine::settings::{Density, Graphics, Key as KeyName, Theme};
 use lanlah_engine::wire::clock::Clock;
 use lanlah_engine::wire::control::{Availability, Presence, clean};
 use lanlah_engine::wire::file::AttachmentId;
@@ -258,6 +259,9 @@ pub(crate) enum Message {
     Dialog(dialog::Action),
     Preferences(preferences::Action),
     Voice(voice::Action),
+    Keys(keys::Action),
+    /// A key went down or up in the window, where nobody else can say that.
+    TalkKey(KeyName, bool),
     Show(show::Action),
     Keeping(keeping::Action),
     Files(files::Action),
@@ -346,6 +350,7 @@ pub(crate) struct App {
     pub(crate) files: files::State,
     pub(crate) desktop: desktop::State,
     pub(crate) notices: notices::State,
+    pub(crate) keys: keys::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -427,6 +432,8 @@ impl App {
         let touches = Task::run(desktop::arrivals(list), Message::Touched);
         let (notices, list) = notices::State::new();
         let answers = Task::run(desktop::arrivals(list), Message::Answered);
+        let (keys, list) = keys::State::new();
+        let presses = Task::run(desktop::arrivals(list), Message::Keys);
         let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
             let pause = tokio::time::sleep(PICTURE_AFTER);
             Task::perform(pause, move |()| Message::TakePicture(window, path.clone()))
@@ -463,6 +470,7 @@ impl App {
             files: files::State::default(),
             desktop,
             notices,
+            keys,
             open: None,
             shows_details: false,
             sent: 0,
@@ -487,7 +495,9 @@ impl App {
             settings,
         };
         app.follow_autostart();
-        let tasks = [open, news, theme, knocks, touches, answers, picture];
+        let tasks = [
+            open, news, theme, knocks, touches, answers, presses, picture,
+        ];
         (app, Task::batch(tasks))
     }
 
@@ -648,8 +658,12 @@ impl App {
         self.follow_details();
         self.show_icon();
         self.follow_notices();
+        self.follow_keys();
         #[cfg(feature = "remote")]
-        crate::remote::count_pictures(self.pictures().len());
+        {
+            crate::remote::count_pictures(self.pictures().len());
+            crate::remote::catch_keys(self.keys.catching.is_some());
+        }
         task
     }
 
@@ -684,6 +698,12 @@ impl App {
                     .values_mut()
                     .for_each(|chat| chat.expire_typing(now));
                 self.keep_inspecting();
+                Task::none()
+            }
+            // Whoever chooses keys does not want to use them.
+            Message::Shortcut(_, shortcut)
+                if self.keys.catching.is_some() && shortcut != Shortcut::Escape =>
+            {
                 Task::none()
             }
             Message::Shortcut(id, shortcut) if id == self.window => self.handle_shortcut(shortcut),
@@ -765,6 +785,13 @@ impl App {
             Message::Dialog(action) => self.handle_dialog(action),
             Message::Preferences(action) => self.handle_preferences(action),
             Message::Voice(action) => self.handle_voice(action),
+            Message::Keys(action) => self.handle_keys(action),
+            Message::TalkKey(key, is_down) => {
+                if key == self.settings.voice.key.key {
+                    self.send(Command::PressToTalk(is_down));
+                }
+                Task::none()
+            }
             Message::Show(action) => self.handle_show(action),
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
@@ -1033,8 +1060,7 @@ impl App {
                 if self.files.viewed.is_some() {
                     return self.handle_files(files::Action::Look(None));
                 }
-                if self.voice.is_catching {
-                    self.voice.is_catching = false;
+                if self.keys.catching.take().is_some() {
                     return Task::none();
                 }
                 if self.form.is_some() {

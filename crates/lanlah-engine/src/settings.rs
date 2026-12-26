@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub use lanlah_audio::Key;
+pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
 use lanlah_store::Keep;
 use lanlah_video::Fidelity;
@@ -29,6 +29,8 @@ pub struct Settings {
     pub notices: Notices,
     /// How voices are recorded and played.
     pub voice: Voice,
+    /// Keys that work while something else is in front.
+    pub keys: Keys,
     /// How good it is what others see of the own screen.
     pub show: Show,
     /// How files are sent and received.
@@ -423,8 +425,8 @@ pub struct Voice {
     /// How loud the user has to be to be heard, in decibels below the loudest
     /// possible sound. Without it, LANlah listens for a voice.
     pub threshold: Option<i8>,
-    /// The key that is held to talk.
-    pub key: Key,
+    /// The keys that are held to talk.
+    pub key: Chord,
     /// Remove what comes out of the speakers.
     pub echo: bool,
     /// Which noise is removed.
@@ -507,7 +509,7 @@ impl Default for Voice {
             volume: 100,
             activation: Activation::default(),
             threshold: None,
-            key: Key::default(),
+            key: Chord::default(),
             echo: true,
             noise: Noise::default(),
             level: true,
@@ -516,6 +518,23 @@ impl Default for Voice {
             buffer: None,
         }
     }
+}
+
+/// Keys that work while something else is in front, for instance a game. The one to talk is
+/// [`Voice::key`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Keys {
+    /// Switches the microphone off and on.
+    pub mute: Option<Chord>,
+    /// Stops hearing the others, and hears them again.
+    pub deafen: Option<Chord>,
+    /// Answers whoever is calling.
+    pub answer: Option<Chord>,
+    /// Declines a call, or leaves the voice.
+    pub leave: Option<Chord>,
+    /// Whether a desktop that listens to keys by itself is asked to do so.
+    pub asks: bool,
 }
 
 /// What a show has to be good at.
@@ -721,6 +740,7 @@ impl Settings {
             chat: table(&mut root, "chat", &mut is_damaged),
             notices: table(&mut root, "notices", &mut is_damaged),
             voice: table(&mut root, "voice", &mut is_damaged),
+            keys: table(&mut root, "keys", &mut is_damaged),
             show: table(&mut root, "show", &mut is_damaged),
             files: table(&mut root, "files", &mut is_damaged),
             graphics: table(&mut root, "graphics", &mut is_damaged),
@@ -768,6 +788,8 @@ mod tests {
         settings.voice.microphone = Some("wasapi:{0.0.1}".to_owned());
         settings.voice.threshold = Some(-45);
         settings.voice.activation = Activation::Key;
+        settings.voice.key = "Control+KeyT".parse().unwrap();
+        settings.keys.mute = "Control+Shift+KeyM".parse().ok();
         settings.show.height = 0;
         settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
@@ -800,6 +822,14 @@ mod tests {
             Settings::from_toml("not toml at all ["),
             (Settings::default(), true)
         );
+    }
+
+    #[test]
+    fn a_single_key_from_an_older_version_is_understood() {
+        let (settings, is_damaged) = Settings::from_toml("voice.key = \"ControlRight\"");
+        assert!(!is_damaged);
+        assert_eq!(settings.voice.key, Chord::from(Key::ControlRight));
+        assert_eq!(settings.keys, Keys::default());
     }
 
     #[test]

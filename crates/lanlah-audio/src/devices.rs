@@ -480,6 +480,10 @@ impl Attendant {
                 id: id.to_string(),
                 name: device.to_string(),
             };
+            if device.id == "alsa:null" {
+                // Swallows everything, and says nothing.
+                continue;
+            }
             // What speakers play can be recorded as well, but not by a microphone.
             if records && !device.id.ends_with(".monitor") {
                 devices.microphones.push(device.clone());

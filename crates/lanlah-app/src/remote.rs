@@ -42,7 +42,7 @@ use std::time::Duration;
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
-use iced::keyboard::key::{Named, NativeCode, Physical};
+use iced::keyboard::key::{Code, Named, NativeCode, Physical};
 use iced::keyboard::{self, Key, Location, Modifiers};
 use iced::time::Instant;
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
@@ -62,6 +62,8 @@ static PICTURES: AtomicUsize = AtomicUsize::new(0);
 const GLANCE: Duration = Duration::from_millis(100);
 /// Whether the orders are for the window that is not the main one.
 static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
+/// Whether somebody waits for the keys that should do something.
+static IS_CATCHING: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Debug)]
 enum Step {
@@ -138,6 +140,11 @@ pub(crate) fn next_order() -> Option<Order> {
 /// So many pictures of the open conversation are here.
 pub(crate) fn count_pictures(count: usize) {
     PICTURES.store(count, Ordering::Relaxed);
+}
+
+/// Whether the next keys are chosen for something.
+pub(crate) fn catch_keys(is_catching: bool) {
+    IS_CATCHING.store(is_catching, Ordering::Relaxed);
 }
 
 /// Devices that only exist in memory. A test must neither listen to whoever is
@@ -249,6 +256,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             .map(|c| {
                 press(
                     Key::Character(c.to_string().into()),
+                    None,
                     Modifiers::empty(),
                     Some(c),
                 )
@@ -305,11 +313,12 @@ fn parse(line: &str) -> Option<Vec<Step>> {
     })
 }
 
-fn press(key: Key, modifiers: Modifiers, text: Option<char>) -> Step {
+fn press(key: Key, code: Option<Code>, modifiers: Modifiers, text: Option<char>) -> Step {
+    let unknown = Physical::Unidentified(NativeCode::Unidentified);
     Step::Input(Event::Keyboard(keyboard::Event::KeyPressed {
         modified_key: key.clone(),
         key,
-        physical_key: Physical::Unidentified(NativeCode::Unidentified),
+        physical_key: code.map_or(unknown, Physical::Code),
         location: Location::Standard,
         modifiers,
         text: text.map(|c| c.to_string().into()),
@@ -345,9 +354,32 @@ fn key(combination: &str) -> Option<Step> {
         "Tab" => Named::Tab,
         "Space" => Named::Space,
         "Menu" => Named::ContextMenu,
-        character => return Some(press(Key::Character(character.into()), modifiers, None)),
+        "F8" => Named::F8,
+        "F9" => Named::F9,
+        character => {
+            let code = (character == "m").then_some(Code::KeyM);
+            let key = Key::Character(character.into());
+            return Some(press(key, code, modifiers, None));
+        }
     };
-    Some(press(Key::Named(named), modifiers, None))
+    // Where they are on the keyboard only matters for those that somebody chooses.
+    let code = match named {
+        Named::F8 => Some(Code::F8),
+        Named::F9 => Some(Code::F9),
+        _ => None,
+    };
+    Some(press(Key::Named(named), code, modifiers, None))
+}
+
+/// Tells the application what it would have heard about real input.
+fn hear(input: Event, window: window::Id, shell: &mut Shell<'_, Message>) {
+    let is_catching = IS_CATCHING.load(Ordering::Relaxed);
+    if let Some(chord) = is_catching.then(|| app::keys::catch(&input)).flatten() {
+        shell.publish(Message::Keys(app::keys::Action::Caught(chord)));
+    }
+    if let Some(message) = app::listen(input, shell.event_status(), window) {
+        shell.publish(message);
+    }
 }
 
 /// Performs the orders on whatever it contains.
@@ -527,9 +559,7 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         let mut messages = Vec::new();
         let mut inner = Shell::new(&mut messages);
         forward(&input, state.cursor(cursor), &mut inner);
-        if let Some(message) = app::listen(input, inner.event_status(), self.window) {
-            inner.publish(message);
-        }
+        hear(input, self.window, &mut inner);
         shell.merge(inner, |message| message);
         shell.request_redraw();
     }

@@ -18,6 +18,7 @@ publish = false
 [workspace.dependencies]
 # Workspace crates
 lanlah-desktop = { path = "crates/lanlah-desktop", version = "0.6.0" }
+lanlah-keys = { path = "crates/lanlah-keys", version = "0.6.0" }
 lanlah-shield = { path = "crates/lanlah-shield", version = "0.6.0" }
 lanlah-wire = { path = "crates/lanlah-wire", version = "0.6.0" }
 lanlah-store = { path = "crates/lanlah-store", version = "0.6.0" }

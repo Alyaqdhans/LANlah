@@ -12,6 +12,7 @@ mod file;
 mod filing;
 mod home;
 mod keeping;
+mod keys;
 mod menus;
 mod picture;
 mod post;
@@ -67,7 +68,8 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
         // It is closed in a moment if there is nothing to be seen any more.
         show::own_window(app, window).unwrap_or_else(|| Space::new().into())
     };
-    let content: Element<'_, Message> = Steer::new(&app.ui, content).into();
+    let is_catching = app.keys.catching.is_some();
+    let content: Element<'_, Message> = Steer::new(&app.ui, content).rests(is_catching).into();
     #[cfg(feature = "remote")]
     let content = Element::new(crate::remote::Puppet::new(
         content,
