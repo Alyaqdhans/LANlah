@@ -595,6 +595,8 @@ impl App {
         let task = self.handle(message);
         self.mark_read();
         self.follow_details();
+        #[cfg(feature = "remote")]
+        crate::remote::count_pictures(self.pictures().len());
         task
     }
 

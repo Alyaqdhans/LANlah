@@ -14,6 +14,7 @@
 //! focus             behave as if the window had the focus
 //! behind            behave as if another window had it
 //! wait MS           do nothing for a while
+//! pictures N MS     wait until the open conversation has so many pictures, but no longer
 //! size W H          resize the window
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
@@ -31,7 +32,7 @@
 use std::collections::VecDeque;
 use std::io::BufRead;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -52,6 +53,10 @@ use crate::ui::{Element, motion};
 static STEPS: Mutex<VecDeque<Step>> = Mutex::new(VecDeque::new());
 /// Pictures drawn since they were counted last.
 static DRAWN: AtomicU32 = AtomicU32::new(0);
+/// Pictures of the open conversation that are here.
+static PICTURES: AtomicUsize = AtomicUsize::new(0);
+/// How often somebody looks whether they are.
+const GLANCE: Duration = Duration::from_millis(100);
 /// Whether the orders are for the window that is not the main one.
 static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
 
@@ -60,6 +65,8 @@ enum Step {
     Move(Point),
     Input(Event),
     Wait(Duration),
+    /// So many pictures have to be here, or so much time has to pass.
+    Pictures(usize, Duration),
     Slow(u32),
     Count,
     Switch,
@@ -97,6 +104,11 @@ pub(crate) fn start() {
             render::redraw();
         }
     });
+}
+
+/// So many pictures of the open conversation are here.
+pub(crate) fn count_pictures(count: usize) {
+    PICTURES.store(count, Ordering::Relaxed);
 }
 
 /// Devices that only exist in memory. A test must neither listen to whoever is
@@ -223,6 +235,11 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
         "behind" => vec![Step::Input(Event::Window(window::Event::Unfocused))],
         "wait" => vec![Step::Wait(Duration::from_millis(rest.parse().ok()?))],
+        "pictures" => {
+            let (count, patience) = (*numbers.first()?, *numbers.get(1)?);
+            let patience = Duration::from_millis(patience as u64);
+            vec![Step::Pictures(count as usize, patience)]
+        }
         "slow" => vec![Step::Slow(rest.parse().ok()?)],
         "count" => vec![Step::Count],
         "switch" => vec![Step::Switch],
@@ -427,6 +444,18 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
             Some(Step::Input(input)) => input,
             Some(Step::Wait(duration)) => {
                 state.waits_until = Some(*now + duration);
+                shell.request_redraw();
+                return;
+            }
+            Some(Step::Pictures(count, patience)) => {
+                let here = PICTURES.load(Ordering::Relaxed);
+                if here < count && patience.is_zero() {
+                    tracing::error!(here, count, "the pictures have not come");
+                } else if here < count {
+                    let rest = Step::Pictures(count, patience.saturating_sub(GLANCE));
+                    steps_mut(|steps| steps.push_front(rest));
+                    state.waits_until = Some(*now + GLANCE);
+                }
                 shell.request_redraw();
                 return;
             }

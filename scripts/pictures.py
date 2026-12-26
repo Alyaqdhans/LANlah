@@ -66,8 +66,7 @@ def files(walk):
     walk.picture(f"{before}file-details")
     walk.type("Show me pictures!")
     walk.key("Enter")
-    # They come after the film.
-    walk.wait(17000)
+    walk.wait(9000)
     walk.hover(-300, -10)
     walk.picture(f"{before}pictures")
     walk.click(500, -400)

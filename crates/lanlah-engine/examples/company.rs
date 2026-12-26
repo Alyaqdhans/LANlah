@@ -187,9 +187,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         character.about.clone_into(&mut settings.profile.about);
         settings.network.ignored.clone_from(&ignored);
         settings.voice.activation = Activation::Always;
-        // Everybody wants everything, slowly enough to see how it gets around.
+        // Everybody wants everything, slowly enough to see how it gets around. What is
+        // large elsewhere would only keep the disk busy here.
         settings.files.fetch_large = true;
-        settings.files.upload = 40;
+        settings.files.large = 20;
+        settings.files.upload = 12;
         // They babble and hear nothing, whatever this computer has.
         let surroundings = Surroundings {
             hardware: Hardware::Imagined {
@@ -363,8 +365,8 @@ async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationI
         0 => {
             let files = [
                 ("rules for friday.pdf", 240_000),
-                ("maps/harbour.map", 4_300_000),
-                ("maps/old town.map", 6_100_000),
+                ("maps/harbour.map", 1_300_000),
+                ("maps/old town.map", 2_100_000),
                 ("maps/readme.txt", 900),
             ];
             let text = "The rules, and the maps we play on";
@@ -375,7 +377,7 @@ async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationI
             send_files(actor, conversation, "", &files).await;
         }
         2 => {
-            let files = [("harbour trailer.mp4", 110_000_000)];
+            let files = [("harbour trailer.mp4", 30_000_000)];
             send_files(actor, conversation, "look at this 🔥", &files).await;
         }
         _ => {}

@@ -361,7 +361,9 @@ def files(walk):
     walk.picture("sent")
     walk.type("🎨")
     walk.key("Enter")
-    walk.wait(6000)
+    # A slow computer needs a while to paint them.
+    walk.say("pictures 5 60000")
+    walk.wait(1500)
     walk.hover(-5, 200)
     walk.picture("pictures")
     walk.click(480, -260)
