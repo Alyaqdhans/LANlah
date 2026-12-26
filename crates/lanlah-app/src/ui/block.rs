@@ -4,11 +4,12 @@
 //! sinks back when there is nothing to do any more.
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Tree, Widget, tree};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::{Alignment, Color, Event, Length, Padding, Point, Rectangle, Size, Theme, window};
 
 use super::motion::{GLIDE, Pace, Spring};
+use super::steer::{self, Kind};
 use super::theme::mix;
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -117,6 +118,18 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Block<'_, Message> {
             },
             |content, size| content.align(Alignment::Center, Alignment::Center, size),
         )
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if self.on_press.is_some() {
+            steer::stop(operation, layout.bounds(), Kind::Press);
+        }
     }
 
     fn update(

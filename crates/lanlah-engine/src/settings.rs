@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub use lanlah_audio::Key;
+pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
 use lanlah_store::Keep;
 use lanlah_video::Fidelity;
@@ -25,8 +25,12 @@ pub struct Settings {
     pub appearance: Appearance,
     /// How conversations behave.
     pub chat: Chat,
+    /// What the user is told about while they do something else.
+    pub notices: Notices,
     /// How voices are recorded and played.
     pub voice: Voice,
+    /// Keys that work while something else is in front.
+    pub keys: Keys,
     /// How good it is what others see of the own screen.
     pub show: Show,
     /// How files are sent and received.
@@ -37,6 +41,8 @@ pub struct Settings {
     pub network: Network,
     /// What is kept on this computer.
     pub storage: Storage,
+    /// How LANlah gets along with the rest of the desktop.
+    pub desktop: Desktop,
 }
 
 /// How the user presents themselves.
@@ -168,6 +174,8 @@ pub struct Appearance {
     pub clock: Clock,
     /// Let things glide instead of arriving at once.
     pub motion: bool,
+    /// Show everything that is technical from the start, and not only when somebody asks.
+    pub details: bool,
 }
 
 impl Appearance {
@@ -186,6 +194,7 @@ impl Default for Appearance {
             density: Density::default(),
             clock: Clock::default(),
             motion: true,
+            details: false,
         }
     }
 }
@@ -216,6 +225,75 @@ impl Default for Chat {
             read_receipts: true,
             typing_notices: true,
             controls: false,
+        }
+    }
+}
+
+/// How much a notification says about a message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Wording {
+    /// Who has written it, and what it says.
+    #[default]
+    Everything,
+    /// Who has written it.
+    Sender,
+    /// That there is one.
+    Nothing,
+}
+
+/// What the user is told about while they do something else.
+#[expect(clippy::struct_excessive_bools, reason = "every one is a switch")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notices {
+    /// Somebody has written something.
+    pub messages: bool,
+    /// Somebody calls, or has called in vain.
+    pub calls: bool,
+    /// Somebody is the first one in the voice of a group.
+    pub voices: bool,
+    /// Files were saved or asked for, a vote is over, or there is trouble.
+    pub others: bool,
+    /// How much they say about a message.
+    pub wording: Wording,
+    /// Whether they can be heard as well.
+    pub sound: bool,
+}
+
+impl Default for Notices {
+    fn default() -> Self {
+        Self {
+            messages: true,
+            calls: true,
+            voices: true,
+            others: true,
+            wording: Wording::default(),
+            sound: true,
+        }
+    }
+}
+
+/// How LANlah gets along with the rest of the desktop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Desktop {
+    /// Whether everything goes on when the window is closed, or `None` to do that wherever
+    /// there is an icon to come back with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stays: Option<bool>,
+    /// Whether there is an icon next to the clock.
+    pub icon: bool,
+    /// Whether there is no window at first when LANlah starts together with the computer.
+    pub hidden: bool,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            stays: None,
+            icon: true,
+            hidden: true,
         }
     }
 }
@@ -350,8 +428,8 @@ pub struct Voice {
     /// How loud the user has to be to be heard, in decibels below the loudest
     /// possible sound. Without it, LANlah listens for a voice.
     pub threshold: Option<i8>,
-    /// The key that is held to talk.
-    pub key: Key,
+    /// The keys that are held to talk.
+    pub key: Chord,
     /// Remove what comes out of the speakers.
     pub echo: bool,
     /// Which noise is removed.
@@ -434,7 +512,7 @@ impl Default for Voice {
             volume: 100,
             activation: Activation::default(),
             threshold: None,
-            key: Key::default(),
+            key: Chord::default(),
             echo: true,
             noise: Noise::default(),
             level: true,
@@ -443,6 +521,23 @@ impl Default for Voice {
             buffer: None,
         }
     }
+}
+
+/// Keys that work while something else is in front, for instance a game. The one to talk is
+/// [`Voice::key`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Keys {
+    /// Switches the microphone off and on.
+    pub mute: Option<Chord>,
+    /// Stops hearing the others, and hears them again.
+    pub deafen: Option<Chord>,
+    /// Answers whoever is calling.
+    pub answer: Option<Chord>,
+    /// Declines a call, or leaves the voice.
+    pub leave: Option<Chord>,
+    /// Whether a desktop that listens to keys by itself is asked to do so.
+    pub asks: bool,
 }
 
 /// What a show has to be good at.
@@ -646,12 +741,15 @@ impl Settings {
             profile: table(&mut root, "profile", &mut is_damaged),
             appearance: table(&mut root, "appearance", &mut is_damaged),
             chat: table(&mut root, "chat", &mut is_damaged),
+            notices: table(&mut root, "notices", &mut is_damaged),
             voice: table(&mut root, "voice", &mut is_damaged),
+            keys: table(&mut root, "keys", &mut is_damaged),
             show: table(&mut root, "show", &mut is_damaged),
             files: table(&mut root, "files", &mut is_damaged),
             graphics: table(&mut root, "graphics", &mut is_damaged),
             network: table(&mut root, "network", &mut is_damaged),
             storage: table(&mut root, "storage", &mut is_damaged),
+            desktop: table(&mut root, "desktop", &mut is_damaged),
         };
         let scales = Appearance::SCALES;
         settings.appearance.scale = settings
@@ -693,10 +791,14 @@ mod tests {
         settings.voice.microphone = Some("wasapi:{0.0.1}".to_owned());
         settings.voice.threshold = Some(-45);
         settings.voice.activation = Activation::Key;
+        settings.voice.key = "Control+KeyT".parse().unwrap();
+        settings.keys.mute = "Control+Shift+KeyM".parse().ok();
         settings.show.height = 0;
         settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
         settings.storage.keep = Some(Keep::Days(90));
+        settings.notices.wording = Wording::Sender;
+        settings.desktop.stays = Some(false);
         settings.files.folder = Some(PathBuf::from("D:/from friends"));
         settings.files.fetch = Fetch::Pictures;
         settings.network.manual.push("26.1.2.3".to_owned());
@@ -723,6 +825,14 @@ mod tests {
             Settings::from_toml("not toml at all ["),
             (Settings::default(), true)
         );
+    }
+
+    #[test]
+    fn a_single_key_from_an_older_version_is_understood() {
+        let (settings, is_damaged) = Settings::from_toml("voice.key = \"ControlRight\"");
+        assert!(!is_damaged);
+        assert_eq!(settings.voice.key, Chord::from(Key::ControlRight));
+        assert_eq!(settings.keys, Keys::default());
     }
 
     #[test]

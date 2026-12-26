@@ -924,6 +924,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-queue"
+version = "0.3.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2286,6 +2295,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "ksni"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9099ded0b0743cfa2f5a3ac0794528a51f0f22fb340b74e0c1df2e33202c76e0"
+dependencies = [
+ "crossbeam-queue",
+ "futures-util",
+ "pastey",
+ "rustc-hash 2.1.5",
+ "serde",
+ "tokio",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2297,7 +2321,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2305,15 +2329,19 @@ dependencies = [
  "iced",
  "iced_wgpu",
  "jiff",
+ "lanlah-desktop",
  "lanlah-engine",
+ "lanlah-keys",
  "lanlah-shield",
  "lexopt",
  "mimalloc",
  "opener",
  "proptest",
  "rfd",
+ "serde",
  "sys-locale",
  "tokio",
+ "toml",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -2325,12 +2353,13 @@ dependencies = [
 
 [[package]]
 name = "lanlah-audio"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
  "cpal",
  "dispatch2",
+ "lanlah-keys",
  "lanlah-shield",
  "libc",
  "neteq",
@@ -2354,14 +2383,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "lanlah-desktop"
+version = "0.6.0"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "futures-util",
+ "ksni",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "raw-window-handle",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-plasma",
+ "windows 0.101.0",
+ "windows-core 0.101.0",
+ "windows-sys 0.101.0",
+ "x11rb",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "lanlah-engine"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "directories",
  "image",
  "lanlah-audio",
  "lanlah-files",
+ "lanlah-keys",
  "lanlah-net",
  "lanlah-pictures",
  "lanlah-store",
@@ -2382,7 +2440,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-files"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "lanlah-wire",
@@ -2397,8 +2455,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "lanlah-keys"
+version = "0.6.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+ "tokio",
+ "tracing",
+ "windows-sys 0.101.0",
+ "x11rb",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "lanlah-net"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "if-addrs",
@@ -2417,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-pictures"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "avif-parse",
  "fast_image_resize",
@@ -2437,11 +2510,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-shield"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "lanlah-store"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "lanlah-wire",
  "postcard",
@@ -2456,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-video"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2487,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-wire"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aws-lc-rs",
  "blake3",
@@ -3110,7 +3183,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.5.1",
  "objc2 0.5.3",
- "objc2-core-location",
+ "objc2-core-location 0.2.2",
  "objc2-foundation 0.2.2",
 ]
 
@@ -3243,6 +3316,16 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-contacts",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-core-location"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca347214e24bc973fc025fd0d36ebb179ff30536ed1f80252706db19ee452009"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -3432,13 +3515,13 @@ dependencies = [
  "objc2-cloud-kit 0.2.2",
  "objc2-core-data 0.2.2",
  "objc2-core-image 0.2.2",
- "objc2-core-location",
+ "objc2-core-location 0.2.2",
  "objc2-foundation 0.2.2",
  "objc2-link-presentation",
  "objc2-quartz-core 0.2.2",
  "objc2-symbols",
  "objc2-uniform-type-identifiers 0.2.2",
- "objc2-user-notifications",
+ "objc2-user-notifications 0.2.2",
 ]
 
 [[package]]
@@ -3471,8 +3554,21 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.5.1",
  "objc2 0.5.3",
- "objc2-core-location",
+ "objc2-core-location 0.2.2",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-user-notifications"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-core-location 0.3.2",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -3617,6 +3713,12 @@ name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
+name = "pastey"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
 
 [[package]]
 name = "percent-encoding"

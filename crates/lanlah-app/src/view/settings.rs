@@ -14,7 +14,8 @@ use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
 use super::{
-    HEAD, INDENT, field, filing, is_narrow, keeping, menus, network_label, showing, sound,
+    HEAD, INDENT, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
+    network_label, showing, sound,
 };
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
@@ -134,12 +135,15 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Profile => profile(app),
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
+        Page::Notices => desktop::notices(app),
         Page::Files => filing::page(app),
         Page::Voice => sound::page(app),
         Page::Show => showing::page(app),
+        Page::Keys => keys::page(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
         Page::Storage => keeping::page(app),
+        Page::Desktop => desktop::desktop(app),
         Page::About => about(app),
     };
     let sections = Column::with_children(sections).max_width(720.0);
@@ -387,6 +391,13 @@ fn appearance(app: &App) -> Sections<'_> {
             Some(Phrase::MotionHint),
             look.motion,
             Change::Motion,
+        ),
+        toggle(
+            ui,
+            Phrase::Everything,
+            Some(Phrase::EverythingHint),
+            look.details,
+            Change::Everything,
         ),
     ]
 }
@@ -826,9 +837,51 @@ fn about(app: &App) -> Sections<'_> {
         row(Phrase::SourceCode, REPOSITORY.to_owned(), source),
     ];
     sections.extend(licenses);
+    sections.extend(moment(app));
     sections.push(heading(ui, Phrase::Thanks, None));
     sections.push(ui.paragraph(CREDITS, size::SMALL, colors.muted).into());
     sections
+}
+
+/// How much of the processor and of the memory LANlah needs, once that is known.
+pub(super) fn load(app: &App) -> Option<String> {
+    let share = f64::from(app.load.share()?) * 100.0;
+    let memory = i18n::bytes(app.load.memory()?);
+    let share = i18n::isolate(&format!("{share:.1} %"));
+    Some(format!("{share} · {memory}"))
+}
+
+/// What LANlah takes from this computer at the moment.
+fn moment(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let row = |title: Phrase, value: String| {
+        let title = Line::new(ui.say(title)).fill(ui.start());
+        let value = Line::new(value).color(ui.colors.muted);
+        let row = ui.row([title.into(), value.into()]).spacing(24.0);
+        Element::from(row.height(32.0))
+    };
+    let unknown = || "…".to_owned();
+    let share = app.load.share().map(|share| f64::from(share) * 100.0);
+    let share = share.map(|share| i18n::isolate(&format!("{share:.1} %")));
+    let (up, down) = app.traffic();
+    let connected = app.people.values();
+    let connected = connected.filter(|person| person.connection.is_some());
+    let connected = i18n::number(connected.count() as u64);
+    vec![
+        heading(ui, Phrase::Takes, Some(Phrase::TakesHint)),
+        row(Phrase::TakesProcessor, share.unwrap_or_else(unknown)),
+        row(
+            Phrase::TakesMemory,
+            app.load.memory().map_or_else(unknown, i18n::bytes),
+        ),
+        row(Phrase::YouSend, connections::speed(up)),
+        row(Phrase::YouReceive, connections::speed(down)),
+        row(Phrase::Connections, connected),
+        row(
+            Phrase::RunningFor,
+            i18n::duration(app.load.time().as_secs()),
+        ),
+    ]
 }
 
 /// What the packages call the file with the licenses of everything that LANlah is made

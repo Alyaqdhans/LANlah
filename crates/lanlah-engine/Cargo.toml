@@ -17,6 +17,7 @@ bytes.workspace = true
 directories.workspace = true
 lanlah-audio.workspace = true
 lanlah-files.workspace = true
+lanlah-keys.workspace = true
 lanlah-net.workspace = true
 lanlah-pictures.workspace = true
 lanlah-store.workspace = true

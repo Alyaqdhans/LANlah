@@ -7,11 +7,11 @@ use jiff::ZonedDateTime;
 use lanlah_engine::settings::Backend;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::{Content, Kind, Person};
+use lanlah_engine::{Content, Interest, Kind, Person};
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    keeping, nothing, standing,
+    keeping, nothing, origin, proposal, show, standing,
 };
 use crate::app::chat::Post;
 use crate::app::dialog::{self, Dialog, Question};
@@ -40,8 +40,6 @@ const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 const COLUMNS: usize = 8;
 /// Room for one emoji.
 const CELL: f32 = 42.0;
-/// Results of a search for emoji.
-const MATCHES: usize = 160;
 
 type Items<'a> = Vec<Element<'a, Message>>;
 
@@ -91,21 +89,30 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::File(of) => file::deeds(app, *of),
         Menu::Pinned => vec![pinned(app)],
         Menu::Versions(message) => vec![keeping::versions(app, *message)],
+        Menu::Origin(message) => vec![origin::page(app, *message)],
+        Menu::Givers(conversation) => vec![origin::givers(app, *conversation)],
+        Menu::Votes(proposal) => vec![proposal::votes(app, *proposal)],
         Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
         Menu::Keep(conversation) => keeping::times(app, *conversation),
+        Menu::Interest(conversation) => interest(app, *conversation),
         Menu::Files(conversation) => filing::menu(app, *conversation),
         Menu::Backend => backends(app),
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
+        Menu::Show(peer) => vec![show::details(app, *peer)],
     };
     let width = match menu {
         Menu::Emoji(_)
         | Menu::Table
         | Menu::Pinned
         | Menu::Versions(_)
+        | Menu::Origin(_)
+        | Menu::Givers(_)
+        | Menu::Votes(_)
         | Menu::Chain(_)
         | Menu::Connections
-        | Menu::Connection(_) => Shrink,
+        | Menu::Connection(_)
+        | Menu::Show(_) => Shrink,
         _ => WIDTH.into(),
     };
     let content = Column::with_children(items).width(width);
@@ -166,15 +173,17 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     if !text.is_empty() {
         items.push(Deed::new(icons::COPY, Phrase::CopyText, Message::Copy(text)).in_menu(ui));
     }
+    let place = app
+        .menu
+        .as_ref()
+        .map_or(Place::Pointer, |(_, place)| *place);
     if matches!(message.content, Content::Message { edited: true, .. }) {
-        let place = app
-            .menu
-            .as_ref()
-            .map_or(Place::Pointer, |(_, place)| *place);
         let versions = Message::OpenMenu(Menu::Versions(id), place);
         let versions = Deed::new(icons::HISTORY, Phrase::EarlierVersions, versions);
         items.push(versions.in_menu(ui));
     }
+    let origin = Message::OpenMenu(Menu::Origin(id), place);
+    items.push(Deed::new(icons::INFO, Phrase::Details, origin).in_menu(ui));
     if may_delete && chat.info.joined {
         let ask = dialog::Action::Ask(Question::DeleteMessage(chat.info.id, id));
         let delete = Deed::bad(icons::TRASH_2, Phrase::Delete, Message::Dialog(ask));
@@ -306,9 +315,9 @@ fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
         .push(title(Phrase::VolumeOf, percent))
         .push(slider);
     if app.show.is_watched(peer)
-        && let Some(percent) = super::show::loudness(app, peer)
+        && let Some(percent) = show::loudness(app, peer)
     {
-        let slider = super::show::volume(app, peer).map(|slider| slider.width(Fill));
+        let slider = show::volume(app, peer).map(|slider| slider.width(Fill));
         content = content
             .push(title(Phrase::VolumeOfShow, percent))
             .push(slider);
@@ -354,6 +363,31 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
         Kind::Group { .. } if info.joined => items.push(details::leave(info).in_menu(ui)),
         Kind::Group { .. } => {}
     }
+    items
+}
+
+/// What the user wants to be told about a group.
+fn interest(app: &App, id: ConversationId) -> Items<'_> {
+    let ui = &app.ui;
+    let now = app.chats.get(&id).map(|chat| chat.info.interest);
+    let choices = [Interest::Everything, Interest::Personal, Interest::Nothing];
+    let mut items: Items<'_> = choices
+        .into_iter()
+        .map(|interest| {
+            let label = ui.say(details::interest_phrase(interest));
+            let message = Message::SetInterest(id, interest);
+            option(ui, label, now == Some(interest), message)
+        })
+        .collect();
+    let hint = ui.paragraph(
+        ui.say(Phrase::InterestPersonalHint),
+        size::SMALL,
+        ui.colors.muted,
+    );
+    items.insert(
+        2,
+        container(hint).padding(ui.pad(0.0, 16.0, 8.0, 50.0)).into(),
+    );
     items
 }
 
@@ -463,17 +497,13 @@ fn cell<'a>(ui: &Ui, emoji: &str, size: f32, message: Message) -> Tile<'a, Messa
 
 fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
     let ui = &app.ui;
-    let query = app.picker.query.text().trim().to_lowercase();
+    let query = app.picker.query.text().trim().to_owned();
     let group = Group::iter().nth(app.picker.group);
     let found: Vec<&'static Emoji> = if query.is_empty() {
         let emojis = group.into_iter().flat_map(|group| group.emojis());
         emojis.filter(|emoji| fonts::draws(emoji)).collect()
     } else {
-        let emojis = emojis::iter().filter(|emoji| fonts::draws(emoji));
-        emojis
-            .filter(|emoji| matches(emoji, &query))
-            .take(MATCHES)
-            .collect()
+        app.picker.found.clone()
     };
 
     let pick = |emoji: &str| Message::PickEmoji(purpose, emoji.to_owned());
@@ -544,15 +574,6 @@ fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
         .push(container(tabs).padding([6.0, 20.0]))
         .push(container(list).height(268.0))
         .into()
-}
-
-/// Whether every word of a search is part of what an emoji is called.
-fn matches(emoji: &Emoji, query: &str) -> bool {
-    let is_known = |word: &str| {
-        emoji.name().to_lowercase().contains(word)
-            || emoji.shortcodes().any(|shortcode| shortcode.contains(word))
-    };
-    emoji.as_str() == query || query.split_whitespace().all(is_known)
 }
 
 // --- Pinned messages ----------------------------------------------------------
@@ -640,23 +661,6 @@ fn excerpt<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn emoji_are_found_by_name() {
-        let found = |query| {
-            emojis::iter()
-                .filter(|emoji| matches(emoji, query))
-                .collect::<Vec<_>>()
-        };
-        assert!(
-            found("thumbs up")
-                .iter()
-                .any(|emoji| emoji.as_str() == "👍")
-        );
-        assert!(found("+1").iter().any(|emoji| emoji.as_str() == "👍"));
-        assert_eq!(found("😂").len(), 1);
-        assert_eq!(found("no such emoji").len(), 0);
-    }
 
     #[test]
     fn quick_reactions_exist() {

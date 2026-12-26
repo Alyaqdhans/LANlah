@@ -4,9 +4,11 @@ use iced::Fill;
 use iced::widget::{Column, Space, container};
 use lanlah_engine::settings::{Activation, Noise, Voice};
 use lanlah_engine::{Device, Side as End, Trouble};
+use lanlah_keys::Reach;
 
-use super::connections;
 use super::settings::{Sections, change, heading, setting, spaced, texts, toggle};
+use super::{connections, keys};
+use crate::app::keys::Act;
 use crate::app::preferences::Change;
 use crate::app::voice::Action;
 use crate::app::{App, Message};
@@ -15,7 +17,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::icons;
 use crate::ui::line::Line;
 use crate::ui::slider::Slider;
-use crate::ui::theme::{MEDIUM, NAME, size};
+use crate::ui::theme::{NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::{Element, Ui, gap};
 
@@ -310,25 +312,12 @@ fn activation(app: &App) -> Sections<'_> {
             }
         }
         Activation::Key => {
-            let label = if app.voice.is_catching {
-                Line::new(ui.say(Phrase::PressAnyKey))
-            } else {
-                Line::new(i18n::isolate(voice.key.label()))
+            let hint = match app.keys.reach {
+                Reach::Everywhere => Phrase::TalkKeyHint,
+                Reach::Asking if app.keys.known.is_some() => Phrase::TalkKeyHintAsked,
+                _ => Phrase::TalkKeyHintHere,
             };
-            let look = Look {
-                text: Some(ui.colors.line),
-                text_hovered: Some(ui.colors.ink),
-                ..Look::default()
-            };
-            let key = Tile::new(label.font(MEDIUM), look)
-                .height(36.0)
-                .centered()
-                .on_press(Message::Voice(Action::Catch));
-            let hint = if cfg!(any(windows, target_os = "macos")) {
-                Phrase::TalkKeyHint
-            } else {
-                Phrase::TalkKeyHintHere
-            };
+            let key = keys::chooser(app, Act::Talk);
             sections.push(setting(app, Phrase::TalkKey, Some(hint), key));
         }
         Activation::Always => {}

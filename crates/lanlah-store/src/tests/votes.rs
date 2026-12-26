@@ -62,6 +62,12 @@ fn more_than_half_have_to_agree() {
         (shown.agree.len(), shown.needed(), shown.voters()),
         (3, 3, 4)
     );
+    // Only the last word of everybody counts, and the time at which they have said it.
+    let votes = shown.votes.iter().map(|vote| (vote.peer, vote.agrees));
+    let votes: Vec<_> = votes.collect();
+    let all = [alice.id(), bob.id(), carol.id()].map(|peer| (peer, true));
+    assert_eq!(votes, all);
+    assert_eq!(shown.votes[2].time, decisive.header().time);
 
     // Once it is decided, it is.
     vote(carol, chat, proposal, false);
@@ -121,7 +127,7 @@ fn late_votes_and_votes_of_strangers_do_not_count() {
     let chat = old_group(&mut alice, &[bob.id()]);
     let mut writer = Writer::new(&bob, chat);
     let proposed = writer.write(9, Body::Proposed { rule: YEAR });
-    alice.store.insert(&proposed).unwrap();
+    alice.store.insert(&proposed, None).unwrap();
     assert_eq!(outcome(&alice, chat), Outcome::Expired);
     // Alice thinks about it for too long.
     vote(&mut alice, chat, proposed.id(), true);

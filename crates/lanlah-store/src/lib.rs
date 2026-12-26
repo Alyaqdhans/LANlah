@@ -16,6 +16,7 @@ mod files;
 mod keep;
 mod log;
 mod migrate;
+mod origin;
 mod search;
 mod view;
 mod votes;
@@ -40,10 +41,13 @@ pub use crate::dates::ClockNote;
 pub use crate::files::{Attached, Holding, Sought, Standing, Whereabouts};
 pub use crate::keep::{Keep, Pruned, Usage};
 pub use crate::log::{Chain, Doubt, Flaw, Knot};
+pub use crate::origin::{Arrival, Origin, Tie, Tied};
+pub use crate::search::fold;
 pub use crate::view::{
-    Access, Content, Conversation, Entry, Kind, Original, Preview, Quote, Reaction, Version,
+    Access, Content, Conversation, Entry, Interest, Kind, Original, Preview, Quote, Reaction,
+    Version,
 };
-pub use crate::votes::{Outcome, Proposal, Rules};
+pub use crate::votes::{Outcome, Proposal, Rules, Vote};
 
 /// Version stored in the database header, bumped with every migration.
 const SCHEMA_VERSION: i64 = 3;
@@ -119,6 +123,17 @@ pub struct Claim {
     pub id: OpId,
     /// When it was written.
     pub time: Timestamp,
+}
+
+/// An operation that somebody hands over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Handed {
+    /// The operation.
+    pub op: Op,
+    /// What they say about those right before it, if they do not have them any more.
+    pub claim: Option<Claim>,
+    /// Who it is, which is not always who wrote it. Nobody if it does not matter.
+    pub via: Option<PeerId>,
 }
 
 /// Local choices about a person. They are never sent to anyone.
@@ -218,6 +233,8 @@ struct Scope {
     now: Timestamp,
     /// Whether that is known to be right.
     is_sure: bool,
+    /// Who hands them over, unless they are written here.
+    via: Option<PeerId>,
 }
 
 impl Store {
@@ -266,6 +283,7 @@ impl Store {
             SCHEMA_VERSION => {}
             _ => return Err(StoreError::TooNew),
         }
+        migrate::add_columns(&db)?;
         log::peer_row(&db, me)?;
         Ok(Self {
             db,
@@ -294,6 +312,7 @@ impl Store {
             usual: self.usual,
             now: self.clock.now(),
             is_sure: self.clock.is_sure(),
+            via: None,
         }
     }
 
@@ -443,22 +462,26 @@ impl Store {
     ///
     /// Fails when the database cannot be written. A refused or premature
     /// operation is not an error; see [`Inserted`].
-    pub fn insert(&mut self, op: &Op) -> Result<Inserted> {
-        let all = self.insert_all(&[(op.clone(), None)])?;
+    pub fn insert(&mut self, op: &Op, via: Option<PeerId>) -> Result<Inserted> {
+        let all = self.insert_all(&[Handed {
+            op: op.clone(),
+            claim: None,
+            via,
+        }])?;
         Ok(all.first().copied().unwrap_or(Inserted::Known))
     }
 
-    /// Offers several operations at once, which is a lot faster. Each can come with a claim
-    /// that the ones right before it do not exist any more.
+    /// Offers several operations at once, which is a lot faster.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be written.
-    pub fn insert_all(&mut self, ops: &[(Op, Option<Claim>)]) -> Result<Vec<Inserted>> {
+    pub fn insert_all(&mut self, ops: &[Handed]) -> Result<Vec<Inserted>> {
         let scope = self.scope();
         let tx = self.db.transaction()?;
         let mut outcomes = Vec::with_capacity(ops.len());
-        for (op, claim) in ops {
+        for Handed { op, claim, via } in ops {
+            let scope = Scope { via: *via, ..scope };
             outcomes.push(insert(&tx, &scope, op, claim.as_ref())?);
         }
         tx.commit()?;
@@ -541,15 +564,15 @@ impl Store {
         Ok(())
     }
 
-    /// Silences or unsilences notifications of a conversation.
+    /// Remembers what the user wants to be told about a conversation.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be written.
-    pub fn set_muted(&mut self, conversation: ConversationId, muted: bool) -> Result<()> {
+    pub fn set_interest(&mut self, conversation: ConversationId, interest: Interest) -> Result<()> {
         self.db.execute(
             "UPDATE conversation SET muted = ?2 WHERE id = ?1",
-            params![conversation.as_bytes(), muted],
+            params![conversation.as_bytes(), interest.to_raw()],
         )?;
         Ok(())
     }

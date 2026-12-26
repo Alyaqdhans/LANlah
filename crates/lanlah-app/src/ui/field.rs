@@ -295,6 +295,12 @@ impl Inner {
             })
     }
 
+    /// Whether all of it is on one line, also after breaking what is too long.
+    fn is_one_line(&self) -> bool {
+        self.editor
+            .with_buffer(|buffer| buffer.layout_runs().nth(1).is_none() && buffer.lines.len() <= 1)
+    }
+
     /// Where a place in the text is, counted from its beginning.
     fn offset(&self, cursor: Cursor) -> usize {
         self.editor.with_buffer(|buffer| {
@@ -875,6 +881,12 @@ impl<'a, Message> Field<'a, Message> {
         }
 
         let motion = match key.as_ref() {
+            // There is nothing above or below in here, but perhaps outside.
+            Key::Named(Named::ArrowUp | Named::ArrowDown)
+                if modifiers.is_empty() && self.markup.is_none() && inner.is_one_line() =>
+            {
+                return Reaction::Ignored;
+            }
             Key::Named(Named::ArrowLeft) if far => Motion::Home,
             Key::Named(Named::ArrowRight) if far => Motion::End,
             Key::Named(Named::ArrowUp) if far => Motion::BufferStart,

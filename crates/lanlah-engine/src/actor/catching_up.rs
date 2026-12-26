@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use lanlah_net::Link;
-use lanlah_store::{Access, Claim, Inserted, StoreError};
+use lanlah_store::{Access, Claim, Handed, Inserted, StoreError};
 use lanlah_wire::control::{Control, Holdings, Piece, State, Stretch};
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{SignedOp, verify_all};
@@ -198,10 +198,16 @@ impl Actor {
                 Piece::Gone { stretch, id, time } => claim = Some(Claim { stretch, id, time }),
             }
         }
+        let bytes = signed.iter().map(|op| op.size() as u64).sum();
+        let count = signed.len() as u64;
+        self.backlog.given(conversation, link.peer(), count, bytes);
         let mut open = self.backlog.take_waiting(conversation);
+        let via = Some(link.peer());
         for (op, claim) in verify_all(signed).into_iter().zip(claims) {
             match op {
-                Ok(op) if op.header().conversation == conversation => open.push((op, claim)),
+                Ok(op) if op.header().conversation == conversation => {
+                    open.push(Handed { op, claim, via });
+                }
                 Ok(_) => {}
                 Err(error) => {
                     tracing::warn!(%error, peer = ?link.peer(), "refused an operation");
@@ -213,21 +219,22 @@ impl Actor {
         let mut count = 0;
         // What did not fit may fit once something else has been applied.
         loop {
-            open.sort_by_key(|(op, _)| {
-                let header = op.header();
+            open.sort_by_key(|handed| {
+                let header = handed.op.header();
                 (header.time, header.author, header.seq)
             });
             let outcomes = self.store.insert_all(&open)?;
             let before = count;
             let mut waiting = Vec::new();
-            for ((op, claim), outcome) in open.into_iter().zip(outcomes) {
+            for (handed, outcome) in open.into_iter().zip(outcomes) {
                 match outcome {
                     Inserted::Applied(change) => {
-                        count += 1 + claim.map_or(0, |claim| claim.stretch.count());
+                        let gone = handed.claim.map_or(0, |claim| claim.stretch.count());
+                        count += 1 + gone;
                         touched.note(change);
                     }
                     Inserted::Known | Inserted::Conflict => {}
-                    Inserted::Gap | Inserted::Refused => waiting.push((op, claim)),
+                    Inserted::Gap | Inserted::Refused => waiting.push(handed),
                 }
             }
             open = waiting;
@@ -367,7 +374,7 @@ impl Actor {
             };
             let conversation = op.header().conversation;
             last = Some(conversation);
-            match self.store.insert(&op)? {
+            match self.store.insert(&op, Some(peer))? {
                 Inserted::Applied(change) => touched.entry(conversation).or_default().note(change),
                 Inserted::Known | Inserted::Conflict => {}
                 Inserted::Gap | Inserted::Refused => {

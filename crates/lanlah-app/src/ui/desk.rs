@@ -238,10 +238,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        let is_unfolded = tree.state.downcast_ref::<State>().unfolded.value() > 0.5;
         let children = tree.children.iter_mut().zip(layout.children());
-        for (part, (tree, layout)) in self.parts.iter_mut().zip(children) {
-            part.as_widget_mut()
-                .operate(tree, layout, renderer, operation);
+        for (index, (part, (tree, layout))) in self.parts.iter_mut().zip(children).enumerate() {
+            // Nobody can reach what is still covered.
+            if index != Part::Controls as usize || is_unfolded {
+                part.as_widget_mut()
+                    .operate(tree, layout, renderer, operation);
+            }
         }
     }
 

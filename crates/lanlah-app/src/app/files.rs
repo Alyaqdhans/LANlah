@@ -445,13 +445,18 @@ impl App {
     /// Whether the details of something are shown. Those of pictures only are if the user
     /// wants to see them.
     pub(crate) fn shows_details(&self, of: AttachmentId, is_picture: bool) -> bool {
-        let is_usual = self.settings.files.details && !is_picture;
+        let is_usual = self.opens_files() && !is_picture;
         is_usual != self.files.turned.contains(&of)
+    }
+
+    /// Whether the details of files are open from the start.
+    fn opens_files(&self) -> bool {
+        self.settings.files.details || self.settings.appearance.details
     }
 
     /// Tells the engine whose details are shown, if that has changed.
     pub(super) fn follow_details(&mut self) {
-        let is_any = self.settings.files.details || !self.files.turned.is_empty();
+        let is_any = self.opens_files() || !self.files.turned.is_empty();
         let posts = self.current().filter(|_| is_any);
         let posts = posts.map_or(&[][..], |chat| &chat.posts);
         let files = posts.iter().flat_map(|post| {

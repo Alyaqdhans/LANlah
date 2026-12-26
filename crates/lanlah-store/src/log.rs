@@ -13,7 +13,7 @@ use lanlah_wire::op::{Header, Links, MAX_SEEN, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::dates::Date;
-use crate::{Access, Result, Store, StoreError};
+use crate::{Access, Result, Scope, Store, StoreError};
 
 /// What an operation is to the timeline. Everything above zero is shown.
 pub(crate) mod kind {
@@ -190,14 +190,21 @@ pub(crate) fn links(db: &Connection, place: Place) -> Result<Links> {
 }
 
 /// Writes an operation down.
-pub(crate) fn write(db: &Connection, place: Place, op: &Op, kind: i64, date: Date) -> Result<i64> {
+pub(crate) fn write(
+    db: &Connection,
+    scope: &Scope,
+    place: Place,
+    op: &Op,
+    kind: i64,
+    date: Date,
+) -> Result<i64> {
     let header = op.header();
     let (tail, signature) = op.signed().parts()?;
     let target = op.body().and_then(lanlah_wire::op::Body::target);
     db.prepare_cached(
         "INSERT INTO op (id, conversation, author, seq, time, date, is_guess, kind, target,
-                         is_linked, tail, signature)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                         is_linked, tail, signature, arrived, via)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
     )?
     .execute(params![
         op.id().as_bytes(),
@@ -212,6 +219,8 @@ pub(crate) fn write(db: &Connection, place: Place, op: &Op, kind: i64, date: Dat
         op.links().is_some(),
         tail,
         signature.as_bytes(),
+        scope.via.is_some().then_some(scope.now.as_raw() as i64),
+        scope.via.map(|via| peer_row(db, via)).transpose()?,
     ])?;
     Ok(db.last_insert_rowid())
 }

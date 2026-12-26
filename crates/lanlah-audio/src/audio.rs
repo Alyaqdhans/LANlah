@@ -7,12 +7,14 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
+use lanlah_keys::Reach;
+
 use crate::desk::{Desk, Settings};
 use crate::devices::{
     Attendant, Choice, Devices, Hardware, News, Order, Side, Sink, Source, Trouble, Wish,
 };
 use crate::resample::Resampler;
-use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who, key, priority};
+use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who, priority};
 
 /// Time between two reports about how loud everybody is.
 const LEVELS: Duration = Duration::from_millis(50);
@@ -348,8 +350,9 @@ impl Worker {
     /// Finds out whether the key to talk is held.
     fn feel(&mut self) {
         let settings = self.desk.settings();
-        if key::IS_KNOWN && settings.activation == Activation::Key && self.desk.is_sending {
-            self.desk.is_key_held = key::is_down(settings.key);
+        let is_known = lanlah_keys::reach() == Reach::Everywhere;
+        if is_known && settings.activation == Activation::Key && self.desk.is_sending {
+            self.desk.is_key_held = lanlah_keys::is_held(settings.key);
         }
     }
 

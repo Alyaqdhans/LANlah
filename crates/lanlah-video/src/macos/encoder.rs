@@ -34,6 +34,7 @@ use objc2_video_toolbox::{
 use super::surface::Surface;
 use crate::codec::{Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
+use crate::making::Maker;
 use crate::units::{add_marked, measured_units};
 
 /// Pictures that can be with the encoder at the same time.
@@ -84,6 +85,10 @@ impl Encoder {
 }
 
 impl Encode for Encoder {
+    fn maker(&self) -> Option<Maker> {
+        Some(Maker::Adapter("VideoToolbox".into()))
+    }
+
     fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError> {
         let inner = match self.inner.take() {
             Some(inner) => inner,

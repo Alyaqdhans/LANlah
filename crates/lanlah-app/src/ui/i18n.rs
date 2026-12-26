@@ -76,6 +76,102 @@ phrases! {
     YourNameHint: "What should people call you?", "بماذا يناديك الآخرون؟";
     GetStarted: "Start", "ابدأ";
 
+    // The icon next to the clock
+    OpenLanlah: "Open LANlah", "فتح LANlah";
+    QuitLanlah: "Quit LANlah", "إنهاء LANlah";
+    HowYouAppear: "How you appear", "كيف تظهر للآخرين";
+    StaysTitle: "LANlah is still running", "ما زال LANlah يعمل";
+    StaysText: "Messages and calls still reach you. The icon next to the clock opens the window again.",
+        "ما زالت الرسائل والمكالمات تصلك. الأيقونة بجانب الساعة تفتح النافذة من جديد.";
+    StaysTextInBar: "Messages and calls still reach you. The icon in the menu bar opens the window again.",
+        "ما زالت الرسائل والمكالمات تصلك. الأيقونة في شريط القوائم تفتح النافذة من جديد.";
+    StaysTextWithoutIcon: "Messages and calls still reach you. Start LANlah again to see its window.",
+        "ما زالت الرسائل والمكالمات تصلك. شغّل LANlah من جديد لرؤية نافذته.";
+
+    // Notices
+    PageNotices: "Notifications", "الإشعارات";
+    VoiceBegan: "In the voice: {a}", "في المحادثة الصوتية: {a}";
+    InterestPersonal: "What is meant for me", "ما يخصني";
+    InterestPersonalHint: "Answers to you, votes, and messages with your name in them",
+        "الردود عليك والتصويتات والرسائل التي فيها اسمك";
+    NoticesHint: "They come from your system, and only while LANlah is not in front. In “Do not disturb”, there are none.",
+        "تأتي من نظامك، وفقط عندما لا يكون LANlah في المقدمة. ولا يظهر شيء منها في وضع «عدم الإزعاج».";
+    NoticeMessagesHint: "Every conversation can have a choice of its own, in its details",
+        "لكل محادثة خيارها الخاص، تجده في تفاصيلها";
+    NoticeWording: "What they show", "ما يظهر فيها";
+    WordingEverything: "Name and text", "الاسم والنص";
+    WordingSender: "Name", "الاسم";
+    WordingNothing: "Neither", "لا هذا ولا ذاك";
+    NoticeCalls: "Calls", "المكالمات";
+    NoticeCallsHint: "You can answer or decline right there", "يمكنك الرد أو الرفض من الإشعار نفسه";
+    NoticeVoices: "Voices in groups", "المحادثات الصوتية في المجموعات";
+    NoticeVoicesHint: "When somebody is the first one there", "عندما يدخلها أول شخص";
+    NoticeOthers: "Everything else", "ما عدا ذلك";
+    NoticeOthersHint: "Files that were saved or asked for, votes that are over, and trouble",
+        "ملفات حُفظت أو طُلبت، وتصويتات انتهت، ومشكلات";
+    NoticeSound: "With a sound", "مع صوت";
+    NoticeSoundHint: "The one that your system uses for messages. Calls always ring.",
+        "الصوت الذي يستخدمه نظامك للرسائل. والمكالمات ترن دائمًا.";
+    NoticeTrialTitle: "See one", "مشاهدة إشعار";
+    NoticeTrialHint: "If nothing shows up, look into the settings of your system.",
+        "إن لم يظهر شيء، فراجع إعدادات نظامك.";
+    ShowNotice: "Show", "إظهار";
+    NoticeTrial: "This is what it looks like when something arrives.", "هكذا يبدو الأمر عندما يصلك شيء.";
+
+    // Keys
+    PageKeys: "Keys", "المفاتيح";
+    KeysEverywhere: "Whatever is in front", "أيًّا كان ما في المقدمة";
+    KeysEverywhereHint: "They work during a game as well, and the game still notices them. LANlah asks the system about these keys only, and never looks at any other.",
+        "تعمل أثناء اللعب أيضًا، وتستجيب لها اللعبة كذلك. لا يسأل LANlah النظام إلا عن هذه المفاتيح، ولا ينظر إلى غيرها أبدًا.";
+    KeysAskingHint: "Here, only the desktop may listen to keys. It asks you which ones you want to use.",
+        "هنا لا يحق إلا لسطح المكتب الاستماع إلى المفاتيح، وسيسألك أيها تريد استخدامه.";
+    KeysAsk: "Let the desktop listen to them", "السماح لسطح المكتب بالاستماع إليها";
+    KeysHereHint: "This desktop does not let anybody listen to keys while something else is in front.",
+        "لا يسمح سطح المكتب هذا لأحد بالاستماع إلى المفاتيح عندما يكون شيء آخر في المقدمة.";
+    KeysElsewhere: "Others are chosen in the settings of the desktop, among its shortcuts.",
+        "تُختار غيرها في إعدادات سطح المكتب، ضمن اختصاراته.";
+    ChooseKeys: "Choose…", "اختر…";
+    KeysTaken: "These are the keys to talk. Choose others.", "هذه مفاتيح التحدث، فاختر غيرها.";
+    KeyTalk: "Talk while it is held", "التحدث ما دام مضغوطًا";
+    KeyMute: "Microphone off and on", "إيقاف الميكروفون وتشغيله";
+    KeyDeafen: "Hear nobody, and everybody again", "عدم سماع أحد، ثم سماع الجميع";
+    KeyAnswer: "Answer a call", "الرد على مكالمة";
+    KeyLeave: "Hang up", "إنهاء المكالمة";
+    KeyLeaveHint: "Declines a call, or leaves the voice", "رفض مكالمة أو مغادرة المحادثة الصوتية";
+    KeysInWindow: "In the window", "في النافذة";
+    KeysInWindowHint: "Everything can be done without a mouse", "يمكن فعل كل شيء دون فأرة";
+    KeyNext: "The next thing, or the one before", "التالي أو السابق";
+    KeyAround: "Whatever is next in that direction", "ما يليه في ذلك الاتجاه";
+    KeyPress: "Press it, or open its menu", "الضغط عليه أو فتح قائمته";
+    KeyMenu: "Its menu", "قائمته";
+    KeyBack: "Back, and back to writing", "الرجوع، ثم إلى الكتابة";
+    KeyNeighbour: "The conversation above or below", "المحادثة السابقة أو التالية";
+    KeyCorrect: "Correct what you have just written", "تصحيح آخر ما كتبته";
+    KeySize: "Everything larger, smaller or as usual", "تكبير كل شيء أو تصغيره أو إعادته";
+
+    // The desktop
+    PageDesktop: "Desktop", "سطح المكتب";
+    WindowTitle: "Window", "النافذة";
+    WhenClosed: "When it is closed", "عند إغلاقها";
+    WhenClosedHint: "Messages, calls, voices and files can go on without it",
+        "يمكن أن تستمر الرسائل والمكالمات والأصوات والملفات من دونها";
+    GoesOn: "Go on", "الاستمرار";
+    QuitsToo: "Quit", "الإنهاء";
+    IconAtClock: "Icon next to the clock", "أيقونة بجانب الساعة";
+    IconInBar: "Icon in the menu bar", "أيقونة في شريط القوائم";
+    IconHint: "Lights up when something is new, swings while you are in a voice, and has a menu for everything that needs no window",
+        "تضيء عند وصول جديد، وتتموّج أثناء المحادثة الصوتية، وفيها قائمة بكل ما لا يحتاج إلى نافذة";
+    IconHasNoPlace: "This desktop has no place for it. On GNOME, the extension AppIndicator makes one.",
+        "لا مكان لها في سطح المكتب هذا. في GNOME توفره إضافة AppIndicator.";
+    StartTitle: "Start", "البدء";
+    Autostart: "Start together with the computer", "البدء مع تشغيل الجهاز";
+    AutostartHint: "Then nothing is missed because nobody has thought of opening LANlah",
+        "حتى لا يفوتك شيء لأنك نسيت فتح LANlah";
+    StartHidden: "Without the window", "دون النافذة";
+    StartHiddenHint: "Only the icon is there at first", "تظهر الأيقونة وحدها في البداية";
+    AutostartFailed: "The system does not allow LANlah to start by itself",
+        "لا يسمح النظام لـ LANlah بأن يبدأ من تلقاء نفسه";
+
     // Home
     OnTheLineNow: "on the line right now", "على الخط الآن";
     NobodyNearby: "Nobody else is on the line yet", "لا أحد غيرك على الخط بعد";
@@ -340,6 +436,60 @@ phrases! {
     ProposeLargeHint: "Files from this size on only go to whoever is on the line. The others have to ask for them. More than half of you have to agree within three days.",
         "الملفات من هذا الحجم فأكثر تصل فقط إلى من هم على الخط، وعلى الآخرين طلبها. يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام.";
     EarlierVersions: "What it said before", "ما كُتب سابقًا";
+    OriginTitle: "Where it comes from", "من أين جاءت";
+    OriginNumber: "of {a} in this conversation", "من {a} في هذه المحادثة";
+    OriginGenuine: "Signed by {a}. Nobody has changed anything since.",
+        "وقّعها {a}، ولم يغيّر أحد فيها شيئًا منذ ذلك الحين.";
+    OriginForged: "The signature does not fit. {a} has not written it like that.",
+        "التوقيع غير مطابق، فلم يكتبها {a} بهذا الشكل.";
+    OriginDeleted: "It was deleted, so there is nothing left that could be checked.",
+        "حُذفت، فلم يبقَ منها ما يمكن التحقق منه.";
+    WrittenAt: "Written", "كُتبت";
+    ArrivedAt: "Arrived", "وصلت";
+    AtOnce: "at once", "فورًا";
+    Later: "{a} later", "بعد {a}";
+    HandedOverBy: "Handed over by", "سلّمها";
+    OwnNumber: "Number among theirs", "ترتيبها بين ما كتبه صاحبها";
+    EntriesSince: "Entries since then", "المدخلات منذ ذلك الحين";
+    SizeOnTheWay: "Size on the way", "حجمها أثناء النقل";
+    BuildsOn: "Builds on", "تستند إلى";
+    NotHereAnyMore: "Not here any more", "لم تعد هنا";
+    OnlyAChange: "changed something", "غيّر شيئًا";
+    Fingerprint: "Fingerprint (BLAKE3)", "البصمة (BLAKE3)";
+    Signature: "Signature (Ed25519)", "التوقيع (Ed25519)";
+    Takes: "What LANlah takes at the moment", "ما يستهلكه LANlah الآن";
+    TakesHint: "Measured by the system, once per second while you look at it",
+        "بقياس النظام، مرة كل ثانية ما دمت تنظر إليه";
+    TakesProcessor: "Processor", "المعالج";
+    TakesMemory: "Memory", "الذاكرة";
+    RunningFor: "Running for", "يعمل منذ";
+    ShowDetails: "Everything about this show", "كل شيء عن هذا العرض";
+    TheProcessor: "the processor ({a})", "المعالج ({a})";
+    PictureViewers: "Viewers", "المشاهدون";
+    PictureFormat: "Format", "الصيغة";
+    EncodedBy: "Encoded by", "يرمّزه";
+    DecodedBy: "Decoded by", "يفك ترميزه";
+    PictureSize: "Size of the pictures", "حجم الصور";
+    PictureRate: "Pictures per second", "الصور في الثانية";
+    PictureSpeed: "Speed", "السرعة";
+    EncodingTime: "Encoding a picture takes", "ترميز الصورة يستغرق";
+    DecodingTime: "Decoding a picture takes", "فك ترميز الصورة يستغرق";
+    OnTheWay: "On the way", "في الطريق";
+    LateBy: "Later than the fastest one", "التأخر عن أسرع صورة";
+    Behind: "Behind altogether", "التأخر الإجمالي";
+    LayerGood: "For everybody with enough room", "لمن لديه سعة كافية";
+    LayerLight: "For everybody else", "لمن عداهم";
+    VotesTitle: "Who has voted, and when", "من صوّت، ومتى";
+    VoteAgrees: "agrees", "موافق";
+    VoteDisagrees: "disagrees", "غير موافق";
+    HasNotVoted: "has not voted", "لم يصوّت";
+    VotesNeeded: "Have to agree", "يجب أن يوافق";
+    VoteEnds: "Ends", "ينتهي";
+    GiversTitle: "What comes from whom", "ماذا يأتي وممن";
+    GiversDone: "Everything is here.", "كل شيء هنا.";
+    Everything: "Show everything technical right away", "إظهار كل التفاصيل التقنية مباشرة";
+    EverythingHint: "Numbers, fingerprints, formats and speeds, wherever there are any. Otherwise, they are one press away.",
+        "الأرقام والبصمات والصيغ والسرعات أينما وُجدت. وإلا فهي على بُعد ضغطة واحدة.";
     Chain: "Chain", "السلسلة";
     ChainLength: "length of the chain", "طول السلسلة";
     ChainWhole: "It is unbroken. Everybody signs what they write and names what was there before, so nobody can change, remove or slip in anything without the others noticing.",
@@ -430,6 +580,7 @@ phrases! {
     TrafficFiles: "Files", "الملفات";
     HeldBack: "Held back", "تأخير";
     MadeUp: "Made up", "معوَّض";
+    VoiceFormat: "Voice", "الصوت";
     VoiceHeldBack: "Voice held back", "تأخير الصوت";
     VoiceMadeUp: "Voice made up", "المعوَّض من الصوت";
     Encryption: "Encryption", "التشفير";
@@ -588,6 +739,8 @@ phrases! {
     TalkKey: "The key", "المفتاح";
     TalkKeyHint: "It works while a game is in front, and the game notices it as well.",
         "يعمل أثناء اللعب، وتستجيب له اللعبة أيضًا.";
+    TalkKeyHintAsked: "Your desktop listens to it. The page about keys says which one it is.",
+        "سطح المكتب يستمع إليه، وتجده في صفحة المفاتيح.";
     TalkKeyHintHere: "It works while this window is in front.",
         "يعمل عندما تكون هذه النافذة في المقدمة.";
     PressAnyKey: "Press a key…", "اضغط مفتاحًا…";
@@ -779,6 +932,8 @@ pub(crate) enum Counted {
     Viewers,
     NewMessages,
     Messages,
+    /// Messages and everything else that happens in a conversation.
+    Entries,
     Files,
     /// People that something comes from.
     Sources,
@@ -841,6 +996,10 @@ impl Counted {
             Self::Messages => (
                 ["1 message", "{} messages"],
                 ["رسالة واحدة", "رسالتان", "{} رسائل", "{} رسالة", "{} رسالة"],
+            ),
+            Self::Entries => (
+                ["1 entry", "{} entries"],
+                ["مدخل واحد", "مدخلان", "{} مدخلات", "{} مدخلًا", "{} مدخل"],
             ),
             Self::Files => (
                 ["1 file", "{} files"],
@@ -1162,6 +1321,21 @@ pub(crate) fn moment(
         _ => day_within(lang, time, now),
     };
     format!("{day}{} {}", lang.pick(",", "،"), embed(&of_day))
+}
+
+/// The time of day as exactly as anybody knows it. It looks the same everywhere.
+pub(crate) fn to_the_millisecond(time: &ZonedDateTime) -> String {
+    let (hour, minute, second) = (time.hour(), time.minute(), time.second());
+    format!(
+        "{hour:02}:{minute:02}:{second:02}.{:03}",
+        time.millisecond()
+    )
+}
+
+/// When something happened, with the day.
+pub(crate) fn exactly(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> String {
+    let of_day = isolate(&to_the_millisecond(time));
+    format!("{}{} {of_day}", day(lang, time, now), lang.pick(",", "،"))
 }
 
 /// When something happened, as short as possible: the time today, otherwise the

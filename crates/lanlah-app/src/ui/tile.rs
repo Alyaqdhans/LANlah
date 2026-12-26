@@ -7,6 +7,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::{Alignment, Color, Event, Length, Padding, Point, Rectangle, Size, Theme, Vector};
 
 use super::Element;
+use super::steer::{self, Kind};
 use super::theme::Colors;
 use crate::render::Renderer;
 
@@ -213,6 +214,11 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Tile<'_, Message> {
         operation: &mut dyn Operation,
     ) {
         operation.container(None, layout.bounds());
+        if self.is_active() {
+            steer::stop(operation, layout.bounds(), Kind::Press);
+        } else if self.on_menu.is_some() {
+            steer::stop(operation, layout.bounds(), Kind::Menu);
+        }
         operation.traverse(&mut |operation| {
             let content = self.content.as_widget_mut();
             content.operate(&mut tree.children[0], layout.child(0), renderer, operation);

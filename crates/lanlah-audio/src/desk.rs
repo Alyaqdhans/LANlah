@@ -4,13 +4,15 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use lanlah_keys::Chord;
+
 use crate::cleaner::{Cleaner, Cleaning};
 use crate::encoder::{Encoder, Kind};
 use crate::gate::Gate;
 use crate::limiter::Limiter;
 use crate::meter::{Meter, decibels};
 use crate::speaker::{Speaker, Track, Who};
-use crate::{Activation, BLOCK, Key, Level, Mix, Packet, Reception, SILENCE, Sound};
+use crate::{Activation, BLOCK, Level, Mix, Packet, Reception, SILENCE, Sound};
 
 /// Blocks that are remembered while nobody talks. A voice is only recognised
 /// after it has begun, and nobody should miss that.
@@ -34,7 +36,7 @@ pub struct Settings {
     /// When others hear the microphone.
     pub activation: Activation,
     /// The key that is held to talk.
-    pub key: Key,
+    pub key: Chord,
     /// Bits per second of the own voice.
     pub bitrate: u32,
     /// Length of a packet: 10, 20, 40 or 60 milliseconds.
@@ -52,7 +54,7 @@ impl Default for Settings {
             volume: 1.0,
             cleaning: Cleaning::default(),
             activation: Activation::default(),
-            key: Key::default(),
+            key: Chord::default(),
             bitrate: 64_000,
             packet: Duration::from_millis(20),
             buffer: None,

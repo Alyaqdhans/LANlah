@@ -9,6 +9,7 @@ use libaom_sys as aom;
 use crate::codec::{Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::convert::{Converter, Tables};
 use crate::format::Format;
+use crate::making::Maker;
 use crate::picture::Colours;
 
 /// Settings that every picture needs. Most of them do without tools that take more
@@ -212,6 +213,10 @@ const fn kilobits(bits: u32) -> u32 {
 }
 
 impl Encode for Encoder {
+    fn maker(&self) -> Option<Maker> {
+        Some(Maker::Processor("libaom"))
+    }
+
     fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError> {
         self.converter.take(image, &mut self.tables)?;
         let time = self.time.map_or(time, |last| time.max(last + 1));

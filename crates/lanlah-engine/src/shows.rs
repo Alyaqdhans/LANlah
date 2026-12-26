@@ -14,8 +14,8 @@ use std::time::Duration;
 use lanlah_audio::{Audio, Origin, Packet, Soundtrack, Track, Trouble};
 use lanlah_net::{Director, Link, Parcel, Place, View};
 use lanlah_video::{
-    Arrival, Fidelity, Format, Formats, Order, Shot, Size, Studio, StudioEvent, Target, VideoError,
-    Viewer, ViewerEvent, known_formats,
+    Arrival, Fidelity, Format, Formats, Makings, Order, Shot, Size, Studio, StudioEvent, Target,
+    VideoError, Viewer, ViewerEvent, known_formats,
 };
 use lanlah_wire::control::{Control, Show, Watching};
 use lanlah_wire::id::PeerId;
@@ -39,6 +39,8 @@ pub struct Shows {
     pub own: Option<Show>,
     /// Who watches that.
     pub audience: Vec<PeerId>,
+    /// How it is being made. That can be looked at without asking the engine.
+    pub makings: Option<Makings>,
     /// What others show, in any voice the user may join.
     pub others: Vec<(PeerId, Show)>,
     /// What the user watches. Every viewer always has the newest picture.
@@ -654,6 +656,7 @@ impl Theatre {
         let shows = Shows {
             own: self.own(),
             audience,
+            makings: self.own.as_ref().map(|own| own.studio.makings()),
             others,
             watched,
         };

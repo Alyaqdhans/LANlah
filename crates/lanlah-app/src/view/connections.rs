@@ -94,7 +94,7 @@ fn judge(past: &Past) -> Verdict {
 }
 
 /// Bytes per second as people read them.
-fn speed(bytes: u64) -> String {
+pub(super) fn speed(bytes: u64) -> String {
     let bits = bytes as f64 * 8.0;
     i18n::isolate(&if bits >= 99.5e6 {
         format!("{:.0} Mbit/s", bits / 1e6)
@@ -243,12 +243,37 @@ fn person<'a>(
             container(time).width(64.0).into(),
         ])
         .spacing(12.0);
-    Tile::new(content, Look::row(&ui.colors))
-        .height(50.0)
-        .padding([0.0, 20.0])
-        .width(Fill)
-        .on_press(Message::OpenMenu(Menu::Connection(peer), place))
-        .into()
+    let entry = |content, height| {
+        Tile::new(content, Look::row(&ui.colors))
+            .height(height)
+            .padding([0.0, 20.0])
+            .width(Fill)
+            .on_press(Message::OpenMenu(Menu::Connection(peer), place))
+            .into()
+    };
+    let voice = voice(app, peer, past).filter(|_| app.settings.appearance.details);
+    let Some(voice) = voice else {
+        return entry(Element::from(content), 50.0);
+    };
+    let voice = Line::new(voice).size(size::TINY).color(ui.colors.muted);
+    let voice = container(voice.fill(ui.start())).padding(ui.pad(0.0, 0.0, 6.0, 44.0));
+    let content = Column::new().push(content.height(44.0)).push(voice);
+    entry(content.into(), 66.0)
+}
+
+/// How well somebody's voice arrives, in one line.
+fn voice(app: &App, peer: PeerId, past: &Past) -> Option<String> {
+    let ui = &app.ui;
+    let reception = app.voice.receptions.get(&peer)?;
+    let summary = past.summary(SPAN);
+    let named = |phrase, value: String| format!("{} {value}", ui.say(phrase));
+    let parts = [
+        speed(summary.down.sound),
+        named(Phrase::HeldBack, time(reception.buffer)),
+        named(Phrase::LostPackets, share(summary.loss)),
+        named(Phrase::MadeUp, share(reception.invented.into())),
+    ];
+    Some(i18n::in_order(ui.lang, &parts.join(" · ")))
 }
 
 /// What the lines of everybody mean together.
@@ -452,6 +477,9 @@ fn facts(app: &App, peer: PeerId, past: &Past) -> Vec<(Phrase, String)> {
         (Phrase::YouReceive, parts(ui, summary.down)),
     ];
     if let Some(reception) = app.voice.receptions.get(&peer) {
+        let bytes = past.summary(SPAN).down.sound;
+        let format = format!("Opus · 48 kHz · {}", speed(bytes));
+        facts.push((Phrase::VoiceFormat, i18n::isolate(&format)));
         facts.push((Phrase::VoiceHeldBack, time(reception.buffer)));
         facts.push((Phrase::VoiceMadeUp, share(reception.invented.into())));
     }

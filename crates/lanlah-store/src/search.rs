@@ -5,7 +5,8 @@
 /// Besides lower-casing, this drops Arabic vowel marks and the elongation
 /// character, and unifies letters that are commonly typed interchangeably, so a
 /// search for `احمد` also finds `أَحْمَد`.
-pub(crate) fn fold(text: &str) -> String {
+#[must_use]
+pub fn fold(text: &str) -> String {
     text.chars()
         .filter(|c| !matches!(c, '\u{0640}' | '\u{064B}'..='\u{065F}' | '\u{0670}'))
         .map(|c| match c {

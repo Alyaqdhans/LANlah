@@ -5,13 +5,16 @@
 
 mod connections;
 mod conversation;
+mod desktop;
 mod details;
 mod dialogs;
 mod file;
 mod filing;
 mod home;
 mod keeping;
+mod keys;
 mod menus;
+mod origin;
 mod picture;
 mod post;
 mod proposal;
@@ -42,6 +45,7 @@ use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list;
+use crate::ui::steer::Steer;
 use crate::ui::switchboard::{Connection, Contact, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -65,6 +69,8 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
         // It is closed in a moment if there is nothing to be seen any more.
         show::own_window(app, window).unwrap_or_else(|| Space::new().into())
     };
+    let is_catching = app.keys.catching.is_some();
+    let content: Element<'_, Message> = Steer::new(&app.ui, content).rests(is_catching).into();
     #[cfg(feature = "remote")]
     let content = Element::new(crate::remote::Puppet::new(
         content,

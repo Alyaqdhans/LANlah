@@ -34,6 +34,8 @@ CREATE TABLE conversation (
     -- When something was last written in it, see dates.rs.
     active       INTEGER NOT NULL DEFAULT 0,
     read_up_to   INTEGER NOT NULL DEFAULT 0,
+    -- What the user wants to be told about it: 0 is everything, 1 nothing, 2 only what is
+    -- meant for them. Before 0.6.0, there was nothing but 0 and 1.
     muted        INTEGER NOT NULL DEFAULT 0,
     hidden       INTEGER NOT NULL DEFAULT 0,
     -- Entries up to this time were cleared by the user.
@@ -85,7 +87,11 @@ CREATE TABLE op (
     -- Whether it names those before it. Versions before 0.4.0 did not.
     is_linked    INTEGER NOT NULL,
     tail         BLOB    NOT NULL,
-    signature    BLOB    NOT NULL
+    signature    BLOB    NOT NULL,
+    -- When it arrived here, and who has handed it over. NULL for what was written here, and
+    -- for everything that is older than version 0.6.0, see `add_columns` in migrate.rs.
+    arrived      INTEGER,
+    via          INTEGER
 ) STRICT;
 
 CREATE UNIQUE INDEX op_by_id ON op (id);

@@ -83,14 +83,17 @@ fn telling_people_different_things_is_noticed() {
     let for_alice = odd(&mallory, chat, 1, time, "yes", Links::default());
     let for_bob = odd(&mallory, chat, 1, time, "no", Links::default());
     let applied = |outcome| matches!(outcome, Inserted::Applied(_));
-    assert!(applied(alice.store.insert(&for_alice).unwrap()));
-    assert!(applied(bob.store.insert(&for_bob).unwrap()));
+    assert!(applied(alice.store.insert(&for_alice, None).unwrap()));
+    assert!(applied(bob.store.insert(&for_bob, None).unwrap()));
 
     // As soon as the two compare what they have, both know. Neither changes their mind.
     let theirs = bob.store.state(chat, Access::Full).unwrap();
     assert_eq!(alice.store.lacking(&theirs).unwrap(), []);
     assert_eq!(doubts(&alice, chat), [(1, Doubt::Split)]);
-    assert_eq!(bob.store.insert(&for_alice).unwrap(), Inserted::Conflict);
+    assert_eq!(
+        bob.store.insert(&for_alice, None).unwrap(),
+        Inserted::Conflict
+    );
     assert_eq!(doubts(&bob, chat), [(1, Doubt::Split)]);
     assert_eq!(bob.texts(chat), ["no"]);
 
@@ -100,8 +103,8 @@ fn telling_people_different_things_is_noticed() {
         ..Links::default()
     };
     let next = odd(&mallory, chat, 2, time.after(time), "really", links);
-    assert!(applied(alice.store.insert(&next).unwrap()));
-    assert!(applied(bob.store.insert(&next).unwrap()));
+    assert!(applied(alice.store.insert(&next, None).unwrap()));
+    assert!(applied(bob.store.insert(&next, None).unwrap()));
     assert_eq!(doubts(&alice, chat), [(1, Doubt::Split)]);
     assert_eq!(doubts(&bob, chat), [(1, Doubt::Split), (2, Doubt::Split)]);
     assert!(alice.store.audit(chat).unwrap().is_whole());
@@ -121,7 +124,7 @@ fn nothing_can_be_slipped_into_the_past() {
     };
     let before = Timestamp::from_raw(news.header().time.as_raw() - 1000);
     let op = odd(&mallory, chat, 1, before, "I said that first", links);
-    alice.store.insert(&op).unwrap();
+    alice.store.insert(&op, None).unwrap();
     assert_eq!(doubts(&alice, chat), [(1, Doubt::Backdated)]);
     assert_eq!(alice.store.audit(chat).unwrap().broken, 1);
 }
@@ -135,9 +138,9 @@ fn it_is_known_what_has_not_arrived_yet() {
     let message = alice.write(chat, posted("hello"));
     bob.pull(&alice, chat);
     let answer = bob.write(chat, posted("hi"));
-    carol.store.insert(&answer).unwrap();
+    carol.store.insert(&answer, None).unwrap();
     assert_eq!(carol.chain(chat).expected, 1);
-    carol.store.insert(&message).unwrap();
+    carol.store.insert(&message, None).unwrap();
     let chain = carol.chain(chat);
     assert_eq!((chain.expected, chain.flaws.len()), (0, 0));
     // Bob has named it already, so Carol only has to name Bob.
@@ -246,10 +249,10 @@ fn whoever_was_removed_is_not_heard_no_matter_what_arrives_first() {
     let removal = alice.write(chat, Body::MemberRemoved { peer: bob.id() });
     std::thread::sleep(Duration::from_millis(2));
     let late = bob.write(chat, posted("I am still here"));
-    carol.store.insert(&late).unwrap();
+    carol.store.insert(&late, None).unwrap();
     assert_eq!(carol.texts(chat), ["I am still here"]);
-    carol.store.insert(&removal).unwrap();
-    alice.store.insert(&late).unwrap();
+    carol.store.insert(&removal, None).unwrap();
+    alice.store.insert(&late, None).unwrap();
     assert_eq!(carol.texts(chat), [""; 0]);
     assert_eq!(alice.texts(chat), [""; 0]);
     // Back again, and so is what they said.

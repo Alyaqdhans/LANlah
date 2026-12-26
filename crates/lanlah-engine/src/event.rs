@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{
-    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules,
+    Audit, Chain, Conversation, Entry, Keep, Origin, PeerPreferences, PeerRecord, Proposal, Rules,
     Standing, Usage, Version, Whereabouts,
 };
 use lanlah_wire::clock::Clock;
@@ -367,6 +367,8 @@ pub enum Event {
     Audited(ConversationId, Audit),
     /// What a message has said until now, oldest first.
     Versions(OpId, Vec<Version>),
+    /// Where a message comes from, and what holds it in its place.
+    Origin(Box<Origin>),
     /// How much room everything takes.
     Stored(Box<Stored>),
     /// Somebody is writing.

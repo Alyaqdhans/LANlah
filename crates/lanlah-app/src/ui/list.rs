@@ -18,6 +18,7 @@ use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, border, window};
 
 use super::motion::{self, GLIDE, Pace, SCROLL, Spring};
+use super::steer::{self, Kind};
 use super::switchboard::{Contact, Socket};
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -886,18 +887,41 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
         let Tree {
             state, children, ..
         } = tree;
-        let state = state.downcast_ref::<State>();
+        let state = state.downcast_mut::<State>();
         let origin = state.origin(bounds);
         let kept = self.kept;
         operation.container(None, bounds);
-        operation.traverse(&mut |operation| {
-            for (index, ((_, row), child)) in self.rows.iter_mut().zip(&mut *children).enumerate() {
-                let offset = origin + state.lift(index, kept);
-                let layout = Layout::with_offset(offset, &state.nodes[index]);
-                row.as_widget_mut()
-                    .operate(child, layout, renderer, operation);
-            }
+        let wish = steer::view(operation, bounds, |operation| {
+            operation.traverse(&mut |operation| {
+                let rows = self.rows.iter_mut().zip(&mut *children).enumerate();
+                for (index, ((_, row), child)) in rows {
+                    let offset = origin + state.lift(index, kept);
+                    let layout = Layout::with_offset(offset, &state.nodes[index]);
+                    let area = layout.bounds();
+                    let has_menu = self.on_menu.as_ref();
+                    if has_menu.is_some_and(|menu| menu(index, area.center()).is_some()) {
+                        steer::stop(operation, area, Kind::Menu);
+                    }
+                    row.as_widget_mut()
+                        .operate(child, layout, renderer, operation);
+                }
+                if let Some(origin) = state.toolbar_origin(bounds, self.rtl)
+                    && let Some(toolbar) = &mut state.toolbar
+                    && let Some(element) = &mut self.shown_toolbar
+                {
+                    let layout = Layout::with_offset(origin, &toolbar.node);
+                    let element = element.as_widget_mut();
+                    element.operate(&mut toolbar.tree, layout, renderer, operation);
+                }
+            });
         });
+        match wish {
+            Some(step) if motion::is_allowed() => state.rest.displace(step),
+            Some(step) => {
+                state.scroll_to(state.offset + step, self.is_history, self.is_complete);
+            }
+            None => {}
+        }
     }
 
     #[expect(

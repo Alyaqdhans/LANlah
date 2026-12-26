@@ -1,11 +1,12 @@
 //! A bead on a wire that turns something on and off.
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Tree, Widget, tree};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, window};
 
 use super::motion::{PRESS, Pace, Spring};
+use super::steer::{self, Kind};
 use super::theme::mix;
 use super::wire::{Path, Pen, THIN};
 use super::{Element, Ui};
@@ -69,6 +70,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Toggle<Message> {
 
     fn layout(&mut self, _: &mut Tree, _: &Renderer, _: &layout::Limits) -> layout::Node {
         layout::Node::new(SIZE)
+    }
+
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        steer::stop(operation, layout.bounds().expand(2.0), Kind::Press);
     }
 
     fn update(

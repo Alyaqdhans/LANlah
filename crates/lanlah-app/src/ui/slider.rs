@@ -1,12 +1,15 @@
 //! A bead on a wire that can be moved to any place.
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Tree, Widget, tree};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
+use iced::keyboard::key::Named;
+use iced::keyboard::{self, Key};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, window};
 
 use super::loudness::Loudness;
 use super::motion::{PRESS, Pace, Spring, keep_swinging};
+use super::steer::{self, Kind};
 use super::switchboard::sway;
 use super::wire::{Path, Pen, THIN, WIDTH};
 use super::{Element, Ui};
@@ -139,6 +142,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         layout::atomic(limits, self.width, HEIGHT)
     }
 
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        steer::stop(operation, layout.bounds(), Kind::Slide);
+    }
+
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -168,6 +181,20 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
             }
         };
         match event {
+            // Only while the keyboard has its pointer here.
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(key @ (Named::ArrowLeft | Named::ArrowRight)),
+                ..
+            }) if steer::leads() && cursor.is_over(bounds) => {
+                let is_more = (*key == Named::ArrowRight) != self.rtl;
+                let value = self.value + if is_more { self.step } else { -self.step };
+                let value = value.clamp(self.least, self.most);
+                if (value - self.value).abs() > f32::EPSILON {
+                    self.value = value;
+                    shell.publish((self.on_change)(value));
+                }
+                shell.capture_event();
+            }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
                 if cursor.is_over(bounds) =>
             {
