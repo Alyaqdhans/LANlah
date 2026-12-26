@@ -9,6 +9,7 @@
 //! the past, not even their own, once somebody else has built on it.
 
 use std::fmt;
+use std::ops::Range;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
@@ -178,6 +179,21 @@ pub struct Attachment {
     pub size: u64,
     /// Kind of content.
     pub media: Media,
+    /// Whether only those get it who are there when it is sent. Everybody else has to ask its
+    /// sender. That keeps large files from being kept by everybody.
+    ///
+    /// It stands [behind the message](Extra), so versions before 0.5.0 can still read that.
+    #[serde(skip)]
+    pub is_once: bool,
+}
+
+/// What stands between a [`Body`] and its [`Links`]. Versions before 0.5.0 skip it, and so do
+/// later ones with whatever they do not know. It is left out if there is nothing in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Extra {
+    /// Positions of the attachments that are only sent once.
+    #[serde(with = "serde_bytes")]
+    once: Vec<u8>,
 }
 
 /// The content of a chat message.
@@ -307,8 +323,40 @@ impl Body {
     /// Reads the body of an operation out of what is stored of it, see [`SignedOp::parts`].
     #[must_use]
     pub fn read(tail: &[u8]) -> Option<Self> {
-        let (body, _links) = postcard::take_from_bytes(tail).ok()?;
-        Some(body)
+        Self::split(tail).map(|(body, _rest)| body)
+    }
+
+    /// Reads the body of an operation, and returns what follows it.
+    fn split(tail: &[u8]) -> Option<(Self, &[u8])> {
+        let (mut body, rest) = postcard::take_from_bytes::<Self>(tail).ok()?;
+        if let Self::Posted(message) = &mut body
+            && !message.attachments.is_empty()
+        {
+            let extra = &rest[..Links::find(rest).map_or(rest.len(), |links| links.start)];
+            if let Ok((extra, _unknown)) = postcard::take_from_bytes::<Extra>(extra) {
+                for position in extra.once {
+                    if let Some(file) = message.attachments.get_mut(usize::from(position)) {
+                        file.is_once = true;
+                    }
+                }
+            }
+        }
+        Some((body, rest))
+    }
+
+    /// Writes what belongs to the body but stands behind it.
+    fn write_extra(&self, encoded: &mut Vec<u8>) -> Result<(), OpError> {
+        let Self::Posted(message) = self else {
+            return Ok(());
+        };
+        let files = message.attachments.iter().enumerate();
+        let once = files.filter(|(_, file)| file.is_once);
+        let once: Vec<u8> = once.map(|(position, _)| position as u8).collect();
+        if !once.is_empty() {
+            let extra = postcard::to_stdvec(&Extra { once });
+            encoded.extend(extra.map_err(|_rejected| OpError::Malformed)?);
+        }
+        Ok(())
     }
 
     /// The message this operation modifies, if any.
@@ -436,10 +484,16 @@ impl Links {
     /// what they wrote can look like it.
     #[must_use]
     pub fn read(tail: &[u8]) -> Option<Self> {
+        let place = Self::find(tail)?;
+        let (links, rest) = postcard::take_from_bytes::<Self>(&tail[place]).ok()?;
+        (rest.is_empty() && links.seen.len() <= MAX_SEEN).then_some(links)
+    }
+
+    /// Where they are, without their length.
+    fn find(tail: &[u8]) -> Option<Range<usize>> {
         let (length, before) = tail.split_last()?;
         let start = before.len().checked_sub(usize::from(*length))?;
-        let (links, rest) = postcard::take_from_bytes::<Self>(&before[start..]).ok()?;
-        (rest.is_empty() && links.seen.len() <= MAX_SEEN).then_some(links)
+        Some(start..before.len())
     }
 
     /// Everything that is named.
@@ -550,13 +604,13 @@ impl SignedOp {
     }
 
     fn open(header: Header, tail: &[u8], signed: Self) -> Result<Op, OpError> {
-        let (body, links) = match postcard::take_from_bytes::<Body>(tail) {
+        let (body, links) = match Body::split(tail) {
             // This is where older versions stop.
-            Ok((body, [])) => (Some(body), None),
-            Ok((body, rest)) => (Some(body), Links::read(rest)),
+            Some((body, [])) => (Some(body), None),
+            Some((body, rest)) => (Some(body), Links::read(rest)),
             // A body from a newer version decodes to `None`. It is kept and passed
             // on, so members who can read it still receive it.
-            Err(_unknown) => (None, Links::read(tail)),
+            None => (None, Links::read(tail)),
         };
         if header.seq == 0 || body.as_ref().is_some_and(|body| !body.is_within_limits()) {
             return Err(OpError::OutOfLimits);
@@ -638,6 +692,7 @@ impl Op {
         }
         let mut encoded =
             postcard::to_stdvec(&(&header, &body)).map_err(|_rejected| OpError::Malformed)?;
+        body.write_extra(&mut encoded)?;
         links.write(&mut encoded)?;
         let encoded = Bytes::from(encoded);
         let signature = identity.sign(&encoded);
@@ -732,6 +787,40 @@ mod tests {
         let older = older.verify().unwrap();
         assert_eq!((older.body(), older.links()), (Some(&message("hi")), None));
         assert_eq!(op.links(), Some(&links()));
+    }
+
+    #[test]
+    fn older_versions_skip_what_is_only_sent_once() {
+        let identity = Identity::generate().unwrap();
+        let file = |name: &str, is_once| Attachment {
+            hash: BlobHash::of(name.as_bytes()),
+            name: name.to_owned(),
+            size: 7,
+            media: Media::File,
+            is_once,
+        };
+        let body = |is_once| {
+            Body::Posted(Message {
+                attachments: vec![file("a", false), file("b", is_once), file("c", is_once)],
+                ..Message::default()
+            })
+        };
+        for is_once in [false, true] {
+            let header = header(&identity, 1);
+            let op = Op::sign(header, body(is_once), links(), &identity).unwrap();
+            let again = op.signed().clone().verify().unwrap();
+            assert_eq!(again, op);
+            assert_eq!(again.links(), Some(&links()));
+            let (tail, _) = op.signed().parts().unwrap();
+            assert_eq!(Body::read(tail), Some(body(is_once)));
+            // This is how version 0.4 reads it.
+            let (older, rest) = postcard::take_from_bytes::<Body>(tail).unwrap();
+            assert_eq!(older, body(false));
+            assert_eq!(Links::read(rest), Some(links()));
+            // And this is what has nothing behind it.
+            let older = sign_like_before(&header, &body(is_once), &identity);
+            assert_eq!(older.verify().unwrap().body(), Some(&body(false)));
+        }
     }
 
     #[test]

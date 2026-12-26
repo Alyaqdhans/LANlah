@@ -1,16 +1,36 @@
 //! Brings the database of an older version up to date.
 
 use lanlah_wire::id::{ConversationId, PeerId};
-use lanlah_wire::op::{Op, SignedOp, Timestamp};
+use lanlah_wire::op::{Body, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, params};
 
-use crate::{Inserted, Keep, Result, SCHEMA_VERSION, StoreError, apply, insert};
+use crate::{Inserted, Keep, Result, SCHEMA_VERSION, StoreError, apply, files, insert};
 
 /// A private conversation: its identifier, the other person, and since when it exists.
 type Direct = ([u8; 16], [u8; 32], i64);
 /// What only this user knows of a conversation: its identifier, how far they have read,
 /// whether it is muted or hidden, and what they have cleared.
 type Own = ([u8; 16], i64, bool, bool, i64);
+
+/// Version 2 knew nothing about files. Messages that had some may be there already.
+pub(crate) fn from_2(db: &mut Connection, me: PeerId) -> Result<()> {
+    let tx = db.transaction()?;
+    tx.execute_batch(include_str!("schema3.sql"))?;
+    {
+        let mut messages = tx.prepare("SELECT n, tail FROM op WHERE kind IN (1, -99)")?;
+        let mut rows = messages.query([])?;
+        while let Some(row) = rows.next()? {
+            let tail: Vec<u8> = row.get(1)?;
+            if let Some(Body::Posted(message)) = Body::read(&tail) {
+                files::attach(&tx, row.get(0)?, &message)?;
+            }
+        }
+    }
+    apply::reconsider(&tx, me)?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
+    Ok(())
+}
 
 /// Version 1 kept every operation twice and referred to everything by its full identifier.
 /// Nothing of it is changed in place: all operations go through the front door again.

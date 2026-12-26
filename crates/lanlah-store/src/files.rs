@@ -1,0 +1,476 @@
+//! Files that were sent with messages, and what is on this computer of them.
+//!
+//! The database only knows where they are. A file is known by the hash of its content, so one
+//! that was sent twice is there once.
+
+use std::collections::HashMap;
+
+use lanlah_wire::file::AttachmentId;
+use lanlah_wire::id::{BlobHash, ConversationId, OpId, PeerId};
+use lanlah_wire::op::{Attachment, Body, Message, Timestamp};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use crate::log::peer_row;
+use crate::{Result, Store, StoreError, votes};
+
+/// Where the content of a file is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Whereabouts {
+    /// It is the original of the user, who has sent it. Nobody else may touch it.
+    Own,
+    /// LANlah keeps it by itself, and may remove it again.
+    Kept,
+    /// The user wanted to have it in one of their folders, where it belongs to them.
+    Saved,
+}
+
+impl Whereabouts {
+    const fn code(self) -> i64 {
+        match self {
+            Self::Own => 0,
+            Self::Kept => 1,
+            Self::Saved => 2,
+        }
+    }
+
+    const fn from_code(code: i64) -> Self {
+        match code {
+            1 => Self::Kept,
+            2 => Self::Saved,
+            _ => Self::Own,
+        }
+    }
+}
+
+/// How somebody stands to a file that is only sent once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Standing {
+    /// They may have it.
+    Allowed,
+    /// They have missed it and ask for it.
+    Asks,
+    /// They have asked in vain.
+    Refused,
+    /// They have got it.
+    Served,
+}
+
+impl Standing {
+    const fn code(self) -> i64 {
+        match self {
+            Self::Allowed => 0,
+            Self::Asks => 1,
+            Self::Refused => 2,
+            Self::Served => 3,
+        }
+    }
+
+    const fn from_code(code: i64) -> Self {
+        match code {
+            0 => Self::Allowed,
+            1 => Self::Asks,
+            3 => Self::Served,
+            _ => Self::Refused,
+        }
+    }
+}
+
+/// What is on this computer of a file or folder, or is going to be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Holding {
+    /// The hash of its content, or of the listing of a folder.
+    pub hash: BlobHash,
+    /// Whether it is a folder.
+    pub is_folder: bool,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Whose it is.
+    pub place: Whereabouts,
+    /// Where it is, or where it is going to be.
+    pub path: String,
+    /// What has arrived so far, in whatever way the owner of this database writes that down.
+    /// Empty if that is nothing, and `None` once all of it is there.
+    pub bookmark: Option<Vec<u8>>,
+    /// Whether the user wants the rest to wait.
+    pub is_paused: bool,
+    /// When anybody last looked at it.
+    pub used: Timestamp,
+}
+
+impl Holding {
+    const COLUMNS: &str = "content.hash, is_folder, size, place, path, bookmark, is_paused, used";
+
+    fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            hash: BlobHash::from_bytes(row.get(0)?),
+            is_folder: row.get(1)?,
+            size: row.get::<_, i64>(2)? as u64,
+            place: Whereabouts::from_code(row.get(3)?),
+            path: row.get(4)?,
+            bookmark: row.get(5)?,
+            is_paused: row.get(6)?,
+            used: Timestamp::from_raw(row.get::<_, i64>(7)? as u64),
+        })
+    }
+
+    /// Whether all of it is there.
+    #[must_use]
+    pub const fn is_complete(&self) -> bool {
+        self.bookmark.is_none()
+    }
+}
+
+/// Something that was sent with a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attached {
+    /// The conversation of the message.
+    pub conversation: ConversationId,
+    /// Who has sent it.
+    pub author: PeerId,
+    /// When.
+    pub time: Timestamp,
+    /// The file.
+    pub file: Attachment,
+}
+
+/// Notes which files belong to a message.
+pub(crate) fn attach(db: &Connection, row: i64, message: &Message) -> Result<()> {
+    for (position, file) in message.attachments.iter().enumerate() {
+        db.prepare_cached(
+            "INSERT OR REPLACE INTO attachment (message, position, hash) VALUES (?1, ?2, ?3)",
+        )?
+        .execute(params![row, position as i64, file.hash.as_bytes()])?;
+    }
+    Ok(())
+}
+
+/// A message has no files any more.
+pub(crate) fn detach(db: &Connection, row: i64) -> Result<()> {
+    for sql in [
+        "DELETE FROM attachment WHERE message = ?1",
+        "DELETE FROM standing WHERE message = ?1",
+    ] {
+        db.prepare_cached(sql)?.execute([row])?;
+    }
+    Ok(())
+}
+
+/// The row of the message that something was sent with, unless it has been deleted.
+fn message_row(db: &Connection, of: AttachmentId) -> Result<Option<i64>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT message FROM attachment JOIN op ON op.n = message
+             WHERE op.id = ?1 AND position = ?2",
+        )?
+        .query_row(params![of.message.as_bytes(), of.position], |row| {
+            row.get(0)
+        })
+        .optional()?)
+}
+
+impl Store {
+    /// What was sent with a message, unless it has been deleted.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn attached(&self, of: AttachmentId) -> Result<Option<Attached>> {
+        type Fields = ([u8; 16], [u8; 32], i64, Vec<u8>);
+        let found: Option<Fields> = self
+            .db
+            .prepare_cached(
+                "SELECT conversation.id, peer.id, op.time, op.tail FROM op
+                 JOIN conversation ON conversation.n = op.conversation
+                 JOIN peer ON peer.n = op.author
+                 JOIN attachment ON attachment.message = op.n AND attachment.position = ?2
+                 WHERE op.id = ?1 AND op.kind = 1",
+            )?
+            .query_row(params![of.message.as_bytes(), of.position], |row| {
+                row.try_into()
+            })
+            .optional()?;
+        let Some((conversation, author, time, tail)) = found else {
+            return Ok(None);
+        };
+        let Some(Body::Posted(mut message)) = Body::read(&tail) else {
+            return Err(StoreError::Damaged);
+        };
+        let position = usize::from(of.position);
+        if position >= message.attachments.len() {
+            return Err(StoreError::Damaged);
+        }
+        Ok(Some(Attached {
+            conversation: ConversationId::from_bytes(conversation),
+            author: PeerId::from_bytes(author),
+            time: Timestamp::from_raw(time as u64),
+            file: message.attachments.swap_remove(position),
+        }))
+    }
+
+    /// Every message that a file belongs to, the newest one first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn attachments_of(&self, hash: BlobHash) -> Result<Vec<AttachmentId>> {
+        let found = self
+            .db
+            .prepare_cached(
+                "SELECT op.id, position FROM attachment JOIN op ON op.n = message
+                 WHERE hash = ?1 AND kind = 1 ORDER BY time DESC, position",
+            )?
+            .query_map([hash.as_bytes()], |row| {
+                Ok(AttachmentId {
+                    message: OpId::from_bytes(row.get(0)?),
+                    position: row.get(1)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(found)
+    }
+
+    /// What is here of a file.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn holding(&self, hash: BlobHash) -> Result<Option<Holding>> {
+        Ok(self
+            .db
+            .prepare_cached(&format!(
+                "SELECT {} FROM content WHERE hash = ?1",
+                Holding::COLUMNS
+            ))?
+            .query_row([hash.as_bytes()], Holding::read)
+            .optional()?)
+    }
+
+    /// Notes what is here of a file.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn hold(&mut self, holding: &Holding) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "INSERT OR REPLACE INTO content
+                     (hash, is_folder, size, place, path, bookmark, is_paused, used)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?
+            .execute(params![
+                holding.hash.as_bytes(),
+                holding.is_folder,
+                holding.size as i64,
+                holding.place.code(),
+                holding.path,
+                holding.bookmark,
+                holding.is_paused,
+                holding.used.as_raw() as i64,
+            ])?;
+        Ok(())
+    }
+
+    /// Somebody has looked at a file.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn mark_used(&mut self, hash: BlobHash, now: Timestamp) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE content SET used = MAX(used, ?2) WHERE hash = ?1")?
+            .execute(params![hash.as_bytes(), now.as_raw() as i64])?;
+        Ok(())
+    }
+
+    /// Forgets that a file is here. The file itself is not touched.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn release(&mut self, hash: BlobHash) -> Result<()> {
+        self.db
+            .prepare_cached("DELETE FROM content WHERE hash = ?1")?
+            .execute([hash.as_bytes()])?;
+        Ok(())
+    }
+
+    /// Files that do not belong to any message any more.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn orphans(&self) -> Result<Vec<Holding>> {
+        self.holdings_where(
+            "NOT EXISTS (SELECT 1 FROM attachment WHERE attachment.hash = content.hash)",
+        )
+    }
+
+    /// Files that have not arrived completely.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn unfinished(&self) -> Result<Vec<Holding>> {
+        self.holdings_where("bookmark IS NOT NULL")
+    }
+
+    /// Files that are too many, so they have to go: all that LANlah keeps by itself may take
+    /// `most` bytes together, and in every group as much as it has agreed on, or `usual` bytes.
+    /// What was not used for the longest time goes first, and what belongs to a pinned message
+    /// at the very end.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn excess(&self, most: u64, usual: u64) -> Result<Vec<Holding>> {
+        let groups = self.rooms(usual)?;
+        let kept = Whereabouts::Kept.code();
+        let sum: i64 = self
+            .db
+            .prepare_cached("SELECT COALESCE(SUM(size), 0) FROM content WHERE place = ?1")?
+            .query_row([kept], |row| row.get(0))?;
+        let least = groups.values().copied().fold(most, u64::min);
+        if sum as u64 <= least {
+            return Ok(Vec::new());
+        }
+
+        // The conversations of every file. Private ones have no limit of their own.
+        let mut places: HashMap<[u8; 32], Vec<i64>> = HashMap::new();
+        let mut query = self.db.prepare_cached(
+            "SELECT DISTINCT content.hash, op.conversation FROM content
+             JOIN attachment USING (hash) JOIN op ON op.n = attachment.message WHERE place = ?1",
+        )?;
+        let mut rows = query.query([kept])?;
+        while let Some(row) = rows.next()? {
+            places.entry(row.get(0)?).or_default().push(row.get(1)?);
+        }
+        let all = self.holdings_where(&format!(
+            "place = {kept} ORDER BY EXISTS (
+                 SELECT 1 FROM attachment JOIN state USING (message)
+                 WHERE attachment.hash = content.hash AND pinned = 1
+             ) DESC, used DESC, hash"
+        ))?;
+        let mut total = 0_u64;
+        let mut totals: HashMap<i64, u64> = HashMap::new();
+        let mut excess = Vec::new();
+        for holding in all {
+            // One group that has room for it is enough.
+            let homes = places
+                .get(holding.hash.as_bytes())
+                .map_or(&[][..], |own| own);
+            let fits = |home: &i64| {
+                let taken = totals.get(home).copied().unwrap_or(0);
+                let most = groups.get(home).copied().unwrap_or(u64::MAX);
+                taken.saturating_add(holding.size) <= most
+            };
+            if total.saturating_add(holding.size) > most || !homes.iter().any(fits) {
+                excess.push(holding);
+                continue;
+            }
+            total += holding.size;
+            for home in homes {
+                *totals.entry(*home).or_default() += holding.size;
+            }
+        }
+        excess.reverse();
+        Ok(excess)
+    }
+
+    /// How many bytes files may take in every group.
+    fn rooms(&self, usual: u64) -> Result<HashMap<i64, u64>> {
+        let groups: Vec<i64> = self
+            .db
+            .prepare_cached("SELECT n FROM conversation WHERE peer IS NULL")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        let room = |group| {
+            let room = votes::rules(&self.db, group)?.room;
+            Ok((
+                group,
+                room.map_or(usual, |mebibytes| u64::from(mebibytes) << 20),
+            ))
+        };
+        groups.into_iter().map(room).collect()
+    }
+
+    fn holdings_where(&self, condition: &str) -> Result<Vec<Holding>> {
+        Ok(self
+            .db
+            .prepare_cached(&format!(
+                "SELECT {} FROM content WHERE {condition}",
+                Holding::COLUMNS
+            ))?
+            .query_map([], Holding::read)?
+            .collect::<Result<_, _>>()?)
+    }
+
+    // --- What is only sent once ----------------------------------------------------------
+
+    /// Notes how somebody stands to a file that is only sent once.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn set_standing(
+        &mut self,
+        of: AttachmentId,
+        peer: PeerId,
+        standing: Standing,
+    ) -> Result<()> {
+        let Some(message) = message_row(&self.db, of)? else {
+            return Ok(());
+        };
+        let tx = self.db.transaction()?;
+        tx.prepare_cached("INSERT OR REPLACE INTO standing VALUES (?1, ?2, ?3, ?4)")?
+            .execute(params![
+                message,
+                of.position,
+                peer_row(&tx, peer)?,
+                standing.code()
+            ])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// How everybody stands to a file that is only sent once, as far as that is known here.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn standings(&self, of: AttachmentId) -> Result<Vec<(PeerId, Standing)>> {
+        Ok(self
+            .db
+            .prepare_cached(
+                "SELECT peer.id, state FROM standing JOIN op ON op.n = message
+                 JOIN peer ON peer.n = standing.peer
+                 WHERE op.id = ?1 AND position = ?2 ORDER BY peer.id",
+            )?
+            .query_map(params![of.message.as_bytes(), of.position], |row| {
+                let peer = PeerId::from_bytes(row.get(0)?);
+                Ok((peer, Standing::from_code(row.get(1)?)))
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// Everything by an author to which anybody stands like this.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn standing_by(&self, author: PeerId, standing: Standing) -> Result<Vec<AttachmentId>> {
+        Ok(self
+            .db
+            .prepare_cached(
+                "SELECT DISTINCT op.id, position FROM standing JOIN op ON op.n = message
+                 WHERE state = ?2 AND op.author = (SELECT n FROM peer WHERE id = ?1)
+                 ORDER BY op.time, position",
+            )?
+            .query_map(params![author.as_bytes(), standing.code()], |row| {
+                Ok(AttachmentId {
+                    message: OpId::from_bytes(row.get(0)?),
+                    position: row.get(1)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+}

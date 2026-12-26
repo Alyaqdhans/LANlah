@@ -11,6 +11,7 @@
 
 mod apply;
 mod audit;
+mod files;
 mod keep;
 mod log;
 mod migrate;
@@ -33,6 +34,7 @@ use crate::keep::Tidying;
 use crate::log::{Hole, Place, Stored, kind};
 
 pub use crate::audit::Audit;
+pub use crate::files::{Attached, Holding, Standing, Whereabouts};
 pub use crate::keep::{Keep, Pruned, Usage};
 pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::view::{
@@ -41,7 +43,7 @@ pub use crate::view::{
 pub use crate::votes::{Outcome, Proposal, Rules};
 
 /// Version stored in the database header, bumped with every migration.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// Something went wrong with the local database.
 #[derive(Debug, thiserror::Error)]
@@ -80,6 +82,8 @@ pub struct Change {
     pub added: bool,
     /// Whether the name, look or members of the conversation changed.
     pub conversation_changed: bool,
+    /// Whether files came with that entry, or may have gone with it.
+    pub has_files: bool,
 }
 
 /// Outcome of offering a received operation to the store.
@@ -234,6 +238,7 @@ impl Store {
                 tx.commit()?;
             }
             1 => migrate::from_1(&mut db, me)?,
+            2 => migrate::from_2(&mut db, me)?,
             SCHEMA_VERSION => {}
             _ => return Err(StoreError::TooNew),
         }

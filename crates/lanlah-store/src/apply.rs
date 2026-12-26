@@ -10,7 +10,7 @@ use lanlah_wire::op::{Body, Header, Message, Op, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::log::{self, Place, Stored, kind, peer_row};
-use crate::{Change, Result, StoreError, search};
+use crate::{Change, Result, StoreError, files, search};
 
 /// Whether an operation from another peer belongs into this database at all.
 pub(crate) fn is_admissible(db: &Connection, me: PeerId, op: &Op) -> Result<bool> {
@@ -150,20 +150,76 @@ fn judge(db: &Connection, place: Place, op: &Op) -> Result<i64> {
 
 /// Writes an operation down and applies it to the derived tables.
 pub(crate) fn apply(db: &Connection, me: PeerId, op: &Op) -> Result<Change> {
+    let place = place_of(db, op)?;
+    let kind = judge(db, place, op)?;
+    let row = log::write(db, place, op, kind)?;
+    db.prepare_cached("UPDATE conversation SET latest = MAX(latest, ?2) WHERE n = ?1")?
+        .execute(params![
+            place.conversation,
+            op.header().time.as_raw() as i64
+        ])?;
+    enact(db, me, place, op, row, kind)
+}
+
+/// Applies operations that nobody here could read before, because they came from a newer
+/// version than the one that was running then.
+pub(crate) fn reconsider(db: &Connection, me: PeerId) -> Result<()> {
+    type Unread = (i64, Place, Stored);
+    let unread: Vec<Unread> = db
+        .prepare(&format!(
+            "SELECT {}, op.n, op.conversation, op.author, conversation.id
+             FROM op JOIN peer ON peer.n = op.author
+             JOIN conversation ON conversation.n = op.conversation
+             WHERE kind IN (?1, ?1 + ?2) ORDER BY op.time, op.id",
+            Stored::COLUMNS
+        ))?
+        .query_map([kind::UNKNOWN, kind::FROM_OUTSIDE], |row| {
+            let stored = Stored::read(ConversationId::from_bytes(row.get(9)?), row)?;
+            let place = Place {
+                conversation: row.get(7)?,
+                author: row.get(8)?,
+            };
+            Ok((row.get(6)?, place, stored))
+        })?
+        .collect::<Result<_, _>>()?;
+    for (row, place, stored) in unread {
+        let Some(signed) = stored.signed()? else {
+            continue;
+        };
+        let op = signed.trust()?;
+        let Some(body) = op.body() else {
+            continue;
+        };
+        let kind = judge(db, place, &op)?;
+        let target = body.target().map(|id| *id.as_bytes());
+        db.execute(
+            "UPDATE op SET kind = ?2, target = ?3 WHERE n = ?1",
+            params![row, kind, target],
+        )?;
+        enact(db, me, place, &op, row, kind)?;
+    }
+    Ok(())
+}
+
+/// Applies an operation that was written down to the derived tables.
+fn enact(
+    db: &Connection,
+    me: PeerId,
+    place: Place,
+    op: &Op,
+    row: i64,
+    kind: i64,
+) -> Result<Change> {
     let header = op.header();
+    let conversation = place.conversation;
     let time = header.time.as_raw() as i64;
     let mut change = Change {
         conversation: header.conversation,
         entry: None,
         added: false,
         conversation_changed: false,
+        has_files: false,
     };
-    let place = place_of(db, op)?;
-    let conversation = place.conversation;
-    let kind = judge(db, place, op)?;
-    let row = log::write(db, place, op, kind)?;
-    db.prepare_cached("UPDATE conversation SET latest = MAX(latest, ?2) WHERE n = ?1")?
-        .execute(params![conversation, time])?;
     let Some(body) = op.body() else {
         return Ok(change);
     };
@@ -173,6 +229,7 @@ pub(crate) fn apply(db: &Connection, me: PeerId, op: &Op) -> Result<Change> {
         if !text.is_empty() {
             index(db, row, &text)?;
         }
+        files::attach(db, row, message)?;
     }
     if kind::is_from_outside(kind) {
         return Ok(change);
@@ -191,12 +248,16 @@ pub(crate) fn apply(db: &Connection, me: PeerId, op: &Op) -> Result<Change> {
             .execute(params![conversation, time])?;
     }
     match body {
-        Body::Posted(_) => replay(db, conversation, op.id())?,
+        Body::Posted(message) => {
+            replay(db, conversation, op.id())?;
+            change.has_files = !message.attachments.is_empty();
+        }
         Body::Edited { .. } | Body::Deleted { .. } | Body::Reacted { .. } | Body::Pinned { .. } => {
             if let Some(target) = body.target()
                 && modify(db, place, header, row, target, body)?
             {
                 change.entry = Some(target);
+                change.has_files = matches!(body, Body::Deleted { .. });
             }
             return Ok(change);
         }
@@ -399,6 +460,7 @@ fn modify(
             unindex(db, message)?;
             db.prepare_cached("DELETE FROM reaction WHERE message = ?1")?
                 .execute([message])?;
+            files::detach(db, message)?;
             db.prepare_cached(
                 "UPDATE state SET deleted = 1, edit = NULL, edited = 0, pinned = 0
                  WHERE message = ?1",

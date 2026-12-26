@@ -1,0 +1,263 @@
+//! Files belong to messages, and what is here of them to this computer.
+
+use lanlah_wire::file::AttachmentId;
+use lanlah_wire::id::BlobHash;
+use lanlah_wire::op::{Attachment, Media, Rule};
+
+use super::*;
+
+fn file(name: &str) -> Attachment {
+    Attachment {
+        hash: BlobHash::of(name.as_bytes()),
+        name: name.to_owned(),
+        size: 1000,
+        media: Media::File,
+        is_once: false,
+    }
+}
+
+fn with_files(text: &str, attachments: Vec<Attachment>) -> Body {
+    Body::Posted(Message {
+        text: text.to_owned(),
+        attachments,
+        ..Message::default()
+    })
+}
+
+fn kept(hash: BlobHash, used: u64) -> Holding {
+    Holding {
+        hash,
+        is_folder: false,
+        size: 1000,
+        place: Whereabouts::Kept,
+        path: "files/a".to_owned(),
+        bookmark: None,
+        is_paused: false,
+        used: Timestamp::from_millis(used),
+    }
+}
+
+impl Person {
+    /// What has to go if there is only room for so many bytes. Groups have enough of it unless
+    /// they have agreed on something else.
+    fn excess(&self, most: u64) -> Vec<BlobHash> {
+        let excess = self.store.excess(most, u64::MAX).unwrap().into_iter();
+        excess.map(|holding| holding.hash).collect()
+    }
+}
+
+#[test]
+fn a_file_stays_as_long_as_a_message_needs_it() {
+    let (mut alice, mut bob) = (Person::new(), Person::new());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    let (map, rules) = (file("map.png"), file("rules.txt"));
+    let first = alice.write(chat, with_files("here", vec![map.clone(), rules.clone()]));
+    let again = alice.write(chat, with_files("", vec![rules.clone()]));
+    bob.pull(&alice, chat);
+
+    let of = |op: &Op, position| AttachmentId {
+        message: op.id(),
+        position,
+    };
+    let found = bob.store.attached(of(&first, 1)).unwrap().unwrap();
+    assert_eq!((found.author, found.conversation), (alice.id(), chat));
+    assert_eq!(found.file, rules);
+    assert_eq!(bob.store.attached(of(&first, 2)).unwrap(), None);
+    // It was sent twice, but it is there once.
+    let both = [of(&again, 0), of(&first, 1)];
+    assert_eq!(bob.store.attachments_of(rules.hash).unwrap(), both);
+
+    for (hash, used) in [(rules.hash, 20), (map.hash, 10)] {
+        bob.store.hold(&kept(hash, used)).unwrap();
+    }
+    // There is only room for one of them, or not even for that.
+    assert_eq!(bob.excess(2000), []);
+    assert_eq!(bob.excess(1000), [map.hash]);
+    bob.store
+        .mark_used(map.hash, Timestamp::from_millis(30))
+        .unwrap();
+    assert_eq!(bob.excess(1999), [rules.hash]);
+    assert_eq!(bob.excess(0), [rules.hash, map.hash]);
+
+    let delete = |target| Body::Deleted { target };
+    alice.write(chat, delete(first.id()));
+    bob.pull(&alice, chat);
+    let orphans = bob.store.orphans().unwrap();
+    assert_eq!(orphans.len(), 1);
+    assert_eq!(orphans[0].hash, map.hash);
+    assert_eq!(bob.store.attached(of(&first, 0)).unwrap(), None);
+    alice.write(chat, delete(again.id()));
+    bob.pull(&alice, chat);
+    assert_eq!(bob.store.orphans().unwrap().len(), 2);
+    bob.store.release(rules.hash).unwrap();
+    assert_eq!(bob.store.holding(rules.hash).unwrap(), None);
+    // A file can be found by its name, but not after that.
+    assert_eq!(bob.store.search("rules", None, 10).unwrap(), []);
+}
+
+#[test]
+fn receiving_goes_on_where_it_stopped() {
+    let mut alice = Person::new();
+    let hash = BlobHash::of(b"game");
+    let mut holding = Holding {
+        bookmark: Some(vec![1, 2, 3]),
+        place: Whereabouts::Saved,
+        size: 45 << 30,
+        ..kept(hash, 5)
+    };
+    alice.store.hold(&holding).unwrap();
+    assert_eq!(alice.store.unfinished().unwrap(), [holding.clone()]);
+    holding.bookmark = None;
+    alice.store.hold(&holding).unwrap();
+    assert_eq!(alice.store.unfinished().unwrap(), []);
+    assert_eq!(alice.store.holding(hash).unwrap(), Some(holding));
+    // What the user wanted to have does not go away by itself.
+    assert_eq!(alice.excess(0), []);
+}
+
+#[test]
+fn every_group_has_as_much_room_as_it_has_agreed_on() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    let mut count = 0;
+    let mut send = |person: &mut Person, chat| {
+        count += 1;
+        let file = file(&count.to_string());
+        let hash = file.hash;
+        let size = 1 << 20;
+        let holding = Holding {
+            size,
+            ..kept(hash, count)
+        };
+        person.store.hold(&holding).unwrap();
+        let op = person.write(chat, with_files("", vec![file]));
+        (op.id(), hash)
+    };
+    // Whoever is alone decides alone.
+    let small = group(&mut alice, &[]);
+    alice.write(
+        small,
+        Body::Proposed {
+            rule: Rule::Room(2),
+        },
+    );
+    let large = group(&mut alice, &[bob.id()]);
+    let direct = alice.store.open_direct(bob.id()).unwrap();
+    let mut sent = |chat| [(); 3].map(|()| send(&mut alice, chat));
+    let (first, second) = (sent(small), sent(large));
+    sent(direct);
+    let mib = |count: u64| count << 20;
+    assert_eq!(alice.excess(mib(9)), [first[0].1]);
+    // The usual limit of groups does not count for private conversations.
+    let over = alice.store.excess(mib(9), mib(1)).unwrap();
+    let over: Vec<_> = over.iter().map(|holding| holding.hash).collect();
+    assert_eq!(over, [first[0].1, second[0].1, second[1].1]);
+    // The own limit counts for everything.
+    let oldest = [first, second].concat().into_iter().take(5);
+    let oldest: Vec<_> = oldest.map(|(_, hash)| hash).collect();
+    assert_eq!(alice.excess(mib(4)), oldest);
+
+    // What is pinned stays.
+    let target = first[0].0;
+    alice.write(small, Body::Pinned { target, on: true });
+    assert_eq!(alice.excess(mib(9)), [first[1].1]);
+    // One group with room for it is enough.
+    let again = Attachment {
+        hash: first[1].1,
+        ..file("again")
+    };
+    alice.write(large, with_files("", vec![again]));
+    assert_eq!(alice.excess(mib(9)), []);
+    assert_eq!(alice.excess(mib(3)).len(), 6);
+    let over = alice.excess(mib(1));
+    assert_eq!((over.len(), over.contains(&first[0].1)), (8, false));
+}
+
+#[test]
+fn a_large_file_is_only_for_those_who_were_there() {
+    let (mut alice, bob, carol) = (Person::new(), Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id(), carol.id()]);
+    let file = Attachment {
+        is_once: true,
+        ..file("game.zip")
+    };
+    let game = alice.write(chat, with_files("", vec![file.clone()]));
+    let of = AttachmentId {
+        message: game.id(),
+        position: 0,
+    };
+    assert_eq!(alice.store.attached(of).unwrap().unwrap().file, file);
+    let mut note = |peer, standing| {
+        alice.store.set_standing(of, peer, standing).unwrap();
+        let mut standings = alice.store.standings(of).unwrap();
+        standings.sort_by_key(|(peer, _)| *peer != bob.id());
+        standings
+            .into_iter()
+            .map(|(_, standing)| standing)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(note(bob.id(), Standing::Allowed), [Standing::Allowed]);
+    // Carol missed it and asks for it.
+    let both = note(carol.id(), Standing::Asks);
+    assert_eq!(both, [Standing::Allowed, Standing::Asks]);
+    let both = note(bob.id(), Standing::Served);
+    assert_eq!(both, [Standing::Served, Standing::Asks]);
+    let by = |person: &Person, standing| alice.store.standing_by(person.id(), standing).unwrap();
+    assert_eq!(by(&alice, Standing::Asks), [of]);
+    assert_eq!(by(&alice, Standing::Allowed), []);
+    assert_eq!(by(&bob, Standing::Asks), []);
+    alice.write(chat, Body::Deleted { target: game.id() });
+    assert_eq!(alice.store.standings(of).unwrap(), []);
+    // There is nothing left to have an opinion about.
+    alice
+        .store
+        .set_standing(of, bob.id(), Standing::Allowed)
+        .unwrap();
+    assert_eq!(alice.store.standings(of).unwrap(), []);
+}
+
+#[test]
+fn what_an_older_version_could_not_read_appears_after_the_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.db");
+    let (alice, bob) = (Person::new(), Person::new());
+    let mut store = Store::open(&path, alice.id()).unwrap();
+    let chat = store.open_direct(bob.id()).unwrap();
+    let mut write = |body| store.append(&alice.identity, chat, body).unwrap().0;
+    let known = write(with_files("one file", vec![file("a.txt")]));
+    let media = Media::Folder { files: 3 };
+    let folder = Attachment {
+        media,
+        ..file("photos")
+    };
+    let unknown = write(with_files("a whole folder", vec![folder.clone()]));
+    let emoji = "👍".to_owned();
+    let target = unknown.id();
+    let on = true;
+    write(Body::Reacted { target, emoji, on });
+    // That is what version 0.4 would have written.
+    store
+        .db
+        .execute_batch(
+            "DROP TABLE attachment; DROP TABLE content; DROP TABLE standing;
+             UPDATE op SET kind = -2 WHERE n = 2; DELETE FROM message_text WHERE rowid = 2;
+             DELETE FROM reaction; PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    drop(store);
+
+    let store = Store::open(&path, alice.id()).unwrap();
+    let of = |op: &Op| AttachmentId {
+        message: op.id(),
+        position: 0,
+    };
+    assert_eq!(
+        store.attached(of(&known)).unwrap().unwrap().file.name,
+        "a.txt"
+    );
+    assert_eq!(store.attached(of(&unknown)).unwrap().unwrap().file, folder);
+    let entry = store.entry(unknown.id()).unwrap().unwrap();
+    assert_eq!(entry.reactions.len(), 1);
+    assert_eq!(store.search("photos", None, 10).unwrap().len(), 1);
+    assert_eq!(store.timeline(chat, None, 10).unwrap().len(), 2);
+    assert!(store.audit(chat).unwrap().is_whole());
+}

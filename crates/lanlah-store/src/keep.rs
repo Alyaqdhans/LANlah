@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::log::{self, Hole, Place, kind};
-use crate::{Outcome, Result, Store, StoreError, apply, votes};
+use crate::{Outcome, Result, Store, StoreError, apply, files, votes};
 
 /// For how long messages are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -180,7 +180,7 @@ fn forget_view(db: &Connection, row: i64) -> Result<()> {
         .execute([row])?;
     db.prepare_cached("DELETE FROM reaction WHERE message = ?1")?
         .execute([row])?;
-    Ok(())
+    files::detach(db, row)
 }
 
 /// What can be forgotten once it is old enough. Whatever says who is in a group and what its

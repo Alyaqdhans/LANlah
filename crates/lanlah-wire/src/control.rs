@@ -308,6 +308,18 @@ pub enum Control {
         /// What they have of it.
         parts: Held,
     },
+    /// The sender has missed a large file and would like to have it. The receiver has sent
+    /// it and decides.
+    Ask(AttachmentId),
+    /// Who may have a large file at the moment. Its author tells everybody on this list, so
+    /// that they can hand parts of it to each other, and whoever is not on it any more or has
+    /// asked in vain.
+    Allow {
+        /// The file.
+        of: AttachmentId,
+        /// Everybody who may have it.
+        peers: Vec<PeerId>,
+    },
 }
 
 /// Strips control characters, trims and shortens user-provided text.
