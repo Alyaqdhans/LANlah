@@ -131,7 +131,7 @@ LANlah takes the short way.
 - The installer has 13 MB. While nothing happens, LANlah uses no processor time.
 - One program, no browser inside, no service in the background, nothing that reports home.
 
-Next come [a live view of your connections and all of Markdown](https://github.com/Alyaqdhans/LANlah/milestone/7), then [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
+Next come [a live view of your connections and all of Markdown](https://github.com/Alyaqdhans/LANlah/milestone/7), then [groups with a history that nobody can change](https://github.com/Alyaqdhans/LANlah/milestone/8), then [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
 
 ## What it looks like
 
@@ -522,8 +522,9 @@ Before a version is published, every package is built, installed, started and re
 | [0.2.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.1) | RPM and MSI packages | Released |
 | [0.3.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.0) | Screen sharing | **Released, the latest** |
 | [0.3.1](https://github.com/Alyaqdhans/LANlah/milestone/7) | See live how connections are doing. Write with all of Markdown | Being built |
-| [0.4.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | Files and folders of any size, from several people at once. Pictures in the chat | Begun |
-| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | Notifications, tray icon, keys that work everywhere, news about new versions, taking your identity along | Planned |
+| [0.4.0](https://github.com/Alyaqdhans/LANlah/milestone/8) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | Planned |
+| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | Files and folders of any size, from several people at once. Pictures in the chat. Limits, so that no disk is ever full | Begun |
+| [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | Notifications, tray icon, keys that work everywhere, news about new versions, taking your identity along | Planned |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) tracks every single step, and [the changes](CHANGELOG.md) list what is new in each version.
 
