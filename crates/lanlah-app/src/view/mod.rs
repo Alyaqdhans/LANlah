@@ -5,6 +5,7 @@
 
 mod connections;
 mod conversation;
+mod desktop;
 mod details;
 mod dialogs;
 mod file;

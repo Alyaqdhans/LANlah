@@ -59,7 +59,15 @@ fn main() -> ExitCode {
 }
 
 fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
-    let lock = claim(&paths, options.follows)?;
+    let lock = match claim(&paths, options.follows) {
+        // The user was faster than the system.
+        Err(StartError::AlreadyRunning) if options.is_hidden => return Ok(()),
+        // Whoever starts it once more wants to see its window.
+        Err(StartError::AlreadyRunning) if lanlah_desktop::knock(paths.data()).is_ok() => {
+            return Ok(());
+        }
+        lock => lock?,
+    };
     logging::start(&paths.logs())?;
     tracing::info!(VERSION, os = std::env::consts::OS, "starting");
 

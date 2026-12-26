@@ -60,6 +60,37 @@ impl Access {
     }
 }
 
+/// What the user wants to be told about a conversation while they do something else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Interest {
+    /// Everything that happens there.
+    #[default]
+    Everything,
+    /// Only what is meant for them, such as answers to what they have written.
+    Personal,
+    /// Nothing at all.
+    Nothing,
+}
+
+impl Interest {
+    /// Older versions only know whether it is zero.
+    pub(crate) const fn to_raw(self) -> i64 {
+        match self {
+            Self::Everything => 0,
+            Self::Nothing => 1,
+            Self::Personal => 2,
+        }
+    }
+
+    const fn from_raw(raw: i64) -> Self {
+        match raw {
+            0 => Self::Everything,
+            2 => Self::Personal,
+            _ => Self::Nothing,
+        }
+    }
+}
+
 /// The newest thing said in a conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview {
@@ -77,10 +108,6 @@ pub struct Preview {
 
 /// A conversation as listed in the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "they do not depend on each other"
-)]
 pub struct Conversation {
     /// Its identifier.
     pub id: ConversationId,
@@ -97,8 +124,8 @@ pub struct Conversation {
     pub unread: u32,
     /// How far this user has read.
     pub read_up_to: Timestamp,
-    /// Whether notifications are silenced.
-    pub muted: bool,
+    /// What the user wants to be told about it.
+    pub interest: Interest,
     /// Whether it is hidden from the list.
     pub hidden: bool,
     /// When something last happened, for sorting.
@@ -293,7 +320,7 @@ impl Store {
             String,
             i64,
             i64,
-            bool,
+            i64,
             bool,
             i64,
             i64,
@@ -317,7 +344,7 @@ impl Store {
             emblem,
             active,
             read_up_to,
-            muted,
+            interest,
             hidden,
             created,
             cleared,
@@ -363,7 +390,7 @@ impl Store {
             preview: self.preview(row, cleared)?,
             unread,
             read_up_to: Timestamp::from_raw(read_up_to as u64),
-            muted,
+            interest: Interest::from_raw(interest),
             hidden,
             latest: Timestamp::from_raw(active.max(created) as u64),
             has_forgotten: self.has_forgotten(row)?,

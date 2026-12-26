@@ -76,6 +76,71 @@ phrases! {
     YourNameHint: "What should people call you?", "بماذا يناديك الآخرون؟";
     GetStarted: "Start", "ابدأ";
 
+    // The icon next to the clock
+    OpenLanlah: "Open LANlah", "فتح LANlah";
+    QuitLanlah: "Quit LANlah", "إنهاء LANlah";
+    HowYouAppear: "How you appear", "كيف تظهر للآخرين";
+    StaysTitle: "LANlah is still running", "ما زال LANlah يعمل";
+    StaysText: "Messages and calls still reach you. The icon next to the clock opens the window again.",
+        "ما زالت الرسائل والمكالمات تصلك. الأيقونة بجانب الساعة تفتح النافذة من جديد.";
+    StaysTextInBar: "Messages and calls still reach you. The icon in the menu bar opens the window again.",
+        "ما زالت الرسائل والمكالمات تصلك. الأيقونة في شريط القوائم تفتح النافذة من جديد.";
+    StaysTextWithoutIcon: "Messages and calls still reach you. Start LANlah again to see its window.",
+        "ما زالت الرسائل والمكالمات تصلك. شغّل LANlah من جديد لرؤية نافذته.";
+
+    // Notices
+    PageNotices: "Notifications", "الإشعارات";
+    VoiceBegan: "In the voice: {a}", "في المحادثة الصوتية: {a}";
+    InterestPersonal: "What is meant for me", "ما يخصني";
+    InterestPersonalHint: "Answers to you, votes, and messages with your name in them",
+        "الردود عليك والتصويتات والرسائل التي فيها اسمك";
+    NoticesHint: "They come from your system, and only while LANlah is not in front. In “Do not disturb”, there are none.",
+        "تأتي من نظامك، وفقط عندما لا يكون LANlah في المقدمة. ولا يظهر شيء منها في وضع «عدم الإزعاج».";
+    NoticeMessagesHint: "Every conversation can have a choice of its own, in its details",
+        "لكل محادثة خيارها الخاص، تجده في تفاصيلها";
+    NoticeWording: "What they show", "ما يظهر فيها";
+    WordingEverything: "Name and text", "الاسم والنص";
+    WordingSender: "Name", "الاسم";
+    WordingNothing: "Neither", "لا هذا ولا ذاك";
+    NoticeCalls: "Calls", "المكالمات";
+    NoticeCallsHint: "You can answer or decline right there", "يمكنك الرد أو الرفض من الإشعار نفسه";
+    NoticeVoices: "Voices in groups", "المحادثات الصوتية في المجموعات";
+    NoticeVoicesHint: "When somebody is the first one there", "عندما يدخلها أول شخص";
+    NoticeOthers: "Everything else", "ما عدا ذلك";
+    NoticeOthersHint: "Files that were saved or asked for, votes that are over, and trouble",
+        "ملفات حُفظت أو طُلبت، وتصويتات انتهت، ومشكلات";
+    NoticeSound: "With a sound", "مع صوت";
+    NoticeSoundHint: "The one that your system uses for messages. Calls always ring.",
+        "الصوت الذي يستخدمه نظامك للرسائل. والمكالمات ترن دائمًا.";
+    NoticeTrialTitle: "See one", "مشاهدة إشعار";
+    NoticeTrialHint: "If nothing shows up, look into the settings of your system.",
+        "إن لم يظهر شيء، فراجع إعدادات نظامك.";
+    ShowNotice: "Show", "إظهار";
+    NoticeTrial: "This is what it looks like when something arrives.", "هكذا يبدو الأمر عندما يصلك شيء.";
+
+    // The desktop
+    PageDesktop: "Desktop", "سطح المكتب";
+    WindowTitle: "Window", "النافذة";
+    WhenClosed: "When it is closed", "عند إغلاقها";
+    WhenClosedHint: "Messages, calls, voices and files can go on without it",
+        "يمكن أن تستمر الرسائل والمكالمات والأصوات والملفات من دونها";
+    GoesOn: "Go on", "الاستمرار";
+    QuitsToo: "Quit", "الإنهاء";
+    IconAtClock: "Icon next to the clock", "أيقونة بجانب الساعة";
+    IconInBar: "Icon in the menu bar", "أيقونة في شريط القوائم";
+    IconHint: "Lights up when something is new, swings while you are in a voice, and has a menu for everything that needs no window",
+        "تضيء عند وصول جديد، وتتموّج أثناء المحادثة الصوتية، وفيها قائمة بكل ما لا يحتاج إلى نافذة";
+    IconHasNoPlace: "This desktop has no place for it. On GNOME, the extension AppIndicator makes one.",
+        "لا مكان لها في سطح المكتب هذا. في GNOME توفره إضافة AppIndicator.";
+    StartTitle: "Start", "البدء";
+    Autostart: "Start together with the computer", "البدء مع تشغيل الجهاز";
+    AutostartHint: "Then nothing is missed because nobody has thought of opening LANlah",
+        "حتى لا يفوتك شيء لأنك نسيت فتح LANlah";
+    StartHidden: "Without the window", "دون النافذة";
+    StartHiddenHint: "Only the icon is there at first", "تظهر الأيقونة وحدها في البداية";
+    AutostartFailed: "The system does not allow LANlah to start by itself",
+        "لا يسمح النظام لـ LANlah بأن يبدأ من تلقاء نفسه";
+
     // Home
     OnTheLineNow: "on the line right now", "على الخط الآن";
     NobodyNearby: "Nobody else is on the line yet", "لا أحد غيرك على الخط بعد";

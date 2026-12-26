@@ -7,7 +7,7 @@ use jiff::ZonedDateTime;
 use lanlah_engine::settings::Backend;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::{Content, Kind, Person};
+use lanlah_engine::{Content, Interest, Kind, Person};
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
@@ -93,6 +93,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Versions(message) => vec![keeping::versions(app, *message)],
         Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
         Menu::Keep(conversation) => keeping::times(app, *conversation),
+        Menu::Interest(conversation) => interest(app, *conversation),
         Menu::Files(conversation) => filing::menu(app, *conversation),
         Menu::Backend => backends(app),
         Menu::Connections => vec![connections::all(app)],
@@ -354,6 +355,31 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
         Kind::Group { .. } if info.joined => items.push(details::leave(info).in_menu(ui)),
         Kind::Group { .. } => {}
     }
+    items
+}
+
+/// What the user wants to be told about a group.
+fn interest(app: &App, id: ConversationId) -> Items<'_> {
+    let ui = &app.ui;
+    let now = app.chats.get(&id).map(|chat| chat.info.interest);
+    let choices = [Interest::Everything, Interest::Personal, Interest::Nothing];
+    let mut items: Items<'_> = choices
+        .into_iter()
+        .map(|interest| {
+            let label = ui.say(details::interest_phrase(interest));
+            let message = Message::SetInterest(id, interest);
+            option(ui, label, now == Some(interest), message)
+        })
+        .collect();
+    let hint = ui.paragraph(
+        ui.say(Phrase::InterestPersonalHint),
+        size::SMALL,
+        ui.colors.muted,
+    );
+    items.insert(
+        2,
+        container(hint).padding(ui.pad(0.0, 16.0, 8.0, 50.0)).into(),
+    );
     items
 }
 

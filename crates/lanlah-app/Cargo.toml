@@ -36,14 +36,17 @@ iced = { workspace = true, features = [
 ] }
 iced_wgpu = { workspace = true, features = ["default", "web-colors"] }
 jiff.workspace = true
+lanlah-desktop.workspace = true
 lanlah-engine.workspace = true
 lanlah-shield.workspace = true
 lexopt.workspace = true
 mimalloc.workspace = true
 opener.workspace = true
 rfd.workspace = true
+serde.workspace = true
 sys-locale.workspace = true
 tokio.workspace = true
+toml.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true

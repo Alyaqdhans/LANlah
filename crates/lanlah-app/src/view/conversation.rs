@@ -9,7 +9,7 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Kind, Progress};
 
 use super::{INDENT, conversation_letter, details, field, file, post, show, sidebar, text, voice};
-use crate::app::chat::{Chat, Post, Preview, Purpose, Row};
+use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files};
 use crate::ui::block::Block;
 use crate::ui::controls::{Side, icon_button, raised, tip, word};
@@ -640,7 +640,7 @@ fn banner<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
     let excerpt = chat.post(id).map(|post| {
         let files = post.attachments().iter();
         let files: Vec<String> = files.map(|file| file.name.clone()).collect();
-        post::gist(ui, post.text().unwrap_or_default(), &files)
+        gist(ui.lang, post.text().unwrap_or_default(), &files)
     });
     let cancel = icon_button(ui, icons::X, 32.0).on_press(Message::Talk(Talk::JustSay));
     let row = ui

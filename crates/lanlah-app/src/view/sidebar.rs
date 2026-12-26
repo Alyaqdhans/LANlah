@@ -8,14 +8,13 @@ use iced::Fill;
 use iced::widget::{Column, container};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Content, Entry, Kind, Person};
+use lanlah_engine::{Content, Entry, Interest, Kind, Person};
 
-use super::post::gist;
 use super::{
     COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, standing,
     voice,
 };
-use crate::app::chat::{self, Chat};
+use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
 use crate::app::{App, FieldName, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, tip};
@@ -255,7 +254,7 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
 fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let info = &chat.info;
-    let is_loud = info.unread > 0 && !info.muted;
+    let is_loud = info.unread > 0 && chat.is_wanted();
     let is_somebody_writing = !chat.writers().is_empty();
     let text = if let Some(progress) = &chat.catching_up {
         let share = progress.done * 100 / progress.total.max(1);
@@ -282,7 +281,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         if talks {
             parts.text = String::new();
             parts.end = Some(voice::gathering(app, id));
-        } else if info.muted {
+        } else if info.interest == Interest::Nothing {
             parts.end = Some(icons::BELL_OFF.view(15.0, ui.colors.muted).into());
         }
         quiet(app, parts)
@@ -377,7 +376,7 @@ fn summary(app: &App, chat: &Chat) -> String {
     if preview.rule.is_some() {
         return ui.say(Phrase::VoteBegan).to_owned();
     }
-    let text = gist(ui, &preview.text, &preview.files);
+    let text = gist(ui.lang, &preview.text, &preview.files);
     if preview.author == app.me {
         i18n::attribute(ui.lang, ui.say(Phrase::You), &text)
     } else if app.is_blocked(preview.author) {
@@ -461,7 +460,7 @@ fn hit<'a>(app: &'a App, entry: &Entry, now: &ZonedDateTime) -> Option<Element<'
     };
     // Something may only have been found because of the name of a file.
     let files: Vec<String> = attachments.iter().map(|file| file.name.clone()).collect();
-    let text = gist(ui, text, &files);
+    let text = gist(ui.lang, text, &files);
     let time = i18n::short_time(ui.lang, ui.clock, &i18n::local(entry.time), now);
     let first = ui
         .row([

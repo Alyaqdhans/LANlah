@@ -25,6 +25,9 @@
 //! drop FILE         let it go there
 //! paste FILE        paste a picture, whatever is in the clipboard
 //! switch            go on with the other window, which shows something, or go back
+//! close             press what closes the window
+//! touch NAME        choose something from the menu of the icon, for instance open or quit
+//! notice open       press the latest notice (also: press BUTTON, reply TEXT)
 //! windows           leave out everything until `end` if there can be only one window
 //! quit              close the window
 //! ```
@@ -86,6 +89,10 @@ pub(crate) enum Order {
     Away(Option<u64>),
     /// Milliseconds that the clock of this computer is said to be ahead.
     Clock(i64),
+    /// What somebody chooses in the menu of the icon.
+    Touch(app::desktop::Choice),
+    /// What they do with the latest notice.
+    Notice(String),
     Resize(Size),
     Quit,
 }
@@ -104,6 +111,28 @@ pub(crate) fn start() {
             render::redraw();
         }
     });
+}
+
+/// What comes next while there is no window that could do it. Whatever needs one is left out.
+pub(crate) fn next_order() -> Option<Order> {
+    static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+    let mut until = UNTIL.lock().unwrap_or_else(PoisonError::into_inner);
+    if until.is_some_and(|until| Instant::now() < until) {
+        return None;
+    }
+    *until = None;
+    match steps_mut(VecDeque::pop_front)? {
+        Step::Order(order) => Some(order),
+        Step::Wait(duration) => {
+            *until = Some(Instant::now() + duration);
+            None
+        }
+        step => {
+            tracing::error!(?step, "there is no window for that");
+            None
+        }
+    }
 }
 
 /// So many pictures of the open conversation are here.
@@ -264,6 +293,13 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             vec![Step::Order(Order::Away(percent))]
         }
         "clock" => vec![Step::Order(Order::Clock(rest.parse().ok()?))],
+        "close" => vec![Step::Input(Event::Window(window::Event::CloseRequested))],
+        "touch" => {
+            let mut all = app::desktop::Choice::ALL.into_iter();
+            let (choice, _) = all.find(|(_, name)| *name == rest)?;
+            vec![Step::Order(Order::Touch(choice))]
+        }
+        "notice" => vec![Step::Order(Order::Notice(rest.to_owned()))],
         "quit" => vec![Step::Order(Order::Quit)],
         _ => return None,
     })

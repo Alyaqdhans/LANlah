@@ -25,6 +25,8 @@ pub struct Settings {
     pub appearance: Appearance,
     /// How conversations behave.
     pub chat: Chat,
+    /// What the user is told about while they do something else.
+    pub notices: Notices,
     /// How voices are recorded and played.
     pub voice: Voice,
     /// How good it is what others see of the own screen.
@@ -37,6 +39,8 @@ pub struct Settings {
     pub network: Network,
     /// What is kept on this computer.
     pub storage: Storage,
+    /// How LANlah gets along with the rest of the desktop.
+    pub desktop: Desktop,
 }
 
 /// How the user presents themselves.
@@ -216,6 +220,75 @@ impl Default for Chat {
             read_receipts: true,
             typing_notices: true,
             controls: false,
+        }
+    }
+}
+
+/// How much a notification says about a message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Wording {
+    /// Who has written it, and what it says.
+    #[default]
+    Everything,
+    /// Who has written it.
+    Sender,
+    /// That there is one.
+    Nothing,
+}
+
+/// What the user is told about while they do something else.
+#[expect(clippy::struct_excessive_bools, reason = "every one is a switch")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notices {
+    /// Somebody has written something.
+    pub messages: bool,
+    /// Somebody calls, or has called in vain.
+    pub calls: bool,
+    /// Somebody is the first one in the voice of a group.
+    pub voices: bool,
+    /// Files were saved or asked for, a vote is over, or there is trouble.
+    pub others: bool,
+    /// How much they say about a message.
+    pub wording: Wording,
+    /// Whether they can be heard as well.
+    pub sound: bool,
+}
+
+impl Default for Notices {
+    fn default() -> Self {
+        Self {
+            messages: true,
+            calls: true,
+            voices: true,
+            others: true,
+            wording: Wording::default(),
+            sound: true,
+        }
+    }
+}
+
+/// How LANlah gets along with the rest of the desktop.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Desktop {
+    /// Whether everything goes on when the window is closed, or `None` to do that wherever
+    /// there is an icon to come back with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stays: Option<bool>,
+    /// Whether there is an icon next to the clock.
+    pub icon: bool,
+    /// Whether there is no window at first when LANlah starts together with the computer.
+    pub hidden: bool,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            stays: None,
+            icon: true,
+            hidden: true,
         }
     }
 }
@@ -646,12 +719,14 @@ impl Settings {
             profile: table(&mut root, "profile", &mut is_damaged),
             appearance: table(&mut root, "appearance", &mut is_damaged),
             chat: table(&mut root, "chat", &mut is_damaged),
+            notices: table(&mut root, "notices", &mut is_damaged),
             voice: table(&mut root, "voice", &mut is_damaged),
             show: table(&mut root, "show", &mut is_damaged),
             files: table(&mut root, "files", &mut is_damaged),
             graphics: table(&mut root, "graphics", &mut is_damaged),
             network: table(&mut root, "network", &mut is_damaged),
             storage: table(&mut root, "storage", &mut is_damaged),
+            desktop: table(&mut root, "desktop", &mut is_damaged),
         };
         let scales = Appearance::SCALES;
         settings.appearance.scale = settings
@@ -697,6 +772,8 @@ mod tests {
         settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
         settings.storage.keep = Some(Keep::Days(90));
+        settings.notices.wording = Wording::Sender;
+        settings.desktop.stays = Some(false);
         settings.files.folder = Some(PathBuf::from("D:/from friends"));
         settings.files.fetch = Fetch::Pictures;
         settings.network.manual.push("26.1.2.3".to_owned());

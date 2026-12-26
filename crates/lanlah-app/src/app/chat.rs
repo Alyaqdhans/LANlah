@@ -11,11 +11,11 @@ use iced::time::Instant;
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::{OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, MAX_TEXT, Timestamp};
-use lanlah_engine::{Audit, Content, Conversation, Entry, Insight, Part, Progress};
+use lanlah_engine::{Audit, Content, Conversation, Entry, Insight, Interest, Part, Progress};
 
 use super::files::{Attached, Outgoing};
 use crate::ui::field::Draft;
-use crate::ui::i18n;
+use crate::ui::i18n::{self, Lang};
 use crate::ui::list::{self, Key, Sight, Target};
 use crate::ui::markup::{self, Block};
 
@@ -73,6 +73,16 @@ impl Post {
 
     fn order(&self) -> (Timestamp, OpId) {
         (self.entry.place, self.entry.id)
+    }
+}
+
+/// What a message says in a few words. If that is nothing, what was sent along is called.
+pub(crate) fn gist(lang: Lang, text: &str, files: &[String]) -> String {
+    let text = markup::plain(text);
+    if text.is_empty() && !files.is_empty() {
+        i18n::list(lang, files)
+    } else {
+        text
     }
 }
 
@@ -148,6 +158,10 @@ pub(crate) enum Row {
 }
 
 /// One conversation.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 #[derive(Debug)]
 pub(crate) struct Chat {
     pub(crate) info: Conversation,
@@ -190,6 +204,8 @@ pub(crate) struct Chat {
     /// How it is kept, as soon as somebody wants to know.
     pub(crate) insight: Option<Insight>,
     pub(crate) check: Option<Check>,
+    /// Whether something of what is unread is meant for the user in particular.
+    pub(crate) is_meant: bool,
 }
 
 impl Chat {
@@ -219,6 +235,7 @@ impl Chat {
             told_typing: None,
             insight: None,
             check: None,
+            is_meant: false,
         }
     }
 
@@ -309,8 +326,18 @@ impl Chat {
         }
     }
 
+    /// Whether the user wants to know about what they have not read.
+    pub(crate) const fn is_wanted(&self) -> bool {
+        match self.info.interest {
+            Interest::Everything => true,
+            Interest::Personal => self.is_meant,
+            Interest::Nothing => false,
+        }
+    }
+
     /// What is known about the conversation has changed.
     pub(crate) fn update(&mut self, info: Conversation, me: PeerId) {
+        self.is_meant &= info.unread > 0;
         self.info = info;
         self.count_news(me);
     }
@@ -761,7 +788,7 @@ mod tests {
             preview: None,
             unread,
             read_up_to: Timestamp::from_millis(NOON + 5 * 60_000),
-            muted: false,
+            interest: Interest::Everything,
             hidden: false,
             latest: Timestamp::default(),
             has_forgotten: false,

@@ -91,13 +91,14 @@ pub(super) fn rows<'a>(app: &'a App, chat: &Chat) -> [Element<'a, Message>; 3] {
     ]
 }
 
-fn value<'a>(ui: &Ui, text: String) -> Element<'a, Message> {
+/// What applies at the moment, at the end of a row.
+pub(super) fn value<'a>(ui: &Ui, text: String) -> Element<'a, Message> {
     let line = Line::new(text).size(size::SMALL + 0.5);
     line.color(ui.colors.muted).into()
 }
 
 /// A row that leads to a menu and says the most important thing in it.
-fn row<'a>(
+pub(super) fn row<'a>(
     app: &'a App,
     icon: Icon,
     label: Phrase,

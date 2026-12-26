@@ -45,6 +45,7 @@ pub(crate) mod row;
 pub(crate) mod screens;
 pub(crate) mod shaped;
 pub(crate) mod showcase;
+pub(crate) mod sign;
 pub(crate) mod slider;
 pub(crate) mod stage;
 pub(crate) mod switchboard;

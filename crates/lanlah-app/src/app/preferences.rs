@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use lanlah_engine::settings::{
     Activation, Adapter, Appearance, Backend, Clock, Density, Fetch, Focus, Key, Language, Noise,
-    Settings, Sheet, Theme, Wire,
+    Settings, Sheet, Theme, Wire, Wording,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
@@ -20,26 +20,30 @@ pub(crate) enum Page {
     Profile,
     Appearance,
     Chat,
+    Notices,
     Files,
     Voice,
     Show,
     Graphics,
     Network,
     Storage,
+    Desktop,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
+        Self::Notices,
         Self::Files,
         Self::Voice,
         Self::Show,
         Self::Graphics,
         Self::Network,
         Self::Storage,
+        Self::Desktop,
         Self::About,
     ];
 
@@ -48,12 +52,14 @@ impl Page {
             Self::Profile => Phrase::PageProfile,
             Self::Appearance => Phrase::PageAppearance,
             Self::Chat => Phrase::PageChat,
+            Self::Notices => Phrase::PageNotices,
             Self::Files => Phrase::TrafficFiles,
             Self::Voice => Phrase::PageVoice,
             Self::Show => Phrase::PageShow,
             Self::Graphics => Phrase::PageGraphics,
             Self::Network => Phrase::PageNetwork,
             Self::Storage => Phrase::PageStorage,
+            Self::Desktop => Phrase::PageDesktop,
             Self::About => Phrase::PageAbout,
         }
     }
@@ -84,6 +90,8 @@ pub(crate) enum Action {
     AdaptersFound(Vec<Gpu>),
     AddAddress,
     SavePorts,
+    /// Shows what a notice looks like.
+    TryNotice,
 }
 
 /// A setting gets another value.
@@ -101,6 +109,18 @@ pub(crate) enum Change {
     ReadReceipts(bool),
     TypingNotices(bool),
     Controls(bool),
+    NoticeMessages(bool),
+    NoticeCalls(bool),
+    NoticeVoices(bool),
+    NoticeOthers(bool),
+    NoticeSound(bool),
+    Wording(Wording),
+    /// Whether everything goes on when the window is closed.
+    Stays(bool),
+    Icon(bool),
+    /// Whether LANlah starts together with the computer. Only the system remembers that.
+    Autostart(bool),
+    StartHidden(bool),
     Microphone(Option<String>),
     Speakers(Option<String>),
     /// In percent.
@@ -174,6 +194,16 @@ impl Change {
             Self::ReadReceipts(on) => settings.chat.read_receipts = on,
             Self::TypingNotices(on) => settings.chat.typing_notices = on,
             Self::Controls(on) => settings.chat.controls = on,
+            Self::NoticeMessages(on) => settings.notices.messages = on,
+            Self::NoticeCalls(on) => settings.notices.calls = on,
+            Self::NoticeVoices(on) => settings.notices.voices = on,
+            Self::NoticeOthers(on) => settings.notices.others = on,
+            Self::NoticeSound(on) => settings.notices.sound = on,
+            Self::Wording(wording) => settings.notices.wording = wording,
+            Self::Stays(stays) => settings.desktop.stays = Some(stays),
+            Self::Icon(on) => settings.desktop.icon = on,
+            Self::Autostart(_) => {}
+            Self::StartHidden(on) => settings.desktop.hidden = on,
             Self::Microphone(device) => settings.voice.microphone = device,
             Self::Speakers(device) => settings.voice.speakers = device,
             Self::Gain(percent) => settings.voice.gain = percent,

@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
-use lanlah_store::{Access, Change, Entry, Kind, PeerPreferences, PeerRecord};
+use lanlah_store::{Access, Change, Entry, Interest, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
 use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Contact, Control, Hello, Participation};
@@ -499,8 +499,8 @@ impl Actor {
                 });
             }
             Command::MarkRead(conversation, up_to) => self.mark_read(conversation, up_to)?,
-            Command::SetMuted(conversation, muted) => {
-                self.store.set_muted(conversation, muted)?;
+            Command::SetInterest(conversation, interest) => {
+                self.store.set_interest(conversation, interest)?;
                 self.show_conversation(conversation)?;
             }
             Command::Clear(conversation) => {
@@ -799,7 +799,7 @@ impl Actor {
             || self
                 .store
                 .conversation(ConversationId::direct(self.me, peer))?
-                .is_some_and(|conversation| conversation.muted);
+                .is_some_and(|conversation| conversation.interest == Interest::Nothing);
         let outcomes = self.voices.moved(link, allowed, is_quiet);
         if !self.voices.is_with(peer) {
             self.theatre.seat(link, None);

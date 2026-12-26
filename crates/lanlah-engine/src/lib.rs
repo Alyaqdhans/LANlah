@@ -38,8 +38,8 @@ pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Troubl
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
 pub use lanlah_store::{
-    Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Keep, Kind, Knot, Original, Outcome,
-    PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Standing, Usage, Version,
+    Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep, Kind, Knot, Original,
+    Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Standing, Usage, Version,
     Whereabouts,
 };
 pub use lanlah_video::{

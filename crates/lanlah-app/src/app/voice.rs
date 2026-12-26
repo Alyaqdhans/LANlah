@@ -283,11 +283,12 @@ impl App {
                     state.receptions.clear();
                     state.ears.close();
                 }
-                let before = state.place();
-                state.voices = *voices;
-                if state.place() != before {
+                let place = state.place();
+                let before = std::mem::replace(&mut state.voices, *voices);
+                if state.place() != place {
                     state.since = state.place().map(|_| Instant::now());
                 }
+                self.note_voices(&before);
                 if is_called && !self.is_focused {
                     let urgent = Some(UserAttention::Critical);
                     return Ok(window::request_user_attention(self.window, urgent));

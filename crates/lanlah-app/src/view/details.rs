@@ -6,7 +6,7 @@ use std::time::Duration;
 use iced::Fill;
 use iced::widget::{Column, Space, container};
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Conversation, Kind, Person};
+use lanlah_engine::{Conversation, Interest, Kind, Person};
 
 use super::{COLUMN, Deed, connections, keeping, listed, network_label, standing};
 use crate::app::chat::Chat;
@@ -131,12 +131,36 @@ pub(super) fn favorite(person: &Person) -> Deed {
 
 /// Silences a conversation, or not any more.
 pub(super) fn mute(info: &Conversation) -> Deed {
-    let (icon, phrase) = if info.muted {
-        (icons::BELL, Phrase::Unmute)
+    let (icon, phrase, interest) = if info.interest == Interest::Nothing {
+        (icons::BELL, Phrase::Unmute, Interest::Everything)
     } else {
-        (icons::BELL_OFF, Phrase::Mute)
+        (icons::BELL_OFF, Phrase::Mute, Interest::Nothing)
     };
-    Deed::new(icon, phrase, Message::SetMuted(info.id, !info.muted))
+    Deed::new(icon, phrase, Message::SetInterest(info.id, interest))
+}
+
+/// What the user wants to be told about a group.
+fn interest<'a>(app: &'a App, info: &Conversation) -> Element<'a, Message> {
+    let icon = if info.interest == Interest::Nothing {
+        icons::BELL_OFF
+    } else {
+        icons::BELL
+    };
+    let value = keeping::value(
+        &app.ui,
+        app.ui.say(interest_phrase(info.interest)).to_owned(),
+    );
+    let menu = Menu::Interest(info.id);
+    keeping::row(app, icon, Phrase::PageNotices, Some(value), menu)
+}
+
+/// What somebody wants to be told, in a few words.
+pub(super) const fn interest_phrase(interest: Interest) -> Phrase {
+    match interest {
+        Interest::Everything => Phrase::FetchEverything,
+        Interest::Personal => Phrase::InterestPersonal,
+        Interest::Nothing => Phrase::FetchNothing,
+    }
 }
 
 /// Asks whether to forget all messages.
@@ -180,7 +204,7 @@ fn group<'a>(app: &'a App, chat: &Chat, owner: PeerId) -> Content<'a> {
     }
     content = content
         .push(pinned(app))
-        .push(mute(info).in_list(ui))
+        .push(interest(app, info))
         .push(Space::new().height(8.0));
 
     let mut members: Vec<PeerId> = info.members.clone();

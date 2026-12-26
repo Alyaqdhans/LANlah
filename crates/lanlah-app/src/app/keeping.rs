@@ -180,7 +180,11 @@ impl App {
                     if is_open && chat.catching_up.is_none() && progress.is_some() {
                         chat.expect_news();
                     }
+                    let is_over = chat.catching_up.is_some() && progress.is_none();
                     chat.catching_up = progress;
+                    if is_over && chat.info.unread > 0 {
+                        return Ok(self.expect_notice(conversation));
+                    }
                 }
             }
             Event::Insight(insight) => {

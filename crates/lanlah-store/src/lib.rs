@@ -41,7 +41,8 @@ pub use crate::files::{Attached, Holding, Sought, Standing, Whereabouts};
 pub use crate::keep::{Keep, Pruned, Usage};
 pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::view::{
-    Access, Content, Conversation, Entry, Kind, Original, Preview, Quote, Reaction, Version,
+    Access, Content, Conversation, Entry, Interest, Kind, Original, Preview, Quote, Reaction,
+    Version,
 };
 pub use crate::votes::{Outcome, Proposal, Rules};
 
@@ -541,15 +542,15 @@ impl Store {
         Ok(())
     }
 
-    /// Silences or unsilences notifications of a conversation.
+    /// Remembers what the user wants to be told about a conversation.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be written.
-    pub fn set_muted(&mut self, conversation: ConversationId, muted: bool) -> Result<()> {
+    pub fn set_interest(&mut self, conversation: ConversationId, interest: Interest) -> Result<()> {
         self.db.execute(
             "UPDATE conversation SET muted = ?2 WHERE id = ?1",
-            params![conversation.as_bytes(), muted],
+            params![conversation.as_bytes(), interest.to_raw()],
         )?;
         Ok(())
     }

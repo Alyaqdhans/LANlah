@@ -8,7 +8,7 @@ use lanlah_engine::{Content, Quote, Reaction};
 
 use super::text::Hand;
 use super::{INDENT, file, proposal};
-use crate::app::chat::{Chat, Post};
+use crate::app::chat::{Chat, Post, gist};
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::floating::Place as Spot;
@@ -17,12 +17,11 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::markup;
 use crate::ui::switchboard::EDGE;
 use crate::ui::theme::{EMOJI, LOUD, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::THIN;
-use crate::ui::{Element, Ui, filled, icons};
+use crate::ui::{Element, filled, icons};
 
 /// Reactions offered right away.
 pub(super) const QUICK: [&str; 3] = ["👍", "❤️", "😂"];
@@ -222,16 +221,6 @@ fn aside(app: &App, phrase: Phrase) -> Element<'_, Message> {
     .into()
 }
 
-/// What a message says in a few words. If that is nothing, what was sent along is called.
-pub(super) fn gist(ui: &Ui, text: &str, files: &[String]) -> String {
-    let text = markup::plain(text);
-    match files {
-        [] => text,
-        _ if !text.trim().is_empty() => text,
-        files => i18n::list(ui.lang, files),
-    }
-}
-
 /// The message this one answers.
 fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
     let ui = &app.ui;
@@ -263,7 +252,7 @@ fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
                 .font(MEDIUM)
                 .color(colors.muted)
                 .into(),
-            Line::new(gist(ui, &original.text, &original.files))
+            Line::new(gist(ui.lang, &original.text, &original.files))
                 .size(small)
                 .color(colors.muted)
                 .into(),
