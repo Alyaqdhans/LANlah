@@ -124,7 +124,7 @@ fn pinned_messages_stay_with_everything_about_them() {
     assert!(alice.store.audit(chat).unwrap().is_whole());
 }
 
-fn in_days(days: u64) -> Timestamp {
+pub(super) fn in_days(days: u64) -> Timestamp {
     Timestamp::from_millis(Timestamp::now().as_millis() + days * DAY)
 }
 
@@ -219,7 +219,8 @@ fn whoever_still_has_it_fills_the_hole() {
     let row = log::conversation_row(&alice.store.db, chat)
         .unwrap()
         .unwrap();
-    crate::keep::forget(&alice.store.db, row, Timestamp::now(), 100).unwrap();
+    // Several messages in the same millisecond reach a little into the next one.
+    crate::keep::forget(&alice.store.db, row, in_days(1), 100).unwrap();
     assert_eq!(alice.texts(chat), [""; 0]);
     carol.pull(&alice, chat);
     let holes = carol.store.holes(chat).unwrap();
