@@ -47,6 +47,19 @@ struct Hang {
     is_up: bool,
 }
 
+impl Hang {
+    /// The same for a dialog. The next step is a block at the free end of its line, so the
+    /// line begins where reading does. If there is no room below, it moves up instead of
+    /// opening upwards.
+    const fn of_dialog(self, rtl: bool) -> Self {
+        Self {
+            is_right: rtl,
+            is_up: false,
+            ..self
+        }
+    }
+}
+
 impl Place {
     /// Finds a place inside the window.
     fn hang(self, content: Size, window: Size, rtl: bool) -> Hang {
@@ -254,8 +267,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         };
         state.hang = place.hang(node.size(), window, self.rtl);
         if self.place == Place::Pointer {
-            // Tall things move up instead of opening upwards.
-            state.hang.is_up = false;
+            state.hang = state.hang.of_dialog(self.rtl);
         }
         layout::Node::with_children(window, vec![node.move_to(state.hang.corner)])
     }
@@ -490,6 +502,8 @@ mod tests {
         let hang = Place::Beside(anchor).hang(MENU, WINDOW, false);
         assert_eq!(hang.corner, Point::new(788.0, 346.0));
         assert!(hang.is_right && hang.is_up);
+        let dialog = hang.of_dialog(false);
+        assert!(!dialog.is_right && !dialog.is_up);
         let hang = Place::At(Point::new(5.0, 690.0)).hang(MENU, WINDOW, true);
         assert_eq!(hang.corner, Point::new(MARGIN, 388.0));
         assert!(!hang.is_right);

@@ -1,5 +1,7 @@
 //! Complete clients talking to each other over the loopback interface.
 
+mod keeping;
+
 use std::collections::HashSet;
 use std::f32::consts::TAU;
 use std::net::{Ipv4Addr, SocketAddr};

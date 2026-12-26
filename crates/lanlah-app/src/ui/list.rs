@@ -812,6 +812,8 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             && state.steered != serial
         {
             state.steered = serial;
+            // Whoever sent the list there wants to know where it is now.
+            state.reported = None;
             match target {
                 Target::End => state.anchor = Anchor::End,
                 Target::Row { key, flash } => {

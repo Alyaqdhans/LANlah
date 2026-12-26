@@ -6,7 +6,7 @@ use iced::widget::{Column, Space, Stack, container};
 use iced::{Bottom, Center, Color, Fill};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Content, Kind};
+use lanlah_engine::{Content, Kind, Progress};
 
 use super::{INDENT, conversation_letter, details, field, post, show, sidebar, text, voice};
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row};
@@ -105,10 +105,7 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
                 let day = i18n::day(ui.lang, &chat.posts[index].at, &now);
                 (marker(app, day, false), None)
             }
-            Row::New => (
-                marker(app, ui.say(Phrase::NewMessages).to_owned(), true),
-                None,
-            ),
+            Row::New => (marker(app, news(app, chat, &now), true), None),
             Row::Post {
                 index,
                 is_head,
@@ -160,8 +157,8 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let mut layers = vec![list.into()];
     if chat.is_loaded
         && chat.preview.is_none()
-        && (chat.has_newer || !chat.sight.at_end)
-        && chat.sight != list::Sight::default()
+        && chat.sight.is_some()
+        && (chat.has_newer || !chat.sees_end())
     {
         layers.push(way_down(app, chat));
     }
@@ -185,12 +182,30 @@ fn readers(app: &App, chat: &Chat) -> HashMap<usize, Vec<PeerId>> {
         };
         // It is no news that people have read what they wrote.
         let post = &chat.posts[index];
-        let is_event = matches!(post.entry.content, Content::Event(_));
+        let is_event = matches!(post.entry.content, Content::Event(_) | Content::Proposal(_));
         if post.entry.author != peer && !is_event && !app.is_blocked(peer) {
             readers.entry(index).or_default().push(peer);
         }
     }
     readers
+}
+
+/// How much is new, and since when.
+fn news(app: &App, chat: &Chat, now: &ZonedDateTime) -> String {
+    let ui = &app.ui;
+    let count = chat.news(app.me);
+    let what = if count > 0 {
+        Counted::NewMessages.say(ui.lang, count as usize)
+    } else {
+        ui.say(Phrase::NewThings).to_owned()
+    };
+    // Whoever has just been brought into a group has not left off anywhere.
+    let since = chat.unread_since().filter(|since| since.as_millis() > 0);
+    let Some(since) = since else {
+        return what;
+    };
+    let since = i18n::moment(ui.lang, ui.clock, &i18n::local(since), now);
+    i18n::tell(ui.lang, Phrase::NewSince, &what, &since)
 }
 
 /// Says that a new day begins, or that everything below is new.
@@ -216,6 +231,7 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let colors = &ui.colors;
     let name = app.conversation_name(&chat.info);
     let phrase = match chat.info.kind {
+        _ if chat.info.has_forgotten => Phrase::Forgotten,
         Kind::Direct(_) => Phrase::BeginningDirect,
         Kind::Group { .. } => Phrase::BeginningGroup,
     };
@@ -241,9 +257,15 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
 fn way_down<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let has_news = chat.missed > 0;
+    // Until the user has reached the end, everything since they left off counts.
+    let missed = if chat.info.unread > 0 {
+        chat.missed.max(chat.news(app.me))
+    } else {
+        chat.missed
+    };
+    let has_news = missed > 0;
     let label = if has_news {
-        Counted::NewMessages.say(ui.lang, chat.missed as usize)
+        Counted::NewMessages.say(ui.lang, missed as usize)
     } else {
         ui.say(Phrase::JumpToLatest).to_owned()
     };
@@ -301,12 +323,33 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     Column::new().push(content).push(activity(app, chat)).into()
 }
 
+/// How much of what the user has missed is here, and who hands it over.
+fn progress(app: &App, progress: &Progress) -> String {
+    let ui = &app.ui;
+    let (done, total) = (i18n::number(progress.done), i18n::number(progress.total));
+    let count = i18n::tell(ui.lang, Phrase::CatchingUp, &done, &total);
+    // Somebody who wants to appear offline still helps, but that is their secret.
+    let is_known = |peer: &&PeerId| app.availability_of(**peer).is_some();
+    let names = progress.from.iter().filter(is_known);
+    let names: Vec<String> = names.map(|peer| app.name(*peer)).collect();
+    if names.is_empty() {
+        return count;
+    }
+    let names = i18n::list(ui.lang, &names);
+    let from = ui.say(Phrase::CatchingUpFrom).replace("{a}", &names);
+    format!("{count}{} {from}", ui.lang.pick(",", "،"))
+}
+
 /// Who is writing, or why nobody answers. Below the line.
 fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let writers = chat.writers();
     let name = |position: usize| app.name(writers[position]);
     let text = match writers.len() {
+        _ if chat.catching_up.is_some() => {
+            let text = chat.catching_up.as_ref();
+            text.map_or_else(String::new, |known| progress(app, known))
+        }
         1 => i18n::tell(ui.lang, Phrase::IsWriting, &name(0), ""),
         2 => i18n::tell(ui.lang, Phrase::TwoWriting, &name(0), &name(1)),
         3.. => ui.say(Phrase::ManyWriting).to_owned(),
@@ -317,9 +360,14 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
             _ => String::new(),
         },
     };
+    let color = if chat.catching_up.is_some() {
+        ui.colors.ink
+    } else {
+        ui.colors.muted
+    };
     let line = Line::new(text)
         .size(size::TINY + 0.5)
-        .color(ui.colors.muted)
+        .color(color)
         .fill(ui.start());
     container(line)
         .height(BELOW)

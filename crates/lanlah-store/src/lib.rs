@@ -4,28 +4,44 @@
 //! tables derived from it. Applying the same operations in any order leads to
 //! the same derived state, so all members of a group end up seeing the same
 //! conversation no matter whom they synchronised with, or when.
+//!
+//! Nothing is kept for ever unless somebody wants that: [`Store::prune`] forgets what is
+//! too old, and leaves a note about it so that it does not come back and nobody can claim
+//! that something else was there.
 
 mod apply;
+mod audit;
+mod keep;
+mod log;
+mod migrate;
 mod search;
 mod view;
+mod votes;
 
 use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
-use lanlah_wire::control::{Holdings, Profile};
+use lanlah_wire::control::{Holdings, Profile, Stretch};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::{Identity, IdentityError, random_nonce};
 use lanlah_wire::op::{Body, Header, Op, OpError, SignedOp, Timestamp};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
+use crate::keep::Tidying;
+use crate::log::{Hole, Place, Stored, kind};
+
+pub use crate::audit::Audit;
+pub use crate::keep::{Keep, Pruned, Usage};
+pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::view::{
-    Access, Content, Conversation, Entry, Kind, Original, Preview, Quote, Reaction,
+    Access, Content, Conversation, Entry, Kind, Original, Preview, Quote, Reaction, Version,
 };
+pub use crate::votes::{Outcome, Proposal, Rules};
 
 /// Version stored in the database header, bumped with every migration.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 /// Something went wrong with the local database.
 #[derive(Debug, thiserror::Error)]
@@ -71,12 +87,25 @@ pub struct Change {
 pub enum Inserted {
     /// It was new and has been applied.
     Applied(Change),
-    /// It was already held.
+    /// It was already held, or is too old to be kept.
     Known,
     /// Earlier operations by the same author are missing. Synchronise first.
     Gap,
-    /// The author has no business in this conversation.
+    /// The author has no business in this conversation, at least not yet.
     Refused,
+    /// The author has written something else with the same number.
+    Conflict,
+}
+
+/// Operations that somebody does not have any more, right before one that they hand over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Claim {
+    /// Which ones.
+    pub stretch: Stretch,
+    /// The fingerprint of the last one.
+    pub id: OpId,
+    /// When it was written.
+    pub time: Timestamp,
 }
 
 /// Local choices about a person. They are never sent to anyone.
@@ -159,6 +188,9 @@ pub struct PeerRecord {
 pub struct Store {
     db: Connection,
     me: PeerId,
+    /// How long the user wants to keep messages, if they have decided on that.
+    usual: Option<Keep>,
+    tidying: Tidying,
 }
 
 impl Store {
@@ -169,10 +201,15 @@ impl Store {
     /// Fails when the file cannot be used or belongs to a newer version.
     pub fn open(path: &Path, me: PeerId) -> Result<Self> {
         let db = Connection::open(path)?;
+        // Without this, the file would never become smaller. It only has an effect before
+        // there is anything in it.
+        db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
         // Readers never block the writer, and a power cut can lose the last
         // moments but never corrupts the file.
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
+        // What has been deleted is overwritten and not just marked.
+        db.pragma_update(None, "secure_delete", "ON")?;
         Self::prepare(db, me)
     }
 
@@ -187,7 +224,7 @@ impl Store {
 
     fn prepare(mut db: Connection, me: PeerId) -> Result<Self> {
         db.busy_timeout(Duration::from_secs(5))?;
-        db.set_prepared_statement_cache_capacity(64);
+        db.set_prepared_statement_cache_capacity(128);
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
         match version {
             0 => {
@@ -196,10 +233,17 @@ impl Store {
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
+            1 => migrate::from_1(&mut db, me)?,
             SCHEMA_VERSION => {}
             _ => return Err(StoreError::TooNew),
         }
-        Ok(Self { db, me })
+        log::peer_row(&db, me)?;
+        Ok(Self {
+            db,
+            me,
+            usual: None,
+            tidying: Tidying::default(),
+        })
     }
 
     /// Writes a new operation by this user.
@@ -216,25 +260,32 @@ impl Store {
     ) -> Result<(Op, Change)> {
         let me = self.me;
         let tx = self.db.transaction()?;
-        let latest = tx
-            .prepare_cached("SELECT latest FROM conversation WHERE id = ?1")?
-            .query_row([conversation.as_bytes()], |row| row.get::<_, i64>(0))
+        let known: Option<(i64, i64)> = tx
+            .prepare_cached("SELECT n, latest FROM conversation WHERE id = ?1")?
+            .query_row([conversation.as_bytes()], |row| row.try_into())
             .optional()?;
         let creates = matches!(body, Body::GroupCreated { .. });
-        if latest.is_none() != creates {
+        if known.is_none() != creates {
             return Err(StoreError::NotMember);
         }
+        let (row, latest) = known.unwrap_or_default();
+        let place = Place {
+            conversation: row,
+            author: log::peer_row(&tx, me)?,
+        };
+        let before = log::tip(&tx, place)?;
         let header = Header {
             conversation,
             author: me,
-            seq: head(&tx, conversation, me)? + 1,
-            time: Timestamp::after(Timestamp::from_raw(latest.unwrap_or(0) as u64)),
+            seq: before.map_or(0, |tip| tip.seq as u64) + 1,
+            time: Timestamp::after(Timestamp::from_raw(latest as u64)),
         };
-        if !creates && !apply::may_act(&tx, &header)? {
+        if !creates && !apply::may_act(&tx, place, header.time)? {
             return Err(StoreError::NotMember);
         }
-        let op = Op::sign(header, body, identity)?;
-        let change = record(&tx, me, &op)?;
+        let links = log::links(&tx, place)?;
+        let op = Op::sign(header, body, links, identity)?;
+        let change = record(&tx, me, &op, before)?;
         tx.commit()?;
         Ok((op, change))
     }
@@ -287,6 +338,46 @@ impl Store {
         Ok(id)
     }
 
+    /// Makes sure that there is a place for a direct conversation, without showing it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn expect_direct(&mut self, peer: PeerId) -> Result<()> {
+        let id = ConversationId::direct(self.me, peer);
+        if log::conversation_row(&self.db, id)?.is_none() {
+            let tx = self.db.transaction()?;
+            apply::create_direct(&tx, id, peer, Timestamp::now())?;
+            tx.execute(
+                "UPDATE conversation SET hidden = 1 WHERE id = ?1",
+                [id.as_bytes()],
+            )?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Whether an operation is here, or was and is not wanted any more.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn holds(&self, conversation: ConversationId, author: PeerId, seq: u64) -> Result<bool> {
+        let (Some(conversation), Some(author)) = (
+            log::conversation_row(&self.db, conversation)?,
+            log::known_peer(&self.db, author)?,
+        ) else {
+            return Ok(false);
+        };
+        let place = Place {
+            conversation,
+            author,
+        };
+        let seq = i64::try_from(seq).unwrap_or(i64::MAX);
+        let is_reached = log::tip(&self.db, place)?.is_some_and(|tip| tip.seq >= seq);
+        Ok(is_reached && log::hole_at(&self.db, place, seq)?.is_none_or(|hole| hole.is_own))
+    }
+
     /// Offers an operation received from another peer.
     ///
     /// # Errors
@@ -294,48 +385,43 @@ impl Store {
     /// Fails when the database cannot be written. A refused or premature
     /// operation is not an error; see [`Inserted`].
     pub fn insert(&mut self, op: &Op) -> Result<Inserted> {
-        let me = self.me;
-        let header = op.header();
-        let tx = self.db.transaction()?;
-        let head = head(&tx, header.conversation, header.author)?;
-        if header.seq <= head {
-            return Ok(Inserted::Known);
-        }
-        if header.seq != head + 1 {
-            return Ok(Inserted::Gap);
-        }
-        if !apply::is_admissible(&tx, me, op)? {
-            return Ok(Inserted::Refused);
-        }
-        let change = record(&tx, me, op)?;
-        tx.commit()?;
-        Ok(Inserted::Applied(change))
+        let all = self.insert_all(&[(op.clone(), None)])?;
+        Ok(all.first().copied().unwrap_or(Inserted::Known))
     }
 
-    /// Summarises what this side holds of a conversation.
+    /// Offers several operations at once, which is a lot faster. Each can come with a claim
+    /// that the ones right before it do not exist any more.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn insert_all(&mut self, ops: &[(Op, Option<Claim>)]) -> Result<Vec<Inserted>> {
+        let (me, usual) = (self.me, self.usual);
+        let tx = self.db.transaction()?;
+        let mut outcomes = Vec::with_capacity(ops.len());
+        for (op, claim) in ops {
+            outcomes.push(insert(&tx, me, usual, op, claim.as_ref())?);
+        }
+        tx.commit()?;
+        Ok(outcomes)
+    }
+
+    /// Summarises what this side holds of a conversation, for versions before 0.4.0.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be read.
     pub fn holdings(&self, conversation: ConversationId) -> Result<Holdings> {
-        let mut statement = self.db.prepare_cached(
-            "SELECT author, MAX(seq) FROM op WHERE conversation = ?1 GROUP BY author",
-        )?;
-        let heads = statement
-            .query_map([conversation.as_bytes()], |row| {
-                Ok((
-                    PeerId::from_bytes(row.get(0)?),
-                    row.get::<_, i64>(1)? as u64,
-                ))
-            })?
-            .collect::<Result<_, _>>()?;
+        let state = self.state(conversation, Access::Full)?;
+        let heads = state.heads.iter().map(|head| (head.author, head.seq));
         Ok(Holdings {
             conversation,
-            heads,
+            heads: heads.collect(),
         })
     }
 
-    /// The oldest operations the other side lacks, at most `limit` of them.
+    /// The oldest operations the other side lacks, at most `limit` of them. This is for
+    /// versions before 0.4.0, which cannot be told that something is gone.
     ///
     /// They are ordered so that applying them one by one never meets an
     /// operation whose author has not been introduced yet.
@@ -344,33 +430,37 @@ impl Store {
     ///
     /// Fails when the database cannot be read.
     pub fn missing(&self, theirs: &Holdings, limit: usize) -> Result<Vec<(Header, SignedOp)>> {
-        let ours = self.holdings(theirs.conversation)?;
-        let mut statement = self.db.prepare_cached(
-            "SELECT signed FROM op WHERE conversation = ?1 AND author = ?2 AND seq > ?3
-             ORDER BY seq LIMIT ?4",
-        )?;
+        let id = theirs.conversation;
+        let Some(row) = log::conversation_row(&self.db, id)? else {
+            return Ok(Vec::new());
+        };
+        let mut statement = self.db.prepare_cached(&format!(
+            "SELECT {} FROM op JOIN peer ON peer.n = op.author
+             WHERE conversation = ?1 AND author = ?2 AND seq > ?3 ORDER BY seq LIMIT ?4",
+            Stored::COLUMNS
+        ))?;
         let mut found = Vec::new();
-        for (author, head) in ours.heads {
-            let known = theirs
-                .heads
-                .iter()
-                .find(|(peer, _)| *peer == author)
-                .map_or(0, |(_, n)| *n);
-            if known >= head {
+        for head in self.state(id, Access::Full)?.heads {
+            let heads = &mut theirs.heads.iter();
+            let known = heads.find(|(peer, _)| *peer == head.author);
+            let known = known.map_or(0, |(_, seq)| *seq);
+            if known >= head.seq {
                 continue;
             }
-            let rows = statement.query_map(
-                params![
-                    theirs.conversation.as_bytes(),
-                    author.as_bytes(),
-                    known as i64,
-                    limit as i64
-                ],
-                |row| row.get::<_, Vec<u8>>(0),
-            )?;
-            for signed in rows {
-                let op = apply::decode(&signed?)?;
-                found.push((*op.header(), op.signed().clone()));
+            let Some(author) = log::known_peer(&self.db, head.author)? else {
+                continue;
+            };
+            let rows = statement
+                .query_map(params![row, author, known as i64, limit as i64], |row| {
+                    Stored::read(id, row)
+                })?;
+            for (stored, next) in rows.zip(known + 1..) {
+                let stored = stored?;
+                // They could not do anything with what comes after a gap.
+                let Some(signed) = stored.signed()?.filter(|_| stored.header.seq == next) else {
+                    break;
+                };
+                found.push((stored.header, signed));
             }
         }
         found.sort_by_key(|(header, _)| (header.time, header.author, header.seq));
@@ -405,20 +495,6 @@ impl Store {
         Ok(())
     }
 
-    /// Clears a conversation on this device and hides it until something new
-    /// happens in it. Other members keep their copies.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the database cannot be written.
-    pub fn clear(&mut self, conversation: ConversationId) -> Result<()> {
-        self.db.execute(
-            "UPDATE conversation SET cleared = latest, read_up_to = latest, hidden = 1 WHERE id = ?1",
-            [conversation.as_bytes()],
-        )?;
-        Ok(())
-    }
-
     /// Everyone ever met.
     ///
     /// # Errors
@@ -427,7 +503,11 @@ impl Store {
     pub fn peers(&self) -> Result<Vec<PeerRecord>> {
         let mut statement = self
             .db
-            .prepare_cached("SELECT id, profile, preferences, last_seen, address FROM peer")?;
+            // Others are only mentioned somewhere.
+            .prepare_cached(
+                "SELECT id, profile, preferences, last_seen, address FROM peer
+                 WHERE last_seen > 0 OR preferences <> '{}'",
+            )?;
         let peers = statement
             .query_map([], |row| {
                 let profile: String = row.get(1)?;
@@ -492,42 +572,166 @@ impl Store {
     }
 }
 
-/// Highest sequence number held for an author, or zero.
-fn head(tx: &Transaction<'_>, conversation: ConversationId, author: PeerId) -> Result<u64> {
-    let head: Option<i64> = tx
-        .prepare_cached("SELECT MAX(seq) FROM op WHERE conversation = ?1 AND author = ?2")?
-        .query_row(params![conversation.as_bytes(), author.as_bytes()], |row| {
-            row.get(0)
-        })?;
-    Ok(head.unwrap_or(0) as u64)
+/// Offers an operation to the log.
+fn insert(
+    db: &Connection,
+    me: PeerId,
+    usual: Option<Keep>,
+    op: &Op,
+    claim: Option<&Claim>,
+) -> Result<Inserted> {
+    let header = op.header();
+    let seq = i64::try_from(header.seq).map_err(|_absurd| OpError::OutOfLimits)?;
+    let place = match (
+        log::conversation_row(db, header.conversation)?,
+        log::known_peer(db, header.author)?,
+    ) {
+        (Some(conversation), Some(author)) => Some(Place {
+            conversation,
+            author,
+        }),
+        _ => None,
+    };
+    let before = match place {
+        Some(place) => log::tip(db, place)?,
+        None => None,
+    };
+    let newest = before.map_or(0, |tip| tip.seq);
+
+    if let Some(place) = place.filter(|_| seq <= newest) {
+        let known: Option<[u8; 16]> = db
+            .prepare_cached(
+                "SELECT id FROM op WHERE conversation = ?1 AND author = ?2 AND seq = ?3",
+            )?
+            .query_row([place.conversation, place.author, seq], |row| row.get(0))
+            .optional()?;
+        if let Some(known) = known {
+            if known == *op.id().as_bytes() {
+                return Ok(Inserted::Known);
+            }
+            log::doubt(db, place, header.seq, Doubt::Split)?;
+            return Ok(Inserted::Conflict);
+        }
+        // Somebody still had what a third person did not have any more.
+        let horizon = keep::horizon(db, place.conversation, usual)?;
+        let hole = log::hole_at(db, place, seq)?;
+        let Some(hole) = hole.filter(|hole| !hole.is_own && header.time >= horizon) else {
+            return Ok(Inserted::Known);
+        };
+        if !apply::is_admissible(db, me, op)? {
+            return Ok(Inserted::Refused);
+        }
+        log::split(db, place, hole, op)?;
+        return Ok(Inserted::Applied(record(db, me, op, before)?));
+    }
+
+    if seq != newest + 1 {
+        // The number of this operation is signed, so there must have been that many. What it
+        // says about the one before has to fit as well.
+        let claim = claim.filter(|claim| {
+            let stretch = claim.stretch;
+            let previous = op.links().and_then(|links| links.previous);
+            stretch.author == header.author
+                && stretch.first as i64 <= newest + 1
+                && stretch.last.saturating_add(1) == header.seq
+                && previous.is_none_or(|previous| previous == claim.id)
+        });
+        let Some(claim) = claim else {
+            return Ok(Inserted::Gap);
+        };
+        if !apply::is_admissible(db, me, op)? {
+            return Ok(Inserted::Refused);
+        }
+        let place = Place {
+            conversation: log::conversation_row(db, header.conversation)?
+                .ok_or(StoreError::NotMember)?,
+            author: log::peer_row(db, header.author)?,
+        };
+        let hole = Hole {
+            first: newest + 1,
+            last: seq - 1,
+            id: claim.id,
+            time: claim.time.as_raw() as i64,
+            is_own: false,
+        };
+        log::dig(db, place, hole)?;
+        let last = log::Tip {
+            seq: hole.last,
+            id: hole.id,
+            time: hole.time.min(header.time.as_raw() as i64 - 1),
+        };
+        let change = record(db, me, op, Some(last))?;
+        if let Some(before) = before {
+            settle(db, place, before.seq)?;
+        }
+        return Ok(Inserted::Applied(change));
+    }
+    if !apply::is_admissible(db, me, op)? {
+        return Ok(Inserted::Refused);
+    }
+    Ok(Inserted::Applied(record(db, me, op, before)?))
 }
 
-/// Appends an operation to the log and applies it.
-fn record(tx: &Transaction<'_>, me: PeerId, op: &Op) -> Result<Change> {
+/// Writes an operation down that belongs there, and applies it.
+fn record(db: &Connection, me: PeerId, op: &Op, before: Option<log::Tip>) -> Result<Change> {
+    let change = apply::apply(db, me, op)?;
     let header = op.header();
-    let signed =
-        postcard::to_stdvec(op.signed()).map_err(|_unrepresentable| StoreError::Damaged)?;
-    let target = op.body().and_then(Body::target);
-    tx.prepare_cached(
-        "INSERT INTO op (id, conversation, author, seq, time, target, signed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    )?
-    .execute(params![
-        op.id().as_bytes(),
-        header.conversation.as_bytes(),
-        header.author.as_bytes(),
-        header.seq as i64,
-        header.time.as_raw() as i64,
-        target.map(|id| *id.as_bytes()),
-        signed,
-    ])?;
-    let change = apply::apply(tx, me, op)?;
-    tx.prepare_cached("UPDATE conversation SET latest = MAX(latest, ?2) WHERE id = ?1")?
-        .execute(params![
-            header.conversation.as_bytes(),
-            header.time.as_raw() as i64
-        ])?;
+    let place = Place {
+        conversation: log::conversation_row(db, header.conversation)?
+            .ok_or(StoreError::NotMember)?,
+        author: log::peer_row(db, header.author)?,
+    };
+    log::tie(db, place, op, before)?;
+    if let Some(before) = before.filter(|before| before.seq < header.seq as i64) {
+        settle(db, place, before.seq)?;
+    }
     Ok(change)
+}
+
+/// An operation is not the newest of its author any more. If its content has been deleted or
+/// it is too old, it does not have to wait any longer.
+fn settle(db: &Connection, place: Place, seq: i64) -> Result<()> {
+    type Fields = (i64, [u8; 16], i64, i64, bool, Option<[u8; 16]>);
+    let found: Option<Fields> = db
+        .prepare_cached(
+            "SELECT op.n, op.id, op.time, op.kind, COALESCE(state.deleted, 0), op.target
+             FROM op LEFT JOIN state ON state.message = op.n
+             WHERE conversation = ?1 AND author = ?2 AND seq = ?3",
+        )?
+        .query_row([place.conversation, place.author, seq], |row| {
+            row.try_into()
+        })
+        .optional()?;
+    let Some((row, id, time, kind, is_deleted, target)) = found else {
+        return Ok(());
+    };
+    match (kind, target) {
+        (kind::ANCHOR, _) => {
+            keep::drop(db, row)?;
+            let hole = Hole {
+                first: seq,
+                last: seq,
+                id: OpId::from_bytes(id),
+                time,
+                is_own: true,
+            };
+            log::dig(db, place, hole)?;
+        }
+        (kind::MESSAGE, _) if is_deleted => apply::forget_content(db, OpId::from_bytes(id))?,
+        (kind::EDIT, Some(target)) => {
+            let is_deleted = db
+                .prepare_cached(
+                    "SELECT 1 FROM op JOIN state ON state.message = op.n
+                     WHERE op.id = ?1 AND state.deleted = 1",
+                )?
+                .exists([target])?;
+            if is_deleted {
+                apply::forget_content(db, OpId::from_bytes(target))?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 #[cfg(test)]

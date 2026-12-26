@@ -24,6 +24,18 @@ pub enum IdentityError {
 pub struct Signature(#[serde(with = "serde_bytes")] [u8; 64]);
 
 impl Signature {
+    /// Returns the raw bytes.
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 64] {
+        &self.0
+    }
+
+    /// Reads a signature from a slice of exactly the right length.
+    #[must_use]
+    pub fn from_slice(bytes: &[u8]) -> Option<Self> {
+        bytes.try_into().ok().map(Self)
+    }
+
     /// Checks the signature against a message and its claimed author.
     #[must_use]
     pub fn verify(&self, author: &PeerId, message: &[u8]) -> bool {

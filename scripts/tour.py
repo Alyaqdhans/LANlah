@@ -117,20 +117,48 @@ def tour(walk, texts):
 
     walk.click(140, 110)
     walk.picture("new-messages")
+    # One of the first messages was corrected.
+    walk.menu(480, 365)
+    walk.picture("message-menu")
+    walk.click(560, 554)
+    walk.picture("versions")
+    walk.key("Escape")
     walk.scroll(700, 300, -80)
     walk.wait()
-    walk.hover(700, 460)
+    walk.hover(700, 300)
     walk.picture("group")
-    walk.menu(560, 420)
-    walk.picture("message-menu")
-    walk.key("Escape")
     walk.click(140, 118)
     walk.hover(-200, -20)
     walk.picture("details")
     walk.click(140, 257)
     walk.picture("pinned")
     walk.key("Escape")
+    # What holds the group together, and how long it keeps messages.
+    walk.scroll(140, 400, -3)
+    walk.click(140, 366)
+    # The thread is woven while somebody looks at it.
+    walk.wait(900)
+    walk.picture("chain")
+    walk.key("Escape")
+    walk.click(140, 404)
+    walk.picture("keep")
+    walk.key("Escape")
+    # The others are waiting for this vote.
+    walk.click(430, 511)
+    walk.wait(700)
+    walk.picture("agreed")
+    walk.click(140, 404)
+    walk.click(200, 364)
+    walk.wait()
+    walk.click(300, 441)
+    walk.picture("propose")
+    walk.key("Escape")
     walk.click(140, 118)
+    walk.say("away 28")
+    walk.wait(900)
+    walk.picture("catching-up")
+    walk.say("away 100")
+    walk.wait()
 
     walk.click(-120, -63)
     walk.picture("emoji")
@@ -179,7 +207,7 @@ def tour(walk, texts):
 
     walk.click(278, -42)
     walk.picture("settings-you")
-    pages = ["look", "chat", "voice", "showing", "graphics", "network", "about"]
+    pages = ["look", "chat", "voice", "showing", "graphics", "network", "storage", "about"]
     for index, page in enumerate(pages):
         walk.click(100, 177 + 46 * index)
         # Looking for graphics adapters takes a while.

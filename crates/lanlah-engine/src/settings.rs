@@ -9,6 +9,7 @@ use std::time::Duration;
 
 pub use lanlah_audio::Key;
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
+use lanlah_store::Keep;
 use lanlah_video::Fidelity;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,8 @@ pub struct Settings {
     pub graphics: Graphics,
     /// How other people are found.
     pub network: Network,
+    /// What is kept on this computer.
+    pub storage: Storage,
 }
 
 /// How the user presents themselves.
@@ -212,6 +215,16 @@ impl Default for Chat {
             controls: false,
         }
     }
+}
+
+/// What is kept on this computer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Storage {
+    /// For how long messages are kept, whatever others want. Without this, groups decide
+    /// for themselves, and everything else is kept for a year.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<Keep>,
 }
 
 /// Which noise is removed from the own voice.
@@ -554,6 +567,7 @@ impl Settings {
             show: table(&mut root, "show", &mut is_damaged),
             graphics: table(&mut root, "graphics", &mut is_damaged),
             network: table(&mut root, "network", &mut is_damaged),
+            storage: table(&mut root, "storage", &mut is_damaged),
         };
         let scales = Appearance::SCALES;
         settings.appearance.scale = settings
@@ -597,6 +611,7 @@ mod tests {
         settings.show.height = 0;
         settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
+        settings.storage.keep = Some(Keep::Days(90));
         settings.network.manual.push("26.1.2.3".to_owned());
         assert_eq!(Settings::from_toml(&settings.to_toml()), (settings, false));
     }

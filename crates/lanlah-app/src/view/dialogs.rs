@@ -10,7 +10,7 @@ use iced::{Fill, Shrink};
 use lanlah_engine::Person;
 use lanlah_engine::wire::id::PeerId;
 
-use super::{availability_text, field, nothing, showing, standing};
+use super::{availability_text, field, keeping, nothing, showing, standing};
 use crate::app::dialog::{Action, Dialog};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message};
 use crate::ui::controls::{button, lined, word};
@@ -74,6 +74,14 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                 .push(Space::new().height(8.0))
                 .push(inset(ui.hint(Phrase::NicknameHint)));
             (Phrase::Nickname, body, Phrase::Save)
+        }
+        Dialog::Propose { keep, current, .. } => {
+            let text = ui.paragraph(ui.say(Phrase::ProposeHint), size::BODY, ui.colors.muted);
+            let body = body
+                .push(inset(text))
+                .push(Space::new().height(12.0))
+                .push(keeping::proposals(ui, *keep, *current));
+            (Phrase::ProposeTitle, body, Phrase::Propose)
         }
         // It has no foot, because choosing is all there is to do.
         Dialog::Show { .. } => (Phrase::WhatToShow, body, Phrase::ShowSomething),

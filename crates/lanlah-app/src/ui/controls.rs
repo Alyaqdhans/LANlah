@@ -86,6 +86,15 @@ pub(crate) fn segmented<'a, Message: Clone + 'a>(
     ui: &Ui,
     choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
 ) -> Element<'a, Message> {
+    choices_apart(ui, 24.0, choices)
+}
+
+/// The same with a certain distance between them.
+pub(crate) fn choices_apart<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    spacing: f32,
+    choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
+) -> Element<'a, Message> {
     let mut chosen = None;
     let words: Vec<Element<'a, Message>> = choices
         .into_iter()
@@ -103,7 +112,7 @@ pub(crate) fn segmented<'a, Message: Clone + 'a>(
                 .into()
         })
         .collect();
-    Choices::new(ui.row(words).spacing(24.0), chosen, ui.colors.line).into()
+    Choices::new(ui.row(words).spacing(spacing), chosen, ui.colors.line).into()
 }
 
 /// Puts a text field on a line that becomes stronger while it is being used.

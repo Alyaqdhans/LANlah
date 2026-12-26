@@ -8,7 +8,7 @@ use iced::widget::{Column, Space, container};
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, Person};
 
-use super::{COLUMN, Deed, connections, listed, network_label, standing};
+use super::{COLUMN, Deed, connections, keeping, listed, network_label, standing};
 use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
 use crate::app::{App, Menu, Message};
@@ -25,8 +25,8 @@ type Content<'a> = Column<'a, Message, iced::Theme, crate::render::Renderer>;
 pub(super) fn view<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let info = &chat.info;
     let content = match info.kind {
-        Kind::Direct(peer) => person(app, info, peer),
-        Kind::Group { owner, .. } => group(app, info, owner),
+        Kind::Direct(peer) => person(app, chat, peer),
+        Kind::Group { owner, .. } => group(app, chat, owner),
     };
     content.push(Space::new().height(10.0)).width(Fill).into()
 }
@@ -46,8 +46,9 @@ fn labelled<'a>(
         .into()
 }
 
-fn person<'a>(app: &'a App, info: &Conversation, peer: PeerId) -> Content<'a> {
+fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
     let ui = &app.ui;
+    let info = &chat.info;
     let person = app.people.get(&peer);
     let mut content = Column::new();
     if let Some(person) = person {
@@ -102,6 +103,7 @@ fn person<'a>(app: &'a App, info: &Conversation, peer: PeerId) -> Content<'a> {
     content
         .push(pinned(app))
         .push(mute(info).in_list(ui))
+        .extend(keeping::rows(app, chat))
         .push(clear(info).in_list(ui))
         .push(block(app, peer).in_list(ui))
 }
@@ -169,8 +171,9 @@ pub(super) fn change(info: &Conversation) -> [Deed; 2] {
     ]
 }
 
-fn group<'a>(app: &'a App, info: &Conversation, owner: PeerId) -> Content<'a> {
+fn group<'a>(app: &'a App, chat: &Chat, owner: PeerId) -> Content<'a> {
     let ui = &app.ui;
+    let info = &chat.info;
     let mut content = Column::new();
     if info.joined {
         content = content.extend(change(info).map(|deed| deed.in_list(ui)));
@@ -192,6 +195,7 @@ fn group<'a>(app: &'a App, info: &Conversation, owner: PeerId) -> Content<'a> {
                 .map(|peer| member(app, peer, peer == owner).into()),
         )
         .push(Space::new().height(8.0))
+        .extend(keeping::rows(app, chat))
         .push(clear(info).in_list(ui));
     if info.joined {
         content = content.push(leave(info).in_list(ui));

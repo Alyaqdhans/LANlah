@@ -6,41 +6,38 @@
 //! the log once it does.
 
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::op::{Body, Header, Message, Op, SignedOp, Timestamp};
-use rusqlite::{OptionalExtension, Transaction, params};
+use lanlah_wire::op::{Body, Header, Message, Op, Timestamp};
+use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::log::{self, Place, Stored, kind, peer_row};
 use crate::{Change, Result, StoreError, search};
 
-/// Decodes an operation that was verified before it was stored.
-pub(crate) fn decode(signed: &[u8]) -> Result<Op> {
-    let signed: SignedOp = postcard::from_bytes(signed).map_err(|_rejected| StoreError::Damaged)?;
-    Ok(signed.trust()?)
-}
-
 /// Whether an operation from another peer belongs into this database at all.
-pub(crate) fn is_admissible(tx: &Transaction<'_>, me: PeerId, op: &Op) -> Result<bool> {
+pub(crate) fn is_admissible(db: &Connection, me: PeerId, op: &Op) -> Result<bool> {
     let header = op.header();
-    let known: Option<Option<[u8; 32]>> = tx
-        .prepare_cached("SELECT peer FROM conversation WHERE id = ?1")?
-        .query_row([header.conversation.as_bytes()], |row| row.get(0))
+    let known: Option<(i64, Option<i64>)> = db
+        .prepare_cached("SELECT n, peer FROM conversation WHERE id = ?1")?
+        .query_row([header.conversation.as_bytes()], |row| row.try_into())
         .optional()?;
     if let Some(Body::GroupCreated { nonce, .. }) = op.body() {
         let genuine = header.conversation == ConversationId::group(header.author, nonce);
         return Ok(known.is_none() && genuine);
     }
     match known {
-        Some(Some(peer)) => Ok(header.author == me || header.author.as_bytes() == &peer),
-        Some(None) => {
-            let was_member = tx
+        Some((_, Some(peer))) => {
+            Ok(header.author == me || log::known_peer(db, header.author)? == Some(peer))
+        }
+        Some((conversation, None)) => {
+            let Some(author) = log::known_peer(db, header.author)? else {
+                return Ok(false);
+            };
+            let was_member = db
                 .prepare_cached("SELECT 1 FROM member WHERE conversation = ?1 AND peer = ?2")?
-                .exists(params![
-                    header.conversation.as_bytes(),
-                    header.author.as_bytes()
-                ])?;
+                .exists([conversation, author])?;
             Ok(was_member)
         }
         None if header.conversation == ConversationId::direct(me, header.author) => {
-            create_direct(tx, header.conversation, header.author, header.time)?;
+            create_direct(db, header.conversation, header.author, header.time)?;
             Ok(true)
         }
         None => Ok(false),
@@ -48,108 +45,171 @@ pub(crate) fn is_admissible(tx: &Transaction<'_>, me: PeerId, op: &Op) -> Result
 }
 
 /// Whether the author was a member when they wrote the operation.
-pub(crate) fn may_act(tx: &Transaction<'_>, header: &Header) -> Result<bool> {
-    let is_direct: bool = tx
-        .prepare_cached("SELECT peer IS NOT NULL FROM conversation WHERE id = ?1")?
-        .query_row([header.conversation.as_bytes()], |row| row.get(0))
+pub(crate) fn may_act(db: &Connection, place: Place, time: Timestamp) -> Result<bool> {
+    let is_direct: bool = db
+        .prepare_cached("SELECT peer IS NOT NULL FROM conversation WHERE n = ?1")?
+        .query_row([place.conversation], |row| row.get(0))
         .optional()?
         .unwrap_or(false);
     if is_direct {
         return Ok(true);
     }
-    let membership: Option<(bool, i64)> = tx
+    let membership: Option<(bool, i64)> = db
         .prepare_cached("SELECT present, time FROM member WHERE conversation = ?1 AND peer = ?2")?
-        .query_row(
-            params![header.conversation.as_bytes(), header.author.as_bytes()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+        .query_row([place.conversation, place.author], |row| row.try_into())
         .optional()?;
-    Ok(membership.is_some_and(|(present, since)| present || header.time.as_raw() as i64 <= since))
+    Ok(membership.is_some_and(|(present, since)| present || time.as_raw() as i64 <= since))
 }
 
 /// Creates the row of a direct conversation if it does not exist.
 pub(crate) fn create_direct(
-    tx: &Transaction<'_>,
+    db: &Connection,
     id: ConversationId,
     peer: PeerId,
     time: Timestamp,
 ) -> Result<()> {
-    tx.prepare_cached(
+    let peer = peer_row(db, peer)?;
+    db.prepare_cached(
         "INSERT INTO conversation (id, peer, created) VALUES (?1, ?2, ?3)
          ON CONFLICT (id) DO NOTHING",
     )?
-    .execute(params![
-        id.as_bytes(),
-        peer.as_bytes(),
-        time.as_raw() as i64
-    ])?;
+    .execute(params![id.as_bytes(), peer, time.as_raw() as i64])?;
     Ok(())
 }
 
-/// Applies a freshly logged operation to the derived tables.
-pub(crate) fn apply(tx: &Transaction<'_>, me: PeerId, op: &Op) -> Result<Change> {
+/// What an operation is to the timeline.
+const fn kind_of(body: Option<&Body>) -> i64 {
+    match body {
+        None => kind::UNKNOWN,
+        Some(Body::Posted(_)) => kind::MESSAGE,
+        Some(Body::Called { seconds: None }) => kind::MISSED_CALL,
+        Some(Body::Called { seconds: Some(_) }) => kind::CALL,
+        Some(Body::Voted { .. }) => kind::VOTE,
+        Some(Body::Edited { .. }) => kind::EDIT,
+        Some(Body::Proposed { .. }) => kind::PROPOSAL,
+        Some(body) if body.is_about_the_group() => kind::EVENT,
+        Some(_) => kind::CHANGE,
+    }
+}
+
+/// Finds out where an operation belongs. The one that starts a group makes that place.
+fn place_of(db: &Connection, op: &Op) -> Result<Place> {
     let header = op.header();
+    let author = peer_row(db, header.author)?;
+    let time = header.time.as_raw() as i64;
+    if let Some(Body::GroupCreated { name, emblem, .. }) = op.body() {
+        db.execute(
+            "INSERT INTO conversation (id, owner, name, emblem, look_time, look_by, created)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5)",
+            params![
+                header.conversation.as_bytes(),
+                author,
+                name,
+                emblem,
+                time,
+                header.author.as_bytes()
+            ],
+        )?;
+    }
+    let conversation =
+        log::conversation_row(db, header.conversation)?.ok_or(StoreError::NotMember)?;
+    let place = Place {
+        conversation,
+        author,
+    };
+    if let Some(Body::GroupCreated { members, .. }) = op.body() {
+        for peer in members.iter().chain([&header.author]) {
+            set_member(db, place, header, *peer, true)?;
+        }
+    }
+    Ok(place)
+}
+
+/// What an operation is to the timeline, given what its author was allowed to do.
+fn judge(db: &Connection, place: Place, op: &Op) -> Result<i64> {
+    let header = op.header();
+    let is_direct: bool = db
+        .prepare_cached("SELECT peer IS NOT NULL FROM conversation WHERE n = ?1")?
+        .query_row([place.conversation], |row| row.get(0))?;
+    let kind = kind_of(op.body());
+    // Groups have no calls, only voices to join, and private conversations no rules.
+    let is_out_of_place = match op.body() {
+        Some(Body::Called { .. }) => !is_direct,
+        Some(body) => is_direct && body.is_about_the_group(),
+        None => false,
+    };
+    let is_void = match op.body() {
+        Some(Body::MemberRemoved { peer }) => *peer != header.author && !is_owner(db, place)?,
+        _ => false,
+    };
+    if is_out_of_place || is_void || !may_act(db, place, header.time)? {
+        return Ok(kind + kind::FROM_OUTSIDE);
+    }
+    Ok(kind)
+}
+
+/// Writes an operation down and applies it to the derived tables.
+pub(crate) fn apply(db: &Connection, me: PeerId, op: &Op) -> Result<Change> {
+    let header = op.header();
+    let time = header.time.as_raw() as i64;
     let mut change = Change {
         conversation: header.conversation,
         entry: None,
         added: false,
         conversation_changed: false,
     };
+    let place = place_of(db, op)?;
+    let conversation = place.conversation;
+    let kind = judge(db, place, op)?;
+    let row = log::write(db, place, op, kind)?;
+    db.prepare_cached("UPDATE conversation SET latest = MAX(latest, ?2) WHERE n = ?1")?
+        .execute(params![conversation, time])?;
     let Some(body) = op.body() else {
         return Ok(change);
     };
-    let conversation = header.conversation.as_bytes();
-    let time = header.time.as_raw() as i64;
-
-    if let Body::GroupCreated {
-        name,
-        emblem,
-        members,
-        ..
-    } = body
-    {
-        tx.execute(
-            "INSERT INTO conversation (id, owner, name, emblem, look_time, look_by, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?5)",
-            params![conversation, header.author.as_bytes(), name, emblem, time],
-        )?;
-        for peer in members.iter().chain([&header.author]) {
-            set_member(tx, header, *peer, true)?;
+    if let Body::Posted(message) = body {
+        // Even if nobody gets to see it for now, they may be let in again.
+        let text = searchable(message, &message.text);
+        if !text.is_empty() {
+            index(db, row, &text)?;
         }
-    } else if !may_act(tx, header)? {
+    }
+    if kind::is_from_outside(kind) {
         return Ok(change);
     }
 
+    if matches!(
+        body,
+        Body::Posted(_) | Body::Called { .. } | Body::Proposed { .. }
+    ) {
+        db.prepare_cached("UPDATE conversation SET hidden = 0 WHERE n = ?1")?
+            .execute([conversation])?;
+    }
+    if header.author == me && matches!(body, Body::Posted(_) | Body::Proposed { .. }) {
+        // Writing in a conversation implies having read it.
+        db.prepare_cached("UPDATE conversation SET read_up_to = MAX(read_up_to, ?2) WHERE n = ?1")?
+            .execute(params![conversation, time])?;
+    }
     match body {
-        Body::Posted(message) => {
-            add_message(tx, op, message)?;
-            tx.prepare_cached("UPDATE conversation SET hidden = 0 WHERE id = ?1")?
-                .execute([conversation])?;
-            if header.author == me {
-                // Writing in a conversation implies having read it.
-                tx.prepare_cached(
-                    "UPDATE conversation SET read_up_to = MAX(read_up_to, ?2) WHERE id = ?1",
-                )?
-                .execute(params![conversation, time])?;
-            }
-            change.entry = Some(op.id());
-            change.added = true;
-            return Ok(change);
-        }
+        Body::Posted(_) => replay(db, conversation, op.id())?,
         Body::Edited { .. } | Body::Deleted { .. } | Body::Reacted { .. } | Body::Pinned { .. } => {
             if let Some(target) = body.target()
-                && modify(tx, header, target, body)?
+                && modify(db, place, header, row, target, body)?
             {
                 change.entry = Some(target);
             }
             return Ok(change);
         }
-        Body::GroupCreated { .. } => {}
+        Body::Voted { target, .. } => {
+            change.entry = Some(*target);
+            return Ok(change);
+        }
+        Body::GroupCreated { .. } | Body::Proposed { .. } => change.conversation_changed = true,
         Body::GroupChanged { name, emblem } => {
-            tx.prepare_cached(
+            db.prepare_cached(
                 "UPDATE conversation SET name = COALESCE(?2, name), emblem = COALESCE(?3, emblem),
                      look_time = ?4, look_by = ?5
-                 WHERE id = ?1 AND (look_time, look_by) < (?4, ?5) AND peer IS NULL",
+                 WHERE n = ?1 AND (look_time, look_by) < (?4, ?5)",
             )?
             .execute(params![
                 conversation,
@@ -158,189 +218,196 @@ pub(crate) fn apply(tx: &Transaction<'_>, me: PeerId, op: &Op) -> Result<Change>
                 time,
                 header.author.as_bytes()
             ])?;
+            change.conversation_changed = true;
         }
         Body::MembersAdded { peers } => {
             for peer in peers {
-                set_member(tx, header, *peer, true)?;
+                set_member(db, place, header, *peer, true)?;
             }
+            change.conversation_changed = true;
         }
         Body::MemberRemoved { peer } => {
-            let allowed = *peer == header.author || is_owner(tx, header)?;
-            if !allowed {
-                return Ok(change);
-            }
-            set_member(tx, header, *peer, false)?;
+            set_member(db, place, header, *peer, false)?;
+            change.conversation_changed = true;
         }
-        Body::Called { .. } => {
-            if add_call(tx, op, body)? {
-                change.entry = Some(op.id());
-                change.added = true;
-            }
-            return Ok(change);
-        }
+        Body::Called { .. } => {}
         // `Body` is open-ended; anything newer decodes to `None` above.
         _ => return Ok(change),
     }
-
-    add_event(tx, op, body)?;
     change.entry = Some(op.id());
     change.added = true;
-    change.conversation_changed = true;
     Ok(change)
 }
 
-fn is_owner(tx: &Transaction<'_>, header: &Header) -> Result<bool> {
-    Ok(tx
-        .prepare_cached("SELECT 1 FROM conversation WHERE id = ?1 AND owner = ?2")?
-        .exists(params![
-            header.conversation.as_bytes(),
-            header.author.as_bytes()
-        ])?)
+fn is_owner(db: &Connection, place: Place) -> Result<bool> {
+    Ok(db
+        .prepare_cached("SELECT 1 FROM conversation WHERE n = ?1 AND owner = ?2")?
+        .exists([place.conversation, place.author])?)
 }
 
-fn set_member(tx: &Transaction<'_>, header: &Header, peer: PeerId, present: bool) -> Result<()> {
-    tx.prepare_cached(
-        "INSERT INTO member (conversation, peer, present, time, changed_by)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (conversation, peer) DO UPDATE
-             SET present = excluded.present, time = excluded.time, changed_by = excluded.changed_by
-             WHERE (excluded.time, excluded.changed_by) > (time, changed_by)",
-    )?
-    .execute(params![
-        header.conversation.as_bytes(),
-        peer.as_bytes(),
-        present,
-        header.time.as_raw() as i64,
-        header.author.as_bytes(),
-    ])?;
-    Ok(())
-}
-
-fn add_event(tx: &Transaction<'_>, op: &Op, body: &Body) -> Result<()> {
-    let header = op.header();
-    let event = postcard::to_stdvec(body).map_err(|_unrepresentable| StoreError::Damaged)?;
-    tx.prepare_cached(
-        "INSERT INTO message (id, conversation, author, time, event) VALUES (?1, ?2, ?3, ?4, ?5)",
-    )?
-    .execute(params![
-        op.id().as_bytes(),
-        header.conversation.as_bytes(),
-        header.author.as_bytes(),
-        header.time.as_raw() as i64,
-        event
-    ])?;
-    Ok(())
-}
-
-/// Notes a call. Groups have none, only voices to join.
-fn add_call(tx: &Transaction<'_>, op: &Op, body: &Body) -> Result<bool> {
-    let is_direct = tx
-        .prepare_cached("UPDATE conversation SET hidden = 0 WHERE id = ?1 AND peer IS NOT NULL")?
-        .execute([op.header().conversation.as_bytes()])?
-        > 0;
-    if is_direct {
-        add_event(tx, op, body)?;
+fn set_member(
+    db: &Connection,
+    place: Place,
+    header: &Header,
+    peer: PeerId,
+    present: bool,
+) -> Result<()> {
+    let peer = peer_row(db, peer)?;
+    let time = header.time.as_raw() as i64;
+    let changed = db
+        .prepare_cached(
+            "INSERT INTO member (conversation, peer, present, time, changed_by)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (conversation, peer) DO UPDATE
+                 SET present = excluded.present, time = excluded.time,
+                     changed_by = excluded.changed_by
+                 WHERE (excluded.time, excluded.changed_by) > (time, changed_by)",
+        )?
+        .execute(params![
+            place.conversation,
+            peer,
+            present,
+            time,
+            header.author.as_bytes(),
+        ])?;
+    if changed == 0 {
+        return Ok(());
     }
-    Ok(is_direct)
+    // What they have written in the meantime may have arrived ahead of this.
+    let outside = kind::MESSAGE + kind::FROM_OUTSIDE;
+    let (from, to, after) = if present {
+        (outside, kind::MESSAGE, 0)
+    } else {
+        (kind::MESSAGE, outside, time)
+    };
+    db.prepare_cached(
+        "UPDATE op SET kind = ?4
+         WHERE conversation = ?1 AND author = ?2 AND kind = ?3 AND time > ?5",
+    )?
+    .execute([place.conversation, peer, from, to, after])?;
+    Ok(())
 }
 
-fn add_message(tx: &Transaction<'_>, op: &Op, message: &Message) -> Result<()> {
-    let header = op.header();
-    let attachments = if message.attachments.is_empty() {
-        None
-    } else {
-        let encoded = postcard::to_stdvec(&message.attachments);
-        Some(encoded.map_err(|_unrepresentable| StoreError::Damaged)?)
-    };
-    tx.prepare_cached(
-        "INSERT INTO message (id, conversation, author, time, text, reply_to, attachments)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    )?
-    .execute(params![
-        op.id().as_bytes(),
-        header.conversation.as_bytes(),
-        header.author.as_bytes(),
-        header.time.as_raw() as i64,
-        message.text,
-        message.reply_to.map(|id| *id.as_bytes()),
-        attachments,
-    ])?;
-    let row = tx.last_insert_rowid();
+/// Everything a message can be found by.
+fn searchable(message: &Message, text: &str) -> String {
     let names = message.attachments.iter().map(|file| file.name.as_str());
-    let searchable = std::iter::once(message.text.as_str())
-        .chain(names)
-        .collect::<Vec<_>>();
-    index(tx, row, &searchable.join("\n"))?;
+    let all: Vec<&str> = std::iter::once(text).chain(names).collect();
+    all.join("\n")
+}
 
-    // Changes to this message may have arrived ahead of it.
-    let mut early = tx.prepare_cached("SELECT signed FROM op WHERE target = ?1 ORDER BY time")?;
-    let early: Vec<Vec<u8>> = early
-        .query_map([op.id().as_bytes()], |row| row.get(0))?
+/// Puts a text into the index for searching.
+fn index(db: &Connection, row: i64, text: &str) -> Result<()> {
+    db.prepare_cached("INSERT INTO message_text (rowid, text) VALUES (?1, ?2)")?
+        .execute(params![row, search::fold(text)])?;
+    Ok(())
+}
+
+/// Takes a text out of the index.
+pub(crate) fn unindex(db: &Connection, row: i64) -> Result<()> {
+    db.prepare_cached("DELETE FROM message_text WHERE rowid = ?1")?
+        .execute([row])?;
+    db.prepare_cached("UPDATE upkeep SET remains = 1 WHERE remains <> 1")?
+        .execute([])?;
+    Ok(())
+}
+
+/// Applies changes to a message that have arrived ahead of it.
+///
+/// The plus sign keeps the database from looking for them among everything that belongs to
+/// the conversation.
+fn replay(db: &Connection, conversation: i64, target: OpId) -> Result<()> {
+    type Early = (i64, i64, Stored);
+    let id: [u8; 16] = db
+        .prepare_cached("SELECT id FROM conversation WHERE n = ?1")?
+        .query_row([conversation], |row| row.get(0))?;
+    let early: Vec<Early> = db
+        .prepare_cached(&format!(
+            "SELECT {}, op.n, op.author FROM op JOIN peer ON peer.n = op.author
+             WHERE target = ?1 AND +conversation = ?2 AND kind IN (0, -4) ORDER BY time",
+            Stored::COLUMNS
+        ))?
+        .query_map(params![target.as_bytes(), conversation], |row| {
+            let stored = Stored::read(ConversationId::from_bytes(id), row)?;
+            Ok((row.get(6)?, row.get(7)?, stored))
+        })?
         .collect::<Result<_, _>>()?;
-    for signed in early {
-        let op = decode(&signed)?;
-        if let Some(body) = op.body()
-            && let Some(target) = body.target()
-            && may_act(tx, op.header())?
-        {
-            modify(tx, op.header(), target, body)?;
+    for (row, author, stored) in early {
+        let Some(signed) = stored.signed()? else {
+            continue;
+        };
+        let op = signed.trust()?;
+        let place = Place {
+            conversation,
+            author,
+        };
+        if let Some(body) = op.body() {
+            modify(db, place, op.header(), row, target, body)?;
         }
     }
     Ok(())
 }
 
-fn index(tx: &Transaction<'_>, row: i64, text: &str) -> Result<()> {
-    tx.prepare_cached("DELETE FROM message_text WHERE rowid = ?1")?
-        .execute([row])?;
-    if !text.is_empty() {
-        tx.prepare_cached("INSERT INTO message_text (rowid, text) VALUES (?1, ?2)")?
-            .execute(params![row, search::fold(text)])?;
-    }
+/// Makes sure that there is a place for what has happened to a message.
+fn touch(db: &Connection, message: i64) -> Result<()> {
+    db.prepare_cached("INSERT OR IGNORE INTO state (message) VALUES (?1)")?
+        .execute([message])?;
     Ok(())
 }
 
-/// Applies a change to an existing message. Returns `false` when the message is
-/// unknown or the change has no effect.
-fn modify(tx: &Transaction<'_>, header: &Header, target: OpId, body: &Body) -> Result<bool> {
-    let found: Option<(i64, [u8; 32])> = tx
+/// Applies a change to an existing message. `change` is the row of the operation that
+/// changes it. Returns `false` when the message is unknown or the change has no effect.
+fn modify(
+    db: &Connection,
+    place: Place,
+    header: &Header,
+    change: i64,
+    target: OpId,
+    body: &Body,
+) -> Result<bool> {
+    let found: Option<(i64, i64)> = db
         .prepare_cached(
-            "SELECT n, author FROM message
-             WHERE id = ?1 AND conversation = ?2 AND event IS NULL AND deleted = 0",
+            "SELECT op.n, op.author FROM op LEFT JOIN state ON state.message = op.n
+             WHERE op.id = ?1 AND op.conversation = ?2 AND op.kind = 1
+               AND COALESCE(state.deleted, 0) = 0",
         )?
-        .query_row(
-            params![target.as_bytes(), header.conversation.as_bytes()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
+        .query_row(params![target.as_bytes(), place.conversation], |row| {
+            row.try_into()
+        })
         .optional()?;
-    let Some((row, author)) = found else {
+    let Some((message, author)) = found else {
         return Ok(false);
     };
-    let is_author = header.author.as_bytes() == &author;
+    let is_author = place.author == author;
     let time = header.time.as_raw() as i64;
     let changed = match body {
         Body::Edited { text, .. } if is_author => {
-            let changed = tx
+            touch(db, message)?;
+            let changed = db
                 .prepare_cached(
-                    "UPDATE message SET text = ?2, edited = ?3 WHERE n = ?1 AND edited < ?3",
+                    "UPDATE state SET edit = ?2, edited = ?3 WHERE message = ?1 AND edited < ?3",
                 )?
-                .execute(params![row, text, time])?;
+                .execute([message, change, time])?;
             if changed > 0 {
-                index(tx, row, text)?;
+                let posted = posted(db, message)?.unwrap_or_default();
+                unindex(db, message)?;
+                index(db, message, &searchable(&posted, text))?;
             }
             changed
         }
-        Body::Deleted { .. } if is_author || is_owner(tx, header)? => {
-            index(tx, row, "")?;
-            tx.prepare_cached("DELETE FROM reaction WHERE message = ?1")?
-                .execute([target.as_bytes()])?;
-            tx.prepare_cached(
-                "UPDATE message SET deleted = 1, text = '', attachments = NULL, reply_to = NULL,
-                     pinned = 0
-                 WHERE n = ?1",
+        Body::Deleted { .. } if is_author || is_owner(db, place)? => {
+            touch(db, message)?;
+            unindex(db, message)?;
+            db.prepare_cached("DELETE FROM reaction WHERE message = ?1")?
+                .execute([message])?;
+            db.prepare_cached(
+                "UPDATE state SET deleted = 1, edit = NULL, edited = 0, pinned = 0
+                 WHERE message = ?1",
             )?
-            .execute([row])?
+            .execute([message])?;
+            forget_content(db, target)?;
+            1
         }
-        Body::Reacted { emoji, on, .. } => tx
+        Body::Reacted { emoji, on, .. } => db
             .prepare_cached(
                 "INSERT INTO reaction (message, author, emoji, present, time)
                  VALUES (?1, ?2, ?3, ?4, ?5)
@@ -348,20 +415,42 @@ fn modify(tx: &Transaction<'_>, header: &Header, target: OpId, body: &Body) -> R
                      SET present = excluded.present, time = excluded.time
                      WHERE excluded.time > time",
             )?
-            .execute(params![
-                target.as_bytes(),
-                header.author.as_bytes(),
-                emoji,
-                on,
-                time
-            ])?,
-        Body::Pinned { on, .. } => tx
-            .prepare_cached(
-                "UPDATE message SET pinned = ?2, pin_time = ?3, pin_by = ?4
-                 WHERE n = ?1 AND (pin_time, pin_by) < (?3, ?4)",
+            .execute(params![message, place.author, emoji, on, time])?,
+        Body::Pinned { on, .. } => {
+            touch(db, message)?;
+            db.prepare_cached(
+                "UPDATE state SET pinned = ?2, pin_time = ?3, pin_by = ?4
+                 WHERE message = ?1 AND (pin_time, pin_by) < (?3, ?4)",
             )?
-            .execute(params![row, on, time, header.author.as_bytes()])?,
+            .execute(params![message, on, time, header.author.as_bytes()])?
+        }
         _ => 0,
     };
     Ok(changed > 0)
+}
+
+/// What somebody has written in the first place, unless it is gone.
+pub(crate) fn posted(db: &Connection, message: i64) -> Result<Option<Message>> {
+    let tail: Option<Vec<u8>> = db
+        .prepare_cached("SELECT tail FROM op WHERE n = ?1")?
+        .query_row([message], |row| row.get(0))
+        .optional()?;
+    Ok(match tail.as_deref().map(Body::read) {
+        Some(Some(Body::Posted(message))) => Some(message),
+        _ => None,
+    })
+}
+
+/// Removes the content of a message that has been deleted, and of everything it said before.
+/// Only the newest operation of everybody keeps it until the next one, because nothing else
+/// proves yet that it has existed.
+pub(crate) fn forget_content(db: &Connection, message: OpId) -> Result<()> {
+    db.prepare_cached(
+        "UPDATE op SET tail = x'', signature = x''
+         WHERE id IN (SELECT ?1 UNION ALL SELECT id FROM op WHERE target = ?1 AND kind = -4)
+           AND NOT EXISTS (SELECT 1 FROM log WHERE log.id = op.id
+                           AND log.conversation = op.conversation AND log.author = op.author)",
+    )?
+    .execute([message.as_bytes()])?;
+    Ok(())
 }

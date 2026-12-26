@@ -6,8 +6,8 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::op::Body;
 use lanlah_engine::{Content, Quote, Reaction};
 
-use super::INDENT;
 use super::text::Hand;
+use super::{INDENT, proposal};
 use crate::app::chat::{Chat, Post};
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, raised, tip};
@@ -54,8 +54,10 @@ pub(super) fn view<'a>(
     readers: &[PeerId],
 ) -> Element<'a, Message> {
     let author = post.entry.author;
-    if let Content::Event(event) = &post.entry.content {
-        return happening(app, event, author);
+    match &post.entry.content {
+        Content::Event(event) => return happening(app, event, author),
+        Content::Proposal(rule) => return proposal::view(app, post, rule),
+        Content::Message { .. } | Content::Deleted => {}
     }
     let above = match (place.is_head, app.ui.compact) {
         (true, false) => 20.0,
@@ -82,7 +84,7 @@ fn body<'a>(
     let side = if is_mine { ui.end() } else { ui.start() };
     let mut body = Column::new().spacing(4.0).align_x(side).max_width(MEASURE);
     match &entry.content {
-        Content::Event(_) => {}
+        Content::Event(_) | Content::Proposal(_) => {}
         Content::Deleted => body = body.push(aside(app, Phrase::MessageDeleted)),
         Content::Message { .. } if app.is_blocked(entry.author) => {
             body = body.push(aside(app, Phrase::BlockedMessage));

@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{BlobHash, ConversationId, PeerId};
+use crate::id::{BlobHash, ConversationId, OpId, PeerId};
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
 use crate::show::Codecs;
 
@@ -85,6 +85,83 @@ pub struct Holdings {
     pub conversation: ConversationId,
     /// Highest contiguous sequence number held, per author.
     pub heads: Vec<(PeerId, u64)>,
+}
+
+/// The newest operation by somebody in a conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Head {
+    /// Who wrote it.
+    pub author: PeerId,
+    /// Its number.
+    pub seq: u64,
+    /// Its fingerprint. If two people have different ones for the same number, somebody
+    /// has told them different things.
+    pub id: OpId,
+}
+
+/// What one side holds of a conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    /// The conversation.
+    pub conversation: ConversationId,
+    /// The newest operation of everybody who has ever written there.
+    pub heads: Vec<Head>,
+}
+
+impl State {
+    /// A short code that is the same for everybody who holds the same operations. Two people
+    /// can read it to each other.
+    #[must_use]
+    pub fn code(&self) -> [u8; 8] {
+        let mut heads: Vec<&Head> = self.heads.iter().collect();
+        heads.sort_unstable_by_key(|head| head.author);
+        let mut hasher = blake3::Hasher::new_derive_key("lanlah 2026 state of a conversation");
+        hasher.update(self.conversation.as_bytes());
+        for head in heads {
+            hasher.update(head.author.as_bytes());
+            hasher.update(&head.seq.to_le_bytes());
+            hasher.update(head.id.as_bytes());
+        }
+        let mut code = [0; 8];
+        hasher.finalize_xof().fill(&mut code);
+        code
+    }
+}
+
+/// Operations by one author that follow each other. Both ends belong to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Stretch {
+    /// Who wrote them.
+    pub author: PeerId,
+    /// The first number.
+    pub first: u64,
+    /// The last one.
+    pub last: u64,
+}
+
+impl Stretch {
+    /// How many operations there are.
+    #[must_use]
+    pub const fn count(&self) -> u64 {
+        self.last.saturating_sub(self.first).saturating_add(1)
+    }
+}
+
+/// Something out of the log of a conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Piece {
+    /// An operation.
+    Op(SignedOp),
+    /// Operations that the sender does not keep any more, because they are too old or
+    /// have been deleted. What follows by the same author proves that there were so many.
+    Gone {
+        /// Which ones.
+        stretch: Stretch,
+        /// The fingerprint of the last one, which the next one names.
+        id: OpId,
+        /// When the last one was written.
+        time: Timestamp,
+    },
 }
 
 /// Where a mutual contact can be reached.
@@ -200,6 +277,26 @@ pub enum Control {
     /// The sender has missed pictures of this show and needs one that does not
     /// build on them.
     Refresh(u32),
+    /// What the sender holds of conversations that both sides share. It takes the place of
+    /// `Sync` since 0.4.0: whoever lacks something asks for it, so one can ask several people
+    /// for different parts and knows how much is still to come.
+    States(Vec<State>),
+    /// Asks for operations.
+    Fetch {
+        /// The conversation.
+        conversation: ConversationId,
+        /// Which ones.
+        stretches: Vec<Stretch>,
+    },
+    /// Hands over what was asked for, as far as the sender has it and may.
+    Pieces {
+        /// The conversation.
+        conversation: ConversationId,
+        /// In an order that can be applied one by one.
+        pieces: Vec<Piece>,
+        /// Whether this was all.
+        is_last: bool,
+    },
 }
 
 /// Strips control characters, trims and shortens user-provided text.
@@ -222,6 +319,25 @@ mod tests {
     #[test]
     fn unknown_messages_are_skipped() {
         assert_eq!(frame::decode::<Control>(&[250, 1, 2, 3]), None);
+    }
+
+    #[test]
+    fn whoever_has_the_same_history_has_the_same_code() {
+        let head = |author, seq, id| Head {
+            author: PeerId::from_bytes([author; 32]),
+            seq,
+            id: OpId::from_bytes([id; 16]),
+        };
+        let state = |heads: &[Head]| State {
+            conversation: ConversationId::from_bytes([1; 16]),
+            heads: heads.to_vec(),
+        };
+        let (a, b) = (head(1, 5, 7), head(2, 9, 8));
+        let code = state(&[a, b]).code();
+        assert_eq!(code, state(&[b, a]).code());
+        for other in [vec![a], vec![a, head(2, 9, 9)], vec![a, head(2, 10, 8)]] {
+            assert_ne!(code, state(&other).code());
+        }
     }
 
     #[test]

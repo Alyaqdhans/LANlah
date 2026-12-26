@@ -19,6 +19,7 @@
 //! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
 //! weather           pretend that the connections to others are better and worse ones
+//! away PERCENT      pretend that the open conversation has caught up that far
 //! switch            go on with the other window, which shows something, or go back
 //! windows           leave out everything until `end` if there can be only one window
 //! quit              close the window
@@ -70,6 +71,8 @@ enum Step {
 pub(crate) enum Order {
     Shot(PathBuf),
     Weather,
+    /// In percent, or `None` if nothing is missing.
+    Away(Option<u64>),
     Resize(Size),
     Quit,
 }
@@ -225,6 +228,11 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             ]
         }
         "weather" => vec![Step::Order(Order::Weather)],
+        "away" => {
+            let percent = rest.parse().ok()?;
+            let percent = Some(percent).filter(|percent| *percent < 100);
+            vec![Step::Order(Order::Away(percent))]
+        }
         "quit" => vec![Step::Order(Order::Quit)],
         _ => return None,
     })

@@ -19,21 +19,33 @@ pub(crate) fn fold(text: &str) -> String {
         .collect()
 }
 
-/// Turns user input into an FTS5 expression that matches all of its words.
+/// The words of a search, written like the texts they are looked for in.
+pub(crate) fn words(query: &str) -> Vec<String> {
+    fold(query).split_whitespace().map(str::to_owned).collect()
+}
+
+/// Turns words into an expression that finds all messages which could contain them. The index
+/// only knows which three letters stand next to each other somewhere in a message, so what
+/// it finds has to be looked at.
 ///
-/// Returns `None` when a word is too short for the trigram index, in which case
-/// the caller falls back to a scan.
-pub(crate) fn expression(query: &str) -> Option<String> {
-    let folded = fold(query);
-    let words: Vec<_> = folded.split_whitespace().collect();
-    if words.is_empty() || words.iter().any(|word| word.chars().count() < 3) {
-        return None;
+/// Returns `None` when a word is too short for that, in which case all messages could.
+pub(crate) fn expression(words: &[String]) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for word in words {
+        let letters: Vec<char> = word.chars().collect();
+        if letters.len() < 3 {
+            return None;
+        }
+        parts.extend(letters.windows(3).map(|three| {
+            let three: String = three.iter().collect();
+            format!("\"{}\"", three.replace('"', "\"\""))
+        }));
     }
-    let quoted: Vec<_> = words
-        .iter()
-        .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
-        .collect();
-    Some(quoted.join(" AND "))
+    parts.sort_unstable();
+    parts.dedup();
+    // More would not make it any more certain.
+    parts.truncate(64);
+    (!parts.is_empty()).then(|| parts.join(" AND "))
 }
 
 #[cfg(test)]
@@ -48,14 +60,16 @@ mod tests {
     }
 
     #[test]
-    fn queries_are_quoted() {
+    fn queries_become_letters_next_to_each_other() {
+        let expression = |query: &str| expression(&words(query));
+        assert_eq!(expression("Tea").as_deref(), Some("\"tea\""));
         assert_eq!(
-            expression("Hello world").as_deref(),
-            Some("\"hello\" AND \"world\"")
+            expression("cafés قهوة").as_deref(),
+            Some("\"afé\" AND \"caf\" AND \"fés\" AND \"قهو\" AND \"هوه\"")
         );
         assert_eq!(
-            expression("say \"hey").as_deref(),
-            Some("\"say\" AND \"\"\"hey\"")
+            expression("say\"").as_deref(),
+            Some("\"ay\"\"\" AND \"say\"")
         );
         assert_eq!(expression("hi there"), None);
         assert_eq!(expression("  "), None);

@@ -5,6 +5,7 @@
 
 pub(crate) mod chat;
 pub(crate) mod dialog;
+pub(crate) mod keeping;
 pub(crate) mod preferences;
 pub(crate) mod show;
 pub(crate) mod voice;
@@ -25,10 +26,10 @@ use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, t
 use lanlah_engine::settings::{Density, Graphics, Theme};
 use lanlah_engine::wire::control::{Availability, Presence, clean};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
+use lanlah_engine::wire::op::{MAX_NAME, Rule, Timestamp};
 use lanlah_engine::{
-    Command, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Offer, Part, Paths,
-    PeerPreferences, Person, Ready, Record, Settings,
+    Command, Content, Conversation, Engine, Entry, Event, Keep, Kind, Lock, Network, Notice, Offer,
+    Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -109,6 +110,12 @@ pub(crate) enum Menu {
     /// How many columns and rows a table gets.
     Table,
     Pinned,
+    /// What a message has said until now.
+    Versions(OpId),
+    /// What holds a conversation together.
+    Chain(ConversationId),
+    /// For how long messages of a conversation are kept.
+    Keep(ConversationId),
     Backend,
     /// How the connections to everybody in the voice of the user are doing.
     Connections,
@@ -225,6 +232,7 @@ pub(crate) enum Message {
     Preferences(preferences::Action),
     Voice(voice::Action),
     Show(show::Action),
+    Keeping(keeping::Action),
     /// There is something new that could be shown.
     Offers(Vec<Offer>),
 
@@ -294,6 +302,7 @@ pub(crate) struct App {
     pub(crate) adapters: Option<Vec<Gpu>>,
     pub(crate) voice: voice::State,
     pub(crate) show: show::State,
+    pub(crate) keeping: keeping::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -390,6 +399,7 @@ impl App {
                 ..voice::State::default()
             },
             show: show::State::default(),
+            keeping: keeping::State::default(),
             open: None,
             shows_details: false,
             sent: 0,
@@ -535,8 +545,10 @@ impl App {
             .current()
             .is_some_and(|chat| !chat.writers().is_empty());
         let shows_connection = matches!(self.menu, Some((Menu::Connection(_), _)));
-        let shows_seconds =
-            self.voice.voices.own.is_some() || self.shows_details || shows_connection;
+        let shows_seconds = self.voice.voices.own.is_some()
+            || self.shows_details
+            || shows_connection
+            || self.watches_storage();
         let pause = if is_somebody_writing || shows_seconds {
             1
         } else {
@@ -579,6 +591,7 @@ impl App {
                 self.chats
                     .values_mut()
                     .for_each(|chat| chat.expire_typing(now));
+                self.keep_inspecting();
                 Task::none()
             }
             Message::Shortcut(id, shortcut) if id == self.window => self.handle_shortcut(shortcut),
@@ -661,6 +674,7 @@ impl App {
             Message::Preferences(action) => self.handle_preferences(action),
             Message::Voice(action) => self.handle_voice(action),
             Message::Show(action) => self.handle_show(action),
+            Message::Keeping(action) => self.handle_keeping(action),
             Message::Offers(list) => {
                 if let Some(Dialog::Show { offers, .. }) = &mut self.dialog {
                     *offers = list;
@@ -707,6 +721,19 @@ impl App {
                         connection.record = Arc::new(crate::remote::weather(number));
                     }
                     Task::none()
+                }
+                crate::remote::Order::Away(percent) => {
+                    let mut from: Vec<_> = self.people.values().collect();
+                    from.sort_by_cached_key(|person| person.profile.name.clone());
+                    let from = from.into_iter().rev().take(2).map(|person| person.id);
+                    let progress = percent.map(|percent| lanlah_engine::Progress {
+                        done: 1204 * percent / 100,
+                        total: 1204,
+                        from: from.collect(),
+                    });
+                    let conversation = self.open;
+                    let event = conversation.map(|open| Event::CatchingUp(open, progress));
+                    event.map_or_else(Task::none, |event| self.hear(event))
                 }
                 crate::remote::Order::Quit => self.quit(),
             },
@@ -757,6 +784,7 @@ impl App {
             self.open = Some(conversation);
             let part = self.current_mut().and_then(Chat::enter);
             self.load(conversation, part);
+            self.inspect();
         }
         self.refocus()
     }
@@ -963,16 +991,15 @@ impl App {
             Ok(task) => return task,
             Err(event) => event,
         };
+        let event = match self.hear_keeping(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
         match event {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
             }
-            Event::Conversation(info) => match self.chats.get_mut(&info.id) {
-                Some(chat) => chat.info = *info,
-                None => {
-                    self.chats.insert(info.id, Chat::new(*info));
-                }
-            },
+            Event::Conversation(info) => return self.hear_conversation(*info),
             Event::Opened(conversation) => return self.show(conversation),
             Event::History {
                 conversation,
@@ -995,12 +1022,13 @@ impl App {
                 if let Some(chat) = self.chats.get_mut(&conversation) {
                     if is_open {
                         let part = chat.reload();
-                        self.load(conversation, Some(part));
+                        self.load(conversation, part);
                     } else {
                         chat.is_loaded = false;
                         chat.posts.clear();
                     }
                 }
+                self.inspect_soon();
             }
             Event::Pinned(conversation, entries) => {
                 if let Some(chat) = self.chats.get_mut(&conversation) {
@@ -1046,6 +1074,22 @@ impl App {
         Task::none()
     }
 
+    fn hear_conversation(&mut self, info: Conversation) -> Task<Message> {
+        self.inspect_soon();
+        let name = self.conversation_name(&info);
+        let Some(chat) = self.chats.get_mut(&info.id) else {
+            self.chats.insert(info.id, Chat::new(info));
+            return Task::none();
+        };
+        let has_new_flaw = info.flaws > chat.info.flaws;
+        chat.update(info, self.me);
+        if !has_new_flaw {
+            return Task::none();
+        }
+        let text = i18n::tell(self.ui.lang, Phrase::ChainDoubt, &name, "");
+        self.toast(Tone::Bad, text)
+    }
+
     fn hear_entries(
         &mut self,
         conversation: ConversationId,
@@ -1056,17 +1100,23 @@ impl App {
         let is_news = added.iter().any(|entry| {
             entry.author != me
                 && !self.is_blocked(entry.author)
-                && matches!(entry.content, lanlah_engine::Content::Message { .. })
+                && matches!(
+                    entry.content,
+                    Content::Message { .. } | Content::Proposal(_)
+                )
         });
+        let decisions = self.announce_decisions(&changed);
         let Some(chat) = self.chats.get_mut(&conversation) else {
-            return Task::none();
+            return decisions;
         };
         chat.take(added, changed, me);
         let is_quiet = chat.info.muted || self.availability == Availability::Busy;
         if is_news && !is_quiet && !self.is_focused {
-            window::request_user_attention(self.window, Some(UserAttention::Informational))
+            let attention = Some(UserAttention::Informational);
+            let attention = window::request_user_attention(self.window, attention);
+            Task::batch([decisions, attention])
         } else {
-            Task::none()
+            decisions
         }
     }
 
@@ -1114,6 +1164,7 @@ impl App {
             Talk::GoTo(message, time) => wanted = chat.go_to(message, time),
             Talk::ToggleDetails => {
                 self.shows_details = !self.shows_details;
+                self.inspect();
             }
             Talk::Format(format) => {
                 let title = self.ui.say(Phrase::Column);
@@ -1286,11 +1337,19 @@ impl App {
                 }
                 release_focus()
             }
+            Menu::Versions(message) => {
+                self.send(Command::LoadVersions(message));
+                release_focus()
+            }
             // The selection that the menu is about has to stay visible.
             Menu::Field(_) => Task::none(),
             _ => release_focus(),
         };
+        let is_about_storage = matches!(menu, Menu::Chain(_) | Menu::Keep(_));
         self.menu = Some((menu, place));
+        if is_about_storage {
+            self.inspect();
+        }
         focus
     }
 
@@ -1330,6 +1389,22 @@ impl App {
                     .get(&peer)
                     .and_then(|p| p.preferences.nickname.clone());
                 self.dialog = Some(Dialog::nickname(peer, &current.unwrap_or_default()));
+            }
+            Action::Propose(group) => {
+                let chat = self.chats.get(&group);
+                let rules = chat.and_then(|chat| chat.insight.as_ref());
+                let current = rules.and_then(|insight| insight.rules.keep);
+                self.dialog = Some(Dialog::Propose {
+                    group,
+                    keep: None,
+                    current: current.unwrap_or(Keep::USUAL),
+                });
+            }
+            Action::Keep(time) => {
+                if let Some(Dialog::Propose { keep, .. }) = &mut self.dialog {
+                    *keep = Some(time);
+                }
+                return Task::none();
             }
             Action::Ask(question) => self.dialog = Some(Dialog::Confirm(question)),
             Action::Toggle(peer) => {
@@ -1399,6 +1474,21 @@ impl App {
                     preferences.nickname = Some(name).filter(|name| !name.is_empty());
                 });
             }
+            Some(Dialog::Propose {
+                group,
+                keep: Some(keep),
+                ..
+            }) => {
+                let days = match keep {
+                    Keep::Days(days) => Some(days),
+                    Keep::Forever => None,
+                };
+                self.send(Command::Propose(group, Rule::Keep(days)));
+                if self.open == Some(group) {
+                    // The vote begins at the end.
+                    task = self.talk(Talk::GoToNewest);
+                }
+            }
             Some(Dialog::Confirm(question)) => {
                 if let Question::DeleteMessage(..) = question
                     && let Some(chat) = self.current_mut()
@@ -1407,6 +1497,12 @@ impl App {
                 }
                 match question {
                     Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
+                    Question::ForgetEverywhere(keep) => self.keep_all(keep),
+                    Question::ClearEverything => {
+                        for conversation in self.chats.keys() {
+                            self.send(Command::Clear(*conversation));
+                        }
+                    }
                     other => {
                         if let Some(command) = other.command(self.me) {
                             self.send(command);
@@ -1415,7 +1511,7 @@ impl App {
                 }
             }
             // Something to show is chosen without a button at the end.
-            Some(Dialog::Show { .. }) | None => {}
+            Some(Dialog::Show { .. } | Dialog::Propose { .. }) | None => {}
         }
         Task::batch([task, self.refocus()])
     }
@@ -1447,6 +1543,9 @@ impl App {
                         form.is_inside = true;
                     }
                     None => self.form = Some(Form::new(page, &self.settings)),
+                }
+                if page == Page::Storage {
+                    self.inspect();
                 }
                 if page == Page::Graphics && self.adapters.is_none() {
                     let search = tokio::task::spawn_blocking(render::adapters);

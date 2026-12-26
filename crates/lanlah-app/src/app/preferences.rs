@@ -22,11 +22,12 @@ pub(crate) enum Page {
     Show,
     Graphics,
     Network,
+    Storage,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
@@ -34,6 +35,7 @@ impl Page {
         Self::Show,
         Self::Graphics,
         Self::Network,
+        Self::Storage,
         Self::About,
     ];
 
@@ -46,6 +48,7 @@ impl Page {
             Self::Show => Phrase::PageShow,
             Self::Graphics => Phrase::PageGraphics,
             Self::Network => Phrase::PageNetwork,
+            Self::Storage => Phrase::PageStorage,
             Self::About => Phrase::PageAbout,
         }
     }
