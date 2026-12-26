@@ -284,7 +284,6 @@ impl App {
                     state.ears.close();
                 }
                 state.voices = *voices;
-                self.watch();
                 if is_called && !self.is_focused {
                     let urgent = Some(UserAttention::Critical);
                     return Ok(window::request_user_attention(self.window, urgent));

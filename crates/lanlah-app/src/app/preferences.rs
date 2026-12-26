@@ -22,11 +22,12 @@ pub(crate) enum Page {
     Show,
     Graphics,
     Network,
+    Storage,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
@@ -34,6 +35,7 @@ impl Page {
         Self::Show,
         Self::Graphics,
         Self::Network,
+        Self::Storage,
         Self::About,
     ];
 
@@ -46,6 +48,7 @@ impl Page {
             Self::Show => Phrase::PageShow,
             Self::Graphics => Phrase::PageGraphics,
             Self::Network => Phrase::PageNetwork,
+            Self::Storage => Phrase::PageStorage,
             Self::About => Phrase::PageAbout,
         }
     }
@@ -92,6 +95,7 @@ pub(crate) enum Change {
     EnterSends(bool),
     ReadReceipts(bool),
     TypingNotices(bool),
+    Controls(bool),
     Microphone(Option<String>),
     Speakers(Option<String>),
     /// In percent.
@@ -143,6 +147,7 @@ impl Change {
             Self::EnterSends(on) => settings.chat.enter_sends = on,
             Self::ReadReceipts(on) => settings.chat.read_receipts = on,
             Self::TypingNotices(on) => settings.chat.typing_notices = on,
+            Self::Controls(on) => settings.chat.controls = on,
             Self::Microphone(device) => settings.voice.microphone = device,
             Self::Speakers(device) => settings.voice.speakers = device,
             Self::Gain(percent) => settings.voice.gain = percent,

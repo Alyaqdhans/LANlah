@@ -14,6 +14,8 @@ use iced::theme::Palette;
 use iced::{Color, Font, Theme, color};
 use lanlah_engine::settings::{Sheet, Wire};
 
+use super::markup::Shade;
+
 /// Regular text.
 pub(crate) const SANS: Font = font("LANlah Sans", Weight::Normal);
 /// Buttons, and whatever is chosen.
@@ -133,6 +135,18 @@ impl Colors {
             } else {
                 color!(0xab1235)
             },
+        }
+    }
+
+    /// The colour of a piece of code, if it differs from that of the text.
+    pub(crate) fn shade(&self, shade: Shade) -> Option<Color> {
+        match shade {
+            Shade::Plain => None,
+            Shade::Comment => Some(self.muted),
+            Shade::Keyword => Some(self.line),
+            Shade::Value => Some(mix(self.ink, self.line, 0.5)),
+            Shade::Added => Some(self.good),
+            Shade::Removed => Some(self.bad),
         }
     }
 

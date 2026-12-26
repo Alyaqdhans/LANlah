@@ -106,7 +106,11 @@ phrases! {
     MessageMissing: "The original message is not here", "الرسالة الأصلية غير موجودة";
     BlockedMessage: "Message from somebody you blocked", "رسالة من شخص حظرته";
     Edited: "edited", "معدّلة";
-    NewMessages: "New messages", "رسائل جديدة";
+    NewThings: "New", "جديد";
+    NewSince: "{a} since {b}", "{a} منذ {b}";
+    CatchingUp: "Catching up: {a} of {b}", "جارٍ جلب ما فاتك: {a} من {b}";
+    CatchingUpFrom: "from {a}", "من {a}";
+    CatchingUpShort: "Catching up, {a}", "جلب ما فاتك، {a}";
     JumpToLatest: "Jump to latest", "إلى الأحدث";
     WillBeDelivered: "Arrives when they are back on the line",
         "تصل عند العودة إلى الخط";
@@ -114,9 +118,30 @@ phrases! {
     EditingMessage: "Editing message", "تعديل الرسالة";
     Attachment: "Attachment", "مرفق";
 
+    // Formats
+    Formatting: "Formatting", "التنسيق";
+    Bold: "Bold", "عريض";
+    Italic: "Italic", "مائل";
+    Struck: "Struck through", "مشطوب";
+    LinkTo: "Link", "رابط";
+    Title: "Title", "عنوان";
+    Bullets: "List", "قائمة";
+    Numbers: "Numbered list", "قائمة مرقّمة";
+    Tasks: "Tasks", "مهام";
+    Quote: "Quote", "اقتباس";
+    Code: "Code", "شيفرة";
+    CodeBlock: "Block of code", "كتلة شيفرة";
+    Table: "Table", "جدول";
+    Column: "Column", "عمود";
+    Rule: "Dividing line", "خط فاصل";
+    MoreRoom: "More room to write", "مساحة أكبر للكتابة";
+    LessRoom: "Back to the conversation", "العودة إلى المحادثة";
+    Preview: "This is how others will see it", "هكذا سيراها الآخرون";
+
     BeginningDirect: "This is the beginning of your conversation with {a}.",
         "هذه بداية محادثتك مع {a}.";
     BeginningGroup: "This is the beginning of {a}.", "هذه بداية {a}.";
+    Forgotten: "What was written before is not kept any more.", "ما كُتب قبل ذلك لم يعد محفوظًا.";
     YouBlocked: "You have blocked this person", "لقد حظرت هذا الشخص";
     IsWriting: "{a} is writing…", "{a} يكتب…";
     TwoWriting: "{a} and {b} are writing…", "{a} و{b} يكتبان…";
@@ -197,6 +222,64 @@ phrases! {
     NewEmblemByYou: "You changed the group picture", "غيّرت صورة المجموعة";
     NewEmblem: "{a} changed the group picture", "غيّر {a} صورة المجموعة";
 
+    // What a group decides together
+    Proposes: "{a} proposes a rule", "يقترح {a} قاعدة";
+    ProposedByYou: "You have proposed a rule", "اقترحت قاعدة";
+    VoteBegan: "A vote has begun", "بدأ تصويت";
+    RuleKeep: "Keep messages {a}", "الاحتفاظ بالرسائل {a}";
+    RuleRoom: "Give files {a} on every computer", "تخصيص {a} للملفات على كل جهاز";
+    RuleLarge: "Send files from {a} on only once", "إرسال الملفات من {a} فأكثر مرة واحدة فقط";
+    For: "for {a}", "لمدة {a}";
+    ForEver: "for ever", "دائمًا";
+    Agree: "Agree", "أوافق";
+    Disagree: "Disagree", "لا أوافق";
+    AgreeOf: "{a} of {b} agree", "وافق {a} من {b}";
+    Until: "until {a}", "حتى {a}";
+    RuleAccepted: "Accepted, {a} of {b} agree", "قُبلت بموافقة {a} من {b}";
+    RuleRejected: "Rejected, {a} of {b} disagree", "رُفضت، لم يوافق {a} من {b}";
+    RuleExpired: "Nothing changes, too few have voted in time", "لا يتغير شيء، لم يصوّت عدد كافٍ في الوقت المحدد";
+    GroupAccepted: "{a} has agreed: {b}", "اتفقت مجموعة {a}: {b}";
+    GroupRejected: "{a} has rejected: {b}", "رفضت مجموعة {a}: {b}";
+
+    // How a conversation is kept
+    KeepMessages: "Keep messages", "الاحتفاظ بالرسائل";
+    AsInSettings: "As in the settings", "كما في الإعدادات";
+    AsUsual: "As usual", "كالمعتاد";
+    ProposeRule: "Propose a rule…", "اقتراح قاعدة…";
+    VoteOn: "Vote on {a}", "التصويت على {a}";
+    ProposeTitle: "How long does the group keep messages?", "كم تحتفظ المجموعة بالرسائل؟";
+    ProposeHint: "More than half of you have to agree within three days. Everybody can still keep them longer or shorter on their own computer.",
+        "يجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام. ويستطيع كل عضو الاحتفاظ بها مدة أطول أو أقصر على جهازه.";
+    Propose: "Propose", "اقترح";
+    EarlierVersions: "What it said before", "ما كُتب سابقًا";
+    Chain: "Chain", "السلسلة";
+    ChainLength: "length of the chain", "طول السلسلة";
+    ChainWhole: "It is unbroken. Everybody signs what they write and names what was there before, so nobody can change, remove or slip in anything without the others noticing.",
+        "متصلة بلا انقطاع. كلٌّ يوقّع ما يكتبه ويذكر ما سبقه، فلا يستطيع أحد تغيير شيء أو حذفه أو دسّه دون أن يلاحظ الآخرون.";
+    ChainPartly: "Everything is signed. What was written with versions before 0.4 does not name what was there before it, so only what came later is woven together.",
+        "كل شيء موقّع. لكن ما كُتب بإصدارات قبل 0.4 لا يذكر ما سبقه، فلا يترابط إلا ما كُتب بعد ذلك.";
+    ChainWaits: "Others have seen something that has not arrived here yet. It comes as soon as somebody who has it is on the line.",
+        "رأى آخرون شيئًا لم يصل إلى هنا بعد، وسيصل عندما يكون من يملكه على الخط.";
+    ChainSplit: "{a} has signed two different things as number {b}. Either they use the same identity on two computers, or they have told people different things.",
+        "وقّع {a} شيئين مختلفين بالرقم {b}. إما أنه يستخدم الهوية نفسها على جهازين، أو أنه أخبر الناس بأشياء مختلفة.";
+    ChainBackdated: "Number {b} by {a} claims to be older than what it names. Perhaps their clock was wrong.",
+        "يدّعي القيد رقم {b} من {a} أنه أقدم مما يذكره، وربما كانت ساعته خاطئة.";
+    ChainDoubt: "Something in {a} does not fit together. Its chain says what.",
+        "شيء ما في {a} غير متوافق، والتفاصيل في سلسلته.";
+    ChainHere: "On this computer", "على هذا الجهاز";
+    ChainGone: "Deleted, or too old to be kept", "حُذف أو تجاوز مدة الحفظ";
+    ChainExpected: "On its way", "في الطريق";
+    ChainUnlinked: "From versions before 0.4, without links", "من إصدارات قبل 0.4 دون روابط";
+    OldestMessage: "Oldest message", "أقدم رسالة";
+    RoomOnDisk: "Room on the disk", "المساحة على القرص";
+    ChainCode: "Whoever has the same history has the same code", "من لديه السجل نفسه لديه الرمز نفسه";
+    CheckAll: "Check everything", "افحص كل شيء";
+    Checking: "Checking every signature…", "جارٍ فحص كل توقيع…";
+    AuditWhole: "Checked all {a}: every signature and every link is right.",
+        "فُحصت كلها ({a}): كل التواقيع والروابط صحيحة.";
+    AuditBroken: "Something on this computer was changed or is missing. Places: {a}",
+        "تغيّر شيء على هذا الجهاز أو فُقد. عدد المواضع: {a}";
+
     // Message actions
     Reply: "Reply", "رد";
     React: "React", "تفاعل";
@@ -243,6 +326,43 @@ phrases! {
     Identity: "ID", "المعرّف";
     Connection: "Connection", "الاتصال";
 
+    // Connections
+    Connections: "Connections", "الاتصالات";
+    SeeConnections: "How the connections are doing", "حال الاتصالات";
+    ThereAndBack: "There and back", "ذهابًا وإيابًا";
+    Average: "Average", "المتوسط";
+    VariesBy: "Varies by", "التفاوت";
+    SlowestPacket: "Slowest packet", "أبطأ حزمة";
+    LostPackets: "Lost", "مفقود";
+    YouSend: "You send", "ترسل";
+    YouReceive: "You receive", "تستقبل";
+    TrafficSound: "Sound", "الصوت";
+    TrafficPictures: "Pictures", "الصور";
+    TrafficMessages: "Messages", "الرسائل";
+    TrafficFiles: "Files", "الملفات";
+    HeldBack: "Held back", "تأخير";
+    MadeUp: "Made up", "معوَّض";
+    VoiceHeldBack: "Voice held back", "تأخير الصوت";
+    VoiceMadeUp: "Voice made up", "المعوَّض من الصوت";
+    Encryption: "Encryption", "التشفير";
+    ConnectedFor: "Connected for", "مدة الاتصال";
+    Now: "Now", "الآن";
+    CopyNumbers: "Copy all numbers", "نسخ كل الأرقام";
+    NothingMeasured: "Nothing has been measured yet", "لم يُقس شيء بعد";
+    NobodyConnected: "Nobody else is connected", "لا أحد غيرك متصل";
+    LinkGood: "Everything arrives in time.", "كل شيء يصل في وقته.";
+    LinkFar: "The way is long, so answers come a little late.", "الطريق طويل، لذلك تتأخر الردود قليلًا.";
+    LinkBusy: "Packets wait in a queue. One of the two connections is busy, for instance with a download.",
+        "تنتظر الحزم في طابور. أحد الاتصالين مشغول، بتنزيل مثلًا.";
+    LinkRestless: "The time varies a lot, as with a weak Wi-Fi. A cable helps, or less distance to the router.",
+        "الزمن يتفاوت كثيرًا، كما مع شبكة لاسلكية ضعيفة. يفيد الكابل أو الاقتراب من الموجّه.";
+    LinkLossy: "Packets get lost. On a Wi-Fi, a cable helps, or less distance to the router.",
+        "تضيع حزم في الطريق. في الشبكة اللاسلكية يفيد الكابل أو الاقتراب من الموجّه.";
+    EverybodyAffected: "It is the same with everybody, so it is probably your own connection.",
+        "الحال نفسه مع الجميع، فالسبب غالبًا اتصالك أنت.";
+    SomebodyAffected: "Only the connection to {a} has trouble, so yours is probably fine.",
+        "المشكلة في الاتصال مع {a} فقط، فاتصالك سليم غالبًا.";
+
     // Dialogs
     GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
     NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
@@ -262,6 +382,10 @@ phrases! {
     LeaveGroupText: "You need an invitation to come back.", "ستحتاج إلى دعوة للعودة.";
     ClearHistoryTitle: "Clear this chat?", "مسح هذه المحادثة؟";
     BlockTitle: "Block this person?", "حظر هذا الشخص؟";
+    ClearEverythingTitle: "Clear all conversations?", "مسح كل المحادثات؟";
+    ForgetTitle: "Delete older messages?", "حذف الرسائل الأقدم؟";
+    ForgetText: "Some messages here are older than that. They disappear from this computer, and others keep theirs.",
+        "بعض الرسائل هنا أقدم من ذلك. ستختفي من هذا الجهاز وتبقى لدى الآخرين.";
     RemoveMemberTitle: "Remove this person from the group?", "إزالة هذا الشخص من المجموعة؟";
     RemoveMemberText: "They keep the messages they already have.", "يحتفظ بالرسائل التي وصلته.";
 
@@ -277,6 +401,7 @@ phrases! {
     PageShow: "Showing", "العرض";
     PageGraphics: "Graphics", "الرسومات";
     PageNetwork: "Network", "الشبكة";
+    PageStorage: "Storage", "التخزين";
     PageAbout: "About", "حول";
 
     // How others see the own screen
@@ -355,10 +480,6 @@ phrases! {
         "لا تتأخر الأصوات إلا بقدر ما تفرضه الشبكة.";
     LeastBuffer: "Hold back at least", "أقل مدة للتأخير";
     HowTheyArrive: "How everybody arrives", "كيف يصلك الجميع";
-    ThereAndBack: "There and back", "ذهابًا وإيابًا";
-    LostPackets: "Lost", "مفقود";
-    HeldBack: "Held back", "تأخير";
-    MadeUp: "Made up", "معوَّض";
     AboutYou: "About you", "نبذة عنك";
     AboutYouHint: "Shown on your profile", "تظهر في ملفك الشخصي";
     YourId: "Your ID", "معرّفك";
@@ -400,6 +521,9 @@ phrases! {
         "تتيح للآخرين معرفة أنك قرأت رسائلهم";
     TypingNotices: "Typing notices", "إشعارات الكتابة";
     TypingNoticesHint: "Lets others see that you are writing", "تتيح للآخرين معرفة أنك تكتب";
+    Controls: "Controls for formatting", "أزرار التنسيق";
+    ControlsHint: "Bold text, lists, tables and more, right above what you write. Aa next to the text does the same.",
+        "نص عريض وقوائم وجداول وغيرها، فوق ما تكتبه مباشرة. الزر Aa بجانب النص يفعل الشيء نفسه.";
     GraphicsAdapter: "Graphics adapter", "بطاقة الرسومات";
     GraphicsAdapterHint: "Draws the window. On a laptop, the integrated one saves battery.",
         "ترسم النافذة. في الحاسوب المحمول توفّر المدمجة طاقة البطارية.";
@@ -436,6 +560,20 @@ phrases! {
     DiscoveryPort: "Discovery port", "منفذ الاكتشاف";
     DiscoveryPortHint: "Must be the same for everybody", "يجب أن يكون نفسه لدى الجميع";
     ListeningOn: "Listening on port", "يستمع على المنفذ";
+    StorageText: "That is all the room your conversations take on this computer. There is no server, so everybody in a conversation has a copy of it.",
+        "هذه كل المساحة التي تشغلها محادثاتك على هذا الجهاز. لا يوجد خادم، فلكل من في المحادثة نسخة منها.";
+    KeepMessagesHint: "Older ones are forgotten little by little. Pinned messages stay, and so does whatever says who is in a group.",
+        "تُنسى الأقدم شيئًا فشيئًا، وتبقى الرسائل المثبتة وكل ما يحدد أعضاء المجموعة.";
+    AsAgreedShort: "As agreed", "حسب الاتفاق";
+    AsAgreedHint: "Every group decides about that together. Until it does, that is a year.",
+        "تقرر كل مجموعة ذلك معًا، وإلى أن تفعل فالمدة سنة.";
+    EveryConversation: "Every conversation", "كل محادثة";
+    KeptFor: "{a}, kept {b}", "{a}، تُحفظ {b}";
+    ClearEverything: "Clear everything", "مسح كل شيء";
+    ClearEverythingHint: "All messages disappear from this computer. Others keep theirs.",
+        "تختفي كل الرسائل من هذا الجهاز وتبقى لدى الآخرين.";
+    EveryConversationHint: "Press one to keep it longer or shorter, or to clear it.",
+        "اضغط على إحداها للاحتفاظ بها مدة أطول أو أقصر أو لمسحها.";
     KindLocal: "Local network", "شبكة محلية";
     KindVirtual: "Virtual machines", "أجهزة افتراضية";
     KindTunnel: "VPN", "VPN";
@@ -465,6 +603,7 @@ phrases! {
     // Dates
     Today: "Today", "اليوم";
     Yesterday: "Yesterday", "أمس";
+    Tomorrow: "Tomorrow", "غدًا";
     JustNow: "just now", "الآن";
 }
 
@@ -485,9 +624,16 @@ pub(crate) enum Counted {
     Online,
     Viewers,
     NewMessages,
+    Messages,
+    /// Votes that are missing until something is accepted.
+    MoreVotes,
     Minutes,
     Hours,
     Days,
+    /// How long something is kept.
+    KeptDays,
+    KeptMonths,
+    KeptYears,
 }
 
 impl Counted {
@@ -528,6 +674,32 @@ impl Counted {
                     "{} رسالة جديدة",
                     "{} رسالة جديدة",
                 ],
+            ),
+            Self::Messages => (
+                ["1 message", "{} messages"],
+                ["رسالة واحدة", "رسالتان", "{} رسائل", "{} رسالة", "{} رسالة"],
+            ),
+            Self::MoreVotes => (
+                ["one more is enough", "{} more are needed"],
+                [
+                    "يكفي صوت واحد",
+                    "ينقص صوتان",
+                    "تنقص {} أصوات",
+                    "ينقص {} صوتًا",
+                    "ينقص {} صوت",
+                ],
+            ),
+            Self::KeptDays => (
+                ["1 day", "{} days"],
+                ["يوم واحد", "يومين", "{} أيام", "{} يومًا", "{} يوم"],
+            ),
+            Self::KeptMonths => (
+                ["1 month", "{} months"],
+                ["شهر واحد", "شهرين", "{} أشهر", "{} شهرًا", "{} شهر"],
+            ),
+            Self::KeptYears => (
+                ["1 year", "{} years"],
+                ["سنة واحدة", "سنتين", "{} سنوات", "{} سنة", "{} سنة"],
             ),
             Self::Minutes => (
                 ["1 minute ago", "{} minutes ago"],
@@ -576,8 +748,37 @@ impl Counted {
                 _ => ar[4],
             },
         };
-        form.replace("{}", &n.to_string())
+        form.replace("{}", &number(n as u64))
     }
+}
+
+/// A count as people read it.
+pub(crate) fn number(n: u64) -> String {
+    let digits = n.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (position, digit) in digits.chars().enumerate() {
+        if position > 0 && (digits.len() - position).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// So much of a disk.
+pub(crate) fn bytes(count: u64) -> String {
+    const UNITS: [&str; 5] = ["KB", "MB", "GB", "TB", "PB"];
+    // Whatever is there takes at least a kilobyte.
+    let mut amount = count.max(count.min(1) << 10) as f64 / 1024.0;
+    let mut unit = 0;
+    while amount >= 999.5 && unit + 1 < UNITS.len() {
+        amount /= 1024.0;
+        unit += 1;
+    }
+    // Whole numbers are easier to read, and nobody needs parts of a kilobyte.
+    let is_whole = unit == 0 || amount >= 99.95 || amount.fract() < 0.05;
+    let digits = usize::from(!is_whole);
+    isolate(&format!("{amount:.digits$} {}", UNITS[unit]))
 }
 
 /// Fills names into a phrase, whatever direction they are written in.
@@ -615,6 +816,12 @@ fn reads_rtl(text: &str) -> Option<bool> {
 pub(crate) fn list(lang: Lang, names: &[String]) -> String {
     let names: Vec<String> = names.iter().map(|name| embed(name)).collect();
     names.join(lang.pick(", ", "، "))
+}
+
+/// Several things in a row, in the reading order of the interface, whatever language they
+/// are in.
+pub(crate) fn in_order(lang: Lang, text: &str) -> String {
+    format!("{}{text}", lang.pick('\u{200e}', '\u{200f}'))
 }
 
 /// Keeps a value such as `192.168.1.5` or `25 MB` in left-to-right order inside
@@ -731,6 +938,37 @@ pub(crate) fn day(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> Stri
     }
 }
 
+/// The same for the middle of a sentence.
+pub(crate) fn day_within(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> String {
+    let day = day(lang, time, now);
+    if [Phrase::Today, Phrase::Yesterday]
+        .map(|phrase| phrase.get(lang))
+        .contains(&day.as_str())
+    {
+        day.to_lowercase()
+    } else {
+        day
+    }
+}
+
+/// A point in time close to now, for the middle of a sentence. It can also be in the future.
+pub(crate) fn moment(
+    lang: Lang,
+    clock: Clock,
+    time: &ZonedDateTime,
+    now: &ZonedDateTime,
+) -> String {
+    let (date, today) = (time.date(), now.date());
+    let of_day = time_of_day(lang, clock, time);
+    let day = match (today - date).get_days() {
+        0 => return embed(&of_day),
+        -1 => Phrase::Tomorrow.get(lang).to_lowercase(),
+        -6..0 => weekday(lang, date.weekday()).to_owned(),
+        _ => day_within(lang, time, now),
+    };
+    format!("{day}{} {}", lang.pick(",", "،"), embed(&of_day))
+}
+
 /// When something happened, as short as possible: the time today, otherwise the
 /// day.
 pub(crate) fn short_time(
@@ -807,6 +1045,34 @@ mod tests {
     }
 
     #[test]
+    fn numbers_and_sizes_are_easy_to_read() {
+        let grouped = [0, 7, 999, 1000, 45_678, 1_234_567].map(number);
+        assert_eq!(grouped, ["0", "7", "999", "1,000", "45,678", "1,234,567"]);
+        assert_eq!(
+            Counted::NewMessages.say(Lang::En, 1204),
+            "1,204 new messages"
+        );
+        assert_eq!(Counted::KeptMonths.say(Lang::Ar, 3), "3 أشهر");
+        let sizes = [
+            0,
+            3,
+            40_000,
+            1 << 20,
+            13_002_342,
+            700 << 20,
+            5 << 30,
+            5 << 40,
+        ];
+        let sizes = sizes.map(|size| bytes(size).replace(['\u{2066}', '\u{2069}'], ""));
+        assert_eq!(
+            sizes,
+            [
+                "0 KB", "1 KB", "39 KB", "1 MB", "12.4 MB", "700 MB", "5 GB", "5 TB"
+            ]
+        );
+    }
+
+    #[test]
     fn placeholders_are_the_same_in_both_languages() {
         for phrase in Phrase::ALL {
             let (en, ar) = (phrase.get(Lang::En), phrase.get(Lang::Ar));
@@ -858,6 +1124,18 @@ mod tests {
         assert_eq!(
             short_time(Lang::En, Clock::TwelveHours, &at(2026, 11, 2, 8), &now),
             "2/11/26"
+        );
+        let moment = |lang, time| {
+            let text = moment(lang, Clock::TwentyFourHours, &time, &now);
+            text.replace(['\u{2068}', '\u{2069}'], "")
+        };
+        assert_eq!(moment(Lang::En, at(2026, 12, 25, 9)), "09:05");
+        assert_eq!(moment(Lang::En, at(2026, 12, 24, 9)), "yesterday, 09:05");
+        assert_eq!(moment(Lang::Ar, at(2026, 12, 26, 9)), "غدًا، 09:05");
+        assert_eq!(moment(Lang::En, at(2026, 12, 28, 9)), "Monday, 09:05");
+        assert_eq!(
+            moment(Lang::En, at(2026, 11, 2, 8)),
+            "Monday, 2 November, 08:05"
         );
     }
 }

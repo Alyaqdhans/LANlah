@@ -4,6 +4,9 @@
 //! Two peers compare the highest number they hold per author to find out exactly
 //! what the other is missing, and because every operation carries its author's
 //! signature, a missing one can be fetched from *any* member, not just its author.
+//!
+//! Every operation also names the ones before it, see [`Links`]. So nobody can change
+//! the past, not even their own, once somebody else has built on it.
 
 use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -28,6 +31,13 @@ pub const MAX_MEMBERS: usize = 100;
 pub const MAX_FILE_NAME: usize = 255;
 /// Largest preview of an image that is part of a message, in bytes.
 pub const MAX_PREVIEW: usize = 1_024;
+/// Most operations by others that one names. There is seldom more than one that nobody
+/// else has named, and what does not fit is named by the next.
+pub const MAX_SEEN: usize = 12;
+/// How long members can vote on a proposal.
+pub const VOTING: Duration = Duration::from_hours(72);
+/// Longest time messages can be kept for, in days, other than for ever.
+pub const MAX_DAYS: u32 = 36_500;
 
 /// Bits of a [`Timestamp`] reserved for ordering within one millisecond.
 const COUNTER_BITS: u32 = 16;
@@ -181,6 +191,34 @@ pub struct Message {
     pub attachments: Vec<Attachment>,
 }
 
+/// What everybody in a group agrees on. New variants are only ever added at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum Rule {
+    /// For how many days messages are kept, or for ever.
+    Keep(Option<u32>),
+    /// How much room files that everybody keeps may take, in mebibytes.
+    Room(u32),
+    /// From which size on a file is only sent once, in mebibytes.
+    Large(u32),
+}
+
+impl Rule {
+    /// Whether two rules are about the same thing, so that the later one replaces the other.
+    #[must_use]
+    pub fn is_about_the_same(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+
+    const fn is_within_limits(self) -> bool {
+        match self {
+            Self::Keep(None) | Self::Room(_) => true,
+            Self::Keep(Some(days)) => days > 0 && days <= MAX_DAYS,
+            Self::Large(mebibytes) => mebibytes > 0,
+        }
+    }
+}
+
 /// What an operation does. New variants are only ever added at the end.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -250,9 +288,29 @@ pub enum Body {
         /// How long they talked in seconds, or `None` when nobody answered.
         seconds: Option<u32>,
     },
+    /// Proposes a rule for the group. Its author agrees with it, and it holds as soon as
+    /// more than half of the members do.
+    Proposed {
+        /// The rule.
+        rule: Rule,
+    },
+    /// Votes on a proposal. The latest vote of a member counts.
+    Voted {
+        /// The proposal.
+        target: OpId,
+        /// Whether the author agrees.
+        agrees: bool,
+    },
 }
 
 impl Body {
+    /// Reads the body of an operation out of what is stored of it, see [`SignedOp::parts`].
+    #[must_use]
+    pub fn read(tail: &[u8]) -> Option<Self> {
+        let (body, _links) = postcard::take_from_bytes(tail).ok()?;
+        Some(body)
+    }
+
     /// The message this operation modifies, if any.
     #[must_use]
     pub const fn target(&self) -> Option<OpId> {
@@ -260,14 +318,30 @@ impl Body {
             Self::Edited { target, .. }
             | Self::Deleted { target }
             | Self::Reacted { target, .. }
-            | Self::Pinned { target, .. } => Some(*target),
+            | Self::Pinned { target, .. }
+            | Self::Voted { target, .. } => Some(*target),
             Self::GroupCreated { .. }
             | Self::GroupChanged { .. }
             | Self::MembersAdded { .. }
             | Self::MemberRemoved { .. }
             | Self::Posted(_)
-            | Self::Called { .. } => None,
+            | Self::Called { .. }
+            | Self::Proposed { .. } => None,
         }
+    }
+
+    /// Whether it says who is in a group and what its rules are. That is never forgotten.
+    #[must_use]
+    pub const fn is_about_the_group(&self) -> bool {
+        matches!(
+            self,
+            Self::GroupCreated { .. }
+                | Self::GroupChanged { .. }
+                | Self::MembersAdded { .. }
+                | Self::MemberRemoved { .. }
+                | Self::Proposed { .. }
+                | Self::Voted { .. }
+        )
     }
 
     fn is_within_limits(&self) -> bool {
@@ -305,10 +379,12 @@ impl Body {
             }
             Self::Edited { text: new, .. } => !new.trim().is_empty() && text(new, MAX_TEXT),
             Self::Reacted { emoji, .. } => !emoji.is_empty() && emoji.len() <= MAX_EMOJI,
+            Self::Proposed { rule } => rule.is_within_limits(),
             Self::MemberRemoved { .. }
             | Self::Deleted { .. }
             | Self::Pinned { .. }
-            | Self::Called { .. } => true,
+            | Self::Called { .. }
+            | Self::Voted { .. } => true,
         }
     }
 }
@@ -324,6 +400,52 @@ pub struct Header {
     pub seq: u64,
     /// When it was written.
     pub time: Timestamp,
+}
+
+/// How an operation is tied to those before it.
+///
+/// Its author signs this together with everything else. Whoever changes something in the
+/// past, leaves it out or slips something in would have to change all operations that build
+/// on it, and those are signed by others. It is what holds a blockchain together, without
+/// anybody having to prove any work.
+///
+/// Versions before 0.4.0 do not have it. They ignore it, because it follows the part that
+/// they read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Links {
+    /// The operation by the same author with the number before.
+    pub previous: Option<OpId>,
+    /// The newest operations by others that the author had seen, except for those that
+    /// another one names already.
+    pub seen: Vec<OpId>,
+}
+
+impl Links {
+    /// They stand at the very end, followed by their length, so that they can also be found
+    /// behind a body that is not known.
+    fn write(&self, encoded: &mut Vec<u8>) -> Result<(), OpError> {
+        let start = encoded.len();
+        let own = postcard::to_stdvec(self).map_err(|_rejected| OpError::Malformed)?;
+        encoded.extend_from_slice(&own);
+        let length = encoded.len() - start;
+        encoded.push(u8::try_from(length).map_err(|_too_long| OpError::OutOfLimits)?);
+        Ok(())
+    }
+
+    /// Reads them from what follows the header. Versions before 0.4.0 did not write any, but
+    /// what they wrote can look like it.
+    #[must_use]
+    pub fn read(tail: &[u8]) -> Option<Self> {
+        let (length, before) = tail.split_last()?;
+        let start = before.len().checked_sub(usize::from(*length))?;
+        let (links, rest) = postcard::take_from_bytes::<Self>(&before[start..]).ok()?;
+        (rest.is_empty() && links.seen.len() <= MAX_SEEN).then_some(links)
+    }
+
+    /// Everything that is named.
+    pub fn all(&self) -> impl Iterator<Item = OpId> {
+        self.previous.into_iter().chain(self.seen.iter().copied())
+    }
 }
 
 /// An operation was rejected.
@@ -368,12 +490,12 @@ impl SignedOp {
     ///
     /// Fails when the operation is damaged, forged or oversized.
     pub fn verify(self) -> Result<Op, OpError> {
-        let (header, rest) = postcard::take_from_bytes::<Header>(&self.encoded)
-            .map_err(|_rejected| OpError::Malformed)?;
+        let (header, tail) = self.split()?;
         if !self.signature.verify(&header.author, &self.encoded) {
             return Err(OpError::BadSignature);
         }
-        Self::open(header, rest, &self)
+        let tail = tail.to_vec();
+        Self::open(header, &tail, self)
     }
 
     /// Decodes an operation that was verified before it was stored.
@@ -382,15 +504,60 @@ impl SignedOp {
     ///
     /// Fails when the stored bytes are damaged.
     pub fn trust(self) -> Result<Op, OpError> {
-        let (header, rest) = postcard::take_from_bytes::<Header>(&self.encoded)
-            .map_err(|_rejected| OpError::Malformed)?;
-        Self::open(header, rest, &self)
+        let (header, tail) = self.split()?;
+        let tail = tail.to_vec();
+        Self::open(header, &tail, self)
     }
 
-    fn open(header: Header, rest: &[u8], signed: &Self) -> Result<Op, OpError> {
-        // A body from a newer version decodes to `None`. It is kept and passed
-        // on, so members who can read it still receive it.
-        let body = postcard::from_bytes::<Body>(rest).ok();
+    /// The header, and everything behind it.
+    fn split(&self) -> Result<(Header, &[u8]), OpError> {
+        let (header, tail) = postcard::take_from_bytes::<Header>(&self.encoded)
+            .map_err(|_rejected| OpError::Malformed)?;
+        // Numbers can be written in more than one way. Only one of them survives being put
+        // together again, see `assemble`.
+        let length = self.encoded.len() - tail.len();
+        let is_usual = postcard::to_stdvec(&header).is_ok_and(|own| own == self.encoded[..length]);
+        if is_usual {
+            Ok((header, tail))
+        } else {
+            Err(OpError::Malformed)
+        }
+    }
+
+    /// Everything behind the header, and the signature. Together with the header, this is all
+    /// that has to be stored.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the operation is damaged.
+    pub fn parts(&self) -> Result<(&[u8], &Signature), OpError> {
+        let (_, tail) = self.split()?;
+        Ok((tail, &self.signature))
+    }
+
+    /// Puts an operation together again from its [`parts`](Self::parts).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the header cannot be encoded, which never happens.
+    pub fn assemble(header: &Header, tail: &[u8], signature: Signature) -> Result<Self, OpError> {
+        let mut encoded = postcard::to_stdvec(header).map_err(|_rejected| OpError::Malformed)?;
+        encoded.extend_from_slice(tail);
+        Ok(Self {
+            encoded: encoded.into(),
+            signature,
+        })
+    }
+
+    fn open(header: Header, tail: &[u8], signed: Self) -> Result<Op, OpError> {
+        let (body, links) = match postcard::take_from_bytes::<Body>(tail) {
+            // This is where older versions stop.
+            Ok((body, [])) => (Some(body), None),
+            Ok((body, rest)) => (Some(body), Links::read(rest)),
+            // A body from a newer version decodes to `None`. It is kept and passed
+            // on, so members who can read it still receive it.
+            Err(_unknown) => (None, Links::read(tail)),
+        };
         if header.seq == 0 || body.as_ref().is_some_and(|body| !body.is_within_limits()) {
             return Err(OpError::OutOfLimits);
         }
@@ -398,9 +565,41 @@ impl SignedOp {
             id: OpId::of(&signed.encoded),
             header,
             body,
-            signed: signed.clone(),
+            links,
+            signed,
         })
     }
+}
+
+/// Signatures that are not worth more than one processor core.
+const FEW: usize = 32;
+/// Cores that check signatures at most. Something else may be running as well.
+const CORES: usize = 4;
+
+/// Checks and decodes many operations at once. That takes a while, so it is shared between
+/// several processor cores.
+#[must_use]
+pub fn verify_all(ops: Vec<SignedOp>) -> Vec<Result<Op, OpError>> {
+    if ops.len() <= FEW {
+        return ops.into_iter().map(SignedOp::verify).collect();
+    }
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let share = ops.len().div_ceil(cores.clamp(1, CORES));
+    let check = |part: &[SignedOp]| -> Vec<Result<Op, OpError>> {
+        part.iter().cloned().map(SignedOp::verify).collect()
+    };
+    std::thread::scope(|scope| {
+        let parts = ops.chunks(share);
+        let threads: Vec<_> = parts
+            .map(|part| (part.len(), scope.spawn(move || check(part))))
+            .collect();
+        let checked = threads.into_iter().flat_map(|(count, thread)| {
+            // Nothing in there panics. If it did, these would be treated like damaged ones.
+            let lost = || vec![Err(OpError::Malformed); count];
+            thread.join().unwrap_or_else(|_panic| lost())
+        });
+        checked.collect()
+    })
 }
 
 /// A decoded operation whose signature has been checked.
@@ -409,6 +608,7 @@ pub struct Op {
     id: OpId,
     header: Header,
     body: Option<Body>,
+    links: Option<Links>,
     signed: SignedOp,
 }
 
@@ -422,23 +622,30 @@ impl Op {
     /// # Panics
     ///
     /// Panics when the header names a different author than `identity`.
-    pub fn sign(header: Header, body: Body, identity: &Identity) -> Result<Self, OpError> {
+    pub fn sign(
+        header: Header,
+        body: Body,
+        links: Links,
+        identity: &Identity,
+    ) -> Result<Self, OpError> {
         assert_eq!(
             header.author,
             identity.peer(),
             "operations are signed by their author"
         );
-        if header.seq == 0 || !body.is_within_limits() {
+        if header.seq == 0 || !body.is_within_limits() || links.seen.len() > MAX_SEEN {
             return Err(OpError::OutOfLimits);
         }
-        let encoded: Bytes = postcard::to_stdvec(&(&header, &body))
-            .map_err(|_rejected| OpError::Malformed)?
-            .into();
+        let mut encoded =
+            postcard::to_stdvec(&(&header, &body)).map_err(|_rejected| OpError::Malformed)?;
+        links.write(&mut encoded)?;
+        let encoded = Bytes::from(encoded);
         let signature = identity.sign(&encoded);
         Ok(Self {
             id: OpId::of(&encoded),
             header,
             body: Some(body),
+            links: Some(links),
             signed: SignedOp { encoded, signature },
         })
     }
@@ -459,6 +666,13 @@ impl Op {
     #[must_use]
     pub const fn body(&self) -> Option<&Body> {
         self.body.as_ref()
+    }
+
+    /// What it says about the ones before it, or `None` if it comes from a version before
+    /// 0.4.0.
+    #[must_use]
+    pub const fn links(&self) -> Option<&Links> {
+        self.links.as_ref()
     }
 
     /// The form to store and send.
@@ -488,10 +702,121 @@ mod tests {
         })
     }
 
+    fn links() -> Links {
+        Links {
+            previous: Some(OpId::from_bytes([3; 16])),
+            seen: vec![OpId::from_bytes([4; 16]); 2],
+        }
+    }
+
+    /// What versions before 0.4.0 write and read.
+    fn sign_like_before(header: &Header, body: &Body, identity: &Identity) -> SignedOp {
+        let encoded = postcard::to_stdvec(&(header, body)).unwrap();
+        let signature = identity.sign(&encoded);
+        SignedOp {
+            encoded: encoded.into(),
+            signature,
+        }
+    }
+
+    #[test]
+    fn older_versions_understand_everything_but_the_links() {
+        let identity = Identity::generate().unwrap();
+        let header = header(&identity, 1);
+        let op = Op::sign(header, message("hi"), links(), &identity).unwrap();
+        // They decode the body like this and ignore what follows.
+        let (_, rest) = postcard::take_from_bytes::<Header>(&op.signed().encoded).unwrap();
+        assert_eq!(postcard::from_bytes::<Body>(rest).ok(), Some(message("hi")));
+
+        let older = sign_like_before(&header, &message("hi"), &identity);
+        let older = older.verify().unwrap();
+        assert_eq!((older.body(), older.links()), (Some(&message("hi")), None));
+        assert_eq!(op.links(), Some(&links()));
+    }
+
+    #[test]
+    fn links_are_found_behind_a_body_from_the_future() {
+        let identity = Identity::generate().unwrap();
+        let mut encoded = postcard::to_stdvec(&header(&identity, 1)).unwrap();
+        encoded.extend_from_slice(&[200, 1, 42, 7, 7]);
+        links().write(&mut encoded).unwrap();
+        let signature = identity.sign(&encoded);
+        let op = SignedOp {
+            encoded: encoded.into(),
+            signature,
+        };
+        let op = op.verify().unwrap();
+        assert_eq!((op.body(), op.links()), (None, Some(&links())));
+    }
+
+    #[test]
+    fn operations_can_be_taken_apart() {
+        let identity = Identity::generate().unwrap();
+        let op = Op::sign(header(&identity, 300), message("سلام"), links(), &identity).unwrap();
+        let (tail, signature) = op.signed().parts().unwrap();
+        let again = SignedOp::assemble(op.header(), tail, *signature).unwrap();
+        assert_eq!(again.verify().unwrap(), op);
+
+        // The number 1 in two bytes instead of one would not survive that.
+        let header = header(&identity, 1);
+        let start = postcard::to_stdvec(&(header.conversation, header.author)).unwrap();
+        let mut odd = start.clone();
+        odd.extend_from_slice(&[0x81, 0]);
+        odd.extend_from_slice(&postcard::to_stdvec(&(header.time, message("x"))).unwrap());
+        let signature = identity.sign(&odd);
+        let odd = SignedOp {
+            encoded: odd.into(),
+            signature,
+        };
+        assert_eq!(odd.verify().unwrap_err(), OpError::Malformed);
+    }
+
+    #[test]
+    fn many_are_checked_in_order() {
+        let identity = Identity::generate().unwrap();
+        let ops: Vec<Op> = (1..=100)
+            .map(|seq| {
+                let text = message(&seq.to_string());
+                Op::sign(header(&identity, seq), text, links(), &identity).unwrap()
+            })
+            .collect();
+        let mut signed: Vec<SignedOp> = ops.iter().map(|op| op.signed().clone()).collect();
+        signed[70].signature = signed[71].signature;
+        let checked = verify_all(signed);
+        assert_eq!(checked.len(), 100);
+        for (number, (checked, op)) in checked.iter().zip(&ops).enumerate() {
+            if number == 70 {
+                assert_eq!(checked, &Err(OpError::BadSignature));
+            } else {
+                assert_eq!(checked.as_ref(), Ok(op));
+            }
+        }
+    }
+
+    #[test]
+    fn there_is_always_room_for_the_links() {
+        let most = Links {
+            previous: Some(OpId::from_bytes([255; 16])),
+            seen: vec![OpId::from_bytes([255; 16]); MAX_SEEN],
+        };
+        let mut encoded = Vec::new();
+        most.write(&mut encoded).unwrap();
+        assert_eq!(Links::read(&encoded), Some(most));
+        for nonsense in [&[][..], &[0], &[9], &[1, 1, 200], &[0, 200, 2]] {
+            assert_eq!(Links::read(nonsense), None, "{nonsense:?}");
+        }
+    }
+
     #[test]
     fn signed_operation_round_trips() {
         let identity = Identity::generate().unwrap();
-        let op = Op::sign(header(&identity, 1), message("مرحبا 👋"), &identity).unwrap();
+        let op = Op::sign(
+            header(&identity, 1),
+            message("مرحبا 👋"),
+            links(),
+            &identity,
+        )
+        .unwrap();
         let wire = postcard::to_stdvec(op.signed()).unwrap();
         let received: SignedOp = postcard::from_bytes(&wire).unwrap();
         assert_eq!(received.verify().unwrap(), op);
@@ -500,7 +825,7 @@ mod tests {
     #[test]
     fn tampering_is_detected() {
         let identity = Identity::generate().unwrap();
-        let op = Op::sign(header(&identity, 1), message("pay 10"), &identity).unwrap();
+        let op = Op::sign(header(&identity, 1), message("pay 10"), links(), &identity).unwrap();
         let mut forged = op.signed().encoded.to_vec();
         let last = forged.len() - 3;
         forged[last] ^= 1;
@@ -535,13 +860,14 @@ mod tests {
         let long = "x".repeat(MAX_TEXT + 1);
         for body in [message(""), message("   "), message(&long)] {
             assert_eq!(
-                Op::sign(header(&identity, 1), body, &identity).unwrap_err(),
+                Op::sign(header(&identity, 1), body, links(), &identity).unwrap_err(),
                 OpError::OutOfLimits
             );
         }
         Op::sign(
             header(&identity, 1),
             message(&"ع".repeat(MAX_TEXT)),
+            links(),
             &identity,
         )
         .unwrap();

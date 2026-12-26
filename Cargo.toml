@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/lanlah-app"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.93"
 license = "GPL-3.0-or-later"
@@ -17,14 +17,14 @@ publish = false
 
 [workspace.dependencies]
 # Workspace crates
-lanlah-shield = { path = "crates/lanlah-shield", version = "0.4.0" }
-lanlah-wire = { path = "crates/lanlah-wire", version = "0.4.0" }
-lanlah-store = { path = "crates/lanlah-store", version = "0.4.0" }
-lanlah-files = { path = "crates/lanlah-files", version = "0.4.0" }
-lanlah-net = { path = "crates/lanlah-net", version = "0.4.0" }
-lanlah-audio = { path = "crates/lanlah-audio", version = "0.4.0" }
-lanlah-video = { path = "crates/lanlah-video", version = "0.4.0" }
-lanlah-engine = { path = "crates/lanlah-engine", version = "0.4.0" }
+lanlah-shield = { path = "crates/lanlah-shield", version = "0.5.0" }
+lanlah-wire = { path = "crates/lanlah-wire", version = "0.5.0" }
+lanlah-store = { path = "crates/lanlah-store", version = "0.5.0" }
+lanlah-files = { path = "crates/lanlah-files", version = "0.5.0" }
+lanlah-net = { path = "crates/lanlah-net", version = "0.5.0" }
+lanlah-audio = { path = "crates/lanlah-audio", version = "0.5.0" }
+lanlah-video = { path = "crates/lanlah-video", version = "0.5.0" }
+lanlah-engine = { path = "crates/lanlah-engine", version = "0.5.0" }
 
 # Foundations
 anyhow = "1.0.105"

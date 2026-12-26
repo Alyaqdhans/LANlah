@@ -246,6 +246,19 @@ impl Pen {
         self.strip(&other, thin, color);
     }
 
+    /// Fills what lies between two lines with the same number of points.
+    pub(crate) fn haze(&mut self, one: &[Point], other: &[Point], color: Color) {
+        let first = self.vertices.len() as u32;
+        for (a, b) in one.iter().zip(other) {
+            self.vertex(*a, color);
+            self.vertex(*b, color);
+        }
+        for step in 1..one.len().min(other.len()) as u32 {
+            let near = first + 2 * (step - 1);
+            self.quad(near, near + 1, near + 2, near + 3);
+        }
+    }
+
     /// A round dot.
     pub(crate) fn dot(&mut self, middle: Point, radius: f32, color: Color) {
         self.ring(middle, 0.0, radius, color);
@@ -371,6 +384,9 @@ mod tests {
         let (from, to) = (Point::new(10.0, 50.0), Point::new(90.0, 50.0));
         pen.swing(from, to, 6.0, WIDTH, Color::WHITE);
         pen.swing(from, from, 6.0, WIDTH, Color::WHITE);
+        pen.haze(&[from, to], &[to, from], Color::WHITE);
+        pen.haze(&[from], &[to], Color::WHITE);
+        pen.haze(&[], &[], Color::WHITE);
         let count = pen.vertices.len() as u32;
         assert!(pen.indices.len().is_multiple_of(3));
         assert!(pen.indices.iter().all(|index| *index < count));

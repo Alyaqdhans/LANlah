@@ -3,17 +3,21 @@
 //! Every function in here turns a part of the [`App`] into widgets. Nothing in
 //! here changes anything.
 
+mod connections;
 mod conversation;
 mod details;
 mod dialogs;
 mod home;
+mod keeping;
 mod menus;
 mod post;
+mod proposal;
 mod settings;
 mod show;
 mod showing;
 mod sidebar;
 mod sound;
+mod text;
 mod voice;
 mod welcome;
 
@@ -33,6 +37,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
+use crate::ui::list;
 use crate::ui::switchboard::{Connection, Contact, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -138,7 +143,10 @@ fn connection(app: &App, chat: &Chat) -> Connection {
     let is_somebody_there = others
         .clone()
         .any(|peer| app.availability_of(*peer).is_some());
-    let is_cut = !is_somebody_there || !chat.info.joined;
+    // Whoever hands something over does not have to say that they are there.
+    let arrived = chat.catching_up.as_ref();
+    let arrived = arrived.map(|progress| progress.done as f32 / progress.total.max(1) as f32);
+    let is_cut = arrived.is_none() && (!is_somebody_there || !chat.info.joined);
     let last_heard = others
         .filter_map(|peer| app.people.get(peer))
         .map(|person| person.last_seen)
@@ -148,6 +156,8 @@ fn connection(app: &App, chat: &Chat) -> Connection {
         post.entry.author == app.me && post.text().is_some() && post.entry.time > last_heard
     };
     Connection {
+        key: list::key(chat.info.id.as_bytes()),
+        arrived,
         is_cut,
         waiting: if is_cut {
             chat.posts.iter().rev().take(20).filter(unheard).count()

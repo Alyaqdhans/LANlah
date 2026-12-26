@@ -1978,7 +1978,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "emojis",
@@ -1990,6 +1990,7 @@ dependencies = [
  "lexopt",
  "mimalloc",
  "open",
+ "proptest",
  "rfd",
  "sys-locale",
  "tokio",
@@ -2004,7 +2005,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-audio"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2034,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-engine"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "directories",
  "lanlah-audio",
@@ -2052,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-files"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bytes",
  "lanlah-wire",
@@ -2068,7 +2069,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-net"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bytes",
  "if-addrs",
@@ -2087,24 +2088,26 @@ dependencies = [
 
 [[package]]
 name = "lanlah-shield"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "lanlah-store"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "lanlah-wire",
  "postcard",
+ "proptest",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",
+ "tracing",
 ]
 
 [[package]]
 name = "lanlah-video"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2135,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-wire"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "aws-lc-rs",
  "blake3",

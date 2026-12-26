@@ -1,37 +1,151 @@
 <div align="center">
 
-<img src="assets/icon/lanlah-256.png" width="112" alt="">
+<img src="assets/icon/lanlah-256.png" width="120" alt="The icon of LANlah">
 
 # LANlah
 
-**One line between you and everyone on your network.**<br>
-Talk, chat and show your screen without a server, without an account and without the internet.
+**One line between you and everyone on your network.**
 
-[Download](https://github.com/Alyaqdhans/LANlah/releases/latest) ·
+Voice, screen sharing and chat that go straight from one computer to the other.<br>
+No server, no account, no internet needed. Written in Rust for Windows, macOS and Linux.
+
+[![Checks](https://img.shields.io/github/actions/workflow/status/Alyaqdhans/LANlah/checks.yml?branch=main&style=flat-square&label=checks&labelColor=182120&logo=githubactions&logoColor=white)](https://github.com/Alyaqdhans/LANlah/actions/workflows/checks.yml)
+[![Release](https://img.shields.io/github/v/release/Alyaqdhans/LANlah?style=flat-square&label=release&labelColor=182120&color=9f4417&logo=github&logoColor=white)](https://github.com/Alyaqdhans/LANlah/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Alyaqdhans/LANlah/total?style=flat-square&label=downloads&labelColor=182120&color=9f4417)](https://github.com/Alyaqdhans/LANlah/releases)
+[![Last change](https://img.shields.io/github/last-commit/Alyaqdhans/LANlah?style=flat-square&label=last%20change&labelColor=182120&color=9f4417)](https://github.com/Alyaqdhans/LANlah/commits/main)
+[![License](https://img.shields.io/github/license/Alyaqdhans/LANlah?style=flat-square&labelColor=182120&color=9f4417&logo=gnu&logoColor=white)](LICENSE)
+
+[![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-9f4417?style=flat-square&labelColor=182120&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTMgM2g4LjV2OC41SDN6TTEyLjUgM0gyMXY4LjVoLTguNXpNMyAxMi41aDguNVYyMUgzek0xMi41IDEyLjVIMjFWMjFoLTguNXoiLz48L3N2Zz4%3D)](#install)
+[![macOS](https://img.shields.io/badge/macOS-11%20and%20later-9f4417?style=flat-square&labelColor=182120&logo=apple&logoColor=white)](#install)
+[![Linux](https://img.shields.io/badge/Linux-x86--64%20%7C%20ARM64-9f4417?style=flat-square&labelColor=182120&logo=linux&logoColor=white)](#install)
+[![Languages](https://img.shields.io/badge/speaks-English%20%7C%20Arabic-9f4417?style=flat-square&labelColor=182120)](README.ar.md)
+
+[![Rust](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FAlyaqdhans%2FLANlah%2Fmain%2Frust-toolchain.toml&query=%24.toolchain.channel&label=Rust&style=flat-square&labelColor=182120&color=9f4417&logo=rust&logoColor=white)](rust-toolchain.toml)
+[![iced and wgpu](https://img.shields.io/badge/window-iced%20%2B%20wgpu-9f4417?style=flat-square&labelColor=182120&logo=webgpu&logoColor=white)](#the-window)
+[![QUIC](https://img.shields.io/badge/network-QUIC-9f4417?style=flat-square&labelColor=182120)](#formats-and-standards)
+[![Encryption](https://img.shields.io/badge/encryption-TLS%201.3%20%2B%20ML--KEM-9f4417?style=flat-square&labelColor=182120)](#security-and-privacy)
+[![Video](https://img.shields.io/badge/video-AV1%20%7C%20HEVC%20%7C%20H.264-9f4417?style=flat-square&labelColor=182120)](#formats-and-standards)
+[![Voice](https://img.shields.io/badge/voice-Opus-9f4417?style=flat-square&labelColor=182120)](#formats-and-standards)
+
+[**Download**](https://github.com/Alyaqdhans/LANlah/releases/latest) ·
 [User guide](docs/guide.md) ·
-[Roadmap](https://github.com/Alyaqdhans/LANlah/issues/33) ·
+[How it works](#how-it-works) ·
+[Formats](#formats-and-standards) ·
+[Roadmap](#roadmap) ·
+[Questions](#questions) ·
+[Discussions](https://github.com/Alyaqdhans/LANlah/discussions) ·
 [العربية](README.ar.md)
 
 </div>
 
 ![A group conversation in LANlah](docs/pictures/chat.png)
 
-LANlah finds the people on your network and connects you to them directly. That can be the network at home, at a LAN party or in the office, and just as well a virtual one such as Radmin VPN, Tailscale or ZeroTier. Nothing you say or write passes a computer that does not belong to you or the people you talk to.
+LANlah finds the people on your network and connects you to them directly. That can be the network at home, at a LAN party or in the office, and just as well a virtual one such as Radmin VPN, Tailscale or ZeroTier. What you say, write and show is encrypted on the way, and it is kept nowhere but on the computers of the people you talk to.
+
+<details>
+<summary><b>Contents</b></summary>
+
+- [Why another chat program](#why-another-chat-program)
+- [What it does](#what-it-does)
+- [What it looks like](#what-it-looks-like)
+- [Install](#install)
+- [First steps](#first-steps)
+- [Virtual networks](#virtual-networks)
+- [How it works](#how-it-works)
+  - [Finding each other](#finding-each-other)
+  - [Voices that arrive on time](#voices-that-arrive-on-time)
+  - [Screens](#screens)
+  - [Messages without a server](#messages-without-a-server)
+  - [The window](#the-window)
+- [Formats and standards](#formats-and-standards)
+- [What every system does in its own way](#what-every-system-does-in-its-own-way)
+- [In numbers](#in-numbers)
+- [Security and privacy](#security-and-privacy)
+- [Settings](#settings)
+- [Build it yourself](#build-it-yourself)
+- [Where things are](#where-things-are)
+- [How it is tested](#how-it-is-tested)
+- [Roadmap](#roadmap)
+- [Questions](#questions)
+- [Help and contributing](#help-and-contributing)
+- [Thanks](#thanks)
+- [License](#license)
+
+</details>
+
+## Why another chat program
+
+People who sit in the same house, or in the same virtual network, usually talk through a computer on another continent. Their voices make the trip twice, their messages stay there, and when the internet is gone, so is the conversation.
+
+LANlah takes the short way.
+
+| | LANlah | Chat services in the cloud | A voice server of your own |
+|---|---|---|---|
+| **Account** | None | Needed | Often a password |
+| **Server** | None | Theirs | Yours, and it has to be on |
+| **Without the internet** | Works | Does not work | Works in the local network |
+| **Where messages are** | With the people who wrote and received them | On their servers | On your server |
+| **Changing what was written** | Everybody would notice | You have to trust them | You have to trust whoever runs it |
+| **Quality of a shown screen** | What your network can carry | Often depends on what you pay | Depends on the program |
+| **When somebody is away** | Messages wait, and any member can pass them on | The server keeps them | The server keeps them |
+| **Everybody has to be** | On one network, real or virtual | Online | Able to reach the server |
+| **On a phone** | Not possible | Yes | Usually |
 
 ## What it does
 
-- **Finds people on its own.** Open it, and whoever else has it open appears.
-- **Talk to each other.** Every group has a voice to join and leave, and a single person can be called. Echo and noise are removed, and voices stay clear no matter what else uses the network.
-- **Show your screen.** A whole screen or a single window, with its sound, to everybody in the voice, and several people at once. Letters stay sharp, games stay fluent, and everybody gets as much as their connection can carry.
-- **Groups and private chats** with replies, reactions, editing, deleting, pinned messages, search, read receipts, code and links.
-- **Waits for people who are away.** Messages arrive as soon as both of you are online, and any member of a group can pass on what others have missed.
-- **Arabic and English**, including a fully mirrored layout and text that mixes both.
-- **Private.** Every connection is encrypted, also against future quantum computers, and everybody proves who they are with a key that never leaves their computer.
-- **Lets you choose the graphics adapter**, like a game does. On a laptop, the integrated one saves battery.
-- **Light.** The installer is 13 MB, and while nothing happens LANlah uses no processor time. It can stay open next to a game.
-- Runs on **Windows, macOS and Linux**.
+### Talk
 
-[Files](https://github.com/Alyaqdhans/LANlah/milestone/4) come next.
+- Every group has a voice to join and leave whenever you like, and a single person can be called.
+- Echo and noise are removed, everybody is about equally loud, and nothing is sent while nobody speaks.
+- **Voices go first.** They stay clear while others show their screens over the same connection.
+- Talk when you speak, while you hold a key, or always. The key also works while a game is in front, on Windows and macOS.
+- Set how loud every single person is, from nothing to twice as loud.
+- **See live how every connection is doing:** how long packets take, how much that varies, what gets lost, and what all of it means.
+
+### Show your screen
+
+- A whole screen or a single window, with its sound, and several people at the same time.
+- Letters stay sharp and games stay fluent, because LANlah notices what is shown and encodes each in its own way.
+- Everybody gets as much as their connection can carry. Somebody with a slow one does not spoil it for the others.
+- Watch several shows next to each other, on the whole screen, or in a window of its own that stays in front of your game.
+
+### Write
+
+- Groups of up to 100 people, and private chats.
+- **All of Markdown:** titles, lists, tasks to tick, tables, quotes, links, and code in the colours of its language. The text looks right while you write it, and there is a control for everything, so nobody has to know the signs.
+- Replies, reactions, editing, deleting, pinned messages and read receipts.
+- Search that finds any part of a word, in Arabic and English.
+- Write to people who are away. The message arrives as soon as both of you are online, or another member of the group passes it on.
+
+### Rely on it
+
+- **Nobody can change the past.** Everybody signs what they write, and names what was there before it. So a conversation holds together like a chain, and whoever changes, removes or slips in something breaks it for all to see. No server, no coins, no mining.
+- **Catch up with progress.** Whoever comes back gets what they have missed from several people at once, sees how far it is, and starts reading at the first new message.
+- **Groups decide together.** Anybody can propose for how long a group keeps its messages, and more than half of the members have to agree.
+- **It does not grow for ever.** Messages are kept for a year, unless you or your group decide otherwise. The settings say how much room each conversation takes.
+
+### Find each other
+
+- Open it, and whoever else has it open appears within seconds. No address, no invitation.
+- Works on every network your computer is attached to, at the same time.
+- Know one person, and you are introduced to everybody they know, even where a network carries no announcements.
+
+### Make it yours
+
+- English and Arabic, with a fully mirrored window and text that mixes both.
+- Light and dark, four kinds of paper, six colours for the line, any size from 75 to 175 %.
+- **Choose the graphics adapter from a list, as in a game.** On a laptop, the integrated one saves battery.
+
+### Stay out of the way
+
+- The installer has 13 MB. While nothing happens, LANlah uses no processor time.
+- One program, no browser inside, no service in the background, nothing that reports home.
+
+Next come [files and pictures](https://github.com/Alyaqdhans/LANlah/milestone/4).
+
+## What it looks like
+
+In Arabic, خط (*khatt*) means both line and lettering. The window is made of those two and nothing else: letters, and one line that runs from the person you talk to down to where you write. The line is whole while you are connected, it is cut when somebody leaves, and it swings below whoever is heard. [Why it looks like this](docs/design.md).
 
 ![Four people talk to each other, and the line swings below the one who is heard](docs/pictures/voice.png)
 
@@ -51,6 +165,22 @@ What they show is let down from the line. Pull the rod to make it larger, push i
 <td>In Arabic everything is mirrored.</td>
 </tr>
 <tr>
+<td><img src="docs/pictures/writing.png" alt="A list and a table being written, and above them what others are going to see"></td>
+<td><img src="docs/pictures/connections.png" alt="Every connection has a line that shows how long packets take"></td>
+</tr>
+<tr>
+<td>Something long gets all the room, and shows what others are going to see.</td>
+<td>How every connection is doing at the moment.</td>
+</tr>
+<tr>
+<td><img src="docs/pictures/chain.png" alt="Everybody has a row, and a thread leads from each entry to those before it"></td>
+<td><img src="docs/pictures/catching-up.png" alt="The line below the conversation is as long as what has arrived"></td>
+</tr>
+<tr>
+<td>What holds a group together: a thread, woven between its people.</td>
+<td>After an absence, the line grows as far as messages have arrived.</td>
+</tr>
+<tr>
 <td><img src="docs/pictures/away.png" alt="The line is cut, two messages wait on it"></td>
 <td><img src="docs/pictures/graphics.png" alt="The list of graphics adapters"></td>
 </tr>
@@ -62,7 +192,15 @@ What they show is let down from the line. Pull the rod to make it larger, push i
 
 ## Install
 
-Get the file for your system from the [latest release](https://github.com/Alyaqdhans/LANlah/releases/latest). The files are not signed with a paid certificate, which is why Windows and macOS ask once before they open them.
+Get the file for your system from the [latest release](https://github.com/Alyaqdhans/LANlah/releases/latest).
+
+| System | Files | Needs |
+|---|---|---|
+| Windows 10 and 11 | `setup.exe`, `msi`, portable `zip` | x86-64 |
+| macOS 11 and later | `dmg` | Apple or Intel. macOS 14 to show your own screen |
+| Linux | `AppImage`, `deb`, `rpm`, `tar.gz` | x86-64 or ARM64, Wayland or X11, and a system that is not older than Ubuntu 22.04 |
+
+The files are not signed with a paid certificate, which is why Windows and macOS ask once before they open them. You can [prove](#security-and-privacy) that a file was built from this code.
 
 <details open>
 <summary><b>Windows 10 and 11</b></summary>
@@ -74,6 +212,7 @@ Other ways:
 
 - **For everybody on a computer, or for many computers:** the MSI package `LANlah-…-windows-x64.msi` needs an administrator, asks nothing and opens the firewall by itself. `msiexec /i LANlah-…-windows-x64.msi /qn` installs or updates it silently.
 - **Without installing:** the portable version is a single program.
+
 </details>
 
 <details>
@@ -82,6 +221,7 @@ Other ways:
 1. Open `LANlah-…-macos-universal.dmg` and drag LANlah into Applications.
 2. Open it. macOS refuses the first time. Go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 3. Allow it to find devices on local networks, and to use the microphone when you want to talk. Showing your screen needs macOS 14 or later, but no permission.
+
 </details>
 
 <details>
@@ -92,22 +232,285 @@ Other ways:
 - **Fedora, RHEL 10 and relatives:** `sudo dnf install ./lanlah-….x86_64.rpm`
 - **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./lanlah-….x86_64.rpm`
 
-If a firewall is active, allow UDP on the ports 47101 and 47110 to 47119.
+If a firewall is active, allow UDP on the ports 47101 and 47110 to 47119. Showing your screen on Wayland uses PipeWire and the portal of your desktop, which nearly every distribution brings along.
+
 </details>
 
+## First steps
+
+1. **Open LANlah** and enter your name. That is the whole registration.
+2. **Look at the list.** Whoever has it open on the same network is there after a few seconds. Press a name to write, or the telephone to call.
+3. **Press the plus sign** to start a group. Press the sound waves next to its name to open its voice, and the screen with the arrow to show something.
+
+Nobody there? The [guide](docs/guide.md#when-something-does-not-work) goes through the reasons one by one. It is usually the firewall.
+
 ## Virtual networks
+
+For friends who live somewhere else. A virtual network makes their computers look as if they were next to yours.
 
 | Network | What to do |
 |---|---|
 | Radmin VPN, Hamachi, ZeroTier | Join the same network there and open LANlah. That is all |
 | Tailscale | Nothing. LANlah asks Tailscale who is online |
-| Anything else | Add your friend's address with the plus sign. One of you is enough |
+| WireGuard, OpenVPN and others | Add your friend's address with the plus sign. One of you is enough |
 
-More in the [user guide](docs/guide.md#virtual-networks).
+Networks you do not want to use can be switched off one by one. More in the [user guide](docs/guide.md#virtual-networks).
+
+## How it works
+
+Every LANlah has one encrypted connection to every other one it can reach. Voices, pictures and messages share it, and nothing else is involved.
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
+flowchart LR
+    you(["You"])
+    you <--> rayan["Rayan, on the same Wi-Fi"]
+    you <--> salim["Salim, through Tailscale"]
+    you <--> omar["Omar, through Radmin VPN"]
+```
+
+What follows is the short version. The long one is in [the architecture](docs/architecture.md), and every byte on the network is described in [the protocol](docs/protocol.md).
+
+### Finding each other
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
+sequenceDiagram
+    participant A as You
+    participant B as Somebody new
+    B->>A: Beacon to everybody: I am here (42 bytes, UDP)
+    A->>B: Beacon back, only to them
+    A->>B: QUIC connection. Both prove that they own their key
+    B-->>A: Name, version, whether they want to be reached
+    A-->>B: What I have of our conversations
+    B-->>A: The messages you lack, signed by whoever wrote them
+    A-->>B: Other people I know on this network
+```
+
+- Beacons go out as broadcast, as multicast, to every computer that Tailscale knows, and to addresses you have entered.
+- A beacon is only a hint. Who somebody is, is decided by their key: your identity *is* an Ed25519 key pair, so nobody has to vouch for you, and nobody can give your name to someone else.
+- There is exactly one connection per pair. If both sides dial at the same time, they agree on which one stays.
+
+### Voices that arrive on time
+
+A voice is worth nothing when it comes late. An ordinary download fills the queue in front of the slowest part of a connection, and everything behind it waits. LANlah avoids the queue instead of waiting in it.
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
+flowchart TB
+    subgraph yours["Your computer"]
+        direction LR
+        mic(["Microphone"]) --> clean["Echo and noise<br>are removed"] --> gate{"A voice?"}
+        gate -->|"yes"| opus["Opus"]
+        gate -->|"no"| rest["Nothing is sent"]
+    end
+    subgraph theirs["Everybody else's"]
+        direction LR
+        jitter["Jitter buffer<br>for every person"] --> mix["Mixed<br>and limited"] --> out(["Speakers"])
+    end
+    yours -->|"before everything else on the line"| theirs
+```
+
+- **Its own congestion control** measures how long packets wait on the way and keeps that at a few milliseconds. It finds out what a connection can carry, and holds its ground next to a program that fills the queue.
+- **Order of importance:** voices, then pictures, then everything else. What has to wait waits in your computer, where a voice can still overtake it.
+- **Lost packets:** when more than 1 % get lost, every packet carries the one before it as well. Whatever is still missing is filled in so that you hardly hear it.
+- Sound has a thread of its own that works in steps of ten milliseconds, before everything else on the computer.
+
+### Screens
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
+flowchart TB
+    subgraph yours["Your computer"]
+        direction LR
+        screen(["Screen or<br>window"]) --> kind{"What is<br>shown?"}
+        kind -->|"text"| cpu["AV1 on the processor,<br>every pixel keeps its colour"]
+        kind -->|"movement"| gpu["AV1, HEVC or H.264 on<br>the graphics adapter"]
+        cpu --> director[["Director"]]
+        gpu --> director
+    end
+    yours -->|"as much as fits"| fast(["Viewers"])
+    yours -->|"a lighter version"| slow(["Viewer with a slow line"])
+    fast -.->|"room left"| yours
+    slow -.->|"room left"| yours
+```
+
+- **Two kinds of pictures.** Letters need every pixel, games need sixty pictures a second. LANlah watches what is shown and changes over by itself.
+- **The newest format that everybody who watches can show.** AV1 comes with LANlah, so it always works. HEVC and H.264 are used where the graphics adapters of both sides are better at them.
+- **Ten times a second,** the director looks at what every connection has room for and tells the encoder how many bits there are.
+- **As early as possible.** Every picture travels in a stream of its own. A lost one does not hold up the others, and nothing is held back on purpose.
+- Nothing is captured or encoded while nobody watches, and nobody gets a picture without asking for it.
+
+### Messages without a server
+
+A conversation is not a list of messages but a log of operations: *posted*, *edited*, *reacted*, *member added*. Every author numbers and signs their own. That is why
+
+- two computers find out what the other one lacks by comparing the newest one of every author,
+- a message can come from any member, because its signature proves who wrote it,
+- the same operations lead to the same conversation, no matter in which order they arrive.
+
+Every operation also names those before it by their fingerprint: the last one by its author, and the newest ones by others. The signature covers that as well.
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#182120","primaryTextColor":"#e6ebe7","primaryBorderColor":"#bf6531","secondaryColor":"#182120","secondaryTextColor":"#e6ebe7","secondaryBorderColor":"#bf6531","tertiaryColor":"#24302f","tertiaryTextColor":"#e6ebe7","tertiaryBorderColor":"#5d6b68","lineColor":"#bf6531","textColor":"#bf6531","edgeLabelBackground":"#24302f","clusterBkg":"#24302f","clusterBorder":"#5d6b68","titleColor":"#e6ebe7","actorBkg":"#182120","actorBorder":"#bf6531","actorTextColor":"#e6ebe7","actorLineColor":"#bf6531","signalColor":"#bf6531","signalTextColor":"#bf6531"}}}%%
+flowchart RL
+    settled["Salim: Then it is settled"] -->|"names"| maya["Maya: I am in"]
+    settled -->|"names"| omar["Omar: Me too"]
+    maya -->|"names"| salim["Salim: Who is in for Friday?"]
+    omar -->|"names"| salim
+```
+
+Whoever wanted to change Salim's question would have to change everything that came after it, and others have signed that. This is what holds a blockchain together. LANlah does it without blocks and without mining, because nobody has to agree on a single order: Maya and Omar may write at the same time, and the next message names both.
+
+- **What is too old is forgotten,** a little at a time. The gap stays provable, because the entry behind it names the last one of it.
+- **Votes** are operations too. Everybody counts them on their own and comes to the same result, so there is nobody who has to be trusted with counting.
+- Clocks of computers are never quite right, so times are hybrid logical clocks. They look like normal time, but an answer always comes after what it answers.
+
+### The window
+
+LANlah has no browser inside. It draws its window itself, on the graphics adapter you choose, and only when something changes: with [iced](https://iced.rs) and [wgpu](https://wgpu.rs), through Direct3D 12, Vulkan, Metal or OpenGL. Text fields that mix Arabic and English, mirrored layouts, the line, and lists that keep their place while messages arrive above and below are its own work.
+
+The window never waits for the network or the disk, because everything else happens in an engine on threads of its own.
+
+## Formats and standards
+
+The newest that really works on both sides, and an older one only where it is still needed.
+
+| For | What is used | Details |
+|---|---|---|
+| **Transport** | QUIC ([RFC 9000](https://www.rfc-editor.org/rfc/rfc9000)) over UDP | One connection per pair. Voices go as datagrams ([RFC 9221](https://www.rfc-editor.org/rfc/rfc9221)), everything else in streams |
+| **Encryption** | TLS 1.3 ([RFC 8446](https://www.rfc-editor.org/rfc/rfc8446)) | Key exchange X25519MLKEM768, which is meant to resist quantum computers as well |
+| **Identity** | Ed25519, raw public keys ([RFC 7250](https://www.rfc-editor.org/rfc/rfc7250)) | No certificates, nobody to ask |
+| **Congestion control** | Its own, based on delay | Keeps queues at a few milliseconds |
+| **Voice** | Opus ([RFC 6716](https://www.rfc-editor.org/rfc/rfc6716)) | 48 kHz, 16 to 128 kbit/s, packets of 10 to 60 ms. 64 kbit/s and 20 ms unless you choose otherwise |
+| **Sound of a screen** | Opus, stereo | 64 to 256 kbit/s |
+| **Echo, noise, level** | The audio processing of WebRTC, in Rust | RNNoise tells voices from everything else |
+| **Late and lost sound** | NetEq, the jitter buffer of WebRTC | One for every person |
+| **Text on a screen** | AV1, 4:4:4 | libaom, with its tools for screen content |
+| **Movement on a screen** | AV1, HEVC or H.264, 4:2:0 | The encoder of the graphics adapter |
+| **Showing pictures** | rav1d for AV1, the system for HEVC and H.264 | rav1d is dav1d in Rust |
+| **Messages** | [postcard](https://postcard.jamesmunns.com/wire-format), signed with Ed25519 | Each names those before it. Older versions skip what they do not know |
+| **Hashes** | BLAKE3 | Every message and every conversation is named by one, which is what the chain is made of |
+| **History and search** | SQLite with FTS5 | Trigrams find any part of a word, which Arabic needs |
+| **Settings** | TOML | Can be read and changed with any editor |
+| **Finding people** | Its own beacon of 42 bytes | Broadcast, multicast, Tailscale, or an address |
+
+**Why is H.264 in there, when it is that old?** Because the graphics adapters of many computers cannot encode anything newer fast enough for a game. As soon as everybody who watches can show HEVC or AV1, that is what they get.
+
+## What every system does in its own way
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| **Choosing what to show** | A list with small pictures | The window of the system | The dialog of the desktop on Wayland, a list on X11 |
+| **Capturing** | Desktop Duplication, Windows Graphics Capture | ScreenCaptureKit | PipeWire on Wayland, shared memory on X11 |
+| **Encoding movement** | Media Foundation | VideoToolbox | The processor, [for now](https://github.com/Alyaqdhans/LANlah/issues/45) |
+| **Sound of a screen** | WASAPI, for the programs concerned | ScreenCaptureKit | PipeWire or PulseAudio |
+| **Microphone and speakers** | WASAPI | Core Audio | PipeWire, PulseAudio or ALSA |
+| **Drawing the window** | Direct3D 12, Vulkan, OpenGL | Metal | Vulkan, OpenGL |
+| **Key to talk while a game is in front** | Yes | Yes | [Not yet](https://github.com/Alyaqdhans/LANlah/issues/29) |
+
+On Windows and macOS, a picture never leaves the graphics adapter between the screen and the encoder.
+
+## In numbers
+
+**How late things arrive.** Real clients, each in a network of its own that is as slow as that of a real home. Milliseconds from the microphone or screen of one person to the speakers or window of another, without the devices themselves. The first number is the usual one, the second holds for all but 5 %, and both are those of whoever had the most trouble:
+
+| Meeting | Voices | Pictures | Pictures for each viewer |
+|---|---|---|---|
+| Local network, 4 people, 2 screens | 69, 71 ms | 39, 57 ms | 12 Mbit/s |
+| 20 Mbit/s up and 50 down, 4 people, 2 screens | 85, 85 ms | 67, 124 ms | 3.5 to 4.7 Mbit/s |
+| The same, 5 people who all show something | 119, 124 ms | 97, 200 ms | 2.3 to 2.6 Mbit/s |
+| One wireless network, 5 people, 3 screens | 79, 90 ms | 114, 165 ms | 3.1 to 3.2 Mbit/s |
+| One of 3 viewers has only 4 Mbit/s | 94, 94 ms | 87, 101 ms | 3.3 and 12.2 Mbit/s |
+
+No voice lost anything that could be heard. [`scripts/meeting.py`](scripts/meeting.py) repeats this on any Linux computer.
+
+**A voice next to everything else.** The time that 99 % of its packets need at most, in a simulated network with the real QUIC code:
+
+| Situation | The way alone | LANlah | Usual congestion control |
+|---|---|---|---|
+| 10 Mbit/s up, with a video and a file | 20 ms | 25 ms | 272 ms |
+| 5 people, 2 videos, 3 files | 16 ms | 21 to 25 ms | up to 286 ms |
+| 3 viewers who want more than the line can carry | 20 ms | 34 ms | 106 ms |
+
+**What it costs.** On a laptop with an Intel Core i7-10750H and its integrated graphics:
+
+| What | How much |
+|---|---|
+| Installer | 13 MB |
+| Processor while nothing happens | 0 % |
+| Processor in a voice, or while watching a screen | 10 to 20 % of one core |
+| Memory while watching a screen | 160 to 195 MB |
+| A short message on the disk, with everything around it | 360 bytes |
+| Catching up with 10,000 messages in the same network | about 1.2 seconds |
+
+## Security and privacy
+
+| Protected | How |
+|---|---|
+| Everything on the way | TLS 1.3, with new keys for every connection and a key exchange that is meant to resist quantum computers |
+| Who you talk to | Everybody proves that they own the key that is their ID. It never leaves their computer |
+| Messages that others pass on | Signed by their author. Nobody can change them |
+| The past of a conversation | Every message names those before it, so whatever is changed, left out or slipped in does not fit any more |
+| Your computer | A damaged picture or sound from somebody else ends that picture or sound, not the program |
+| The program itself | Built on GitHub from this code, with checksums and [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) |
+
+- **There is nothing to collect.** No telemetry, no analytics, no crash reports, no server that could be asked.
+- The history on your disk is not encrypted. Use the encryption of your system if you need that.
+- On a public network, switch off **Visible to people nearby**, and only people you know can find you.
+
+`gh attestation verify <file> --repo Alyaqdhans/LANlah` proves that a download was built from this code. [What is protected and what is not](SECURITY.md) says more, and how to report a problem.
+
+## Settings
+
+| Page | What is there |
+|---|---|
+| **You** | Name, a line about you, your ID |
+| **Look** | Language, light or dark, paper, colour of the line, size, space between messages, clock, movement |
+| **Chat** | What Enter does, read receipts, whether others see that you write, the controls for formatting |
+| **Voice** | Microphone, speakers, volumes, a test, when you are heard and from which volume on, key to talk, echo, noise, level, bitrate, length of packets, buffer |
+| **Showing** | Text or movement, height, pictures per second, bitrate, pointer, sound and its bitrate, whether windows stay in front |
+| **Graphics** | The list of adapters, the graphics interface, whether to wait for the screen |
+| **Network** | Visibility, which networks are used, addresses, ports |
+| **Storage** | How much room everything takes, for how long messages are kept, the same for every single conversation, folder with all data |
+| **About** | Version, source code, licenses of everything inside |
+
+Everything applies as soon as you change it, except for the graphics adapter, and is kept in one [TOML](https://toml.io) file.
+
+<details>
+<summary><b>On the command line</b></summary>
+
+```
+lanlah --data <folder>       Keep everything in this folder. Several copies can run
+                             side by side with a folder each
+lanlah --version             Print the version
+lanlah --help                Print all options
+```
+
+</details>
+
+<details>
+<summary><b>Where your data is</b></summary>
+
+| System | Data | Settings |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\LANlah\data` | `%APPDATA%\LANlah\config` |
+| macOS | `~/Library/Application Support/LANlah` | the same |
+| Linux | `~/.local/share/lanlah` | `~/.config/lanlah` |
+
+`identity.key` is who you are. Copy it to a new computer to stay the same person, and do not give it to anybody.
+
+</details>
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs), [CMake](https://cmake.org), [NASM](https://nasm.us), Perl and a C compiler. On Windows, that is the Visual Studio Build Tools, and Perl comes with Git. On Debian and Ubuntu, `sudo apt install build-essential cmake nasm libasound2-dev` installs all of it except Rust.
+You need [Rust](https://rustup.rs), [CMake](https://cmake.org), [NASM](https://nasm.us), Perl and a C compiler.
+
+| System | What to install besides Rust |
+|---|---|
+| Windows | Visual Studio Build Tools, CMake, NASM. Perl comes with Git |
+| macOS | Command Line Tools, `brew install cmake nasm` |
+| Debian, Ubuntu | `sudo apt install build-essential cmake nasm libasound2-dev` |
 
 ```sh
 git clone https://github.com/Alyaqdhans/LANlah
@@ -115,10 +518,150 @@ cd LANlah
 cargo run --release
 ```
 
-[How LANlah works inside](docs/architecture.md), [its protocol](docs/protocol.md) and [why it looks the way it does](docs/design.md) are written down as well. [Contributions are welcome](CONTRIBUTING.md).
+To try it alone, let four simulated people join you. They write, talk and show something:
+
+```sh
+cargo run --package lanlah-engine --example company friends
+```
+
+## Where things are
+
+LANlah is a workspace of eight crates. The arrows between them only point one way, so each can be read and tested on its own.
+
+| Crate | What it does |
+|---|---|
+| [`lanlah-app`](crates/lanlah-app) | The window |
+| [`lanlah-engine`](crates/lanlah-engine) | Everything LANlah does, without a window |
+| [`lanlah-net`](crates/lanlah-net) | Finding people, connections, congestion control, and who gets which pictures |
+| [`lanlah-audio`](crates/lanlah-audio) | Records, cleans, encodes, repairs and plays sound |
+| [`lanlah-video`](crates/lanlah-video) | Captures, encodes and decodes screens |
+| [`lanlah-store`](crates/lanlah-store) | History, contacts and search |
+| [`lanlah-shield`](crates/lanlah-shield) | Keeps the program alive when a decoder stumbles over what others send |
+| [`lanlah-wire`](crates/lanlah-wire) | Identifiers, keys, signed operations and messages. No input or output at all |
+
+| Folder | What is in it |
+|---|---|
+| [`docs`](docs) | The [guide](docs/guide.md), the [architecture](docs/architecture.md), the [protocol](docs/protocol.md) and the [design](docs/design.md) |
+| [`packaging`](packaging) | Installers and packages for every system |
+| [`scripts`](scripts) | Tests with real windows and real networks |
+| [`assets`](assets) | Fonts, icons and their licenses |
+
+## How it is tested
+
+GitHub does this on Windows, macOS and Linux for every change:
+
+- **More than 380 tests,** some of them with random input for whatever must hold for any input. For the chain, four people write, delete, vote, forget and meet, in an order that is new every time, and have to end up with the same.
+- **Complete clients that talk to each other.** Their microphones exist only in memory. Everybody hums a tone of their own, and the test listens who is heard. What they show are dunes with a number in the corner that says which picture arrived.
+- **27 simulated networks** with rates, buffers, delay, loss and pauses, in which a minute passes in a moment.
+- **A walk through the real application** in both languages, together with four simulated people. It takes 54 pictures.
+- Lints, formatting, and the licenses and known problems of all dependencies.
+
+Before a version is published, every package is built, installed, started and removed again.
+
+## Roadmap
+
+| Version | What it brings | |
+|---|---|---|
+| [0.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.1.0) | Chat | Released |
+| [0.2.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.0) | Voice | Released |
+| [0.2.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.2.1) | RPM and MSI packages | Released |
+| [0.3.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.0) | Screen sharing | Released |
+| [0.3.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.1) | See live how connections are doing. Write with all of Markdown | Released |
+| [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | **Released, the latest** |
+| [0.5.0](https://github.com/Alyaqdhans/LANlah/milestone/4) | Files and folders of any size, from several people at once. Pictures in the chat. Limits, so that no disk is ever full | Being built |
+| [0.6.0](https://github.com/Alyaqdhans/LANlah/milestone/5) | Notifications, tray icon, keys that work everywhere, news about new versions, taking your identity along | Planned |
+
+[Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) tracks every single step, and [the changes](CHANGELOG.md) list what is new in each version.
+
+## Questions
+
+<details>
+<summary><b>Does it work over the internet?</b></summary>
+
+Through a virtual network such as Radmin VPN, Tailscale or ZeroTier, yes. LANlah does not get through the routers of two homes on its own, because that would need a server in between.
+
+</details>
+
+<details>
+<summary><b>How many people can talk, and how many can watch?</b></summary>
+
+Everybody sends straight to everybody, so the upload of each person sets the limit. A voice takes about 90 kbit/s for each listener, so 5 Mbit/s are enough for dozens of them. A screen takes 2 to 12 Mbit/s for each viewer. On a local network that hardly matters, and over the connection of a home two to four viewers are realistic.
+
+</details>
+
+<details>
+<summary><b>Is there a version for phones?</b></summary>
+
+No, and there is none planned. LANlah is a desktop program.
+
+</details>
+
+<details>
+<summary><b>Do all of us need the same version?</b></summary>
+
+No, versions can be mixed. An older one skips what it does not know: somebody with 0.2 can talk and chat with you, but does not see your screen, and somebody with 0.3 does not see votes.
+
+</details>
+
+<details>
+<summary><b>What happens when somebody deletes a message?</b></summary>
+
+It disappears for everybody whose LANlah hears of it, together with whatever it said before. The chain only keeps the fingerprint, which does not say what was there. As anywhere else, nobody can take back what somebody has already read or copied.
+
+</details>
+
+<details>
+<summary><b>Is this a blockchain?</b></summary>
+
+It has the part that is useful here: every entry contains the fingerprints of those before it and a signature, so nobody can change the past without everybody noticing. It does not have the rest. There are no coins, no mining, no fees, and no copy with strangers. Only the people in a conversation have it.
+
+</details>
+
+<details>
+<summary><b>Does it fill my disk?</b></summary>
+
+No. Messages are kept for a year, and older ones are forgotten little by little. A short one takes about 360 bytes, so ten thousand of them need less room than a single song. In **Settings → Storage** you see what every conversation takes and decide for how long it is kept, from a month to for ever.
+
+</details>
+
+<details>
+<summary><b>Can I be the same person on two computers?</b></summary>
+
+One after the other, by copying `identity.key`. Not at the same time.
+
+</details>
+
+<details>
+<summary><b>Which graphics interface should I choose?</b></summary>
+
+None. **Automatic** takes the best one that works. If the window flickers or stays black, try another one in **Settings → Graphics**.
+
+</details>
+
+## Help and contributing
+
+- **Something does not work:** look into the [guide](docs/guide.md#when-something-does-not-work), then [open an issue](https://github.com/Alyaqdhans/LANlah/issues/new/choose).
+- **A question or an idea:** [start a discussion](https://github.com/Alyaqdhans/LANlah/discussions), in English or Arabic.
+- **You want to help:** [CONTRIBUTING.md](CONTRIBUTING.md) says how to begin.
+- **You found a security problem:** please [report it in private](SECURITY.md).
+
+A star helps others to find LANlah.
+
+## Thanks
+
+LANlah stands on the work of many people. Among them are those behind:
+
+| For | Projects |
+|---|---|
+| The window | [iced](https://github.com/iced-rs/iced), [wgpu](https://github.com/gfx-rs/wgpu) |
+| The network | [quinn](https://github.com/quinn-rs/quinn), [rustls](https://github.com/rustls/rustls), [AWS-LC](https://github.com/aws/aws-lc), [Tokio](https://tokio.rs) |
+| The sound | [Opus](https://opus-codec.org), [Sonora](https://github.com/dignifiedquire/sonora), [NetEq](https://github.com/security-union/videocall-rs), [nnnoiseless](https://github.com/jneem/nnnoiseless), [cpal](https://github.com/RustAudio/cpal) |
+| The pictures | [libaom](https://aomedia.googlesource.com/aom), [rav1d](https://github.com/memorysafety/rav1d) |
+| The history | [SQLite](https://sqlite.org), [rusqlite](https://github.com/rusqlite/rusqlite) |
+| The letters | [Kufam](https://github.com/originaltype/kufam), [IBM Plex](https://github.com/IBM/plex), [Lucide](https://lucide.dev) for the icons, [Twemoji](https://github.com/jdecked/twemoji) for the emoji, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+[The licenses of fonts and icons](assets/fonts/licenses) come along, and every package contains those of everything else inside.
 
 ## License
 
 Copyright © 2026 Alyaqdhans. LANlah is free software: you may use it, share it and change it under the terms of the [GNU General Public License](LICENSE), version 3 or any later version. Whoever passes it on, changed or not, passes on the source code under the same terms, so LANlah stays open for good. It comes without any warranty. Versions before 0.3.0 are under the MIT license.
-
-The fonts and icons it comes with have [licenses of their own](assets/fonts/licenses). The emoji are [Twemoji](https://github.com/jdecked/twemoji), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

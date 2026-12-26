@@ -10,7 +10,7 @@ use lanlah_wire::identity::Identity;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
-use crate::{Backlog, Config, Event, Farewell, Hangup, Link, Mesh, Parcel, Reply};
+use crate::{Backlog, Config, Event, Farewell, Hangup, Link, Mesh, Parcel, Reply, Traffic};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -361,6 +361,38 @@ async fn a_fresh_start_overtakes_what_is_outdated() {
     to_b.send_picture(1, picture(101, 1000), false);
     while next_picture(&to_a).await.0 != 101 {}
     assert_eq!(to_b.backlog(), Backlog::default());
+}
+
+#[tokio::test]
+async fn both_sides_write_down_what_happens() {
+    let (mut a, to_b, _b, to_a) = acquaintances().await;
+    for number in 0..5 {
+        to_b.send_quickly(vec![1; 100].into());
+        to_b.send_picture(1, picture(number, 50_000), number == 0);
+        assert_eq!(next_picture(&to_a).await.0, number);
+        assert_eq!(to_a.receive_quickly().await.unwrap().len(), 100);
+    }
+    to_a.send(&typing(7));
+    assert_eq!(a.message().await, typing(7));
+    let sum = |link: &Link| {
+        let seconds = link.record().read().seconds;
+        let up: Traffic = seconds.iter().map(|second| second.up).sum();
+        let down: Traffic = seconds.iter().map(|second| second.down).sum();
+        (up, down)
+    };
+    let (sent, received) = (sum(&to_b), sum(&to_a));
+    assert_eq!((sent.0.sound, received.1.sound), (500, 500));
+    assert_eq!(received.1.pictures, 250_000);
+    // Labels are not worth counting on the other side.
+    assert!((250_000..250_100).contains(&sent.0.pictures), "{sent:?}");
+    assert!(sent.1.messages > 0 && received.0.messages > 0);
+    let summary = to_b.record().read().summary(60);
+    let now = summary.now.unwrap();
+    assert!(
+        now > Duration::ZERO && now < Duration::from_millis(100),
+        "{now:?}"
+    );
+    assert!(summary.worst >= summary.best && summary.loss < 0.5);
 }
 
 #[tokio::test]

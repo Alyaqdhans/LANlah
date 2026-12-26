@@ -1,20 +1,36 @@
-//! The lightweight markup of messages.
+//! The markup of messages: Markdown, as people know it from elsewhere.
 //!
-//! `**bold**`, `*italic*` or `_italic_`, `~~struck~~`, `` `code` ``, fenced code
-//! blocks, `> quotes` and links. Anything that does not pair up stays as it was
-//! typed, so no message ever loses text.
+//! Titles, lists, tasks, tables, quotes, code, links and styles. Whatever does not make
+//! sense stays as it was typed, so no message ever loses text, and somebody with an older
+//! version can still read everything.
+
+mod blocks;
+mod code;
+mod inline;
+mod paint;
 
 use unicode_segmentation::UnicodeSegmentation;
+
+pub(crate) use blocks::parse;
+#[cfg(test)]
+pub(crate) use inline::inline;
+pub(crate) use paint::{Ink, Role, paint};
 
 /// A part of a message that stands on its own.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Block {
     /// Running text.
     Text(Vec<Span>),
-    /// Text somebody else said.
-    Quote(Vec<Span>),
+    /// A title, from 1, the largest, to 6.
+    Heading(u8, Vec<Span>),
+    /// What somebody else said.
+    Quote(Vec<Self>),
     /// Code, shown exactly as written.
-    Code(String),
+    Code(Code),
+    List(List),
+    Table(Table),
+    /// A line that divides.
+    Rule,
 }
 
 /// Text in one style.
@@ -27,226 +43,221 @@ pub(crate) struct Span {
     pub(crate) struck: bool,
     pub(crate) code: bool,
     pub(crate) link: Option<String>,
+    /// What it is in the code it belongs to.
+    pub(crate) shade: Shade,
 }
 
-/// Splits a message into blocks.
-pub(crate) fn parse(text: &str) -> Vec<Block> {
-    let mut blocks = Vec::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("```") {
-        let Some(length) = rest[start + 3..].find("```") else {
-            break;
+/// What a piece of code is, which decides how it is written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Shade {
+    #[default]
+    Plain,
+    Comment,
+    Keyword,
+    /// Text and numbers.
+    Value,
+    Added,
+    Removed,
+}
+
+/// A block of code.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Code {
+    pub(crate) spans: Vec<Span>,
+    /// The name of the language, as somebody wrote it.
+    pub(crate) language: String,
+}
+
+/// Says that the text behind it is read from left to right. It cannot be seen.
+pub(super) const LEFT_TO_RIGHT: char = '\u{200e}';
+
+impl Code {
+    fn new(text: &str, language: &str) -> Self {
+        let mut spans = code::highlight(text, language);
+        // That is how code is read, in whatever language somebody comments on it. Without a
+        // mark, the first letter of a line would decide.
+        let mut lines = text.split('\n').map(|line| direction(line) == Some(true));
+        if lines.clone().any(|is_rtl| is_rtl) {
+            let mut is_rtl = lines.next();
+            for span in &mut spans {
+                let mut marked = String::with_capacity(span.text.len() + 8);
+                for piece in span.text.split_inclusive('\n') {
+                    // Only the first piece of a line still knows its direction.
+                    if is_rtl.take() == Some(true) {
+                        marked.push(LEFT_TO_RIGHT);
+                    }
+                    marked.push_str(piece);
+                    if piece.ends_with('\n') {
+                        is_rtl = lines.next();
+                    }
+                }
+                span.text = marked;
+            }
+        }
+        Self {
+            spans,
+            language: language.to_owned(),
+        }
+    }
+
+    /// The code itself.
+    pub(crate) fn text(&self) -> String {
+        let text: String = self.spans.iter().map(|span| span.text.as_str()).collect();
+        text.replace(LEFT_TO_RIGHT, "")
+    }
+}
+
+/// A list. The entries of one with a number count on from it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct List {
+    pub(crate) first: Option<u64>,
+    pub(crate) digits: Digits,
+    pub(crate) items: Vec<Item>,
+}
+
+/// The digits a list is counted with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Digits {
+    Latin,
+    Arabic,
+    Persian,
+}
+
+impl Digits {
+    const fn zero(self) -> char {
+        match self {
+            Self::Latin => '0',
+            Self::Arabic => '٠',
+            Self::Persian => '۰',
+        }
+    }
+
+    /// The digits that one of them belongs to.
+    fn of(digit: char) -> Option<Self> {
+        let all = [Self::Latin, Self::Arabic, Self::Persian];
+        all.into_iter().find(|digits| digits.value(digit).is_some())
+    }
+
+    fn value(self, digit: char) -> Option<u64> {
+        let value = (digit as u32).checked_sub(self.zero() as u32)?;
+        (value < 10).then_some(value.into())
+    }
+
+    /// Writes a number.
+    pub(crate) fn write(self, number: u64) -> String {
+        let digits = number.to_string();
+        let digits = digits.bytes().map(|digit| u32::from(digit - b'0'));
+        let digits = digits.filter_map(|digit| char::from_u32(self.zero() as u32 + digit));
+        digits.collect()
+    }
+}
+
+/// An entry of a list.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Item {
+    pub(crate) task: Option<Task>,
+    pub(crate) blocks: Vec<Block>,
+}
+
+/// Something to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Task {
+    pub(crate) is_done: bool,
+    /// Where the mark that says so is in the message.
+    pub(crate) at: usize,
+}
+
+/// Which side of its column text is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Align {
+    Start,
+    Middle,
+    End,
+}
+
+/// Rows and columns. All rows have as many cells as there are columns.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Table {
+    pub(crate) head: Vec<Vec<Span>>,
+    pub(crate) rows: Vec<Vec<Vec<Span>>>,
+    pub(crate) aligns: Vec<Align>,
+}
+
+impl Table {
+    /// Whether it is read from right to left, which the first cell that says so decides.
+    pub(crate) fn is_rtl(&self) -> Option<bool> {
+        let cells = self.head.iter().chain(self.rows.iter().flatten());
+        cells.flatten().find_map(|span| direction(&span.text))
+    }
+}
+
+/// Whether text begins with a letter that is written from right to left. Nothing if there
+/// is no letter in it.
+pub(crate) fn direction(text: &str) -> Option<bool> {
+    let first = text.chars().find(|c| c.is_alphabetic())?;
+    Some(inline::is_rtl(first))
+}
+
+impl Block {
+    /// Whether it is read from right to left. Nothing if there is no letter in it.
+    pub(crate) fn is_rtl(&self) -> Option<bool> {
+        let of = |spans: &[Span]| spans.iter().find_map(|span| direction(&span.text));
+        match self {
+            Self::Text(spans) | Self::Heading(_, spans) => of(spans),
+            Self::Quote(blocks) => blocks.iter().find_map(Self::is_rtl),
+            Self::List(list) => list.is_rtl(),
+            Self::Table(table) => table.is_rtl(),
+            Self::Code(_) | Self::Rule => None,
+        }
+    }
+
+    /// Writes it down on a single line, without its markup.
+    fn tell(&self, out: &mut String) {
+        let mut add = |text: &str| {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            out.push_str(text);
         };
-        paragraphs(&rest[..start], &mut blocks);
-        let code = &rest[start + 3..start + 3 + length];
-        // A word right after the fence names the language.
-        let code = match code.split_once('\n') {
-            Some((first, body)) if !first.trim().contains(char::is_whitespace) => body,
-            _ => code,
-        };
-        let code = code.trim_matches('\n');
-        if !code.trim().is_empty() {
-            blocks.push(Block::Code(code.to_owned()));
+        let plain =
+            |spans: &[Span]| -> String { spans.iter().map(|span| span.text.as_str()).collect() };
+        match self {
+            Self::Text(spans) | Self::Heading(_, spans) => add(&plain(spans)),
+            Self::Quote(blocks) => blocks.iter().for_each(|block| block.tell(out)),
+            Self::Code(code) => add(&code.text()),
+            Self::List(list) => {
+                for (index, item) in list.items.iter().enumerate() {
+                    let mark = match (item.task, list.first) {
+                        (Some(Task { is_done: true, .. }), _) => "☑".to_owned(),
+                        (Some(_), _) => "☐".to_owned(),
+                        (None, Some(first)) => {
+                            format!("{}.", list.digits.write(first + index as u64))
+                        }
+                        (None, None) => "•".to_owned(),
+                    };
+                    if !out.is_empty() && !out.ends_with(' ') {
+                        out.push(' ');
+                    }
+                    out.push_str(&mark);
+                    item.blocks.iter().for_each(|block| block.tell(out));
+                }
+            }
+            Self::Table(table) => {
+                for row in std::iter::once(&table.head).chain(&table.rows) {
+                    let cells: Vec<String> = row.iter().map(|cell| plain(cell)).collect();
+                    add(&cells.join(" | "));
+                }
+            }
+            Self::Rule => {}
         }
-        rest = &rest[start + 6 + length..];
-    }
-    paragraphs(rest, &mut blocks);
-    blocks
-}
-
-fn paragraphs(text: &str, blocks: &mut Vec<Block>) {
-    let text = text.trim_matches('\n');
-    if text.trim().is_empty() {
-        return;
-    }
-    let mut open: Vec<&str> = Vec::new();
-    let mut quoted = false;
-    let mut close = |lines: &mut Vec<&str>, quoted: bool| {
-        if !lines.is_empty() {
-            let spans = inline(&lines.join("\n"));
-            blocks.push(if quoted {
-                Block::Quote(spans)
-            } else {
-                Block::Text(spans)
-            });
-            lines.clear();
-        }
-    };
-    for line in text.split('\n') {
-        let quote = line
-            .strip_prefix("> ")
-            .or_else(|| (line == ">").then_some(""));
-        if quote.is_some() != quoted {
-            close(&mut open, quoted);
-            quoted = quote.is_some();
-        }
-        open.push(quote.unwrap_or(line));
-    }
-    close(&mut open, quoted);
-}
-
-/// Splits running text into styled spans.
-pub(crate) fn inline(text: &str) -> Vec<Span> {
-    let mut spans = Vec::new();
-    style(text, &Span::default(), &mut spans);
-    close_words(spans)
-}
-
-/// Lets styles end where words do, in text written from right to left. The text
-/// layout puts the pieces of such a word in the wrong order otherwise, for
-/// instance a comma right behind a bold word. Letters are joined there, so a
-/// style for half a word would not look right anyway.
-fn close_words(spans: Vec<Span>) -> Vec<Span> {
-    let mut closed: Vec<Span> = Vec::with_capacity(spans.len());
-    for mut span in spans {
-        if let Some(previous) = closed.last_mut()
-            && previous.text.chars().next_back().is_some_and(is_rtl)
-        {
-            let end = span.text.find(char::is_whitespace);
-            let rest = span.text.split_off(end.unwrap_or(span.text.len()));
-            previous.text.push_str(&span.text);
-            span.text = rest;
-        }
-        if !span.text.is_empty() {
-            closed.push(span);
-        }
-    }
-    closed
-}
-
-/// Whether a character belongs to a script that is written from right to left.
-const fn is_rtl(c: char) -> bool {
-    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}')
-}
-
-/// Turns a style on.
-type Apply = fn(&mut Span);
-
-const PAIRS: [(&str, Apply); 4] = [
-    ("**", |span| span.bold = true),
-    ("~~", |span| span.struck = true),
-    ("*", |span| span.italic = true),
-    ("_", |span| span.italic = true),
-];
-
-fn style(text: &str, base: &Span, spans: &mut Vec<Span>) {
-    let mut plain = 0;
-    let mut at = 0;
-    while at < text.len() {
-        let rest = &text[at..];
-        let before = text[..at].chars().next_back();
-
-        if let Some(code) = rest.strip_prefix('`')
-            && let Some(length) = code.find('`').filter(|length| *length > 0)
-        {
-            push(&text[plain..at], base, spans);
-            let span = Span {
-                code: true,
-                ..base.clone()
-            };
-            push(&code[..length], &span, spans);
-            at += length + 2;
-            plain = at;
-            continue;
-        }
-        if before.is_none_or(|c| !c.is_alphanumeric())
-            && let Some(length) = link_length(rest)
-        {
-            push(&text[plain..at], base, spans);
-            let span = Span {
-                link: Some(rest[..length].to_owned()),
-                ..base.clone()
-            };
-            push(&rest[..length], &span, spans);
-            at += length;
-            plain = at;
-            continue;
-        }
-        if let Some((mark, apply, length)) = pair(rest, before) {
-            push(&text[plain..at], base, spans);
-            let mut inner = base.clone();
-            apply(&mut inner);
-            style(&rest[mark.len()..mark.len() + length], &inner, spans);
-            at += length + 2 * mark.len();
-            plain = at;
-            continue;
-        }
-        at += rest.chars().next().map_or(1, char::len_utf8);
-    }
-    push(&text[plain..], base, spans);
-}
-
-/// Finds a pair of marks at the start of `rest`, and the length of what they
-/// enclose.
-fn pair(rest: &str, before: Option<char>) -> Option<(&'static str, Apply, usize)> {
-    let (mark, apply) = PAIRS.into_iter().find(|(mark, _)| rest.starts_with(mark))?;
-    let inside = &rest[mark.len()..];
-    // Marks hug the words they style, which keeps `2 * 3 * 4` intact.
-    if inside.starts_with(char::is_whitespace) {
-        return None;
-    }
-    // Underscores inside words are part of names such as `snake_case`.
-    if mark == "_" && before.is_some_and(char::is_alphanumeric) {
-        return None;
-    }
-    let mut from = 0;
-    loop {
-        let length = from + inside[from..].find(mark)?;
-        let after = inside[length + mark.len()..].chars().next();
-        // Of three stars, the last two close what the first two opened.
-        if mark == "**" && after == Some('*') {
-            from = length + 1;
-            continue;
-        }
-        let hugs = length > 0 && !inside[..length].ends_with(char::is_whitespace);
-        let ends_word = mark != "_" || after.is_none_or(|c| !c.is_alphanumeric());
-        // `*` must not stop at the first half of `**`.
-        let whole = mark != "*" || (after != Some('*') && !inside[..length].ends_with('*'));
-        if hugs && ends_word && whole {
-            return Some((mark, apply, length));
-        }
-        from = length + mark.len();
     }
 }
 
-fn push(text: &str, style: &Span, spans: &mut Vec<Span>) {
-    if text.is_empty() {
-        return;
+impl List {
+    pub(crate) fn is_rtl(&self) -> Option<bool> {
+        let blocks = self.items.iter().flat_map(|item| &item.blocks);
+        blocks.into_iter().find_map(Block::is_rtl)
     }
-    let span = Span {
-        text: text.to_owned(),
-        ..style.clone()
-    };
-    spans.push(span);
-}
-
-/// Length of the link at the start of `text`, without punctuation that belongs
-/// to the sentence around it.
-fn link_length(text: &str) -> Option<usize> {
-    let scheme = ["https://", "http://"].into_iter().find(|scheme| {
-        text.get(..scheme.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
-    })?;
-    let end = text
-        .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '|'))
-        .unwrap_or(text.len());
-    let mut link = &text[..end];
-    while let Some(last) = link.chars().next_back() {
-        let is_unmatched = |open: char, close: char| {
-            last == close && link.matches(close).count() > link.matches(open).count()
-        };
-        let trailing = matches!(
-            last,
-            '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '~' | '_'
-        ) || matches!(last, '،' | '؛' | '؟' | '»')
-            || is_unmatched('(', ')')
-            || is_unmatched('[', ']');
-        if !trailing {
-            break;
-        }
-        link = &link[..link.len() - last.len_utf8()];
-    }
-    (link.len() > scheme.len()).then_some(link.len())
 }
 
 /// Whether something is meant to be a coloured picture. Some characters, such as
@@ -271,12 +282,17 @@ pub(super) fn pieces(text: &str) -> impl Iterator<Item = (bool, &str)> {
 }
 
 /// Whether a message consists of a few emoji only, which are shown large.
-pub(crate) fn is_emoji_only(text: &str) -> bool {
+pub(crate) fn is_emoji_only(blocks: &[Block]) -> bool {
+    let [Block::Text(spans)] = blocks else {
+        return false;
+    };
     let mut count = 0;
-    for grapheme in text.graphemes(true).filter(|g| !g.trim().is_empty()) {
-        count += 1;
-        if count > 6 || emojis::get(grapheme).is_none() {
-            return false;
+    for span in spans {
+        for grapheme in span.text.graphemes(true).filter(|g| !g.trim().is_empty()) {
+            count += 1;
+            if count > 6 || span.code || emojis::get(grapheme).is_none() {
+                return false;
+            }
         }
     }
     count > 0
@@ -286,21 +302,15 @@ pub(crate) fn is_emoji_only(text: &str) -> bool {
 pub(crate) fn plain(text: &str) -> String {
     let mut out = String::new();
     for block in parse(text) {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        match block {
-            Block::Text(spans) | Block::Quote(spans) => {
-                out.extend(spans.into_iter().map(|span| span.text));
-            }
-            Block::Code(code) => out.push_str(&code),
-        }
+        block.tell(&mut out);
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     /// Spells spans out as `style:text`.
@@ -325,6 +335,63 @@ mod tests {
             .collect()
     }
 
+    fn text(content: &str) -> Block {
+        Block::Text(inline(content))
+    }
+
+    fn code(content: &str, language: &str) -> Block {
+        Block::Code(Code::new(content, language))
+    }
+
+    /// Spells blocks out, one per line, with what is inside of others further in.
+    fn outline(source: &str) -> String {
+        fn go(blocks: &[Block], depth: usize, out: &mut Vec<String>) {
+            for block in blocks {
+                let shift = "  ".repeat(depth);
+                let plain = |spans: &[Span]| -> String {
+                    let text: String = spans.iter().map(|span| span.text.as_str()).collect();
+                    text.replace('\n', &format!("\n{shift}"))
+                };
+                match block {
+                    Block::Text(spans) => out.push(format!("{shift}{}", plain(spans))),
+                    Block::Heading(level, spans) => {
+                        out.push(format!("{shift}h{level} {}", plain(spans)));
+                    }
+                    Block::Quote(blocks) => {
+                        out.push(format!("{shift}quote"));
+                        go(blocks, depth + 1, out);
+                    }
+                    Block::Code(code) => {
+                        out.push(format!("{shift}code {}: {}", code.language, code.text()));
+                    }
+                    Block::List(list) => {
+                        let first = list
+                            .first
+                            .map_or("bullets".to_owned(), |n| list.digits.write(n));
+                        out.push(format!("{shift}list {first}"));
+                        for item in &list.items {
+                            let task = item
+                                .task
+                                .map_or("", |task| if task.is_done { " done" } else { " open" });
+                            out.push(format!("{shift}-{task}"));
+                            go(&item.blocks, depth + 1, out);
+                        }
+                    }
+                    Block::Table(table) => {
+                        for row in std::iter::once(&table.head).chain(&table.rows) {
+                            let cells: Vec<_> = row.iter().map(|cell| plain(cell)).collect();
+                            out.push(format!("{shift}| {} |", cells.join(" | ")));
+                        }
+                    }
+                    Block::Rule => out.push(format!("{shift}---")),
+                }
+            }
+        }
+        let mut out = Vec::new();
+        go(&parse(source), 0, &mut out);
+        out.join("\n")
+    }
+
     #[test]
     fn styles_nest() {
         assert_eq!(
@@ -334,6 +401,11 @@ mod tests {
         assert_eq!(spell("~~old~~ _new_"), ["s:old", ": ", "i:new"]);
         assert_eq!(spell("**مهم** جدًا"), ["b:مهم", ": جدًا"]);
         assert_eq!(spell("***both***"), ["bi:both"]);
+        assert_eq!(
+            spell("__loud__ and _quiet_"),
+            ["b:loud", ": and ", "i:quiet"]
+        );
+        assert_eq!(spell("**a `**` b**"), ["b:a ", "bc:**", "b: b"]);
     }
 
     #[test]
@@ -358,42 +430,202 @@ mod tests {
             "`",
             "*x",
             "~~",
-            "5*3*2 _",
+            r"\\NAS\Games\new",
+            r"C:\Users\rayan",
+            "[no] (link)",
+            "[a](not a link)",
+            "10:30:45",
+            ":nothing_like_that:",
+            r"¯\_(ツ)_/¯",
+            ">_<",
+            "<3",
         ] {
-            let joined: String = inline(text).into_iter().map(|span| span.text).collect();
-            if text != "5*3*2 _" {
-                assert_eq!(joined, text);
-            }
+            assert_eq!(spell(text), [format!(":{text}")]);
+            assert_eq!(outline(text), text);
         }
+    }
+
+    #[test]
+    fn a_backslash_takes_the_meaning_of_a_sign() {
+        assert_eq!(spell(r"\*not\* this"), [":*not* this"]);
+        assert_eq!(spell(r"**a \** b**"), [r"b:a ** b"]);
+        assert_eq!(outline(r"\# no title"), "# no title");
+        assert_eq!(outline(r"1\. no list"), "1. no list");
     }
 
     #[test]
     fn code_is_left_alone() {
         assert_eq!(spell("run `a *b* c` now"), [":run ", "c:a *b* c", ": now"]);
+        assert_eq!(spell("`` a`b ``"), ["c:a`b"]);
         assert_eq!(
             parse("look:\n```rust\nlet a = 1;\n\nlet *b*;\n```\nnice"),
             [
-                Block::Text(inline("look:")),
-                Block::Code("let a = 1;\n\nlet *b*;".to_owned()),
-                Block::Text(inline("nice")),
+                text("look:"),
+                code("let a = 1;\n\nlet *b*;", "rust"),
+                text("nice")
             ]
         );
+        assert_eq!(parse("```one line```"), [code("one line", "")]);
         assert_eq!(
-            parse("```one line```"),
-            [Block::Code("one line".to_owned())]
+            parse("a ```b``` c"),
+            [text("a "), code("b", ""), text(" c")]
         );
-        assert_eq!(parse("``` open"), [Block::Text(inline("``` open"))]);
+        assert_eq!(parse("``` open"), [text("``` open")]);
+        // Some people are in a hurry.
+        assert_eq!(
+            parse("```\nfirst\nlast``` and more"),
+            [code("first\nlast", ""), text("and more")]
+        );
+        assert_eq!(parse("~~~\n```\n~~~"), [code("```", "")]);
     }
 
     #[test]
-    fn quotes_are_blocks() {
+    fn titles_have_levels() {
+        assert_eq!(
+            outline("# One\n### Three ###\n####### none"),
+            "h1 One\nh3 Three\n####### none"
+        );
+        // Nobody wants a title for a number or a tag.
+        assert_eq!(outline("#1 fan\n#lanlah"), "#1 fan\n#lanlah");
+    }
+
+    #[test]
+    fn quotes_contain_anything() {
         assert_eq!(
             parse("> first\n> second\nmine"),
+            [Block::Quote(vec![text("first\nsecond")]), text("mine")]
+        );
+        assert_eq!(
+            outline("> a\n>> b\n> - c\n> - d"),
+            "quote\n  a\n  quote\n    b\n  list bullets\n  -\n    c\n  -\n    d"
+        );
+    }
+
+    #[test]
+    fn lists_can_be_inside_of_each_other() {
+        assert_eq!(
+            outline("- a\n  - b\n    more\n  - c\n- d\nend"),
+            "list bullets\n-\n  a\n  list bullets\n  -\n    b\n    more\n  -\n    c\n-\n  d\nend"
+        );
+        assert_eq!(
+            outline("3. three\n4) other\n\n5) five"),
+            "list 3\n-\n  three\nlist 4\n-\n  other\n-\n  five"
+        );
+        assert_eq!(outline("١. أول\n٢. ثان"), "list ١\n-\n  أول\n-\n  ثان");
+        // Neither of these is a list.
+        assert_eq!(outline("-5 degrees\n3.14\n+1"), "-5 degrees\n3.14\n+1");
+        // An empty line does not end one, but something else does.
+        assert_eq!(
+            outline("- a\n\n- b\n\ntext"),
+            "list bullets\n-\n  a\n-\n  b\ntext"
+        );
+    }
+
+    #[test]
+    fn tasks_know_where_their_mark_is() {
+        fn marks(blocks: &[Block], out: &mut Vec<usize>) {
+            for block in blocks {
+                if let Block::List(list) = block {
+                    for item in &list.items {
+                        out.extend(item.task.map(|task| task.at));
+                        marks(&item.blocks, out);
+                    }
+                }
+            }
+        }
+
+        let source = "Todo:\n- [ ] buy **cables**\n- [x] map\n  1. [X] deep\n- [y] no";
+        assert_eq!(
+            outline(source),
+            "Todo:\nlist bullets\n- open\n  buy cables\n- done\n  map\n  list 1\n  - done\n    deep\n-\n  [y] no"
+        );
+        let mut found = Vec::new();
+        marks(&parse(source), &mut found);
+        let signs: Vec<_> = found.iter().map(|at| &source[*at..=*at]).collect();
+        assert_eq!(signs, [" ", "x", "X"]);
+    }
+
+    #[test]
+    fn tables_have_the_same_cells_in_every_row() {
+        let source =
+            "| Game | Players |  |\n|:--|--:|:-:|\n| `a|b` | 4 | x | y |\n| c \\| d |\nafter";
+        assert_eq!(
+            outline(source),
+            "| Game | Players |  |\n| a|b | 4 | x |\n| c | d |  |  |\nafter"
+        );
+        let Some(Block::Table(table)) = parse(source).into_iter().next() else {
+            panic!("there is a table");
+        };
+        assert_eq!(table.aligns, [Align::Start, Align::End, Align::Middle]);
+        assert_eq!(table.is_rtl(), Some(false));
+        // Neither of these is one.
+        for text in ["a | b", "a | b\nc | d", "a | b\n---", "| a |\n|---|---|"] {
+            assert_eq!(outline(text).replace("---", ""), text.replace("---", ""));
+        }
+    }
+
+    #[test]
+    fn lines_can_divide() {
+        assert_eq!(outline("a\n---\nb\n* * *\n--"), "a\n---\nb\n---\n--");
+    }
+
+    #[test]
+    fn links_can_have_a_name() {
+        let links = |text: &str| -> Vec<(String, String)> {
+            let spans = inline(text).into_iter();
+            spans
+                .filter_map(|span| Some((span.text, span.link?)))
+                .collect()
+        };
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(
+            links("see [the *map*](https://example.com/a_(b) \"title\")!"),
             [
-                Block::Quote(inline("first\nsecond")),
-                Block::Text(inline("mine"))
+                pair("the ", "https://example.com/a_(b)"),
+                pair("map", "https://example.com/a_(b)")
             ]
         );
+        assert_eq!(
+            links("[site](example.com/x)"),
+            [pair("site", "https://example.com/x")]
+        );
+        assert_eq!(
+            links("![cat](https://a.b/cat.png)"),
+            [pair("cat", "https://a.b/cat.png")]
+        );
+        assert_eq!(
+            links("<https://example.com>"),
+            [pair("https://example.com", "https://example.com")]
+        );
+        assert_eq!(
+            links("www.example.com."),
+            [pair("www.example.com", "https://www.example.com")]
+        );
+        // What would run something, or lead somewhere on this computer, is no link.
+        for text in [
+            "[a](javascript:alert)",
+            "[a](file:///c:/x)",
+            "[a](../x)",
+            "[a](C:\\x)",
+        ] {
+            assert_eq!(links(text), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn nobody_is_led_astray() {
+        let shown =
+            |text: &str| -> String { inline(text).into_iter().map(|span| span.text).collect() };
+        assert_eq!(
+            shown("[https://bank.com](https://evil.com/bank.com)"),
+            "https://bank.com (evil.com)"
+        );
+        assert_eq!(
+            shown("[bank.com](https://bank.com@evil.com)"),
+            "bank.com (evil.com)"
+        );
+        assert_eq!(shown("[bank.com](https://www.bank.com/login)"), "bank.com");
+        assert_eq!(shown("[my bank](https://evil.com)"), "my bank");
     }
 
     #[test]
@@ -426,12 +658,17 @@ mod tests {
 
     #[test]
     fn emoji_are_recognised() {
+        let is_emoji_only = |text| is_emoji_only(&parse(text));
         assert!(is_emoji_only("👍"));
         assert!(is_emoji_only("👨‍👩‍👧 🇴🇲"));
+        assert!(is_emoji_only(":fire: 🔥"));
         assert!(!is_emoji_only("ok 👍"));
         assert!(!is_emoji_only("7"));
         assert!(!is_emoji_only(""));
+        assert!(!is_emoji_only("`👍`"));
+        assert!(!is_emoji_only("- 👍"));
         assert!(!is_emoji_only("👍👍👍👍👍👍👍"));
+        assert_eq!(spell("so :fire:!"), [":so 🔥!"]);
     }
 
     #[test]
@@ -450,21 +687,103 @@ mod tests {
     #[test]
     fn previews_are_plain() {
         assert_eq!(plain("**hi**\n> there\n```\ncode\n```"), "hi there code");
+        assert_eq!(
+            plain("# Friday\n- [x] map\n- [ ] snacks\n\n| a | b |\n|--|--|\n| 1 | 2 |"),
+            "Friday ☑ map ☐ snacks a | b 1 | 2"
+        );
+        assert_eq!(plain("2. two\n3. three"), "2. two 3. three");
     }
 
     #[test]
-    fn strange_input_never_panics() {
-        for text in [
-            "*é*",
-            "_ü",
-            "`é",
-            "**ß**~~",
-            "https://é",
-            "\u{202e}*a*",
-            "****",
-            "*_*_*",
-        ] {
-            let _ = parse(text);
+    fn code_is_read_from_left_to_right() {
+        let source = "# تعليق\nx = 1  # قيمة\n# نهاية";
+        let Some(Block::Code(code)) = parse(&format!("```py\n{source}\n```")).pop() else {
+            panic!("no code");
+        };
+        assert_eq!(code.text(), source);
+        let shown: String = code.spans.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(shown, "\u{200e}# تعليق\nx = 1  # قيمة\n\u{200e}# نهاية");
+    }
+
+    /// Whoever sends such a message does not mean well.
+    #[test]
+    fn nobody_can_keep_others_waiting() {
+        let nasty = [
+            "*a **b _c ~~d ",
+            "[a](b",
+            "[a",
+            "[a](b [",
+            "![",
+            "[[",
+            "((",
+            "](",
+            "`",
+            "`a ``b ```c ",
+            "\\",
+            "*",
+            "**a*",
+            "_a ",
+            "~~a ",
+            "***a ",
+            "https://a.b)",
+            "www.",
+            "www.,",
+            "www.-",
+            "https://",
+            "<https://a",
+            ":a",
+            ":",
+            "> ",
+            ">",
+            "- ",
+            "- a\n",
+            "\n",
+            "  - a\n",
+            "1. ",
+            "| a ",
+            "|",
+            "|-|\n",
+            "a | b\n--|--\n",
+            "```a```",
+            "```\n",
+            "```a\n",
+            "~~~\n",
+            "# ",
+            "- [ ] ",
+            "/*",
+            "\"",
+            "'",
+            "```c\n/* \" ' // ",
+            "🔥",
+            "أ*ب",
+        ];
+        for part in nasty {
+            for end in ["", "a", ")", "]", "\n- b", "\n```"] {
+                let mut text = part.repeat(8000 / part.chars().count());
+                text.push_str(end);
+                let start = std::time::Instant::now();
+                std::hint::black_box((parse(&text), paint(&text)));
+                let took = start.elapsed().as_millis();
+                // It takes a few milliseconds, even without any optimisation.
+                assert!(took < 1500, "{part:?} … {end:?} took {took} ms");
+            }
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn strange_input_never_panics(text in r"([ \t\n*_~`#>|\[\]()!<:\\.0-9a-dأبت-]|https://|- \[x\] |é|🔥|```){0,60}") {
+            let blocks = parse(&text);
+            let _ = is_emoji_only(&blocks);
+            let _ = plain(&text);
+        }
+
+        #[test]
+        fn letters_and_numbers_never_disappear(text in r"([ \n*_~`#>|\[\]().-]|[a-dأبت0-9]){0,60}") {
+            // Everything with a meaning is a sign. The rest has to be there, in this order.
+            // Only the numbers of lists are written anew.
+            let keep = |text: &str| text.chars().filter(|c| c.is_alphabetic()).collect::<String>();
+            prop_assert_eq!(keep(&plain(&text)), keep(&text));
         }
     }
 }

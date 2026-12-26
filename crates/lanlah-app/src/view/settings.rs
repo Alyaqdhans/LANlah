@@ -13,7 +13,7 @@ use iced::{Bottom, Fill};
 use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
-use super::{HEAD, INDENT, field, is_narrow, menus, network_label, showing, sound};
+use super::{HEAD, INDENT, field, is_narrow, keeping, menus, network_label, showing, sound};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message};
 use crate::render::{self, Gpu, GpuKind};
@@ -136,6 +136,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Show => showing::page(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
+        Page::Storage => keeping::page(app),
         Page::About => about(app),
     };
     let sections = Column::with_children(sections).max_width(720.0);
@@ -482,6 +483,13 @@ fn chat(app: &App) -> Sections<'_> {
             chat.typing_notices,
             Change::TypingNotices,
         ),
+        toggle(
+            ui,
+            Phrase::Controls,
+            Some(Phrase::ControlsHint),
+            chat.controls,
+            Change::Controls,
+        ),
     ]
 }
 
@@ -770,7 +778,6 @@ fn about(app: &App) -> Sections<'_> {
         let texts = texts(ui, ui.say(title), Some(&i18n::isolate(&value)));
         spaced(ui.row([texts, open.into()]).spacing(24.0))
     };
-    let folder = app.paths.data().display().to_string();
     let source = Message::OpenLink(REPOSITORY.to_owned());
     let licenses = licenses().map(|file| {
         let name = LICENSES.to_owned();
@@ -784,7 +791,6 @@ fn about(app: &App) -> Sections<'_> {
             .into(),
         Space::new().height(14.0).into(),
         row(Phrase::SourceCode, REPOSITORY.to_owned(), source),
-        row(Phrase::DataFolder, folder, Message::OpenDataFolder),
     ];
     sections.extend(licenses);
     sections.push(heading(ui, Phrase::Thanks, None));

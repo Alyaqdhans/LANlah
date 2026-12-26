@@ -52,6 +52,9 @@ unicode-segmentation.workspace = true
 [build-dependencies]
 winresource.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 

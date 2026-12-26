@@ -16,6 +16,7 @@ use tokio::time::Instant;
 
 use crate::flow::{Backlog, Counter, Courier, Gauge, LABEL, LARGEST, Order, PARCEL, Parcel};
 use crate::networks::NetworkKind;
+use crate::record::{self, Record, Way};
 use crate::{Answer, Event, Hangup, Question, Reply, tls};
 
 /// First byte of a unidirectional stream that carries control messages.
@@ -229,11 +230,26 @@ impl Link {
         }
     }
 
+    /// What has happened on the connection in the last minutes. It keeps up with whatever
+    /// happens next.
+    #[must_use]
+    pub fn record(&self) -> Arc<Record> {
+        Arc::clone(&self.0.gauge.record)
+    }
+
+    fn note(&self, way: Way, traffic: record::Traffic) {
+        self.0.gauge.record.pass(way, traffic);
+    }
+
     /// Sends something small that is worth nothing when it comes late, such as a
     /// piece of a voice. It overtakes everything else, and it may get lost.
     pub fn send_quickly(&self, data: Bytes) {
-        if let Err(error) = self.0.connection.send_datagram(data) {
-            tracing::trace!(%error, peer = ?self.0.peer, "a packet was not sent");
+        let size = data.len();
+        match self.0.connection.send_datagram(data) {
+            Ok(()) => self.note(Way::Up, record::sound(size)),
+            Err(error) => {
+                tracing::trace!(%error, peer = ?self.0.peer, "a packet was not sent");
+            }
         }
     }
 
@@ -246,7 +262,9 @@ impl Link {
     /// Waits for the next thing that was sent with [`Link::send_quickly`].
     /// Returns nothing when the connection has ended.
     pub async fn receive_quickly(&self) -> Option<Bytes> {
-        self.0.connection.read_datagram().await.ok()
+        let data = self.0.connection.read_datagram().await.ok()?;
+        self.note(Way::Down, record::sound(data.len()));
+        Some(data)
     }
 
     /// Sends a picture. It leaves as soon as the network can take it without
@@ -304,9 +322,11 @@ impl Link {
             drop(stream.set_priority(PRIORITY - 1));
             stream.write_chunk(question).await?;
             drop(stream.finish());
-            Ok::<_, quinn::WriteError>(Reply(reply))
+            Ok::<_, quinn::WriteError>(reply)
         };
-        ask.await.map_err(|_gone| Hangup)
+        let stream = ask.await.map_err(|_gone| Hangup)?;
+        let record = self.record();
+        Ok(Reply { stream, record })
     }
 
     /// Waits for the next question from the other side. Returns nothing when the
@@ -375,7 +395,7 @@ pub(crate) async fn drive(
     events: mpsc::Sender<Event>,
 ) -> Farewell {
     let connection = link.0.connection.clone();
-    let writer = tokio::spawn(write(connection.clone(), ends.outbox));
+    let writer = tokio::spawn(write(link.clone(), ends.outbox));
     let (gauge, backlog) = (Arc::clone(&link.0.gauge), Arc::clone(&link.0.backlog));
     let courier = Courier::new(connection.clone(), gauge, backlog);
     let courier = tokio::spawn(courier.run(ends.orders));
@@ -388,14 +408,16 @@ pub(crate) async fn drive(
     Farewell::from(&error)
 }
 
-async fn write(connection: Connection, mut queue: mpsc::Receiver<Bytes>) {
+async fn write(link: Link, mut queue: mpsc::Receiver<Bytes>) {
     let work = async {
-        let mut stream: SendStream = connection.open_uni().await?;
+        let mut stream: SendStream = link.0.connection.open_uni().await?;
         // Only fails for streams that are already closed.
         drop(stream.set_priority(PRIORITY));
         stream.write_all(&[CONTROL]).await?;
         while let Some(frame) = queue.recv().await {
+            let size = frame.len();
             stream.write_chunk(frame).await?;
+            link.note(Way::Up, record::messages(size));
         }
         Ok::<(), quinn::WriteError>(())
     };
@@ -420,23 +442,23 @@ async fn read(
     };
     tokio::join!(
         read_messages(link.clone(), stream, events),
-        unpack(&link.0.connection, shelf),
+        unpack(&link, shelf),
     );
 }
 
 /// Receives parcels until the connection ends. Each of them comes in a stream of
 /// its own.
-async fn unpack(connection: &Connection, shelf: mpsc::Sender<Parcel>) {
+async fn unpack(link: &Link, shelf: mpsc::Sender<Parcel>) {
     let unfinished = Arc::new(AtomicUsize::new(0));
-    while let Ok(stream) = connection.accept_uni().await {
-        let shelf = shelf.clone();
+    while let Ok(stream) = link.0.connection.accept_uni().await {
+        let (shelf, record) = (shelf.clone(), link.record());
         let mut space = Space {
             all: Arc::clone(&unfinished),
             own: 0,
         };
         tokio::spawn(async move {
             // Whatever does not arrive completely was given up by the sender.
-            if let Some(parcel) = open(stream, &mut space).await {
+            if let Some(parcel) = open(stream, &mut space, &record).await {
                 drop(shelf.send(parcel).await);
             }
         });
@@ -464,7 +486,7 @@ impl Drop for Space {
     }
 }
 
-async fn open(mut stream: RecvStream, space: &mut Space) -> Option<Parcel> {
+async fn open(mut stream: RecvStream, space: &mut Space, record: &Record) -> Option<Parcel> {
     let mut head = [0; 2];
     stream.read_exact(&mut head).await.ok()?;
     if head[0] != PARCEL {
@@ -477,6 +499,7 @@ async fn open(mut stream: RecvStream, space: &mut Space) -> Option<Parcel> {
     let mut content = BytesMut::new();
     while let Some(chunk) = stream.read_chunk(LARGEST, true).await.ok()? {
         let bytes = chunk.bytes;
+        record.pass(Way::Down, record::pictures(bytes.len()));
         if content.len() + bytes.len() > LARGEST || !space.take(bytes.len()) {
             tracing::debug!("a parcel is too large");
             return None;
@@ -513,7 +536,10 @@ async fn read_messages(link: Link, mut stream: RecvStream, events: mpsc::Sender<
             }
         }
         match stream.read_chunk(64 * 1024, true).await {
-            Ok(Some(chunk)) => buffer.extend_from_slice(&chunk.bytes),
+            Ok(Some(chunk)) => {
+                link.note(Way::Down, record::messages(chunk.bytes.len()));
+                buffer.extend_from_slice(&chunk.bytes);
+            }
             Ok(None) | Err(_) => return,
         }
     }

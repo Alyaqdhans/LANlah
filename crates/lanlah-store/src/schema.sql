@@ -1,27 +1,27 @@
--- Schema version 1.
+-- Schema version 2.
 --
--- `op` is the source of truth. Everything below it is derived from the log and
--- could be rebuilt by replaying it.
+-- `op` is the source of truth. `log`, `gone` and `expected` say how it hangs
+-- together. Everything below is derived from it and could be rebuilt by replaying it,
+-- except for the choices of the user.
 
-CREATE TABLE op (
-    id           BLOB    NOT NULL PRIMARY KEY,
-    conversation BLOB    NOT NULL,
-    author       BLOB    NOT NULL,
-    seq          INTEGER NOT NULL,
-    time         INTEGER NOT NULL,
-    target       BLOB,
-    signed       BLOB    NOT NULL,
-    UNIQUE (conversation, author, seq)
-) STRICT, WITHOUT ROWID;
-
-CREATE INDEX op_by_time ON op (conversation, time);
-CREATE INDEX op_by_target ON op (target) WHERE target IS NOT NULL;
+-- Everybody who has ever been met or mentioned. The rest of the database refers to
+-- people and conversations by the number `n`, which means nothing anywhere else.
+CREATE TABLE peer (
+    n            INTEGER PRIMARY KEY,
+    id           BLOB    NOT NULL UNIQUE,
+    -- JSON, so that fields can be added without a migration.
+    profile      TEXT    NOT NULL DEFAULT '{}',
+    preferences  TEXT    NOT NULL DEFAULT '{}',
+    last_seen    INTEGER NOT NULL DEFAULT 0,
+    address      TEXT
+) STRICT;
 
 CREATE TABLE conversation (
-    id           BLOB    NOT NULL PRIMARY KEY,
-    -- The other person of a direct conversation, NULL for groups.
-    peer         BLOB,
-    owner        BLOB,
+    n            INTEGER PRIMARY KEY,
+    id           BLOB    NOT NULL UNIQUE,
+    -- The other person of a private conversation, NULL for groups.
+    peer         INTEGER,
+    owner        INTEGER,
     name         TEXT    NOT NULL DEFAULT '',
     emblem       TEXT    NOT NULL DEFAULT '',
     -- Time and author of the last change to name or emblem. Ties between
@@ -35,29 +35,115 @@ CREATE TABLE conversation (
     muted        INTEGER NOT NULL DEFAULT 0,
     hidden       INTEGER NOT NULL DEFAULT 0,
     -- Entries up to this time were cleared by the user.
-    cleared      INTEGER NOT NULL DEFAULT 0
+    cleared      INTEGER NOT NULL DEFAULT 0,
+    -- For how many days the user wants to keep messages of this conversation. 0 is for
+    -- ever, NULL is as everywhere else.
+    keep         INTEGER
+) STRICT;
+
+-- What has to be remembered for keeping order, see `keep.rs`. There is only one row.
+CREATE TABLE upkeep (
+    -- When the clock of this computer was last right, as far as anybody can tell.
+    believed     INTEGER NOT NULL,
+    -- Since when it has been saying something else.
+    doubted      INTEGER,
+    -- 1 if something was taken out of the index for searching, which only marks it there.
+    -- 2 while all of that is being removed.
+    remains      INTEGER NOT NULL
+) STRICT;
+
+INSERT INTO upkeep VALUES (0, NULL, 0);
+
+-- Signed operations. The header is spread over the columns, and `tail` is everything
+-- behind it. What has been deleted has neither tail nor signature any more.
+CREATE TABLE op (
+    n            INTEGER PRIMARY KEY,
+    id           BLOB    NOT NULL,
+    conversation INTEGER NOT NULL,
+    author       INTEGER NOT NULL,
+    seq          INTEGER NOT NULL,
+    time         INTEGER NOT NULL,
+    -- See `kind` in log.rs. Everything above zero is an entry of the timeline.
+    kind         INTEGER NOT NULL,
+    -- The operation that it changes.
+    target       BLOB,
+    -- Whether it names those before it. Versions before 0.4.0 did not.
+    is_linked    INTEGER NOT NULL,
+    tail         BLOB    NOT NULL,
+    signature    BLOB    NOT NULL
+) STRICT;
+
+CREATE UNIQUE INDEX op_by_id ON op (id);
+CREATE UNIQUE INDEX op_by_author ON op (conversation, author, seq);
+CREATE INDEX op_by_time ON op (conversation, time);
+CREATE INDEX op_by_target ON op (target) WHERE target IS NOT NULL;
+CREATE INDEX op_unlinked ON op (conversation) WHERE is_linked = 0;
+-- Who is in a group and what its rules are. There is little of that among many messages.
+CREATE INDEX op_about_group ON op (conversation, time) WHERE kind IN (2, 5, -1);
+
+-- The newest operation of everybody. It is never forgotten, however old it is.
+CREATE TABLE log (
+    conversation INTEGER NOT NULL,
+    author       INTEGER NOT NULL,
+    seq          INTEGER NOT NULL,
+    id           BLOB    NOT NULL,
+    time         INTEGER NOT NULL,
+    -- Whether another operation names it already.
+    is_named     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (conversation, author)
+) STRICT, WITHOUT ROWID;
+
+-- Stretches of numbers whose operations are not here any more. The operation right behind
+-- such a stretch always is, and names the last one of it.
+CREATE TABLE gone (
+    conversation INTEGER NOT NULL,
+    author       INTEGER NOT NULL,
+    first        INTEGER NOT NULL,
+    last         INTEGER NOT NULL,
+    -- Fingerprint and time of the last one.
+    id           BLOB    NOT NULL,
+    time         INTEGER NOT NULL,
+    -- Whether they were dropped here. Otherwise somebody else did not have them any more,
+    -- and a third person still might.
+    is_own       INTEGER NOT NULL,
+    PRIMARY KEY (conversation, author, first)
+) STRICT, WITHOUT ROWID;
+
+-- Operations that others have seen and that have not arrived here.
+CREATE TABLE expected (
+    conversation INTEGER NOT NULL,
+    id           BLOB    NOT NULL,
+    -- When the operation was written that names it.
+    time         INTEGER NOT NULL,
+    PRIMARY KEY (conversation, id)
+) STRICT, WITHOUT ROWID;
+
+-- Where a chain does not hold.
+CREATE TABLE flaw (
+    conversation INTEGER NOT NULL,
+    author       INTEGER NOT NULL,
+    seq          INTEGER NOT NULL,
+    -- See `Doubt` in log.rs.
+    kind         INTEGER NOT NULL,
+    time         INTEGER NOT NULL,
+    PRIMARY KEY (conversation, author, seq, kind)
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE member (
-    conversation BLOB    NOT NULL,
-    peer         BLOB    NOT NULL,
+    conversation INTEGER NOT NULL,
+    peer         INTEGER NOT NULL,
     present      INTEGER NOT NULL,
     time         INTEGER NOT NULL,
+    -- The ID and not the number, because everybody has to break ties in the same way.
     changed_by   BLOB    NOT NULL,
     PRIMARY KEY (conversation, peer)
 ) STRICT, WITHOUT ROWID;
 
-CREATE TABLE message (
-    n            INTEGER PRIMARY KEY,
-    id           BLOB    NOT NULL UNIQUE,
-    conversation BLOB    NOT NULL,
-    author       BLOB    NOT NULL,
-    time         INTEGER NOT NULL,
-    -- Encoded `Body` for things that happened to the group, NULL for messages.
-    event        BLOB,
-    text         TEXT    NOT NULL DEFAULT '',
-    reply_to     BLOB,
-    attachments  BLOB,
+-- What has happened to a message since it was written. Most have no row here.
+CREATE TABLE state (
+    message      INTEGER PRIMARY KEY,
+    -- The operation with its newest text.
+    edit         INTEGER,
     edited       INTEGER NOT NULL DEFAULT 0,
     deleted      INTEGER NOT NULL DEFAULT 0,
     pinned       INTEGER NOT NULL DEFAULT 0,
@@ -65,11 +151,11 @@ CREATE TABLE message (
     pin_by       BLOB    NOT NULL DEFAULT x''
 ) STRICT;
 
-CREATE INDEX message_by_time ON message (conversation, time);
+CREATE INDEX state_by_pin ON state (message) WHERE pinned = 1;
 
 CREATE TABLE reaction (
-    message      BLOB    NOT NULL,
-    author       BLOB    NOT NULL,
+    message      INTEGER NOT NULL,
+    author       INTEGER NOT NULL,
     emoji        TEXT    NOT NULL,
     present      INTEGER NOT NULL,
     time         INTEGER NOT NULL,
@@ -77,14 +163,12 @@ CREATE TABLE reaction (
 ) STRICT, WITHOUT ROWID;
 
 -- Trigrams match any part of a word in any language, which matters for Arabic
--- where prefixes attach to the word.
-CREATE VIRTUAL TABLE message_text USING fts5 (text, tokenize = 'trigram');
+-- where prefixes attach to the word. The index knows neither the text nor where in it
+-- something is, so whatever it finds has to be looked at again. That makes it a quarter
+-- as large.
+CREATE VIRTUAL TABLE message_text USING fts5 (
+    text, tokenize = 'trigram', content = '', contentless_delete = 1, detail = 'none'
+);
 
-CREATE TABLE peer (
-    id           BLOB    NOT NULL PRIMARY KEY,
-    -- JSON, so that fields can be added without a migration.
-    profile      TEXT    NOT NULL DEFAULT '{}',
-    preferences  TEXT    NOT NULL DEFAULT '{}',
-    last_seen    INTEGER NOT NULL DEFAULT 0,
-    address      TEXT
-) STRICT, WITHOUT ROWID;
+-- Otherwise deleting many messages would now and then take seconds. See `Store::shrink`.
+INSERT INTO message_text (message_text, rank) VALUES ('deletemerge', 0);

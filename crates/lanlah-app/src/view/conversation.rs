@@ -3,34 +3,57 @@
 use std::collections::HashMap;
 
 use iced::widget::{Column, Space, Stack, container};
-use iced::{Bottom, Fill, Shrink};
+use iced::{Bottom, Center, Color, Fill};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Content, Kind};
+use lanlah_engine::{Content, Kind, Progress};
 
-use super::{INDENT, conversation_letter, details, field, post, show, sidebar, voice};
-use crate::app::chat::{Chat, Post, Purpose, Row};
+use super::{INDENT, conversation_letter, details, field, post, show, sidebar, text, voice};
+use crate::app::chat::{Chat, Post, Preview, Purpose, Row};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk};
 use crate::ui::block::Block;
 use crate::ui::controls::{Side, icon_button, raised, tip, word};
+use crate::ui::desk::Desk;
 use crate::ui::field::{Enter, Frame};
 use crate::ui::floating::Place;
+use crate::ui::format::Format;
 use crate::ui::i18n::{self, Counted, Phrase};
+use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::markup;
 use crate::ui::switchboard::{EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::wire::WIDTH;
-use crate::ui::{Element, icons};
+use crate::ui::wire::{THIN, WIDTH};
+use crate::ui::{Element, Ui, filled, gap, icons};
 
 /// The row above everything ever said.
 const BEGINNING: Key = Key::MAX - 1;
+/// The page with what a long message is going to look like.
+const RESULT: Key = Key::MAX - 2;
 /// Lines the field grows to before it scrolls.
 const LINES: u16 = 9;
 /// Size of the block that sends.
 const SEND: (f32, f32) = (64.0, 56.0);
+/// Height of what is below the line.
+const BELOW: f32 = FOOT - WIDTH / 2.0;
+/// Size of a control above the text.
+const CONTROL: f32 = 32.0;
+/// In a window that is narrower, the controls need two rows.
+const NARROW_CONTROLS: f32 = 560.0;
+/// What sends a text with many lines.
+const SEND_KEYS: &str = if cfg!(target_os = "macos") {
+    "⌘↩"
+} else {
+    "Ctrl+Enter"
+};
+/// What takes all the room there is.
+const ENLARGE_KEYS: &str = if cfg!(target_os = "macos") {
+    "⇧⌘E"
+} else {
+    "Ctrl+Shift+E"
+};
 
 /// What lies next to the list.
 pub(super) fn page<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
@@ -82,10 +105,7 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
                 let day = i18n::day(ui.lang, &chat.posts[index].at, &now);
                 (marker(app, day, false), None)
             }
-            Row::New => (
-                marker(app, ui.say(Phrase::NewMessages).to_owned(), true),
-                None,
-            ),
+            Row::New => (marker(app, news(app, chat, &now), true), None),
             Row::Post {
                 index,
                 is_head,
@@ -136,8 +156,9 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
 
     let mut layers = vec![list.into()];
     if chat.is_loaded
-        && (chat.has_newer || !chat.sight.at_end)
-        && chat.sight != list::Sight::default()
+        && chat.preview.is_none()
+        && chat.sight.is_some()
+        && (chat.has_newer || !chat.sees_end())
     {
         layers.push(way_down(app, chat));
     }
@@ -161,12 +182,30 @@ fn readers(app: &App, chat: &Chat) -> HashMap<usize, Vec<PeerId>> {
         };
         // It is no news that people have read what they wrote.
         let post = &chat.posts[index];
-        let is_event = matches!(post.entry.content, Content::Event(_));
+        let is_event = matches!(post.entry.content, Content::Event(_) | Content::Proposal(_));
         if post.entry.author != peer && !is_event && !app.is_blocked(peer) {
             readers.entry(index).or_default().push(peer);
         }
     }
     readers
+}
+
+/// How much is new, and since when.
+fn news(app: &App, chat: &Chat, now: &ZonedDateTime) -> String {
+    let ui = &app.ui;
+    let count = chat.news(app.me);
+    let what = if count > 0 {
+        Counted::NewMessages.say(ui.lang, count as usize)
+    } else {
+        ui.say(Phrase::NewThings).to_owned()
+    };
+    // Whoever has just been brought into a group has not left off anywhere.
+    let since = chat.unread_since().filter(|since| since.as_millis() > 0);
+    let Some(since) = since else {
+        return what;
+    };
+    let since = i18n::moment(ui.lang, ui.clock, &i18n::local(since), now);
+    i18n::tell(ui.lang, Phrase::NewSince, &what, &since)
 }
 
 /// Says that a new day begins, or that everything below is new.
@@ -192,6 +231,7 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let colors = &ui.colors;
     let name = app.conversation_name(&chat.info);
     let phrase = match chat.info.kind {
+        _ if chat.info.has_forgotten => Phrase::Forgotten,
         Kind::Direct(_) => Phrase::BeginningDirect,
         Kind::Group { .. } => Phrase::BeginningGroup,
     };
@@ -217,9 +257,15 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
 fn way_down<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let has_news = chat.missed > 0;
+    // Until the user has reached the end, everything since they left off counts.
+    let missed = if chat.info.unread > 0 {
+        chat.missed.max(chat.news(app.me))
+    } else {
+        chat.missed
+    };
+    let has_news = missed > 0;
     let label = if has_news {
-        Counted::NewMessages.say(ui.lang, chat.missed as usize)
+        Counted::NewMessages.say(ui.lang, missed as usize)
     } else {
         ui.say(Phrase::JumpToLatest).to_owned()
     };
@@ -277,12 +323,33 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     Column::new().push(content).push(activity(app, chat)).into()
 }
 
+/// How much of what the user has missed is here, and who hands it over.
+fn progress(app: &App, progress: &Progress) -> String {
+    let ui = &app.ui;
+    let (done, total) = (i18n::number(progress.done), i18n::number(progress.total));
+    let count = i18n::tell(ui.lang, Phrase::CatchingUp, &done, &total);
+    // Somebody who wants to appear offline still helps, but that is their secret.
+    let is_known = |peer: &&PeerId| app.availability_of(**peer).is_some();
+    let names = progress.from.iter().filter(is_known);
+    let names: Vec<String> = names.map(|peer| app.name(*peer)).collect();
+    if names.is_empty() {
+        return count;
+    }
+    let names = i18n::list(ui.lang, &names);
+    let from = ui.say(Phrase::CatchingUpFrom).replace("{a}", &names);
+    format!("{count}{} {from}", ui.lang.pick(",", "،"))
+}
+
 /// Who is writing, or why nobody answers. Below the line.
 fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let writers = chat.writers();
     let name = |position: usize| app.name(writers[position]);
     let text = match writers.len() {
+        _ if chat.catching_up.is_some() => {
+            let text = chat.catching_up.as_ref();
+            text.map_or_else(String::new, |known| progress(app, known))
+        }
         1 => i18n::tell(ui.lang, Phrase::IsWriting, &name(0), ""),
         2 => i18n::tell(ui.lang, Phrase::TwoWriting, &name(0), &name(1)),
         3.. => ui.say(Phrase::ManyWriting).to_owned(),
@@ -293,12 +360,17 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
             _ => String::new(),
         },
     };
+    let color = if chat.catching_up.is_some() {
+        ui.colors.ink
+    } else {
+        ui.colors.muted
+    };
     let line = Line::new(text)
         .size(size::TINY + 0.5)
-        .color(ui.colors.muted)
+        .color(color)
         .fill(ui.start());
     container(line)
-        .height(FOOT - WIDTH / 2.0)
+        .height(BELOW)
         .padding(ui.pad(8.0, EDGE, 0.0, INDENT))
         .into()
 }
@@ -306,7 +378,9 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
 fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let name = app.conversation_name(&chat.info);
-    let enter = if app.settings.chat.enter_sends {
+    let is_large = chat.preview.is_some();
+    // Whoever writes something long needs many lines.
+    let enter = if app.settings.chat.enter_sends && !is_large {
         Enter::SubmitsAndShiftBreaks
     } else {
         Enter::Breaks
@@ -319,23 +393,52 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
                 i18n::embed(&name)
             ))
             .lines(enter, LINES)
+            .markup(&ui.colors, ui.say(Phrase::Column))
+            .on_move(Message::Moved)
             .framed(Frame {
                 padding: [17.0, 0.0].into(),
                 resting: None,
                 focused: None,
-            })
-            .on_up(Message::Talk(Talk::CorrectLatest));
-        if chat.purpose != Purpose::Say {
-            field = field.on_escape(Message::Talk(Talk::JustSay));
+            });
+        if is_large {
+            field = field.on_escape(Message::Talk(Talk::Enlarge(false)));
+        } else {
+            field = field.on_up(Message::Talk(Talk::CorrectLatest));
+            if chat.purpose != Purpose::Say {
+                field = field.on_escape(Message::Talk(Talk::JustSay));
+            }
         }
         Element::from(field)
     });
+    let has_controls = app.settings.chat.controls;
+    let preview = chat.preview.as_ref();
+    Desk::new(
+        input.unwrap_or_else(gap),
+        buttons(app, chat, is_large),
+        ui.rtl(),
+        &ui.colors,
+    )
+    .note(banner(app, chat))
+    .controls(controls(app, chat, has_controls || is_large), has_controls)
+    .large(preview.map(|preview| result(ui, preview)), BELOW)
+    .into()
+}
+
+/// What stands next to the text: formatting, emoji, and what sends it.
+fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let has_controls = app.settings.chat.controls;
     let is_correcting = matches!(chat.purpose, Purpose::Correct(_));
     let can_send = !chat.draft.is_blank() || is_correcting;
     let is_picking = matches!(app.menu, Some((Menu::Emoji(EmojiFor::Writing), _)));
+    let formatting = icon_button(ui, icons::A_LARGE_SMALL, 40.0)
+        .selected(has_controls)
+        .on_press(Message::Talk(Talk::Controls(!has_controls)));
+    let formatting = tip(ui, formatting, ui.say(Phrase::Formatting), Side::Top);
     let emoji = icon_button(ui, icons::SMILE, 40.0)
         .selected(is_picking)
         .on_press_at(|area| Message::OpenMenu(Menu::Emoji(EmojiFor::Writing), Place::Beside(area)));
+    let emoji = tip(ui, emoji, ui.say(Phrase::Emoji), Side::Top);
     let arrow = if ui.rtl() {
         icons::ARROW_LEFT
     } else {
@@ -344,21 +447,145 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let icon = if is_correcting { icons::CHECK } else { arrow };
     let send = can_send.then_some(Message::Talk(Talk::Send));
     let send = Block::new(ui, icon.inherit(23.0), send).sized(SEND.0, SEND.1);
-
-    let emoji = container(tip(ui, emoji, ui.say(Phrase::Emoji), Side::Top)).padding([8.0, 0.0]);
-    let line = ui
-        .row([
-            input.unwrap_or_else(crate::ui::gap),
-            emoji.into(),
-            tip(ui, send, ui.say(Phrase::Send), Side::Top),
-        ])
+    let label = if is_large || !app.settings.chat.enter_sends {
+        with_keys(ui.say(Phrase::Send), Some(SEND_KEYS))
+    } else {
+        ui.say(Phrase::Send).to_owned()
+    };
+    // While the text is large, the controls are there anyway.
+    let formatting = (!is_large).then_some(formatting);
+    let small = formatting.into_iter().chain([emoji]);
+    let small = small.map(|button| container(button).padding([8.0, 0.0]).into());
+    ui.row(small.chain([tip(ui, send, label, Side::Top)]))
         .spacing(8.0)
-        .align_y(Bottom);
+        .align_y(Bottom)
+        .into()
+}
+
+/// Everything Markdown can do, as far as it can be pressed.
+fn controls<'a>(app: &'a App, chat: &'a Chat, is_shown: bool) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let is_large = chat.preview.is_some();
+    let current = if is_shown {
+        chat.draft.formats()
+    } else {
+        Vec::new()
+    };
+    let control = |icon: Icon, phrase, format: Format| {
+        let message = Message::Talk(Talk::Format(format));
+        let tile = control(ui, icon, current.contains(&format)).on_press(message);
+        let label = with_keys(ui.say(phrase), format.keys());
+        stands(
+            ui,
+            tip(ui, tile, label, Side::Top),
+            current.contains(&format),
+        )
+    };
+    let sided = |ltr, rtl| if ui.rtl() { rtl } else { ltr };
+    let bullets = sided(icons::LIST, icons::LIST_RTL);
+    let numbers = sided(icons::LIST_ORDERED, icons::LIST_ORDERED_RTL);
+    let tasks = sided(icons::LIST_TODO, icons::LIST_TODO_RTL);
+    let table = control_menu(ui, icons::TABLE, Phrase::Table, Menu::Table);
+    let styles = vec![
+        control(icons::BOLD, Phrase::Bold, Format::Bold),
+        control(icons::ITALIC, Phrase::Italic, Format::Italic),
+        control(icons::STRIKETHROUGH, Phrase::Struck, Format::Struck),
+        control(icons::LINK, Phrase::LinkTo, Format::Link),
+    ];
+    let lines = vec![
+        control(icons::HEADING, Phrase::Title, Format::Heading),
+        control(bullets, Phrase::Bullets, Format::Bullets),
+        control(numbers, Phrase::Numbers, Format::Numbers),
+        control(tasks, Phrase::Tasks, Format::Tasks),
+    ];
+    let blocks = vec![
+        control(icons::QUOTE, Phrase::Quote, Format::Quote),
+        control(icons::CODE, Phrase::Code, Format::Code),
+        control(icons::SQUARE_CODE, Phrase::CodeBlock, Format::CodeBlock),
+        table,
+        control(icons::MINUS, Phrase::Rule, Format::Rule),
+    ];
+    let (icon, phrase) = if is_large {
+        (icons::MINIMIZE_2, Phrase::LessRoom)
+    } else {
+        (icons::MAXIMIZE_2, Phrase::MoreRoom)
+    };
+    let enlarge = self::control(ui, icon, false).on_press(Message::Talk(Talk::Enlarge(!is_large)));
+    let label = with_keys(ui.say(phrase), Some(ENLARGE_KEYS));
+    let enlarge = stands(ui, tip(ui, enlarge, label, Side::Top), false);
+
+    let group = |items: Vec<Element<'a, Message>>| ui.row(items).into();
+    if app.width() < NARROW_CONTROLS {
+        // One below the other, so that nothing has to be left out.
+        let first = ui
+            .row([group(styles), group(lines), gap(), enlarge])
+            .spacing(6.0);
+        return Column::new()
+            .push(first)
+            .push(ui.row(blocks))
+            .align_x(ui.start())
+            .into();
+    }
+    ui.row([group(styles), group(lines), group(blocks), gap(), enlarge])
+        .spacing(14.0)
+        .into()
+}
+
+/// A small button above the text.
+fn control<'a>(ui: &Ui, icon: Icon, is_on: bool) -> Tile<'a, Message> {
+    let mut look = Look::ghost(&ui.colors);
+    if is_on {
+        look.text = Some(ui.colors.ink);
+    }
+    Tile::new(icon.inherit(17.0), look)
+        .width(CONTROL)
+        .height(CONTROL)
+        .centered()
+}
+
+/// The same, but it opens a menu.
+fn control_menu<'a>(ui: &Ui, icon: Icon, phrase: Phrase, menu: Menu) -> Element<'a, Message> {
+    let tile = control(ui, icon, false)
+        .on_press_at(move |area| Message::OpenMenu(menu.clone(), Place::Beside(area)));
+    stands(ui, tip(ui, tile, ui.say(phrase), Side::Top), false)
+}
+
+/// Puts a control on a piece of the line while it is on.
+fn stands<'a>(ui: &Ui, control: Element<'a, Message>, is_on: bool) -> Element<'a, Message> {
+    let color = if is_on {
+        ui.colors.line
+    } else {
+        Color::TRANSPARENT
+    };
+    let piece = container(Space::new().width(16.0).height(THIN)).style(filled(color));
     Column::new()
-        .push(banner(app, chat))
-        .push(line)
-        .width(Fill)
-        .height(Shrink)
+        .push(control)
+        .push(piece)
+        .align_x(Center)
+        .into()
+}
+
+/// What something does, and the keys for it.
+fn with_keys(label: &str, keys: Option<&str>) -> String {
+    match keys {
+        Some(keys) => format!("{label}  {}", i18n::isolate(keys)),
+        None => label.to_owned(),
+    }
+}
+
+/// What the text is going to look like.
+fn result<'a>(ui: &Ui, preview: &'a Preview) -> Element<'a, Message> {
+    let caption = Line::new(ui.say(Phrase::Preview))
+        .size(size::TINY)
+        .color(ui.colors.muted)
+        .fill(ui.start());
+    let content = Column::new()
+        .push(caption)
+        .push(text::preview(ui, &preview.blocks))
+        .spacing(10.0)
+        .padding(ui.pad(18.0, 16.0, 14.0, 0.0));
+    List::page(ui, RESULT, content)
+        .go(preview.ends, list::Target::End)
         .into()
 }
 

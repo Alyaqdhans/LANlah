@@ -274,29 +274,32 @@ pub(super) fn live(app: &App) -> Option<Element<'_, Message>> {
         i18n::duration(app.voice.duration().as_secs())
     };
     let has_trouble = !app.voice.troubles.is_empty();
-    let texts = Column::new()
-        .push(
-            Line::new(app.conversation_name(&chat.info))
-                .font(NAME)
-                .fill(ui.start()),
-        )
-        .push(
-            Line::new(state)
-                .size(size::SMALL)
-                .color(if has_trouble {
-                    ui.colors.bad
-                } else {
-                    ui.colors.line
-                })
-                .fill(ui.start()),
-        );
-    let tile = Tile::new(texts, Look::row(&ui.colors))
-        .padding(ui.pad(6.0, 8.0, 6.0, 20.0))
+    let name = Line::new(app.conversation_name(&chat.info))
+        .font(NAME)
+        .fill(ui.start());
+    let state = Line::new(state).size(size::SMALL).color(if has_trouble {
+        ui.colors.bad
+    } else {
+        ui.colors.line
+    });
+    let pulse = super::connections::pulse(app).filter(|_| !has_trouble && !is_waiting);
+    let state = if pulse.is_some() {
+        state
+    } else {
+        state.fill(ui.start())
+    };
+    let state = ui
+        .row([Some(state.into()), pulse].into_iter().flatten())
+        .height(20.0)
+        .padding(ui.pad(0.0, 0.0, 0.0, 20.0));
+    let name = Tile::new(name, Look::row(&ui.colors))
+        .padding(ui.pad(4.0, 8.0, 2.0, 20.0))
         .width(Fill)
         .on_press(Message::Open(place));
+    let texts = Column::new().push(name).push(state).width(Fill);
     let row = ui
-        .row([tile.into(), controls(app)])
-        .padding(ui.pad(8.0, 14.0, 0.0, 0.0));
+        .row([texts.into(), controls(app)])
+        .padding(ui.pad(8.0, 14.0, 4.0, 0.0));
     Some(row.into())
 }
 
@@ -421,25 +424,4 @@ pub(super) fn start<'a>(app: &'a App, chat: &Chat) -> Option<Element<'a, Message
     }
     let start = icon_button(ui, icon, COLUMN - 6.0).on_press(act(Action::Join(id)));
     Some(tip(ui, start, ui.say(phrase), Side::Bottom))
-}
-
-/// How somebody arrives, in numbers with their names.
-pub(super) fn numbers(app: &App, peer: PeerId) -> Vec<(Phrase, String)> {
-    let Some(reception) = app.voice.receptions.get(&peer) else {
-        return Vec::new();
-    };
-    let percent = |share: f64| i18n::isolate(&format!("{:.1} %", share * 100.0));
-    let time = |delay| i18n::isolate(&super::details::milliseconds(delay));
-    let way = app.quality.get(&peer).map(|quality| {
-        let lost = quality.lost as f64 / quality.sent.max(1) as f64;
-        [
-            (Phrase::ThereAndBack, time(quality.round_trip)),
-            (Phrase::LostPackets, percent(lost)),
-        ]
-    });
-    let sound = [
-        (Phrase::HeldBack, time(reception.buffer)),
-        (Phrase::MadeUp, percent(reception.invented.into())),
-    ];
-    way.into_iter().flatten().chain(sound).collect()
 }

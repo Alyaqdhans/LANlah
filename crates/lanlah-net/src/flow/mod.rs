@@ -36,6 +36,8 @@ pub(crate) use steady::{Gauge, SteadyConfig, Urgency};
 
 /// Voice packets that wait for a connection. Older ones are of no use.
 const VOICES: usize = 16 * 1024;
+/// How long a packet is supposed to take there and back until that is known.
+const UNKNOWN_TRIP: Duration = Duration::from_millis(50);
 
 /// The settings of one connection, which reports to its own gauge.
 pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {
@@ -49,7 +51,7 @@ pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {
     transport
         .keep_alive_interval(Some(Duration::from_secs(2)))
         .max_idle_timeout(Some(IdleTimeout::from(VarInt::from_u32(10_000))))
-        .initial_rtt(Duration::from_millis(50))
+        .initial_rtt(UNKNOWN_TRIP)
         .ack_frequency_config(Some(acknowledgements))
         .congestion_controller_factory(Arc::new(controller))
         .max_concurrent_uni_streams(VarInt::from_u32(256))

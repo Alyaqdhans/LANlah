@@ -1,23 +1,40 @@
 //! What the engine tells an interface.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Instant;
 
 use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
-use lanlah_net::{Network, NetworkKind, Quality};
-use lanlah_store::{Conversation, Entry, PeerPreferences, PeerRecord};
+use lanlah_net::{Network, NetworkKind, Record};
+use lanlah_store::{
+    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules, Usage,
+    Version,
+};
 use lanlah_wire::control::{Availability, Presence, Profile};
-use lanlah_wire::id::{ConversationId, PeerId};
+use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::Timestamp;
 
-use crate::{Part, Shows, VideoError, Voices};
+use crate::{Part, Progress, Shows, VideoError, Voices};
 
 /// How somebody is connected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Connection {
     /// Where they are.
     pub address: SocketAddr,
     /// The kind of network that leads there.
     pub kind: NetworkKind,
+    /// When the connection was made.
+    pub since: Instant,
+    /// What has happened on it in the last minutes. It keeps up with whatever happens
+    /// next, so it can be looked at without asking the engine.
+    pub record: Arc<Record>,
+}
+
+impl PartialEq for Connection {
+    fn eq(&self, other: &Self) -> bool {
+        // Every connection has a record of its own.
+        Arc::ptr_eq(&self.record, &other.record)
+    }
 }
 
 /// Somebody else.
@@ -96,6 +113,34 @@ pub struct Ready {
     pub conversations: Vec<Conversation>,
 }
 
+/// How a conversation is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Insight {
+    /// The conversation.
+    pub conversation: ConversationId,
+    /// What holds it together.
+    pub chain: Chain,
+    /// How much room it takes. Nothing if there is nothing in it.
+    pub usage: Option<Usage>,
+    /// For how long messages are kept at the moment.
+    pub keep: Keep,
+    /// What the user has decided on for this conversation alone.
+    pub own_keep: Option<Keep>,
+    /// What the group has agreed on.
+    pub rules: Rules,
+    /// What can be voted on at the moment, oldest first.
+    pub open: Vec<Proposal>,
+}
+
+/// How much room everything takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stored {
+    /// Bytes on the disk.
+    pub size: u64,
+    /// What every conversation has to do with that, the largest first.
+    pub usage: Vec<Usage>,
+}
+
 /// Something worth telling the user in passing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -167,14 +212,23 @@ pub enum Event {
         /// The matches.
         entries: Vec<Entry>,
     },
+    /// How far a conversation has caught up with what has happened while the user was away.
+    /// Nothing once it is complete.
+    CatchingUp(ConversationId, Option<Progress>),
+    /// How a conversation is kept.
+    Insight(Box<Insight>),
+    /// What came of checking a conversation again.
+    Audited(ConversationId, Audit),
+    /// What a message has said until now, oldest first.
+    Versions(OpId, Vec<Version>),
+    /// How much room everything takes.
+    Stored(Box<Stored>),
     /// Somebody is writing.
     Typing(ConversationId, PeerId),
     /// Somebody has read a conversation up to a point in time.
     Seen(ConversationId, PeerId, Timestamp),
     /// The networks this computer is attached to.
     Networks(Vec<Network>),
-    /// How well connections perform.
-    Quality(Vec<(PeerId, Quality)>),
     /// Somebody joined or left a voice, is calling, or changed how they take
     /// part.
     Voices(Box<Voices>),

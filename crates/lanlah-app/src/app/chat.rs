@@ -11,7 +11,7 @@ use iced::time::Instant;
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::{OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_TEXT, Timestamp};
-use lanlah_engine::{Content, Conversation, Entry, Part};
+use lanlah_engine::{Audit, Content, Conversation, Entry, Insight, Part, Progress};
 
 use crate::ui::field::Draft;
 use crate::ui::i18n;
@@ -45,10 +45,11 @@ impl Post {
             Content::Message { text, .. } => text.as_str(),
             _ => "",
         };
+        let blocks = markup::parse(text);
         Self {
             at: i18n::local(entry.time),
-            blocks: markup::parse(text),
-            is_jumbo: markup::is_emoji_only(text),
+            is_jumbo: markup::is_emoji_only(&blocks),
+            blocks,
             entry,
         }
     }
@@ -81,6 +82,34 @@ pub(crate) enum Purpose {
     Answer(OpId),
     /// The new text of a message.
     Correct(OpId),
+}
+
+/// What a long message looks like while it is being written.
+#[derive(Debug, Default)]
+pub(crate) struct Preview {
+    pub(crate) blocks: Vec<Block>,
+    /// Goes up when the end should be in sight.
+    pub(crate) ends: u64,
+}
+
+/// What the user has missed.
+#[derive(Clone, Copy, Debug)]
+struct Absence {
+    /// Everything after this is new.
+    since: Timestamp,
+    /// How many messages others have written.
+    count: u32,
+    /// Whether the user still has to be led to the first one.
+    leads_back: bool,
+}
+
+/// Whether everything in a conversation is being checked again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Check {
+    /// It is.
+    Running,
+    /// This has come of it.
+    Done(Audit),
 }
 
 /// Where to go once a page has arrived.
@@ -124,13 +153,18 @@ pub(crate) struct Chat {
     goal: Option<Goal>,
     /// Where the timeline was last told to go.
     pub(crate) steer: (u64, Target),
-    pub(crate) sight: Sight,
-    /// Messages after this were unread when the conversation was opened. This is
-    /// where the user left off, so it stays until they leave again.
-    pub(crate) unread_since: Option<Timestamp>,
+    /// What is on screen, once the timeline has said so.
+    pub(crate) sight: Option<Sight>,
+    /// What was unread when the conversation was opened. This is where the user
+    /// left off, so it stays until they leave again.
+    absence: Option<Absence>,
+    /// How far it has caught up with what happened while the user was away.
+    pub(crate) catching_up: Option<Progress>,
     /// Messages that arrived below what is in sight.
     pub(crate) missed: u32,
     pub(crate) draft: Draft,
+    /// There is one while the place to write at takes all the room.
+    pub(crate) preview: Option<Preview>,
     pub(crate) purpose: Purpose,
     /// What was being written before a message was corrected.
     set_aside: String,
@@ -140,6 +174,9 @@ pub(crate) struct Chat {
     pub(crate) pinned: Option<Vec<Post>>,
     /// When others were last told that the user is writing.
     pub(crate) told_typing: Option<Instant>,
+    /// How it is kept, as soon as somebody wants to know.
+    pub(crate) insight: Option<Insight>,
+    pub(crate) check: Option<Check>,
 }
 
 impl Chat {
@@ -153,25 +190,31 @@ impl Chat {
             loading: None,
             goal: None,
             steer: (0, Target::End),
-            sight: Sight::default(),
-            unread_since: None,
+            sight: None,
+            absence: None,
+            catching_up: None,
             missed: 0,
             draft: Draft::new(MAX_TEXT),
+            preview: None,
             purpose: Purpose::Say,
             set_aside: String::new(),
             typing: HashMap::new(),
             seen: HashMap::new(),
             pinned: None,
             told_typing: None,
+            insight: None,
+            check: None,
         }
     }
 
     /// The conversation comes on screen. Returns what has to be loaded.
     pub(crate) fn enter(&mut self) -> Option<Part> {
         self.missed = 0;
-        self.sight = Sight::default();
+        self.sight = None;
         let unread = self.info.unread;
-        self.unread_since = (unread > 0).then_some(self.info.read_up_to);
+        // With unread messages, it opens there anyway.
+        let leads_back = unread == 0;
+        self.absence = (unread > 0 || self.catching_up.is_some()).then(|| self.miss(leads_back));
         if self.is_loaded && !self.has_newer && self.reaches(self.info.read_up_to) {
             self.go(if unread > 0 {
                 Goal::FirstUnread
@@ -192,10 +235,67 @@ impl Chat {
         }))
     }
 
+    /// A lot is about to arrive while the conversation is on screen. The user should not
+    /// find themselves at the end of it without having seen the rest.
+    pub(crate) fn expect_news(&mut self) {
+        if self.absence.is_none() || self.info.unread == 0 {
+            self.absence = Some(self.miss(true));
+        }
+    }
+
+    /// Everything that has not been read counts as missed.
+    const fn miss(&self, leads_back: bool) -> Absence {
+        Absence {
+            since: self.info.read_up_to,
+            count: self.info.unread,
+            leads_back,
+        }
+    }
+
+    /// When the user left off, if anything has happened since.
+    pub(crate) fn unread_since(&self) -> Option<Timestamp> {
+        self.absence.map(|absence| absence.since)
+    }
+
+    /// How many messages are new since the user left off.
+    pub(crate) fn news(&self, me: PeerId) -> u32 {
+        let Some(Absence { since, count, .. }) = self.absence else {
+            return 0;
+        };
+        let is_new = |post: &&Post| {
+            post.entry.time > since && post.entry.author != me && post.text().is_some()
+        };
+        let known = self.posts.iter().filter(is_new).count() as u32;
+        if self.reaches(since) && !self.has_newer {
+            // Missed calls are unread as well, but nobody has said anything.
+            count.min(known)
+        } else {
+            count.max(known)
+        }
+    }
+
+    /// Something has arrived that the user has missed.
+    fn count_news(&mut self, me: PeerId) {
+        if let Some(absence) = self.absence.as_mut().filter(|_| self.catching_up.is_some()) {
+            let posts = self.posts.iter().rev();
+            let new = posts.take_while(|post| post.entry.time > absence.since);
+            let known = new.filter(|post| post.entry.author != me && post.text().is_some());
+            let known = known.count() as u32;
+            absence.count = absence.count.max(known).max(self.info.unread);
+        }
+    }
+
+    /// What is known about the conversation has changed.
+    pub(crate) fn update(&mut self, info: Conversation, me: PeerId) {
+        self.info = info;
+        self.count_news(me);
+    }
+
     /// The conversation leaves the screen.
     pub(crate) fn leave(&mut self) {
-        self.unread_since = None;
+        self.absence = None;
         self.pinned = None;
+        self.check = None;
         if !self.has_newer {
             self.drop_oldest();
         }
@@ -215,11 +315,33 @@ impl Chat {
         part
     }
 
-    /// Loads everything again, for instance because a lot has arrived at once.
-    pub(crate) fn reload(&mut self) -> Part {
-        self.goal = Some(Goal::Newest);
+    /// Everything has to be loaded again, for instance because a lot has arrived at once.
+    /// Whoever reads something further up stays there. Returns what to ask for.
+    pub(crate) fn reload(&mut self) -> Option<Part> {
         self.pinned = None;
-        self.load(Part::Newest)
+        if matches!(
+            self.loading,
+            Some(Part::Newest | Part::Around(_) | Part::Between(..))
+        ) {
+            // What is on its way was looked up after the change.
+            return None;
+        }
+        let is_at_end = self.sees_end() && !self.has_newer;
+        if is_at_end
+            && let Some(absence) = &mut self.absence
+            && std::mem::take(&mut absence.leads_back)
+        {
+            let since = absence.since;
+            self.goal = Some(Goal::FirstUnread);
+            return Some(self.load(Part::Around(since)));
+        }
+        let stretch = self.posts.first().zip(self.posts.last());
+        if let Some((first, last)) = stretch.filter(|_| !is_at_end) {
+            let (first, last) = (first.entry.time, last.entry.time);
+            return Some(self.load(Part::Between(first, last)));
+        }
+        self.goal = Some(Goal::Newest);
+        Some(self.load(Part::Newest))
     }
 
     /// Goes to the newest message. Returns what has to be loaded for that.
@@ -250,17 +372,26 @@ impl Chat {
                 key: key(id),
                 flash: true,
             },
-            Goal::FirstUnread => Target::Row {
-                key: NEW,
-                flash: false,
-            },
+            Goal::FirstUnread => {
+                // Whatever is at the end now has not been seen.
+                self.sight = None;
+                Target::Row {
+                    key: NEW,
+                    flash: false,
+                }
+            }
         };
         self.steer = (self.steer.0 + 1, target);
     }
 
+    /// Whether the last row in memory is on screen.
+    pub(crate) fn sees_end(&self) -> bool {
+        self.sight.is_some_and(|sight| sight.at_end)
+    }
+
     /// Another part is in sight. Returns what has to be loaded next.
     pub(crate) fn look_at(&mut self, sight: Sight) -> Option<Part> {
-        self.sight = sight;
+        self.sight = Some(sight);
         if sight.at_end && !self.has_newer {
             self.missed = 0;
         }
@@ -300,12 +431,23 @@ impl Chat {
                     self.go(goal);
                 }
             }
+            Part::Between(..) => {
+                self.posts = page.collect();
+                self.has_older = has_older;
+                self.has_newer = has_newer;
+            }
             Part::Before(_) => {
                 self.posts.splice(0..0, page);
                 self.has_older = has_older;
                 if self.posts.len() > KEPT {
-                    self.posts.truncate(KEPT);
-                    self.has_newer = true;
+                    // The next page begins behind the last one, so nothing that was written
+                    // at the same moment may be left out.
+                    let last = self.posts[KEPT - 1].entry.time;
+                    let end = self.posts.partition_point(|post| post.entry.time <= last);
+                    if end < self.posts.len() {
+                        self.posts.truncate(end);
+                        self.has_newer = true;
+                    }
                 }
             }
             Part::After(_) => {
@@ -318,8 +460,12 @@ impl Chat {
 
     fn drop_oldest(&mut self) {
         let surplus = self.posts.len().saturating_sub(KEPT);
-        if surplus > 0 {
-            self.posts.drain(..surplus);
+        let Some(first) = self.posts.get(surplus).map(|post| post.entry.time) else {
+            return;
+        };
+        let start = self.posts.partition_point(|post| post.entry.time < first);
+        if start > 0 {
+            self.posts.drain(..start);
             self.has_older = true;
         }
     }
@@ -345,7 +491,7 @@ impl Chat {
                 .partition_point(|known| known.order() < post.order());
             let is_last = position == self.posts.len();
             let is_mine = post.entry.author == me;
-            if is_last && !is_mine && (self.has_newer || !self.sight.at_end) {
+            if is_last && !is_mine && (self.has_newer || !self.sees_end()) {
                 self.missed += u32::from(post.text().is_some());
             }
             // Beyond the stretch in memory, scrolling there will load it.
@@ -359,7 +505,14 @@ impl Chat {
                 self.posts.insert(position, post);
             }
         }
-        if self.sight.at_end && !self.has_newer {
+        self.count_news(me);
+        let has_news = self.news(me) > 0 && self.sees_end();
+        if let Some(absence) = self.absence.as_mut().filter(|_| has_news)
+            && std::mem::take(&mut absence.leads_back)
+        {
+            self.go(Goal::FirstUnread);
+        }
+        if self.sees_end() && !self.has_newer {
             self.drop_oldest();
         }
     }
@@ -367,7 +520,7 @@ impl Chat {
     /// The point up to which the user has read by now, if that is news.
     pub(crate) fn newly_read(&self) -> Option<Timestamp> {
         let last = self.posts.last()?.entry.time;
-        let is_read = self.is_loaded && !self.has_newer && self.sight.at_end;
+        let is_read = self.is_loaded && !self.has_newer && self.sees_end();
         (is_read && last > self.info.read_up_to).then_some(last)
     }
 
@@ -401,6 +554,20 @@ impl Chat {
         let mut posts = self.posts.iter().rev();
         let latest = posts.find(|p| p.entry.author == author && p.text().is_some())?;
         Some(latest.entry.id)
+    }
+
+    /// Takes all the room there is for writing, or gives it back.
+    pub(crate) fn enlarge(&mut self, is_large: bool) {
+        self.preview = is_large.then(Preview::default);
+        self.refresh();
+    }
+
+    /// Shows what the text has become.
+    pub(crate) fn refresh(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            preview.blocks = markup::parse(self.draft.text().trim());
+            preview.ends += u64::from(self.draft.is_at_end());
+        }
     }
 
     /// Goes back to writing a new message.
@@ -440,7 +607,9 @@ impl Chat {
             }
             let is_first_unread = !is_divided
                 && post.entry.author != me
-                && self.unread_since.is_some_and(|time| post.entry.time > time);
+                && self
+                    .unread_since()
+                    .is_some_and(|time| post.entry.time > time);
             if is_first_unread {
                 rows.push((NEW, Row::New));
                 is_divided = true;
@@ -479,7 +648,7 @@ fn day_key(post: &Post) -> Key {
 }
 
 fn is_plain(post: &Post) -> bool {
-    !matches!(post.entry.content, Content::Event(_))
+    !matches!(post.entry.content, Content::Event(_) | Content::Proposal(_))
 }
 
 fn is_reply(post: &Post) -> bool {
@@ -530,6 +699,8 @@ mod tests {
             muted: false,
             hidden: false,
             latest: Timestamp::default(),
+            has_forgotten: false,
+            flaws: 0,
         })
     }
 
@@ -658,6 +829,94 @@ mod tests {
         assert_eq!(chat.posts.len(), KEPT);
         assert_eq!(numbers(&chat).last(), Some(&"1000"));
         assert!(chat.has_older && !chat.has_newer);
+    }
+
+    fn is_led_to_the_first_unread_message(chat: &Chat) -> bool {
+        matches!(chat.steer.1, Target::Row { key: NEW, .. })
+    }
+
+    #[test]
+    fn whoever_catches_up_is_led_to_what_they_have_missed() {
+        let mut chat = chat(0);
+        chat.enter();
+        chat.take_page(Part::Newest, vec![entry(1, FRIEND, 5)], false, false);
+        chat.look_at(everything());
+        let progress = |done| Progress {
+            done,
+            total: 900,
+            from: vec![FRIEND],
+        };
+        chat.expect_news();
+        chat.catching_up = Some(progress(0));
+        // So much has arrived that everything is loaded again.
+        let since = chat.info.read_up_to;
+        assert_eq!(chat.reload(), Some(Part::Around(since)));
+        chat.info.unread = 400;
+        chat.update(chat.info.clone(), ME);
+        let page = |numbers: std::ops::Range<u16>| -> Vec<Entry> {
+            numbers
+                .map(|n| entry(n, FRIEND, 4 + u64::from(n)))
+                .collect()
+        };
+        chat.take_page(Part::Around(since), page(1..31), false, true);
+        assert!(is_led_to_the_first_unread_message(&chat));
+        assert_eq!(chat.news(ME), 400);
+        assert_eq!(chat.newly_read(), None);
+
+        // While more arrives, they stay where they are.
+        chat.look_at(Sight::default());
+        let (serial, stretch) = (chat.steer.0, chat.reload().unwrap());
+        let times = (entry(1, ME, 5).time, entry(30, ME, 34).time);
+        assert_eq!(stretch, Part::Between(times.0, times.1));
+        // Another change in the meantime does not make it any newer.
+        assert_eq!(chat.reload(), None);
+        chat.take_page(stretch, page(1..31), false, true);
+        assert_eq!(chat.steer.0, serial);
+    }
+
+    #[test]
+    fn a_few_missed_messages_are_shown_from_the_first_one_on() {
+        let mut chat = chat(0);
+        chat.enter();
+        chat.take_page(Part::Newest, vec![entry(1, FRIEND, 5)], false, false);
+        chat.look_at(everything());
+        chat.expect_news();
+        chat.catching_up = Some(Progress {
+            done: 0,
+            total: 3,
+            from: Vec::new(),
+        });
+        chat.take(vec![entry(2, ME, 6)], Vec::new(), ME);
+        assert!(!is_led_to_the_first_unread_message(&chat));
+        let missed = vec![entry(3, FRIEND, 7), entry(4, FRIEND, 8)];
+        chat.take(missed, Vec::new(), ME);
+        assert!(is_led_to_the_first_unread_message(&chat));
+        assert_eq!(chat.news(ME), 2);
+        // What is said from now on is not news from the time of the absence.
+        chat.catching_up = None;
+        chat.take(vec![entry(5, FRIEND, 9)], Vec::new(), ME);
+        assert_eq!(chat.news(ME), 2);
+    }
+
+    #[test]
+    fn nothing_written_at_the_same_moment_is_torn_apart() {
+        let mut chat = chat(0);
+        chat.enter();
+        let page = |from: u16, to: u16| -> Vec<Entry> {
+            // Always three at the same time.
+            (from..to)
+                .map(|n| entry(n, FRIEND, u64::from(n / 3)))
+                .collect()
+        };
+        chat.take_page(Part::Newest, page(300, 600), true, false);
+        let part = chat.look_at(everything()).unwrap();
+        chat.take_page(part, page(200, 300), true, true);
+        assert_eq!(
+            numbers(&chat).last(),
+            Some(&"500"),
+            "three with 166 minutes"
+        );
+        assert!(chat.has_newer);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! Every question has a stream of its own, and the answer comes back in the same one. It
 //! leaves when nothing more urgent waits, so it slows down neither voices nor pictures.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -10,6 +11,7 @@ use quinn::{RecvStream, SendStream, VarInt};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::flow::{Load, Order, Turn};
+use crate::record::{self, Record, Way};
 
 /// Bytes of a question.
 const LONGEST: usize = 1024;
@@ -117,7 +119,10 @@ impl Drop for Answer {
 
 /// The answer to a question, as it arrives. Dropping it tells the other side to stop.
 #[derive(Debug)]
-pub struct Reply(pub(crate) RecvStream);
+pub struct Reply {
+    pub(crate) stream: RecvStream,
+    pub(crate) record: Arc<Record>,
+}
 
 impl Reply {
     /// Waits for the next piece, which has at most `most` bytes. Returns nothing after the
@@ -127,9 +132,11 @@ impl Reply {
     ///
     /// Fails when the rest will never come.
     pub async fn next(&mut self, most: usize) -> Result<Option<Bytes>, Hangup> {
-        let chunk = self.0.read_chunk(most, true).await;
-        Ok(chunk
-            .map_err(|_incomplete| Hangup)?
-            .map(|chunk| chunk.bytes))
+        let chunk = self.stream.read_chunk(most, true).await;
+        let chunk = chunk.map_err(|_incomplete| Hangup)?;
+        let bytes = chunk.map(|chunk| chunk.bytes);
+        let size = bytes.as_ref().map_or(0, Bytes::len);
+        self.record.pass(Way::Down, record::files(size));
+        Ok(bytes)
     }
 }
