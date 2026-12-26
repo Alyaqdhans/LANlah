@@ -72,19 +72,6 @@ pub struct Face {
     pub shade: Shade,
 }
 
-#[cfg_attr(
-    not(any(windows, test)),
-    expect(dead_code, reason = "the desktop picks one there")
-)]
-impl Face {
-    /// The picture for a place of this size, or the largest one.
-    fn picture(&self, side: u32) -> Option<&Picture> {
-        let mut pictures = self.pictures.iter();
-        let fitting = pictures.find(|picture| picture.side >= side);
-        fitting.or_else(|| self.pictures.last())
-    }
-}
-
 /// What somebody has done with the icon.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -125,27 +112,5 @@ impl Tray {
     /// Changes how it looks and what it offers.
     pub fn change(&mut self, face: Face) {
         self.0.change(face);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_picture_fits_its_place() {
-        let picture = |side: u32| Picture {
-            side,
-            pixels: vec![0; (side * side * 4) as usize],
-        };
-        let face = Face {
-            pictures: vec![picture(16), picture(24), picture(32)],
-            ..Face::default()
-        };
-        let side = |wanted| face.picture(wanted).map(|picture| picture.side);
-        assert_eq!(side(16), Some(16));
-        assert_eq!(side(20), Some(24));
-        assert_eq!(side(64), Some(32));
-        assert_eq!(Face::default().picture(16), None);
     }
 }

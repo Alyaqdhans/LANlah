@@ -204,8 +204,8 @@ pub(crate) struct State {
     pub(crate) starts: Option<bool>,
     tray: Option<Tray>,
     look: Option<Look>,
-    /// What the frames of the windows look like.
-    shade: Shade,
+    /// What the system shows of the windows.
+    worn: Option<(Shade, Paint)>,
     touches: UnboundedSender<Touch>,
     /// Whether somebody knows when the icon in the Dock is pressed.
     #[cfg(target_os = "macos")]
@@ -224,7 +224,7 @@ impl State {
             starts: None,
             tray: None,
             look: None,
-            shade: Shade::default(),
+            worn: None,
             touches,
             #[cfg(target_os = "macos")]
             watches_dock: false,
@@ -277,18 +277,23 @@ impl App {
         }
     }
 
-    fn look(&self) -> Look {
+    /// What the sign of LANlah is drawn with. The colours are those that the user has chosen,
+    /// but always for the night, like the icon of the application.
+    fn paint(&self) -> Paint {
         let look = &self.settings.appearance;
-        // It is always the one for the night, like the icon of the application.
         let colors = Colors::new(true, look.sheet, look.wire);
+        Paint {
+            plate: colors.sheet,
+            line: colors.line,
+            head: colors.ink,
+            grey: colors.muted,
+        }
+    }
+
+    fn look(&self) -> Look {
         Look {
             mood: self.mood(),
-            paint: Paint {
-                plate: colors.sheet,
-                line: colors.line,
-                head: colors.ink,
-                grey: colors.muted,
-            },
+            paint: self.paint(),
             tip: self.tip(),
             menu: self.touchables(),
             is_rtl: self.ui.rtl(),
@@ -304,19 +309,41 @@ impl App {
         }
     }
 
-    /// Lets the frame of a window look like what is in it.
+    /// Lets everything that the system shows of a window look like what is in it: its frame, and
+    /// the picture in the title bar and the taskbar.
     pub(super) fn dye(&self, id: window::Id) -> Task<Message> {
-        let shade = self.shade();
-        window::run(id, move |window| shade.dye(window)).discard()
+        let (shade, paint) = (self.shade(), self.paint());
+        let pictures = sign::SIDES
+            .into_iter()
+            .chain(sign::DOCK)
+            .map(|side| Picture {
+                side,
+                pixels: sign::draw(side, Mood::default(), &paint),
+            });
+        let pictures: Vec<Picture> = pictures.collect();
+        #[cfg(target_os = "linux")]
+        let icon = pictures.last().and_then(|picture| {
+            let pixels = picture.pixels.clone();
+            window::icon::from_rgba(pixels, picture.side, picture.side).ok()
+        });
+        let dyed = window::run(id, move |window| {
+            shade.dye(window);
+            lanlah_desktop::wear(window, &pictures);
+        });
+        #[cfg(target_os = "linux")]
+        if let Some(icon) = icon {
+            return Task::batch([dyed.discard(), window::set_icon(id, icon)]);
+        }
+        dyed.discard()
     }
 
     /// Does that for all windows as soon as they look different.
     pub(super) fn follow_shade(&mut self) -> Task<Message> {
-        let shade = self.shade();
-        if self.desktop.shade == shade {
+        let worn = Some((self.shade(), self.paint()));
+        if self.desktop.worn == worn {
             return Task::none();
         }
-        self.desktop.shade = shade;
+        self.desktop.worn = worn;
         let main = self.desktop.has_window.then_some(self.window);
         let all = main.into_iter().chain(self.show.windows());
         Task::batch(all.map(|id| self.dye(id)))

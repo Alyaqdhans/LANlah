@@ -12,6 +12,7 @@ mod format;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod making;
 mod mood;
 mod pace;
 mod picture;
@@ -28,6 +29,7 @@ pub use catalogue::{Catalogue, Offer, Source};
 pub use codec::{VideoError, known_formats};
 pub use fidelity::{Fidelity, Focus};
 pub use format::{Format, Formats};
+pub use making::{Maker, Making, Makings};
 pub use picture::{Colours, Pixels, Planes, Size};
 pub use scenery::{Label, Scene, Scenery};
 pub use studio::{LAYERS, Order, Shot, Studio, StudioEvent};

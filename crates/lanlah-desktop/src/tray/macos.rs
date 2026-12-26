@@ -5,7 +5,6 @@
 
 use std::cell::RefCell;
 use std::io;
-use std::ptr::null_mut;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObjectProtocol};
@@ -14,12 +13,13 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAppearanceCustomization, NSBitmapImageRep, NSControlStateValueOff, NSControlStateValueOn,
-    NSDeviceRGBColorSpace, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
-    NSUserInterfaceLayoutDirection, NSVariableStatusItemLength,
+    NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSUserInterfaceLayoutDirection,
+    NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSInteger, NSObject, NSSize, NSString};
 
 use super::{Face, Item, Picture, Touch, Touched};
+use crate::badge::system::bitmap;
 use crate::shade::system::appearance;
 
 /// Points on each side of the icon.
@@ -123,32 +123,10 @@ fn entry(text: &str, main: MainThreadMarker) -> Retained<NSMenuItem> {
 
 /// A picture in one of several sizes.
 fn copy(picture: &Picture) -> Option<Retained<NSBitmapImageRep>> {
-    let side = picture.side as NSInteger;
-    // SAFETY: The system makes room for all pixels by itself.
-    let made = unsafe {
-        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
-            NSBitmapImageRep::alloc(),
-            null_mut(),
-            side,
-            side,
-            8,
-            4,
-            true,
-            false,
-            NSDeviceRGBColorSpace,
-            side * 4,
-            32,
-        )
-    }?;
-    let room = made.bitmapData();
-    if room.is_null() {
-        return None;
-    }
     // Black, and as opaque as it was.
     let pixels = picture.pixels.as_chunks::<4>().0.iter();
     let pixels: Vec<u8> = pixels.flat_map(|pixel| [0, 0, 0, pixel[3]]).collect();
-    // SAFETY: There is room for so many rows of so many bytes, see above.
-    unsafe { room.copy_from_nonoverlapping(pixels.as_ptr(), pixels.len()) };
+    let made = bitmap(picture.side, &pixels)?;
     let points = f64::from(SIDE);
     made.setSize(NSSize::new(points, points));
     Some(made)

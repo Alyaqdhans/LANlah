@@ -17,6 +17,7 @@ use lanlah_shield::shielded;
 
 use crate::codec::{self, Decode, VideoError};
 use crate::format::Format;
+use crate::making::{Maker, WINDOW};
 use crate::picture::{Planes, Size};
 
 /// How long a missing picture may take before a fresh start is asked for.
@@ -35,8 +36,6 @@ const EFFORT: Duration = Duration::from_millis(350);
 const PAUSE: Duration = Duration::from_millis(100);
 /// How many starts in a row have to fail before a format is given up.
 const CHANCES: u32 = 3;
-/// How long the figures look back.
-const WINDOW: Duration = Duration::from_secs(1);
 
 /// An encoded picture that has arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,12 +70,14 @@ pub enum ViewerEvent {
 }
 
 /// How a show arrives.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Figures {
     /// Size of the pictures.
     pub size: Size,
     /// How they are encoded.
     pub format: Option<Format>,
+    /// Who decodes them.
+    pub maker: Option<Maker>,
     /// Pictures per second.
     pub rate: f32,
     /// Bits per second.
@@ -167,7 +168,7 @@ impl Viewer {
     /// How the show arrives.
     #[must_use]
     pub fn figures(&self) -> Figures {
-        self.shared(|shared| shared.figures)
+        self.shared(|shared| shared.figures.clone())
     }
 }
 
@@ -396,6 +397,7 @@ impl Worker {
                 return false;
             }
         };
+        let maker = decoder.maker();
         self.decoder = Some((format, decoder));
         if arrival.is_start {
             self.failures = 0;
@@ -411,6 +413,7 @@ impl Worker {
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         shared.figures.size = picture.size();
         shared.figures.format = Some(format);
+        shared.figures.maker = Some(maker);
         shared.picture = Some(picture);
         true
     }
@@ -431,14 +434,10 @@ impl Worker {
         let (delay, decoding) = (average(|mark| mark.delay), average(|mark| mark.decoding));
         let bytes: usize = self.history.iter().map(|mark| mark.bytes).sum();
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
-        shared.figures = Figures {
-            size: shared.figures.size,
-            format: shared.figures.format,
-            rate: self.history.len() as f32 / WINDOW.as_secs_f32(),
-            bits: (bytes * 8) as u32,
-            delay,
-            decoding,
-        };
+        let figures = &mut shared.figures;
+        figures.rate = self.history.len() as f32 / WINDOW.as_secs_f32();
+        figures.bits = (bytes * 8) as u32;
+        (figures.delay, figures.decoding) = (delay, decoding);
     }
 }
 

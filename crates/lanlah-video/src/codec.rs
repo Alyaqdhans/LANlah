@@ -11,6 +11,7 @@ use bytes::Bytes;
 
 use crate::av1;
 use crate::format::{Format, Formats};
+use crate::making::Maker;
 use crate::picture::{Pixels, Planes, Size};
 
 /// Why a picture cannot be captured, encoded or decoded.
@@ -89,6 +90,9 @@ pub(crate) trait Encode {
     /// Changes how many bits per second there are, and how many pictures per second
     /// really share them.
     fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError>;
+
+    /// Who does it. For some, that is only known after the first picture.
+    fn maker(&self) -> Option<Maker>;
 }
 
 /// Decodes pictures.
@@ -100,6 +104,9 @@ pub(crate) trait Decode {
         data: &[u8],
         shown: Option<Size>,
     ) -> Result<Option<Arc<Planes>>, VideoError>;
+
+    /// Who does it.
+    fn maker(&self) -> Maker;
 }
 
 /// Formats that should have worked and did not.

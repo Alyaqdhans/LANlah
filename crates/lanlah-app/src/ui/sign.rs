@@ -9,6 +9,12 @@ use iced::Color;
 
 /// Pixels on each side that a system may ask for.
 pub(crate) const SIDES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
+/// The size in the Dock of macOS, which nothing else needs.
+pub(crate) const DOCK: Option<u32> = if cfg!(target_os = "macos") {
+    Some(512)
+} else {
+    None
+};
 
 /// Units on each side of the drawing.
 const SIDE: f32 = 1024.0;

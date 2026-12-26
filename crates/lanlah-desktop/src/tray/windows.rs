@@ -16,16 +16,18 @@ use windows_sys::Win32::UI::Shell::{
     NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
-    DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW,
-    GetWindowLongPtrW, HICON, HMENU, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SM_CXSMICON,
-    SetForegroundWindow, SetWindowLongPtrW, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenuEx, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_NULL,
-    WM_SETTINGCHANGE, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
+    DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW,
+    HMENU, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow,
+    SetWindowLongPtrW, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenuEx, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_NULL, WM_SETTINGCHANGE,
+    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
-use super::{Face, Item, Picture, Touch, Touched};
+use super::{Face, Item, Touch, Touched};
+use crate::badge::fitting;
+use crate::badge::system::icon;
 use crate::registry::wide;
 use crate::shade::Shade;
 use crate::shade::system::dye_menus;
@@ -50,22 +52,6 @@ fn fill(place: &mut [u16], text: &str) {
         end = next;
     }
     place[end] = 0;
-}
-
-/// Makes an icon that has to be destroyed later.
-fn icon(picture: &Picture) -> HICON {
-    let side = picture.side as usize;
-    // One bit per pixel, in rows of whole words. The opacity of the pixels counts instead.
-    let mask = vec![0_u8; side.div_ceil(16) * 2 * side];
-    let mut pixels = picture.pixels.clone();
-    pixels
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .for_each(|pixel| pixel.swap(0, 2));
-    let (side, colors) = (side as i32, pixels.as_ptr());
-    // SAFETY: Both have as many bytes as an icon of this size needs.
-    unsafe { CreateIcon(null_mut(), side, side, 1, 32, mask.as_ptr(), colors) }
 }
 
 /// What the window knows.
@@ -94,7 +80,7 @@ impl Inside {
             ..NOTIFYICONDATAW::default()
         };
         let face = self.face();
-        let picture = face.picture(side.max(16) as u32);
+        let picture = fitting(&face.pictures, side.max(16) as u32);
         data.hIcon = picture.map_or(null_mut(), icon);
         fill(&mut data.szTip, &face.tip);
         drop(face);
@@ -354,6 +340,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::tray::Picture;
 
     fn choice(id: u32, text: &str) -> Item {
         Item::Choice {

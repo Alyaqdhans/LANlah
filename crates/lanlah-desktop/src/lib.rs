@@ -5,6 +5,7 @@
 
 mod activation;
 mod autostart;
+mod badge;
 #[cfg(target_os = "macos")]
 mod dock;
 mod door;
@@ -17,6 +18,7 @@ mod tray;
 
 pub use crate::activation::activate;
 pub use crate::autostart::Autostart;
+pub use crate::badge::wear;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
 pub use crate::door::{Door, Knock, knock};
