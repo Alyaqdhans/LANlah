@@ -4,13 +4,16 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::cleaner::{Cleaner, Cleaning};
-use crate::encoder::{Encoder, Kind};
+use lanlah_keys::Chord;
+
+use crate::cleaner::{Cleaner, Cleaning, Effort};
+use crate::encoder::{Kind, Rack};
 use crate::gate::Gate;
 use crate::limiter::Limiter;
 use crate::meter::{Meter, decibels};
 use crate::speaker::{Speaker, Track, Who};
-use crate::{Activation, BLOCK, Key, Level, Mix, Packet, Reception, SILENCE, Sound};
+use crate::weight::{Shape, Weight, Weights};
+use crate::{Activation, BLOCK, Level, Mix, Packet, Reception, SILENCE, Sound};
 
 /// Blocks that are remembered while nobody talks. A voice is only recognised
 /// after it has begun, and nobody should miss that.
@@ -34,11 +37,10 @@ pub struct Settings {
     /// When others hear the microphone.
     pub activation: Activation,
     /// The key that is held to talk.
-    pub key: Key,
-    /// Bits per second of the own voice.
-    pub bitrate: u32,
-    /// Length of a packet: 10, 20, 40 or 60 milliseconds.
-    pub packet: Duration,
+    pub key: Chord,
+    /// What the packets of the own voice look like for everybody whose connection is good
+    /// enough.
+    pub shape: Shape,
     /// Holds the voices of others back for at least this long.
     pub buffer: Option<Duration>,
 }
@@ -52,24 +54,13 @@ impl Default for Settings {
             volume: 1.0,
             cleaning: Cleaning::default(),
             activation: Activation::default(),
-            key: Key::default(),
-            bitrate: 64_000,
-            packet: Duration::from_millis(20),
+            key: Chord::default(),
+            shape: Shape {
+                bitrate: 64_000,
+                packet: Duration::from_millis(20),
+            },
             buffer: None,
         }
-    }
-}
-
-impl Settings {
-    /// Samples per packet.
-    fn samples(&self) -> usize {
-        let blocks = match self.packet.as_millis() {
-            0..15 => 1,
-            15..30 => 2,
-            30..50 => 4,
-            _ => 6,
-        };
-        blocks * BLOCK
     }
 }
 
@@ -83,7 +74,7 @@ pub(crate) struct Desk {
 
     cleaner: Cleaner,
     gate: Gate,
-    encoder: Encoder,
+    encoders: Rack,
     /// Samples that were recorded so far.
     clock: u32,
     /// The last blocks nobody heard, and when they were recorded.
@@ -108,7 +99,7 @@ impl Desk {
         Ok(Self {
             cleaner: Cleaner::new(settings.cleaning),
             gate: Gate::default(),
-            encoder: Encoder::new(Kind::Voice, settings.bitrate, settings.samples())?,
+            encoders: Rack::new(Kind::Voice, settings.shape)?,
             clock: 0,
             remembered: VecDeque::with_capacity(REMEMBERED + 1),
             own: Meter::default(),
@@ -132,11 +123,16 @@ impl Desk {
 
     pub(crate) fn configure(&mut self, settings: Settings) {
         self.cleaner.set(settings.cleaning);
-        self.encoder.set(settings.bitrate, settings.samples());
+        self.encoders.set(settings.shape);
         for speaker in self.speakers.values_mut() {
             speaker.set_buffer(settings.buffer);
         }
         self.settings = settings;
+    }
+
+    /// Changes how heavy the packets are that somebody needs.
+    pub(crate) fn serve(&mut self, weights: Weights) {
+        self.encoders.want(weights);
     }
 
     /// Starts or stops to play what the microphone hears.
@@ -144,6 +140,19 @@ impl Desk {
         if self.test.is_some() != is_testing {
             self.test = is_testing.then(VecDeque::new);
         }
+    }
+
+    /// Starts or stops to send what the microphone hears.
+    pub(crate) fn set_sending(&mut self, is_sending: bool) {
+        if is_sending && !self.is_sending {
+            self.cleaner.begin();
+        }
+        self.is_sending = is_sending;
+    }
+
+    /// What it takes at the moment to remove noise.
+    pub(crate) fn effort(&self) -> Option<Effort> {
+        self.cleaner.effort()
     }
 
     pub(crate) fn is_testing(&self) -> bool {
@@ -187,15 +196,21 @@ impl Desk {
     }
 
     /// Takes a block from the microphone and hands over the packets it leads to.
-    pub(crate) fn record(&mut self, mut block: [f32; BLOCK], send: &mut impl FnMut(Packet)) {
+    pub(crate) fn record(
+        &mut self,
+        mut block: [f32; BLOCK],
+        send: &mut impl FnMut(Weight, Packet),
+    ) {
         let time = self.clock;
         self.clock = time.wrapping_add(BLOCK as u32);
         for sample in &mut block {
             *sample = (*sample * self.settings.gain).clamp(-1.0, 1.0);
         }
-        let voice = self.cleaner.clean(&mut block);
+        let is_silent = self.is_muted || self.is_deafened;
+        let is_wanted = self.test.is_some() || self.is_sending && !is_silent;
+        let voice = self.cleaner.clean(&mut block, is_wanted);
         let was_open = self.gate.is_open();
-        let is_heard = if self.is_muted || self.is_deafened {
+        let is_heard = if is_silent {
             self.gate.close();
             false
         } else {
@@ -221,14 +236,14 @@ impl Desk {
         }
         if is_heard {
             for (time, block) in self.remembered.drain(..) {
-                self.encoder.push(time, &block, send);
+                self.encoders.push(time, &block, send);
             }
-            self.encoder.push(time, &block, send);
+            self.encoders.push(time, &block, send);
         } else {
             if was_open {
-                self.encoder.pause(send);
+                self.encoders.pause(send);
             }
-            if self.is_muted || self.is_deafened {
+            if is_silent {
                 // Nothing that is said now may be heard later.
                 self.remembered.clear();
             } else {
@@ -241,10 +256,10 @@ impl Desk {
     }
 
     /// Ends what is being said, for instance before leaving.
-    pub(crate) fn hush(&mut self, send: &mut impl FnMut(Packet)) {
+    pub(crate) fn hush(&mut self, send: &mut impl FnMut(Weight, Packet)) {
         if self.gate.is_open() {
             self.gate.close();
-            self.encoder.pause(send);
+            self.encoders.pause(send);
         }
         self.remembered.clear();
     }
@@ -358,6 +373,13 @@ mod tests {
         }
     }
 
+    fn shape(bitrate: u32, milliseconds: u64) -> Shape {
+        Shape {
+            bitrate,
+            packet: Duration::from_millis(milliseconds),
+        }
+    }
+
     fn desk(settings: Settings) -> Desk {
         let mut desk = Desk::new(settings).expect("Opus works");
         desk.is_sending = true;
@@ -376,7 +398,7 @@ mod tests {
         let mut way: Vec<(usize, Packet)> = Vec::new();
         (0..blocks)
             .map(|now| {
-                sender.record(voice(), &mut |packet| {
+                sender.record(voice(), &mut |_, packet| {
                     if let Some(delay) = network(&packet) {
                         way.push((now + delay, packet));
                     }
@@ -414,7 +436,7 @@ mod tests {
     fn a_voice_arrives() {
         for milliseconds in [10, 20, 40] {
             let settings = Settings {
-                packet: Duration::from_millis(milliseconds),
+                shape: shape(64_000, milliseconds),
                 ..plain()
             };
             let (mut from, mut to) = (desk(settings), desk(plain()));
@@ -462,13 +484,13 @@ mod tests {
         let mut heard = Vec::new();
         for step in 0..600 {
             if step % 7 == 0 {
+                let bitrate = [16_000, 64_000, 128_000][step / 7 % 3];
                 from.configure(Settings {
-                    packet: Duration::from_millis([10, 20, 40, 60][step / 7 % 4]),
-                    bitrate: [16_000, 64_000, 128_000][step / 7 % 3],
+                    shape: shape(bitrate, [10, 20, 40, 60][step / 7 % 4]),
                     ..plain()
                 });
             }
-            from.record(voice(), &mut |packet| {
+            from.record(voice(), &mut |_, packet| {
                 to.receive(Track::Voice(1), 1, &packet);
             });
             heard.push(left(&to.play()));
@@ -478,26 +500,82 @@ mod tests {
     }
 
     #[test]
+    fn somebody_who_gets_a_lighter_voice_misses_nothing() {
+        let (mut from, mut to) = (desk(plain()), desk(plain()));
+        let mut voice = tone(500.0, 0.3);
+        let mut heard = Vec::new();
+        let mut bytes = [0; Weight::ALL.len()];
+        // What they get, up to when they have heard everything, and the number of the next
+        // packet.
+        let (mut weight, mut end, mut number) = (Weight::Full, None, 0);
+        for step in 0..1200 {
+            // Somebody else needs the others as well now and then.
+            let wanted = Weight::ALL[step / 137 % 3];
+            let others = [wanted, Weight::ALL[step / 90 % 3]];
+            from.serve(others.into_iter().collect());
+            from.record(voice(), &mut |other, packet| {
+                bytes[other as usize] += packet.data.len();
+                if other == wanted && other != weight && end.is_none_or(|end| end == packet.time) {
+                    weight = other;
+                } else if other == wanted && end == Some(packet.end()) {
+                    weight = other;
+                    return;
+                }
+                if other == weight {
+                    assert!(end.is_none_or(|end| end == packet.time), "there is a gap");
+                    end = Some(packet.end());
+                    to.receive(Track::Voice(1), 1, &Packet { number, ..packet });
+                    number = number.wrapping_add(1);
+                }
+            });
+            heard.push(left(&to.play()));
+        }
+        assert!(bytes.iter().all(|bytes| *bytes > 1000), "{bytes:?}");
+        let quiet = heard[100..].iter().filter(|b| decibels(b) < -30.0).count();
+        assert!(quiet < 6, "{quiet} blocks are missing");
+        let purity = purity(&heard[100..], 500.0);
+        assert!(purity > 20.0, "{purity:.0} dB");
+    }
+
+    #[test]
+    fn nothing_is_encoded_for_nobody() {
+        let mut desk = desk(plain());
+        let mut voice = tone(500.0, 0.3);
+        let mut count = |desk: &mut Desk| {
+            let mut packets = [0; Weight::ALL.len()];
+            for _ in 0..48 {
+                desk.record(voice(), &mut |weight, _| packets[weight as usize] += 1);
+            }
+            packets
+        };
+        assert_eq!(count(&mut desk), [24, 0, 0]);
+        desk.serve(Weights::default());
+        assert_eq!(count(&mut desk), [0, 0, 0]);
+        desk.serve(Weight::ALL.into_iter().collect());
+        assert_eq!(count(&mut desk), [24, 12, 8]);
+    }
+
+    #[test]
     fn nothing_is_sent_while_muted() {
         let mut desk = desk(plain());
         let mut voice = tone(500.0, 0.3);
         let mut packets = Vec::new();
         for _ in 0..20 {
-            desk.record(voice(), &mut |packet| packets.push(packet));
+            desk.record(voice(), &mut |_, packet| packets.push(packet));
         }
         assert_eq!(packets.len(), 10);
         desk.is_muted = true;
         packets.clear();
         for _ in 0..20 {
-            desk.record(voice(), &mut |packet| packets.push(packet));
+            desk.record(voice(), &mut |_, packet| packets.push(packet));
         }
         // Only the news that a pause begins.
         assert_eq!(packets.len(), 2);
         assert!(packets.iter().all(|packet| packet.data.len() == 1));
         desk.is_muted = false;
         packets.clear();
-        desk.record(voice(), &mut |packet| packets.push(packet));
-        desk.record(voice(), &mut |packet| packets.push(packet));
+        desk.record(voice(), &mut |_, packet| packets.push(packet));
+        desk.record(voice(), &mut |_, packet| packets.push(packet));
         assert_eq!(packets.len(), 1, "what was said while muted stays secret");
     }
 
@@ -559,7 +637,7 @@ mod tests {
                 desk.cleaner.hear(&played);
                 room.push_back(played.map(|sample| sample * 0.4));
                 let mut heard = room.pop_front().expect("there are six");
-                desk.cleaner.clean(&mut heard);
+                desk.cleaner.clean(&mut heard, true);
                 if step >= 900 {
                     left += decibels(&heard) / 300.0;
                 }
@@ -572,7 +650,7 @@ mod tests {
 
     #[test]
     fn steady_noise_is_removed() {
-        for kind in [Noise::Steady, Noise::Everything] {
+        for kind in [Noise::Steady, Noise::Most, Noise::Everything] {
             let mut cleaner = Cleaner::new(Cleaning {
                 echo: false,
                 noise: kind,
@@ -583,7 +661,7 @@ mod tests {
             for step in 0..600 {
                 let mut block = fan();
                 let loud = decibels(&block);
-                cleaner.clean(&mut block);
+                cleaner.clean(&mut block, true);
                 if step >= 400 {
                     before += loud / 200.0;
                     after += decibels(&block) / 200.0;
@@ -604,7 +682,7 @@ mod tests {
             let mut from = desk(plain());
             let mut voice = tone(200.0 + who as f32 * 90.0, 0.6);
             for _ in 0..40 {
-                from.record(voice(), &mut |packet| {
+                from.record(voice(), &mut |_, packet| {
                     to.receive(Track::Voice(who), 1, &packet);
                 });
             }

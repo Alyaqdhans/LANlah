@@ -268,7 +268,8 @@ impl Actor {
 
     fn consider_one(&mut self, of: AttachmentId, attached: &Attached) -> Result<(), StoreError> {
         let file = &attached.file;
-        if attached.author == self.me {
+        if attached.author == self.me && !self.store.is_shared() {
+            // It has been here from the start.
             return Ok(());
         }
         if file.is_once {
@@ -804,12 +805,23 @@ impl Actor {
             Report::Bookmark(hash, bookmark) => self.write_bookmark(hash, bookmark)?,
             Report::Lost(hash, peer) => self.depot.lose_source(hash, peer),
             Report::Ended(hash, end) => self.finish(hash, end)?,
-            Report::Copied(path, result) => self.emit(Event::Notice(match result {
-                Ok(()) => Notice::FileSaved(path),
-                Err(trouble) => Notice::FileNotSaved(path, trouble),
-            })),
+            Report::Copied(path, result) => self.tell_saved(path, result),
+            Report::TakenAlong(path, result) => {
+                if result.is_ok() {
+                    self.store.share()?;
+                }
+                self.tell_saved(path, result);
+            }
         }
         Ok(())
+    }
+
+    /// Tells the user what has come of something that they wanted to have somewhere.
+    fn tell_saved(&self, path: PathBuf, result: Result<(), FileTrouble>) {
+        self.emit(Event::Notice(match result {
+            Ok(()) => Notice::FileSaved(path),
+            Err(trouble) => Notice::FileNotSaved(path, trouble),
+        }));
     }
 
     /// Somebody wants to have a piece of something.
@@ -1295,6 +1307,10 @@ impl Actor {
                 };
                 match self.depot.way(hash) {
                     _ if holding.is_paused => FileState::Paused(before),
+                    // Whoever had it may be gone. At the end, nobody is needed any more.
+                    Some(way) if way.sources == 0 && way.done < way.total => {
+                        FileState::Waiting(way)
+                    }
                     Some(way) => FileState::Arriving(way),
                     None if self.depot.sources(hash) > 0 => FileState::Arriving(before),
                     None => FileState::Waiting(before),

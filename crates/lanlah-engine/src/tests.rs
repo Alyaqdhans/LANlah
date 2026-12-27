@@ -3,6 +3,8 @@
 mod clocks;
 mod files;
 mod keeping;
+mod moving;
+mod narrow;
 
 use std::collections::HashSet;
 use std::f32::consts::TAU;
@@ -151,7 +153,17 @@ impl Client {
     }
 
     /// Waits for an event that `pick` is interested in.
-    fn wait<T>(&mut self, what: &str, mut pick: impl FnMut(Event) -> Option<T>) -> T {
+    fn wait<T>(&mut self, what: &str, pick: impl FnMut(Event) -> Option<T>) -> T {
+        self.wait_for(what, PATIENCE.as_secs(), pick)
+    }
+
+    /// The same for something that takes up to so many seconds.
+    fn wait_for<T>(
+        &mut self,
+        what: &str,
+        seconds: u64,
+        mut pick: impl FnMut(Event) -> Option<T>,
+    ) -> T {
         let start = Instant::now();
         loop {
             match self.events.try_recv() {
@@ -160,7 +172,7 @@ impl Client {
                         return found;
                     }
                 }
-                Err(TryRecvError::Empty) if start.elapsed() < PATIENCE => {
+                Err(TryRecvError::Empty) if start.elapsed().as_secs() < seconds => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("{what} never happened: {error}"),
@@ -520,14 +532,23 @@ impl Client {
 /// Two people who know each other and have a direct conversation.
 fn acquaintances() -> (Client, Client, ConversationId) {
     let (mut anna, mut bob) = (Client::new("Anna"), Client::new("Bob"));
-    anna.meet(&bob);
+    let port = bob.port;
+    let chat = meeting_point(&mut anna, &mut bob, port);
+    (anna, bob, chat)
+}
+
+/// Two people get to know each other through a port where the second one can be reached, and
+/// open a direct conversation.
+fn meeting_point(anna: &mut Client, bob: &mut Client, port: u16) -> ConversationId {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    anna.send(Command::Introduce(bob.me, address));
     anna.online(bob.me);
     bob.online(anna.me);
     anna.send(Command::OpenDirect(bob.me));
     let chat = anna.opened();
     bob.send(Command::OpenDirect(anna.me));
     assert_eq!(bob.opened(), chat);
-    (anna, bob, chat)
+    chat
 }
 
 #[test]
@@ -712,13 +733,13 @@ impl Client {
     }
 }
 
-/// Waits for a picture of this height that is newer than another one, and
+/// Looks until there is a picture of this height that is newer than another one, and
 /// returns its number.
 fn next_picture(viewer: &Viewer, height: u32, after: u32) -> u32 {
     let start = Instant::now();
     loop {
         let picture = viewer
-            .picture()
+            .look()
             .filter(|picture| picture.size().height == height);
         let number = picture.and_then(|picture| Scenery::read(&picture));
         if let Some(number) = number.filter(|number| *number > after) {
@@ -783,11 +804,18 @@ fn everybody_in_a_voice_can_watch_a_show() {
     next_picture(&on_bobs_screen, 360, first + 10);
     let on_carols_screen = carol.watch(anna.me, 540);
     next_picture(&on_carols_screen, 540, first + 10);
-    anna.shows(|shows| shows.audience.len() == 2);
+    let makings = anna.shows(|shows| shows.audience.len() == 2).makings;
     bob.send(Command::WatchShow(anna.me, Size::new(9999, 9999)));
     next_picture(&on_bobs_screen, 720, first);
     // Whoever did not ask is not disturbed by that for long.
     next_picture(&on_carols_screen, 720, first);
+    // Both sides know how it is going.
+    let made = makings.unwrap().read();
+    let figures = on_carols_screen.figures();
+    assert_eq!((made[0].layer, made[0].size), (0, figures.size));
+    assert_eq!(Some(made[0].format), figures.format);
+    assert!(made[0].bits > 0 && made[0].rate > 0.0, "{made:?}");
+    assert!(figures.maker.is_some(), "{figures:?}");
 
     // Looking away and leaving both end it.
     bob.send(Command::LeaveShow(anna.me));
@@ -810,6 +838,63 @@ fn everybody_in_a_voice_can_watch_a_show() {
     anna.send(Command::LeaveVoice);
     anna.shows(|shows| shows.own.is_none() && shows.watched.is_empty());
     bob.shows(|shows| shows.watched.is_empty() && shows.others.is_empty());
+}
+
+#[test]
+fn what_nobody_can_see_is_only_heard() {
+    let (mut anna, mut bob, mut carol, _) = meeting();
+    anna.send(Command::StartShow(DUNES));
+    for client in [&mut bob, &mut carol] {
+        client.shows(|shows| shows.others.len() == 1);
+    }
+    let on_bobs_screen = bob.watch(anna.me, 180);
+    let watching = [bob.me];
+    let makings = anna.shows(|shows| shows.audience == watching).makings;
+    let makings = makings.unwrap();
+    next_picture(&on_bobs_screen, 180, 0);
+    assert_eq!(makings.read().len(), 1);
+
+    // Bob does something else, so nothing is made any more. He still hears it.
+    let start = Instant::now();
+    while !makings.read().is_empty() {
+        assert!(start.elapsed() < PATIENCE, "{:?}", makings.read());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(start.elapsed() > Duration::from_secs(2), "that was hasty");
+    bob.hears_dunes(1.0);
+    let number = |viewer: &Viewer| Scenery::read(&viewer.picture().unwrap()).unwrap();
+    let last = number(&on_bobs_screen);
+
+    // Somebody else who looks gets pictures, but he does not.
+    let on_carols_screen = carol.watch(anna.me, 180);
+    let first = next_picture(&on_carols_screen, 180, last);
+    next_picture(&on_carols_screen, 180, first + 20);
+    assert_eq!(number(&on_bobs_screen), last);
+    assert!(on_bobs_screen.figures().rate < 0.1);
+
+    // As soon as he looks again, they come. Everybody has always known that he watches.
+    let now = next_picture(&on_carols_screen, 180, first);
+    next_picture(&on_bobs_screen, 180, now);
+    while let Ok(event) = anna.events.try_recv() {
+        if let Event::Shows(shows) = event {
+            assert!(shows.audience.contains(&bob.me), "{shows:?}");
+        }
+    }
+
+    // Whoever wants them in any case gets them in any case.
+    bob.settings.show.pause_unseen = false;
+    bob.send(Command::Configure(Box::new(bob.settings.clone())));
+    let now = next_picture(&on_bobs_screen, 180, now);
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(on_bobs_screen.is_unseen());
+    assert!(number(&on_bobs_screen) > now + 40);
+    bob.settings.show.pause_unseen = true;
+    bob.send(Command::Configure(Box::new(bob.settings.clone())));
+    let start = Instant::now();
+    while on_bobs_screen.figures().rate > 0.0 {
+        assert!(start.elapsed() < PATIENCE, "{:?}", on_bobs_screen.figures());
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]

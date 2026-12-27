@@ -5,3 +5,5 @@
 *.ico binary
 *.icns binary
 *.ttf binary
+# Every byte of these matters.
+crates/lanlah-seal/tests/age/* binary

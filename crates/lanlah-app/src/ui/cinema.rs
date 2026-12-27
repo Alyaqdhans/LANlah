@@ -261,9 +261,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Cinema<'_, Message> {
             },
             Color::BLACK,
         );
-        if let Some(planes) = self.viewer.picture() {
-            film::project(renderer, self.place(bounds), self.key, planes);
-        }
+        film::show(renderer, self.place(bounds), self.key, &self.viewer, false);
         if !tree.state.downcast_ref::<State>().is_awake {
             return;
         }

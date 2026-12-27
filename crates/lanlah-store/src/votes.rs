@@ -27,6 +27,17 @@ pub enum Outcome {
     Expired,
 }
 
+/// What somebody thinks of a proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Vote {
+    /// Who it is.
+    pub peer: PeerId,
+    /// Whether they agree.
+    pub agrees: bool,
+    /// When they said so.
+    pub time: Timestamp,
+}
+
 /// A rule that somebody has proposed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {
@@ -48,6 +59,8 @@ pub struct Proposal {
     pub disagree: Vec<PeerId>,
     /// Who could vote as well, but has not done so.
     pub undecided: Vec<PeerId>,
+    /// Everybody's last word, whoever came first at the beginning.
+    pub votes: Vec<Vote>,
     /// How it has ended.
     pub outcome: Outcome,
 }
@@ -88,7 +101,7 @@ struct Count {
     ends: Timestamp,
     members: Rc<BTreeSet<PeerId>>,
     /// Who has voted, whoever did so last at the end.
-    votes: Vec<(PeerId, bool)>,
+    votes: Vec<Vote>,
     outcome: Outcome,
     /// Where the vote stands that has decided it.
     decided: Timestamp,
@@ -102,9 +115,13 @@ impl Count {
             return;
         }
         self.decided = place;
-        self.votes.retain(|(peer, _)| *peer != voter);
-        self.votes.push((voter, agrees));
-        let agree = self.votes.iter().filter(|(_, agrees)| *agrees).count();
+        self.votes.retain(|vote| vote.peer != voter);
+        self.votes.push(Vote {
+            peer: voter,
+            agrees,
+            time,
+        });
+        let agree = self.votes.iter().filter(|vote| vote.agrees).count();
         let disagree = self.votes.len() - agree;
         let needed = self.members.len() / 2 + 1;
         if agree >= needed {
@@ -116,10 +133,10 @@ impl Count {
 
     fn finish(self) -> Proposal {
         let who = |wanted: bool| {
-            let votes = self.votes.iter().filter(|(_, agrees)| *agrees == wanted);
-            votes.map(|(peer, _)| *peer).collect::<Vec<_>>()
+            let votes = self.votes.iter().filter(|vote| vote.agrees == wanted);
+            votes.map(|vote| vote.peer).collect::<Vec<_>>()
         };
-        let has_voted = |peer: &&PeerId| self.votes.iter().any(|(voter, _)| voter == *peer);
+        let has_voted = |peer: &&PeerId| self.votes.iter().any(|vote| vote.peer == **peer);
         let undecided = self.members.iter().filter(|peer| !has_voted(peer));
         Proposal {
             id: self.id,
@@ -131,6 +148,7 @@ impl Count {
             agree: who(true),
             disagree: who(false),
             undecided: undecided.copied().collect(),
+            votes: self.votes,
             outcome: self.outcome,
         }
     }

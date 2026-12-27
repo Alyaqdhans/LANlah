@@ -14,6 +14,7 @@ use lanlah_engine::{Planes, Size as Pixels};
 
 use super::line::Line;
 use super::motion::{PRESS, Pace, Spring, UNROLL};
+use super::steer::{self, Kind};
 use super::theme::size;
 use super::wire::{Path, Pen, WIDTH};
 use super::{Element, Ui, film};
@@ -225,12 +226,17 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Rack<'_, Message> {
 
     fn operate(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         layout: Layout<'_>,
         _renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        operation.container(None, layout.bounds());
+        let bounds = layout.bounds();
+        operation.container(None, bounds);
+        for place in &tree.state.downcast_ref::<State>().places {
+            let area = *place + Vector::new(bounds.x, bounds.y);
+            steer::stop(operation, area, Kind::Press);
+        }
     }
 
     fn update(

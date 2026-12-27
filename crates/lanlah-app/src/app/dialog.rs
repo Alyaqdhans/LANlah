@@ -1,12 +1,14 @@
 //! Dialogs: forms and questions in the middle of the window.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Rule};
 use lanlah_engine::{Catalogue, Command, Keep, Offer};
 
+use super::moving::{self, Step};
 use crate::ui::field::Draft;
 use crate::ui::i18n::Phrase;
 
@@ -51,6 +53,19 @@ pub(crate) enum Dialog {
         /// their own instead.
         catalogue: Option<Catalogue>,
         offers: Vec<Offer>,
+    },
+    /// Write everything into a file for another computer.
+    TakeAlong {
+        password: Draft,
+        /// Whether the password can be read.
+        is_shown: bool,
+    },
+    /// Go on here with a file from another computer.
+    MoveIn {
+        file: PathBuf,
+        password: Draft,
+        is_shown: bool,
+        step: Step,
     },
     /// Make sure.
     Confirm(Question),
@@ -221,9 +236,16 @@ impl Dialog {
             | Self::EditGroup { name, .. }
             | Self::Nickname { name, .. }
             | Self::AddAddress { address: name } => Some(name),
+            Self::TakeAlong { password, .. }
+            | Self::MoveIn {
+                password,
+                step: Step::Asking(_) | Step::Opening,
+                ..
+            } => Some(password),
             Self::AddPeople { .. }
             | Self::Propose { .. }
             | Self::Show { .. }
+            | Self::MoveIn { .. }
             | Self::Confirm(_) => None,
         }
     }
@@ -250,6 +272,12 @@ impl Dialog {
             Self::AddPeople { members, .. } => !members.is_empty(),
             Self::AddAddress { address } => is_address(&address.text()),
             Self::Propose { rule, .. } => rule.is_some(),
+            Self::TakeAlong { password, .. } => moving::is_good(password),
+            Self::MoveIn { password, step, .. } => match step {
+                Step::Asking(_) => !password.is_blank(),
+                Step::Opening => false,
+                Step::Ready(_) => true,
+            },
             Self::Nickname { .. } | Self::Confirm(_) => true,
             Self::Show { .. } => false,
         }

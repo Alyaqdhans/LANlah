@@ -12,8 +12,30 @@ type Direct = ([u8; 16], [u8; 32], i64);
 /// whether it is muted or hidden, and what they have cleared.
 type Own = ([u8; 16], i64, bool, bool, i64);
 
+/// What version 0.6.0 also wants to know: tables and columns.
+const NEW: [(&str, &str, &str); 4] = [
+    ("op", "arrived", "INTEGER"),
+    ("op", "via", "INTEGER"),
+    ("conversation", "claimed", "INTEGER"),
+    ("upkeep", "is_shared", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+/// Adds what version 0.6.0 also wants to know. Earlier ones do not look at it, so they can
+/// still use the database.
+pub(crate) fn add_columns(db: &Connection) -> Result<()> {
+    for (table, column, kind) in NEW {
+        let is_there = db
+            .prepare("SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2")?
+            .exists([table, column])?;
+        if !is_there {
+            db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+        }
+    }
+    Ok(())
+}
+
 /// Messages that came with files. None of those can be here yet.
-fn with_files(db: &Connection) -> Result<Vec<OpId>> {
+pub(crate) fn with_files(db: &Connection) -> Result<Vec<OpId>> {
     Ok(db
         .prepare(
             "SELECT DISTINCT op.id FROM attachment JOIN op ON op.n = message WHERE kind = 1
@@ -80,6 +102,7 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<Vec<OpId>> {
         usual: Some(Keep::Forever),
         now: Timestamp::now(),
         is_sure: false,
+        via: None,
     };
     let mut lost = 0;
     {

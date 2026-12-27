@@ -12,16 +12,27 @@ use iced::advanced::graphics::compositor::{self, Display, Information, SurfaceEr
 use iced::advanced::graphics::error::Reason;
 use iced::advanced::graphics::{self, Mesh, Shell, Viewport, mesh, text as raw};
 use iced::advanced::{image, renderer, text};
+use iced::window::raw_window_handle::RawWindowHandle;
 use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformation};
 use iced_wgpu::{primitive, wgpu};
 use lanlah_engine::settings::{Adapter, Backend, Graphics};
 
+mod sight;
 mod turns;
 
 pub(crate) use turns::{Calls, begin, next_picture};
 
-/// iced's renderer on an adapter of our choice.
-pub(crate) struct Renderer(iced_wgpu::Renderer);
+use self::sight::Sight;
+
+/// iced's renderer on an adapter of our choice, for a single window.
+pub(crate) struct Renderer(iced_wgpu::Renderer, Sight);
+
+impl Renderer {
+    /// Whether nobody can see the window that is drawn with this.
+    pub(crate) fn is_hidden(&self) -> bool {
+        self.1.is_hidden()
+    }
+}
 
 /// What the user asked for, set once before the window opens.
 static WISH: OnceLock<Graphics> = OnceLock::new();
@@ -196,6 +207,8 @@ pub(crate) struct Compositor {
     format: wgpu::TextureFormat,
     alpha: wgpu::CompositeAlphaMode,
     settings: graphics::Settings,
+    /// The window that was opened last. The next renderer is the one it is drawn with.
+    window: Cell<Option<RawWindowHandle>>,
 }
 
 impl Compositor {
@@ -265,6 +278,7 @@ impl Compositor {
                         format,
                         alpha,
                         settings,
+                        window: Cell::new(None),
                     });
                 }
                 Err(error) => problem = error.to_string(),
@@ -353,11 +367,12 @@ impl compositor::Compositor for Compositor {
     }
 
     fn create_renderer(&self) -> Renderer {
-        Renderer(iced_wgpu::Renderer::new(
+        let inner = iced_wgpu::Renderer::new(
             self.engine.clone(),
             self.settings.default_font,
             self.settings.default_text_size,
-        ))
+        );
+        Renderer(inner, Sight::of(self.window.take()))
     }
 
     fn create_surface<W: Window + Clone>(
@@ -366,6 +381,8 @@ impl compositor::Compositor for Compositor {
         width: u32,
         height: u32,
     ) -> Self::Surface {
+        self.window
+            .set(window.window_handle().ok().map(|window| window.as_raw()));
         let mut surface = self
             .instance
             .create_surface(window)
@@ -566,7 +583,7 @@ impl renderer::Headless for Renderer {
     ) -> Option<Self> {
         type Inner = iced_wgpu::Renderer;
         let inner = <Inner as renderer::Headless>::new(default_font, default_text_size, backend);
-        inner.await.map(Self)
+        inner.await.map(|inner| Self(inner, Sight::default()))
     }
 
     fn name(&self) -> String {

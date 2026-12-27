@@ -50,6 +50,18 @@ def chain(walk):
     walk.wait(600)
 
 
+def origin(walk):
+    """Everything there is to know about a message."""
+    before = "arabic-" if walk.is_mirrored else ""
+    walk.menu(480, 426)
+    walk.wait()
+    walk.click(560, 615)
+    walk.wait(700)
+    walk.hover(-300, -10)
+    walk.picture(f"{before}origin")
+    walk.key("Escape")
+
+
 def files(walk):
     """A few files, one of them on its way, and pictures."""
     before = "arabic-" if walk.is_mirrored else ""
@@ -103,6 +115,7 @@ def main():
     walk.picture("vote")
     chat(walk, "Count me in", "I can host this time, no lag I promise 😄")
     walk.picture("chat")
+    origin(walk)
     chain(walk)
     # That takes less than a second if somebody really comes back.
     walk.say("away 0")
@@ -148,14 +161,14 @@ def main():
     walk.wait(3000)
     walk.hover(480, 300)
     walk.picture("show")
-    walk.click(241, -102)
+    walk.click(252, -102)
     walk.wait(2000)
     walk.hover(-20, -10)
     walk.picture("choose")
     walk.key("Escape")
     walk.click(278, -100)
     walk.click(278, -42)
-    walk.click(100, 177 + 5 * 46)
+    walk.click(100, 177 + 7 * 46)
     walk.wait(3500)
     walk.hover(-200, -20)
     walk.picture("graphics")
@@ -182,6 +195,7 @@ def main():
     group(walk)
     chat(walk, "احسبوني معكم", "سأستضيف اللعب هذه المرة 😄")
     walk.picture("arabic-chat")
+    origin(walk)
     chain(walk)
     write(walk, ["## الجمعة", "ثلاث جولات، **بلا أعذار**. القواعد في `rules.md`.",
                  "- [x] تحديث اللعبة", "إحضار القهوة", "", "",

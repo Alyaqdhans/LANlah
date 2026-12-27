@@ -24,12 +24,14 @@ mod tests;
 
 use std::collections::{BTreeSet, HashSet};
 use std::io;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use lanlah_wire::control::Control;
 use lanlah_wire::id::PeerId;
 
-pub use crate::flow::{Backlog, Cut, Director, LAYERS, Parcel, Place, View};
+pub use crate::flow::{
+    Backlog, Cut, Director, Ear, Hearing, LAYERS, LOOK, Parcel, Place, STEPS, View, conduct, need,
+};
 pub use crate::link::{Farewell, Link, Quality};
 pub use crate::mesh::Mesh;
 pub use crate::networks::{Network, NetworkKind, attached, kind_towards};
@@ -129,4 +131,8 @@ pub enum Event {
     },
     /// The networks this computer is attached to changed.
     Networks(Vec<Network>),
+    /// Somewhere else, somebody else uses the identity of the user, who is hopefully the user
+    /// themselves. Nobody knows which of both to connect to. That is said every time it is
+    /// noticed.
+    Twin(SocketAddr),
 }

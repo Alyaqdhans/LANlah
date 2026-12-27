@@ -31,9 +31,11 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import pathops
 from fontTools import subset
 from fontTools.merge import Merger
 from fontTools.merge import Options as MergeOptions
+from fontTools.pens.cu2quPen import Cu2QuPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.scaleUpem import scale_upem
@@ -80,10 +82,12 @@ send-horizontal settings share-2 shield shield-check signal signal-high signal-l
 signal-medium signal-zero sliders-horizontal smile smile-plus sparkles square square-code
 star star-off strikethrough sun sun-moon table trash-2 triangle-alert type undo-2 upload user
 user-minus user-plus user-x users video video-off volume-1 volume-2 volume-x vote wifi wifi-off
-x zap
+wind x zap
 """.split()
 # Icons with something in front of lines of text. In Arabic, that is on the right.
 SIDED = ["list", "list-ordered", "list-todo"]
+# Icons that are needed crossed out as well, which Lucide does not have.
+CROSSED = ["wind"]
 
 
 def points(ranges):
@@ -205,15 +209,43 @@ def swap_sides(font, name, codepoint):
         shift = width - min(points[i][0] for i in side) - max(points[i][0] for i in side)
         for i in side:
             glyph.coordinates[i] = points[i][0] + shift, points[i][1]
-    other = f"{name}.right"
-    outlines[other] = glyph
-    font["hmtx"][other] = width, 0
+    add_icon(font, f"{name}.right", glyph, width, codepoint)
+
+
+def cross_out(font, name, codepoint):
+    """Adds an icon with a line through it, drawn like those that Lucide has."""
+    glyphs, unit = font.getGlyphSet(), font["head"].unitsPerEm / 24
+    height = font["hhea"].ascent
+
+    def line(width):
+        path = pathops.Path()
+        pen = path.getPen()
+        pen.moveTo((2 * unit, height - 2 * unit))
+        pen.lineTo((22 * unit, height - 22 * unit))
+        pen.endPath()
+        path.stroke(width * unit, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+        path.convertConicsToQuads()
+        return path
+
+    before = pathops.Path()
+    glyphs[name].draw(before.getPen(glyphSet=glyphs))
+    # The other lines end before they touch it.
+    rest = pathops.op(before, line(6), pathops.PathOp.DIFFERENCE)
+    crossed = pathops.op(rest, line(2), pathops.PathOp.UNION)
+    pen = TTGlyphPen(glyphs)
+    crossed.draw(Cu2QuPen(pen, max_err=unit / 50, reverse_direction=False))
+    add_icon(font, f"{name}.off", pen.glyph(), font["hmtx"][name][0], codepoint)
+
+
+def add_icon(font, name, glyph, width, codepoint):
+    font["glyf"][name] = glyph
+    font["hmtx"][name] = width, 0
     font["cmap"].tables = [table for table in font["cmap"].tables if table.format != 12]
     if not hasattr(font, "wide"):
         font.wide = CmapSubtable.newSubtable(12)
         font.wide.platformID, font.wide.platEncID, font.wide.language = 3, 10, 0
         font.wide.cmap = dict(font.getBestCmap())
-    font.wide.cmap[codepoint] = other
+    font.wide.cmap[codepoint] = name
     font["cmap"].tables.append(font.wide)
 
 
@@ -231,6 +263,9 @@ def build_icons(source):
         # A place for private use that nobody else needs.
         codepoints[f"{icon}-rtl"] = codepoints[icon] - 0xE000 + 0xF0000
         swap_sides(font, names[codepoints[icon]], codepoints[f"{icon}-rtl"])
+    for icon in CROSSED:
+        codepoints[f"{icon}-off"] = codepoints[icon] - 0xE000 + 0xF0000
+        cross_out(font, names[codepoints[icon]], codepoints[f"{icon}-off"])
     # It claims that every icon begins at 0, and renderers would move them there.
     outlines = font["glyf"]
     for name in font.getGlyphOrder():
@@ -249,7 +284,8 @@ def build_icons(source):
         "use super::icon::Icon;",
         "",
     ]
-    for name in sorted({*ICONS, *(f"{icon}-rtl" for icon in SIDED)}):
+    more = [*(f"{icon}-rtl" for icon in SIDED), *(f"{icon}-off" for icon in CROSSED)]
+    for name in sorted([*ICONS, *more]):
         constant = name.replace("-", "_").upper()
         lines.append(f"pub(crate) const {constant}: Icon = Icon('\\u{{{codepoints[name]:x}}}');")
     ICONS_RS.parent.mkdir(parents=True, exist_ok=True)

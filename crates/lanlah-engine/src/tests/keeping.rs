@@ -3,7 +3,7 @@
 use lanlah_wire::op::Rule;
 
 use super::*;
-use crate::{Insight, Keep, Outcome, Progress};
+use crate::{Giver, Insight, Keep, Outcome, Progress};
 
 impl Client {
     fn inspect(&mut self, conversation: ConversationId) -> Insight {
@@ -79,8 +79,13 @@ fn it_shows_how_far_it_has_caught_up() {
     assert!(last.done > 0 || told.len() == 1, "{told:?}");
     assert!(told.is_sorted_by_key(|progress| progress.done), "{told:?}");
     // Whoever is there first may have handed over everything already.
-    let from: HashSet<PeerId> = told.iter().flat_map(|told| &told.from).copied().collect();
+    let givers = told.iter().flat_map(|told| &told.from);
+    let from: HashSet<PeerId> = givers.map(|giver| giver.peer).collect();
     assert!(!from.is_empty() && from.is_subset(&HashSet::from([alice.me, bob.me])));
+    let given: u64 = last.from.iter().map(|giver| giver.count).sum();
+    assert!(given >= last.done, "{last:?}");
+    let has_bytes = |giver: &Giver| (giver.count > 0) == (giver.bytes > 0);
+    assert!(last.from.iter().all(has_bytes), "{last:?}");
     assert_eq!(texts(&carol.history(chat)).len(), COUNT);
     let insight = carol.agrees_with(&mut alice, chat);
     assert_eq!(insight.chain.length as usize, COUNT + 1);
@@ -193,6 +198,15 @@ fn everybody_can_see_what_was_changed() {
     });
     let texts: Vec<&str> = versions.iter().map(|version| &*version.text).collect();
     assert_eq!(texts, ["at eight", "at nine"]);
+    // It came from Alice herself.
+    bob.send(Command::LoadOrigin(message));
+    let origin = bob.wait("where it comes from", |event| match event {
+        Event::Origin(origin) if origin.id == message => Some(origin),
+        _ => None,
+    });
+    assert_eq!(origin.arrival.unwrap().via, alice.me);
+    assert!(origin.is_genuine);
+    assert_eq!((origin.before, origin.after), (0, 1));
     bob.send(Command::Measure);
     let stored = bob.wait("the size of everything", |event| match event {
         Event::Stored(stored) => Some(stored),

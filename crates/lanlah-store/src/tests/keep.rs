@@ -53,7 +53,7 @@ pub(super) fn old_group(owner: &mut Person, members: &[PeerId]) -> ConversationI
         members: members.to_vec(),
     };
     let op = Writer::new(owner, chat).write(730, body);
-    let outcome = owner.store.insert(&op).unwrap();
+    let outcome = owner.store.insert(&op, None).unwrap();
     assert!(matches!(outcome, Inserted::Applied(_)));
     chat
 }
@@ -68,7 +68,7 @@ fn old_times(alice: &mut Person, bob: &Person) -> (ConversationId, Vec<Op>) {
         .map(|days| writer.write(*days, posted(&format!("{days} days ago"))))
         .collect();
     for op in &ops {
-        alice.store.insert(op).unwrap();
+        alice.store.insert(op, None).unwrap();
     }
     (chat, ops)
 }
@@ -103,7 +103,7 @@ fn messages_are_kept_for_a_year() {
     assert!(audit.is_whole());
     assert_eq!((audit.checked, audit.gone), (4, 5));
     for op in &ops {
-        assert_eq!(alice.store.insert(op).unwrap(), Inserted::Known);
+        assert_eq!(alice.store.insert(op, None).unwrap(), Inserted::Known);
     }
     assert_eq!(alice.texts(chat), left);
     assert_eq!(alice.store.search("700", None, 10).unwrap(), []);
@@ -176,7 +176,7 @@ fn the_last_message_only_hides() {
     // As soon as something follows, it is gone as well.
     bob.store.open_direct(alice.id()).unwrap();
     for op in &ops {
-        bob.store.insert(op).unwrap();
+        bob.store.insert(op, None).unwrap();
     }
     alice.store.set_own_keep(chat, None).unwrap();
     bob.say(chat, "still there?");
@@ -194,7 +194,7 @@ fn newcomers_learn_that_there_was_more() {
     let mut writer = Writer::new(&bob, chat);
     for days in [500, 400, 300, 3] {
         let op = writer.write(days, posted(&format!("{days} days ago")));
-        alice.store.insert(&op).unwrap();
+        alice.store.insert(&op, None).unwrap();
     }
     prune(&mut alice);
     let peers = vec![carol.id()];
@@ -280,11 +280,14 @@ fn nobody_can_claim_that_something_is_gone() {
     );
     bob.take(&first.unwrap());
     // What follows names the one before, so the lie has to be about the right one.
-    let odd = [(next.clone(), Some(hole(2, OpId::from_bytes([7; 16]))))];
+    let odd = [handed(
+        next.clone(),
+        Some(hole(2, OpId::from_bytes([7; 16]))),
+    )];
     assert_eq!(bob.store.insert_all(&odd).unwrap(), [Inserted::Gap]);
-    let short = [(next.clone(), Some(hole(1, hidden.id())))];
+    let short = [handed(next.clone(), Some(hole(1, hidden.id())))];
     assert_eq!(bob.store.insert_all(&short).unwrap(), [Inserted::Gap]);
-    let lie = [(next, Some(hole(2, hidden.id())))];
+    let lie = [handed(next, Some(hole(2, hidden.id())))];
     assert!(matches!(
         bob.store.insert_all(&lie).unwrap()[..],
         [Inserted::Applied(_)]
@@ -292,7 +295,7 @@ fn nobody_can_claim_that_something_is_gone() {
     // Bob knows that something is missing, asks others, and believes the author.
     assert_eq!(bob.store.holes(chat).unwrap().len(), 1);
     assert!(matches!(
-        bob.store.insert(&hidden).unwrap(),
+        bob.store.insert(&hidden, None).unwrap(),
         Inserted::Applied(_)
     ));
     assert_eq!(bob.texts(chat), alice.texts(chat));

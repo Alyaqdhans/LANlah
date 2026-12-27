@@ -25,8 +25,8 @@ fn older_versions_take_part() {
     let now = Timestamp::now().as_millis();
     let first = sign_like_before(&carol, chat, 1, now + 1, &posted("I never update"));
     let second = sign_like_before(&carol, chat, 2, now + 2, &posted("Never!"));
-    alice.store.insert(&first).unwrap();
-    alice.store.insert(&second).unwrap();
+    alice.store.insert(&first, None).unwrap();
+    alice.store.insert(&second, None).unwrap();
     let answer = alice.write(chat, posted("We know"));
     assert_eq!(answer.links().unwrap().seen, [second.id()]);
 
@@ -37,7 +37,7 @@ fn older_versions_take_part() {
     for (_, signed) in missing {
         let op = signed.verify().unwrap();
         assert!(matches!(
-            bob.store.insert(&op).unwrap(),
+            bob.store.insert(&op, None).unwrap(),
             Inserted::Applied(_)
         ));
     }
@@ -154,7 +154,8 @@ fn the_history_of_older_versions_is_taken_over() {
     assert_eq!(entry.reactions[0].peers, [alice.id()]);
     assert_eq!(alice.store.search("سلام", None, 5).unwrap().len(), 1);
     let view = |id| alice.store.conversation(id).unwrap().unwrap();
-    assert!(view(chat).muted && view(chat).joined);
+    assert_eq!(view(chat).interest, Interest::Nothing);
+    assert!(view(chat).joined);
     assert_eq!((view(direct).unread, view(chat).unread), (1, 1));
     assert_eq!(alice.store.conversations().unwrap().len(), 3);
     let known = alice.store.peers().unwrap();

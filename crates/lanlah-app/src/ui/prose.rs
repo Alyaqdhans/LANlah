@@ -10,13 +10,14 @@ use iced::advanced::graphics::text::cosmic_text::{
 };
 use iced::advanced::graphics::text::{Raw, Renderer as _, to_attributes, to_color};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Tree, Widget, tree};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Renderer as _, Shell, mouse, renderer};
 use iced::{Color, Element, Event, Font, Length, Point, Rectangle, Size, Theme, border, keyboard};
 
 use super::fonts::{EMOJI, slanted};
 use super::markup::{self, LEFT_TO_RIGHT, Span};
 use super::shaped::{self, Pointing, align, highlight, with_fonts};
+use super::steer::{self, Kind};
 use super::theme::{BOLD, Colors, MONO, SANS, size};
 use crate::render::Renderer;
 
@@ -319,6 +320,24 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
             });
         }
         layout::Node::new(limits.resolve(Length::Shrink, Length::Shrink, state.size))
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let state = tree.state.downcast_ref::<State>();
+        let (Some(editor), Some(_)) = (&state.editor, &self.on_link) else {
+            return;
+        };
+        let offset = layout.bounds().position() - Point::ORIGIN;
+        let is_link = |span: &Span| span.link.is_some();
+        self.decorate(editor, is_link, |area, _| {
+            steer::stop(operation, area + offset, Kind::Press);
+        });
     }
 
     fn update(

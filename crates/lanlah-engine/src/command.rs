@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lanlah_pictures::Raw;
-use lanlah_store::{Keep, PeerPreferences};
+use lanlah_seal::Password;
+use lanlah_store::{Interest, Keep, PeerPreferences};
 use lanlah_wire::control::Presence;
 use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
@@ -159,8 +160,8 @@ pub enum Command {
     Search(String, Option<ConversationId>),
     /// The user has read a conversation up to a point in time.
     MarkRead(ConversationId, Timestamp),
-    /// Silence or unsilence a conversation.
-    SetMuted(ConversationId, bool),
+    /// Say what the user wants to be told about a conversation.
+    SetInterest(ConversationId, Interest),
     /// Clear a conversation on this device only.
     Clear(ConversationId),
     /// Decide how long messages of a conversation are kept on this device, or leave that to
@@ -183,6 +184,8 @@ pub enum Command {
     Audit(ConversationId),
     /// Load what a message has said until now.
     LoadVersions(OpId),
+    /// Find out where a message comes from, and what holds it in its place.
+    LoadOrigin(OpId),
     /// Find out how much room everything takes.
     Measure,
     /// The user is writing in a conversation.
@@ -215,6 +218,14 @@ pub enum Command {
     WatchShow(PeerId, Size),
     /// Do not watch what somebody shows any more.
     LeaveShow(PeerId),
+    /// Write everything the user needs to go on with LANlah on another computer into a file
+    /// that only opens with a password.
+    TakeAlong {
+        /// The password.
+        password: Password,
+        /// Where the file goes.
+        to: PathBuf,
+    },
     /// Say goodbye and stop.
     Quit,
 }

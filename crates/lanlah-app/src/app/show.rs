@@ -119,6 +119,11 @@ impl State {
         self.windows.iter().any(|own| own.peer == peer)
     }
 
+    /// All windows besides the main one.
+    pub(crate) fn windows(&self) -> impl Iterator<Item = window::Id> {
+        self.windows.iter().map(|own| own.id)
+    }
+
     pub(crate) fn own_window(&self, id: window::Id) -> Option<&OwnWindow> {
         self.windows.iter().find(|own| own.id == id)
     }
@@ -133,6 +138,11 @@ impl State {
 }
 
 impl App {
+    /// Whether a show says how well it arrives.
+    pub(crate) const fn shows_numbers(&self) -> bool {
+        self.show.has_numbers != self.settings.appearance.details
+    }
+
     pub(super) fn handle_show(&mut self, action: Action) -> Task<Message> {
         match action {
             Action::Choose => return self.choose(),

@@ -34,13 +34,19 @@ CREATE TABLE conversation (
     -- When something was last written in it, see dates.rs.
     active       INTEGER NOT NULL DEFAULT 0,
     read_up_to   INTEGER NOT NULL DEFAULT 0,
+    -- What the user wants to be told about it: 0 is everything, 1 nothing, 2 only what is
+    -- meant for them. Before 0.6.0, there was nothing but 0 and 1.
     muted        INTEGER NOT NULL DEFAULT 0,
     hidden       INTEGER NOT NULL DEFAULT 0,
     -- Entries up to this time were cleared by the user.
     cleared      INTEGER NOT NULL DEFAULT 0,
     -- For how many days the user wants to keep messages of this conversation. 0 is for
     -- ever, NULL is as everywhere else.
-    keep         INTEGER
+    keep         INTEGER,
+    -- The highest number that others know of the user's own operations, as long as the user
+    -- may have written some on another computer: -1 until anybody has said something about
+    -- that, and NULL when nothing is in doubt. See `leap` in log.rs. Since version 0.6.0.
+    claimed      INTEGER
 ) STRICT;
 
 -- What has to be remembered for keeping order, see `keep.rs`. There is only one row.
@@ -51,10 +57,13 @@ CREATE TABLE upkeep (
     doubted      INTEGER,
     -- 1 if something was taken out of the index for searching, which only marks it there.
     -- 2 while all of that is being removed.
-    remains      INTEGER NOT NULL
+    remains      INTEGER NOT NULL,
+    -- 1 if the user has taken their identity to another computer or has brought it here, and
+    -- 2 if this has just happened, see `copy.rs`. Since version 0.6.0.
+    is_shared    INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
-INSERT INTO upkeep VALUES (0, NULL, 0);
+INSERT INTO upkeep (believed, doubted, remains) VALUES (0, NULL, 0);
 
 -- What is known about the clock of this computer, see `ClockNote` in dates.rs. There is at
 -- most one row.
@@ -85,7 +94,11 @@ CREATE TABLE op (
     -- Whether it names those before it. Versions before 0.4.0 did not.
     is_linked    INTEGER NOT NULL,
     tail         BLOB    NOT NULL,
-    signature    BLOB    NOT NULL
+    signature    BLOB    NOT NULL,
+    -- When it arrived here, and who has handed it over. NULL for what was written here, and
+    -- for everything that is older than version 0.6.0, see `add_columns` in migrate.rs.
+    arrived      INTEGER,
+    via          INTEGER
 ) STRICT;
 
 CREATE UNIQUE INDEX op_by_id ON op (id);

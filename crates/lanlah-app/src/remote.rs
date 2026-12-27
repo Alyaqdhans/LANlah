@@ -21,10 +21,15 @@
 //! shot FILE         save a picture (PPM)
 //! weather           pretend that the connections to others are better and worse ones
 //! away PERCENT      pretend that the open conversation has caught up that far
+//! cover on          pretend that something is in front of all windows, or `off` again
+//! choose FILE       what somebody chooses the next time they are asked for a file
 //! hold FILE         hold a file or folder above the window
 //! drop FILE         let it go there
 //! paste FILE        paste a picture, whatever is in the clipboard
 //! switch            go on with the other window, which shows something, or go back
+//! close             press what closes the window
+//! touch NAME        choose something from the menu of the icon, for instance open or quit
+//! notice open       press the latest notice (also: press BUTTON, reply TEXT)
 //! windows           leave out everything until `end` if there can be only one window
 //! quit              close the window
 //! ```
@@ -39,7 +44,7 @@ use std::time::Duration;
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
-use iced::keyboard::key::{Named, NativeCode, Physical};
+use iced::keyboard::key::{Code, Named, NativeCode, Physical};
 use iced::keyboard::{self, Key, Location, Modifiers};
 use iced::time::Instant;
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
@@ -59,6 +64,12 @@ static PICTURES: AtomicUsize = AtomicUsize::new(0);
 const GLANCE: Duration = Duration::from_millis(100);
 /// Whether the orders are for the window that is not the main one.
 static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
+/// Whether somebody waits for the keys that should do something.
+static IS_CATCHING: AtomicBool = AtomicBool::new(false);
+/// Whether nobody can see the windows.
+static IS_COVERED: AtomicBool = AtomicBool::new(false);
+/// What the next dialog for files comes back with.
+static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 #[derive(Clone, Debug)]
 enum Step {
@@ -67,13 +78,41 @@ enum Step {
     Wait(Duration),
     /// So many pictures have to be here, or so much time has to pass.
     Pictures(usize, Duration),
-    Slow(u32),
-    Count,
+    Pretend(Pretence),
     Switch,
     /// What comes now needs more than one window.
     Windows,
     End,
     Order(Order),
+}
+
+/// Something that is different for everybody from then on.
+#[derive(Clone, Debug)]
+enum Pretence {
+    /// Everything moves so many times slower.
+    Slow(u32),
+    /// Pictures are counted from the beginning.
+    Count,
+    /// Nobody can see the windows, or everybody can.
+    Cover(bool),
+    /// Somebody chooses this in the next dialog for files.
+    Choose(PathBuf),
+}
+
+impl Pretence {
+    fn begin(self) {
+        match self {
+            Self::Slow(times) => motion::slow_down(times),
+            Self::Count => {
+                let pictures = DRAWN.swap(0, Ordering::Relaxed);
+                tracing::info!(pictures, "drawn since the last time");
+            }
+            Self::Cover(is_covered) => IS_COVERED.store(is_covered, Ordering::Relaxed),
+            Self::Choose(path) => {
+                *CHOSEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
+            }
+        }
+    }
 }
 
 /// Something only the application can do.
@@ -86,6 +125,10 @@ pub(crate) enum Order {
     Away(Option<u64>),
     /// Milliseconds that the clock of this computer is said to be ahead.
     Clock(i64),
+    /// What somebody chooses in the menu of the icon.
+    Touch(app::desktop::Choice),
+    /// What they do with the latest notice.
+    Notice(String),
     Resize(Size),
     Quit,
 }
@@ -106,9 +149,46 @@ pub(crate) fn start() {
     });
 }
 
+/// What comes next while there is no window that could do it. Whatever needs one is left out.
+pub(crate) fn next_order() -> Option<Order> {
+    static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+
+    let mut until = UNTIL.lock().unwrap_or_else(PoisonError::into_inner);
+    if until.is_some_and(|until| Instant::now() < until) {
+        return None;
+    }
+    *until = None;
+    match steps_mut(VecDeque::pop_front)? {
+        Step::Order(order) => Some(order),
+        Step::Wait(duration) => {
+            *until = Some(Instant::now() + duration);
+            None
+        }
+        step => {
+            tracing::error!(?step, "there is no window for that");
+            None
+        }
+    }
+}
+
 /// So many pictures of the open conversation are here.
 pub(crate) fn count_pictures(count: usize) {
     PICTURES.store(count, Ordering::Relaxed);
+}
+
+/// What somebody has chosen in a dialog for files, if they were told to.
+pub(crate) fn chosen() -> Option<PathBuf> {
+    CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
+/// Whether nobody can see the windows, for all anybody knows.
+pub(crate) fn is_covered() -> bool {
+    IS_COVERED.load(Ordering::Relaxed)
+}
+
+/// Whether the next keys are chosen for something.
+pub(crate) fn catch_keys(is_catching: bool) {
+    IS_CATCHING.store(is_catching, Ordering::Relaxed);
 }
 
 /// Devices that only exist in memory. A test must neither listen to whoever is
@@ -117,6 +197,20 @@ pub(crate) fn hardware() -> Hardware {
     Hardware::Imagined {
         microphone: babble(0),
         speakers: Arc::new(|_| {}),
+    }
+}
+
+/// What somebody gets to hear whose connection is too weak.
+pub(crate) fn weak(is_twice: bool) -> lanlah_engine::Serving {
+    let shape = |bitrate| lanlah_engine::Shape {
+        bitrate,
+        packet: Duration::from_millis(40),
+    };
+    lanlah_engine::Serving {
+        voice: shape(24_000),
+        show: Some(shape(48_000)),
+        is_lighter: true,
+        is_twice,
     }
 }
 
@@ -220,6 +314,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             .map(|c| {
                 press(
                     Key::Character(c.to_string().into()),
+                    None,
                     Modifiers::empty(),
                     Some(c),
                 )
@@ -240,8 +335,10 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             let patience = Duration::from_millis(patience as u64);
             vec![Step::Pictures(count as usize, patience)]
         }
-        "slow" => vec![Step::Slow(rest.parse().ok()?)],
-        "count" => vec![Step::Count],
+        "slow" => vec![Step::Pretend(Pretence::Slow(rest.parse().ok()?))],
+        "count" => vec![Step::Pretend(Pretence::Count)],
+        "cover" => vec![Step::Pretend(Pretence::Cover(rest == "on"))],
+        "choose" => vec![Step::Pretend(Pretence::Choose(rest.into()))],
         "switch" => vec![Step::Switch],
         "windows" => vec![Step::Windows],
         "end" => vec![Step::End],
@@ -264,16 +361,24 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             vec![Step::Order(Order::Away(percent))]
         }
         "clock" => vec![Step::Order(Order::Clock(rest.parse().ok()?))],
+        "close" => vec![Step::Input(Event::Window(window::Event::CloseRequested))],
+        "touch" => {
+            let mut all = app::desktop::Choice::ALL.into_iter();
+            let (choice, _) = all.find(|(_, name)| *name == rest)?;
+            vec![Step::Order(Order::Touch(choice))]
+        }
+        "notice" => vec![Step::Order(Order::Notice(rest.to_owned()))],
         "quit" => vec![Step::Order(Order::Quit)],
         _ => return None,
     })
 }
 
-fn press(key: Key, modifiers: Modifiers, text: Option<char>) -> Step {
+fn press(key: Key, code: Option<Code>, modifiers: Modifiers, text: Option<char>) -> Step {
+    let unknown = Physical::Unidentified(NativeCode::Unidentified);
     Step::Input(Event::Keyboard(keyboard::Event::KeyPressed {
         modified_key: key.clone(),
         key,
-        physical_key: Physical::Unidentified(NativeCode::Unidentified),
+        physical_key: code.map_or(unknown, Physical::Code),
         location: Location::Standard,
         modifiers,
         text: text.map(|c| c.to_string().into()),
@@ -307,9 +412,34 @@ fn key(combination: &str) -> Option<Step> {
         "PageUp" => Named::PageUp,
         "PageDown" => Named::PageDown,
         "Tab" => Named::Tab,
-        character => return Some(press(Key::Character(character.into()), modifiers, None)),
+        "Space" => Named::Space,
+        "Menu" => Named::ContextMenu,
+        "F8" => Named::F8,
+        "F9" => Named::F9,
+        character => {
+            let code = (character == "m").then_some(Code::KeyM);
+            let key = Key::Character(character.into());
+            return Some(press(key, code, modifiers, None));
+        }
     };
-    Some(press(Key::Named(named), modifiers, None))
+    // Where they are on the keyboard only matters for those that somebody chooses.
+    let code = match named {
+        Named::F8 => Some(Code::F8),
+        Named::F9 => Some(Code::F9),
+        _ => None,
+    };
+    Some(press(Key::Named(named), code, modifiers, None))
+}
+
+/// Tells the application what it would have heard about real input.
+fn hear(input: Event, window: window::Id, shell: &mut Shell<'_, Message>) {
+    let is_catching = IS_CATCHING.load(Ordering::Relaxed);
+    if let Some(chord) = is_catching.then(|| app::keys::catch(&input)).flatten() {
+        shell.publish(Message::Keys(app::keys::Action::Caught(chord)));
+    }
+    if let Some(message) = app::listen(input, shell.event_status(), window) {
+        shell.publish(message);
+    }
 }
 
 /// Performs the orders on whatever it contains.
@@ -459,14 +589,8 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
                 shell.request_redraw();
                 return;
             }
-            Some(Step::Slow(times)) => {
-                motion::slow_down(times);
-                shell.request_redraw();
-                return;
-            }
-            Some(Step::Count) => {
-                let pictures = DRAWN.swap(0, Ordering::Relaxed);
-                tracing::info!(pictures, "drawn since the last time");
+            Some(Step::Pretend(pretence)) => {
+                pretence.begin();
                 shell.request_redraw();
                 return;
             }
@@ -489,9 +613,7 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         let mut messages = Vec::new();
         let mut inner = Shell::new(&mut messages);
         forward(&input, state.cursor(cursor), &mut inner);
-        if let Some(message) = app::listen(input, inner.event_status(), self.window) {
-            inner.publish(message);
-        }
+        hear(input, self.window, &mut inner);
         shell.merge(inner, |message| message);
         shell.request_redraw();
     }

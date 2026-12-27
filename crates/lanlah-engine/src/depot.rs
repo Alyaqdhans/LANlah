@@ -22,6 +22,7 @@ use std::time::Duration;
 use lanlah_files::{Origin, PackError, Progress, Stock, StockError, pack};
 use lanlah_net::Link;
 use lanlah_pictures::{Look, PictureError, Raw};
+use lanlah_seal::SealError;
 use lanlah_store::{Holding, Whereabouts};
 use lanlah_wire::file::{AttachmentId, Held};
 use lanlah_wire::id::{BlobHash, PeerId};
@@ -37,7 +38,7 @@ pub(crate) use self::ledger::{Course, Ledger};
 pub(crate) use self::rack::{Kind, Rack, text_of};
 
 use self::haul::{Haul, Job, Meter, Order};
-use crate::settings;
+use crate::{LuggageError, settings};
 
 /// Files that LANlah keeps by itself are fetched so many at a time.
 const KEPT_AT_ONCE: usize = 6;
@@ -83,6 +84,15 @@ impl From<StockError> for FileTrouble {
             StockError::TooLarge => Self::TooLarge,
             StockError::Missing => Self::Gone,
             StockError::Changed | StockError::Damaged => Self::Changed,
+            other => Self::Disk(other.to_string()),
+        }
+    }
+}
+
+impl From<LuggageError> for FileTrouble {
+    fn from(error: LuggageError) -> Self {
+        match error {
+            LuggageError::Seal(SealError::File(error)) => StockError::from(error).into(),
             other => Self::Disk(other.to_string()),
         }
     }
@@ -134,6 +144,8 @@ pub(crate) enum Report {
     Found(BlobHash),
     /// Something was copied for the user, or could not be.
     Copied(PathBuf, Result<(), FileTrouble>),
+    /// Everything was packed for another computer, or could not be.
+    TakenAlong(PathBuf, Result<(), FileTrouble>),
 }
 
 /// Something that is ready to be sent.

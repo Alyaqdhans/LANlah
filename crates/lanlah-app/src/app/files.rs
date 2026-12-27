@@ -1,6 +1,7 @@
 //! Files that are sent and received.
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -394,7 +395,7 @@ impl App {
             }
             Action::Reveal(of) => {
                 if let Some(path) = self.files.path(of).map(Path::to_owned) {
-                    return outside(move || opener::reveal(path));
+                    return outside(move || show(&path));
                 }
             }
             Action::Details(of) => {
@@ -445,13 +446,18 @@ impl App {
     /// Whether the details of something are shown. Those of pictures only are if the user
     /// wants to see them.
     pub(crate) fn shows_details(&self, of: AttachmentId, is_picture: bool) -> bool {
-        let is_usual = self.settings.files.details && !is_picture;
+        let is_usual = self.opens_files() && !is_picture;
         is_usual != self.files.turned.contains(&of)
+    }
+
+    /// Whether the details of files are open from the start.
+    fn opens_files(&self) -> bool {
+        self.settings.files.details || self.settings.appearance.details
     }
 
     /// Tells the engine whose details are shown, if that has changed.
     pub(super) fn follow_details(&mut self) {
-        let is_any = self.settings.files.details || !self.files.turned.is_empty();
+        let is_any = self.opens_files() || !self.files.turned.is_empty();
         let posts = self.current().filter(|_| is_any);
         let posts = posts.map_or(&[][..], |chat| &chat.posts);
         let files = posts.iter().flat_map(|post| {
@@ -696,6 +702,20 @@ fn outside(work: impl FnOnce() -> Result<(), opener::OpenError> + Send + 'static
         }
         Message::Opened(failure.is_none())
     })
+}
+
+/// Shows where a file lies. Not everybody can point at it, but its folder always opens.
+fn show(path: &Path) -> Result<(), opener::OpenError> {
+    let Err(error) = lanlah_desktop::reveal(path) else {
+        return Ok(());
+    };
+    match path.parent() {
+        Some(folder) if error.kind() != io::ErrorKind::NotFound => {
+            tracing::debug!(%error, "only the folder is shown");
+            opener::open(folder)
+        }
+        _ => Err(opener::OpenError::Io(error)),
+    }
 }
 
 /// Opens a link, file or folder with whatever the system uses for it.

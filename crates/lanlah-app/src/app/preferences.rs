@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 
 use lanlah_engine::settings::{
-    Activation, Adapter, Appearance, Backend, Clock, Density, Fetch, Focus, Key, Language, Noise,
-    Settings, Sheet, Theme, Wire,
+    Activation, Adapter, Appearance, Backend, Chord, Clock, Density, Fetch, Focus, Language, Noise,
+    Settings, Sheet, Theme, Wire, Wording,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
 
 use super::dialog::is_address;
+use super::keys::Act;
 use crate::render::Gpu;
 use crate::ui::field::Draft;
 use crate::ui::i18n::Phrase;
@@ -20,26 +21,32 @@ pub(crate) enum Page {
     Profile,
     Appearance,
     Chat,
+    Notices,
     Files,
     Voice,
     Show,
+    Keys,
     Graphics,
     Network,
     Storage,
+    Desktop,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
+        Self::Notices,
         Self::Files,
         Self::Voice,
         Self::Show,
+        Self::Keys,
         Self::Graphics,
         Self::Network,
         Self::Storage,
+        Self::Desktop,
         Self::About,
     ];
 
@@ -48,12 +55,15 @@ impl Page {
             Self::Profile => Phrase::PageProfile,
             Self::Appearance => Phrase::PageAppearance,
             Self::Chat => Phrase::PageChat,
+            Self::Notices => Phrase::PageNotices,
             Self::Files => Phrase::TrafficFiles,
             Self::Voice => Phrase::PageVoice,
             Self::Show => Phrase::PageShow,
+            Self::Keys => Phrase::PageKeys,
             Self::Graphics => Phrase::PageGraphics,
             Self::Network => Phrase::PageNetwork,
             Self::Storage => Phrase::PageStorage,
+            Self::Desktop => Phrase::PageDesktop,
             Self::About => Phrase::PageAbout,
         }
     }
@@ -84,6 +94,8 @@ pub(crate) enum Action {
     AdaptersFound(Vec<Gpu>),
     AddAddress,
     SavePorts,
+    /// Shows what a notice looks like.
+    TryNotice,
 }
 
 /// A setting gets another value.
@@ -101,6 +113,22 @@ pub(crate) enum Change {
     ReadReceipts(bool),
     TypingNotices(bool),
     Controls(bool),
+    NoticeMessages(bool),
+    NoticeCalls(bool),
+    NoticeVoices(bool),
+    NoticeOthers(bool),
+    NoticeSound(bool),
+    Wording(Wording),
+    /// Whether everything goes on when the window is closed.
+    Stays(bool),
+    Icon(bool),
+    /// Whether LANlah starts together with the computer. Only the system remembers that.
+    Autostart(bool),
+    StartHidden(bool),
+    /// Whether to tell the user that somebody has a newer version.
+    VersionsNearby(bool),
+    /// Whether to ask the project for the newest one.
+    VersionsOnline(bool),
     Microphone(Option<String>),
     Speakers(Option<String>),
     /// In percent.
@@ -110,12 +138,14 @@ pub(crate) enum Change {
     Activation(Activation),
     /// In decibels, or `None` to recognise voices.
     Threshold(Option<i8>),
-    TalkKey(Key),
+    /// The keys for something, or none.
+    Keys(Act, Option<Chord>),
     Echo(bool),
     Noise(Noise),
     EvenVoice(bool),
     /// In kilobits per second.
     Bitrate(u16),
+    AdaptVoice(bool),
     /// In milliseconds.
     Packet(u8),
     /// In milliseconds, or `None` for as little as possible.
@@ -129,6 +159,7 @@ pub(crate) enum Change {
     ShowPointer(bool),
     ShowSound(bool),
     ShowSoundBitrate(u16),
+    PauseUnseen(bool),
     /// In mebibytes.
     FileRoom(u32),
     /// In mebibytes.
@@ -149,6 +180,8 @@ pub(crate) enum Change {
     Download(u16),
     /// Whether the details of files are open from the start.
     Details(bool),
+    /// Whether everything technical is open from the start.
+    Everything(bool),
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
@@ -174,17 +207,30 @@ impl Change {
             Self::ReadReceipts(on) => settings.chat.read_receipts = on,
             Self::TypingNotices(on) => settings.chat.typing_notices = on,
             Self::Controls(on) => settings.chat.controls = on,
+            Self::NoticeMessages(on) => settings.notices.messages = on,
+            Self::NoticeCalls(on) => settings.notices.calls = on,
+            Self::NoticeVoices(on) => settings.notices.voices = on,
+            Self::NoticeOthers(on) => settings.notices.others = on,
+            Self::NoticeSound(on) => settings.notices.sound = on,
+            Self::Wording(wording) => settings.notices.wording = wording,
+            Self::Stays(stays) => settings.desktop.stays = Some(stays),
+            Self::Icon(on) => settings.desktop.icon = on,
+            Self::Autostart(_) => {}
+            Self::StartHidden(on) => settings.desktop.hidden = on,
+            Self::VersionsNearby(on) => settings.versions.nearby = on,
+            Self::VersionsOnline(on) => settings.versions.online = on,
             Self::Microphone(device) => settings.voice.microphone = device,
             Self::Speakers(device) => settings.voice.speakers = device,
             Self::Gain(percent) => settings.voice.gain = percent,
             Self::Volume(percent) => settings.voice.volume = percent,
             Self::Activation(activation) => settings.voice.activation = activation,
             Self::Threshold(threshold) => settings.voice.threshold = threshold,
-            Self::TalkKey(key) => settings.voice.key = key,
+            Self::Keys(act, chord) => act.choose(settings, chord),
             Self::Echo(on) => settings.voice.echo = on,
-            Self::Noise(noise) => settings.voice.noise = noise,
+            Self::Noise(noise) => settings.voice.set_noise(noise),
             Self::EvenVoice(on) => settings.voice.level = on,
             Self::Bitrate(kilobits) => settings.voice.bitrate = kilobits,
+            Self::AdaptVoice(on) => settings.voice.adapts = on,
             Self::Packet(milliseconds) => settings.voice.packet = milliseconds,
             Self::Buffer(milliseconds) => settings.voice.buffer = milliseconds,
             Self::ShowFocus(focus) => settings.show.focus = focus,
@@ -194,6 +240,7 @@ impl Change {
             Self::ShowPointer(on) => settings.show.pointer = on,
             Self::ShowSound(on) => settings.show.sound = on,
             Self::ShowSoundBitrate(kilobits) => settings.show.sound_bitrate = kilobits,
+            Self::PauseUnseen(on) => settings.show.pause_unseen = on,
             Self::FileRoom(mebibytes) => settings.files.room = mebibytes,
             Self::Large(mebibytes) => settings.files.large = mebibytes,
             Self::LargeRoom(mebibytes) => settings.files.large_room = mebibytes,
@@ -205,6 +252,7 @@ impl Change {
             Self::Upload(megabits) => settings.files.upload = megabits,
             Self::Download(megabits) => settings.files.download = megabits,
             Self::Details(on) => settings.files.details = on,
+            Self::Everything(on) => settings.appearance.details = on,
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,

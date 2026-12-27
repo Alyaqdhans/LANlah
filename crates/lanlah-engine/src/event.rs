@@ -1,14 +1,14 @@
 //! What the engine tells an interface.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lanlah_audio::{Devices, Level, Reception, Side, Trouble};
+use lanlah_audio::{Devices, Effort, Level, Reception, Side, Trouble};
 use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{
-    Audit, Chain, Conversation, Entry, Keep, PeerPreferences, PeerRecord, Proposal, Rules,
+    Audit, Chain, Conversation, Entry, Keep, Origin, PeerPreferences, PeerRecord, Proposal, Rules,
     Standing, Usage, Version, Whereabouts,
 };
 use lanlah_wire::clock::Clock;
@@ -17,7 +17,7 @@ use lanlah_wire::file::{AttachmentId, Held};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
 
-use crate::{FileTrouble, Part, Progress, Shows, VideoError, Voices, Way};
+use crate::{FileTrouble, Part, Progress, Serving, Shows, VideoError, Voices, Way};
 
 /// How somebody is connected.
 #[derive(Clone, Debug)]
@@ -293,6 +293,9 @@ pub enum Notice {
     /// The clock of somebody is so many milliseconds ahead of that of this computer, and nobody
     /// can say which of them is right.
     ClocksDiffer(PeerId, i64),
+    /// LANlah is running with the identity of the user on another computer as well, which has
+    /// this address. The others only find one of them at a time.
+    Twin(IpAddr),
 }
 
 /// Something changed.
@@ -367,6 +370,8 @@ pub enum Event {
     Audited(ConversationId, Audit),
     /// What a message has said until now, oldest first.
     Versions(OpId, Vec<Version>),
+    /// Where a message comes from, and what holds it in its place.
+    Origin(Box<Origin>),
     /// How much room everything takes.
     Stored(Box<Stored>),
     /// Somebody is writing.
@@ -387,6 +392,11 @@ pub enum Event {
     },
     /// How well the voices of others arrive, once per second.
     Receptions(Vec<(PeerId, Reception)>),
+    /// What it takes at the moment to remove everything from the own voice that does not belong
+    /// to it.
+    Effort(Effort),
+    /// What everybody in the same voice gets to hear from the user, whenever that changes.
+    Servings(Vec<(PeerId, Serving)>),
     /// The microphones and speakers of this computer.
     Devices(Devices),
     /// A microphone or speakers do not work, or work again.

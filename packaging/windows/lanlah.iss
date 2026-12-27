@@ -42,8 +42,9 @@ WizardStyle=modern dynamic
 ShowLanguageDialog=auto
 Compression=lzma2/ultra64
 SolidCompression=yes
+; A LANlah that runs says goodbye, and is there again after an update.
 CloseApplications=yes
-RestartApplications=no
+RestartApplications=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -80,6 +81,51 @@ Filename: "{app}\lanlah.exe"; Description: "{cm:LaunchProgram,LANlah}"; Flags: n
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LANlah"" program=""{app}\lanlah.exe"""; Flags: runhidden; RunOnceId: "Firewall"; Check: IsAdminInstallMode
 
 [Code]
+function RmStartSession(var Session: Cardinal; Flags: Cardinal; Key: String): Cardinal;
+  external 'RmStartSession@rstrtmgr.dll stdcall uninstallonly';
+function RmRegisterResources(Session, FileCount: Cardinal; var FileName: String;
+  ProgramCount, Programs, ServiceCount, Services: Cardinal): Cardinal;
+  external 'RmRegisterResources@rstrtmgr.dll stdcall uninstallonly';
+function RmShutdown(Session, Flags, Progress: Cardinal): Cardinal;
+  external 'RmShutdown@rstrtmgr.dll stdcall uninstallonly';
+function RmEndSession(Session: Cardinal): Cardinal;
+  external 'RmEndSession@rstrtmgr.dll stdcall uninstallonly';
+
+// A setup can end programs that use its files, but its uninstaller cannot. So this asks Windows
+// for the same thing. Without it, a LANlah that runs would keep its file until the next start of
+// the computer.
+function EndPrograms(FileName: String): Boolean;
+var
+  Session: Cardinal;
+begin
+  Result := False;
+  // The key has 32 letters and a zero at its end.
+  if RmStartSession(Session, 0, StringOfChar(' ', 33)) <> 0 then
+    exit;
+  if RmRegisterResources(Session, 1, FileName, 0, 0, 0, 0) = 0 then
+    // 1 also ends those that do not answer within half a minute.
+    Result := RmShutdown(Session, 1, 0) = 0;
+  RmEndSession(Session);
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  FileName: String;
+  Tries, Code: Integer;
+begin
+  if Step <> usUninstall then
+    exit;
+  FileName := ExpandConstant('{app}\lanlah.exe');
+  // Windows itself may look into the file for a moment, and as long as it does, nobody is ended.
+  for Tries := 1 to 20 do
+  begin
+    if EndPrograms(FileName) then
+      break;
+    Sleep(500);
+  end;
+  Exec(FileName, '--unregister', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 // Nobody should end up with LANlah twice.
 function InitializeSetup: Boolean;
 begin

@@ -18,6 +18,7 @@ use crate::capture::{self, Capture, Target};
 use crate::codec::{self, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::fidelity::{Fidelity, Tailor};
 use crate::format::{Format, Formats};
+use crate::making::Makings;
 use crate::mood::Mood;
 use crate::pace::Pace;
 use crate::picture::Size;
@@ -95,6 +96,7 @@ type Report = Arc<dyn Fn(StudioEvent) + Send + Sync>;
 pub struct Studio {
     inbox: Sender<Message>,
     most: Arc<AtomicU32>,
+    makings: Makings,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -112,6 +114,8 @@ impl Studio {
         let (inbox, messages) = mpsc::channel();
         let most = Arc::new(AtomicU32::new(fidelity.bits.unwrap_or(ANYTHING)));
         let limit = Arc::clone(&most);
+        let makings = Makings::default();
+        let own = makings.clone();
         let thread = thread::Builder::new()
             .name("studio".to_owned())
             .spawn(move || {
@@ -122,6 +126,7 @@ impl Studio {
                     inbox: messages,
                     report: Arc::new(report),
                     most: limit,
+                    makings: own,
                     capture: None,
                     layers: [None, None],
                     mood: Mood::default(),
@@ -135,6 +140,7 @@ impl Studio {
         Ok(Self {
             inbox,
             most,
+            makings,
             thread: Some(thread),
         })
     }
@@ -148,6 +154,12 @@ impl Studio {
     #[must_use]
     pub fn most(&self) -> u32 {
         self.most.load(Ordering::Relaxed)
+    }
+
+    /// How the show is being made, now and later.
+    #[must_use]
+    pub fn makings(&self) -> Makings {
+        self.makings.clone()
     }
 
     /// Changes how good it should be.
@@ -201,6 +213,7 @@ struct Worker {
     report: Report,
     /// How many bits per second make sense.
     most: Arc<AtomicU32>,
+    makings: Makings,
     capture: Option<Box<dyn Capture>>,
     layers: [Option<Layer>; LAYERS],
     mood: Mood,
@@ -279,7 +292,10 @@ impl Worker {
                             share: 0.0,
                         });
                     }
-                    (_, None) => *layer = None,
+                    (_, None) => {
+                        *layer = None;
+                        self.makings.clear(*number);
+                    }
                 }
             }
             Message::Refresh(number) => {
@@ -339,9 +355,19 @@ impl Worker {
             }
             let begin = Instant::now();
             let time = (now - self.start).as_micros() as u64;
+            let desk = Desk {
+                layer: number,
+                start: self.start,
+                report: &self.report,
+                makings: &self.makings,
+            };
             let result = layer
-                .adapt(recipe, has_help, number, self.start, &self.report)
+                .adapt(recipe, has_help, desk)
                 .and_then(|()| layer.encode(image, time));
+            let maker = layer.encoder.as_ref().and_then(|encoder| encoder.maker());
+            if let Some(maker) = maker {
+                self.makings.employ(number, maker, layer.recipe.bits);
+            }
             match result {
                 Ok(true) => {}
                 // Nothing may stay the way it was because of that.
@@ -361,6 +387,16 @@ impl Worker {
     }
 }
 
+/// Where encoded pictures go.
+#[derive(Clone, Copy)]
+struct Desk<'a> {
+    layer: usize,
+    /// When the show has begun.
+    start: Instant,
+    report: &'a Report,
+    makings: &'a Makings,
+}
+
 impl Layer {
     /// Returns whether there was time for the picture.
     fn encode(&mut self, image: Image<'_>, time: u64) -> Result<bool, VideoError> {
@@ -375,14 +411,8 @@ impl Layer {
     }
 
     /// Makes sure that there is an encoder for the recipe.
-    fn adapt(
-        &mut self,
-        recipe: Recipe,
-        has_help: bool,
-        layer: usize,
-        start: Instant,
-        report: &Report,
-    ) -> Result<(), VideoError> {
+    fn adapt(&mut self, recipe: Recipe, has_help: bool, desk: Desk<'_>) -> Result<(), VideoError> {
+        let Desk { layer, start, .. } = desk;
         let rate = self.pace.step(Instant::now(), recipe.rate);
         let share = recipe.bits as f32 / rate;
         let bits = self.recipe.bits;
@@ -411,7 +441,8 @@ impl Layer {
         // The old one has to say everything before the new one begins.
         self.encoder = None;
         self.formats = self.order.formats;
-        let (number, report) = (Arc::clone(&self.number), Arc::clone(report));
+        let (number, report) = (Arc::clone(&self.number), Arc::clone(desk.report));
+        let makings = desk.makings.clone();
         let bytes = self.audit.begin();
         let outlet: Outlet = Arc::new(move |encoded| {
             let Encoded {
@@ -421,13 +452,15 @@ impl Layer {
                 time,
             } = encoded;
             let time = Duration::from_micros(time);
+            let spent = start.elapsed().saturating_sub(time);
             bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
+            makings.note(layer, recipe.size, format, data.len(), spent);
             report(StudioEvent::Shot(Shot {
                 layer,
                 number: number.fetch_add(1, Ordering::Relaxed),
                 is_start,
                 time,
-                spent: start.elapsed().saturating_sub(time),
+                spent,
                 size: recipe.size,
                 format,
                 data,

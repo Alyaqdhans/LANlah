@@ -24,6 +24,7 @@ use objc2_video_toolbox::{
 use super::surface::Surface;
 use crate::codec::{Decode, VideoError};
 use crate::format::Format;
+use crate::making::Maker;
 use crate::picture::{Colours, Planes, Pool, Size};
 use crate::units::{add_measured, units};
 
@@ -98,6 +99,10 @@ impl Decoder {
 }
 
 impl Decode for Decoder {
+    fn maker(&self) -> Maker {
+        Maker::Adapter("VideoToolbox".into())
+    }
+
     fn decode(
         &mut self,
         data: &[u8],

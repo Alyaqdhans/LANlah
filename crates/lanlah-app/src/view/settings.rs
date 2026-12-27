@@ -14,10 +14,13 @@ use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
 use super::{
-    HEAD, INDENT, field, filing, is_narrow, keeping, menus, network_label, showing, sound,
+    HEAD, INDENT, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
+    network_label, showing, sound,
 };
+use crate::app::news::Answer;
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
-use crate::app::{App, FieldName, Menu, Message};
+use crate::app::{App, FieldName, Menu, Message, moving};
+use crate::releases;
 use crate::render::{self, Gpu, GpuKind};
 use crate::ui::block::HEIGHT;
 use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word};
@@ -134,12 +137,15 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Profile => profile(app),
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
+        Page::Notices => desktop::notices(app),
         Page::Files => filing::page(app),
         Page::Voice => sound::page(app),
         Page::Show => showing::page(app),
+        Page::Keys => keys::page(app),
         Page::Graphics => graphics(app),
         Page::Network => network(app, form),
         Page::Storage => keeping::page(app),
+        Page::Desktop => desktop::desktop(app),
         Page::About => about(app),
     };
     let sections = Column::with_children(sections).max_width(720.0);
@@ -318,6 +324,28 @@ fn profile(app: &App) -> Sections<'_> {
         labelled(ui, Phrase::AboutYou, about),
         heading(ui, Phrase::YourId, Some(Phrase::YourIdHint)),
         id.into(),
+        heading(
+            ui,
+            Phrase::AnotherComputer,
+            Some(Phrase::AnotherComputerHint),
+        ),
+        ui.row([
+            word(
+                ui,
+                ui.say(Phrase::TakeAlong),
+                Some(Message::Moving(moving::Action::Pack)),
+            )
+            .into(),
+            word(
+                ui,
+                ui.say(Phrase::BringAlong),
+                Some(Message::Moving(moving::Action::Look)),
+            )
+            .into(),
+            gap(),
+        ])
+        .spacing(26.0)
+        .into(),
     ]
 }
 
@@ -387,6 +415,13 @@ fn appearance(app: &App) -> Sections<'_> {
             Some(Phrase::MotionHint),
             look.motion,
             Change::Motion,
+        ),
+        toggle(
+            ui,
+            Phrase::Everything,
+            Some(Phrase::EverythingHint),
+            look.details,
+            Change::Everything,
         ),
     ]
 }
@@ -826,9 +861,87 @@ fn about(app: &App) -> Sections<'_> {
         row(Phrase::SourceCode, REPOSITORY.to_owned(), source),
     ];
     sections.extend(licenses);
+    sections.extend(versions(app));
+    sections.extend(moment(app));
     sections.push(heading(ui, Phrase::Thanks, None));
     sections.push(ui.paragraph(CREDITS, size::SMALL, colors.muted).into());
     sections
+}
+
+/// Whether there is a newer version, and who may say so.
+fn versions(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let versions = &app.settings.versions;
+    let mut sections = vec![heading(ui, Phrase::NewVersions, None)];
+    if let Some(news) = app.news() {
+        let place = Message::OpenLink(releases::PLACE.to_owned());
+        let see = word(ui, ui.say(Phrase::SeeNews), Some(place));
+        let texts = texts(ui, &app.describe_news(news), None);
+        sections.push(spaced(ui.row([texts, see.into()]).spacing(24.0)));
+    }
+    let answer = match app.news.answer {
+        Answer::Newest(_) if app.news().is_none() => Phrase::IsNewest,
+        Answer::Silence => Phrase::GithubIsSilent,
+        _ => Phrase::VersionsOnlineHint,
+    };
+    sections.extend([
+        toggle(
+            ui,
+            Phrase::VersionsNearby,
+            Some(Phrase::VersionsNearbyHint),
+            versions.nearby,
+            Change::VersionsNearby,
+        ),
+        toggle(
+            ui,
+            Phrase::VersionsOnline,
+            Some(answer),
+            versions.online,
+            Change::VersionsOnline,
+        ),
+    ]);
+    sections
+}
+
+/// How much of the processor and of the memory LANlah needs, once that is known.
+pub(super) fn load(app: &App) -> Option<String> {
+    let share = f64::from(app.load.share()?) * 100.0;
+    let memory = i18n::bytes(app.load.memory()?);
+    let share = i18n::isolate(&format!("{share:.1} %"));
+    Some(format!("{share} · {memory}"))
+}
+
+/// What LANlah takes from this computer at the moment.
+fn moment(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let row = |title: Phrase, value: String| {
+        let title = Line::new(ui.say(title)).fill(ui.start());
+        let value = Line::new(value).color(ui.colors.muted);
+        let row = ui.row([title.into(), value.into()]).spacing(24.0);
+        Element::from(row.height(32.0))
+    };
+    let unknown = || "…".to_owned();
+    let share = app.load.share().map(|share| f64::from(share) * 100.0);
+    let share = share.map(|share| i18n::isolate(&format!("{share:.1} %")));
+    let (up, down) = app.traffic();
+    let connected = app.people.values();
+    let connected = connected.filter(|person| person.connection.is_some());
+    let connected = i18n::number(connected.count() as u64);
+    vec![
+        heading(ui, Phrase::Takes, Some(Phrase::TakesHint)),
+        row(Phrase::TakesProcessor, share.unwrap_or_else(unknown)),
+        row(
+            Phrase::TakesMemory,
+            app.load.memory().map_or_else(unknown, i18n::bytes),
+        ),
+        row(Phrase::YouSend, connections::speed(up)),
+        row(Phrase::YouReceive, connections::speed(down)),
+        row(Phrase::Connections, connected),
+        row(
+            Phrase::RunningFor,
+            i18n::duration(app.load.time().as_secs()),
+        ),
+    ]
 }
 
 /// What the packages call the file with the licenses of everything that LANlah is made
@@ -854,4 +967,4 @@ fn licenses() -> Option<&'static PathBuf> {
 /// What others have made. Twemoji asks to be mentioned, the rest deserves it.
 const CREDITS: &str = "\u{2066}IBM Plex (IBM), Kufam (Wael Morcos, Artur Schmal), Noto Emoji \
      (Google), Twemoji (jdecked and contributors, CC BY 4.0), Lucide, iced, wgpu, quinn, SQLite, \
-     Opus, WebRTC, libaom, rav1d, Rust\u{2069}";
+     Opus, WebRTC, DPDFNet (Ceva), libaom, rav1d, Rust\u{2069}";

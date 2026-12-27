@@ -216,5 +216,12 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             None,
             segmented(ui, sound_bitrates),
         ),
+        toggle(
+            ui,
+            Phrase::PauseUnseen,
+            Some(Phrase::PauseUnseenHint),
+            show.pause_unseen,
+            Change::PauseUnseen,
+        ),
     ]
 }

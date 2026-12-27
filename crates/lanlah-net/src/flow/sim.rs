@@ -21,7 +21,10 @@ use quinn_proto::{
     Event, ServerConfig, StreamEvent, StreamId, Transmit, TransportConfig,
 };
 
-use super::{Backlog, Cut, Director, Gauge, LAYERS, Meter, Place, Urgency, View};
+use super::{
+    Backlog, Cut, Director, Ear, Gauge, Hearing, LAYERS, LOOK, Meter, Place, STEPS, Urgency, View,
+    conduct, need,
+};
 use crate::tls;
 
 /// Time between two packets of a voice.
@@ -30,6 +33,12 @@ const VOICE: Duration = Duration::from_millis(20);
 const VOICE_SIZE: usize = 172;
 /// Size of a packet of the sound of a stream: 128 kbit/s.
 const SOUND_SIZE: usize = 332;
+/// Bits per second and milliseconds of a voice that adapts to everybody who hears it, for
+/// every step, and of what is heard next to a stream.
+const VOICES: [(u32, u64); STEPS] = [(64_000, 20), (64_000, 20), (24_000, 40), (12_000, 60)];
+const SOUNDS: [(u32, u64); STEPS] = [(128_000, 20), (48_000, 40), (48_000, 40), (24_000, 60)];
+/// What is needed to place a piece of a sound.
+const LABEL: usize = 12;
 /// How often the director of a stream looks at everybody who watches.
 const REHEARSAL: Duration = Duration::from_millis(100);
 /// Time between two pictures of a video.
@@ -95,6 +104,10 @@ pub(super) enum Load {
     Voice,
     /// What is heard next to a stream.
     Sound,
+    /// A voice that adapts to everybody who hears it.
+    Talk,
+    /// The same for what is heard next to a stream.
+    Music,
     /// A video of this many megabits per second.
     Video(f64),
     /// The pictures of a stream that adapts to everybody who watches it.
@@ -192,6 +205,8 @@ enum What {
     Picture(usize),
     /// Somebody looks at everybody who watches a stream.
     Rehearsal(usize),
+    /// Somebody looks at everybody who hears them.
+    Look(usize),
 }
 
 struct Entry {
@@ -258,6 +273,22 @@ struct Show {
     number: u32,
 }
 
+/// Somebody who talks to several others.
+struct Talk {
+    from: usize,
+    listeners: Vec<Listener>,
+}
+
+/// Somebody who hears somebody else.
+struct Listener {
+    voice: usize,
+    /// What they hear next to a stream.
+    sound: Option<usize>,
+    ear: Ear,
+    /// When they got something else, and what.
+    steps: Vec<(Instant, usize)>,
+}
+
 /// A network in which time is simulated.
 pub(super) struct Net {
     start: Instant,
@@ -270,6 +301,7 @@ pub(super) struct Net {
     /// Those of which a piece was handed over completely.
     done: Vec<usize>,
     shows: Vec<Show>,
+    talks: Vec<Talk>,
     random: Random,
     since: Instant,
 }
@@ -287,6 +319,7 @@ impl Net {
             flows: Vec::new(),
             done: Vec::new(),
             shows: Vec::new(),
+            talks: Vec::new(),
             random: Random(seed()),
             since: start,
         }
@@ -332,6 +365,11 @@ impl Net {
             peers: BTreeMap::new(),
         });
         self.hosts.len() - 1
+    }
+
+    /// How many computers there are.
+    pub(super) const fn count(&self) -> usize {
+        self.hosts.len()
     }
 
     fn address(host: usize) -> SocketAddr {
@@ -433,6 +471,59 @@ impl Net {
         self.shows[show].seats.push((flow, place));
         self.direct(show);
         flow
+    }
+
+    /// Somebody talks to others, with a voice that adapts to every one of them. Returns the
+    /// ways to them.
+    pub(super) fn talk(&mut self, from: usize, to: &[usize]) -> Vec<usize> {
+        let voices = to.iter().map(|to| self.send(from, *to, Load::Talk));
+        let voices: Vec<_> = voices.collect();
+        let listeners = voices.iter().map(|voice| Listener {
+            voice: *voice,
+            sound: None,
+            ear: Ear::new(self.now),
+            steps: vec![(self.now, 0)],
+        });
+        let listeners = listeners.collect();
+        self.plan(self.now + LOOK, What::Look(self.talks.len()));
+        self.talks.push(Talk { from, listeners });
+        voices
+    }
+
+    /// What somebody shows can be heard by everybody who hears their voice. Returns the ways
+    /// to them.
+    pub(super) fn music(&mut self, talk: usize) -> Vec<usize> {
+        let from = self.talks[talk].from;
+        let voices: Vec<_> = self.talks[talk].listeners.iter().map(|l| l.voice).collect();
+        let to: Vec<_> = voices.iter().map(|voice| self.flows[*voice].to).collect();
+        let sounds = to.iter().map(|to| self.send(from, *to, Load::Music));
+        let sounds: Vec<_> = sounds.collect();
+        for (listener, sound) in self.talks[talk].listeners.iter_mut().zip(&sounds) {
+            listener.sound = Some(*sound);
+        }
+        sounds
+    }
+
+    fn listener(&self, flow: usize) -> &Listener {
+        let mut listeners = self.talks.iter().flat_map(|talk| &talk.listeners);
+        let is_way = |listener: &&Listener| listener.voice == flow || listener.sound == Some(flow);
+        listeners.find(is_way).expect("it adapts")
+    }
+
+    /// For how many seconds the sound that is sent on this way had every weight, and how
+    /// often it changed, since everything was forgotten.
+    pub(super) fn steps(&self, flow: usize) -> ([f64; STEPS], usize) {
+        let steps = &self.listener(flow).steps;
+        let mut times = [0.0; STEPS];
+        let mut changes = 0;
+        for (place, (begin, step)) in steps.iter().enumerate() {
+            let end = steps.get(place + 1).map_or(self.now, |(time, _)| *time);
+            times[*step] += end
+                .saturating_duration_since(self.since.max(*begin))
+                .as_secs_f64();
+            changes += usize::from(place > 0 && *begin >= self.since);
+        }
+        (times, changes)
     }
 
     /// The layer whose pictures are sent on this way.
@@ -563,6 +654,10 @@ impl Net {
                 self.direct(show);
                 self.plan(self.now + REHEARSAL, What::Rehearsal(show));
             }
+            What::Look(talk) => {
+                self.look(talk);
+                self.plan(self.now + LOOK, What::Look(talk));
+            }
         }
     }
 
@@ -666,6 +761,13 @@ impl Net {
     fn turn(&mut self, number: usize) {
         let head = self.head(number);
         let Flow { from, to, load, .. } = self.flows[number];
+        let (step, is_doubled) = match load {
+            Load::Talk | Load::Music => {
+                let ear = self.listener(number).ear;
+                (ear.step(), ear.is_doubled())
+            }
+            _ => (0, false),
+        };
         let handle = self.handle(from, to).expect("they are connected");
         let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
         let flow = &mut self.flows[number];
@@ -680,6 +782,24 @@ impl Net {
                     .send(data.into(), true)
                     .expect("voices fit into a packet");
                 self.plan(self.now + VOICE, What::Turn(number));
+            }
+            Load::Talk | Load::Music => {
+                let steps = if matches!(load, Load::Talk) {
+                    VOICES
+                } else {
+                    SOUNDS
+                };
+                let (bits, milliseconds) = steps[step];
+                let size = u64::from(bits) * milliseconds / 8000 * (1 + u64::from(is_doubled));
+                let mut data = head.to_vec();
+                data.resize(size as usize + LABEL, 0);
+                flow.sent += 1;
+                peer.connection
+                    .datagrams()
+                    .send(data.into(), true)
+                    .expect("sounds fit into a packet");
+                let wait = Duration::from_millis(milliseconds);
+                self.plan(self.now + wait, What::Turn(number));
             }
             Load::Video(rate) => {
                 flow.sent += 1;
@@ -717,6 +837,46 @@ impl Net {
             }
         }
         self.drive(from, handle);
+    }
+
+    /// Looks at everybody who hears somebody, and decides what they get.
+    fn look(&mut self, number: usize) {
+        let now = self.now;
+        let from = self.talks[number].from;
+        let mut listeners = std::mem::take(&mut self.talks[number].listeners);
+        let hearings = listeners.iter().map(|listener| {
+            let handle = self.handle(from, self.flows[listener.voice].to);
+            let handle = handle.expect("they are connected");
+            let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
+            let path = peer.connection.stats().path;
+            let load = |steps: [(u32, u64); STEPS]| {
+                steps.map(|(bits, length)| need(bits, Duration::from_millis(length)))
+            };
+            let mut needs = load(VOICES);
+            if listener.sound.is_some() {
+                for (need, sound) in needs.iter_mut().zip(load(SOUNDS)) {
+                    *need += sound;
+                }
+            }
+            Hearing {
+                needs,
+                round_trip: path.rtt,
+                sent: path.sent_packets,
+                lost: path.lost_packets,
+                rate: peer.meter.as_ref().and_then(|m| m.gauge().limit(now)),
+                is_active: true,
+            }
+        });
+        let hearings: Vec<_> = hearings.collect();
+        let ears = listeners.iter_mut().map(|listener| &mut listener.ear);
+        conduct(now, &mut ears.zip(hearings).collect::<Vec<_>>());
+        for listener in &mut listeners {
+            let step = listener.ear.step();
+            if listener.steps.last().is_some_and(|(_, last)| *last != step) {
+                listener.steps.push((now, step));
+            }
+        }
+        self.talks[number].listeners = listeners;
     }
 
     /// Looks at everybody who watches a stream, and decides what they get.

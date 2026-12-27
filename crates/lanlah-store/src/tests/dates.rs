@@ -145,7 +145,7 @@ fn whoever_comes_later_sees_when_it_was_at_the_latest() {
     ];
     for (person, order) in late.iter_mut().zip(orders) {
         for (op, says_more) in order {
-            let outcome = person.store.insert(op).unwrap();
+            let outcome = person.store.insert(op, None).unwrap();
             let Inserted::Applied(change) = outcome else {
                 panic!("{outcome:?}");
             };

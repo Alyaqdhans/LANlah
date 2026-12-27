@@ -51,7 +51,11 @@ struct State {
 
 impl State {
     /// Whether the window has to be drawn, now that it is known what shows look like.
-    fn is_due(&self, pictures: &[Arc<Planes>]) -> bool {
+    fn is_due(&self, pictures: &[Arc<Planes>], renderer: &Renderer) -> bool {
+        // Whoever shows something is asked again and again until somebody can see it.
+        if !pictures.is_empty() && renderer.is_hidden() {
+            return self.has_changed.get();
+        }
         let before = self.pictures.borrow();
         let is_same = before.len() == pictures.len()
             && before.iter().zip(pictures).all(|(a, b)| Arc::ptr_eq(a, b));
@@ -193,7 +197,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Easel<'_, Message> {
         );
         let state = tree.state.downcast_ref::<State>();
         let pictures = film::projected();
-        if state.is_due(&pictures) {
+        if state.is_due(&pictures, renderer) {
             state.pictures.replace(pictures);
             state.has_changed.set(false);
             state.drawn.set(Some(Instant::now()));

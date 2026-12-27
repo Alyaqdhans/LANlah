@@ -1,4 +1,4 @@
-# Installs, updates, starts and removes the packages for Windows.
+# Installs, updates, starts and removes the packages for Windows, also while LANlah runs.
 #
 #   packaging\windows\try.ps1 <version> <folder with the packages> <program>
 #
@@ -15,9 +15,13 @@ function Assert-That([bool] $Condition, [string] $Problem) {
     if (-not $Condition) { throw $Problem }
 }
 
-# Runs an installer and returns the code it ends with.
+# Runs an installer and returns the code it ends with. Start-Process could wait as well, but then
+# it also waits for everything that the installer has started, such as LANlah.
 function Invoke-Installer([string] $File, [string] $Arguments) {
-    (Start-Process -Wait -PassThru $File $Arguments).ExitCode
+    $installer = Start-Process -PassThru $File $Arguments
+    $null = $installer.Handle
+    Assert-That ($installer.WaitForExit(180000)) "'$File $Arguments' does not come to an end"
+    $installer.ExitCode
 }
 
 function Invoke-Msi([string] $Action, [string] $File) {
@@ -43,6 +47,63 @@ function Assert-Installed([string] $Expected, [string] $Folder) {
     Assert-That ($said -eq "lanlah $Version") "it says '$said'"
 }
 
+# What LANlah tells Windows about itself.
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$notices = 'HKCU:\Software\Classes\AppUserModelId\Alyaqdhans.LANlah'
+
+# Starts LANlah as somebody has it who has closed its window.
+function Start-Lanlah([string] $Folder) {
+    $data = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "my $(New-Guid)")
+    "[profile]`nname = `"Rayan`"" | Set-Content "$data\settings.toml"
+    # LANlah writes the first one when somebody wants it to start together with the computer, and
+    # the second one as soon as there is something to tell.
+    $run, $notices | Where-Object { -not (Test-Path $_) } | ForEach-Object { $null = New-Item $_ -Force }
+    Set-ItemProperty $run LANlah "`"$Folder\lanlah.exe`" --hidden"
+    Set-ItemProperty $notices DisplayName LANlah
+    $process = Start-Process -PassThru "$Folder\lanlah.exe" "--hidden --data `"$data`""
+    # Without this, nobody learns later how it has ended.
+    $null = $process.Handle
+    for ($seconds = 0; $seconds -lt 60; $seconds++) {
+        $isOpen = (Get-Content "$data\logs\*.log" -ErrorAction Ignore) -match 'everything is open'
+        if ($isOpen) { break }
+        Start-Sleep 1
+    }
+    Assert-That ([bool] $isOpen) 'it does not start'
+    Start-Sleep 1
+    Assert-That (-not $process.HasExited) 'it does not go on without its window'
+    $process
+}
+
+# Everybody has to hear a goodbye, so nobody may simply switch it off.
+function Assert-Ended($Process) {
+    Assert-That ($Process.WaitForExit(10000)) 'it still runs'
+    Assert-That ($Process.ExitCode -eq 0) "it was ended by force, with $($Process.ExitCode)"
+}
+
+# After an update, it goes on as before. Returns the new one.
+function Assert-Back($Process) {
+    Assert-Ended $Process
+    for ($seconds = 0; $seconds -lt 30; $seconds++) {
+        $found = @(Get-CimInstance Win32_Process -Filter 'Name = "lanlah.exe"')
+        if ($found) { break }
+        Start-Sleep 1
+    }
+    Assert-That ($found.Count -eq 1) "$($found.Count) of them run after the update"
+    Assert-That ($found[0].CommandLine -match '--hidden --data "[^"]+\\my [-0-9a-f]+"') "it has come back as $($found[0].CommandLine)"
+    $process = Get-Process -Id $found[0].ProcessId
+    $null = $process.Handle
+    $process
+}
+
+# Nothing waits for the next start of the computer, and Windows has forgotten LANlah.
+function Assert-Gone([string] $Folder) {
+    $left = @(Get-Entry) + @($Folder, $notices | Where-Object { Test-Path $_ })
+    $left += @((Get-ItemProperty $run).PSObject.Properties | Where-Object Name -EQ LANlah | ForEach-Object Value)
+    $later = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' PendingFileRenameOperations -ErrorAction Ignore
+    $left += @($later.PendingFileRenameOperations) -match 'lanlah'
+    Assert-That (-not $left) "this is still there: $left"
+}
+
 $older = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New-Guid))
 & "$PSScriptRoot\build.ps1" 0.0.1 $older $Program | Out-Null
 $setups, $msis = '*-setup.exe', '*.msi' | ForEach-Object { , ($older, $Packages | Get-ChildItem -Filter $_ | ForEach-Object FullName) }
@@ -52,7 +113,9 @@ $folder = "$env:ProgramFiles\LANlah"
 $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\LANlah.lnk"
 Assert-That ((Invoke-Msi i $msis[0]) -eq 0) 'an older version cannot be installed'
 Assert-Installed 0.0.1 $folder
+$process = Start-Lanlah $folder
 Assert-That ((Invoke-Msi i $msis[1]) -eq 0) 'it cannot be updated'
+$process = Assert-Back $process
 Assert-Installed ($Version -replace '-.*') $folder
 Assert-That (Test-Path $shortcut) 'it is not in the start menu'
 $rules = @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
@@ -62,7 +125,9 @@ $code = Invoke-Installer $setups[1] '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER'
 Assert-That ($code -ne 0) 'the setup has installed it a second time'
 Assert-Installed ($Version -replace '-.*') $folder
 Assert-That ((Invoke-Msi x $msis[1]) -eq 0) 'it cannot be removed'
-$left = @(Get-Entry) + @($folder, $shortcut | Where-Object { Test-Path $_ }) + @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
+Assert-Ended $process
+Assert-Gone $folder
+$left = @($shortcut | Where-Object { Test-Path $_ }) + @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
 Assert-That (-not $left) "this is still there: $left"
 
 'The setup'
@@ -70,12 +135,17 @@ $folder = Join-Path ([IO.Path]::GetTempPath()) 'LANlah'
 $quietly = "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /DIR=`"$folder`""
 Assert-That ((Invoke-Installer $setups[0] $quietly) -eq 0) 'an older version cannot be installed'
 Assert-Installed 0.0.1 $folder
+$process = Start-Lanlah $folder
 Assert-That ((Invoke-Installer $setups[1] $quietly) -eq 0) 'it cannot be updated'
+$process = Assert-Back $process
 Assert-Installed $Version $folder
 Assert-That ((Invoke-Msi i $msis[1]) -ne 0) 'the MSI package has installed it a second time'
 Assert-Installed $Version $folder
 Invoke-Installer "$folder\unins000.exe" /VERYSILENT | Out-Null
-Assert-That (-not (Test-Path "$folder\lanlah.exe") -and -not (Get-Entry)) 'it is still there'
+Assert-Ended $process
+# The uninstaller removes itself a moment later.
+for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
+Assert-Gone $folder
 
 Remove-Item -Recurse -Force $older
 'Everything was installed, updated and removed.'

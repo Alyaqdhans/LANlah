@@ -6,20 +6,24 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Body, Message, Rule, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::log::{conversation_row, kind, known_peer};
-use crate::{Proposal, Result, Store, StoreError, search, votes};
+use crate::log::{conversation_row, kind, known_peer, own_number};
+use crate::{Arrival, Proposal, Result, Store, StoreError, search, votes};
 
 /// Characters kept of a message when it is quoted or previewed.
 const EXCERPT: usize = 120;
 
 /// Columns every timeline query selects, in the order [`Raw::read`] reads them.
-const ENTRY: &str = "op.n, op.id, conversation.id, peer.id, op.time,
-    COALESCE(op.date, op.time), op.kind, op.tail, edit.tail, COALESCE(state.deleted, 0),
-    COALESCE(state.pinned, 0), op.conversation";
+const ENTRY: &str = concat!(
+    "op.n, op.id, conversation.id, peer.id, op.time, COALESCE(op.date, op.time), op.kind,
+     op.tail, edit.tail, COALESCE(state.deleted, 0), COALESCE(state.pinned, 0),
+     op.conversation, ",
+    own_number!(),
+    ", op.arrived, via.id"
+);
 /// Where they come from. Everything that is shown is of a kind above zero.
 const FROM: &str = "op JOIN conversation ON conversation.n = op.conversation
     JOIN peer ON peer.n = op.author LEFT JOIN state ON state.message = op.n
-    LEFT JOIN op AS edit ON edit.n = state.edit";
+    LEFT JOIN op AS edit ON edit.n = state.edit LEFT JOIN peer AS via ON via.n = op.via";
 
 /// What kind of conversation it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +64,37 @@ impl Access {
     }
 }
 
+/// What the user wants to be told about a conversation while they do something else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Interest {
+    /// Everything that happens there.
+    #[default]
+    Everything,
+    /// Only what is meant for them, such as answers to what they have written.
+    Personal,
+    /// Nothing at all.
+    Nothing,
+}
+
+impl Interest {
+    /// Older versions only know whether it is zero.
+    pub(crate) const fn to_raw(self) -> i64 {
+        match self {
+            Self::Everything => 0,
+            Self::Nothing => 1,
+            Self::Personal => 2,
+        }
+    }
+
+    const fn from_raw(raw: i64) -> Self {
+        match raw {
+            0 => Self::Everything,
+            2 => Self::Personal,
+            _ => Self::Nothing,
+        }
+    }
+}
+
 /// The newest thing said in a conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview {
@@ -77,10 +112,6 @@ pub struct Preview {
 
 /// A conversation as listed in the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "they do not depend on each other"
-)]
 pub struct Conversation {
     /// Its identifier.
     pub id: ConversationId,
@@ -97,8 +128,8 @@ pub struct Conversation {
     pub unread: u32,
     /// How far this user has read.
     pub read_up_to: Timestamp,
-    /// Whether notifications are silenced.
-    pub muted: bool,
+    /// What the user wants to be told about it.
+    pub interest: Interest,
     /// Whether it is hidden from the list.
     pub hidden: bool,
     /// When something last happened, for sorting.
@@ -192,6 +223,10 @@ pub struct Entry {
     pub pinned: bool,
     /// Reactions, in order of first use.
     pub reactions: Vec<Reaction>,
+    /// Its number among everything that its author has done in this conversation.
+    pub seq: u64,
+    /// How it got here. Nothing if it was written here, or if nobody knows.
+    pub arrival: Option<Arrival>,
 }
 
 /// An entry as stored, before quotes and reactions are looked up.
@@ -208,6 +243,9 @@ struct Raw {
     deleted: bool,
     pinned: bool,
     conversation_row: i64,
+    seq: i64,
+    arrived: Option<i64>,
+    via: Option<[u8; 32]>,
 }
 
 impl Raw {
@@ -225,6 +263,9 @@ impl Raw {
             deleted: row.get(9)?,
             pinned: row.get(10)?,
             conversation_row: row.get(11)?,
+            seq: row.get(12)?,
+            arrived: row.get(13)?,
+            via: row.get(14)?,
         })
     }
 
@@ -247,11 +288,14 @@ fn names(message: &Message) -> Vec<String> {
     files.map(|file| file.name.clone()).collect()
 }
 
-fn excerpt(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .take(EXCERPT)
-        .collect()
+/// The beginning of a text, on a single line. It shows if there was more.
+pub(crate) fn excerpt(text: &str) -> String {
+    let end = text.char_indices().nth(EXCERPT).map(|(end, _)| end);
+    let start = end.map_or(text, |end| text[..end].trim_end());
+    let line = start
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c });
+    line.chain(end.map(|_| '…')).collect()
 }
 
 impl Store {
@@ -293,7 +337,7 @@ impl Store {
             String,
             i64,
             i64,
-            bool,
+            i64,
             bool,
             i64,
             i64,
@@ -317,7 +361,7 @@ impl Store {
             emblem,
             active,
             read_up_to,
-            muted,
+            interest,
             hidden,
             created,
             cleared,
@@ -363,7 +407,7 @@ impl Store {
             preview: self.preview(row, cleared)?,
             unread,
             read_up_to: Timestamp::from_raw(read_up_to as u64),
-            muted,
+            interest: Interest::from_raw(interest),
             hidden,
             latest: Timestamp::from_raw(active.max(created) as u64),
             has_forgotten: self.has_forgotten(row)?,
@@ -737,6 +781,8 @@ impl Store {
             content,
             pinned: raw.pinned,
             reactions: self.reactions(raw.row)?,
+            seq: raw.seq as u64,
+            arrival: Arrival::read(raw.arrived, raw.via),
         })
     }
 

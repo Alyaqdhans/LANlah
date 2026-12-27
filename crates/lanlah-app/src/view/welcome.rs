@@ -6,8 +6,8 @@ use lanlah_engine::settings::Language;
 
 use super::field;
 use crate::app::preferences::{Action, Change};
-use crate::app::{App, FieldName, Message};
-use crate::ui::controls::{button, segmented};
+use crate::app::{App, FieldName, Message, moving};
+use crate::ui::controls::{button, segmented, word};
 use crate::ui::field::Frame;
 use crate::ui::i18n::{Lang, Phrase};
 use crate::ui::letter::Letter;
@@ -54,6 +54,8 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         .font(DISPLAY)
         .fill(ui.start());
     let text = ui.paragraph(ui.say(Phrase::WelcomeText), 17.0, colors.muted);
+    let look = Message::Moving(moving::Action::Look);
+    let elsewhere = word(ui, ui.say(Phrase::IAmElsewhere), Some(look));
 
     let shown = if is_ready { name.trim() } else { "?" };
     let mut letter = Letter::person(ui, shown, letter).grounded().hug();
@@ -93,6 +95,8 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         .push(container(title).padding([0.0, side]))
         .push(Space::new().height(12.0))
         .push(container(text).padding([0.0, side]))
+        .push(Space::new().height(14.0))
+        .push(container(ui.row([elsewhere.into(), crate::ui::gap()])).padding([0.0, side]))
         .push(Space::new().height(Fill))
         .push(on_the_line)
         .push(line)

@@ -14,7 +14,9 @@ use quinn::{Connection, ConnectionError, RecvStream, SendStream, VarInt};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
-use crate::flow::{Backlog, Counter, Courier, Gauge, LABEL, LARGEST, Order, PARCEL, Parcel};
+use crate::flow::{
+    Backlog, Counter, Courier, Gauge, Hearing, LABEL, LARGEST, Order, PARCEL, Parcel, STEPS,
+};
 use crate::networks::NetworkKind;
 use crate::record::{self, Record, Way};
 use crate::{Answer, Event, Hangup, Question, Reply, tls};
@@ -294,6 +296,21 @@ impl Link {
     #[must_use]
     pub fn backlog(&self) -> Backlog {
         self.0.backlog.read()
+    }
+
+    /// How the connection is doing for somebody who hears something, of which every step
+    /// needs so many bits per second.
+    #[must_use]
+    pub fn hearing(&self, needs: [f64; STEPS], is_active: bool) -> Hearing {
+        let path = self.0.connection.stats().path;
+        Hearing {
+            needs,
+            round_trip: path.rtt,
+            sent: path.sent_packets,
+            lost: path.lost_packets,
+            rate: self.0.gauge.limit(Instant::now().into_std()),
+            is_active,
+        }
     }
 
     /// How many bytes per second the network can take at the moment without

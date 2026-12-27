@@ -14,6 +14,11 @@ Usage: lanlah [options]
 Options:
   --data <folder>       Keep everything in this folder. Several clients can run
                         side by side with a folder each.
+  --hidden              Do not open the window. The icon next to the clock opens it,
+                        and so does starting LANlah again.
+  --unregister          Take back that LANlah starts together with the computer, and
+                        everything else that it has told the system. Uninstallers
+                        do that.
   --screenshot <file>   Take a picture of the window (PPM) shortly after the
                         start and quit.
   --version             Print the version.
@@ -28,6 +33,8 @@ pub(crate) struct Options {
     pub(crate) screenshot: Option<PathBuf>,
     /// Another client is just about to quit; wait for it.
     pub(crate) follows: bool,
+    /// The window does not open at first.
+    pub(crate) is_hidden: bool,
 }
 
 /// What to do.
@@ -35,6 +42,8 @@ pub(crate) struct Options {
 pub(crate) enum Request {
     /// Open the window.
     Run(Options),
+    /// Take back everything that was told to the system.
+    Unregister,
     /// Print the version.
     Version,
     /// Print how to use the command line.
@@ -53,6 +62,8 @@ impl Request {
                 Long("data") => options.data = Some(parser.value()?.into()),
                 Long("screenshot") => options.screenshot = Some(parser.value()?.into()),
                 Long("follow") => options.follows = true,
+                Long("hidden") => options.is_hidden = true,
+                Long("unregister") => return Ok(Self::Unregister),
                 Short('V') | Long("version") => return Ok(Self::Version),
                 Short('h') | Long("help") => return Ok(Self::Help),
                 other => return Err(other.unexpected()),
@@ -65,12 +76,22 @@ impl Request {
 impl Options {
     /// The arguments that start the application again just like this.
     pub(crate) fn again(&self) -> Vec<OsString> {
-        let mut arguments = vec![OsString::from("--follow")];
-        if let Some(data) = &self.data {
-            arguments.push("--data".into());
-            arguments.push(data.into());
-        }
-        arguments
+        self.with("--follow", true)
+    }
+
+    /// The arguments with which the system starts it, for example together with the computer.
+    pub(crate) fn at_start(&self, is_hidden: bool) -> Vec<OsString> {
+        self.with("--hidden", is_hidden)
+    }
+
+    fn with(&self, option: &str, is_wanted: bool) -> Vec<OsString> {
+        let option = is_wanted.then(|| option.into());
+        let data = self.data.iter().flat_map(|folder| {
+            // The system may start it somewhere else.
+            let folder = std::path::absolute(folder).unwrap_or_else(|_| folder.clone());
+            ["--data".into(), folder.into()]
+        });
+        option.into_iter().chain(data).collect()
     }
 }
 
@@ -84,11 +105,19 @@ mod tests {
             panic!("these arguments are fine");
         };
         assert_eq!(options.data, Some(PathBuf::from("some folder")));
-        let Ok(Request::Run(again)) = Request::parse(options.again()) else {
-            panic!("the application has to understand itself");
+        let understand = |arguments| match Request::parse(arguments) {
+            Ok(Request::Run(options)) => options,
+            other => panic!("the application has to understand itself: {other:?}"),
         };
-        assert_eq!(again.data, options.data);
-        assert!(again.follows);
+        let folder = std::path::absolute("some folder").ok();
+        let again = understand(options.again());
+        assert_eq!(again.data, folder);
+        assert!(again.follows && !again.is_hidden);
+        let started = understand(options.at_start(true));
+        assert_eq!(started.data, folder);
+        assert!(started.is_hidden && !started.follows);
+        assert!(!understand(options.at_start(false)).is_hidden);
+        assert_eq!(Options::default().at_start(false), Vec::<OsString>::new());
     }
 
     #[test]
@@ -97,5 +126,7 @@ mod tests {
         Request::parse(["--data"]).unwrap_err();
         Request::parse(["file.txt"]).unwrap_err();
         assert_eq!(Request::parse(["--help"]).ok(), Some(Request::Help));
+        let unregister = Request::parse(["--unregister"]).ok();
+        assert_eq!(unregister, Some(Request::Unregister));
     }
 }

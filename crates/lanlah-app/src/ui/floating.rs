@@ -13,6 +13,7 @@ use iced::{Border, Color, Event, Length, Point, Rectangle, Size, Theme, Vector, 
 
 use super::Element;
 use super::motion::{Pace, Spring, UNROLL};
+use super::steer;
 use super::theme::Colors;
 use super::wire::{BEND, Path, Pen, WIDTH};
 use crate::render::Renderer;
@@ -279,6 +280,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        steer::layer(operation, layout.bounds());
         let content = self.content.as_widget_mut();
         content.operate(&mut tree.children[0], layout.child(0), renderer, operation);
     }

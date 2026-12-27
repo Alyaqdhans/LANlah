@@ -99,6 +99,8 @@ pub(crate) enum Report {
     Networks(Vec<Network>),
     /// Somebody claims to accept connections at an address.
     Sighted(PeerId, SocketAddr),
+    /// The user does that themselves, but not here.
+    Twin(SocketAddr),
 }
 
 /// A beacon as it arrived.
@@ -382,11 +384,19 @@ impl Discovery {
             from,
             socket,
         } = heard;
-        if beacon.peer == self.me || beacon.port == 0 {
+        let config = Arc::clone(&self.config.borrow());
+        if beacon.port == 0 || config.ignores(&self.attached, from.ip()) {
             return;
         }
-        let config = Arc::clone(&self.config.borrow());
-        if !config.admits(beacon.peer) || config.ignores(&self.attached, from.ip()) {
+        let address = SocketAddr::new(from.ip().to_canonical(), beacon.port);
+        if beacon.peer == self.me {
+            // What was sent to everybody also comes back.
+            if beacon.port != self.port || !self.is_here(address.ip()).await {
+                self.report(Report::Twin(address)).await;
+            }
+            return;
+        }
+        if !config.admits(beacon.peer) {
             return;
         }
         if beacon.kind == Kind::Call && self.may_answer(beacon.peer) {
@@ -399,8 +409,18 @@ impl Discovery {
                 tracing::debug!(%error, %from, "a call could not be answered");
             }
         }
-        let address = SocketAddr::new(from.ip().to_canonical(), beacon.port);
         self.report(Report::Sighted(beacon.peer, address)).await;
+    }
+
+    /// Whether an address belongs to this computer.
+    async fn is_here(&self, address: IpAddr) -> bool {
+        let has = |networks: &[Network]| networks.iter().any(|own| own.address == address);
+        if address.is_loopback() || has(&self.attached) {
+            return true;
+        }
+        // It may have got another one a moment ago.
+        let now = tokio::task::spawn_blocking(networks::attached).await;
+        !matches!(now, Ok(Ok(networks)) if !has(&networks))
     }
 
     /// Several copies of one call arrive over broadcast and multicast; one

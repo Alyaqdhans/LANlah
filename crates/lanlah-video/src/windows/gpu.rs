@@ -2,6 +2,7 @@
 
 use std::cell::OnceCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use windows::Win32::Foundation::{HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
@@ -34,6 +35,7 @@ pub(crate) struct Gpu {
     manager: OnceCell<IMFDXGIDeviceManager>,
     /// Which adapter it is.
     pub(super) luid: LUID,
+    pub(super) name: Arc<str>,
 }
 
 /// A picture on a graphics adapter: four bytes for every pixel, blue first.
@@ -87,12 +89,15 @@ impl Gpu {
             let _ = context
                 .cast::<ID3D11Multithread>()?
                 .SetMultithreadProtected(true);
-            let luid = adapter.GetDesc1()?.AdapterLuid;
+            let description = adapter.GetDesc1()?;
+            let name = description.Description.iter().copied();
+            let name: Vec<u16> = name.take_while(|unit| *unit != 0).collect();
             Ok(Rc::new(Self {
                 device,
                 context,
                 manager: OnceCell::new(),
-                luid,
+                luid: description.AdapterLuid,
+                name: String::from_utf16_lossy(&name).trim().into(),
             }))
         }
     }

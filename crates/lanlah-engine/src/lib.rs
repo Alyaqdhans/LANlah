@@ -6,12 +6,14 @@
 //! neither a slow network nor a slow disk can make the window stutter.
 
 mod actor;
+mod archive;
 mod backlog;
 mod clocks;
 mod command;
 mod depot;
 mod event;
 mod files;
+mod luggage;
 mod paths;
 mod route;
 pub mod settings;
@@ -29,32 +31,39 @@ use std::time::Duration;
 
 use lanlah_audio::AudioError;
 use lanlah_net::{Mesh, NetError};
-use lanlah_store::{Store, StoreError};
+use lanlah_store::Store;
 use lanlah_wire::clock::Clock;
 use lanlah_wire::identity::IdentityError;
 use tokio::sync::mpsc;
 
-pub use lanlah_audio::{Device, Devices, Hardware, Level, Reception, Side, Trouble, babble};
+pub use lanlah_audio::{
+    Device, Devices, Effort, Hardware, Level, Reception, Shape, Side, Trouble, babble,
+};
+pub use lanlah_files::{clean_name, free_path};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
+pub use lanlah_seal::{Password, SealError};
 pub use lanlah_store::{
-    Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Keep, Kind, Knot, Original, Outcome,
-    PeerPreferences, Preview, Proposal, Quote, Reaction, Rules, Standing, Usage, Version,
-    Whereabouts,
+    Arrival, Audit, Brought, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep,
+    Kind, Knot, Origin, Original, Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction,
+    Rules, Standing, StoreError, Tie, Tied, Usage, Version, Vote, Whereabouts, fold,
 };
 pub use lanlah_video::{
-    Catalogue, Choice, Colours, Figures, Format, Label, Offer, Planes, Scene, Scenery, Size,
-    Source, Target, VideoError, Viewer, can_show, choose, has_dialog,
+    Catalogue, Choice, Colours, Figures, Format, Label, Maker, Making, Makings, Offer, Planes,
+    Scene, Scenery, Size, Source, Target, VideoError, Viewer, can_show, choose, has_dialog,
 };
 pub use lanlah_wire as wire;
 
-pub use crate::backlog::Progress;
+pub use crate::archive::Archive;
+pub use crate::backlog::{Giver, Progress};
 pub use crate::command::{Command, Part};
 pub use crate::depot::{FileTrouble, Way};
 pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
 pub use crate::event::{Handover, Insight, Notice, Partner, Person, Ready, Stored};
 pub use crate::files::{Lock, load_settings};
+pub use crate::luggage::{Guest, LuggageError, move_in, turn_away, unpack, welcome};
 pub use crate::paths::Paths;
+pub use crate::route::Serving;
 pub use crate::settings::Settings;
 pub use crate::shows::{Bell, Shows};
 pub use crate::voice::Voices;
@@ -103,6 +112,8 @@ pub struct Surroundings {
     pub bell: Bell,
     /// Says what time it is.
     pub clock: Clock,
+    /// Which version it says it is, if that is not the truth.
+    pub version: Option<&'static str>,
 }
 
 /// A running client.
@@ -142,6 +153,7 @@ impl Engine {
             hardware,
             bell,
             clock,
+            version,
         } = surroundings;
         let mut store = Store::open(&paths.history(), identity.peer())?;
         store.set_clock(clock.clone());
@@ -165,8 +177,7 @@ impl Engine {
         let voices = Switchboard::new(me, &settings, hardware, clock.clone(), events.clone())?;
         let (stage, cues) = mpsc::unbounded_channel();
         let audio = Arc::clone(voices.audio());
-        let sound = settings.show.to_sound();
-        let theatre = Theatre::new(events.clone(), stage, bell, audio, sound);
+        let theatre = Theatre::new(events.clone(), stage, bell, audio, &settings.show);
         let (clerks, reports) = mpsc::unbounded_channel();
         let rack = Rack::new(paths.files());
         let depot = Depot::new(rack, &settings.files, clerks);
@@ -174,6 +185,7 @@ impl Engine {
             identity, store, &people, settings, paths, clock, clocks, mesh, voices, theatre, depot,
             events,
         );
+        let actor = actor.saying(version.unwrap_or(VERSION));
         let thread = std::thread::Builder::new()
             .name("lanlah-engine".to_owned())
             .spawn(move || {

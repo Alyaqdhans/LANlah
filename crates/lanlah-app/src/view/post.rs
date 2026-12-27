@@ -7,22 +7,21 @@ use lanlah_engine::wire::op::Body;
 use lanlah_engine::{Content, Quote, Reaction};
 
 use super::text::Hand;
-use super::{INDENT, file, proposal};
-use crate::app::chat::{Chat, Post};
+use super::{INDENT, file, origin, proposal};
+use crate::app::chat::{Chat, Post, gist};
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::floating::Place as Spot;
 use crate::ui::hook::Hook;
-use crate::ui::i18n::{self, Phrase};
+use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::markup;
 use crate::ui::switchboard::EDGE;
 use crate::ui::theme::{EMOJI, LOUD, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::THIN;
-use crate::ui::{Element, Ui, filled, icons};
+use crate::ui::{Element, filled, icons};
 
 /// Reactions offered right away.
 pub(super) const QUICK: [&str; 3] = ["👍", "❤️", "😂"];
@@ -104,7 +103,7 @@ fn body<'a>(
             }
         }
     }
-    body
+    body.extend(origin::trace(app, entry))
 }
 
 /// Something the user has said. It hangs on a small line of its own.
@@ -222,16 +221,6 @@ fn aside(app: &App, phrase: Phrase) -> Element<'_, Message> {
     .into()
 }
 
-/// What a message says in a few words. If that is nothing, what was sent along is called.
-pub(super) fn gist(ui: &Ui, text: &str, files: &[String]) -> String {
-    let text = markup::plain(text);
-    match files {
-        [] => text,
-        _ if !text.trim().is_empty() => text,
-        files => i18n::list(ui.lang, files),
-    }
-}
-
 /// The message this one answers.
 fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
     let ui = &app.ui;
@@ -263,7 +252,7 @@ fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
                 .font(MEDIUM)
                 .color(colors.muted)
                 .into(),
-            Line::new(gist(ui, &original.text, &original.files))
+            Line::new(gist(ui.lang, &original.text, &original.files))
                 .size(small)
                 .color(colors.muted)
                 .into(),
@@ -437,7 +426,7 @@ pub(super) fn toolbar<'a>(
 /// Something that happened to the group.
 fn happening<'a>(app: &'a App, event: &Body, author: PeerId) -> Element<'a, Message> {
     let ui = &app.ui;
-    let (icon, text) = describe(app, event, author);
+    let (icon, text) = describe(ui.lang, app.me, &|peer| app.name(peer), event, author);
     let line = Line::new(text)
         .size(size::SMALL + 0.5)
         .color(ui.colors.muted)
@@ -449,10 +438,17 @@ fn happening<'a>(app: &'a App, event: &Body, author: PeerId) -> Element<'a, Mess
         .into()
 }
 
-fn describe(app: &App, event: &Body, author: PeerId) -> (Icon, String) {
-    let is_mine = author == app.me;
-    let by = app.name(author);
-    let tell = |phrase, about: &str| i18n::tell(app.ui.lang, phrase, &by, about);
+/// Puts something that has happened into words. `name` says what somebody is called.
+pub(crate) fn describe(
+    lang: Lang,
+    me: PeerId,
+    name: &dyn Fn(PeerId) -> String,
+    event: &Body,
+    author: PeerId,
+) -> (Icon, String) {
+    let is_mine = author == me;
+    let by = name(author);
+    let tell = |phrase, about: &str| i18n::tell(lang, phrase, &by, about);
     let pick = |mine, others| if is_mine { mine } else { others };
     match event {
         Body::GroupCreated { .. } => (
@@ -460,21 +456,21 @@ fn describe(app: &App, event: &Body, author: PeerId) -> (Icon, String) {
             tell(pick(Phrase::CreatedByYou, Phrase::CreatedBy), ""),
         ),
         Body::GroupChanged {
-            name: Some(name), ..
+            name: Some(title), ..
         } => (
             icons::PENCIL,
-            tell(pick(Phrase::NamedByYou, Phrase::Named), name),
+            tell(pick(Phrase::NamedByYou, Phrase::Named), title),
         ),
         Body::GroupChanged { .. } => (
             icons::IMAGE,
             tell(pick(Phrase::NewEmblemByYou, Phrase::NewEmblem), ""),
         ),
-        Body::MembersAdded { peers } if peers.contains(&app.me) && !is_mine => {
+        Body::MembersAdded { peers } if peers.contains(&me) && !is_mine => {
             (icons::USER_PLUS, tell(Phrase::AddedYou, ""))
         }
         Body::MembersAdded { peers } => {
-            let names: Vec<String> = peers.iter().map(|peer| app.name(*peer)).collect();
-            let names = i18n::list(app.ui.lang, &names);
+            let names: Vec<String> = peers.iter().map(|peer| name(*peer)).collect();
+            let names = i18n::list(lang, &names);
             (
                 icons::USER_PLUS,
                 tell(pick(Phrase::AddedByYou, Phrase::Added), &names),
@@ -484,11 +480,11 @@ fn describe(app: &App, event: &Body, author: PeerId) -> (Icon, String) {
             icons::LOG_OUT,
             tell(pick(Phrase::YouLeft, Phrase::Left), ""),
         ),
-        Body::MemberRemoved { peer } if *peer == app.me => {
+        Body::MemberRemoved { peer } if *peer == me => {
             (icons::USER_MINUS, tell(Phrase::RemovedYou, ""))
         }
         Body::MemberRemoved { peer } => {
-            let about = app.name(*peer);
+            let about = name(*peer);
             (
                 icons::USER_MINUS,
                 tell(pick(Phrase::RemovedByYou, Phrase::Removed), &about),

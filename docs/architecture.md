@@ -9,13 +9,17 @@ LANlah is one program without a server. This page explains how it is put togethe
 | [`lanlah-wire`](../crates/lanlah-wire) | Identifiers, keys, signed operations, control messages. No input or output at all | nothing |
 | [`lanlah-store`](../crates/lanlah-store) | History, contacts and search in SQLite | wire |
 | [`lanlah-net`](../crates/lanlah-net) | Finding people and one encrypted connection to each of them | wire |
-| [`lanlah-audio`](../crates/lanlah-audio) | Records, cleans, encodes, repairs and plays voices, and the sound of what people show | shield |
+| [`lanlah-hush`](../crates/lanlah-hush) | Removes everything from a recording that is not a voice | nothing |
+| [`lanlah-keys`](../crates/lanlah-keys) | Keys that work whatever is in front | nothing |
+| [`lanlah-audio`](../crates/lanlah-audio) | Records, cleans, encodes, repairs and plays voices, and the sound of what people show | shield, hush, keys |
 | [`lanlah-video`](../crates/lanlah-video) | Captures, encodes and decodes what people show | shield |
 | [`lanlah-files`](../crates/lanlah-files) | Cuts files into parts, checks them, and puts them together again | wire |
 | [`lanlah-pictures`](../crates/lanlah-pictures) | Opens pictures of all kinds, and writes those that are pasted | shield |
+| [`lanlah-seal`](../crates/lanlah-seal) | Files that only open with a password | nothing |
 | [`lanlah-shield`](../crates/lanlah-shield) | Ends the program when something is wrong with it, except where a decoder stumbles over what somebody else has sent | nothing |
 | [`lanlah-engine`](../crates/lanlah-engine) | Everything LANlah does, without a window | all of the above |
-| [`lanlah-app`](../crates/lanlah-app) | The window | engine |
+| [`lanlah-desktop`](../crates/lanlah-desktop) | What a desktop offers besides a window: the icon next to the clock, notifications, starting with the computer | nothing |
+| [`lanlah-app`](../crates/lanlah-app) | The window | engine, desktop, keys |
 
 The arrows only point one way. The engine can run without a window, which is what the tests and the simulated people in [`company.rs`](../crates/lanlah-engine/examples/company.rs) do.
 
@@ -50,6 +54,8 @@ Times are hybrid logical clocks. They look like normal time but never run backwa
 
 **Catching up.** Whoever connects says what they hold, and whoever lacks something asks for it. [`backlog.rs`](../crates/lanlah-engine/src/backlog.rs) decides whom to ask for what: everybody who has it, one portion at a time. It knows how much is still to come, which is what the line in the window shows.
 
+**One person, two computers.** An identity can move to another computer, in a file that only opens with a password ([`luggage.rs`](../crates/lanlah-engine/src/luggage.rs)). It has the format of [age](https://c2sp.org/age), and in there is an ordinary archive, so nobody depends on LANlah to get their messages back. `lanlah-seal` reads and writes that format as far as it is about passwords, and is tested with the samples that all programs for it share. On the other computer, everything takes its place at the next start, before anything else is read, and an interruption does no harm. From then on, each of both computers may lack what was written on the other one. Two operations with the same number would look like a lie and one of them would get lost, so whoever is not sure yet [leaves numbers out](protocol.md#catching-up) ([`copy.rs`](../crates/lanlah-store/src/copy.rs)).
+
 **Forgetting.** Old messages go in small portions while nothing else happens ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). What is left has to stay provable, so a gap is always followed by an operation that names the last one of it. The newest operation of everybody is therefore never removed, only hidden. The index for searching and the file are tidied up in small portions as well, because doing that at once would keep everything else waiting for seconds. And since what is forgotten is lost, the clock of the computer has to be believable first, and whatever is about to be forgotten has to be too old by every clock that anybody knows of.
 
 **Votes** are operations like all others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them whenever somebody wants to know, and everybody who has the same operations comes to the same result.
@@ -67,6 +73,8 @@ A voice is worth nothing when it comes late, and it has to share the network wit
 
 That is proven in [a simulated network](../crates/lanlah-net/src/flow/sim.rs) in which the real QUIC code runs over lines with a rate, a buffer, delay, loss and pauses. A minute passes in a moment. `cargo test -p lanlah-net flow -- --show-output` prints how everything went. Real clients prove it as well: [`meeting.py`](../scripts/meeting.py) gives each of them a network of its own that is as slow as that of a real home, and measures how late voices and pictures arrive, also while people send each other large files.
 
+**When even a voice is too much.** Some connections cannot take 91 kbit/s. Whoever has one gets lighter sounds, and everybody else still gets good ones ([`conductor.rs`](../crates/lanlah-net/src/flow/conductor.rs)). There are four steps, from a full voice down to one of 12 kbit/s, and the sound of a show gives way before the voice does. Ten times a second, the conductor looks how long packets wait on the way to every listener and how many get lost. It does not matter on which side a connection is weak: a queue in front of somebody looks the same as one behind oneself. Whether something better fits again can only be found out by sending it. So one listener at a time gets the next better step, with every packet twice after a moment. If the queue grows, that ends at once, and every failure doubles the time until the next try, from 15 seconds up to eight minutes. If nothing helps, the trouble comes from somewhere else, and everybody gets the full voice back.
+
 The sound itself is the work of one thread, in blocks of ten milliseconds:
 
 ```
@@ -76,6 +84,8 @@ speakers ◄─ limiter ◄─ sum ◄─ jitter buffer per person ◄─ everyb
 ```
 
 The parts are the ones browsers use, translated to Rust: [Sonora](https://github.com/dignifiedquire/sonora) for echo, noise and level, [NetEq](https://github.com/security-union/videocall-rs) as the jitter buffer, and [RNNoise](https://github.com/jneem/nnnoiseless) to tell voices from everything else. Another thread opens and closes devices, so switching the headset interrupts nobody. The functions the operating system calls only copy samples.
+
+**Noise.** Whatever is not a voice is removed by [DPDFNet-2](https://github.com/ceva-ip/DPDFNet), a neural network by Ceva for 48 kHz. Engines for networks in general need more than 20 % of a processor core for it, because most of its parts are tiny and there are thousands of them in a second. [`lanlah-hush`](../crates/lanlah-hush) knows this one network and nothing else. It keeps every frequency together in memory, always works on 64 numbers at once with whatever the processor offers, and has 8 bits for each of the large weights ([`kernel.rs`](../crates/lanlah-hush/src/kernel.rs)), which nobody can hear or measure. That takes 0.8 ms for every 10 ms of sound on a Core i7-10750H. The network wants to know what comes next before it decides what belongs to a voice, which costs 50 ms. When a computer turns out to be too slow for it, RNNoise takes over. [`hush.py`](../scripts/hush.py) makes the file with the weights out of what Ceva publishes.
 
 The sounds of LANlah are computed, not recorded: a plucked string, tuned to the maqam Hijaz ([`sounds.rs`](../crates/lanlah-audio/src/sounds.rs)).
 
@@ -90,6 +100,8 @@ screen ─► capture ─► shrink ─► encoder ─┬─► viewer ─► or
 ```
 
 Nothing is captured or encoded while nobody watches, and nobody gets a picture without asking for it.
+
+**Only what can be seen.** When nobody has looked at new pictures for three seconds ([`viewer.rs`](../crates/lanlah-video/src/viewer.rs)), only the sound still comes. The window may be closed, on another page, or completely behind another one, and every system knows that in its own way ([`sight.rs`](../crates/lanlah-desktop/src/sight.rs)). From then on, the windows are asked four times a second whether anybody is back.
 
 Every system has its own way to do this:
 
@@ -153,7 +165,28 @@ How loud somebody is changes twenty times a second. That does not go through the
 
 [`app`](../crates/lanlah-app/src/app) holds the state and is the only place that changes it. [`view`](../crates/lanlah-app/src/view) turns it into widgets and changes nothing.
 
+A conversation can be saved as a web page, Markdown or JSON ([`transcript.rs`](../crates/lanlah-app/src/transcript.rs)). It is read in small pieces with a connection of its own to the database, so neither the window nor the engine waits, and the memory it takes does not depend on how long the conversation is. What is in it comes from other people. So the page has no scripts and forbids them as well, and links only lead to the web or to an e-mail. No web browser shows JPEG XL everywhere, so these pictures become PNG.
+
+LANlah asks nobody on the internet for anything by itself. Which version is the newest one, it learns from what others say when they greet it. If the user allows it, it also asks for the address of the newest release on GitHub once a day ([`releases.rs`](../crates/lanlah-app/src/releases.rs)). That is a single request without any content, the certificate is checked by whatever the system trusts, and only three numbers of the answer are read.
+
 Every phrase is declared once with its English and Arabic text in [`i18n.rs`](../crates/lanlah-app/src/ui/i18n.rs), so a missing translation does not compile.
+
+## The desktop
+
+The window can be closed while everything else goes on, so the application does not depend on it: iced runs as a daemon, and [`desktop.rs`](../crates/lanlah-app/src/app/desktop.rs) opens and closes windows as they are needed. Everything a desktop offers besides is in [`lanlah-desktop`](../crates/lanlah-desktop), which knows nothing about conversations or voices:
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Icon | The notification area, with a window of its own that nobody sees | `NSStatusItem` | StatusNotifierItem over D-Bus |
+| Notifications | Toasts, for a program that is written down in the registry | `UNUserNotificationCenter` | The Desktop Notifications Specification |
+| Starting with the computer | The key `Run`, and what the task manager says about it | A list in `LaunchAgents` | An entry in `autostart` |
+| A second start | Knocks at a named pipe | Knocks at a socket | Knocks at a socket, with the token that Wayland wants |
+| Light or dark | The window knows | The window knows | The portal for settings |
+| When it is time to go | `WM_ENDSESSION` | The question of the Dock, or a signal | A signal |
+
+**Time to go.** The user signs out, or an installer needs the files. Windows gives a program a few seconds then, and LANlah uses them to say goodbye to everybody and to write everything down ([`curfew.rs`](../crates/lanlah-desktop/src/curfew.rs)). It also says how it wants to be started again. So the setup and the MSI package can replace a LANlah that runs, and it comes back as it was, without anybody having to restart the computer. That is what the [Restart Manager](https://learn.microsoft.com/windows/win32/rstmgr/guidelines-for-applications) of Windows is for. An uninstaller lets `lanlah --unregister` take back what the system was told.
+
+**Keys.** A key has to work while a game is in front, and the game has to notice it as well. So LANlah does not ask for messages about pressed keys, but asks the system every 15 ms whether those that the user has chosen are held ([`watch.rs`](../crates/lanlah-keys/src/watch.rs)). No other key is ever looked at. On Wayland nobody may do that. There, the desktop listens to them after the user has agreed ([`portal.rs`](../crates/lanlah-keys/src/portal.rs)).
 
 ## Tests
 

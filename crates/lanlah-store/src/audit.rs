@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use lanlah_wire::id::{ConversationId, OpId};
 use lanlah_wire::op::{Op, SignedOp, Timestamp, verify_all};
 
-use crate::log::{self, Hole, Place, Stored};
+use crate::log::{self, Hole, LEFT_OUT, Place, Stored};
 use crate::{Result, Store};
 
 /// Operations that are read and checked at once.
@@ -32,6 +32,17 @@ impl Audit {
     pub const fn is_whole(&self) -> bool {
         self.forged == 0 && self.missing == 0 && self.broken == 0
     }
+}
+
+/// What is known about numbers whose operations are not here.
+#[derive(Debug, Default)]
+struct Dug {
+    /// Operations that nobody keeps any more.
+    gone: i64,
+    /// Numbers that their author has never used, as far as anybody knows.
+    left_out: i64,
+    /// The fingerprint of the last one.
+    end: Option<OpId>,
 }
 
 /// Whether an operation names the one before it, if that is known.
@@ -91,10 +102,10 @@ impl Store {
                 for (stored, is_there) in rows.iter().zip(is_there) {
                     let seq = stored.header.seq as i64;
                     if seq != before.0 + 1 {
-                        let (gone, last) = self.dug(place, before.0 + 1, seq - 1)?;
-                        audit.gone += gone as u64;
-                        audit.missing += (seq - before.0 - 1 - gone) as u64;
-                        before.1 = last;
+                        let dug = self.dug(place, before.0 + 1, seq - 1)?;
+                        audit.gone += dug.gone as u64;
+                        audit.missing += (seq - before.0 - 1 - dug.gone - dug.left_out) as u64;
+                        before.1 = dug.end;
                     }
                     if is_there {
                         let op = checked.next().and_then(Result::ok);
@@ -126,24 +137,28 @@ impl Store {
         Ok(audit)
     }
 
-    /// How many of these numbers are known to be gone, and the fingerprint of the last one.
-    fn dug(&self, place: Place, first: i64, last: i64) -> Result<(i64, Option<OpId>)> {
-        let mut count = 0;
+    /// What is known about these numbers.
+    fn dug(&self, place: Place, first: i64, last: i64) -> Result<Dug> {
+        let mut dug = Dug::default();
         let mut next = first;
-        let mut end = None;
         while next <= last {
             let Some(Hole {
                 last: until, id, ..
             }) = log::hole_at(&self.db, place, next)?
             else {
                 next += 1;
-                end = None;
+                dug.end = None;
                 continue;
             };
-            count += until.min(last) - next + 1;
+            let count = until.min(last) - next + 1;
+            if id == LEFT_OUT {
+                dug.left_out += count;
+            } else {
+                dug.gone += count;
+            }
             next = until + 1;
-            end = (id != OpId::from_bytes([0; 16])).then_some(id);
+            dug.end = (id != OpId::from_bytes([0; 16])).then_some(id);
         }
-        Ok((count, end))
+        Ok(dug)
     }
 }

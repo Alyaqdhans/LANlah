@@ -64,6 +64,8 @@ struct Inner {
     typing: bool,
     /// Longest text, in characters.
     limit: usize,
+    /// Whether nobody else should see it.
+    is_secret: bool,
     /// How far from the left the caret tries to stay between lines.
     goal: Option<f32>,
     /// Where the caret stands in an empty line.
@@ -80,6 +82,9 @@ impl Default for Draft {
 
 impl std::fmt::Debug for Draft {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0.borrow().is_secret {
+            return f.write_str("Draft(..)");
+        }
         f.debug_tuple("Draft").field(&self.text()).finish()
     }
 }
@@ -87,6 +92,16 @@ impl std::fmt::Debug for Draft {
 impl Draft {
     /// An empty text of at most `limit` characters.
     pub(crate) fn new(limit: usize) -> Self {
+        Self::empty(limit, false)
+    }
+
+    /// The same for something that nobody else should see. All of its letters are equally
+    /// wide, so nobody can tell them apart when there are dots instead.
+    pub(crate) fn secret(limit: usize) -> Self {
+        Self::empty(limit, true)
+    }
+
+    fn empty(limit: usize, is_secret: bool) -> Self {
         let buffer = Buffer::new_empty(Metrics::new(size::BODY, size::BODY * LEADING));
         let this = Self(RefCell::new(Inner {
             editor: Editor::new(Arc::new(buffer)),
@@ -94,6 +109,7 @@ impl Draft {
             redo: Vec::new(),
             typing: false,
             limit,
+            is_secret,
             goal: None,
             blank: 0.0,
             painted: None,
@@ -135,9 +151,14 @@ impl Draft {
         let mut inner = self.0.borrow_mut();
         let limit = inner.limit;
         let text: String = text.chars().take(limit).collect();
+        let attributes = if inner.is_secret {
+            to_attributes(MONO)
+        } else {
+            attributes()
+        };
         with_fonts(|fonts| {
             inner.editor.with_buffer_mut(|buffer| {
-                buffer.set_text(fonts, &text, &attributes(), Shaping::Advanced, None);
+                buffer.set_text(fonts, &text, &attributes, Shaping::Advanced, None);
             });
             inner.editor.set_selection(Selection::None);
             inner
@@ -293,6 +314,12 @@ impl Inner {
                 [line] => line.text().is_empty(),
                 _ => false,
             })
+    }
+
+    /// Whether all of it is on one line, also after breaking what is too long.
+    fn is_one_line(&self) -> bool {
+        self.editor
+            .with_buffer(|buffer| buffer.layout_runs().nth(1).is_none() && buffer.lines.len() <= 1)
     }
 
     /// Where a place in the text is, counted from its beginning.
@@ -633,6 +660,8 @@ pub(crate) struct Field<'a, Message> {
     frame: Option<Frame>,
     /// Whether the text is Markdown, and what the columns of a new table are called.
     markup: Option<(Colors, &'a str)>,
+    /// Whether there are dots instead of letters.
+    is_masked: bool,
     on_edit: Option<Message>,
     on_move: Option<Message>,
     on_submit: Option<Message>,
@@ -677,6 +706,7 @@ impl<'a, Message> Field<'a, Message> {
             colors,
             frame: None,
             markup: None,
+            is_masked: false,
             on_edit: None,
             on_move: None,
             on_submit: None,
@@ -722,6 +752,15 @@ impl<'a, Message> Field<'a, Message> {
     /// is what the columns of a new table are called.
     pub(crate) fn markup(mut self, colors: &Colors, title: &'a str) -> Self {
         self.markup = Some((*colors, title));
+        self
+    }
+
+    /// Shows a dot for every letter. The text cannot be copied either, and has no menu.
+    pub(crate) fn masked(mut self, is_masked: bool) -> Self {
+        self.is_masked = is_masked;
+        if is_masked {
+            self.on_menu = None;
+        }
         self
     }
 
@@ -830,6 +869,7 @@ impl<'a, Message> Field<'a, Message> {
                     inner.select_all();
                     Some(Reaction::Moved)
                 }
+                Some('c' | 'x') if self.is_masked => return Reaction::Ignored,
                 Some(c @ ('c' | 'x')) => {
                     let selected = inner
                         .editor
@@ -875,6 +915,12 @@ impl<'a, Message> Field<'a, Message> {
         }
 
         let motion = match key.as_ref() {
+            // There is nothing above or below in here, but perhaps outside.
+            Key::Named(Named::ArrowUp | Named::ArrowDown)
+                if modifiers.is_empty() && self.markup.is_none() && inner.is_one_line() =>
+            {
+                return Reaction::Ignored;
+            }
             Key::Named(Named::ArrowLeft) if far => Motion::Home,
             Key::Named(Named::ArrowRight) if far => Motion::End,
             Key::Named(Named::ArrowUp) if far => Motion::BufferStart,
@@ -1386,7 +1432,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
                 let y = caret.y + (line_height - height) / 2.0;
                 paint(caret.x.max(0.0), y, THIN, height, self.colors.caret);
             }
-            if let cosmic_text::BufferRef::Arc(buffer) = inner.editor.buffer_ref() {
+            if self.is_masked {
+                self.draw_dots(&inner, renderer, origin);
+            } else if let cosmic_text::BufferRef::Arc(buffer) = inner.editor.buffer_ref() {
                 renderer.fill_raw(Raw {
                     buffer: Arc::downgrade(buffer),
                     position: origin,
@@ -1417,6 +1465,30 @@ impl<Message> Field<'_, Message> {
                 stretches(&run, is_struck, |x, width| {
                     paint(x, y, width, 1.0, self.colors.text);
                 });
+            }
+        });
+    }
+
+    /// Draws a dot for every letter.
+    fn draw_dots(&self, inner: &Inner, renderer: &mut Renderer, origin: Point) {
+        let size = (self.text_size * 0.38).round();
+        inner.editor.with_buffer(|buffer| {
+            for run in buffer.layout_runs() {
+                let y = run.line_top + (run.line_height - size) / 2.0;
+                let mut last = None;
+                for glyph in run.glyphs {
+                    // Marks above and below a letter belong to it.
+                    if last.replace(glyph.start) == Some(glyph.start) {
+                        continue;
+                    }
+                    let place = Vector::new(glyph.x + (glyph.w - size) / 2.0, y);
+                    let dot = renderer::Quad {
+                        bounds: Rectangle::new(origin + place, Size::new(size, size)),
+                        border: border::rounded(size / 2.0),
+                        ..renderer::Quad::default()
+                    };
+                    renderer.fill_quad(dot, self.colors.text);
+                }
             }
         });
     }

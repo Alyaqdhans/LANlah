@@ -16,7 +16,8 @@
 //! pictures!", pictures.
 //! Everything they know is kept in the
 //! folder. With the name of a network, they stay away from all others; the first line they
-//! print does the same for the settings of the application.
+//! print does the same for the settings of the application. With `LANLAH_VERSION` they say that
+//! they are another version than they are.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
@@ -24,11 +25,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use lanlah_engine::settings::{Activation, Settings};
+use lanlah_engine::settings::{Activation, Noise, Settings};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{Command, Content, Draft, Engine, Event, Hardware, Kind, Notice, Paths};
-use lanlah_engine::{Scene, Surroundings, Target, babble};
+use lanlah_engine::{Scene, Shows, Size, Surroundings, Target, babble};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
 
@@ -187,17 +188,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         character.about.clone_into(&mut settings.profile.about);
         settings.network.ignored.clone_from(&ignored);
         settings.voice.activation = Activation::Always;
+        // They speak clearly, and all of them share one processor.
+        settings.voice.noise = Noise::Kept;
+        // They have no eyes, but whoever shows them something wants to know how it arrives.
+        settings.show.pause_unseen = false;
         // Everybody wants everything, slowly enough to see how it gets around. What is
         // large elsewhere would only keep the disk busy here.
         settings.files.fetch_large = true;
         settings.files.large = 20;
         settings.files.upload = 12;
         // They babble and hear nothing, whatever this computer has.
+        let version = std::env::var("LANLAH_VERSION").ok();
         let surroundings = Surroundings {
             hardware: Hardware::Imagined {
                 microphone: babble(index as u32 + 1),
                 speakers: Arc::new(|_| {}),
             },
+            version: version.map(|version| &*version.leak()),
             ..Surroundings::default()
         };
         let (engine, mut events) = Engine::start_in(paths, settings, surroundings)?;
@@ -350,6 +357,10 @@ async fn perform(mut company: Vec<Actor>) {
                             let answer = Command::JoinVoice(conversation);
                             company[index].engine.send(answer);
                         }
+                    }
+                    // One of them wants to see whatever somebody else shows.
+                    Event::Shows(shows) if index == 2 => {
+                        watch(&company[index], &everybody, &shows);
                     }
                     _ => {}
                 }
@@ -588,6 +599,17 @@ fn show(actor: &Actor, seed: u32) {
         ..Scene::default()
     });
     actor.engine.send(Command::StartShow(target));
+}
+
+/// Watches whatever somebody else shows.
+fn watch(actor: &Actor, friends: &HashSet<PeerId>, shows: &Shows) {
+    let is_watched = |peer: &PeerId| shows.watched.iter().any(|(who, _)| who == peer);
+    for (peer, _) in &shows.others {
+        if !friends.contains(peer) && !is_watched(peer) {
+            let watch = Command::WatchShow(*peer, Size::new(960, 540));
+            actor.engine.send(watch);
+        }
+    }
 }
 
 async fn greet(actor: &Actor, peer: PeerId) {

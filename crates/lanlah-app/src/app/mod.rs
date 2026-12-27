@@ -4,18 +4,26 @@
 //! [`Message`]. [`App::update`] is the single place where anything happens.
 
 pub(crate) mod chat;
+pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
 pub(crate) mod keeping;
+pub(crate) mod keys;
+pub(crate) mod load;
+pub(crate) mod moving;
+pub(crate) mod news;
+pub(crate) mod notices;
 pub(crate) mod preferences;
 pub(crate) mod show;
 pub(crate) mod voice;
+mod writing;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use emojis::Emoji;
 use iced::advanced::widget::Id;
 use iced::futures::stream;
 use iced::keyboard::key::Named;
@@ -24,21 +32,22 @@ use iced::theme::Mode;
 use iced::widget::operation;
 use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
-use lanlah_engine::settings::{Density, Graphics, Theme};
+use lanlah_desktop::{Answer, Curfew, Door, Knock, Touch};
+use lanlah_engine::settings::{Density, Graphics, Key as KeyName, Theme};
 use lanlah_engine::wire::clock::Clock;
 use lanlah_engine::wire::control::{Availability, Presence, clean};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
-    Command, Content, Conversation, Engine, Entry, Event, Kind, Lock, Network, Notice, Offer, Part,
-    Paths, PeerPreferences, Person, Ready, Record, Settings,
+    Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
+    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::options::Options;
+use crate::releases::Version;
 use crate::render::{self, Gpu};
-use crate::ui::Ui;
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
 use crate::ui::format::Format;
@@ -46,9 +55,10 @@ use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::Colors;
+use crate::ui::{Ui, emoji};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
-use preferences::{Form, Page};
+use preferences::{Change, Form, Page};
 
 /// How often others are told that the user is writing.
 const TELL_TYPING: Duration = Duration::from_secs(3);
@@ -119,10 +129,18 @@ pub(crate) enum Menu {
     Pinned,
     /// What a message has said until now.
     Versions(OpId),
+    /// Where a message comes from.
+    Origin(OpId),
+    /// Who hands over what a conversation lacks.
+    Givers(ConversationId),
+    /// Who has voted on a proposal, and when.
+    Votes(OpId),
     /// What holds a conversation together.
     Chain(ConversationId),
     /// For how long messages of a conversation are kept.
     Keep(ConversationId),
+    /// What the user wants to be told about a conversation.
+    Interest(ConversationId),
     /// What the files of a conversation have to do with this computer.
     Files(ConversationId),
     Backend,
@@ -130,6 +148,8 @@ pub(crate) enum Menu {
     Connections,
     /// How the connection to somebody is doing.
     Connection(PeerId),
+    /// How what somebody shows is made, or how it arrives.
+    Show(PeerId),
 }
 
 /// What an emoji is picked for.
@@ -211,7 +231,20 @@ pub(crate) enum WindowEvent {
 pub(crate) enum Message {
     /// The engine has news.
     Engine(Vec<Event>),
+    /// The project has answered which version is the newest one. The number is that of the
+    /// question.
+    Released(u64, Option<Version>),
+    /// It is time to ask the project once more, unless somebody has done that already.
+    AskForRelease(u64),
     Window(window::Id, WindowEvent),
+    /// Somebody has started LANlah once more to see its window.
+    Knocked(Knock),
+    /// Somebody has done something with the icon next to the clock.
+    Touched(Touch),
+    /// Something has arrived in a conversation that the user should know about.
+    Announce(ConversationId),
+    /// They have done something with a notice.
+    Answered(Answer),
     SystemTheme(Mode),
     Tick,
     Shortcut(window::Id, Shortcut),
@@ -224,7 +257,7 @@ pub(crate) enum Message {
     Meet(PeerId),
     Talk(Talk),
     SetAvailability(Availability),
-    SetMuted(ConversationId, bool),
+    SetInterest(ConversationId, Interest),
     SetFavorite(PeerId, bool),
     Unblock(PeerId),
 
@@ -244,9 +277,15 @@ pub(crate) enum Message {
     Dialog(dialog::Action),
     Preferences(preferences::Action),
     Voice(voice::Action),
+    Keys(keys::Action),
+    /// A key went down or up in the window, where nobody else can say that.
+    TalkKey(KeyName, bool),
     Show(show::Action),
     Keeping(keeping::Action),
     Files(files::Action),
+    Moving(moving::Action),
+    /// Looks for a place for a conversation as a file, and writes it there.
+    WriteDown(ConversationId, Option<PathBuf>),
     /// Something was opened outside of LANlah, or could not be.
     Opened(bool),
     /// There is something new that could be shown.
@@ -256,6 +295,8 @@ pub(crate) enum Message {
     OpenLink(String),
     OpenDataFolder,
     OpenDownloads,
+    /// Shows a short note.
+    Say(Tone, String),
     DismissToast(u64),
     /// Goes to what a toast is about.
     FollowToast(u64),
@@ -264,6 +305,9 @@ pub(crate) enum Message {
     Picture(PathBuf, Screenshot),
     #[cfg(feature = "remote")]
     Remote(window::Id, crate::remote::Order),
+    /// Something may have to be done while there is no window.
+    #[cfg(feature = "remote")]
+    RemoteOutside,
 }
 
 /// Whether a toast is about something good.
@@ -287,6 +331,8 @@ pub(crate) struct Toast {
 #[derive(Debug)]
 pub(crate) struct Picker {
     pub(crate) query: Draft,
+    /// What it finds, the best first.
+    pub(crate) found: Vec<&'static Emoji>,
     /// Position of the group on screen.
     pub(crate) group: usize,
 }
@@ -299,6 +345,11 @@ pub(crate) struct Start {
     pub(crate) settings: Settings,
     pub(crate) engine: Engine,
     pub(crate) events: UnboundedReceiver<Event>,
+    /// Hears when it is time to go, and says so with the next one.
+    pub(crate) curfew: Option<Curfew>,
+    pub(crate) farewells: UnboundedReceiver<()>,
+    /// When it was started.
+    pub(crate) begun: std::time::Instant,
     pub(crate) ready: Ready,
 }
 
@@ -325,6 +376,11 @@ pub(crate) struct App {
     pub(crate) show: show::State,
     pub(crate) keeping: keeping::State,
     pub(crate) files: files::State,
+    pub(crate) desktop: desktop::State,
+    pub(crate) load: load::Gauge,
+    pub(crate) news: news::State,
+    pub(crate) notices: notices::State,
+    pub(crate) keys: keys::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -390,11 +446,30 @@ impl App {
             engine,
             events,
             ready,
+            curfew,
+            farewells,
+            begun,
         } = start;
         let ears = Arc::<voice::Ears>::default();
-        let news = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
-        let theme = system::theme().map(Message::SystemTheme);
-        let (window, open) = window::open(crate::window());
+        let arrivals = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
+        let theme = system_theme();
+        let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
+        // Whoever has never been here has to see something.
+        let is_hidden = options.is_hidden && !settings.profile.name.is_empty();
+        let (window, open) = if is_hidden {
+            (window::Id::unique(), Task::none())
+        } else {
+            desktop::open_window(&paths, &settings)
+        };
+        let (desktop, list) = desktop::State::new(!is_hidden, curfew);
+        let touches = Task::run(desktop::arrivals(list), Message::Touched);
+        let farewells = Task::run(desktop::arrivals(farewells), |()| {
+            Message::Touched(Touch::Quit)
+        });
+        let (notices, list) = notices::State::new();
+        let answers = Task::run(desktop::arrivals(list), Message::Answered);
+        let (keys, list) = keys::State::new();
+        let presses = Task::run(desktop::arrivals(list), Message::Keys);
         let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
             let pause = tokio::time::sleep(PICTURE_AFTER);
             Task::perform(pause, move |()| Message::TakePicture(window, path.clone()))
@@ -403,7 +478,8 @@ impl App {
             .conversations
             .into_iter()
             .map(|info| (info.id, Chat::new(info)));
-        let app = Self {
+        let news = news::State::new(desktop::told_version(&paths));
+        let mut app = Self {
             // The answer to what the system prefers arrives a moment later.
             ui: style(&settings, true, &ready.clock),
             drawn_with: settings.graphics.clone(),
@@ -429,6 +505,11 @@ impl App {
             show: show::State::default(),
             keeping: keeping::State::default(),
             files: files::State::default(),
+            desktop,
+            load: load::Gauge::default(),
+            news,
+            notices,
+            keys,
             open: None,
             shows_details: false,
             sent: 0,
@@ -439,6 +520,7 @@ impl App {
             menu: None,
             picker: Picker {
                 query: Draft::new(MAX_QUERY),
+                found: Vec::new(),
                 group: 0,
             },
             toasts: Vec::new(),
@@ -447,11 +529,17 @@ impl App {
             window,
             full_size: SIZE,
             full_density: 1.0,
-            is_focused: true,
+            is_focused: !is_hidden,
             system_is_dark: true,
             settings,
         };
-        (app, Task::batch([open.discard(), news, theme, picture]))
+        app.follow_autostart();
+        let release = app.ask_for_release();
+        let tasks = [
+            open, arrivals, theme, knocks, touches, farewells, answers, presses, picture, release,
+        ];
+        tracing::info!(after = ?begun.elapsed(), "everything is open");
+        (app, Task::batch(tasks))
     }
 
     // --- For the views --------------------------------------------------------
@@ -467,8 +555,19 @@ impl App {
         }
     }
 
-    pub(crate) fn theme(&self) -> iced::Theme {
-        self.ui.colors.theme()
+    /// Says whether a window is dark. A Mac only tells about changes of its own theme as long
+    /// as nobody has said anything about the one of the window.
+    pub(crate) fn theme(&self) -> Option<iced::Theme> {
+        let is_usual = self.settings.appearance.theme == Theme::System;
+        (!is_usual || cfg!(not(target_os = "macos"))).then(|| self.ui.colors.theme())
+    }
+
+    /// What is behind everything in a window.
+    pub(crate) fn ground(&self) -> iced::theme::Style {
+        iced::theme::Style {
+            background_color: self.ui.colors.sheet,
+            text_color: self.ui.colors.ink,
+        }
     }
 
     pub(crate) fn scale(&self) -> f32 {
@@ -504,7 +603,7 @@ impl App {
     }
 
     fn unread(&self) -> u32 {
-        let counted = self.chats.values().filter(|chat| !chat.info.muted);
+        let counted = self.chats.values().filter(|chat| chat.is_wanted());
         counted.map(|chat| chat.info.unread).sum()
     }
 
@@ -573,21 +672,37 @@ impl App {
         let is_somebody_writing = self
             .current()
             .is_some_and(|chat| !chat.writers().is_empty());
-        let shows_connection = matches!(self.menu, Some((Menu::Connection(_), _)));
+        let menu = self.menu.as_ref().map(|(menu, _)| menu);
+        let shows_connection = matches!(menu, Some(Menu::Connection(_) | Menu::Show(_)));
         let shows_seconds = self.voice.voices.own.is_some()
             || self.shows_details
             || shows_connection
-            || self.watches_storage();
+            || self.watches_storage()
+            || self.sees_load();
         let pause = if is_somebody_writing || shows_seconds {
             1
         } else {
             30
         };
+        // Without a window, nobody sees how time goes by.
+        let ticks = if self.desktop.has_window {
+            time::every(Duration::from_secs(pause)).map(|_| Message::Tick)
+        } else {
+            Subscription::none()
+        };
+        #[cfg(feature = "remote")]
+        let orders = if self.desktop.has_window {
+            Subscription::none()
+        } else {
+            time::every(Duration::from_millis(20)).map(|_| Message::RemoteOutside)
+        };
         Subscription::batch([
             system::theme_changes().map(Message::SystemTheme),
             event::listen_with(listen),
             self.key_subscription(),
-            time::every(Duration::from_secs(pause)).map(|_| Message::Tick),
+            ticks,
+            #[cfg(feature = "remote")]
+            orders,
         ])
     }
 
@@ -595,9 +710,17 @@ impl App {
         let task = self.handle(message);
         self.mark_read();
         self.follow_details();
+        self.show_icon();
+        self.follow_window();
+        self.follow_notices();
+        self.follow_keys();
+        let dyed = self.follow_shade();
         #[cfg(feature = "remote")]
-        crate::remote::count_pictures(self.pictures().len());
-        task
+        {
+            crate::remote::count_pictures(self.pictures().len());
+            crate::remote::catch_keys(self.keys.catching.is_some());
+        }
+        Task::batch([task, dyed])
     }
 
     #[expect(
@@ -612,7 +735,22 @@ impl App {
                     .map(|event| self.hear(event))
                     .collect::<Vec<_>>(),
             ),
-            Message::Window(id, event) => self.handle_window(id, event),
+            Message::Released(round, version) => self.hear_release(round, version),
+            Message::AskForRelease(round) => self.ask_again(round),
+            Message::Window(id, event) => {
+                let dyed = match event {
+                    WindowEvent::Opened(_) => self.dye(id),
+                    _ => Task::none(),
+                };
+                Task::batch([self.handle_window(id, event), dyed])
+            }
+            Message::Knocked(knock) => self.raise(knock.token),
+            Message::Touched(touch) => self.handle_touch(touch),
+            Message::Announce(conversation) => {
+                self.announce_news(conversation);
+                Task::none()
+            }
+            Message::Answered(answer) => self.handle_answer(answer),
             Message::SystemTheme(mode) => {
                 self.system_is_dark = mode != Mode::Light;
                 self.ui = style(&self.settings, self.system_is_dark, &self.ui.time);
@@ -624,6 +762,13 @@ impl App {
                     .values_mut()
                     .for_each(|chat| chat.expire_typing(now));
                 self.keep_inspecting();
+                self.follow_load();
+                Task::none()
+            }
+            // Whoever chooses keys does not want to use them.
+            Message::Shortcut(_, shortcut)
+                if self.keys.catching.is_some() && shortcut != Shortcut::Escape =>
+            {
                 Task::none()
             }
             Message::Shortcut(id, shortcut) if id == self.window => self.handle_shortcut(shortcut),
@@ -660,9 +805,9 @@ impl App {
                 }));
                 Task::none()
             }
-            Message::SetMuted(conversation, muted) => {
+            Message::SetInterest(conversation, interest) => {
                 self.menu = None;
-                self.send(Command::SetMuted(conversation, muted));
+                self.send(Command::SetInterest(conversation, interest));
                 Task::none()
             }
             Message::SetFavorite(peer, favorite) => {
@@ -703,8 +848,17 @@ impl App {
                 Task::none()
             }
             Message::Dialog(action) => self.handle_dialog(action),
+            Message::Moving(action) => self.handle_moving(action),
+            Message::WriteDown(conversation, place) => self.write_down(conversation, place),
             Message::Preferences(action) => self.handle_preferences(action),
             Message::Voice(action) => self.handle_voice(action),
+            Message::Keys(action) => self.handle_keys(action),
+            Message::TalkKey(key, is_down) => {
+                if key == self.settings.voice.key.key {
+                    self.send(Command::PressToTalk(is_down));
+                }
+                Task::none()
+            }
             Message::Show(action) => self.handle_show(action),
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
@@ -728,6 +882,7 @@ impl App {
             }
             Message::OpenDataFolder => files::open_outside(self.paths.data().to_owned()),
             Message::OpenDownloads => files::open_outside(self.downloads()),
+            Message::Say(tone, text) => self.toast(tone, text),
             Message::DismissToast(id) => {
                 self.toasts.retain(|toast| toast.id != id);
                 Task::none()
@@ -752,7 +907,18 @@ impl App {
                 }
             }
             #[cfg(feature = "remote")]
+            Message::RemoteOutside => {
+                if self.desktop.has_window {
+                    return Task::none();
+                }
+                let order = crate::remote::next_order();
+                let order = order.map(|order| Message::Remote(self.window, order));
+                order.map_or_else(Task::none, |order| self.handle(order))
+            }
+            #[cfg(feature = "remote")]
             Message::Remote(id, order) => match order {
+                crate::remote::Order::Touch(choice) => self.choose_outside(choice, None),
+                crate::remote::Order::Notice(what) => self.answer_latest(&what),
                 crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
                 crate::remote::Order::Resize(size) => window::resize(id, size),
                 crate::remote::Order::Paste(path) => {
@@ -765,9 +931,15 @@ impl App {
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
-                    let connections = people.into_iter().map(|person| &mut person.connection);
-                    for (number, connection) in connections.flatten().enumerate() {
+                    let connections = people
+                        .into_iter()
+                        .filter_map(|person| Some((person.id, person.connection.as_mut()?)));
+                    for (number, (peer, connection)) in connections.enumerate() {
                         connection.record = Arc::new(crate::remote::weather(number));
+                        let serving = self.voice.servings.get_mut(&peer);
+                        if let Some(serving) = serving.filter(|_| [1, 2].contains(&(number % 4))) {
+                            *serving = crate::remote::weak(number % 4 == 2);
+                        }
                     }
                     Task::none()
                 }
@@ -780,7 +952,13 @@ impl App {
                 crate::remote::Order::Away(percent) => {
                     let mut from: Vec<_> = self.people.values().collect();
                     from.sort_by_cached_key(|person| person.profile.name.clone());
-                    let from = from.into_iter().rev().take(2).map(|person| person.id);
+                    let from = from.into_iter().rev().take(2);
+                    let from = from.zip(1..).map(|(person, number)| lanlah_engine::Giver {
+                        peer: person.id,
+                        count: 400 * number,
+                        bytes: 92_000 * number,
+                        speed: 310_000 * number,
+                    });
                     let progress = percent.map(|percent| lanlah_engine::Progress {
                         done: 1204 * percent / 100,
                         total: 1204,
@@ -890,6 +1068,8 @@ impl App {
         text: impl Into<String>,
         target: Option<Message>,
     ) -> Task<Message> {
+        let text = text.into();
+        self.tell_aside(text.clone(), target.clone());
         let id = self.next_toast;
         self.next_toast += 1;
         // Whoever is asked something needs a moment longer.
@@ -897,7 +1077,7 @@ impl App {
         self.toasts.push(Toast {
             id,
             tone,
-            text: text.into(),
+            text,
             target,
         });
         if self.toasts.len() > TOASTS {
@@ -919,13 +1099,14 @@ impl App {
                 self.full_size = size * self.scale();
                 let density = window::scale_factor(id)
                     .map(move |factor| Message::Window(id, WindowEvent::Rescaled(factor)));
-                if self.is_new() {
+                let focus = if self.is_new() {
                     // Typing replaces the suggestion.
                     self.introduction.select_all();
-                    Task::batch([density, operation::focus(FieldName::Name.id())])
+                    operation::focus(FieldName::Name.id())
                 } else {
-                    density
-                }
+                    self.refocus()
+                };
+                Task::batch([density, focus])
             }
             WindowEvent::Resized(size) => {
                 self.full_size = size * self.scale();
@@ -941,9 +1122,11 @@ impl App {
                 if is_focused {
                     window::request_user_attention(id, None)
                 } else {
-                    Task::none()
+                    // The system may end LANlah without asking.
+                    self.remember_window()
                 }
             }
+            WindowEvent::CloseRequested if self.stays() => self.hide(),
             WindowEvent::CloseRequested => self.quit(),
         }
     }
@@ -957,8 +1140,7 @@ impl App {
                 if self.files.viewed.is_some() {
                     return self.handle_files(files::Action::Look(None));
                 }
-                if self.voice.is_catching {
-                    self.voice.is_catching = false;
+                if self.keys.catching.take().is_some() {
                     return Task::none();
                 }
                 if self.form.is_some() {
@@ -1034,7 +1216,7 @@ impl App {
             engine.quit();
         }
         self.lock = None;
-        iced::exit()
+        self.remember_window().chain(iced::exit())
     }
 
     fn restart(&mut self) -> Task<Message> {
@@ -1072,6 +1254,7 @@ impl App {
         match event {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
+                return self.tell_news();
             }
             Event::Conversation(info) => return self.hear_conversation(*info),
             Event::Opened(conversation) => return self.show(conversation),
@@ -1154,6 +1337,10 @@ impl App {
                 let text = i18n::tell(lang, Phrase::NoticeClocksDiffer, &self.name(peer), &span);
                 return self.toast_about(Tone::Bad, text, Some(about_the_clock()));
             }
+            Notice::Twin(address) => {
+                let address = i18n::isolate(&address.to_string());
+                i18n::tell(lang, Phrase::NoticeTwin, &address, "")
+            }
             Notice::NotMember => self.ui.say(Phrase::NoticeNotMember).to_owned(),
             Notice::OutOfLimits => self.ui.say(Phrase::NoticeLimits).to_owned(),
             Notice::SettingsFailed(_) => self.ui.say(Phrase::NoticeSettings).to_owned(),
@@ -1175,12 +1362,18 @@ impl App {
             return Task::none();
         };
         let has_new_flaw = info.flaws > chat.info.flaws;
+        let (id, has_news) = (info.id, info.unread > chat.info.unread);
         chat.update(info, self.me);
+        let news = if has_news {
+            self.expect_notice(id)
+        } else {
+            Task::none()
+        };
         if !has_new_flaw {
-            return Task::none();
+            return news;
         }
         let text = i18n::tell(self.ui.lang, Phrase::ChainDoubt, &name, "");
-        self.toast(Tone::Bad, text)
+        Task::batch([news, self.toast(Tone::Bad, text)])
     }
 
     fn hear_entries(
@@ -1199,11 +1392,12 @@ impl App {
                 )
         });
         let decisions = self.announce_decisions(&changed);
+        self.note_entries(conversation, &added, &changed);
         let Some(chat) = self.chats.get_mut(&conversation) else {
             return decisions;
         };
         chat.take(added, changed, me);
-        let is_quiet = chat.info.muted || self.availability == Availability::Busy;
+        let is_quiet = !chat.is_wanted() || self.availability == Availability::Busy;
         if is_news && !is_quiet && !self.is_focused {
             let attention = Some(UserAttention::Informational);
             let attention = window::request_user_attention(self.window, attention);
@@ -1368,6 +1562,15 @@ impl App {
                     self.send(Command::Search(query, None));
                 }
             }
+            FieldName::Emoji => self.picker.found = emoji::find(&self.picker.query.text()),
+            FieldName::Dialog => {
+                if let Some(Dialog::MoveIn { step, .. }) = &mut self.dialog
+                    && matches!(step, moving::Step::Asking(Some(_)))
+                {
+                    // Now it is another password.
+                    *step = moving::Step::Asking(None);
+                }
+            }
             _ => {}
         }
         Task::none()
@@ -1391,7 +1594,16 @@ impl App {
             FieldName::Port | FieldName::DiscoveryPort => {
                 self.handle_preferences(preferences::Action::SavePorts)
             }
-            FieldName::Search | FieldName::Emoji => Task::none(),
+            FieldName::Emoji => {
+                let best = self.picker.found.first().map(|emoji| emoji.as_str());
+                match (best, &self.menu) {
+                    (Some(emoji), Some((Menu::Emoji(purpose), _))) => {
+                        self.pick_emoji(*purpose, emoji)
+                    }
+                    _ => Task::none(),
+                }
+            }
+            FieldName::Search => Task::none(),
         }
     }
 
@@ -1439,6 +1651,10 @@ impl App {
             }
             Menu::Versions(message) => {
                 self.send(Command::LoadVersions(message));
+                release_focus()
+            }
+            Menu::Origin(message) => {
+                self.send(Command::LoadOrigin(message));
                 release_focus()
             }
             // The selection that the menu is about has to stay visible.
@@ -1520,7 +1736,11 @@ impl App {
                 }
             }
             Action::Submit => return self.finish_dialog(),
-            Action::Close => self.dialog = None,
+            Action::Close => {
+                if let Some(Dialog::MoveIn { .. }) = self.dialog.take() {
+                    self.stay();
+                }
+            }
         }
         self.refocus()
     }
@@ -1528,6 +1748,10 @@ impl App {
     fn finish_dialog(&mut self) -> Task<Message> {
         if !self.dialog.as_ref().is_some_and(Dialog::is_ready) {
             return Task::none();
+        }
+        if let Some(task) = self.go_on_moving() {
+            // It is not over yet.
+            return task;
         }
         let mut task = Task::none();
         match self.dialog.take() {
@@ -1609,7 +1833,13 @@ impl App {
                 }
             }
             // Something to show is chosen without a button at the end.
-            Some(Dialog::Show { .. } | Dialog::Propose { .. }) | None => {}
+            Some(
+                Dialog::Show { .. }
+                | Dialog::Propose { .. }
+                | Dialog::TakeAlong { .. }
+                | Dialog::MoveIn { .. },
+            )
+            | None => {}
         }
         Task::batch([task, self.refocus()])
     }
@@ -1645,6 +1875,10 @@ impl App {
                 if page == Page::Storage {
                     self.inspect();
                 }
+                if page == Page::Desktop {
+                    self.ask_autostart();
+                }
+                self.follow_load();
                 if page == Page::Graphics && self.adapters.is_none() {
                     let search = tokio::task::spawn_blocking(render::adapters);
                     let search = Task::perform(search, |found| {
@@ -1679,7 +1913,19 @@ impl App {
                     return self.toast(Tone::Good, self.ui.say(Phrase::Saved));
                 }
             }
-            Action::Change(change) => self.configure(|settings| change.apply(settings)),
+            Action::Change(Change::Autostart(is_on)) => return self.set_autostart(is_on),
+            Action::Change(change) => {
+                let is_about_start = matches!(change, Change::StartHidden(_));
+                let is_about_releases = matches!(change, Change::VersionsOnline(_));
+                self.configure(|settings| change.apply(settings));
+                if is_about_start {
+                    return self.update_autostart();
+                }
+                if is_about_releases {
+                    return self.ask_for_release();
+                }
+            }
+            Action::TryNotice => self.try_notice(),
             Action::AdaptersFound(found) => self.adapters = Some(found),
             Action::AddAddress => {
                 if let Some(form) = &self.form
@@ -1769,6 +2015,40 @@ fn batches(
                 return Some((batch, (events, ears)));
             }
         }
+    })
+}
+
+/// Everybody who knocks because they want to see the window.
+fn knocks(folder: PathBuf) -> impl stream::Stream<Item = Knock> {
+    stream::unfold(None, move |door| {
+        let folder = folder.clone();
+        async move {
+            let opened = door.map_or_else(|| Door::open(&folder), Ok);
+            let mut door = opened
+                .map_err(|error| tracing::warn!(%error, "nobody can knock"))
+                .ok()?;
+            let knock = door.knocked().await;
+            let knock = knock.map_err(|error| tracing::warn!(%error, "nobody can knock any more"));
+            Some((knock.ok()?, Some(door)))
+        }
+    })
+}
+
+/// Whether everything else on the desktop is dark.
+#[cfg(not(target_os = "linux"))]
+fn system_theme() -> Task<Message> {
+    system::theme().map(Message::SystemTheme)
+}
+
+/// Whether everything else on the desktop is dark, now and whenever that changes.
+#[cfg(target_os = "linux")]
+fn system_theme() -> Task<Message> {
+    Task::run(lanlah_desktop::daylight(), |is_dark| {
+        Message::SystemTheme(match is_dark {
+            Some(true) => Mode::Dark,
+            Some(false) => Mode::Light,
+            None => Mode::None,
+        })
     })
 }
 

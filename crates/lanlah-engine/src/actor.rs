@@ -10,11 +10,14 @@ mod files;
 mod keeping;
 
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
-use lanlah_store::{Access, Change, Entry, Kind, PeerPreferences, PeerRecord};
+use lanlah_seal::Password;
+use lanlah_store::{Access, Change, Entry, Interest, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
 use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Contact, Control, Hello, Participation};
@@ -30,10 +33,11 @@ use crate::backlog::Backlog;
 use crate::clocks::Clocks;
 use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
+use crate::luggage::{self, Packing};
 use crate::settings::Settings;
 use crate::shows::{Cue, REHEARSAL, Theatre};
 use crate::voice::{Outcome, Switchboard};
-use crate::{Command, Connection, Event, Notice, Part, Paths, Person, Ready};
+use crate::{Command, Connection, Event, FileTrouble, Notice, Part, Paths, Person, Ready};
 use crate::{Target, VERSION, VideoError};
 
 /// Entries loaded at a time.
@@ -58,7 +62,7 @@ const ASK_AGAIN: Duration = Duration::from_secs(3);
 /// Settings are written once they have not changed for this long.
 const SAVE_AFTER: Duration = Duration::from_millis(400);
 /// How often the ways of voices are looked at.
-const LOOK_EVERY: Duration = Duration::from_secs(1);
+const LOOK_EVERY: Duration = lanlah_net::LOOK;
 /// People somebody may introduce at once.
 const MAX_CONTACTS: usize = 256;
 
@@ -98,6 +102,11 @@ impl Session {
     fn takes_files(&self) -> bool {
         self.version >= Some((0, 5))
     }
+
+    /// Whether they know that somebody may watch what they show without seeing it.
+    fn knows_glances(&self) -> bool {
+        self.version >= Some((0, 6))
+    }
 }
 
 /// The first two numbers of a version.
@@ -122,6 +131,8 @@ struct Touched {
 
 pub(crate) struct Actor {
     me: PeerId,
+    /// Which version it tells others it is.
+    version: &'static str,
     identity: Identity,
     store: Store,
     settings: Settings,
@@ -137,6 +148,8 @@ pub(crate) struct Actor {
     people: HashMap<PeerId, Person>,
     sessions: HashMap<PeerId, Session>,
     presence: Presence,
+    /// Other computers that use the identity of the user at the same time.
+    twins: HashSet<IpAddr>,
     /// Conversations other members should be asked to compare, and when.
     gossip: HashMap<ConversationId, Instant>,
     /// What is missing here and who has it.
@@ -229,6 +242,7 @@ impl Actor {
         store.set_usual(settings.storage.keep);
         Self {
             me: identity.peer(),
+            version: VERSION,
             identity,
             store,
             settings,
@@ -242,6 +256,7 @@ impl Actor {
             people,
             sessions: HashMap::new(),
             presence: Presence::default(),
+            twins: HashSet::new(),
             gossip: HashMap::new(),
             backlog: Backlog::default(),
             tidy: Instant::now() + keeping::TIDY_FIRST,
@@ -254,6 +269,11 @@ impl Actor {
             depot,
             memory: files::Memory::default(),
         }
+    }
+
+    /// Lets it tell others that it is this version.
+    pub(crate) fn saying(self, version: &'static str) -> Self {
+        Self { version, ..self }
     }
 
     pub(crate) async fn run(
@@ -291,6 +311,12 @@ impl Actor {
                     Cue::Unreadable(peer) => {
                         if let Some(session) = self.sessions.get(&peer) {
                             self.theatre.ask_again(&session.link);
+                        }
+                        Ok(())
+                    }
+                    Cue::Glance(peer) => {
+                        if let Some(session) = self.sessions.get(&peer) {
+                            self.theatre.glance(&session.link);
                         }
                         Ok(())
                     }
@@ -499,8 +525,8 @@ impl Actor {
                 });
             }
             Command::MarkRead(conversation, up_to) => self.mark_read(conversation, up_to)?,
-            Command::SetMuted(conversation, muted) => {
-                self.store.set_muted(conversation, muted)?;
+            Command::SetInterest(conversation, interest) => {
+                self.store.set_interest(conversation, interest)?;
                 self.show_conversation(conversation)?;
             }
             Command::Clear(conversation) => {
@@ -529,6 +555,11 @@ impl Actor {
             Command::LoadVersions(message) => {
                 let versions = self.store.versions(message)?;
                 self.emit(Event::Versions(message, versions));
+            }
+            Command::LoadOrigin(message) => {
+                if let Some(origin) = self.store.origin(message)? {
+                    self.emit(Event::Origin(Box::new(origin)));
+                }
             }
             Command::Measure => self.measure()?,
             Command::Typing(conversation) => {
@@ -566,16 +597,37 @@ impl Actor {
                 if let Some(session) = self.sessions.get(&peer)
                     && self.voices.is_with(peer)
                 {
-                    self.theatre.watch(&session.link, room, hears);
+                    let is_understood = session.knows_glances();
+                    self.theatre
+                        .watch(&session.link, room, hears, is_understood);
                 }
             }
             Command::LeaveShow(peer) => {
                 let link = self.sessions.get(&peer).map(|session| &session.link);
                 self.theatre.look_away(peer, link);
             }
+            Command::TakeAlong { password, to } => self.take_along(password, to),
             Command::Quit => {}
         }
         Ok(())
+    }
+
+    /// Packs everything that the user needs on another computer.
+    fn take_along(&self, password: Password, to: PathBuf) {
+        let packing = Packing {
+            identity: self.identity.as_pkcs8().to_vec(),
+            settings: self.settings.to_toml(),
+            history: self.paths.history(),
+            password,
+            to,
+        };
+        let reports = self.depot.reports();
+        tokio::task::spawn_blocking(move || {
+            let packed = luggage::pack(&packing).map(drop);
+            let packed = packed.map_err(FileTrouble::from);
+            // The actor may be gone already.
+            drop(reports.send(Report::TakenAlong(packing.to, packed)));
+        });
     }
 
     fn configure(&mut self, settings: Settings) -> Result<(), StoreError> {
@@ -600,11 +652,14 @@ impl Actor {
             self.tidy_soon();
         }
         if before.voice != self.settings.voice {
-            let voice = self.settings.voice.to_audio();
-            self.voices.audio().configure(voice);
+            self.voices.configure(&self.settings.voice);
         }
         if before.show != self.settings.show {
             self.theatre.set_fidelity(self.settings.show.to_video());
+            self.theatre.set_pausing(self.settings.show.pause_unseen);
+            for session in self.sessions.values() {
+                self.theatre.glance(&session.link);
+            }
             let sound = self.settings.show.to_sound();
             if let Some(show) = self.theatre.set_sound(sound) {
                 self.tell_members(show.conversation, &Control::Show(Some(show)))?;
@@ -799,7 +854,7 @@ impl Actor {
             || self
                 .store
                 .conversation(ConversationId::direct(self.me, peer))?
-                .is_some_and(|conversation| conversation.muted);
+                .is_some_and(|conversation| conversation.interest == Interest::Nothing);
         let outcomes = self.voices.moved(link, allowed, is_quiet);
         if !self.voices.is_with(peer) {
             self.theatre.seat(link, None);
@@ -970,6 +1025,13 @@ impl Actor {
                 self.emit(Event::Networks(networks));
                 Ok(())
             }
+            Arrival::Twin(address) => {
+                // Whoever has never moved can hardly have forgotten another computer.
+                if self.store.is_shared() && self.twins.insert(address.ip()) {
+                    self.emit(Event::Notice(Notice::Twin(address.ip())));
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -988,7 +1050,7 @@ impl Actor {
     fn greet(&mut self, link: Link) -> Result<(), StoreError> {
         let peer = link.peer();
         link.send(&Control::Hello(Hello {
-            version: VERSION.to_owned(),
+            version: self.version.to_owned(),
             profile: self.profile(),
             presence: self.presence.clone(),
             discoverable: self.settings.network.visible,
@@ -1197,8 +1259,8 @@ impl Actor {
         }
         if self.look.is_some_and(|due| due <= now) {
             self.look = Some(now + LOOK_EVERY);
-            self.voices.look();
             self.theatre.look();
+            self.voices.look(&self.theatre);
         }
         if self.rehearsal.is_some_and(|due| due <= now) {
             self.theatre.direct();

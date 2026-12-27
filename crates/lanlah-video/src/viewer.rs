@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use lanlah_shield::shielded;
 
 use crate::codec::{self, Decode, VideoError};
 use crate::format::Format;
+use crate::making::{Maker, WINDOW};
 use crate::picture::{Planes, Size};
 
 /// How long a missing picture may take before a fresh start is asked for.
@@ -35,8 +36,10 @@ const EFFORT: Duration = Duration::from_millis(350);
 const PAUSE: Duration = Duration::from_millis(100);
 /// How many starts in a row have to fail before a format is given up.
 const CHANCES: u32 = 3;
-/// How long the figures look back.
-const WINDOW: Duration = Duration::from_secs(1);
+/// When nobody has looked at a new picture for this long, nobody can see it.
+const UNSEEN: Duration = Duration::from_secs(3);
+/// How often everybody is asked to look again from then on.
+const KNOCK: Duration = Duration::from_millis(250);
 
 /// An encoded picture that has arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,8 +64,13 @@ pub struct Arrival {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ViewerEvent {
-    /// There is a new picture to look at.
+    /// There is a new picture to look at. While nobody does, that is said again and again,
+    /// because whoever could not see it may be able to by now.
     Painted,
+    /// Nobody [looks](Viewer::look) at the pictures any more.
+    Unseen,
+    /// Somebody looks at them again.
+    Seen,
     /// Pictures are missing, and only one that builds on no other helps.
     Lost,
     /// The pictures cannot be decoded. [`crate::known_formats`] does not name their
@@ -71,12 +79,14 @@ pub enum ViewerEvent {
 }
 
 /// How a show arrives.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Figures {
     /// Size of the pictures.
     pub size: Size,
     /// How they are encoded.
     pub format: Option<Format>,
+    /// Who decodes them.
+    pub maker: Option<Maker>,
     /// Pictures per second.
     pub rate: f32,
     /// Bits per second.
@@ -89,6 +99,8 @@ pub struct Figures {
 
 enum Message {
     Arrival(Arrival),
+    /// Somebody looks at the pictures again.
+    Look,
     Quit,
 }
 
@@ -97,6 +109,10 @@ enum Message {
 struct Shared {
     picture: Option<Arc<Planes>>,
     figures: Figures,
+    /// Since when there has been a picture that nobody has looked at.
+    waiting: Option<Instant>,
+    /// Whether nobody looks any more.
+    is_unseen: bool,
 }
 
 /// Watches a show until it is dropped.
@@ -119,6 +135,14 @@ impl Viewer {
     ///
     /// Fails when the system does not have a thread to spare.
     pub fn open(report: impl Fn(ViewerEvent) + Send + 'static) -> std::io::Result<Self> {
+        Self::with_patience(UNSEEN, report)
+    }
+
+    /// The same, where nobody looks any more after another time.
+    fn with_patience(
+        patience: Duration,
+        report: impl Fn(ViewerEvent) + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (inbox, messages) = mpsc::channel();
         let shared = Arc::<Mutex<Shared>>::default();
         let own = Arc::clone(&shared);
@@ -138,6 +162,8 @@ impl Viewer {
                     effort: Duration::ZERO,
                     history: VecDeque::new(),
                     quickest: None,
+                    patience,
+                    knock: Instant::now(),
                 };
                 worker.run();
             })?;
@@ -158,16 +184,35 @@ impl Viewer {
         look(&self.shared.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// The newest picture.
+    /// The newest picture. Whoever shows it to somebody should [look](Self::look) instead.
     #[must_use]
     pub fn picture(&self) -> Option<Arc<Planes>> {
         self.shared(|shared| shared.picture.clone())
     }
 
+    /// The newest picture, for somebody who can see it now. As long as nobody does this
+    /// although there are new pictures, nobody needs them.
+    #[must_use]
+    pub fn look(&self) -> Option<Arc<Planes>> {
+        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.waiting = None;
+        if std::mem::take(&mut shared.is_unseen) {
+            // The thread only ends together with this value.
+            drop(self.inbox.send(Message::Look));
+        }
+        shared.picture.clone()
+    }
+
+    /// Whether nobody has looked at the pictures for a while.
+    #[must_use]
+    pub fn is_unseen(&self) -> bool {
+        self.shared(|shared| shared.is_unseen)
+    }
+
     /// How the show arrives.
     #[must_use]
     pub fn figures(&self) -> Figures {
-        self.shared(|shared| shared.figures)
+        self.shared(|shared| shared.figures.clone())
     }
 }
 
@@ -209,18 +254,20 @@ struct Worker {
     history: VecDeque<Mark>,
     /// The smallest difference between our clock and theirs.
     quickest: Option<(Instant, Duration)>,
+    /// How long a picture may wait for somebody to look at it.
+    patience: Duration,
+    /// When everybody is asked again, if nobody looks.
+    knock: Instant,
 }
 
 impl Worker {
     fn run(mut self) {
         loop {
-            let wait = self.missing.map(|since| {
-                (since + PATIENCE)
-                    .max(self.asked.map_or(since, |asked| asked + AGAIN))
-                    .saturating_duration_since(Instant::now())
-            });
-            let message = match wait {
-                Some(wait) => self.inbox.recv_timeout(wait),
+            let message = match self.wake() {
+                Some(wake) => {
+                    let wait = wake.saturating_duration_since(Instant::now());
+                    self.inbox.recv_timeout(wait)
+                }
                 None => self
                     .inbox
                     .recv()
@@ -228,13 +275,58 @@ impl Worker {
             };
             match message {
                 Ok(Message::Arrival(arrival)) => self.shelve(arrival),
+                Ok(Message::Look) => (self.report)(ViewerEvent::Seen),
                 Err(RecvTimeoutError::Timeout) => {}
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
             }
             if !self.unload() || !self.catch_up() {
                 return;
             }
+            self.attend();
         }
+    }
+
+    fn shared(&self) -> MutexGuard<'_, Shared> {
+        self.shared.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// When there is something to do, even if nothing arrives until then.
+    fn wake(&self) -> Option<Instant> {
+        let missing = self.missing.map(|since| {
+            let asked = self.asked.map_or(since, |asked| asked + AGAIN);
+            asked.max(since + PATIENCE)
+        });
+        // The figures have to say so when nothing comes any more.
+        let still = self.history.back().map(|mark| mark.arrived + WINDOW);
+        let shared = self.shared();
+        let unseen = if shared.is_unseen {
+            Some(self.knock)
+        } else {
+            shared.waiting.map(|since| since + self.patience)
+        };
+        [missing, still, unseen].into_iter().flatten().min()
+    }
+
+    /// Notices when nobody looks at the pictures. From then on, everybody is asked to look
+    /// again and again until somebody does.
+    fn attend(&mut self) {
+        let now = Instant::now();
+        let mut shared = self.shared();
+        let event = if shared.is_unseen && now >= self.knock {
+            ViewerEvent::Painted
+        } else if !shared.is_unseen
+            && shared
+                .waiting
+                .is_some_and(|since| now.saturating_duration_since(since) >= self.patience)
+        {
+            shared.is_unseen = true;
+            ViewerEvent::Unseen
+        } else {
+            return;
+        };
+        drop(shared);
+        self.knock = now + KNOCK;
+        (self.report)(event);
     }
 
     /// Takes everything that has arrived in the meantime, so that nobody paints a
@@ -243,6 +335,7 @@ impl Worker {
         loop {
             match self.inbox.try_recv() {
                 Ok(Message::Arrival(arrival)) => self.shelve(arrival),
+                Ok(Message::Look) => (self.report)(ViewerEvent::Seen),
                 Ok(Message::Quit) => return false,
                 Err(_) => return true,
             }
@@ -396,6 +489,7 @@ impl Worker {
                 return false;
             }
         };
+        let maker = decoder.maker();
         self.decoder = Some((format, decoder));
         if arrival.is_start {
             self.failures = 0;
@@ -408,10 +502,12 @@ impl Worker {
         let Some(picture) = picture else {
             return false;
         };
-        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut shared = self.shared();
         shared.figures.size = picture.size();
         shared.figures.format = Some(format);
+        shared.figures.maker = Some(maker);
         shared.picture = Some(picture);
+        shared.waiting.get_or_insert_with(Instant::now);
         true
     }
 
@@ -430,15 +526,11 @@ impl Worker {
             |value: fn(&Mark) -> Duration| self.history.iter().map(value).sum::<Duration>() / count;
         let (delay, decoding) = (average(|mark| mark.delay), average(|mark| mark.decoding));
         let bytes: usize = self.history.iter().map(|mark| mark.bytes).sum();
-        let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
-        shared.figures = Figures {
-            size: shared.figures.size,
-            format: shared.figures.format,
-            rate: self.history.len() as f32 / WINDOW.as_secs_f32(),
-            bits: (bytes * 8) as u32,
-            delay,
-            decoding,
-        };
+        let mut shared = self.shared();
+        let figures = &mut shared.figures;
+        figures.rate = self.history.len() as f32 / WINDOW.as_secs_f32();
+        figures.bits = (bytes * 8) as u32;
+        (figures.delay, figures.decoding) = (delay, decoding);
     }
 }
 
@@ -493,10 +585,15 @@ mod tests {
         }
     }
 
+    /// Somebody who does not mind when nobody looks.
     fn viewer() -> (Viewer, Receiver<ViewerEvent>) {
+        with_patience(10 * PATIENCE)
+    }
+
+    fn with_patience(patience: Duration) -> (Viewer, Receiver<ViewerEvent>) {
         let (sender, events) = mpsc::channel();
-        let viewer = Viewer::open(move |event| drop(sender.send(event))).unwrap();
-        (viewer, events)
+        let report = move |event| drop(sender.send(event));
+        (Viewer::with_patience(patience, report).unwrap(), events)
     }
 
     #[test]
@@ -543,6 +640,51 @@ mod tests {
         // Nothing is done while nobody watches.
         studio.order(0, None);
         while shots.recv_timeout(Duration::from_millis(400)).is_ok() {}
+    }
+
+    #[test]
+    fn it_is_noticed_when_nobody_looks() {
+        let patience = Duration::from_millis(400);
+        let (studio, shots) = studio(180);
+        let (viewer, events) = with_patience(patience);
+        studio.order(0, Some(order(1_000_000)));
+        let give = || viewer.receive(shots.recv_timeout(PATIENCE).unwrap().into());
+        // Nobody is asked twice as long as they look.
+        let start = Instant::now();
+        while start.elapsed() < 2 * patience {
+            give();
+            assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+            assert!(viewer.look().is_some());
+        }
+        // From now on, nobody does. To know the picture is not enough.
+        let start = Instant::now();
+        loop {
+            give();
+            assert!(viewer.picture().is_some());
+            match events.recv_timeout(PATIENCE).unwrap() {
+                ViewerEvent::Painted => {}
+                ViewerEvent::Unseen => break,
+                event => panic!("{event:?}"),
+            }
+        }
+        assert!(start.elapsed() >= patience, "{:?}", start.elapsed());
+        // Everybody is asked to look again, also when nothing arrives any more.
+        studio.order(0, None);
+        while shots.recv_timeout(KNOCK).is_ok() {}
+        while events.try_recv().is_ok() {}
+        for _ in 0..3 {
+            assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+        }
+        assert!(viewer.look().is_some());
+        loop {
+            match events.recv_timeout(PATIENCE).unwrap() {
+                ViewerEvent::Painted => {}
+                ViewerEvent::Seen => break,
+                event => panic!("{event:?}"),
+            }
+        }
+        assert!(events.recv_timeout(3 * KNOCK).is_err(), "somebody looks");
+        assert!(viewer.figures().rate < 0.1, "{:?}", viewer.figures());
     }
 
     #[test]
@@ -620,6 +762,8 @@ mod tests {
             effort: Duration::from_millis(3),
             history: VecDeque::new(),
             quickest: None,
+            patience: UNSEEN,
+            knock: Instant::now(),
         };
         let arrival = |number: u32| Arrival {
             layer: 0,

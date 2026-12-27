@@ -1,10 +1,12 @@
 //! What has to hold no matter who talks to whom, and when.
 
 mod chain;
+mod copy;
 mod dates;
 mod files;
 mod keep;
 mod older;
+mod origin;
 mod votes;
 
 use lanlah_wire::control::Piece;
@@ -62,7 +64,9 @@ impl Person {
         let mut claim = None;
         for piece in pieces {
             match piece {
-                Piece::Op(signed) => ops.push((signed.clone().verify().unwrap(), claim.take())),
+                Piece::Op(signed) => {
+                    ops.push(handed(signed.clone().verify().unwrap(), claim.take()));
+                }
                 Piece::Gone { stretch, id, time } => {
                     claim = Some(Claim {
                         stretch: *stretch,
@@ -96,6 +100,12 @@ impl Person {
             })
             .collect()
     }
+}
+
+/// What somebody hands over, whoever it is.
+fn handed(op: Op, claim: Option<Claim>) -> Handed {
+    let via = None;
+    Handed { op, claim, via }
 }
 
 fn posted(text: &str) -> Body {
@@ -250,11 +260,11 @@ fn changes_that_overtake_their_message_are_not_lost() {
 
     // Carol hears about the reaction before the message.
     assert!(matches!(
-        carol.store.insert(&reaction).unwrap(),
+        carol.store.insert(&reaction, None).unwrap(),
         Inserted::Applied(_)
     ));
     assert!(matches!(
-        carol.store.insert(&message).unwrap(),
+        carol.store.insert(&message, None).unwrap(),
         Inserted::Applied(_)
     ));
     let entry = carol.store.entry(message.id()).unwrap().unwrap();
@@ -288,7 +298,7 @@ fn strangers_and_impostors_are_refused() {
         &mallory.identity,
     )
     .unwrap();
-    assert_eq!(bob.store.insert(&op).unwrap(), Inserted::Refused);
+    assert_eq!(bob.store.insert(&op, None).unwrap(), Inserted::Refused);
 
     // A forged creation of somebody else's group.
     let forged = Body::GroupCreated {
@@ -298,7 +308,7 @@ fn strangers_and_impostors_are_refused() {
         members: vec![],
     };
     let op = Op::sign(header, forged, Links::default(), &mallory.identity).unwrap();
-    assert_eq!(alice.store.insert(&op).unwrap(), Inserted::Refused);
+    assert_eq!(alice.store.insert(&op, None).unwrap(), Inserted::Refused);
 
     // Changing someone else's message has no effect.
     let target = alice.say(chat, "original");
@@ -400,16 +410,16 @@ fn gaps_are_reported_instead_of_stored() {
     let chat = alice.store.open_direct(bob.id()).unwrap();
     let first = alice.write(chat, posted("one"));
     let second = alice.write(chat, posted("two"));
-    assert_eq!(bob.store.insert(&second).unwrap(), Inserted::Gap);
+    assert_eq!(bob.store.insert(&second, None).unwrap(), Inserted::Gap);
     assert!(matches!(
-        bob.store.insert(&first).unwrap(),
+        bob.store.insert(&first, None).unwrap(),
         Inserted::Applied(_)
     ));
     assert!(matches!(
-        bob.store.insert(&second).unwrap(),
+        bob.store.insert(&second, None).unwrap(),
         Inserted::Applied(_)
     ));
-    assert_eq!(bob.store.insert(&second).unwrap(), Inserted::Known);
+    assert_eq!(bob.store.insert(&second, None).unwrap(), Inserted::Known);
 }
 
 #[test]
@@ -566,4 +576,16 @@ fn nothing_written_at_the_same_moment_is_left_out() {
     }
     assert_eq!(seen, [2, 2, 2, 1]);
     assert_eq!(alice.store.newer(chat, time, 1).unwrap().len(), 2);
+}
+
+#[test]
+fn an_excerpt_shows_that_there_was_more() {
+    use crate::view::excerpt;
+
+    assert_eq!(excerpt("two\nlines"), "two lines");
+    let exactly = "ق".repeat(120);
+    assert_eq!(excerpt(&exactly), exactly);
+    assert_eq!(excerpt(&format!("{exactly}!")), format!("{exactly}…"));
+    let spaces = format!("{} {}", "a".repeat(119), "b".repeat(9));
+    assert_eq!(excerpt(&spaces), format!("{}…", "a".repeat(119)));
 }

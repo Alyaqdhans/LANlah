@@ -2,6 +2,27 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.6.0
+
+At home on every desktop, quieter, and open about everything it does.
+
+- **Everything goes on when you close the window:** messages, calls, voices and files. An icon next to the clock, or in the menu bar of macOS, says whether there is something new, opens the window again, and has a menu for whatever you need without it. If you would rather quit, one setting changes that
+- **Notifications of your system** for messages, calls and everything else, with an answer right there where the system has room for one. You decide how much they show, and every conversation can have a choice of its own
+- **Keys that work whatever is in front,** also during a game: talk, switch the microphone or everything off, remove noise, answer and hang up. Take any key or mouse button. On Wayland, the desktop listens to them, which GNOME and KDE can do
+- **Every noise around your voice is gone:** keyboards, fans, dogs, traffic. A small neural network on your own computer does that, and nothing leaves it. A button next to the microphone switches it off, for instance to play music. This is on for everybody who has never chosen anything else
+- **Voices for weak connections.** Whoever has one gets a lighter voice, or a very light one, and it arrives in time. Everybody else still gets the full quality, and as soon as there is room again, so does everybody. The sound of shows does the same
+- **Everything can be known, and nothing has to be.** Small arrows open the details of a message and of the way it has taken, of voices, shows and votes, of what arrives after an absence, and of what LANlah itself takes from your computer. They are closed, unless a setting opens all of them
+- **Take everything along to another computer,** in a file that only opens with a password: your ID, settings, people, groups and messages. It is a backup as well, and programs that know the format of [age](https://age-encryption.org) can open it without LANlah
+- **Save a conversation** as a web page, as Markdown or as JSON, with its pictures and small files next to it. Right-click it in the list
+- **Hidden shows cost nothing.** While nobody can see your window, only the sound of what others show arrives, and the pictures are there again as soon as you look
+- **Know about new versions.** LANlah says so when somebody around you has a newer one. It can also ask GitHub once a day, but only if you allow that
+- Start together with the computer, also without the window. The window opens where it was, and starting LANlah again brings it to the front
+- Title bars, menus and icons follow your theme and the colour of the line, and the theme of the system on all desktops
+- Everything can be done with the keyboard, and emoji can be found by their names in English and Arabic
+- On Windows, an update or an uninstall ends a LANlah that runs, so nobody has to restart the computer. After an update it comes back as it was
+- A voice stays on time next to a show even on very slow connections. With 0.45 Mbit/s, it takes about 95 ms where it took up to 320 ms before
+- A file that nobody has any more says that it waits, and long quotes show that there is more
+
 ## 0.5.0
 
 Files, pictures, and clocks that are wrong.

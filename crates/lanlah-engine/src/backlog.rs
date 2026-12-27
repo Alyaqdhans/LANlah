@@ -4,13 +4,12 @@
 //! portions, from several people at once if several of them have it. This only decides whom to
 //! ask for what and knows how much is still to come; it neither sends nor stores anything.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
-use lanlah_store::Claim;
+use lanlah_store::Handed;
 use lanlah_wire::control::Stretch;
 use lanlah_wire::id::{ConversationId, PeerId};
-use lanlah_wire::op::Op;
 use tokio::time::Instant;
 
 /// Operations one person is asked for at a time.
@@ -25,6 +24,19 @@ const LONG: Duration = Duration::from_millis(400);
 /// Pause between telling the user twice.
 const PAUSE: Duration = Duration::from_millis(100);
 
+/// Somebody who hands over what is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Giver {
+    /// Who it is.
+    pub peer: PeerId,
+    /// Operations that have come from them.
+    pub count: u64,
+    /// How many bytes those had.
+    pub bytes: u64,
+    /// Bytes per second since they were asked for the first time.
+    pub speed: u64,
+}
+
 /// How far a conversation has caught up.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Progress {
@@ -33,7 +45,15 @@ pub struct Progress {
     /// How many there are altogether.
     pub total: u64,
     /// Who hands them over.
-    pub from: Vec<PeerId>,
+    pub from: Vec<Giver>,
+}
+
+/// What somebody has handed over until now.
+#[derive(Clone, Copy, Debug)]
+struct Given {
+    count: u64,
+    bytes: u64,
+    since: Instant,
 }
 
 /// Something that is missing, and who has it.
@@ -56,11 +76,12 @@ struct Catching {
     open: Vec<Open>,
     asked: HashMap<PeerId, Asked>,
     done: u64,
-    from: BTreeSet<PeerId>,
+    /// Everybody who was asked for something.
+    from: BTreeMap<PeerId, Given>,
     since: Instant,
     told: Option<Instant>,
     /// What cannot be applied before something else arrives.
-    waiting: Vec<(Op, Option<Claim>)>,
+    waiting: Vec<Handed>,
 }
 
 /// Everything that is missing at the moment.
@@ -83,7 +104,7 @@ impl Backlog {
             open: Vec::new(),
             asked: HashMap::new(),
             done: 0,
-            from: BTreeSet::new(),
+            from: BTreeMap::new(),
             since: now,
             told: None,
             waiting: Vec::new(),
@@ -106,10 +127,7 @@ impl Backlog {
     }
 
     /// Operations that have been waiting for others.
-    pub(crate) fn take_waiting(
-        &mut self,
-        conversation: ConversationId,
-    ) -> Vec<(Op, Option<Claim>)> {
+    pub(crate) fn take_waiting(&mut self, conversation: ConversationId) -> Vec<Handed> {
         let catching = self.0.get_mut(&conversation);
         catching
             .map(|catching| std::mem::take(&mut catching.waiting))
@@ -120,11 +138,26 @@ impl Backlog {
     pub(crate) fn wait(
         &mut self,
         conversation: ConversationId,
-        ops: impl IntoIterator<Item = (Op, Option<Claim>)>,
+        ops: impl IntoIterator<Item = Handed>,
     ) {
         if let Some(catching) = self.0.get_mut(&conversation) {
             catching.waiting.extend(ops);
             catching.waiting.truncate(WAITING);
+        }
+    }
+
+    /// So much has come from somebody, whether or not it was of any use.
+    pub(crate) fn given(
+        &mut self,
+        conversation: ConversationId,
+        peer: PeerId,
+        count: u64,
+        bytes: u64,
+    ) {
+        let catching = self.0.get_mut(&conversation);
+        if let Some(given) = catching.and_then(|catching| catching.from.get_mut(&peer)) {
+            given.count += count;
+            given.bytes += bytes;
         }
     }
 
@@ -145,7 +178,6 @@ impl Backlog {
         if let Some(catching) = self.0.get_mut(&conversation)
             && let Some(asked) = catching.asked.remove(&peer)
         {
-            catching.from.insert(peer);
             catching.reopen(peer, asked, &is_held);
         }
     }
@@ -169,6 +201,10 @@ impl Backlog {
             if let Some(asked) = catching.asked.remove(&peer) {
                 catching.open.extend(asked.parts);
                 affected.push(*conversation);
+            }
+            let given = catching.from.get(&peer);
+            if given.is_some_and(|given| given.count == 0) {
+                catching.from.remove(&peer);
             }
             for open in &mut catching.open {
                 open.sources.retain(|source| *source != peer);
@@ -227,12 +263,20 @@ impl Backlog {
             return None;
         }
         catching.told = Some(now);
-        let asked = catching.asked.keys().copied();
-        let from: BTreeSet<PeerId> = catching.from.iter().copied().chain(asked).collect();
+        let from = catching.from.iter().map(|(peer, given)| {
+            // Somebody who has only just been asked has no speed yet.
+            let time = (now - given.since).as_millis().max(100) as u64;
+            Giver {
+                peer: *peer,
+                count: given.count,
+                bytes: given.bytes,
+                speed: given.bytes * 1000 / time,
+            }
+        });
         Some(Progress {
             done: catching.done,
             total,
-            from: from.into_iter().collect(),
+            from: from.collect(),
         })
     }
 }
@@ -335,6 +379,11 @@ impl Catching {
                 continue;
             }
             orders.push((source, parts.iter().map(|part| part.stretch).collect()));
+            self.from.entry(source).or_insert(Given {
+                count: 0,
+                bytes: 0,
+                since: now,
+            });
             self.asked.insert(
                 source,
                 Asked {
@@ -466,8 +515,17 @@ mod tests {
         assert_eq!(authors.len(), 3);
         // Nobody is asked twice before they have answered.
         assert_eq!(backlog.next(CHAT, now), []);
-        let from = backlog.tell(CHAT, now).unwrap().from;
-        assert_eq!(from, [peer(7), peer(8), peer(9)]);
+        backlog.given(CHAT, peer(8), 20, 5000);
+        backlog.given(CHAT, peer(6), 1, 1);
+        let from = backlog
+            .tell(CHAT, now + Duration::from_secs(2))
+            .unwrap()
+            .from;
+        let given = |source: &Giver| (source.peer, source.count, source.bytes, source.speed);
+        let from: Vec<_> = from.iter().map(given).collect();
+        let nothing = |source| (peer(source), 0, 0, 0);
+        // Nobody has asked the sixth one.
+        assert_eq!(from, [nothing(7), (peer(8), 20, 5000, 2500), nothing(9)]);
     }
 
     #[test]

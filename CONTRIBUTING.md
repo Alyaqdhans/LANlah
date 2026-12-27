@@ -38,7 +38,7 @@ If you changed something on screen, look at it in English and Arabic, light and 
 
 If you changed something about the network, voices or shows, [`scripts/meeting.py`](scripts/meeting.py) holds meetings of real clients in slow networks and says who would complain. It needs Linux and the rights of an administrator, so a virtual machine is a good place for it.
 
-GitHub runs everything except for the meetings again on Windows, macOS and Linux.
+GitHub runs everything except for the meetings again on Windows, macOS and Linux. You can also use its machines for anything else you want to know about a system you do not have: [Trying things on GitHub's machines](docs/testing-on-github.md) shows how.
 
 ## Conventions
 

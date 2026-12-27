@@ -23,6 +23,7 @@ use super::gpu::{Desk, Gpu};
 use super::{foundation, number, pack};
 use crate::codec::{Decode, VideoError};
 use crate::format::Format;
+use crate::making::Maker;
 use crate::picture::{Colours, Layout, Planes, Pool, Size};
 
 /// Until the first picture says how large it is.
@@ -250,6 +251,13 @@ fn describe(kind: &IMFMediaType) -> Result<(Layout, Size), VideoError> {
 }
 
 impl Decode for Decoder {
+    fn maker(&self) -> Maker {
+        let gpu = self.gpu.as_ref();
+        gpu.map_or(Maker::Processor("Media Foundation"), |gpu| {
+            Maker::Adapter(Arc::clone(&gpu.name))
+        })
+    }
+
     fn decode(
         &mut self,
         data: &[u8],

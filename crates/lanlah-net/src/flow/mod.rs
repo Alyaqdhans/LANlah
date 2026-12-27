@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use quinn::{AckFrequencyConfig, IdleTimeout, TransportConfig, VarInt};
 
+mod conductor;
 mod courier;
 mod director;
 mod meter;
@@ -26,6 +27,7 @@ mod steady;
 #[cfg(test)]
 mod tests;
 
+pub use conductor::{Ear, Hearing, LOOK, STEPS, conduct};
 pub use courier::{Backlog, Parcel};
 pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Turn};
 pub use director::{Cut, Director, LAYERS, Place};
@@ -34,10 +36,19 @@ pub(crate) use pilot::Pilot;
 pub use pilot::View;
 pub(crate) use steady::{Gauge, SteadyConfig, Urgency};
 
+/// Bytes around a packet of a sound: what IP, UDP, QUIC and LANlah need to place it.
+const AROUND: f64 = 68.0;
 /// Voice packets that wait for a connection. Older ones are of no use.
 const VOICES: usize = 16 * 1024;
 /// How long a packet is supposed to take there and back until that is known.
 const UNKNOWN_TRIP: Duration = Duration::from_millis(50);
+
+/// Bits per second that a connection has to carry for a sound with so many of them, in
+/// packets of this length.
+#[must_use]
+pub fn need(bits: u32, packet: Duration) -> f64 {
+    f64::from(bits) + 8.0 * AROUND / packet.as_secs_f64()
+}
 
 /// The settings of one connection, which reports to its own gauge.
 pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {

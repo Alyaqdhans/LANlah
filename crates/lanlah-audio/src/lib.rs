@@ -15,7 +15,6 @@ mod desk;
 mod devices;
 mod encoder;
 mod gate;
-mod key;
 mod limiter;
 mod meter;
 mod priority;
@@ -24,15 +23,15 @@ mod sounds;
 mod soundtrack;
 mod speaker;
 mod tap;
+mod weight;
 
 pub use audio::{Audio, AudioError, Event};
 pub use babble::babble;
-pub use cleaner::{Cleaning, Noise};
+pub use cleaner::{Cleaning, Effort, Noise};
 pub use desk::Settings;
 pub use devices::{Device, Devices, Ear, Hardware, Side, Trouble, Voice};
 pub use encoder::Packet;
 pub use gate::Activation;
-pub use key::Key;
 pub use meter::Level;
 pub use sounds::Sound;
 pub use soundtrack::Soundtrack;
@@ -40,6 +39,7 @@ pub use speaker::{Reception, Track, Who};
 #[cfg(target_os = "macos")]
 pub use tap::Filter;
 pub use tap::Origin;
+pub use weight::{Shape, Weight, Weights};
 
 /// Samples per second, everywhere except in the devices.
 const RATE: u32 = 48_000;

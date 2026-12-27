@@ -6,11 +6,13 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
-use lanlah_audio::{Audio, AudioError, Event as Heard, Hardware, Packet, Sound, Track, Who};
-use lanlah_net::Link;
+use lanlah_audio::{
+    Audio, AudioError, Event as Heard, Hardware, Packet, Sound, Track, Weight, Weights, Who,
+};
+use lanlah_net::{Ear, Hearing, Link, conduct};
 use lanlah_store::PeerPreferences;
 use lanlah_wire::clock::Clock;
 use lanlah_wire::control::Participation;
@@ -21,8 +23,9 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::Event;
-use crate::route::{self, Megaphone, Route, who};
-use crate::settings::Settings;
+use crate::route::{self, Menu, Route, Serving, who};
+use crate::settings::{self, Settings};
+use crate::shows::Theatre;
 
 /// How long somebody whose connection broke still counts as being there.
 const GRACE: Duration = Duration::from_secs(12);
@@ -71,10 +74,14 @@ impl Audience {
         self.with(|listeners| listeners.contains_key(&peer))
     }
 
-    /// Sends a piece of the own voice to everybody.
-    fn speak(&self, megaphone: &mut Megaphone, packet: Packet) {
+    /// Sends a piece of the own voice to everybody who gets this weight.
+    fn speak(&self, weight: Weight, packet: &Packet) {
         let source = Source::Voice(self.session.load(Ordering::Relaxed));
-        self.with(|listeners| megaphone.send(source, packet, listeners.values()));
+        self.with(|listeners| {
+            for route in listeners.values() {
+                route.send(source, weight, packet);
+            }
+        });
     }
 }
 
@@ -111,6 +118,13 @@ pub(crate) struct Switchboard {
     me: PeerId,
     audio: Arc<Audio>,
     audience: Arc<Audience>,
+    /// What the connections of everybody can take who hears the user.
+    ears: HashMap<PeerId, Ear>,
+    menu: Menu,
+    /// How heavy the packets are that are made.
+    weights: Weights,
+    /// What everybody gets, as the interface knows it.
+    servings: Vec<(PeerId, Serving)>,
     clock: Clock,
     events: mpsc::UnboundedSender<Event>,
     own: Option<Own>,
@@ -137,10 +151,9 @@ impl Switchboard {
             .store(Timestamp::now().as_millis() as u8, Ordering::Relaxed);
         let report = {
             let (audience, events) = (Arc::clone(&audience), events.clone());
-            let megaphone = Mutex::<Megaphone>::default();
             let was_silent = AtomicBool::new(false);
             move |heard| {
-                let Some(event) = report(&audience, &megaphone, heard) else {
+                let Some(event) = report(&audience, heard) else {
                     return;
                 };
                 if let Event::Levels { own, others } = &event {
@@ -161,6 +174,10 @@ impl Switchboard {
             me,
             audio: Arc::new(audio),
             audience,
+            ears: HashMap::new(),
+            menu: menu(&settings.voice),
+            weights: Weight::Full.into(),
+            servings: Vec::new(),
             clock,
             events,
             own: None,
@@ -174,6 +191,11 @@ impl Switchboard {
 
     pub(crate) fn audio(&self) -> &Arc<Audio> {
         &self.audio
+    }
+
+    pub(crate) fn configure(&mut self, settings: &settings::Voice) {
+        self.menu = menu(settings);
+        self.audio.configure(settings.to_audio());
     }
 
     /// Changes how loud somebody is for the user, and what they show.
@@ -274,10 +296,9 @@ impl Switchboard {
             deadline: (!is_answer).then_some(now + PATIENCE),
         });
         self.audience.session.fetch_add(1, Ordering::Relaxed);
-        for peer in self.others.keys().filter(|peer| is_there(peer)) {
-            if let Some(link) = links(*peer) {
-                self.audience.admit(link);
-            }
+        let there = self.others.keys().copied().filter(is_there);
+        for link in there.filter_map(links).collect::<Vec<_>>() {
+            self.admit(link);
         }
         if let Some(partner) = partner {
             self.calls.retain(|(peer, _)| *peer != partner);
@@ -409,7 +430,7 @@ impl Switchboard {
         let mut outcomes = Vec::new();
         if here.is_some() && conversation == here {
             // Admits them again when only the connection is new.
-            let is_new = self.audience.admit(link.clone());
+            let is_new = self.admit(link.clone());
             if is_new && before != here {
                 self.greet(peer);
             }
@@ -497,10 +518,72 @@ impl Switchboard {
         (outcomes, silent)
     }
 
-    /// Finds out on which ways packets get lost.
-    pub(crate) fn look(&self) {
-        self.audience
-            .with(|listeners| listeners.values().for_each(Route::look));
+    /// Lets somebody hear the user. Returns whether they did not before.
+    fn admit(&mut self, link: Link) -> bool {
+        let peer = link.peer();
+        // Nothing that is known about an old connection matters any more.
+        self.ears.insert(peer, Ear::new(Instant::now().into_std()));
+        let route = Route::new(link);
+        let before = self.audience.change(|all| all.insert(peer, route));
+        before.is_none()
+    }
+
+    /// Finds out how the connections are doing, and decides what everybody gets from now on
+    /// who hears the user or what they show.
+    pub(crate) fn look(&mut self, theatre: &Theatre) {
+        let menu = self.menu;
+        let hearings: HashMap<PeerId, Hearing> = self.audience.with(|listeners| {
+            let hearings = listeners.iter().map(|(peer, route)| {
+                route.look();
+                let is_active = route.was_used() | theatre.was_heard(*peer);
+                let needs = menu.needs(theatre.sound(*peer));
+                (*peer, route.link.hearing(needs, is_active))
+            });
+            hearings.collect()
+        });
+        self.ears.retain(|peer, _| hearings.contains_key(peer));
+        let ears = self.ears.iter_mut();
+        let ears = ears.filter_map(|(peer, ear)| Some((ear, *hearings.get(peer)?)));
+        conduct(Instant::now().into_std(), &mut ears.collect::<Vec<_>>());
+
+        let steps = menu.weights();
+        let mut servings: Vec<_> = self.audience.with(|listeners| {
+            let ears = self.ears.iter();
+            let ears = ears.filter_map(|(peer, ear)| Some((*peer, ear, listeners.get(peer)?)));
+            let servings = ears.map(|(peer, ear, route)| {
+                let (voice, show) = steps[ear.step()];
+                route.serve(voice, ear.is_doubled());
+                theatre.serve(peer, show, ear.is_doubled());
+                let sound = theatre.sound(peer);
+                let is_lighter = voice != Weight::Full || sound.is_some() && show != Weight::Full;
+                let serving = Serving {
+                    voice: voice.voice(menu.voice),
+                    show: sound.map(|sound| show.show(sound)),
+                    is_lighter,
+                    is_twice: route.is_lossy(),
+                };
+                (peer, serving)
+            });
+            servings.collect()
+        });
+        self.offer();
+        theatre.offer();
+        servings.sort_by_key(|(peer, _)| *peer);
+        if servings != self.servings {
+            self.servings.clone_from(&servings);
+            // The interface may already be gone while quitting.
+            drop(self.events.send(Event::Servings(servings)));
+        }
+    }
+
+    /// Makes packets of all weights that somebody needs, and no others.
+    fn offer(&mut self) {
+        let weights = |all: &HashMap<PeerId, Route>| all.values().map(Route::wanted).collect();
+        let weights = self.audience.with(weights);
+        if self.weights != weights {
+            self.weights = weights;
+            self.audio.serve(weights);
+        }
     }
 
     /// Rings or stops to ring, and shows what has changed.
@@ -533,23 +616,20 @@ impl Switchboard {
     }
 }
 
-impl Audience {
-    /// Lets somebody hear the user. Returns whether they did not before.
-    fn admit(&self, link: Link) -> bool {
-        self.change(|listeners| {
-            let before = listeners.insert(link.peer(), Route::new(link));
-            before.is_none()
-        })
+/// What people get who hear the user.
+fn menu(settings: &settings::Voice) -> Menu {
+    Menu {
+        voice: settings.to_audio().shape,
+        adapts: settings.adapts,
     }
 }
 
 /// Sends what was recorded, and translates everything else for the interface.
-fn report(audience: &Audience, megaphone: &Mutex<Megaphone>, heard: Heard) -> Option<Event> {
+fn report(audience: &Audience, heard: Heard) -> Option<Event> {
     let peers = |who: Who| audience.with(|all| all.keys().copied().find(|p| route::who(*p) == who));
     Some(match heard {
-        Heard::Packet(packet) => {
-            let mut megaphone = megaphone.lock().unwrap_or_else(PoisonError::into_inner);
-            audience.speak(&mut megaphone, packet);
+        Heard::Packet(weight, packet) => {
+            audience.speak(weight, &packet);
             return None;
         }
         Heard::Levels { own, others } => Event::Levels {
@@ -565,6 +645,7 @@ fn report(audience: &Audience, megaphone: &Mutex<Megaphone>, heard: Heard) -> Op
                 .filter_map(|(who, reception)| Some((peers(who)?, reception)))
                 .collect(),
         ),
+        Heard::Effort(effort) => Event::Effort(effort),
         Heard::Devices(devices) => Event::Devices(devices),
         Heard::Trouble(side, trouble) => Event::SoundTrouble(side, trouble),
         _ => return None,

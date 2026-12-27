@@ -5,6 +5,7 @@ use std::sync::Arc;
 use rav1d::{PixelLayout, PlanarImageComponent, Rav1dError, Settings};
 
 use crate::codec::{Decode, VideoError};
+use crate::making::Maker;
 use crate::picture::{Colours, Planes, Pool, Size};
 
 /// Nobody has a larger screen, and nobody may ask for more memory than that.
@@ -82,6 +83,10 @@ impl Decoder {
 }
 
 impl Decode for Decoder {
+    fn maker(&self) -> Maker {
+        Maker::Processor("rav1d")
+    }
+
     fn decode(
         &mut self,
         data: &[u8],

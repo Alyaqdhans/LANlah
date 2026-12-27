@@ -2,24 +2,28 @@
 
 use iced::widget::{Column, Space, container};
 use iced::{Shrink, Top};
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{OpId, PeerId};
 use lanlah_engine::wire::op::Timestamp;
-use lanlah_engine::{Outcome, Proposal};
+use lanlah_engine::{Content, Outcome, Proposal, Vote};
 
-use super::INDENT;
+use super::connections::fact;
+use super::{INDENT, origin};
 use crate::app::chat::Post;
-use crate::app::{App, Message, keeping};
+use crate::app::{App, Menu, Message, keeping};
 use crate::ui::ballot::{Ballot, LETTER, Stand};
-use crate::ui::controls::{Side, segmented, tip};
+use crate::ui::controls::{Side, icon_button, segmented, tip};
+use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::switchboard::EDGE;
-use crate::ui::theme::{DISPLAY, size};
+use crate::ui::theme::{DISPLAY, NAME, size};
 use crate::ui::{Element, icons};
 
 /// Longest line for a vote.
 const MEASURE: f32 = 560.0;
+/// Width of the menu with everybody who has voted.
+const WIDTH: f32 = 468.0;
 
 pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Element<'a, Message> {
     let ui = &app.ui;
@@ -32,6 +36,9 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
         i18n::tell(ui.lang, Phrase::Proposes, &app.name(proposal.author), "")
     };
     let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
+    let id = proposal.id;
+    let details = icon_button(ui, icons::INFO, 26.0)
+        .on_press_at(move |area| Message::OpenMenu(Menu::Votes(id), Place::Beside(area)));
     let first = ui
         .row([
             Line::new(who)
@@ -39,6 +46,7 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
                 .color(colors.muted)
                 .into(),
             Line::new(time).size(size::TINY).color(colors.muted).into(),
+            tip(ui, details, ui.say(Phrase::VotesTitle), Side::Top),
         ])
         .spacing(10.0);
     let rule = keeping::rule(ui.lang, proposal.rule);
@@ -67,6 +75,12 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
             ],
         ));
     }
+    if app.settings.appearance.details {
+        content = content
+            .push(Space::new().height(6.0))
+            .push(voters(app, proposal).max_width(WIDTH - 40.0))
+            .extend(origin::trace(app, &post.entry));
+    }
     let color = if is_open { colors.line } else { colors.muted };
     let icon = container(icons::VOTE.view(18.0, color)).center_x(48.0);
     ui.row([icon.into(), content.into()])
@@ -74,6 +88,62 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
         .align_y(Top)
         .height(Shrink)
         .padding(ui.pad(22.0, EDGE, 6.0, INDENT))
+        .into()
+}
+
+/// Everybody who can vote, with what they think and since when.
+fn voters<'a>(
+    app: &'a App,
+    proposal: &Proposal,
+) -> Column<'a, Message, iced::Theme, crate::render::Renderer> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let row = |peer: PeerId, says: Option<&Vote>| {
+        let name = app.name(peer);
+        let letter = Letter::person(ui, &name, 17.0).width(20.0).grounded();
+        let name = if peer == app.me {
+            ui.say(Phrase::You).to_owned()
+        } else {
+            name
+        };
+        let small = |text: String| Line::new(text).size(size::SMALL + 0.5);
+        let opinion = ui.say(match says {
+            Some(vote) if vote.agrees => Phrase::VoteAgrees,
+            Some(_) => Phrase::VoteDisagrees,
+            None => Phrase::HasNotVoted,
+        });
+        let time = says.map(|vote| i18n::exactly(ui.lang, &i18n::local(vote.time), &ui.now()));
+        let parts = [
+            letter.into(),
+            small(name).font(NAME).fill(ui.start()).into(),
+            small(opinion.to_owned()).color(colors.muted).into(),
+        ];
+        let time = time.map(|time| small(time).into());
+        let row = ui.row(parts.into_iter().chain(time)).spacing(10.0);
+        Element::from(row.height(30.0))
+    };
+    let votes = proposal.votes.iter().map(|vote| row(vote.peer, Some(vote)));
+    let others = proposal.undecided.iter().map(|peer| row(*peer, None));
+    Column::with_children(votes.chain(others))
+}
+
+/// The same as a menu, for whoever does not want to see it all the time.
+pub(super) fn votes(app: &App, id: OpId) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let content = Column::new()
+        .push(origin::title(ui, Phrase::VotesTitle))
+        .width(WIDTH);
+    let post = app.current().and_then(|chat| chat.post(id));
+    let Some(Content::Proposal(proposal)) = post.map(|post| &post.entry.content) else {
+        return content.into();
+    };
+    let needed = i18n::number(proposal.needed() as u64);
+    let ends = i18n::exactly(ui.lang, &i18n::local(proposal.ends), &ui.now());
+    content
+        .push(container(voters(app, proposal)).padding([0.0, 20.0]))
+        .push(Space::new().height(8.0))
+        .push(fact(ui, Phrase::VotesNeeded, needed))
+        .push(fact(ui, Phrase::VoteEnds, ends))
         .into()
 }
 
@@ -159,7 +229,6 @@ fn status(app: &App, proposal: &Proposal, outcome: Outcome) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lanlah_engine::wire::id::OpId;
     use lanlah_engine::wire::op::Rule;
 
     use super::*;
@@ -177,6 +246,7 @@ mod tests {
             agree: vec![PeerId::from_bytes([1; 32])],
             disagree: Vec::new(),
             undecided: vec![PeerId::from_bytes([2; 32])],
+            votes: Vec::new(),
             outcome: Outcome::Open,
         };
         assert_eq!(outcome(&proposal, day(3)), Outcome::Open);

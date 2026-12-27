@@ -15,7 +15,7 @@ use iced::Rectangle;
 use iced::advanced::graphics::Viewport;
 use iced_wgpu::primitive::{Pipeline, Primitive, Renderer as _};
 use iced_wgpu::wgpu;
-use lanlah_engine::{Colours, Planes, Size};
+use lanlah_engine::{Colours, Planes, Size, Viewer};
 
 use crate::render::Renderer;
 
@@ -33,6 +33,27 @@ thread_local! {
 pub(crate) fn project(renderer: &mut Renderer, bounds: Rectangle, key: u64, planes: Arc<Planes>) {
     PROJECTED.with_borrow_mut(|projected| projected.push(Arc::clone(&planes)));
     renderer.draw_primitive(bounds, Slide { key, planes });
+}
+
+/// Draws the newest picture of a show. Returns whether there is one yet. When something else
+/// is in front of the show or of the whole window, nobody looks at it.
+pub(crate) fn show(
+    renderer: &mut Renderer,
+    bounds: Rectangle,
+    key: u64,
+    viewer: &Viewer,
+    is_covered: bool,
+) -> bool {
+    let picture = if is_covered || renderer.is_hidden() {
+        viewer.picture()
+    } else {
+        viewer.look()
+    };
+    let has_picture = picture.is_some();
+    if let Some(planes) = picture {
+        project(renderer, bounds, key, planes);
+    }
+    has_picture
 }
 
 /// The pictures that were drawn since the last time this was asked.

@@ -42,6 +42,7 @@ use super::scaler::Scaler;
 use super::{Free, flag, foundation, number, pack};
 use crate::codec::{Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
+use crate::making::Maker;
 
 /// Pictures that can be with the encoder at the same time.
 const PICTURES: usize = 4;
@@ -94,6 +95,11 @@ impl Encoder {
 }
 
 impl Encode for Encoder {
+    fn maker(&self) -> Option<Maker> {
+        let gpu = &self.inner.as_ref()?.gpu;
+        Some(Maker::Adapter(Arc::clone(&gpu.name)))
+    }
+
     fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError> {
         let from_memory = match image {
             Image::Texture(_) => None,

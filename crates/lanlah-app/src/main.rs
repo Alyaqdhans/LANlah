@@ -6,9 +6,11 @@
 mod app;
 mod logging;
 mod options;
+mod releases;
 #[cfg(feature = "remote")]
 mod remote;
 mod render;
+mod transcript;
 mod ui;
 mod view;
 
@@ -18,9 +20,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use iced::{Pixels, Size, window};
+use lanlah_desktop::Curfew;
 use lanlah_engine::load_settings;
 use lanlah_engine::{Bell, Engine, Event, Lock, Paths, StartError, Surroundings, VERSION};
 use mimalloc::MiMalloc;
+use tokio::sync::mpsc;
 
 use app::{App, Start};
 use options::{HELP, Options, Request};
@@ -38,6 +42,12 @@ const SMALLEST: Size = Size::new(420.0, 480.0);
 fn main() -> ExitCode {
     let options = match Request::parse(std::env::args_os().skip(1)) {
         Ok(Request::Run(options)) => options,
+        Ok(Request::Unregister) => {
+            return match lanlah_desktop::unregister() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => answer(&error.to_string(), ExitCode::FAILURE),
+            };
+        }
         Ok(Request::Version) => return answer(&format!("lanlah {VERSION}"), ExitCode::SUCCESS),
         Ok(Request::Help) => return answer(HELP, ExitCode::SUCCESS),
         Err(error) => return answer(&format!("{error}\n\n{HELP}"), ExitCode::from(2)),
@@ -59,9 +69,31 @@ fn main() -> ExitCode {
 }
 
 fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
-    let lock = claim(&paths, options.follows)?;
+    let begun = Instant::now();
+    let lock = match claim(&paths, options.follows) {
+        // The user was faster than the system.
+        Err(StartError::AlreadyRunning) if options.is_hidden => return Ok(()),
+        // Whoever starts it once more wants to see its window.
+        Err(StartError::AlreadyRunning) if lanlah_desktop::knock(paths.data()).is_ok() => {
+            return Ok(());
+        }
+        lock => lock?,
+    };
     logging::start(&paths.logs())?;
     tracing::info!(VERSION, os = std::env::consts::OS, "starting");
+    // An installer may need the files while everything here is still being opened.
+    lanlah_desktop::come_back(&options.at_start(options.is_hidden));
+    let (ask, farewells) = mpsc::unbounded_channel();
+    // Nobody listens any more while quitting.
+    let curfew = Curfew::new(move || {
+        let _ = ask.send(());
+    });
+    let curfew = curfew
+        .inspect_err(|error| tracing::warn!(%error, "nobody says when it is time to go"))
+        .ok();
+    if lanlah_engine::move_in(&paths).context("what was brought here cannot be moved")? {
+        tracing::info!("somebody goes on here who comes from another computer");
+    }
 
     let settings = load_settings(&paths);
     render::wish(settings.graphics.clone());
@@ -98,6 +130,9 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         engine,
         events,
         ready: *ready,
+        curfew,
+        farewells,
+        begun,
     }));
     iced::daemon(
         move || App::boot(start.take().expect("the application starts once")),
@@ -107,6 +142,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     .settings(system)
     .title(App::title)
     .theme(|app: &App, _window| app.theme())
+    .style(|app, _theme| app.ground())
     .scale_factor(|app, _window| app.scale())
     .subscription(App::subscription)
     .run()

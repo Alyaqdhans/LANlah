@@ -124,7 +124,8 @@ def main():
         for text in own[name, version] or substitute(package, known, families):
             wording.setdefault(plain(text), text)
             shared[plain(text)].append(f"{name} {version}")
-    fonts = sorted((ROOT / "assets/fonts/licenses").glob("*.txt"))
+    others = [*ROOT.glob("assets/*/licenses/*.txt"), *ROOT.glob("crates/*/licenses/*.txt")]
+    others.sort(key=lambda other: other.stem)
 
     parts = ["LANlah is made of many other free programs. This is what their authors want you to\n"
              "know. LANlah itself is licensed under the GNU General Public License, see LICENSE.\n",
@@ -132,14 +133,14 @@ def main():
     for (name, version), package in sorted(everything.items()):
         source = package["repository"] or package["homepage"] or "https://crates.io/crates/" + name
         parts.append(f"{name} {version}, {package['license'] or 'see below'}\n    {source}\n")
-    parts.append("\nFonts and pictures\n------------------\n")
-    parts += [f"{font.stem}\n" for font in fonts]
+    parts.append("\nFonts, pictures, words and networks\n-----------------------------------\n")
+    parts += [f"{other.stem}\n" for other in others]
     for key, users in sorted(shared.items(), key=lambda entry: (-len(entry[1]), entry[1])):
         names = ", ".join(users)
         parts.append(f"\n{'=' * WIDTH}\n{names}\n{'=' * WIDTH}\n\n{wording[key]}\n")
-    for font in fonts:
-        text = font.read_text("utf-8").strip()
-        parts.append(f"\n{'=' * WIDTH}\n{font.stem}\n{'=' * WIDTH}\n\n{text}\n")
+    for other in others:
+        text = other.read_text("utf-8").strip()
+        parts.append(f"\n{'=' * WIDTH}\n{other.stem}\n{'=' * WIDTH}\n\n{text}\n")
     output = Path(sys.argv[1])
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes("".join(parts).encode())

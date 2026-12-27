@@ -226,6 +226,27 @@ pub struct Watching {
     pub codecs: Codecs,
 }
 
+impl Watching {
+    /// Whether there is any place in which it can be seen.
+    #[must_use]
+    pub const fn sees(&self) -> bool {
+        self.width > 0 && self.height > 0
+    }
+
+    /// The same for somebody who cannot see it at the moment, for instance because their
+    /// window is behind another one. They need no pictures until they say that they do.
+    ///
+    /// Versions before 0.6.0 know nothing about that.
+    #[must_use]
+    pub const fn unseen(self) -> Self {
+        Self {
+            width: 0,
+            height: 0,
+            ..self
+        }
+    }
+}
+
 /// A control message. New variants are only ever added at the end; peers skip
 /// variants they do not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,7 +294,7 @@ pub enum Control {
     /// The sender shows something, or nothing any more.
     Show(Option<Show>),
     /// The sender watches what the receiver shows, or does not any more. Nobody
-    /// gets a picture without asking for it.
+    /// gets a picture without asking for it, or while they [cannot see it](Watching::sees).
     Watch(Option<Watching>),
     /// The sender has missed pictures of this show and needs one that does not
     /// build on them.
