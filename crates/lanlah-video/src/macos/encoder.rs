@@ -32,7 +32,7 @@ use objc2_video_toolbox::{
 };
 
 use super::surface::Surface;
-use crate::codec::{Encode, Encoded, Image, Outlet, Recipe, VideoError};
+use crate::codec::{Encode, Encoded, FINEST, Image, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 use crate::units::{add_marked, measured_units};
@@ -197,6 +197,12 @@ impl Inner {
                 if let Err(error) = inner.set(name, value) {
                     tracing::debug!(%error, "an encoder does not know this");
                 }
+            }
+            // Older systems do not know this name, not even as a symbol.
+            let finest = CFNumber::new_i32(FINEST.cast_signed());
+            let name = CFString::from_static_str("MinAllowedFrameQP");
+            if let Err(error) = inner.set(&name, finest.as_ref()) {
+                tracing::debug!(%error, "an encoder does not know this");
             }
             let _ = inner.session.prepare_to_encode_frames();
         }

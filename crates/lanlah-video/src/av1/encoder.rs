@@ -37,6 +37,11 @@ const LIVE: [(&CStr, &CStr); 19] = [
     (c"matrix-coefficients", c"bt709"),
 ];
 
+/// The finest step between two values, from 0 to 63. With a finer one, calm pictures take up to
+/// ten times as many bits, and nobody sees the difference. Letters get a little more.
+const FINEST: u32 = 15;
+const FINEST_LETTERS: u32 = 10;
+
 /// Asks for a picture that does not build on others.
 const START: c_long = aom::AOM_EFLAG_FORCE_KF as c_long;
 
@@ -116,7 +121,10 @@ impl Encoder {
         settings.kf_mode = aom::AOM_KF_DISABLED;
         settings.rc_end_usage = aom::AOM_CBR;
         settings.rc_target_bitrate = kilobits(recipe.bits);
-        settings.rc_min_quantizer = 2;
+        settings.rc_min_quantizer = match recipe.content {
+            Content::Still => FINEST_LETTERS,
+            Content::Lively => FINEST,
+        };
         settings.rc_max_quantizer = 63;
         settings.rc_undershoot_pct = 50;
         settings.rc_overshoot_pct = 50;

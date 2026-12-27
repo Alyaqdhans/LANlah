@@ -42,6 +42,11 @@ pub(crate) enum Content {
     Lively,
 }
 
+/// The finest step between two values that the encoders of graphics adapters may use, from 0 to
+/// 51. What is finer costs a lot in calm scenes, and nobody sees it.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) const FINEST: u32 = 20;
+
 /// How an encoder should work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Recipe {
@@ -371,6 +376,50 @@ mod tests {
             }
         }
         assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    /// Decibels between what a picture shows and what it should.
+    fn quality(shown: &Planes, wished: &Tables) -> f64 {
+        let pixels = shown.brightness().iter().zip(&wished.brightness);
+        let sum: f64 = pixels
+            .map(|(shown, wished)| f64::from(shown.abs_diff(*wished)).powi(2))
+            .sum();
+        let average = sum / shown.brightness().len() as f64;
+        10.0 * (255.0_f64.powi(2) / average.max(1e-9)).log10()
+    }
+
+    #[test]
+    fn nothing_is_spent_on_what_nobody_sees() {
+        const BITS: u32 = 6_000_000;
+        let size = Size::new(960, 540);
+        for way in ways() {
+            let (outlet, shelf) = outlet();
+            let mut encoder = start(way, size, BITS, outlet).unwrap();
+            let mut decoder = decoder(way.1).unwrap();
+            let mut scenery = Scenery::new(0, false);
+            let (mut bytes, mut worst) = (0, f64::MAX);
+            for number in 0..60 {
+                let picture = scenery.paint(number, number as f32 / 30.0);
+                let time = u64::from(number) * 33_333;
+                encoder.encode(image(picture), time, false).unwrap();
+                let data = next(&shelf).data;
+                let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
+                if number >= 30 {
+                    let mut tables = Tables::new(size, shown.colours());
+                    let mut converter = Converter::default();
+                    converter.take(image(picture), &mut tables).unwrap();
+                    worst = quality(&shown, &tables).min(worst);
+                    bytes += data.len();
+                }
+            }
+            let bits = 8 * bytes;
+            println!("{way:?}: {bits} bits per second, {worst:.1} dB");
+            // From about 45 on, nobody can tell the difference.
+            assert!(worst > 42.0, "{way:?}: {worst:.1} dB");
+            // Some adapters do what they want.
+            let is_own = !way.2;
+            assert!(!is_own || bits < BITS as usize / 4, "{way:?}: {bits}");
+        }
     }
 
     #[test]

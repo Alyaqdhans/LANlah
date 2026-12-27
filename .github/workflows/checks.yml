@@ -95,7 +95,7 @@ jobs:
         shell: bash
       - name: See what this Mac can do
         if: runner.os == 'macOS' && !cancelled()
-        run: cargo test --package lanlah-video --all-features --locked -- --nocapture --test-threads 1 macos ways pictures_come_out
+        run: cargo test --package lanlah-video --all-features --locked -- --nocapture --test-threads 1 macos ways pictures_come_out nothing_is_spent
       - name: Receive pictures like those of a Wayland desktop
         if: runner.os == 'Linux'
         run: ${{ matrix.desktop }} cargo test --package lanlah-video --all-features --locked -- --ignored another_program
