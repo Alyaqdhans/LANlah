@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-app"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-audio"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-desktop"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -2334,7 +2334,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-engine"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "directories",
@@ -2364,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-files"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "lanlah-wire",
@@ -2380,14 +2380,14 @@ dependencies = [
 
 [[package]]
 name = "lanlah-hush"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "realfft",
 ]
 
 [[package]]
 name = "lanlah-keys"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "futures-util",
  "serde",
@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-net"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "if-addrs",
@@ -2421,7 +2421,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-pictures"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "avif-parse",
  "fast_image_resize",
@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-seal"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "data-encoding",
@@ -2454,11 +2454,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-shield"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "lanlah-store"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "lanlah-wire",
  "postcard",
@@ -2473,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-video"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2504,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-wire"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "blake3",
