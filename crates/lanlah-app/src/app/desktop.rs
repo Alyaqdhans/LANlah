@@ -225,13 +225,11 @@ pub(crate) struct State {
 
 impl State {
     /// Also returns what somebody does with the icon.
-    pub(super) fn new(has_window: bool) -> (Self, UnboundedReceiver<Touch>) {
+    pub(super) fn new(
+        has_window: bool,
+        curfew: Option<Curfew>,
+    ) -> (Self, UnboundedReceiver<Touch>) {
         let (touches, list) = mpsc::unbounded_channel();
-        let ask = touches.clone();
-        let curfew = Curfew::new(move || {
-            // Nobody listens any more while quitting.
-            let _ = ask.send(Touch::Quit);
-        });
         let this = Self {
             has_window,
             has_place: false,
@@ -244,9 +242,7 @@ impl State {
             watches_dock: false,
             left: None,
             comes_back: None,
-            _curfew: curfew
-                .inspect_err(|error| tracing::warn!(%error, "nobody says when it is time to go"))
-                .ok(),
+            _curfew: curfew,
         };
         (this, list)
     }

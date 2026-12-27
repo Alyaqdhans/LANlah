@@ -28,8 +28,8 @@ impl fmt::Debug for Curfew {
 }
 
 impl Curfew {
-    /// Calls `asked` from any thread when it is time to go. Has to be called within a Tokio
-    /// runtime.
+    /// Calls `asked` from any thread when it is time to go. That can happen at any time, so this
+    /// should be there before anything that takes long.
     ///
     /// # Errors
     ///
@@ -235,36 +235,60 @@ mod system {
 mod system {
     use std::ffi::OsString;
     use std::io;
+    use std::thread::JoinHandle;
 
+    use tokio::runtime::Builder;
     use tokio::signal::unix::{SignalKind, signal};
-    use tokio::task::JoinHandle;
+    use tokio::sync::oneshot;
 
     use super::Asked;
 
-    pub(super) struct Curfew(JoinHandle<()>);
+    pub(super) struct Curfew {
+        /// The thread ends as soon as this is gone.
+        alive: Option<oneshot::Sender<()>>,
+        thread: Option<JoinHandle<()>>,
+    }
 
     impl Curfew {
         pub(super) fn new(asked: Asked) -> io::Result<Self> {
-            let mut end = signal(SignalKind::terminate())?;
-            let mut interrupt = signal(SignalKind::interrupt())?;
-            // The terminal in which it was started is gone.
-            let mut hangup = signal(SignalKind::hangup())?;
-            Ok(Self(tokio::spawn(async move {
+            // Nobody else may have a runtime yet.
+            let runtime = Builder::new_current_thread().enable_io().build()?;
+            let (mut end, mut interrupt, mut hangup) = {
+                let _entered = runtime.enter();
+                (
+                    signal(SignalKind::terminate())?,
+                    signal(SignalKind::interrupt())?,
+                    // The terminal in which it was started is gone.
+                    signal(SignalKind::hangup())?,
+                )
+            };
+            let (alive, mut over) = oneshot::channel::<()>();
+            let listen = async move {
                 loop {
                     tokio::select! {
                         Some(()) = end.recv() => asked(),
                         Some(()) = interrupt.recv() => asked(),
                         Some(()) = hangup.recv() => asked(),
-                        else => break,
+                        _ = &mut over => break,
                     }
                 }
-            })))
+            };
+            let thread = std::thread::Builder::new()
+                .name("curfew".to_owned())
+                .spawn(move || runtime.block_on(listen))?;
+            Ok(Self {
+                alive: Some(alive),
+                thread: Some(thread),
+            })
         }
     }
 
     impl Drop for Curfew {
         fn drop(&mut self) {
-            self.0.abort();
+            self.alive = None;
+            if let Some(thread) = self.thread.take() {
+                drop(thread.join());
+            }
         }
     }
 
@@ -319,19 +343,22 @@ mod tests {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::sync::mpsc;
     use std::time::Duration;
-
-    use tokio::sync::mpsc;
 
     use super::*;
 
-    #[tokio::test]
-    async fn a_signal_is_heard() {
-        let (ask, mut asked) = mpsc::unbounded_channel();
-        let _curfew = Curfew::new(move || ask.send(()).unwrap()).unwrap();
-        // SAFETY: Somebody listens to this signal, so it does not end this program.
-        unsafe { libc::raise(libc::SIGTERM) };
-        let heard = tokio::time::timeout(Duration::from_secs(5), asked.recv()).await;
-        assert_eq!(heard, Ok(Some(())));
+    #[test]
+    fn a_signal_is_heard() {
+        let (ask, asked) = mpsc::channel();
+        let curfew = Curfew::new(move || ask.send(()).unwrap()).unwrap();
+        for _ in 0..2 {
+            // SAFETY: Somebody listens to this signal, so it does not end this program.
+            unsafe { libc::raise(libc::SIGTERM) };
+            asked.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        // Nobody can be asked any more.
+        drop(curfew);
+        asked.recv_timeout(Duration::from_secs(5)).unwrap_err();
     }
 }

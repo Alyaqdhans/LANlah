@@ -15,9 +15,13 @@ function Assert-That([bool] $Condition, [string] $Problem) {
     if (-not $Condition) { throw $Problem }
 }
 
-# Runs an installer and returns the code it ends with.
+# Runs an installer and returns the code it ends with. Start-Process could wait as well, but then
+# it also waits for everything that the installer has started, such as LANlah.
 function Invoke-Installer([string] $File, [string] $Arguments) {
-    (Start-Process -Wait -PassThru $File $Arguments).ExitCode
+    $installer = Start-Process -PassThru $File $Arguments
+    $null = $installer.Handle
+    Assert-That ($installer.WaitForExit(180000)) "'$File $Arguments' does not come to an end"
+    $installer.ExitCode
 }
 
 function Invoke-Msi([string] $Action, [string] $File) {
@@ -59,8 +63,13 @@ function Start-Lanlah([string] $Folder) {
     $process = Start-Process -PassThru "$Folder\lanlah.exe" "--hidden --data `"$data`""
     # Without this, nobody learns later how it has ended.
     $null = $process.Handle
-    for ($seconds = 0; -not (Test-Path "$data\logs\*.log") -and $seconds -lt 30; $seconds++) { Start-Sleep 1 }
-    Start-Sleep 3
+    for ($seconds = 0; $seconds -lt 60; $seconds++) {
+        $isOpen = (Get-Content "$data\logs\*.log" -ErrorAction Ignore) -match 'everything is open'
+        if ($isOpen) { break }
+        Start-Sleep 1
+    }
+    Assert-That ([bool] $isOpen) 'it does not start'
+    Start-Sleep 1
     Assert-That (-not $process.HasExited) 'it does not go on without its window'
     $process
 }

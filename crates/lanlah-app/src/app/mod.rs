@@ -32,7 +32,7 @@ use iced::theme::Mode;
 use iced::widget::operation;
 use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
-use lanlah_desktop::{Answer, Door, Knock, Touch};
+use lanlah_desktop::{Answer, Curfew, Door, Knock, Touch};
 use lanlah_engine::settings::{Density, Graphics, Key as KeyName, Theme};
 use lanlah_engine::wire::clock::Clock;
 use lanlah_engine::wire::control::{Availability, Presence, clean};
@@ -345,6 +345,11 @@ pub(crate) struct Start {
     pub(crate) settings: Settings,
     pub(crate) engine: Engine,
     pub(crate) events: UnboundedReceiver<Event>,
+    /// Hears when it is time to go, and says so with the next one.
+    pub(crate) curfew: Option<Curfew>,
+    pub(crate) farewells: UnboundedReceiver<()>,
+    /// When it was started.
+    pub(crate) begun: std::time::Instant,
     pub(crate) ready: Ready,
 }
 
@@ -441,6 +446,9 @@ impl App {
             engine,
             events,
             ready,
+            curfew,
+            farewells,
+            begun,
         } = start;
         let ears = Arc::<voice::Ears>::default();
         let arrivals = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
@@ -453,8 +461,11 @@ impl App {
         } else {
             desktop::open_window(&paths, &settings)
         };
-        let (desktop, list) = desktop::State::new(!is_hidden);
+        let (desktop, list) = desktop::State::new(!is_hidden, curfew);
         let touches = Task::run(desktop::arrivals(list), Message::Touched);
+        let farewells = Task::run(desktop::arrivals(farewells), |()| {
+            Message::Touched(Touch::Quit)
+        });
         let (notices, list) = notices::State::new();
         let answers = Task::run(desktop::arrivals(list), Message::Answered);
         let (keys, list) = keys::State::new();
@@ -525,8 +536,9 @@ impl App {
         app.follow_autostart();
         let release = app.ask_for_release();
         let tasks = [
-            open, arrivals, theme, knocks, touches, answers, presses, picture, release,
+            open, arrivals, theme, knocks, touches, farewells, answers, presses, picture, release,
         ];
+        tracing::info!(after = ?begun.elapsed(), "everything is open");
         (app, Task::batch(tasks))
     }
 

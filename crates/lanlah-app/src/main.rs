@@ -20,9 +20,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use iced::{Pixels, Size, window};
+use lanlah_desktop::Curfew;
 use lanlah_engine::load_settings;
 use lanlah_engine::{Bell, Engine, Event, Lock, Paths, StartError, Surroundings, VERSION};
 use mimalloc::MiMalloc;
+use tokio::sync::mpsc;
 
 use app::{App, Start};
 use options::{HELP, Options, Request};
@@ -67,6 +69,7 @@ fn main() -> ExitCode {
 }
 
 fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
+    let begun = Instant::now();
     let lock = match claim(&paths, options.follows) {
         // The user was faster than the system.
         Err(StartError::AlreadyRunning) if options.is_hidden => return Ok(()),
@@ -78,6 +81,16 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     };
     logging::start(&paths.logs())?;
     tracing::info!(VERSION, os = std::env::consts::OS, "starting");
+    // An installer may need the files while everything here is still being opened.
+    lanlah_desktop::come_back(&options.at_start(options.is_hidden));
+    let (ask, farewells) = mpsc::unbounded_channel();
+    // Nobody listens any more while quitting.
+    let curfew = Curfew::new(move || {
+        let _ = ask.send(());
+    });
+    let curfew = curfew
+        .inspect_err(|error| tracing::warn!(%error, "nobody says when it is time to go"))
+        .ok();
     if lanlah_engine::move_in(&paths).context("what was brought here cannot be moved")? {
         tracing::info!("somebody goes on here who comes from another computer");
     }
@@ -117,6 +130,9 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         engine,
         events,
         ready: *ready,
+        curfew,
+        farewells,
+        begun,
     }));
     iced::daemon(
         move || App::boot(start.take().expect("the application starts once")),

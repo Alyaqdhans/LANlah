@@ -94,28 +94,35 @@ function RmEndSession(Session: Cardinal): Cardinal;
 // A setup can end programs that use its files, but its uninstaller cannot. So this asks Windows
 // for the same thing. Without it, a LANlah that runs would keep its file until the next start of
 // the computer.
-procedure EndPrograms(FileName: String);
+function EndPrograms(FileName: String): Boolean;
 var
   Session: Cardinal;
 begin
+  Result := False;
   // The key has 32 letters and a zero at its end.
   if RmStartSession(Session, 0, StringOfChar(' ', 33)) <> 0 then
     exit;
   if RmRegisterResources(Session, 1, FileName, 0, 0, 0, 0) = 0 then
     // 1 also ends those that do not answer within half a minute.
-    RmShutdown(Session, 1, 0);
+    Result := RmShutdown(Session, 1, 0) = 0;
   RmEndSession(Session);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   FileName: String;
-  Code: Integer;
+  Tries, Code: Integer;
 begin
   if Step <> usUninstall then
     exit;
   FileName := ExpandConstant('{app}\lanlah.exe');
-  EndPrograms(FileName);
+  // Windows itself may look into the file for a moment, and as long as it does, nobody is ended.
+  for Tries := 1 to 20 do
+  begin
+    if EndPrograms(FileName) then
+      break;
+    Sleep(500);
+  end;
   Exec(FileName, '--unregister', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
