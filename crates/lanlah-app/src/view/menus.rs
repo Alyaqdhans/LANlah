@@ -356,6 +356,8 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
         Kind::Group { .. } => {}
     }
     items.push(details::mute(info).in_menu(ui));
+    let write = Message::WriteDown(id, None);
+    items.push(Deed::new(icons::SAVE, Phrase::SaveConversation, write).in_menu(ui));
     items.push(space());
     items.push(details::clear(info).in_menu(ui));
     match info.kind {

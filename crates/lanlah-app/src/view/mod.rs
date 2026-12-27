@@ -28,6 +28,8 @@ mod text;
 mod voice;
 mod welcome;
 
+pub(crate) use post::describe;
+
 use iced::widget::{Column, Space, Stack, container, opaque};
 use iced::{Color, Fill, Shrink, window};
 use lanlah_engine::wire::control::Availability;

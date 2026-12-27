@@ -76,6 +76,13 @@ phrases! {
     YourNameHint: "What should people call you?", "بماذا يناديك الآخرون؟";
     GetStarted: "Start", "ابدأ";
 
+    // Conversations as files
+    SaveConversation: "Save as a file", "حفظ في ملف";
+    WebPage: "Web page", "صفحة ويب";
+    ForPrograms: "JSON, for programs", "JSON للبرامج";
+    FilesOf: "{a} files", "ملفات {a}";
+    NotWritten: "This conversation could not be saved", "تعذر حفظ هذه المحادثة";
+
     // Another computer
     IAmElsewhere: "I use LANlah on another computer", "أستخدم LANlah على حاسوب آخر";
     AnotherComputer: "On another computer", "على حاسوب آخر";
@@ -1340,6 +1347,14 @@ pub(crate) fn day(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> Stri
     } else {
         format!("{} {month} {}", date.day(), date.year())
     }
+}
+
+/// The day with its name and the year, for whoever reads it much later.
+pub(crate) fn full_day(lang: Lang, time: &ZonedDateTime) -> String {
+    let name = weekday(lang, time.weekday());
+    let month = lang.pick(MONTHS.0, MONTHS.1)[usize::from(time.month().unsigned_abs()) - 1];
+    let comma = lang.pick(",", "،");
+    format!("{name}{comma} {} {month} {}", time.day(), time.year())
 }
 
 /// The same for the middle of a sentence.

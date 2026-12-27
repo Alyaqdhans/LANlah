@@ -577,3 +577,15 @@ fn nothing_written_at_the_same_moment_is_left_out() {
     assert_eq!(seen, [2, 2, 2, 1]);
     assert_eq!(alice.store.newer(chat, time, 1).unwrap().len(), 2);
 }
+
+#[test]
+fn an_excerpt_shows_that_there_was_more() {
+    use crate::view::excerpt;
+
+    assert_eq!(excerpt("two\nlines"), "two lines");
+    let exactly = "ق".repeat(120);
+    assert_eq!(excerpt(&exactly), exactly);
+    assert_eq!(excerpt(&format!("{exactly}!")), format!("{exactly}…"));
+    let spaces = format!("{} {}", "a".repeat(119), "b".repeat(9));
+    assert_eq!(excerpt(&spaces), format!("{}…", "a".repeat(119)));
+}

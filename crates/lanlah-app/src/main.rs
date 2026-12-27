@@ -9,6 +9,7 @@ mod options;
 #[cfg(feature = "remote")]
 mod remote;
 mod render;
+mod transcript;
 mod ui;
 mod view;
 

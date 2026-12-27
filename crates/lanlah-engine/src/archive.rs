@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use lanlah_store::{Entry, Store, StoreError};
+use lanlah_store::{Entry, Store, StoreError, Whereabouts};
 use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::Timestamp;
@@ -44,7 +44,8 @@ impl Archive {
         })
     }
 
-    /// Where a file is that was sent, if all of it is here.
+    /// Where LANlah keeps a file that was sent, if all of it is here. Others belong to the
+    /// user, wherever they are.
     ///
     /// # Errors
     ///
@@ -55,7 +56,7 @@ impl Archive {
         };
         let holding = self.store.holding(attached.file.hash)?;
         let path = holding
-            .filter(lanlah_store::Holding::is_complete)
+            .filter(|holding| holding.is_complete() && holding.place == Whereabouts::Kept)
             .map(|holding| PathBuf::from(holding.path));
         Ok(path.filter(|path| path.exists()))
     }

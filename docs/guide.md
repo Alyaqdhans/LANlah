@@ -333,6 +333,8 @@ If you choose a shorter time and something would disappear, LANlah asks first. W
 
 **To clear** a single conversation, press it in the same list. **Clear everything** below the list does that for all of them. Only your own copy disappears.
 
+**To save** a conversation, right-click it in the list and choose **Save as a file**. A web page is for reading and printing, Markdown for writing on, and JSON for programs. Pictures and other small files lie in a folder next to it. Anybody can open all of that without LANlah, so think about who you give it to.
+
 **Files** have a [limit of their own](#sending-files). A file goes when the last message it belongs to goes, except for those in your folder for downloads, which are yours. **Remove small files** removes everything that LANlah keeps by itself. As long as somebody else still has something, you can download it again.
 
 If the clock of your computer leaps ahead by more than a week, nothing is forgotten until it has been like that for two days, or until the clocks of others say the same. So setting it ahead for a game does not cost you any messages.

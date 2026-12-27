@@ -288,11 +288,14 @@ fn names(message: &Message) -> Vec<String> {
     files.map(|file| file.name.clone()).collect()
 }
 
+/// The beginning of a text, on a single line. It shows if there was more.
 pub(crate) fn excerpt(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .take(EXCERPT)
-        .collect()
+    let end = text.char_indices().nth(EXCERPT).map(|(end, _)| end);
+    let start = end.map_or(text, |end| text[..end].trim_end());
+    let line = start
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c });
+    line.chain(end.map(|_| '…')).collect()
 }
 
 impl Store {

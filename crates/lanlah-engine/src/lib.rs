@@ -39,7 +39,7 @@ use tokio::sync::mpsc;
 pub use lanlah_audio::{
     Device, Devices, Effort, Hardware, Level, Reception, Shape, Side, Trouble, babble,
 };
-pub use lanlah_files::clean_name;
+pub use lanlah_files::{clean_name, free_path};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
 pub use lanlah_seal::{Password, SealError};

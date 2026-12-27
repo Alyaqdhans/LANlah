@@ -158,6 +158,8 @@ How loud somebody is changes twenty times a second. That does not go through the
 
 [`app`](../crates/lanlah-app/src/app) holds the state and is the only place that changes it. [`view`](../crates/lanlah-app/src/view) turns it into widgets and changes nothing.
 
+A conversation can be saved as a web page, Markdown or JSON ([`transcript.rs`](../crates/lanlah-app/src/transcript.rs)). It is read in small pieces with a connection of its own to the database, so neither the window nor the engine waits, and the memory it takes does not depend on how long the conversation is. What is in it comes from other people. So the page has no scripts and forbids them as well, and links only lead to the web or to an e-mail. No web browser shows JPEG XL everywhere, so these pictures become PNG.
+
 Every phrase is declared once with its English and Arabic text in [`i18n.rs`](../crates/lanlah-app/src/ui/i18n.rs), so a missing translation does not compile.
 
 ## Tests

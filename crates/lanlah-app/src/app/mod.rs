@@ -15,6 +15,7 @@ pub(crate) mod notices;
 pub(crate) mod preferences;
 pub(crate) mod show;
 pub(crate) mod voice;
+mod writing;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -276,6 +277,8 @@ pub(crate) enum Message {
     Keeping(keeping::Action),
     Files(files::Action),
     Moving(moving::Action),
+    /// Looks for a place for a conversation as a file, and writes it there.
+    WriteDown(ConversationId, Option<PathBuf>),
     /// Something was opened outside of LANlah, or could not be.
     Opened(bool),
     /// There is something new that could be shown.
@@ -285,6 +288,8 @@ pub(crate) enum Message {
     OpenLink(String),
     OpenDataFolder,
     OpenDownloads,
+    /// Shows a short note.
+    Say(Tone, String),
     DismissToast(u64),
     /// Goes to what a toast is about.
     FollowToast(u64),
@@ -818,6 +823,7 @@ impl App {
             }
             Message::Dialog(action) => self.handle_dialog(action),
             Message::Moving(action) => self.handle_moving(action),
+            Message::WriteDown(conversation, place) => self.write_down(conversation, place),
             Message::Preferences(action) => self.handle_preferences(action),
             Message::Voice(action) => self.handle_voice(action),
             Message::Keys(action) => self.handle_keys(action),
@@ -850,6 +856,7 @@ impl App {
             }
             Message::OpenDataFolder => files::open_outside(self.paths.data().to_owned()),
             Message::OpenDownloads => files::open_outside(self.downloads()),
+            Message::Say(tone, text) => self.toast(tone, text),
             Message::DismissToast(id) => {
                 self.toasts.retain(|toast| toast.id != id);
                 Task::none()
