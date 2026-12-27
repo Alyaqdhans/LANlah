@@ -630,6 +630,8 @@ fn a_missing_original_is_noticed() {
     bob.fetch(of);
     let gone = FileState::Failed(FileTrouble::Gone);
     alice.file(of, |info| info.state == gone);
+    // At first it looks as if it were on its way.
+    bob.file(of, |info| matches!(info.state, FileState::Arriving(_)));
     bob.file(of, |info| matches!(info.state, FileState::Waiting(_)));
 
     // It is there again, and Alice says so.

@@ -1295,6 +1295,10 @@ impl Actor {
                 };
                 match self.depot.way(hash) {
                     _ if holding.is_paused => FileState::Paused(before),
+                    // Whoever had it may be gone. At the end, nobody is needed any more.
+                    Some(way) if way.sources == 0 && way.done < way.total => {
+                        FileState::Waiting(way)
+                    }
                     Some(way) => FileState::Arriving(way),
                     None if self.depot.sources(hash) > 0 => FileState::Arriving(before),
                     None => FileState::Waiting(before),
