@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// First byte of a caption. Others are free for later versions.
 const PICTURE: u8 = 1;
 /// Length of a caption.
-const LENGTH: usize = 24;
+pub(crate) const LENGTH: usize = 24;
 /// Marks a picture that does not build on any other.
 const START: u8 = 1;
 

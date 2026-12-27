@@ -5,12 +5,14 @@ use std::net::SocketAddr;
 use serde::{Deserialize, Serialize};
 
 use crate::file::{AttachmentId, Held};
-use crate::id::{BlobHash, ConversationId, OpId, PeerId};
+use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
 use crate::show::Codecs;
 
 /// Longest "about me" text and status note, in characters.
 pub const MAX_ABOUT: usize = 190;
+/// The most people who hand pieces of a show to each other.
+pub const MAX_CIRCLE: usize = 128;
 
 /// How someone presents themselves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -247,6 +249,48 @@ impl Watching {
     }
 }
 
+/// Those who watch a show and can hand [pieces](crate::piece) of its pictures to each other.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Circle {
+    /// Which show.
+    pub show: u32,
+    /// Counts these lists.
+    pub round: u32,
+    /// Everybody, at most [`MAX_CIRCLE`]. Nobody as soon as that is not needed any more. Their
+    /// lines are measured one after the other, in this order.
+    pub peers: Vec<Stub>,
+    /// So many of them get pieces from the others, those at the beginning. The rest gets whole
+    /// pictures, because somebody has no way to them.
+    pub count: u16,
+    /// Whether pictures could be better if somebody could send more.
+    pub is_wanted: bool,
+}
+
+/// What somebody can do for the others who watch a show.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Help {
+    /// Which show.
+    pub show: u32,
+    /// The list of people that the ways belong to.
+    pub round: u32,
+    /// Bytes per second that they can send for it.
+    pub free: u64,
+    /// The way to everybody on the list. Nothing for themselves, and for whoever they are not
+    /// connected to.
+    pub ways: Vec<Option<Way>>,
+}
+
+/// How the connection from somebody to somebody else is doing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Way {
+    /// Bytes per second that it can take.
+    pub rate: u64,
+    /// Bytes that wait for it.
+    pub waiting: u32,
+    /// For how many milliseconds the first of them have been waiting.
+    pub age: u16,
+}
+
 /// A control message. New variants are only ever added at the end; peers skip
 /// variants they do not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -351,6 +395,22 @@ pub enum Control {
         /// since.
         is_proven: bool,
     },
+    /// What the sender shows is too much for their line, so those who watch it should hand it
+    /// to each other. Everybody on the list hears about it, and whoever is not on it any more
+    /// gets an empty one.
+    Circle(Circle),
+    /// What the sender can do for the others who watch what the receiver shows. While pieces
+    /// arrive, that is said about twenty times a second. Whoever says nothing gets none.
+    Help(Help),
+    /// Pieces of a picture have not arrived, and a lot of later pictures have.
+    Miss {
+        /// Which show.
+        show: u32,
+        /// The number of the picture.
+        picture: u32,
+        /// Which pieces, one bit for each. The lowest one is the first piece.
+        pieces: u32,
+    },
 }
 
 /// Strips control characters, trims and shortens user-provided text.
@@ -373,6 +433,28 @@ mod tests {
     #[test]
     fn unknown_messages_are_skipped() {
         assert_eq!(frame::decode::<Control>(&[250, 1, 2, 3]), None);
+    }
+
+    #[test]
+    fn what_everybody_can_do_is_said_with_few_bytes() {
+        let way = |rate| Way {
+            rate,
+            waiting: 0,
+            age: 0,
+        };
+        let help = Help {
+            show: 1 << 30,
+            round: 7,
+            free: 1_500_000,
+            ways: (0..20)
+                .map(|number| (number != 3).then(|| way(2_000_000 + number)))
+                .collect(),
+        };
+        let message = Control::Help(help);
+        let data = frame::encode(&message);
+        // That is said again and again.
+        assert!(data.len() < 150, "{}", data.len());
+        assert_eq!(frame::decode(&data[4..]), Some(message));
     }
 
     #[test]

@@ -11,6 +11,7 @@
 //! - [`sound`]: pieces of voices and of what a show sounds like, which travel next
 //!   to the control stream.
 //! - [`show`]: captions for the pictures of screens that somebody shares.
+//! - [`piece`]: how these pictures are cut into pieces that people hand to each other.
 //! - [`file`]: how files are cut into parts that can be checked on their own, listed
 //!   and asked for.
 //! - [`clock`]: the time, also if the clock of the computer is wrong.
@@ -26,6 +27,7 @@ pub mod frame;
 pub mod id;
 pub mod identity;
 pub mod op;
+pub mod piece;
 pub mod show;
 pub mod sound;
 

@@ -117,6 +117,45 @@ The sound of a show consists of datagrams like those of a voice, in two channels
 
 Versions before 0.3.0 skip all of this. They can still talk to people who show something.
 
+### Pieces
+
+The line of a home can send a show to two or three people at once. When more of them watch it, they have handed it to each other since version 0.7.0. [The architecture](architecture.md#showing-something) says how that is decided. Every picture is cut then:
+
+| Part | Where it goes |
+|---|---|
+| Its beginning, if the others cannot hand on everything | Straight to everybody |
+| The rest, in up to 31 pieces | Every piece to somebody else, who hands it to all others |
+| A spare piece: all of these laid over each other with XOR, as if the shorter ones ended with zeros | The same. It can take the place of any other piece, so one of them may get lost |
+
+Every part has a stream of its own like a whole picture. Numbers in the label are little-endian:
+
+| Bytes of the label | Content |
+|---|---|
+| 1 | 2, for a part of a picture |
+| 1 | 1 if whoever gets it hands it on, otherwise 0 |
+| 8 | The beginning of the ID of whoever shows it |
+| 4 | Bytes of the whole picture |
+| 4 | Bytes at its beginning that go straight to everybody |
+| 1 | Number of pieces, without the spare one |
+| 1 | Which piece it is, counted from 0. The number after the last one is the spare piece, and 255 is the beginning |
+| 4 | Where it begins in the picture, 0 for the spare piece |
+| 24 | The label of the picture |
+| 64 | The signature of whoever shows it, for everything that is handed on |
+
+The signature belongs to a BLAKE3 hash with the context `lanlah 2026 piece of a picture`. It covers the ID of the conversation, the time since when the show goes on (8 bytes), the label from the third byte up to the signature, and the content. So nobody can change what they hand on, and nothing can be used for another show.
+
+**Who hands on what.** Three messages are enough for that:
+
+| Message | Meaning |
+|---|---|
+| `Circle` | Whoever shows something tells those who can put pieces together about each other: the beginnings of their IDs, how many of them get pieces, and whether more would be of use. Those at the beginning of the list get pieces. The others get whole pictures, because somebody has no connection to them. An empty list means that nobody needs help any more |
+| `Help` | Everybody on the list answers how much they can send, and how every way to the others is doing: what it can carry, and how much has been waiting for how long. They say that about twenty times a second while pieces arrive. Whoever does not say anything gets none, for instance because the user does not want to help |
+| `Miss` | A picture is still not complete although eight later ones are. It names the pieces, and they take another way |
+
+Only what comes from whoever shows it is handed on, and only to people in the same voice.
+
+**How much a line can carry** is measured before anything depends on it. Whoever wants to know sends a little to several people at the same moment, in streams with a label that is a single 0. Whoever gets that reads it and forgets it. How long it takes until all of it was acknowledged says how fast it has left.
+
 ## Files
 
 A message only names what was sent with it: the BLAKE3 hash of the content, name, size, and what kind of thing it is. Whoever wants to have it asks for it.
