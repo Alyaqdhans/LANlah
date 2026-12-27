@@ -128,6 +128,15 @@ Your own place on the line says how many people watch. Press that to show someth
 - Press a letter on the line to change how loud somebody's show is for you, next to how loud they are themselves.
 - While you cannot see a show, because LANlah is minimised, closed, or completely behind another window, you only get its sound. The pictures are there again as soon as you are. If another program records LANlah while it is behind something else, switch that off in **Settings, Showing**.
 
+**When many people watch.** The connection of a home can send a good picture to two or three people. When there are more, everybody who watches passes a part of it on to the others, so whoever shows it only has to send it about once. With 10 people who can send 20 Mbit/s each, everybody gets about seven times as much as before. You do not have to do anything for that:
+
+- It only happens when it is needed, and never in the same building, where there is room for everybody.
+- Voices and what you show yourself always go first.
+- Nobody can change what they pass on, and only those who watch get anything.
+- The gauge shows how it gets around: from whom the pictures come, who passes how much on, and how much your connection can send.
+- Your connection is needed for that. If you do not want it, switch off **Hand on what you watch** in **Settings, Showing**. You still get everything.
+- Those who have a version before 0.7 get their pictures straight from whoever shows them, as before.
+
 What systems can do differs:
 
 | System | Showing | Choosing |
@@ -339,7 +348,7 @@ LANlah looks simple, and everything technical is one press away:
 |---|---|---|
 | A message | Right-click it, **Details** | Its place in the chain, when it was written and when it arrived, who has handed it over, what it builds on, its size, fingerprint and signature |
 | A voice | Press [the small curve](#how-the-connection-is-doing), then somebody | Formats, bits per second, how much is held back, lost and made up, and what the removal of noise takes |
-| What somebody shows | Move the pointer over it and press the gauge. For what you show yourself, press your place on the line | The format, who encodes and decodes it, size, pictures per second, speed, and how late it is |
+| What somebody shows | Move the pointer over it and press the gauge. For what you show yourself, press your place on the line | The format, who encodes and decodes it, size, pictures per second, speed, how late it is, and [who passes it on](#showing-something) |
 | A file | [The small arrow](#sending-files) behind its size | Who has which parts, what moves right now, and how fast |
 | A vote | The small arrow below it | Who has voted, and when |
 | What you have missed | Press the line while it grows | What comes from whom |
@@ -361,13 +370,13 @@ If you want to see all of that right away, switch on **Show everything technical
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes, by itself or as you like. New devices are used at once, and when one is unplugged, the usual one takes over.
 
-**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound. Also whether pictures that you cannot see are paused.
+**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound. Also whether pictures that you cannot see are paused, and whether you pass on what you watch when [many people](#showing-something) do.
 
 **Keys.** Those that work whatever is in front, and a list of all others. [More above](#keys).
 
 **Graphics.** Which graphics adapter draws the window. Laptops usually have two: the integrated one saves battery, the dedicated one is fast. Chat needs little, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
 
-**Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other. Also whether LANlah goes by the clocks of the others when yours is [wrong](#when-a-clock-is-wrong).
+**Network.** Which networks are used, addresses to look for, how much may leave your computer per second, and ports. That limit is for shows and files together, in every network, and voices are never held back. Everybody must use the same discovery port to find each other. Also whether LANlah goes by the clocks of the others when yours is [wrong](#when-a-clock-is-wrong).
 
 **Storage.** How much room your conversations and files take, for how long messages are kept, and what every single conversation has to do with that. [More below](#your-data).
 
@@ -454,7 +463,7 @@ If you want to know earlier, switch on **Ask GitHub once a day**. It is off at f
 
 **I hear both, but they do not hear each other.** Voices go straight from one computer to the other. Two people who have no network in common do not reach each other, even if you reach both. Meet on the same virtual network.
 
-**The picture is blurry or stands still now and then.** Move the pointer over it and press the gauge. The numbers say what arrives: the size, pictures and megabits per second, and how late they are. If there are few megabits, one of the two connections has no room for more. Usually it is the upload of whoever shows something, which all viewers share.
+**The picture is blurry or stands still now and then.** Move the pointer over it and press the gauge. The numbers say what arrives: the size, pictures and megabits per second, and how late they are. If there are few megabits, one of the two connections has no room for more. Usually it is the upload of whoever shows something, which all viewers share. Then it helps if all of them have version 0.7 or later, because they [pass it on](#showing-something) to each other.
 
 **I cannot show anything on Linux.** On Wayland, that needs the portal of your desktop: `xdg-desktop-portal` and the part of it that belongs to your desktop, for instance `xdg-desktop-portal-gnome` or `xdg-desktop-portal-kde`, and PipeWire. Nearly every distribution brings them along.
 

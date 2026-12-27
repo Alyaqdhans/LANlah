@@ -91,7 +91,7 @@ The sounds of LANlah are computed, not recorded: a plucked string, tuned to the 
 
 ## Showing something
 
-Whoever shows a screen or a window sends its pictures straight to everybody who watches:
+Whoever shows a screen or a window sends its pictures straight to everybody who watches, as long as their line [is enough for that](#when-one-line-is-not-enough):
 
 ```
 screen ─► capture ─► shrink ─► encoder ─┬─► viewer ─► order ─► decoder ─► window
@@ -127,6 +127,40 @@ On Windows and macOS, a picture stays on the graphics adapter from the screen to
 **Mistakes of others.** Decoders work on data from other people. A panic in there ends the picture and not the program ([`lanlah-shield`](../crates/lanlah-shield)); everywhere else it does end the program, because nobody knows what is still true after one. The AV1 decoder is [rav1d](https://github.com/memorysafety/rav1d), dav1d in Rust.
 
 **Several windows.** When a show has a new picture, only the windows in which something has changed are drawn ([`easel.rs`](../crates/lanlah-app/src/ui/easel.rs)), and all of them have their turn even if drawing one takes long ([`turns.rs`](../crates/lanlah-app/src/render/turns.rs)).
+
+### When one line is not enough
+
+The connection of a home can send good pictures to two or three people. If there are more, those who watch help, and it works like a torrent: every picture is cut into pieces, everybody gets another one and hands it to all others.
+
+```
+             ┌─► piece 1 ─► Bob ───► Carol, Dan
+Anna ─► cut ─┼─► piece 2 ─► Carol ─► Bob, Dan
+             └─► piece 3 ─► Dan ───► Bob, Carol
+```
+
+So a picture leaves the home of whoever shows it about once, no matter how many people watch, and nothing ever has more than one person in between. As long as what people can send is the narrow place, [no other way is faster](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-2008-47.pdf).
+
+A torrent can wait, and a show cannot. So nothing is tried out with pictures:
+
+1. **Measure first.** A small block of data goes to several people at the same moment ([`probe.rs`](../crates/lanlah-net/src/flow/probe.rs)). How much longer than a single packet all of it takes says what the line can carry. That is known after a sixth of a second, and voices next to it hardly notice. It is done again now and then, and soon when things begin to wait although they should fit ([`upload.rs`](../crates/lanlah-net/src/flow/upload.rs)).
+2. **One pace.** Every connection finds out on its own how much it may send. If several of them have something large in the same moment, they make a queue together anyway. Once it is known what the line can carry, all of them share a pace that is a little slower, and whatever has waited longest goes first ([`pacer.rs`](../crates/lanlah-net/src/flow/pacer.rs)). Then there is no queue, and voices need the same 20 ms no matter what else is sent.
+3. **Everybody does what they can.** A piece is as large as somebody's line allows, so all of them are done at the same time ([`crew.rs`](../crates/lanlah-net/src/flow/crew.rs)). Whoever can do a lot less than the others is left alone. If all together cannot hand on everything, the rest goes straight to everybody.
+4. **One piece too many.** A spare piece goes around among the strongest: all others laid over each other. It can take the place of any of them, so nobody notices when somebody leaves in the middle of it.
+5. **Whoever cannot keep up rests**, and what got stuck there takes another way.
+
+People in the same building always get whole pictures, because they do not need the line. So does whoever has a version before 0.7.0, or no connection to somebody else who watches. Nobody can change what they hand on, because every piece [is signed](protocol.md#pieces). What the user shows goes before what they hand on, and whoever does not want to help switches it off and still gets everything.
+
+In the simulated network, this is what a show gets that could use 12.5 Mbit/s, in homes that can send 20 Mbit/s and receive 50:
+
+| Who watches | Straight to everybody | Handed on |
+|---|---|---|
+| 2 people | 7.2 Mbit/s | 12.5 Mbit/s |
+| 4 people | 3.9 Mbit/s | 10.7 Mbit/s |
+| 6 people | 3.1 Mbit/s | 9.9 Mbit/s |
+| 10 people | 1.6 Mbit/s | 11.0 Mbit/s |
+| 20 people | 0.8 Mbit/s | 10.3 Mbit/s |
+
+Half of the pictures are at most 50 to 100 ms late then, instead of 30 to 70. `cargo test -p lanlah-net flow::tests::crew -- --show-output` prints this, and what happens with weak, distant and wireless lines, or when somebody is switched off.
 
 ## Files
 

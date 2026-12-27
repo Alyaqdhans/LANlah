@@ -23,6 +23,7 @@ use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
+use crate::ui::list::List;
 use crate::ui::screens::{Hung, Screens, Touch};
 use crate::ui::slider::Slider;
 use crate::ui::switchboard::{EDGE, Socket};
@@ -127,7 +128,7 @@ fn dimensions(size: Size) -> String {
     i18n::isolate(&format!("{} × {}", size.width, size.height))
 }
 
-fn megabits(bits: u32) -> String {
+pub(super) fn megabits(bits: u32) -> String {
     i18n::isolate(&format!("{:.1} Mbit/s", f64::from(bits) / 1e6))
 }
 
@@ -164,9 +165,7 @@ fn maker(app: &App, maker: &Maker) -> String {
 /// Everything about what somebody shows: how it is made, or how it arrives.
 pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
     let ui = &app.ui;
-    let mut content = Column::new()
-        .push(super::origin::title(ui, Phrase::ShowDetails))
-        .width(WIDTH);
+    let mut content = Column::new().width(WIDTH);
     let facts = if peer == app.me {
         making(app)
     } else {
@@ -180,7 +179,14 @@ pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
         }
         content = content.extend(facts.into_iter().map(|(name, value)| fact(ui, name, value)));
     }
-    content.into()
+    let content = content.extend(super::passing::view(app, peer));
+    let page = List::page(ui, list::key(peer.as_bytes()), content).shrink();
+    let room = (app.height() - 96.0).max(200.0);
+    Column::new()
+        .push(super::origin::title(ui, Phrase::ShowDetails))
+        .push(container(page).max_height(room))
+        .width(WIDTH)
+        .into()
 }
 
 type Facts = Vec<(Phrase, String)>;
@@ -211,6 +217,10 @@ fn arriving(app: &App, peer: PeerId) -> Facts {
         (Phrase::DecodingTime, time(figures.decoding)),
         (Phrase::Behind, time(way + figures.delay + figures.decoding)),
     ]);
+    let wait = app.show.passing(peer).map(|passing| passing.read().wait);
+    if let Some(wait) = wait.filter(|wait| !wait.is_zero()) {
+        facts.push((Phrase::SoundWaits, time(wait)));
+    }
     facts
 }
 

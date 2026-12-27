@@ -26,8 +26,9 @@ from pathlib import Path
 
 # Small enough for every screen the walk takes place on.
 WIDTH, HEIGHT = 1000, 640
-# The screen of a test computer is not a real one.
-EXPECTED = "winit::platform_impl::linux::x11"
+# Several orders are carried out for the same picture, which looks like a window that never
+# comes to rest. And the screen of a test computer is not a real one.
+EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
 # Orders have to be drawn as well.
 MOST_AT_REST = 8
 # Without a driver for a graphics adapter, there is only one window on Windows.
@@ -327,6 +328,14 @@ def tour(walk, texts):
     walk.click(370, 190)
     walk.wait(1500)
     walk.picture("showing")
+    # By now, those who watch hand it to each other.
+    walk.wait(3000)
+    # It stands next to a few words that are longer in Arabic.
+    walk.click(928 if walk.is_mirrored else 868, 108)
+    walk.wait(1500)
+    walk.picture("handed-on")
+    walk.key("Escape")
+    walk.wait()
     walk.click(252, -102)
     walk.wait(700)
     walk.click(278, -42)
@@ -441,9 +450,10 @@ def arguments(description):
     return parser
 
 
-def go(walk, options, language, theme, has_name=True, leaves_after=None):
-    """Takes a walk. The others leave after a while if told to. Returns what the
-    application wrote, how it ended and how long it took."""
+def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=0):
+    """Takes a walk. The others leave after a while if told to, and only so many megabits
+    per second leave the application. Returns what it wrote, how it ended and how long it
+    took."""
     pictures = options.pictures.resolve()
     pictures.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="lanlah-tour-"))
@@ -456,7 +466,7 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None):
         (data / "settings.toml").write_text("\n".join([
             "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
             "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
-            "[network]", ignored, options.settings, ""]), "utf-8")
+            "[network]", ignored, f"upload = {upload}", options.settings, ""]), "utf-8")
         started = time.monotonic()
         command = [options.lanlah.resolve(), "--data", data]
         try:
@@ -484,7 +494,9 @@ def main():
     pictures = options.pictures.resolve()
     walk = Walk(options.language == "arabic", options.size)
     tour(walk, TEXTS[options.language])
-    log, application, took = go(walk, options, options.language, options.theme, has_name=False)
+    # That is not enough to send a show to four people, so they have to help.
+    log, application, took = go(walk, options, options.language, options.theme, has_name=False,
+                                upload=10)
 
     problems = []
     if application.returncode != 0:

@@ -11,6 +11,7 @@
 
 mod audience;
 mod gallery;
+mod lag;
 mod passing;
 mod supply;
 mod table;
@@ -196,7 +197,7 @@ impl Theatre {
         settings: &Settings,
     ) -> Self {
         let limit = settings.network.to_limit();
-        let me = identity.peer();
+        let gallery = Gallery::new(identity.peer(), Arc::clone(&audio));
         Self {
             identity,
             events,
@@ -208,7 +209,7 @@ impl Theatre {
             pauses: settings.show.pause_unseen,
             helps: settings.show.hand_on,
             own: None,
-            gallery: Arc::new(Gallery::new(me)),
+            gallery: Arc::new(gallery),
             others: HashMap::new(),
         }
     }
@@ -234,10 +235,10 @@ impl Theatre {
     }
 
     /// Says for as long as the connection lasts whether the user wants to hear what
-    /// somebody shows.
-    pub(crate) fn ear(&self, peer: PeerId) -> impl Fn(u32) -> bool + Send + use<> {
+    /// somebody shows. Takes the number of the show, and when a piece of its sound was made.
+    pub(crate) fn ear(&self, peer: PeerId) -> impl Fn(u32, u32) -> bool + Send + use<> {
         let gallery = Arc::clone(&self.gallery);
-        move |show| gallery.hears(peer, show)
+        move |show, time| gallery.hears(peer, show, time)
     }
 
     /// Starts to show something. Whether there is something to hear as well is found

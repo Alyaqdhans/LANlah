@@ -223,5 +223,12 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             show.pause_unseen,
             Change::PauseUnseen,
         ),
+        toggle(
+            ui,
+            Phrase::HandOn,
+            Some(Phrase::HandOnHint),
+            show.hand_on,
+            Change::HandOn,
+        ),
     ]
 }

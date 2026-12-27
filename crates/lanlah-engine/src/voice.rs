@@ -231,7 +231,7 @@ impl Switchboard {
     /// Plays the voice of somebody for as long as the connection lasts, and what
     /// they show, if `watches` says that the user watches the show with this
     /// number.
-    pub(crate) fn listen(&self, link: Link, watches: impl Fn(u32) -> bool + Send + 'static) {
+    pub(crate) fn listen(&self, link: Link, watches: impl Fn(u32, u32) -> bool + Send + 'static) {
         let (audio, audience) = (Arc::clone(&self.audio), Arc::clone(&self.audience));
         let peer = link.peer();
         let who = who(peer);
@@ -245,7 +245,9 @@ impl Switchboard {
                     Source::Voice(session) if audience.includes(peer) => {
                         (Track::Voice(who), session.into())
                     }
-                    Source::Show(show) if watches(show) => (Track::Show(who), show),
+                    Source::Show(show) if watches(show, snippet.piece.time) => {
+                        (Track::Show(who), show)
+                    }
                     _ => continue,
                 };
                 for piece in snippet.before.into_iter().chain([snippet.piece]) {

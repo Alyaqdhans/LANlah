@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use lanlah_audio::{Audio, Track};
 use lanlah_net::{Link, Parcel};
 use lanlah_video::{Arrival, Format, Size, Viewer};
 use lanlah_wire::control::{Circle, Control, Help, MAX_CIRCLE, Show, Watching, Way};
@@ -15,10 +16,12 @@ use lanlah_wire::id::{PeerId, Stub};
 use lanlah_wire::piece::Slip;
 use lanlah_wire::show::Caption;
 
+use super::lag::Lag;
 use super::passing::Passing;
 use super::supply::{Need, middle, on_the_line};
 use super::table::Table;
 use super::{codec, lane, pace};
+use crate::route::who;
 
 /// Without any pieces for so long, those who hand them on only say now and then what they can
 /// do.
@@ -133,6 +136,8 @@ pub(super) struct Exhibit {
     pub(super) viewer: Arc<Viewer>,
     table: Table,
     ring: Option<Ring>,
+    /// How much later pictures arrive than sound.
+    lag: Lag,
     pub(super) passing: Passing,
 }
 
@@ -147,6 +152,7 @@ impl Exhibit {
             viewer: Arc::new(viewer),
             table: Table::default(),
             ring: None,
+            lag: Lag::new(Instant::now()),
             passing: Passing::default(),
         }
     }
@@ -260,6 +266,8 @@ impl Exhibit {
 
     /// Hands a complete picture to the viewer.
     fn hang(&mut self, caption: Caption, data: Bytes, is_pieced: bool) {
+        let time = Duration::from_micros(caption.time);
+        self.lag.picture(Instant::now(), time);
         let known = |format: &Format| codec(*format) == caption.codec;
         let Some(format) = Format::ALL.into_iter().find(known) else {
             return;
@@ -268,7 +276,7 @@ impl Exhibit {
             layer: caption.layer,
             number: caption.number,
             is_start: caption.is_start,
-            time: Duration::from_micros(caption.time),
+            time,
             size: Size::new(caption.width.into(), caption.height.into()),
             format,
             data,
@@ -306,13 +314,15 @@ impl Exhibit {
 /// Everybody who shows something to the user, by who they are.
 pub(super) struct Gallery {
     me: PeerId,
+    audio: Arc<Audio>,
     exhibits: Mutex<HashMap<PeerId, Exhibit>>,
 }
 
 impl Gallery {
-    pub(super) fn new(me: PeerId) -> Self {
+    pub(super) fn new(me: PeerId, audio: Arc<Audio>) -> Self {
         Self {
             me,
+            audio,
             exhibits: Mutex::default(),
         }
     }
@@ -321,11 +331,21 @@ impl Gallery {
         self.exhibits.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether the user wants to hear what somebody shows.
-    pub(super) fn hears(&self, peer: PeerId, show: u32) -> bool {
-        let exhibits = self.exhibits();
-        let watching = exhibits.get(&peer).map(|exhibit| exhibit.watching);
-        watching.is_some_and(|watching| watching.show == show && watching.hears)
+    /// Whether the user wants to hear what somebody shows, of which a piece has arrived that
+    /// was made at this `time`.
+    pub(super) fn hears(&self, peer: PeerId, show: u32, time: u32) -> bool {
+        let mut exhibits = self.exhibits();
+        let hears = |exhibit: &&mut Exhibit| exhibit.show.id == show && exhibit.watching.hears;
+        let Some(exhibit) = exhibits.get_mut(&peer).filter(hears) else {
+            return false;
+        };
+        let now = Instant::now();
+        exhibit.lag.sound(now, time);
+        if let Some(wait) = exhibit.lag.look(now) {
+            exhibit.passing.note_wait(wait);
+            self.audio.hold(Track::Show(who(peer)), wait);
+        }
+        true
     }
 
     /// Takes something that somebody has sent. Returns whether it was what it claims to be.

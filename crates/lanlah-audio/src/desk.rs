@@ -89,6 +89,8 @@ pub(crate) struct Desk {
 
     speakers: HashMap<Track, Speaker>,
     volumes: HashMap<Track, f32>,
+    /// What waits for something that is seen, and for how long.
+    held: HashMap<Track, Duration>,
     playing: Vec<(Sound, usize)>,
     sounds: HashMap<Sound, Arc<[f32]>>,
     limiter: Limiter,
@@ -110,6 +112,7 @@ impl Desk {
             test: None,
             speakers: HashMap::new(),
             volumes: HashMap::new(),
+            held: HashMap::new(),
             playing: Vec::new(),
             sounds: HashMap::new(),
             limiter: Limiter::default(),
@@ -124,10 +127,19 @@ impl Desk {
     pub(crate) fn configure(&mut self, settings: Settings) {
         self.cleaner.set(settings.cleaning);
         self.encoders.set(settings.shape);
-        for speaker in self.speakers.values_mut() {
-            speaker.set_buffer(settings.buffer);
-        }
         self.settings = settings;
+        for (track, speaker) in &mut self.speakers {
+            let held = self.held.get(track).copied();
+            speaker.set_buffer(held.max(self.settings.buffer));
+        }
+    }
+
+    /// Holds something back for at least this long.
+    pub(crate) fn hold(&mut self, track: Track, least: Duration) {
+        self.held.insert(track, least);
+        if let Some(speaker) = self.speakers.get_mut(&track) {
+            speaker.set_buffer(Some(least).max(self.settings.buffer));
+        }
     }
 
     /// Changes how heavy the packets are that somebody needs.
@@ -168,14 +180,16 @@ impl Desk {
 
     pub(crate) fn receive(&mut self, track: Track, session: u32, packet: &Packet) {
         let volume = self.volumes.get(&track).copied().unwrap_or(1.0);
+        let buffer = self.held.get(&track).copied().max(self.settings.buffer);
         self.speakers
             .entry(track)
-            .or_insert_with(|| Speaker::new(track, volume, self.settings.buffer))
+            .or_insert_with(|| Speaker::new(track, volume, buffer))
             .receive(session, packet);
     }
 
     pub(crate) fn remove(&mut self, track: Track) {
         self.speakers.remove(&track);
+        self.held.remove(&track);
     }
 
     pub(crate) fn start(&mut self, sound: Sound) {
@@ -475,6 +489,36 @@ mod tests {
         talk(1500, &mut from, &mut to, tone(500.0, 0.3), |_| Some(0));
         let buffer = to.receptions()[0].1.buffer;
         assert!(buffer <= Duration::from_millis(60), "{buffer:?}");
+    }
+
+    #[test]
+    fn what_waits_for_pictures_is_heard_later() {
+        let (mut from, mut to) = (desk(plain()), desk(plain()));
+        let track = Track::Voice(1);
+        let mut talk = |to: &mut Desk| {
+            let heard = talk(600, &mut from, to, tone(500.0, 0.3), |_| Some(0));
+            // Nobody hears a gap or a leap when that changes.
+            let heard = &heard[100..];
+            let quiet = heard.iter().filter(|block| decibels(block) < -25.0);
+            assert!(quiet.count() < 5);
+            to.receptions()[0].1.buffer.as_millis()
+        };
+        let usual = talk(&mut to);
+        to.hold(track, Duration::from_millis(200));
+        let held = talk(&mut to);
+        assert!((190..240).contains(&held), "{usual} and {held} ms");
+        // The settings do not make it shorter.
+        to.configure(Settings {
+            buffer: Some(Duration::from_millis(100)),
+            ..plain()
+        });
+        assert!(talk(&mut to) > 180);
+        to.hold(track, Duration::ZERO);
+        let settled = talk(&mut to);
+        assert!((90..150).contains(&settled), "{settled} ms");
+        to.configure(plain());
+        talk(&mut to);
+        assert!(talk(&mut to) <= usual + 20);
     }
 
     #[test]

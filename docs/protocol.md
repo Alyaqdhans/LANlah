@@ -119,7 +119,7 @@ Versions before 0.3.0 skip all of this. They can still talk to people who show s
 
 ### Pieces
 
-The line of a home can send a show to two or three people at once. When more of them watch it, they have handed it to each other since version 0.7.0. [The architecture](architecture.md#showing-something) says how that is decided. Every picture is cut then:
+The line of a home can send a show to two or three people at once. When more of them watch it, they have handed it to each other since version 0.7.0. [The architecture](architecture.md#when-one-line-is-not-enough) says how that is decided. Every picture is cut then:
 
 | Part | Where it goes |
 |---|---|

@@ -727,6 +727,23 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
     }));
     sections.push(entry.into());
 
+    sections.push(heading(ui, Phrase::Speed, None));
+    let limits = lanlah_engine::settings::Network::UPLOADS.map(|megabits| {
+        let name = if megabits == 0 {
+            ui.say(Phrase::Automatic).to_owned()
+        } else {
+            megabits.to_string()
+        };
+        let message = change(Change::SendLimit(megabits));
+        (name, settings.upload == megabits, message)
+    });
+    sections.push(setting(
+        app,
+        Phrase::SendLimit,
+        Some(Phrase::SendLimitHint),
+        segmented(ui, limits),
+    ));
+
     sections.push(heading(ui, Phrase::Ports, None));
     sections.push(ports(app));
 

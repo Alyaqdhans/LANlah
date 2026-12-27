@@ -68,6 +68,7 @@ enum Message {
     Receive(Track, u32, Packet),
     Remove(Track),
     Volume(Track, f32),
+    Hold(Track, Duration),
     Start(Sound),
     Stop(Sound),
     Source(Option<Source>),
@@ -214,6 +215,11 @@ impl Audio {
         self.tell(Message::Volume(track, volume));
     }
 
+    /// Holds something back for at least this long, so that it fits to what is seen.
+    pub fn hold(&self, track: Track, least: Duration) {
+        self.tell(Message::Hold(track, least));
+    }
+
     /// Plays a sound.
     pub fn play(&self, sound: Sound) {
         self.tell(Message::Start(sound));
@@ -338,6 +344,7 @@ impl Worker {
             Message::Receive(track, session, packet) => desk.receive(track, session, &packet),
             Message::Remove(track) => desk.remove(track),
             Message::Volume(track, volume) => desk.set_volume(track, volume),
+            Message::Hold(track, least) => desk.hold(track, least),
             Message::Start(sound) => desk.start(sound),
             Message::Stop(sound) => desk.stop(sound),
             Message::Source(source) => {

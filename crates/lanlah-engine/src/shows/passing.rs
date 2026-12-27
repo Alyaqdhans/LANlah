@@ -29,6 +29,19 @@ pub struct Share {
     pub free: Option<u64>,
 }
 
+impl Share {
+    /// Nothing passes between the user and somebody else.
+    #[must_use]
+    pub const fn nothing(peer: PeerId) -> Self {
+        Self {
+            peer,
+            bits: 0,
+            handed: 0,
+            free: None,
+        }
+    }
+}
+
 /// How the pictures of a show get around.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Flow {
@@ -38,6 +51,8 @@ pub struct Flow {
     pub shares: Vec<Share>,
     /// Bits per second that can leave the computer of the user, if that was measured.
     pub line: Option<u64>,
+    /// For how long the sound waits until its pictures are there as well.
+    pub wait: Duration,
 }
 
 /// Bytes that somebody got or sent, and that they have handed on.
@@ -51,6 +66,7 @@ struct Tally {
     /// When the last piece came by.
     shared: Option<Instant>,
     line: Option<u64>,
+    wait: Duration,
 }
 
 /// So many bytes per second in bits.
@@ -97,6 +113,11 @@ impl Passing {
         self.tally().line = line.map(bits);
     }
 
+    /// Notes for how long the sound waits for the pictures.
+    pub(super) fn note_wait(&self, wait: Duration) {
+        self.tally().wait = wait;
+    }
+
     /// Somebody has nothing to do with it any more.
     pub(super) fn forget(&self, peer: PeerId) {
         let mut tally = self.tally();
@@ -131,6 +152,7 @@ impl Passing {
             is_shared: tally.shared.is_some_and(is_recent),
             shares: shares.collect(),
             line: tally.line,
+            wait: tally.wait,
         }
     }
 }

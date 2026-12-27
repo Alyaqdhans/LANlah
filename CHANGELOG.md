@@ -2,6 +2,17 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.7.0
+
+More people at once.
+
+- **Everybody who watches helps.** When too many people watch a show for one connection, they pass it on to each other in pieces, like a torrent, but within a tenth of a second. Whoever shows it only sends it about once. With 10 people who can send 20 Mbit/s each, everybody gets 11 Mbit/s instead of 1.6, and with 20 people 10 instead of 0.8. It happens by itself when it is needed, never in the same building, and a switch keeps your connection out of it
+- **Voices stay quicker** next to everything else. LANlah measures how much your connection can send, and shows and files share it at one pace
+- See who passes on how much of a show, and from whom your pictures come
+- The sound of a show waits for its pictures, so that you hear what you see
+- A limit for everything that leaves your computer, except for voices, in **Settings, Network**
+- Versions before 0.7 still take part. They get their pictures straight from whoever shows them
+
 ## 0.6.0
 
 At home on every desktop, quieter, and open about everything it does.

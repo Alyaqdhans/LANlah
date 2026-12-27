@@ -7,7 +7,7 @@ use iced::window::{self, Level, Mode};
 use iced::{Size as Room, Task};
 use lanlah_engine::wire::control::Show;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Catalogue, Command, Event, Shows, Size, Source, Target, Viewer};
+use lanlah_engine::{Catalogue, Command, Event, Passing, Shows, Size, Source, Target, Viewer};
 
 use super::dialog::Dialog;
 use super::{App, Message, Shortcut, Tone, WindowEvent};
@@ -91,6 +91,12 @@ impl State {
     pub(crate) fn of(&self, peer: PeerId) -> Option<Show> {
         let shows = self.shows.others.iter();
         shows.clone().find(|(who, _)| *who == peer).map(|(_, s)| *s)
+    }
+
+    /// How the pictures of a show get around that the user shows or watches.
+    pub(crate) fn passing(&self, owner: PeerId) -> Option<&Passing> {
+        let mut passing = self.shows.passing.iter();
+        passing.find(|(who, _)| *who == owner).map(|(_, how)| how)
     }
 
     /// Whether the user watches somebody.

@@ -516,9 +516,20 @@ phrases! {
     DecodingTime: "Decoding a picture takes", "فك ترميز الصورة يستغرق";
     OnTheWay: "On the way", "في الطريق";
     LateBy: "Later than the fastest one", "التأخر عن أسرع صورة";
+    SoundWaits: "The sound waits for the pictures", "انتظار الصوت للصور";
     Behind: "Behind altogether", "التأخر الإجمالي";
     LayerGood: "For everybody with enough room", "لمن لديه سعة كافية";
     LayerLight: "For everybody else", "لمن عداهم";
+    PassingOn: "How it gets to everybody", "كيف يصل إلى الجميع";
+    PassingToHint: "The share of what you send that goes to them", "حصته مما ترسله";
+    PassingOnHint: "The share of the pictures that goes through their hands", "حصة الصور التي تمر عبره";
+    PassingFrom: "Where it comes from", "من أين يصل";
+    PassingFromHint: "The share of the pictures that comes from them", "حصة الصور التي تصل منه";
+    HandsOn: "Hands on {a}", "يمرّر {a}";
+    GetsFromOthers: "gets it from the others", "يصله من الآخرين";
+    OthersSend: "The others send", "يرسل الآخرون";
+    YouHandOn: "You hand on", "تمرّر أنت";
+    YourLine: "Your connection can send", "يستطيع اتصالك إرسال";
     VotesTitle: "Who has voted, and when", "من صوّت، ومتى";
     VoteAgrees: "agrees", "موافق";
     VoteDisagrees: "disagrees", "غير موافق";
@@ -756,6 +767,9 @@ phrases! {
     PauseUnseen: "Pause what you cannot see", "إيقاف ما لا تراه مؤقتًا";
     PauseUnseenHint: "While LANlah is minimised or behind another window, only the sound of what others show arrives. Switch it off if another program records this window",
         "عندما تكون نافذة LANlah مصغّرة أو خلف نافذة أخرى، لا يصلك مما يعرضه الآخرون سوى الصوت. أوقف هذا الخيار إذا كان برنامج آخر يسجّل هذه النافذة";
+    HandOn: "Hand on what you watch", "تمرير ما تشاهده";
+    HandOnHint: "When too many people watch the same show for one connection, everybody passes a part of it on to the others. Voices and your own show always go first",
+        "عندما يشاهد العرض نفسه عدد أكبر مما يتحمله اتصال واحد، يمرّر كل مشاهد جزءًا منه إلى الآخرين. الأصوات وما تعرضه أنت لهما الأولوية دائمًا";
     WithSound: "With its sound", "مع الصوت";
     MicrophoneTitle: "Microphone", "الميكروفون";
     SpeakersTitle: "Speakers", "السماعات";
@@ -904,6 +918,9 @@ phrases! {
     DiscoveryPort: "Discovery port", "منفذ الاكتشاف";
     DiscoveryPortHint: "Must be the same for everybody", "يجب أن يكون نفسه لدى الجميع";
     ListeningOn: "Listening on port", "يستمع على المنفذ";
+    SendLimit: "Send at most, in megabits per second", "أقصى سرعة إرسال بالميغابت في الثانية";
+    SendLimitHint: "For everything that you show, hand on and send, in every network. Voices are never held back",
+        "لكل ما تعرضه وتمرّره وترسله، وفي كل شبكة. ولا يُبطَّأ الصوت أبدًا";
     Time: "Time", "الوقت";
     CommonTime: "Go by the clocks of the others", "اعتماد ساعات الآخرين";
     CommonTimeHint: "If the clock of this computer is wrong, LANlah uses the time that most of the others have. It never changes the clock itself.",

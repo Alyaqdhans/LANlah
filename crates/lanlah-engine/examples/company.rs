@@ -197,6 +197,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         settings.files.fetch_large = true;
         settings.files.large = 20;
         settings.files.upload = 12;
+        // Nobody can send as much as a cable could, so they hand a show to each other.
+        settings.network.upload = if is_curious() {
+            10
+        } else {
+            [50, 20, 20, 10][index % 4]
+        };
         // They babble and hear nothing, whatever this computer has.
         let version = std::env::var("LANLAH_VERSION").ok();
         let surroundings = Surroundings {
@@ -358,8 +364,8 @@ async fn perform(mut company: Vec<Actor>) {
                             company[index].engine.send(answer);
                         }
                     }
-                    // One of them wants to see whatever somebody else shows.
-                    Event::Shows(shows) if index == 2 => {
+                    // Whoever is not shy wants to see what somebody else shows.
+                    Event::Shows(shows) if index < 3 => {
                         watch(&company[index], &everybody, &shows);
                     }
                     _ => {}
@@ -601,11 +607,16 @@ fn show(actor: &Actor, seed: u32) {
     actor.engine.send(Command::StartShow(target));
 }
 
+/// Whether they also watch what one of them shows, which keeps the computer a lot busier.
+fn is_curious() -> bool {
+    std::env::var_os("LANLAH_WATCHES").is_some()
+}
+
 /// Watches whatever somebody else shows.
 fn watch(actor: &Actor, friends: &HashSet<PeerId>, shows: &Shows) {
     let is_watched = |peer: &PeerId| shows.watched.iter().any(|(who, _)| who == peer);
     for (peer, _) in &shows.others {
-        if !friends.contains(peer) && !is_watched(peer) {
+        if (is_curious() || !friends.contains(peer)) && !is_watched(peer) {
             let watch = Command::WatchShow(*peer, Size::new(960, 540));
             actor.engine.send(watch);
         }

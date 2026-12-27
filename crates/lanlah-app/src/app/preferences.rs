@@ -160,6 +160,7 @@ pub(crate) enum Change {
     ShowSound(bool),
     ShowSoundBitrate(u16),
     PauseUnseen(bool),
+    HandOn(bool),
     /// In mebibytes.
     FileRoom(u32),
     /// In mebibytes.
@@ -187,6 +188,7 @@ pub(crate) enum Change {
     Vsync(bool),
     Visible(bool),
     CommonTime(bool),
+    SendLimit(u16),
     /// Whether a network is used.
     Network(String, bool),
     ForgetAddress(String),
@@ -241,6 +243,7 @@ impl Change {
             Self::ShowSound(on) => settings.show.sound = on,
             Self::ShowSoundBitrate(kilobits) => settings.show.sound_bitrate = kilobits,
             Self::PauseUnseen(on) => settings.show.pause_unseen = on,
+            Self::HandOn(on) => settings.show.hand_on = on,
             Self::FileRoom(mebibytes) => settings.files.room = mebibytes,
             Self::Large(mebibytes) => settings.files.large = mebibytes,
             Self::LargeRoom(mebibytes) => settings.files.large_room = mebibytes,
@@ -258,6 +261,7 @@ impl Change {
             Self::Vsync(on) => settings.graphics.vsync = on,
             Self::Visible(on) => settings.network.visible = on,
             Self::CommonTime(on) => settings.network.common_time = on,
+            Self::SendLimit(megabits) => settings.network.upload = megabits,
             Self::Network(name, true) => {
                 settings.network.ignored.remove(&name);
             }
