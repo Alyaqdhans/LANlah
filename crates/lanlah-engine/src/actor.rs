@@ -10,10 +10,13 @@ mod files;
 mod keeping;
 
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
+use lanlah_seal::Password;
 use lanlah_store::{Access, Change, Entry, Interest, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
 use lanlah_wire::clock::Clock;
@@ -30,10 +33,11 @@ use crate::backlog::Backlog;
 use crate::clocks::Clocks;
 use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
+use crate::luggage::{self, Packing};
 use crate::settings::Settings;
 use crate::shows::{Cue, REHEARSAL, Theatre};
 use crate::voice::{Outcome, Switchboard};
-use crate::{Command, Connection, Event, Notice, Part, Paths, Person, Ready};
+use crate::{Command, Connection, Event, FileTrouble, Notice, Part, Paths, Person, Ready};
 use crate::{Target, VERSION, VideoError};
 
 /// Entries loaded at a time.
@@ -142,6 +146,8 @@ pub(crate) struct Actor {
     people: HashMap<PeerId, Person>,
     sessions: HashMap<PeerId, Session>,
     presence: Presence,
+    /// Other computers that use the identity of the user at the same time.
+    twins: HashSet<IpAddr>,
     /// Conversations other members should be asked to compare, and when.
     gossip: HashMap<ConversationId, Instant>,
     /// What is missing here and who has it.
@@ -247,6 +253,7 @@ impl Actor {
             people,
             sessions: HashMap::new(),
             presence: Presence::default(),
+            twins: HashSet::new(),
             gossip: HashMap::new(),
             backlog: Backlog::default(),
             tidy: Instant::now() + keeping::TIDY_FIRST,
@@ -591,9 +598,28 @@ impl Actor {
                 let link = self.sessions.get(&peer).map(|session| &session.link);
                 self.theatre.look_away(peer, link);
             }
+            Command::TakeAlong { password, to } => self.take_along(password, to),
             Command::Quit => {}
         }
         Ok(())
+    }
+
+    /// Packs everything that the user needs on another computer.
+    fn take_along(&self, password: Password, to: PathBuf) {
+        let packing = Packing {
+            identity: self.identity.as_pkcs8().to_vec(),
+            settings: self.settings.to_toml(),
+            history: self.paths.history(),
+            password,
+            to,
+        };
+        let reports = self.depot.reports();
+        tokio::task::spawn_blocking(move || {
+            let packed = luggage::pack(&packing).map(drop);
+            let packed = packed.map_err(FileTrouble::from);
+            // The actor may be gone already.
+            drop(reports.send(Report::TakenAlong(packing.to, packed)));
+        });
     }
 
     fn configure(&mut self, settings: Settings) -> Result<(), StoreError> {
@@ -989,6 +1015,13 @@ impl Actor {
             Arrival::Message { link, message } => self.receive(&link, message),
             Arrival::Networks(networks) => {
                 self.emit(Event::Networks(networks));
+                Ok(())
+            }
+            Arrival::Twin(address) => {
+                // Whoever has never moved can hardly have forgotten another computer.
+                if self.store.is_shared() && self.twins.insert(address.ip()) {
+                    self.emit(Event::Notice(Notice::Twin(address.ip())));
+                }
                 Ok(())
             }
             _ => Ok(()),

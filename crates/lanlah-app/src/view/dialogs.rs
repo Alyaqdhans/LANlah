@@ -12,8 +12,9 @@ use lanlah_engine::wire::id::PeerId;
 
 use super::{availability_text, field, keeping, nothing, showing, standing};
 use crate::app::dialog::{Action, Dialog, Question, Topic};
+use crate::app::moving::{self, Step};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message};
-use crate::ui::controls::{button, lined, word};
+use crate::ui::controls::{Side, button, icon_button, lined, tip, word};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
@@ -99,6 +100,55 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
         }
         // It has no foot, because choosing is all there is to do.
         Dialog::Show { .. } => (Phrase::WhatToShow, body, Phrase::ShowSomething),
+        Dialog::TakeAlong { is_shown, .. } => {
+            let text = ui.paragraph(ui.say(Phrase::TakeAlongText), size::BODY, ui.colors.muted);
+            let body = body
+                .push(inset(text))
+                .push(Space::new().height(14.0))
+                .push(inset(password(app, Phrase::NewPassword, *is_shown)));
+            (Phrase::TakeAlongTitle, body, Phrase::Save)
+        }
+        Dialog::MoveIn {
+            file,
+            is_shown,
+            step,
+            ..
+        } => match step {
+            Step::Asking(_) | Step::Opening => {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                let text = i18n::tell(ui.lang, Phrase::MoveInText, &i18n::embed(&name), "");
+                let text = ui.paragraph(text, size::BODY, ui.colors.muted);
+                let mut body = body
+                    .push(inset(text))
+                    .push(Space::new().height(14.0))
+                    .push(inset(password(app, Phrase::Password, *is_shown)));
+                if let Step::Asking(Some(mistake)) = step {
+                    let mistake = ui.paragraph(ui.say(*mistake), size::SMALL + 0.5, ui.colors.bad);
+                    body = body.push(Space::new().height(8.0)).push(inset(mistake));
+                }
+                let submit = if *step == Step::Opening {
+                    Phrase::OpeningFile
+                } else {
+                    Phrase::OpenFolder
+                };
+                (Phrase::MoveInTitle, body, submit)
+            }
+            Step::Ready(guest) => {
+                let count = |count| i18n::number(count);
+                let (conversations, messages) = (
+                    count(guest.brought.conversations),
+                    count(guest.brought.messages),
+                );
+                let text = i18n::tell(ui.lang, Phrase::Brought, &conversations, &messages);
+                let mut body = body.push(inset(ui.paragraph(text, size::BODY, ui.colors.muted)));
+                if !app.is_new() {
+                    let text = ui.say(Phrase::BroughtInstead);
+                    let text = ui.paragraph(text, size::BODY, ui.colors.muted);
+                    body = body.push(Space::new().height(10.0)).push(inset(text));
+                }
+                (Phrase::GoesOnHere, body, Phrase::RestartNow)
+            }
+        },
         Dialog::Confirm(question) => {
             let (title, text, submit) = question.phrases();
             let text = match question {
@@ -120,8 +170,15 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
     } else {
         (size::LARGE, 440.0)
     };
+    let title = match dialog {
+        Dialog::MoveIn {
+            step: Step::Ready(guest),
+            ..
+        } => i18n::tell(ui.lang, title, &i18n::embed(&guest.name), ""),
+        _ => ui.say(title).to_owned(),
+    };
     let title = ui
-        .paragraph(ui.say(title), title_size, ui.colors.ink)
+        .paragraph(title, title_size, ui.colors.ink)
         .font(DISPLAY)
         .leading(1.25);
 
@@ -160,6 +217,23 @@ fn input(app: &App, placeholder: String) -> Element<'_, Message> {
     field(app, FieldName::Dialog).map_or_else(gap, |field| {
         lined(&app.ui, field.placeholder(placeholder).size(size::LOUD)).into()
     })
+}
+
+/// The same for a password, which somebody else may see on the screen.
+fn password(app: &App, placeholder: Phrase, is_shown: bool) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let input = field(app, FieldName::Dialog).map_or_else(gap, |field| {
+        let field = field.masked(!is_shown).placeholder(ui.say(placeholder));
+        lined(ui, field.size(size::LOUD)).into()
+    });
+    let (icon, phrase) = if is_shown {
+        (icons::EYE_OFF, Phrase::HidePassword)
+    } else {
+        (icons::EYE, Phrase::ShowPassword)
+    };
+    let eye = icon_button(ui, icon, 38.0).on_press(Message::Moving(moving::Action::Reveal));
+    let eye = tip(ui, eye, ui.say(phrase), Side::Top);
+    ui.row([input, eye]).spacing(10.0).into()
 }
 
 /// The emblem and name of a group.

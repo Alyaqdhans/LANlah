@@ -5,7 +5,7 @@ use lanlah_wire::identity::Signature;
 use lanlah_wire::op::{Body, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use crate::log::Stored;
+use crate::log::{LEFT_OUT, Stored, own_number};
 use crate::{Result, Store, StoreError, view};
 
 /// How something got here.
@@ -80,10 +80,11 @@ pub struct Origin {
 fn tie(db: &Connection, id: OpId) -> Result<Tie> {
     type Fields = ([u8; 32], i64, i64, i64, Vec<u8>);
     let found: Option<Fields> = db
-        .prepare_cached(
-            "SELECT peer.id, seq, time, kind, tail FROM op JOIN peer ON peer.n = author
-             WHERE op.id = ?1",
-        )?
+        .prepare_cached(concat!(
+            "SELECT peer.id, ",
+            own_number!(),
+            ", op.time, kind, tail FROM op JOIN peer ON peer.n = author WHERE op.id = ?1"
+        ))?
         .query_row([id.as_bytes()], |row| row.try_into())
         .optional()?;
     let known = found.map(|(author, seq, place, kind, tail)| Tied {
@@ -105,47 +106,55 @@ impl Store {
     ///
     /// Fails when the database cannot be read.
     pub fn origin(&self, id: OpId) -> Result<Option<Origin>> {
-        type Rest = (Option<i64>, Option<[u8; 32]>, i64, i64);
+        type Rest = (Option<i64>, Option<[u8; 32]>, i64, i64, i64);
         let read = |row: &Row<'_>| -> rusqlite::Result<(Stored, Rest)> {
             let conversation = ConversationId::from_bytes(row.get(6)?);
-            let rest = (row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?);
+            let rest = (
+                row.get(7)?,
+                row.get(8)?,
+                row.get(9)?,
+                row.get(10)?,
+                row.get(11)?,
+            );
             Ok((Stored::read(conversation, row)?, rest))
         };
         let found = self
             .db
             .prepare_cached(&format!(
                 "SELECT {}, conversation.id, arrived, via.id, COALESCE(op.date, op.time),
-                        op.conversation
+                        op.conversation, {}
                  FROM op JOIN peer ON peer.n = op.author
                  JOIN conversation ON conversation.n = op.conversation
                  LEFT JOIN peer AS via ON via.n = op.via WHERE op.id = ?1",
-                Stored::COLUMNS
+                Stored::COLUMNS,
+                own_number!()
             ))?
             .query_row([id.as_bytes()], read)
             .optional()?;
-        let Some((stored, (arrived, via, time, conversation))) = found else {
+        let Some((stored, (arrived, via, time, conversation, seq))) = found else {
             return Ok(None);
         };
         let place = stored.header.time.as_raw() as i64;
         let count = |sql: &str| -> Result<u64> {
             let mut statement = self.db.prepare_cached(sql)?;
-            let count = statement.query_row(params![conversation, place], |row| row.get(0));
+            let facts = params![conversation, place, LEFT_OUT.as_bytes()];
+            let count = statement.query_row(facts, |row| row.get(0));
             Ok(count.map(|count: i64| count as u64)?)
         };
         let before = count(
             "SELECT (SELECT COUNT(*) FROM op WHERE conversation = ?1 AND time < ?2)
                   + (SELECT COALESCE(SUM(last - first + 1), 0) FROM gone
-                     WHERE conversation = ?1 AND time < ?2)",
+                     WHERE conversation = ?1 AND time < ?2 AND id <> ?3)",
         )?;
         let after = count(
             "SELECT (SELECT COUNT(*) FROM op WHERE conversation = ?1 AND time > ?2)
                   + (SELECT COALESCE(SUM(last - first + 1), 0) FROM gone
-                     WHERE conversation = ?1 AND time > ?2)",
+                     WHERE conversation = ?1 AND time > ?2 AND id <> ?3)",
         )?;
         let mut origin = Origin {
             id,
             author: stored.header.author,
-            seq: stored.header.seq,
+            seq: seq as u64,
             before,
             after,
             time: Timestamp::from_raw(time as u64),
@@ -166,7 +175,8 @@ impl Store {
         };
         origin.is_genuine = op.id() == id;
         let links = op.links().cloned().unwrap_or_default();
-        let names = links.previous.into_iter().chain(links.seen);
+        let previous = links.previous.filter(|id| *id != LEFT_OUT);
+        let names = previous.into_iter().chain(links.seen);
         origin.names = names.map(|id| tie(&self.db, id)).collect::<Result<_>>()?;
         Ok(Some(origin))
     }

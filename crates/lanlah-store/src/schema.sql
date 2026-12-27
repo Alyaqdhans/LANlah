@@ -42,7 +42,11 @@ CREATE TABLE conversation (
     cleared      INTEGER NOT NULL DEFAULT 0,
     -- For how many days the user wants to keep messages of this conversation. 0 is for
     -- ever, NULL is as everywhere else.
-    keep         INTEGER
+    keep         INTEGER,
+    -- The highest number that others know of the user's own operations, as long as the user
+    -- may have written some on another computer: -1 until anybody has said something about
+    -- that, and NULL when nothing is in doubt. See `leap` in log.rs. Since version 0.6.0.
+    claimed      INTEGER
 ) STRICT;
 
 -- What has to be remembered for keeping order, see `keep.rs`. There is only one row.
@@ -53,10 +57,13 @@ CREATE TABLE upkeep (
     doubted      INTEGER,
     -- 1 if something was taken out of the index for searching, which only marks it there.
     -- 2 while all of that is being removed.
-    remains      INTEGER NOT NULL
+    remains      INTEGER NOT NULL,
+    -- 1 if the user has taken their identity to another computer or has brought it here, and
+    -- 2 if this has just happened, see `copy.rs`. Since version 0.6.0.
+    is_shared    INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
-INSERT INTO upkeep VALUES (0, NULL, 0);
+INSERT INTO upkeep (believed, doubted, remains) VALUES (0, NULL, 0);
 
 -- What is known about the clock of this computer, see `ClockNote` in dates.rs. There is at
 -- most one row.

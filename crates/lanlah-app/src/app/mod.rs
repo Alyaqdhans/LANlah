@@ -10,6 +10,7 @@ pub(crate) mod files;
 pub(crate) mod keeping;
 pub(crate) mod keys;
 pub(crate) mod load;
+pub(crate) mod moving;
 pub(crate) mod notices;
 pub(crate) mod preferences;
 pub(crate) mod show;
@@ -274,6 +275,7 @@ pub(crate) enum Message {
     Show(show::Action),
     Keeping(keeping::Action),
     Files(files::Action),
+    Moving(moving::Action),
     /// Something was opened outside of LANlah, or could not be.
     Opened(bool),
     /// There is something new that could be shown.
@@ -815,6 +817,7 @@ impl App {
                 Task::none()
             }
             Message::Dialog(action) => self.handle_dialog(action),
+            Message::Moving(action) => self.handle_moving(action),
             Message::Preferences(action) => self.handle_preferences(action),
             Message::Voice(action) => self.handle_voice(action),
             Message::Keys(action) => self.handle_keys(action),
@@ -1300,6 +1303,10 @@ impl App {
                 let text = i18n::tell(lang, Phrase::NoticeClocksDiffer, &self.name(peer), &span);
                 return self.toast_about(Tone::Bad, text, Some(about_the_clock()));
             }
+            Notice::Twin(address) => {
+                let address = i18n::isolate(&address.to_string());
+                i18n::tell(lang, Phrase::NoticeTwin, &address, "")
+            }
             Notice::NotMember => self.ui.say(Phrase::NoticeNotMember).to_owned(),
             Notice::OutOfLimits => self.ui.say(Phrase::NoticeLimits).to_owned(),
             Notice::SettingsFailed(_) => self.ui.say(Phrase::NoticeSettings).to_owned(),
@@ -1522,6 +1529,14 @@ impl App {
                 }
             }
             FieldName::Emoji => self.picker.found = emoji::find(&self.picker.query.text()),
+            FieldName::Dialog => {
+                if let Some(Dialog::MoveIn { step, .. }) = &mut self.dialog
+                    && matches!(step, moving::Step::Asking(Some(_)))
+                {
+                    // Now it is another password.
+                    *step = moving::Step::Asking(None);
+                }
+            }
             _ => {}
         }
         Task::none()
@@ -1687,7 +1702,11 @@ impl App {
                 }
             }
             Action::Submit => return self.finish_dialog(),
-            Action::Close => self.dialog = None,
+            Action::Close => {
+                if let Some(Dialog::MoveIn { .. }) = self.dialog.take() {
+                    self.stay();
+                }
+            }
         }
         self.refocus()
     }
@@ -1695,6 +1714,10 @@ impl App {
     fn finish_dialog(&mut self) -> Task<Message> {
         if !self.dialog.as_ref().is_some_and(Dialog::is_ready) {
             return Task::none();
+        }
+        if let Some(task) = self.go_on_moving() {
+            // It is not over yet.
+            return task;
         }
         let mut task = Task::none();
         match self.dialog.take() {
@@ -1776,7 +1799,13 @@ impl App {
                 }
             }
             // Something to show is chosen without a button at the end.
-            Some(Dialog::Show { .. } | Dialog::Propose { .. }) | None => {}
+            Some(
+                Dialog::Show { .. }
+                | Dialog::Propose { .. }
+                | Dialog::TakeAlong { .. }
+                | Dialog::MoveIn { .. },
+            )
+            | None => {}
         }
         Task::batch([task, self.refocus()])
     }

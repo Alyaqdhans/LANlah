@@ -1,6 +1,6 @@
 //! What the engine tells an interface.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -293,6 +293,9 @@ pub enum Notice {
     /// The clock of somebody is so many milliseconds ahead of that of this computer, and nobody
     /// can say which of them is right.
     ClocksDiffer(PeerId, i64),
+    /// LANlah is running with the identity of the user on another computer as well, which has
+    /// this address. The others only find one of them at a time.
+    Twin(IpAddr),
 }
 
 /// Something changed.

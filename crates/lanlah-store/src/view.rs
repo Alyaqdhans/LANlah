@@ -6,16 +6,20 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Body, Message, Rule, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::log::{conversation_row, kind, known_peer};
+use crate::log::{conversation_row, kind, known_peer, own_number};
 use crate::{Arrival, Proposal, Result, Store, StoreError, search, votes};
 
 /// Characters kept of a message when it is quoted or previewed.
 const EXCERPT: usize = 120;
 
 /// Columns every timeline query selects, in the order [`Raw::read`] reads them.
-const ENTRY: &str = "op.n, op.id, conversation.id, peer.id, op.time,
-    COALESCE(op.date, op.time), op.kind, op.tail, edit.tail, COALESCE(state.deleted, 0),
-    COALESCE(state.pinned, 0), op.conversation, op.seq, op.arrived, via.id";
+const ENTRY: &str = concat!(
+    "op.n, op.id, conversation.id, peer.id, op.time, COALESCE(op.date, op.time), op.kind,
+     op.tail, edit.tail, COALESCE(state.deleted, 0), COALESCE(state.pinned, 0),
+     op.conversation, ",
+    own_number!(),
+    ", op.arrived, via.id"
+);
 /// Where they come from. Everything that is shown is of a kind above zero.
 const FROM: &str = "op JOIN conversation ON conversation.n = op.conversation
     JOIN peer ON peer.n = op.author LEFT JOIN state ON state.message = op.n

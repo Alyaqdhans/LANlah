@@ -3,6 +3,7 @@
 mod clocks;
 mod files;
 mod keeping;
+mod moving;
 mod narrow;
 
 use std::collections::HashSet;

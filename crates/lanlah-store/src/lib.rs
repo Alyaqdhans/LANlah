@@ -11,6 +11,7 @@
 
 mod apply;
 mod audit;
+mod copy;
 mod dates;
 mod files;
 mod keep;
@@ -37,6 +38,7 @@ use crate::keep::Tidying;
 use crate::log::{Hole, Place, Stored, kind};
 
 pub use crate::audit::Audit;
+pub use crate::copy::Brought;
 pub use crate::dates::ClockNote;
 pub use crate::files::{Attached, Holding, Sought, Standing, Whereabouts};
 pub use crate::keep::{Keep, Pruned, Usage};
@@ -51,6 +53,8 @@ pub use crate::votes::{Outcome, Proposal, Rules, Vote};
 
 /// Version stored in the database header, bumped with every migration.
 const SCHEMA_VERSION: i64 = 3;
+/// How long one connection waits for another one that is writing.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Something went wrong with the local database.
 #[derive(Debug, thiserror::Error)]
@@ -220,8 +224,10 @@ pub struct Store {
     usual: Option<Keep>,
     clock: Clock,
     tidying: Tidying,
-    /// Messages with files from before anything was known about files.
+    /// Messages with files that nobody could have fetched yet.
     taken_over: Vec<OpId>,
+    /// Whether the user has their identity on another computer as well.
+    is_shared: bool,
 }
 
 /// What everything has to know that applies operations.
@@ -267,7 +273,7 @@ impl Store {
     }
 
     fn prepare(mut db: Connection, me: PeerId) -> Result<Self> {
-        db.busy_timeout(Duration::from_secs(5))?;
+        db.busy_timeout(PATIENCE)?;
         db.set_prepared_statement_cache_capacity(128);
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let mut taken_over = Vec::new();
@@ -285,6 +291,7 @@ impl Store {
         }
         migrate::add_columns(&db)?;
         log::peer_row(&db, me)?;
+        let is_shared = copy::settle(&db, &mut taken_over)?;
         Ok(Self {
             db,
             me,
@@ -292,13 +299,21 @@ impl Store {
             clock: Clock::default(),
             tidying: Tidying::default(),
             taken_over,
+            is_shared,
         })
     }
 
-    /// Messages with files that were written down by a version that did not know what to do
-    /// with those. There are only some at the first start after an update, and only once.
+    /// Messages whose files are not here because nobody could have fetched them before: a
+    /// version that did not know what to do with files has written them down, or they come
+    /// from another computer. There are only some at the first start after that.
     pub fn taken_over(&mut self) -> Vec<OpId> {
         std::mem::take(&mut self.taken_over)
+    }
+
+    /// Whether the user may also have written something on another computer.
+    #[must_use]
+    pub const fn is_shared(&self) -> bool {
+        self.is_shared
     }
 
     /// Goes by another clock than that of the computer.
@@ -343,12 +358,14 @@ impl Store {
             conversation: row,
             author: log::peer_row(&tx, scope.me)?,
         };
-        let before = log::tip(&tx, place)?;
+        let time = scope.now.after(Timestamp::from_raw(latest as u64));
+        let newest = log::tip(&tx, place)?;
+        let before = log::leap(&tx, place, newest, time)?;
         let header = Header {
             conversation,
             author: scope.me,
             seq: before.map_or(0, |tip| tip.seq as u64) + 1,
-            time: scope.now.after(Timestamp::from_raw(latest as u64)),
+            time,
         };
         // Somebody whose clock is ahead decides on the place, but not on the time.
         let date = if scope.is_to_come(header.time) {
@@ -359,9 +376,14 @@ impl Store {
         if !creates && !apply::may_act(&tx, place, header.time)? {
             return Err(StoreError::NotMember);
         }
-        let links = log::links(&tx, place)?;
+        let links = log::links(&tx, place, newest, before)?;
         let op = Op::sign_at(date, header, body, links, identity)?;
         let change = record(&tx, &scope, &op, before)?;
+        // Otherwise that has happened already.
+        let has_leapt = |newest: &log::Tip| before.is_some_and(|tip| tip.seq > newest.seq);
+        if let Some(newest) = newest.filter(has_leapt) {
+            settle(&tx, place, newest.seq)?;
+        }
         tx.commit()?;
         Ok((op, change))
     }

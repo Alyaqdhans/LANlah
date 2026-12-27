@@ -70,6 +70,9 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     };
     logging::start(&paths.logs())?;
     tracing::info!(VERSION, os = std::env::consts::OS, "starting");
+    if lanlah_engine::move_in(&paths).context("what was brought here cannot be moved")? {
+        tracing::info!("somebody goes on here who comes from another computer");
+    }
 
     let settings = load_settings(&paths);
     render::wish(settings.graphics.clone());

@@ -807,6 +807,29 @@ impl Settings {
         (settings, is_damaged)
     }
 
+    /// The same settings on another computer. What is about the parts of a computer stays as it
+    /// is `here`.
+    #[must_use]
+    pub fn moved_to(self, here: &Self) -> Self {
+        Self {
+            graphics: here.graphics.clone(),
+            voice: Voice {
+                microphone: here.voice.microphone.clone(),
+                speakers: here.voice.speakers.clone(),
+                ..self.voice
+            },
+            files: Files {
+                folder: here.files.folder.clone(),
+                ..self.files
+            },
+            network: Network {
+                ignored: here.network.ignored.clone(),
+                ..self.network
+            },
+            ..self
+        }
+    }
+
     /// Writes the settings as TOML.
     ///
     /// # Panics

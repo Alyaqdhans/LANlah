@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lanlah_pictures::Raw;
+use lanlah_seal::Password;
 use lanlah_store::{Interest, Keep, PeerPreferences};
 use lanlah_wire::control::Presence;
 use lanlah_wire::file::AttachmentId;
@@ -217,6 +218,14 @@ pub enum Command {
     WatchShow(PeerId, Size),
     /// Do not watch what somebody shows any more.
     LeaveShow(PeerId),
+    /// Write everything the user needs to go on with LANlah on another computer into a file
+    /// that only opens with a password.
+    TakeAlong {
+        /// The password.
+        password: Password,
+        /// Where the file goes.
+        to: PathBuf,
+    },
     /// Say goodbye and stop.
     Quit,
 }

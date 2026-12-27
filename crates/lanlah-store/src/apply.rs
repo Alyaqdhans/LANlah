@@ -71,8 +71,10 @@ pub(crate) fn create_direct(
     time: Timestamp,
 ) -> Result<()> {
     let peer = peer_row(db, peer)?;
+    // Whoever has another computer may have written to them there.
     db.prepare_cached(
-        "INSERT INTO conversation (id, peer, created) VALUES (?1, ?2, ?3)
+        "INSERT INTO conversation (id, peer, created, claimed)
+         SELECT ?1, ?2, ?3, CASE WHEN is_shared THEN -1 END FROM upkeep WHERE true
          ON CONFLICT (id) DO NOTHING",
     )?
     .execute(params![id.as_bytes(), peer, time.as_raw() as i64])?;

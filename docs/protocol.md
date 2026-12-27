@@ -218,6 +218,8 @@ A gap has to be proven. Right after `Gone` comes the next operation by the same 
 
 Members who have left a group get what was written until then.
 
+**Numbers that are left out.** Somebody who has their identity on a second computer may have written something there that has not arrived here. After every start, nobody can say which number is free until somebody else has said how far they know them. Whoever writes something before that leaves out at least 10,000 numbers, and up to 16.8 million more by chance, because the other computer may do the same. The operation names `lanlah: left out` as the one before it, which are the 16 bytes of an ID, and the newest one that is here among those its author has seen. To everybody else that is an ordinary gap, handed over with `Gone`. If something was written with one of these numbers after all, it takes its place later. Since version 0.6.0, numbers that were left out do not count as operations that are gone.
+
 ## Votes
 
 A group agrees on rules by voting, without anybody who counts. `Proposed` contains a rule, and `Voted` the ID of a proposal and whether its author agrees:

@@ -76,6 +76,36 @@ phrases! {
     YourNameHint: "What should people call you?", "بماذا يناديك الآخرون؟";
     GetStarted: "Start", "ابدأ";
 
+    // Another computer
+    IAmElsewhere: "I use LANlah on another computer", "أستخدم LANlah على حاسوب آخر";
+    AnotherComputer: "On another computer", "على حاسوب آخر";
+    AnotherComputerHint: "Go on there as the same person, with your settings, the people you know, your groups and all messages. Everything is in one file that only opens with a password.",
+        "تابع هناك بصفتك الشخص نفسه، مع إعداداتك ومن تعرفهم ومجموعاتك وكل رسائلك. كل ذلك في ملف واحد لا يُفتح إلا بكلمة مرور.";
+    TakeAlong: "Save as a file", "حفظ في ملف";
+    BringAlong: "Bring a file here", "إحضار ملف إلى هنا";
+    TakeAlongTitle: "A password for the file", "كلمة مرور للملف";
+    TakeAlongText: "Whoever has the file and the password is you. Without the password nobody can open it, not even you. Use LANlah on one computer at a time.",
+        "من يملك الملف وكلمة المرور يصبح أنت. لا يستطيع أحد فتحه من دون كلمة المرور، ولا حتى أنت. استخدم LANlah على حاسوب واحد في كل مرة.";
+    NewPassword: "At least 8 characters", "8 أحرف على الأقل";
+    MoveInTitle: "Welcome back", "أهلًا بعودتك";
+    MoveInText: "What is the password of {a}?", "ما كلمة مرور {a}؟";
+    Password: "Password", "كلمة المرور";
+    ShowPassword: "Show the password", "إظهار كلمة المرور";
+    HidePassword: "Hide the password", "إخفاء كلمة المرور";
+    OpeningFile: "Opening", "جارٍ الفتح";
+    WrongPassword: "That is not the password", "كلمة المرور غير صحيحة";
+    FileDamaged: "This file is damaged", "هذا الملف تالف";
+    FileUnreadable: "This file cannot be read, or there is no room for it", "تعذرت قراءة هذا الملف، أو لا توجد مساحة له";
+    FileTooNew: "This file comes from a newer version of LANlah", "هذا الملف من إصدار أحدث من LANlah";
+    FileUnknown: "This file does not come from LANlah", "هذا الملف ليس من LANlah";
+    GoesOnHere: "{a} goes on here", "{a} يتابع هنا";
+    Brought: "Conversations: {a}. Messages: {b}. Small files come again from whoever still has them.",
+        "المحادثات: {a}. الرسائل: {b}. أما الملفات الصغيرة فتصل من جديد ممن لا يزال يحتفظ بها.";
+    BroughtInstead: "What is here now goes into a folder of its own, so nothing is lost.",
+        "ينتقل ما هو موجود هنا الآن إلى مجلد خاص به، فلا يضيع شيء.";
+    NoticeTwin: "LANlah is also running on your other computer, {a}. Close one of them, or others cannot rely on reaching you",
+        "يعمل LANlah أيضًا على حاسوبك الآخر {a}. أغلق أحدهما، وإلا تعذر على الآخرين الوصول إليك دائمًا";
+
     // The icon next to the clock
     OpenLanlah: "Open LANlah", "فتح LANlah";
     QuitLanlah: "Quit LANlah", "إنهاء LANlah";

@@ -297,7 +297,7 @@ The keys for bold text, lists and so on are [above](#writing). On a Mac, use Com
 
 ## Settings
 
-**You.** Your name, a line about you, and your ID, which is how others can be sure that it is you.
+**You.** Your name, a line about you, and your ID, which is how others can be sure that it is you. Also the way to [another computer](#on-another-computer).
 
 **Look.** Language, light or dark, background, the colour of the line, the size of everything, time format, and whether things move.
 
@@ -345,11 +345,23 @@ If the clock of your computer leaps ahead by more than a week, nothing is forgot
 
 Files that LANlah keeps by itself are in `files` inside of this folder, in numbered folders but under their real names.
 
-`identity.key` is your identity. Whoever has this file can pretend to be you, so do not give it to anybody. Copy it to a new computer if you want to stay the same person there, but do not use it on two computers at once.
+`identity.key` is your identity. Whoever has this file can pretend to be you, so do not give it to anybody. To be the same person somewhere else, [take everything along](#on-another-computer).
 
 Connections are encrypted. The history on your disk is not, so anybody who can use your account on the computer can read it.
 
 `lanlah --data <folder>` keeps everything in a folder of your choice, for instance on a USB stick. With a folder each, several people or several copies can run side by side.
+
+## On another computer
+
+**To take everything along,** open **Settings, You**, press **Save as a file** and choose a password. In the file are your ID, your settings, the people you know, your groups and all of your messages. Without the password nobody can open it, not even you.
+
+**On the other computer,** press **I use LANlah on another computer** when it starts for the first time, or **Bring a file here** in **Settings, You**. LANlah starts again, and you go on where you were. Small files come again by themselves from whoever still has them. Originals of large files stay where they are. If somebody has used LANlah there before, that is not lost, but lies in the folder `before` next to it.
+
+**Use LANlah on one of your computers at a time.** When both of them are running, others only find one, and LANlah tells you. Apart from that you can change between them whenever you like: what you have written on one comes to the other from the people you have written to.
+
+**As a backup.** The same file brings everything back when a disk breaks. Save a new one now and then.
+
+**Without LANlah.** The file has the format of [age](https://age-encryption.org), and in it is an ordinary archive with your messages as a SQLite database. `age --decrypt Rayan.lanlah | tar --extract` unpacks it.
 
 ## When something does not work
 

@@ -18,7 +18,7 @@ use super::{
     network_label, showing, sound,
 };
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
-use crate::app::{App, FieldName, Menu, Message};
+use crate::app::{App, FieldName, Menu, Message, moving};
 use crate::render::{self, Gpu, GpuKind};
 use crate::ui::block::HEIGHT;
 use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word};
@@ -322,6 +322,28 @@ fn profile(app: &App) -> Sections<'_> {
         labelled(ui, Phrase::AboutYou, about),
         heading(ui, Phrase::YourId, Some(Phrase::YourIdHint)),
         id.into(),
+        heading(
+            ui,
+            Phrase::AnotherComputer,
+            Some(Phrase::AnotherComputerHint),
+        ),
+        ui.row([
+            word(
+                ui,
+                ui.say(Phrase::TakeAlong),
+                Some(Message::Moving(moving::Action::Pack)),
+            )
+            .into(),
+            word(
+                ui,
+                ui.say(Phrase::BringAlong),
+                Some(Message::Moving(moving::Action::Look)),
+            )
+            .into(),
+            gap(),
+        ])
+        .spacing(26.0)
+        .into(),
     ]
 }
 

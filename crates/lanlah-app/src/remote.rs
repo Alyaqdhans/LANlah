@@ -22,6 +22,7 @@
 //! weather           pretend that the connections to others are better and worse ones
 //! away PERCENT      pretend that the open conversation has caught up that far
 //! cover on          pretend that something is in front of all windows, or `off` again
+//! choose FILE       what somebody chooses the next time they are asked for a file
 //! hold FILE         hold a file or folder above the window
 //! drop FILE         let it go there
 //! paste FILE        paste a picture, whatever is in the clipboard
@@ -67,6 +68,8 @@ static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
 static IS_CATCHING: AtomicBool = AtomicBool::new(false);
 /// Whether nobody can see the windows.
 static IS_COVERED: AtomicBool = AtomicBool::new(false);
+/// What the next dialog for files comes back with.
+static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 #[derive(Clone, Debug)]
 enum Step {
@@ -75,14 +78,41 @@ enum Step {
     Wait(Duration),
     /// So many pictures have to be here, or so much time has to pass.
     Pictures(usize, Duration),
-    Slow(u32),
-    Count,
-    Cover(bool),
+    Pretend(Pretence),
     Switch,
     /// What comes now needs more than one window.
     Windows,
     End,
     Order(Order),
+}
+
+/// Something that is different for everybody from then on.
+#[derive(Clone, Debug)]
+enum Pretence {
+    /// Everything moves so many times slower.
+    Slow(u32),
+    /// Pictures are counted from the beginning.
+    Count,
+    /// Nobody can see the windows, or everybody can.
+    Cover(bool),
+    /// Somebody chooses this in the next dialog for files.
+    Choose(PathBuf),
+}
+
+impl Pretence {
+    fn begin(self) {
+        match self {
+            Self::Slow(times) => motion::slow_down(times),
+            Self::Count => {
+                let pictures = DRAWN.swap(0, Ordering::Relaxed);
+                tracing::info!(pictures, "drawn since the last time");
+            }
+            Self::Cover(is_covered) => IS_COVERED.store(is_covered, Ordering::Relaxed),
+            Self::Choose(path) => {
+                *CHOSEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
+            }
+        }
+    }
 }
 
 /// Something only the application can do.
@@ -144,6 +174,11 @@ pub(crate) fn next_order() -> Option<Order> {
 /// So many pictures of the open conversation are here.
 pub(crate) fn count_pictures(count: usize) {
     PICTURES.store(count, Ordering::Relaxed);
+}
+
+/// What somebody has chosen in a dialog for files, if they were told to.
+pub(crate) fn chosen() -> Option<PathBuf> {
+    CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
 
 /// Whether nobody can see the windows, for all anybody knows.
@@ -300,9 +335,10 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             let patience = Duration::from_millis(patience as u64);
             vec![Step::Pictures(count as usize, patience)]
         }
-        "slow" => vec![Step::Slow(rest.parse().ok()?)],
-        "count" => vec![Step::Count],
-        "cover" => vec![Step::Cover(rest == "on")],
+        "slow" => vec![Step::Pretend(Pretence::Slow(rest.parse().ok()?))],
+        "count" => vec![Step::Pretend(Pretence::Count)],
+        "cover" => vec![Step::Pretend(Pretence::Cover(rest == "on"))],
+        "choose" => vec![Step::Pretend(Pretence::Choose(rest.into()))],
         "switch" => vec![Step::Switch],
         "windows" => vec![Step::Windows],
         "end" => vec![Step::End],
@@ -553,19 +589,8 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
                 shell.request_redraw();
                 return;
             }
-            Some(Step::Slow(times)) => {
-                motion::slow_down(times);
-                shell.request_redraw();
-                return;
-            }
-            Some(Step::Count) => {
-                let pictures = DRAWN.swap(0, Ordering::Relaxed);
-                tracing::info!(pictures, "drawn since the last time");
-                shell.request_redraw();
-                return;
-            }
-            Some(Step::Cover(is_covered)) => {
-                IS_COVERED.store(is_covered, Ordering::Relaxed);
+            Some(Step::Pretend(pretence)) => {
+                pretence.begin();
                 shell.request_redraw();
                 return;
             }

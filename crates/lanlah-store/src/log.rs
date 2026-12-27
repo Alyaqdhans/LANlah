@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use lanlah_wire::control::{Head, Piece, State, Stretch};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::identity::Signature;
+use lanlah_wire::identity::{Signature, random_nonce};
 use lanlah_wire::op::{Header, Links, MAX_SEEN, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -43,6 +43,29 @@ pub(crate) mod kind {
 
 /// Operations at the end of a chain that are described one by one.
 const KNOTS: i64 = 36;
+/// Numbers that are left out at least when the user may have used some of them on another
+/// computer.
+const LEAP: i64 = 10_000;
+/// How many more it can be by chance, because the other computer may do the same. There are
+/// more than enough: whoever does this every second does not run out of them in this century.
+const CHANCE: i64 = 1 << 24;
+/// How many more it can be because others say that they know that many. They could say
+/// anything.
+const MOST_KNOWN: i64 = 1_000_000;
+/// What stands in for the operation before a leap. There never was one.
+pub(crate) const LEFT_OUT: OpId = OpId::from_bytes(*b"lanlah: left out");
+
+/// The number of the row in `op` among everything that its author has really done. That is
+/// SQL, with [`LEFT_OUT`] at the end.
+macro_rules! own_number {
+    () => {
+        "op.seq - (SELECT COALESCE(SUM(gone.last - gone.first + 1), 0) FROM gone
+             WHERE gone.conversation = op.conversation AND gone.author = op.author
+             AND gone.last < op.seq AND gone.id = x'6c616e6c61683a206c656674206f7574')"
+    };
+}
+pub(crate) use own_number;
+
 /// How far behind somebody can be who names an operation, in the units of a [`Timestamp`].
 /// Usually they name the newest one, but they may have been away.
 const AWAY: i64 = Timestamp::from_millis(7 * 24 * 60 * 60 * 1000).as_raw() as i64;
@@ -171,9 +194,61 @@ pub(crate) fn tip(db: &Connection, place: Place) -> Result<Option<Tip>> {
         .optional()?)
 }
 
-/// What a new operation by `author` has to name.
-pub(crate) fn links(db: &Connection, place: Place) -> Result<Links> {
-    let seen = db
+/// Finds out behind which operation the user goes on. Usually that is their `newest` one.
+///
+/// They may also have written something on another computer that has not arrived here. Two
+/// operations with the same number would look as if the user had told people different things,
+/// and one of them would get lost. So until somebody has said how far they know the user, a
+/// lot of numbers are left out. To everybody else, that looks like operations that nobody
+/// keeps any more. If there are some after all, they take their places later.
+pub(crate) fn leap(
+    db: &Connection,
+    place: Place,
+    newest: Option<Tip>,
+    time: Timestamp,
+) -> Result<Option<Tip>> {
+    let claimed: Option<i64> = db
+        .prepare_cached("SELECT claimed FROM conversation WHERE n = ?1")?
+        .query_row([place.conversation], |row| row.get(0))
+        .optional()?
+        .flatten();
+    let Some(claimed) = claimed else {
+        return Ok(newest);
+    };
+    db.prepare_cached("UPDATE conversation SET claimed = NULL WHERE n = ?1")?
+        .execute([place.conversation])?;
+    let own = newest.map_or(0, |tip| tip.seq);
+    if (0..=own).contains(&claimed) {
+        return Ok(newest);
+    }
+    let chance = u32::from_le_bytes(*random_nonce()?.first_chunk().unwrap_or(&[0; 4]));
+    let known = (claimed - own).clamp(0, MOST_KNOWN);
+    let hole = Hole {
+        first: own + 1,
+        last: own + LEAP + known + i64::from(chance) % CHANCE,
+        id: LEFT_OUT,
+        time: time.as_raw() as i64 - 1,
+        is_own: false,
+    };
+    dig(db, place, hole)?;
+    Ok(Some(Tip {
+        seq: hole.last,
+        id: hole.id,
+        time: hole.time,
+    }))
+}
+
+/// What a new operation by `author` has to name: the one `before` it, and what the author has
+/// seen of others. If numbers were left out, it names the `newest` one as well.
+pub(crate) fn links(
+    db: &Connection,
+    place: Place,
+    newest: Option<Tip>,
+    before: Option<Tip>,
+) -> Result<Links> {
+    let previous = before.map(|tip| tip.id);
+    let own = newest.map(|tip| tip.id).filter(|id| Some(*id) != previous);
+    let others: Vec<OpId> = db
         .prepare_cached(
             "SELECT id FROM log WHERE conversation = ?1 AND author <> ?2 AND is_named = 0
              ORDER BY time DESC LIMIT ?3",
@@ -183,10 +258,8 @@ pub(crate) fn links(db: &Connection, place: Place) -> Result<Links> {
             |row| row.get(0).map(OpId::from_bytes),
         )?
         .collect::<Result<_, _>>()?;
-    Ok(Links {
-        previous: tip(db, place)?.map(|tip| tip.id),
-        seen,
-    })
+    let seen = own.into_iter().chain(others).take(MAX_SEEN).collect();
+    Ok(Links { previous, seen })
 }
 
 /// Writes an operation down.
@@ -516,6 +589,15 @@ impl Store {
             });
             return Ok(all.collect());
         };
+        // They know the user up to there.
+        let me = theirs.heads.iter().find(|head| head.author == self.me);
+        let known = me.map_or(0, |head| i64::try_from(head.seq).unwrap_or(i64::MAX));
+        self.db
+            .prepare_cached(
+                "UPDATE conversation SET claimed = MAX(claimed, ?2)
+                 WHERE n = ?1 AND claimed IS NOT NULL",
+            )?
+            .execute([row, known])?;
         let mut lacking = Vec::new();
         for head in &theirs.heads {
             let author = known_peer(&self.db, head.author)?;
@@ -703,8 +785,18 @@ impl Store {
                 })
             })?
             .collect::<Result<_, _>>()?;
+        let left_out = self
+            .db
+            .prepare_cached(
+                "SELECT COALESCE(SUM(last - first + 1), 0) FROM gone
+                 WHERE conversation = ?1 AND id = ?2",
+            )?
+            .query_row(params![row, LEFT_OUT.as_bytes()], |row| {
+                row.get::<_, i64>(0)
+            })?;
         Ok(Some(Chain {
-            length: count("SELECT COALESCE(SUM(seq), 0) FROM log WHERE conversation = ?1")?,
+            length: count("SELECT COALESCE(SUM(seq), 0) FROM log WHERE conversation = ?1")?
+                .saturating_sub(left_out as u64),
             // Counting what has been deleted is a lot faster than looking at everything.
             kept: count("SELECT COUNT(*) FROM op INDEXED BY op_by_author WHERE conversation = ?1")?
                 - count(

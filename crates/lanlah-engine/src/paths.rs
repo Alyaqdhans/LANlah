@@ -72,6 +72,13 @@ impl Paths {
         self.data.join("files")
     }
 
+    /// The folder with everything from another computer that takes its place here at the next
+    /// start.
+    #[must_use]
+    pub fn arriving(&self) -> PathBuf {
+        self.data.join("arriving")
+    }
+
     /// The file whose lock keeps a second client away from the same data.
     #[must_use]
     pub fn lock(&self) -> PathBuf {

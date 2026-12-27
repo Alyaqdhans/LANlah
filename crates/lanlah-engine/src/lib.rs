@@ -6,12 +6,14 @@
 //! neither a slow network nor a slow disk can make the window stutter.
 
 mod actor;
+mod archive;
 mod backlog;
 mod clocks;
 mod command;
 mod depot;
 mod event;
 mod files;
+mod luggage;
 mod paths;
 mod route;
 pub mod settings;
@@ -29,7 +31,7 @@ use std::time::Duration;
 
 use lanlah_audio::AudioError;
 use lanlah_net::{Mesh, NetError};
-use lanlah_store::{Store, StoreError};
+use lanlah_store::Store;
 use lanlah_wire::clock::Clock;
 use lanlah_wire::identity::IdentityError;
 use tokio::sync::mpsc;
@@ -37,12 +39,14 @@ use tokio::sync::mpsc;
 pub use lanlah_audio::{
     Device, Devices, Effort, Hardware, Level, Reception, Shape, Side, Trouble, babble,
 };
+pub use lanlah_files::clean_name;
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
+pub use lanlah_seal::{Password, SealError};
 pub use lanlah_store::{
-    Arrival, Audit, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep, Kind, Knot,
-    Origin, Original, Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Rules,
-    Standing, Tie, Tied, Usage, Version, Vote, Whereabouts, fold,
+    Arrival, Audit, Brought, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep,
+    Kind, Knot, Origin, Original, Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction,
+    Rules, Standing, StoreError, Tie, Tied, Usage, Version, Vote, Whereabouts, fold,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Maker, Making, Makings, Offer, Planes,
@@ -50,12 +54,14 @@ pub use lanlah_video::{
 };
 pub use lanlah_wire as wire;
 
+pub use crate::archive::Archive;
 pub use crate::backlog::{Giver, Progress};
 pub use crate::command::{Command, Part};
 pub use crate::depot::{FileTrouble, Way};
 pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
 pub use crate::event::{Handover, Insight, Notice, Partner, Person, Ready, Stored};
 pub use crate::files::{Lock, load_settings};
+pub use crate::luggage::{Guest, LuggageError, move_in, turn_away, unpack, welcome};
 pub use crate::paths::Paths;
 pub use crate::route::Serving;
 pub use crate::settings::Settings;

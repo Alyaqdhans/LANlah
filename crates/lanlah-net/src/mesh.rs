@@ -357,6 +357,7 @@ impl Actor {
                 },
                 Some(report) = reports.recv() => match report {
                     Report::Sighted(peer, address) => self.learn(peer, address, true),
+                    Report::Twin(address) => self.emit(Event::Twin(address)).await,
                     Report::Networks(attached) => {
                         self.attached.clone_from(&attached);
                         self.emit(Event::Networks(attached)).await;
