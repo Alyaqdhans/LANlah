@@ -62,8 +62,8 @@ impl Table {
     pub(super) fn note(&mut self, caption: &Caption) {
         self.open.remove(&caption.number);
         self.done.insert(caption.number);
-        if caption.is_start {
-            // Nobody needs what was before it.
+        if caption.base != caption.number.checked_sub(1) {
+            // Whoever has missed something goes on from here, and nobody needs what was before.
             self.first = self.first.max(caption.number);
         }
         self.tidy();
@@ -117,7 +117,8 @@ mod tests {
             show: 1,
             number,
             layer: 0,
-            is_start,
+            base: number.checked_sub(1).filter(|_| !is_start),
+            is_kept: false,
             time: u64::from(number) * 16_000,
             width: 640,
             height: 360,

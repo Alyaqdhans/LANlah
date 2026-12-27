@@ -5,9 +5,9 @@
 //! then there are two layers, a good one and a light one. While nobody watches,
 //! nothing is captured and nothing is encoded.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ use bytes::Bytes;
 
 use crate::audit::Audit;
 use crate::capture::{self, Capture, Target};
-use crate::codec::{self, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
+use crate::codec::{self, Base, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::fidelity::{Fidelity, Tailor};
 use crate::format::{Format, Formats};
 use crate::making::Makings;
@@ -57,8 +57,12 @@ pub struct Shot {
     pub layer: usize,
     /// Counts the pictures of the layer.
     pub number: u32,
-    /// Whether it does not build on the one before.
-    pub is_start: bool,
+    /// The number of the picture on which it builds. Anybody can begin with one that builds on
+    /// nothing.
+    pub base: Option<u32>,
+    /// The numbers of the pictures on which [another one](Studio::repair) can still build from
+    /// now on. If this one is among them, it stays for a while.
+    pub kept: Vec<u32>,
     /// When it was taken, since the beginning of the show.
     pub time: Duration,
     /// How long encoding took.
@@ -85,6 +89,7 @@ enum Message {
     Fidelity(Fidelity),
     Order(usize, Option<Order>),
     Refresh(usize),
+    Repair(usize, u32),
     Quit,
 }
 
@@ -129,6 +134,7 @@ impl Studio {
                     makings: own,
                     capture: None,
                     layers: [None, None],
+                    trails: Default::default(),
                     mood: Mood::default(),
                     failures: 0,
                     start: Instant::now(),
@@ -176,6 +182,13 @@ impl Studio {
     pub fn refresh(&self, layer: usize) {
         self.tell(Message::Refresh(layer));
     }
+
+    /// Makes the next picture of a layer one that builds on an older one with this number,
+    /// because somebody has missed what came after that. If that is not possible or not worth
+    /// it, it builds on nothing.
+    pub fn repair(&self, layer: usize, number: u32) {
+        self.tell(Message::Repair(layer, number));
+    }
 }
 
 impl Drop for Studio {
@@ -197,13 +210,45 @@ struct Layer {
     encoder: Option<Box<dyn Encode>>,
     /// When the next picture is due.
     due: Instant,
-    wants_start: bool,
-    /// Counts the pictures over all encoders.
-    number: Arc<AtomicU32>,
+    /// What the next picture should build on.
+    wish: Base,
+    trail: Arc<Mutex<Trail>>,
     audit: Audit,
     pace: Pace,
     /// Bits for a single picture, as the encoder was told.
     share: f32,
+}
+
+/// The numbers of the pictures of a layer. They go on with every encoder, and also when nobody
+/// has watched for a while. Whoever comes back would take smaller ones for something old.
+#[derive(Default)]
+struct Trail {
+    next: u32,
+    /// The last one.
+    last: Option<u32>,
+    /// Those that the encoder keeps, and when they were taken.
+    kept: Vec<(u32, u64)>,
+}
+
+impl Trail {
+    /// The next picture has this base and leaves these ones behind. Returns its number, that of
+    /// its base, and those of all that are kept.
+    fn follow(&mut self, encoded: &Encoded) -> (u32, Option<u32>, Vec<u32>) {
+        let number = self.next;
+        self.next += 1;
+        let find = |time| self.kept.iter().find(|kept| kept.1 == time);
+        let base = match encoded.base {
+            Base::Nothing => None,
+            Base::Last => self.last,
+            Base::Kept(time) => find(time).map(|kept| kept.0),
+        };
+        self.last = Some(number);
+        self.kept.push((number, encoded.time));
+        self.kept
+            .retain(|(_, time)| encoded.kept.contains(&Some(*time)));
+        let kept = self.kept.iter().map(|kept| kept.0).collect();
+        (number, base, kept)
+    }
 }
 
 struct Worker {
@@ -216,6 +261,7 @@ struct Worker {
     makings: Makings,
     capture: Option<Box<dyn Capture>>,
     layers: [Option<Layer>; LAYERS],
+    trails: [Arc<Mutex<Trail>>; LAYERS],
     mood: Mood,
     /// How often the graphics adapter has failed to encode.
     failures: u32,
@@ -281,12 +327,13 @@ impl Worker {
                                 rate: 1,
                                 bits: order.bits,
                                 content: Content::default(),
+                                by: self.fidelity.encoded_by,
                             },
                             formats: order.formats,
                             encoder: None,
                             due: Instant::now(),
-                            wants_start: true,
-                            number: Arc::default(),
+                            wish: Base::Nothing,
+                            trail: Arc::clone(&self.trails[*number]),
                             audit: Audit::new(Instant::now()),
                             pace: Pace::default(),
                             share: 0.0,
@@ -300,7 +347,12 @@ impl Worker {
             }
             Message::Refresh(number) => {
                 if let Some(Some(layer)) = self.layers.get_mut(*number) {
-                    layer.wants_start = true;
+                    layer.wish = Base::Nothing;
+                }
+            }
+            Message::Repair(number, base) => {
+                if let Some(Some(layer)) = self.layers.get_mut(*number) {
+                    layer.repair(*base);
                 }
             }
             Message::Quit => {}
@@ -350,7 +402,7 @@ impl Worker {
             let interval = Duration::from_secs(1) / recipe.rate.max(1);
             // Late pictures do not make the next ones late as well.
             layer.due = (layer.due + interval).max(now);
-            if !(is_new || is_touch || layer.wants_start) {
+            if !(is_new || is_touch || layer.wish != Base::Last) {
                 continue;
             }
             let begin = Instant::now();
@@ -372,7 +424,7 @@ impl Worker {
                 Ok(true) => {}
                 // Nothing may stay the way it was because of that.
                 Ok(false) => self.touches = 0,
-                Err(error) if has_help && codec::needs_help(recipe.content, layer.formats) => {
+                Err(error) if has_help && codec::needs_help(recipe, layer.formats) => {
                     tracing::warn!(%error, "the graphics adapter does not encode");
                     layer.encoder = None;
                     self.failures += 1;
@@ -403,11 +455,21 @@ impl Layer {
         let Some(encoder) = &mut self.encoder else {
             return Ok(false);
         };
-        let is_taken = encoder.encode(image, time, self.wants_start)?;
+        let is_taken = encoder.encode(image, time, self.wish)?;
         if is_taken {
-            self.wants_start = false;
+            self.wish = Base::Last;
         }
         Ok(is_taken)
+    }
+
+    /// The next picture builds on the one with this number, unless somebody needs a start.
+    fn repair(&mut self, number: u32) {
+        if self.wish == Base::Nothing {
+            return;
+        }
+        let trail = self.trail.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = trail.kept.iter().find(|kept| kept.0 == number);
+        self.wish = kept.map_or(Base::Nothing, |(_, time)| Base::Kept(*time));
     }
 
     /// Makes sure that there is an encoder for the recipe.
@@ -441,24 +503,26 @@ impl Layer {
         // The old one has to say everything before the new one begins.
         self.encoder = None;
         self.formats = self.order.formats;
-        let (number, report) = (Arc::clone(&self.number), Arc::clone(desk.report));
+        let (trail, report) = (Arc::clone(&self.trail), Arc::clone(desk.report));
         let makings = desk.makings.clone();
         let bytes = self.audit.begin();
         let outlet: Outlet = Arc::new(move |encoded| {
+            let mut trail = trail.lock().unwrap_or_else(PoisonError::into_inner);
+            let (number, base, kept) = trail.follow(&encoded);
+            drop(trail);
+            let builds_on = encoded.base;
             let Encoded {
-                format,
-                data,
-                is_start,
-                time,
+                format, data, time, ..
             } = encoded;
             let time = Duration::from_micros(time);
             let spent = start.elapsed().saturating_sub(time);
             bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
-            makings.note(layer, recipe.size, format, data.len(), spent);
+            makings.note(layer, recipe.size, (format, builds_on), data.len(), spent);
             report(StudioEvent::Shot(Shot {
                 layer,
-                number: number.fetch_add(1, Ordering::Relaxed),
-                is_start,
+                number,
+                base,
+                kept,
                 time,
                 spent,
                 size: recipe.size,
@@ -468,7 +532,7 @@ impl Layer {
         });
         self.recipe = recipe;
         self.share = recipe.bits as f32 / recipe.rate.max(1) as f32;
-        self.wants_start = true;
+        self.wish = Base::Nothing;
         self.encoder = Some(codec::encoder(recipe, self.formats, has_help, outlet)?);
         Ok(())
     }
@@ -483,7 +547,7 @@ mod tests {
     #[test]
     fn a_show_makes_do_with_what_there_is() {
         let (sender, shots) = mpsc::channel();
-        let sender = std::sync::Mutex::new(sender);
+        let sender = Mutex::new(sender);
         let target = Target::Scenery(Scene {
             has_storm: true,
             ..Scene::default()
@@ -527,5 +591,40 @@ mod tests {
         assert!(seconds[7] * 8 < 2_000_000, "{seconds:?}");
         // Slow computers do not get far with this storm.
         assert!(seconds[1] > 2 * seconds[7], "{seconds:?}");
+    }
+
+    #[test]
+    fn nobody_who_comes_back_gets_old_numbers() {
+        let (sender, shots) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        let target = Target::Scenery(Scene::default());
+        let studio = Studio::open(target, Fidelity::default(), move |event| {
+            if let StudioEvent::Shot(shot) = event {
+                drop(sender.lock().unwrap().send(shot));
+            }
+        })
+        .unwrap();
+        let order = Order {
+            bits: 1_000_000,
+            room: Size::new(320, 180),
+            formats: codec::known_formats(),
+        };
+        let mut number = 0;
+        for _ in 0..3 {
+            studio.order(0, Some(order));
+            let mut is_back = false;
+            for _ in 0..3 {
+                loop {
+                    let shot = shots.recv_timeout(Duration::from_secs(10)).unwrap();
+                    assert_eq!(shot.number, number);
+                    number += 1;
+                    is_back |= shot.base.is_none();
+                    if is_back {
+                        break;
+                    }
+                }
+            }
+            studio.order(0, None);
+        }
     }
 }

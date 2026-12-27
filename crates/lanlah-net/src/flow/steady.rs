@@ -114,8 +114,8 @@ pub(crate) struct Figures {
     pub(super) patient: f64,
     /// Bytes that were on their way at the time of the last news.
     pub(super) in_flight: u64,
-    /// Counts the news from the network.
-    pub(super) news: u64,
+    /// Counts the news from the network. There are only any when something has arrived.
+    pub(crate) news: u64,
     /// How long packets wait in queues.
     pub(crate) queue: Duration,
     /// How long they take there and back without any queue, and the shortest time ever.

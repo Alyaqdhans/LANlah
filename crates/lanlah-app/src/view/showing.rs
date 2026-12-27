@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use iced::widget::{Column, Space, container};
 use iced::{Fill, Shrink};
-use lanlah_engine::settings::{Focus, Show};
+use lanlah_engine::settings::{EncodedBy, Focus, Show};
 use lanlah_engine::{Offer, Target};
 
 use super::settings::{Sections, change, heading, setting, toggle};
@@ -162,6 +162,19 @@ fn rate<'a>(ui: &Ui, show: &Show) -> Element<'a, Message> {
     segmented(ui, choices)
 }
 
+fn encoded_by<'a>(ui: &Ui, show: &Show) -> Element<'a, Message> {
+    let choices = [
+        (Phrase::Automatic, EncodedBy::Automatic),
+        (Phrase::TakesProcessor, EncodedBy::Processor),
+        (Phrase::GraphicsAdapter, EncodedBy::Adapter),
+    ];
+    let choices = choices.map(|(phrase, maker)| {
+        let message = change(Change::ShowEncodedBy(maker));
+        (ui.say(phrase), show.encoded_by == maker, message)
+    });
+    segmented(ui, choices)
+}
+
 /// The page of the settings.
 pub(super) fn page(app: &App) -> Sections<'_> {
     let ui = &app.ui;
@@ -180,7 +193,16 @@ pub(super) fn page(app: &App) -> Sections<'_> {
         let is_chosen = show.sound_bitrate == kilobits;
         (kilobits.to_string(), is_chosen, message)
     });
-    vec![
+    // Elsewhere, only the processor does it.
+    let encoded_by = cfg!(any(windows, target_os = "macos")).then(|| {
+        setting(
+            app,
+            Phrase::ShowEncodedBy,
+            Some(Phrase::ShowEncodedByHint),
+            encoded_by(ui, show),
+        )
+    });
+    let mut sections = vec![
         heading(ui, Phrase::ShowFocus, Some(Phrase::ShowFocusHint)),
         ui.row([focus(ui, show), gap()]).into(),
         setting(
@@ -196,6 +218,9 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             Some(Phrase::ShowBitrateHint),
             segmented(ui, bitrates),
         ),
+    ];
+    sections.extend(encoded_by);
+    sections.extend([
         toggle(
             ui,
             Phrase::ShowPointer,
@@ -230,5 +255,6 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             show.hand_on,
             Change::HandOn,
         ),
-    ]
+    ]);
+    sections
 }

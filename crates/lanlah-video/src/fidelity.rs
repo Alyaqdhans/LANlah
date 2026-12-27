@@ -18,6 +18,19 @@ pub enum Focus {
     Motion,
 }
 
+/// Who encodes a show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EncodedBy {
+    /// The processor as long as everything can be read, and the graphics adapter as soon as
+    /// everything moves.
+    #[default]
+    Automatic,
+    /// The processor, whose pictures need the fewest bits.
+    Processor,
+    /// The graphics adapter if it can, which leaves the processor to others.
+    Adapter,
+}
+
 /// How good a show should be at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fidelity {
@@ -29,6 +42,8 @@ pub struct Fidelity {
     pub bits: Option<u32>,
     /// What to keep when there is not enough room.
     pub focus: Focus,
+    /// Who encodes it, if everybody who watches can decode that.
+    pub encoded_by: EncodedBy,
     /// Whether the mouse pointer can be seen.
     pub has_pointer: bool,
 }
@@ -40,6 +55,7 @@ impl Default for Fidelity {
             rate: 60,
             bits: None,
             focus: Focus::default(),
+            encoded_by: EncodedBy::default(),
             has_pointer: true,
         }
     }
@@ -124,6 +140,7 @@ impl Tailor {
             rate,
             bits,
             content,
+            by: fidelity.encoded_by,
         }
     }
 

@@ -12,7 +12,7 @@ use quinn_proto::{ConnectionHandle, Dir, StreamId};
 
 use super::super::pacer::{LEAN, Pacer};
 use super::super::probe::Probe;
-use super::super::{Backlog, Cut, Director, LAYERS, Part, Place, Reach, Seat, View};
+use super::super::{Backlog, Cut, Director, Fresh, LAYERS, Part, Place, Reach, Seat, View};
 use super::{Flow, HEAD, Load, Net, PICTURE, What};
 
 /// How often the director of a stream looks at everybody who watches, and how often if they hand
@@ -488,6 +488,7 @@ impl Net {
             .zip(views)
             .map(|(viewer, view)| Seat {
                 who: viewer.host,
+                is_there: true,
                 place: &mut viewer.place,
                 view,
                 part: match viewer.kind {
@@ -508,10 +509,10 @@ impl Net {
         show.bits.1 += 1;
         // A start that was asked for before may still have to be made.
         for (cut, before) in show.cuts.iter_mut().zip(cuts) {
-            let is_waiting = cut.is_some_and(|cut| cut.is_start);
+            let is_waiting = cut.is_some_and(|cut| cut.fresh == Fresh::Start);
             *cut = before;
-            if let Some(cut) = cut {
-                cut.is_start |= is_waiting;
+            if let Some(cut) = cut.as_mut().filter(|_| is_waiting) {
+                cut.fresh = Fresh::Start;
             }
         }
         // What they say now is known next time.
@@ -549,7 +550,7 @@ impl Net {
             let Some(cut) = &mut show.cuts[layer] else {
                 continue;
             };
-            let is_start = std::mem::take(&mut cut.is_start);
+            let is_start = std::mem::take(&mut cut.fresh) == Fresh::Start;
             let count = show.numbers[layer];
             show.numbers[layer] += 1;
             // Pictures differ in size, and now and then everything looks different.
@@ -567,7 +568,8 @@ impl Net {
             let viewers = show.viewers.iter_mut();
             let viewers = viewers.filter(|viewer| viewer.place.layer() == layer);
             let takers = viewers.map(|viewer| {
-                let takes = viewer.place.takes(layer, is_start);
+                let base = (!is_start).then(|| count.wrapping_sub(1));
+                let takes = viewer.place.takes(layer, base);
                 (viewer.flow, takes, circle.contains(&viewer.host))
             });
             let takers: Vec<_> = takers.collect();

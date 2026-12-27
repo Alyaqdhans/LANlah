@@ -1,4 +1,4 @@
-//! Somebody whose connection is too weak for a good voice.
+//! Somebody whose connection is too weak, or breaks off for a moment.
 
 use std::collections::VecDeque;
 use std::io;
@@ -8,8 +8,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::{Client, meeting_point};
-use crate::{Command, Event, Serving};
+use lanlah_video::{Figures, Viewer};
+
+use super::{Client, gather_by, meeting_point, next_picture};
+use crate::settings::{EncodedBy, Focus};
+use crate::{Command, Event, Label, Scene, Serving, Target};
 
 /// The longest that packets wait in front of the line. Others are dropped.
 const QUEUE: Duration = Duration::from_millis(400);
@@ -17,7 +20,7 @@ const QUEUE: Duration = Duration::from_millis(400);
 /// A line to somebody that only carries so much. Nothing is in the way of their answers.
 struct Line {
     port: u16,
-    /// Bits per second.
+    /// Bits per second. Without any, everything gets lost.
     rate: Arc<AtomicU32>,
     is_over: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -80,9 +83,10 @@ fn carry(front: &UdpSocket, back: &UdpSocket, port: u16, rate: &AtomicU32, is_ov
         while let Some((data, from)) = receive(front) {
             here = Some(from);
             free = free.max(now);
-            if free - now < QUEUE {
+            let rate = rate.load(Ordering::Relaxed);
+            if free - now < QUEUE && rate > 0 {
                 let bits = (data.len() + 28) as f64 * 8.0;
-                free += Duration::from_secs_f64(bits / f64::from(rate.load(Ordering::Relaxed)));
+                free += Duration::from_secs_f64(bits / f64::from(rate));
                 waiting.push_back((free, data));
             }
         }
@@ -161,4 +165,103 @@ fn a_weak_connection_gets_a_lighter_voice() {
             !matches!(event, Event::Servings(all) if all.iter().any(|(_, one)| one.is_lighter))
         );
     }
+}
+
+/// Bits per second that are enough for a show.
+const WIDE: u32 = 20_000_000;
+/// Something that needs so many bits that they pile up as soon as the line breaks off.
+const STORM: Target = Target::Scenery(Scene {
+    seed: 0,
+    label: Label::Number,
+    has_storm: true,
+});
+
+/// Anna shows something to Bob, who has this version and is reached over a line, and to Carol.
+/// Returns the line, what both see, and who has to stay for that.
+fn show(version: Option<&'static str>) -> (Line, [Arc<Viewer>; 2], [Client; 3]) {
+    let change = |settings: &mut crate::Settings| {
+        // The processor always remembers some older pictures.
+        settings.show.encoded_by = EncodedBy::Processor;
+        settings.show.focus = Focus::Motion;
+        settings.show.height = 360;
+        settings.show.rate = 30;
+        settings.show.bitrate = 6;
+        settings.show.sound = false;
+        // Nobody looks at both all the time.
+        settings.show.pause_unseen = false;
+    };
+    let bob = match version {
+        Some(version) => Client::saying("Bob", version, change),
+        None => Client::with("Bob", change),
+    };
+    let mut people = [
+        Client::with("Anna", change),
+        bob,
+        Client::with("Carol", change),
+    ];
+    let line = Line::to(people[1].port, WIDE);
+    let (anna, bob) = (people[0].me, people[1].me);
+    gather_by(&mut people, |one, other| {
+        if (one.me, other.me) == (anna, bob) {
+            line.port
+        } else {
+            other.port
+        }
+    });
+    people[0].send(Command::StartShow(STORM));
+    let viewers = [1, 2].map(|place| {
+        people[place].shows(|shows| shows.others.len() == 1);
+        people[place].watch(anna, 360)
+    });
+    for viewer in &viewers {
+        let first = next_picture(viewer, 360, 0);
+        next_picture(viewer, 360, first + 60);
+    }
+    (line, viewers, people)
+}
+
+/// Lets a line break off for so many milliseconds, and waits until pictures get through again.
+fn break_off(line: &Line, viewer: &Viewer, milliseconds: u64) {
+    line.set_rate(0);
+    thread::sleep(Duration::from_millis(milliseconds));
+    line.set_rate(WIDE);
+    let number = next_picture(viewer, 360, 0);
+    next_picture(viewer, 360, number + 30);
+}
+
+#[test]
+fn whoever_misses_something_goes_on_from_an_older_picture() {
+    let (line, [bobs, carols], people) = show(None);
+    let mut breaks = 0;
+    while bobs.figures().repairs < 2 {
+        breaks += 1;
+        assert!(breaks < 8, "{:?}", bobs.figures());
+        break_off(&line, &bobs, 800);
+    }
+    let count = |figures: Figures| figures.starts + figures.repairs;
+    println!("{breaks} breaks: {:?}", bobs.figures());
+
+    // While nothing gets to Bob, Carol gets nothing that only he needs, apart from the first
+    // time.
+    let before = count(carols.figures());
+    line.set_rate(0);
+    thread::sleep(Duration::from_secs(4));
+    let after = count(carols.figures());
+    assert!(after <= before + 1, "{before}, then {after}");
+    // As soon as he is there again, he does.
+    break_off(&line, &bobs, 0);
+    assert!(count(carols.figures()) > after, "{:?}", carols.figures());
+    drop(people);
+}
+
+#[test]
+fn an_older_version_gets_new_starts() {
+    let (line, [bobs, _], people) = show(Some("0.6.0"));
+    for _ in 0..3 {
+        break_off(&line, &bobs, 800);
+    }
+    let figures = bobs.figures();
+    assert_eq!(figures.repairs, 0, "{figures:?}");
+    assert!(figures.starts > 0, "{figures:?}");
+    drop(people);
 }

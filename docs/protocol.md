@@ -50,6 +50,7 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Show` | What the sender shows, since when, whether it is a screen or a window, and whether it can be heard. Nothing when it is over |
 | `Watch` | The sender wants to watch what the receiver shows: how large, in which formats, and whether with the sound. A size of 0 × 0 while they cannot see it, and nothing when they do not watch any more |
 | `Refresh` | The sender has missed pictures and needs one that does not build on any other |
+| `Repair` | The sender has missed pictures, but still has some older ones that were kept. One that builds on any of those is enough. Since version 0.7.0 |
 | `Seek` | The [files](#files) that the sender still needs something of |
 | `Holds` | What the sender has of a file that the receiver looks for |
 | `Ask` | The sender has missed a [large file](#large-files) of the receiver and would like to have it |
@@ -91,7 +92,7 @@ Every picture has a stream of its own, so one that got stuck does not hold up th
 |---|---|
 | 1 | 1, for something that comes with a label |
 | 1 | Length of the label |
-| 24 | The label of a picture, see below |
+| 28 | The label of a picture, see below |
 | … | The picture, at most 16 MiB, until the stream ends |
 
 | Bytes of the label | Content |
@@ -99,13 +100,16 @@ Every picture has a stream of its own, so one that got stuck does not hold up th
 | 1 | 1, for a picture |
 | 1 | Format: 1 is H.264, 2 is HEVC, both with start codes. 3 is AV1 as a row of open bitstream units |
 | 1 | Layer |
-| 1 | 1 if it does not build on any other picture, otherwise 0 |
+| 1 | 1 if it does not build on any other picture, plus 2 if it is kept |
 | 4 | Number of the show |
 | 4 | Number of the picture in its layer |
 | 8 | Microseconds since the show began |
 | 2 + 2 | Width and height |
+| 4 | Number of the picture on which it builds, or its own if there is none. Versions before 0.7.0 leave this out and always build on the one with the number before |
 
-A picture builds on the one with the number before in the same layer. The sender decides which layer somebody gets, and going to another one begins with a picture that stands alone. When there is one, everything before it is pointless: streams that are still on their way are reset. A client that has missed something and cannot go on sends `Refresh`.
+The sender decides which layer somebody gets, and going to another one begins with a picture that stands alone. When there is one, everything before it is pointless: streams that are still on their way are reset.
+
+A picture usually builds on the one with the number before in the same layer. Some are kept, which means that the encoder remembers them for a while, at most three at a time. A client that has missed something names those of them that it still has, at most eight, with `Repair`. The show then goes on with a picture that builds on one of these. Everybody who has that one can use it, no matter what is missing in between, and nothing that comes later builds on anything else from before. If a client has none of them, it sends `Refresh` and gets a picture that stands alone. So does everybody else with a version before 0.7.0.
 
 The sound of a show consists of datagrams like those of a voice, in two channels and with 20 ms each:
 
@@ -139,7 +143,7 @@ Every part has a stream of its own like a whole picture. Numbers in the label ar
 | 1 | Number of pieces, without the spare one |
 | 1 | Which piece it is, counted from 0. The number after the last one is the spare piece, and 255 is the beginning |
 | 4 | Where it begins in the picture, 0 for the spare piece |
-| 24 | The label of the picture |
+| 28 | The label of the picture |
 | 64 | The signature of whoever shows it, for everything that is handed on |
 
 The signature belongs to a BLAKE3 hash with the context `lanlah 2026 piece of a picture`. It covers the ID of the conversation, the time since when the show goes on (8 bytes), the label from the third byte up to the signature, and the content. So nobody can change what they hand on, and nothing can be used for another show.

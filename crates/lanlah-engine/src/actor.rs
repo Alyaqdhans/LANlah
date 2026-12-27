@@ -109,7 +109,8 @@ impl Session {
         self.version >= Some((0, 6))
     }
 
-    /// Whether they can put pictures together that come in pieces.
+    /// Whether they can put pictures together that come in pieces, and go on from an older
+    /// picture when they have missed something.
     fn knows_pieces(&self) -> bool {
         self.version >= Some((0, 7))
     }
@@ -608,8 +609,9 @@ impl Actor {
                     && self.voices.is_with(peer)
                 {
                     let is_understood = session.knows_glances();
+                    let repairs = session.knows_pieces();
                     self.theatre
-                        .watch(&session.link, room, hears, is_understood);
+                        .watch(&session.link, room, hears, is_understood, repairs);
                 }
             }
             Command::LeaveShow(peer) => {
@@ -1171,6 +1173,7 @@ impl Actor {
                 self.theatre.gather(peer, circle, &self.companions());
                 self.plan_rehearsal();
             }
+            Control::Repair { show, layer, have } => self.theatre.repair(peer, show, layer, &have),
             Control::Help(help) => self.theatre.hear_help(peer, &help),
             Control::Miss {
                 show,

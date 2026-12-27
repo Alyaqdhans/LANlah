@@ -779,8 +779,16 @@ fn meeting() -> (Client, Client, Client, ConversationId) {
 
 /// Lets everybody take part in the voice of a new group.
 fn gather(people: &mut [Client]) -> ConversationId {
+    gather_by(people, |_one, other| other.port)
+}
+
+/// The same, where the first of two reaches the other one at a certain port.
+fn gather_by(people: &mut [Client], port: impl Fn(&Client, &Client) -> u16) -> ConversationId {
     for (place, one) in people.iter().enumerate() {
-        people[place + 1..].iter().for_each(|other| one.meet(other));
+        for other in &people[place + 1..] {
+            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port(one, other)));
+            one.send(Command::Introduce(other.me, address));
+        }
     }
     let others = people.len() - 1;
     for one in people.iter_mut() {

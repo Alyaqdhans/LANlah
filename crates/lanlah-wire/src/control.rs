@@ -411,6 +411,17 @@ pub enum Control {
         /// Which pieces, one bit for each. The lowest one is the first piece.
         pieces: u32,
     },
+    /// The sender has missed pictures, but still has some older ones that were
+    /// [kept](crate::show::Caption::is_kept). A picture that builds on one of them is enough.
+    /// It takes the place of `Refresh` since 0.7.0 whenever there are any.
+    Repair {
+        /// Which show.
+        show: u32,
+        /// The layer of the pictures.
+        layer: u8,
+        /// Their numbers, at most eight, the newest one first.
+        have: Vec<u32>,
+    },
 }
 
 /// Strips control characters, trims and shortens user-provided text.

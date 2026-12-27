@@ -114,7 +114,7 @@ Every system has its own way to do this:
 
 On Windows and macOS, a picture stays on the graphics adapter from the screen to the encoder.
 
-**Two kinds of pictures.** Letters and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics adapter does it, in the newest format that everybody who watches can show: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) notices what is shown and changes over.
+**Two kinds of pictures.** Letters and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics adapter does it, in the newest format that everybody who watches can show: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) notices what is shown and changes over. Whoever knows better decides in the settings that only one of both encodes.
 
 **Who gets what.** Everybody gets the same pictures, because encoding is expensive. Ten times a second, [`director.rs`](../crates/lanlah-net/src/flow/director.rs) looks at what every connection has room for and tells the encoder how many bits there are. If somebody has far less room than the others, there is a second, lighter version, so that they do not spoil it for everybody. With few bits, letters stay sharp but move less often, and games stay fluent but get smaller ([`fidelity.rs`](../crates/lanlah-video/src/fidelity.rs)).
 
@@ -123,6 +123,17 @@ On Windows and macOS, a picture stays on the graphics adapter from the screen to
 **Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over.
 
 **As early as possible.** Pictures can overtake each other and get lost. The viewer puts them in order and shows the newest one at once, without holding anything back. When one is missing for more than a moment, it asks for a picture that does not build on it.
+
+**Missing something costs little.** A picture that stands alone is large, and everybody gets it, even if only one of them has missed something. So the encoder remembers some pictures of the last three seconds ([`references.rs`](../crates/lanlah-video/src/av1/references.rs)). Whoever has missed something says which of them they still have, and [`director.rs`](../crates/lanlah-net/src/flow/director.rs) picks one that everybody has who needs something. The next picture builds on that one:
+
+| | A picture that stands alone | One that builds on an older one |
+|---|---|---|
+| Somebody types | 67 kB | 0.2 kB |
+| A landscape that moves | 10 kB | 0.3 to 0.7 kB |
+| A storm with 1 Mbit/s | 12 kB | 4 kB |
+| A storm with 8 Mbit/s | 137 kB | 24 kB |
+
+Only letters that have moved in the meantime begin anew, because that is just as small then, and sharper. As long as nothing gets to somebody at all, nothing is made for them. So a laptop that falls asleep in the middle of a show does not cost the others anything.
 
 **Sound** is recorded while somebody hears it. For a window, that is the sound of its program. For a screen, it is everything except LANlah, so nobody hears their own voice come back.
 

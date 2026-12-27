@@ -1,12 +1,14 @@
 //! Encodes with libaom, in its mode for live pictures.
 
-use std::ffi::{CStr, CString, c_long, c_ulong};
+use std::collections::VecDeque;
+use std::ffi::{CStr, CString, c_int, c_long, c_ulong};
 use std::mem::MaybeUninit;
 use std::thread;
 
 use libaom_sys as aom;
 
-use crate::codec::{Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
+use super::references::{KEPT, Plan, References};
+use crate::codec::{Base, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::convert::{Converter, Tables};
 use crate::format::Format;
 use crate::making::Maker;
@@ -42,6 +44,14 @@ const LIVE: [(&CStr, &CStr); 19] = [
 const FINEST: u32 = 15;
 const FINEST_LETTERS: u32 = 10;
 
+/// One of so many pixels in both directions is enough to see whether everything has moved.
+const GLIMPSE: usize = 8;
+/// Values that are further apart than this belong to something else.
+const APART: u8 = 16;
+/// When more than one of so many pixels shows something else, a new start of letters is as small
+/// as a repair, and a lot sharper.
+const MOVED: usize = 20;
+
 /// Asks for a picture that does not build on others.
 const START: c_long = aom::AOM_EFLAG_FORCE_KF as c_long;
 
@@ -50,6 +60,9 @@ pub(crate) struct Encoder {
     context: Box<aom::aom_codec_ctx_t>,
     settings: Box<aom::aom_codec_enc_cfg_t>,
     recipe: Recipe,
+    references: References,
+    /// What the pictures looked like that are kept, and when they were taken.
+    glimpses: VecDeque<(u64, Vec<u8>)>,
     converter: Converter,
     tables: Tables,
     outlet: Outlet,
@@ -173,6 +186,8 @@ impl Encoder {
             context,
             settings,
             recipe,
+            references: References::default(),
+            glimpses: VecDeque::new(),
             converter: Converter::default(),
             tables: Tables::new(recipe.size, colours),
             outlet,
@@ -181,8 +196,55 @@ impl Encoder {
         })
     }
 
+    /// What can be seen of the picture in the tables from far away.
+    fn glimpse(&self) -> impl Iterator<Item = u8> {
+        let width = self.tables.size.width as usize;
+        let rows = self.tables.brightness.chunks_exact(width.max(1));
+        let rows = rows.step_by(GLIMPSE);
+        rows.flat_map(|row| row.iter().copied().step_by(GLIMPSE))
+    }
+
+    /// Whether so much has moved since a picture was taken that it is of no use.
+    fn has_moved(&self, since: u64) -> bool {
+        let mut glimpses = self.glimpses.iter();
+        let Some((_, before)) = glimpses.find(|(time, _)| *time == since) else {
+            return false;
+        };
+        let pixels = self.glimpse().zip(before);
+        let moved = pixels.filter(|(now, before)| now.abs_diff(**before) > APART);
+        moved.count() * MOVED > before.len()
+    }
+
+    /// Decides what the picture in the tables builds on, and tells the library.
+    fn plan(&mut self, time: u64, wish: Base) -> Result<Base, VideoError> {
+        let is_text = self.recipe.content == Content::Still;
+        let wish = match wish {
+            Base::Kept(since) if is_text && self.has_moved(since) => Base::Nothing,
+            wish => wish,
+        };
+        let Plan {
+            mut references,
+            base,
+        } = self.references.plan(time, wish);
+        // SAFETY: The library copies what it is told.
+        let code = unsafe {
+            let name = aom::AV1E_SET_SVC_REF_FRAME_CONFIG as c_int;
+            aom::aom_codec_control(&raw mut *self.context, name, &raw mut references)
+        };
+        check(&self.context, code)?;
+        let kept = self.references.kept();
+        self.glimpses
+            .retain(|(time, _)| kept.contains(&Some(*time)));
+        if is_text && kept.contains(&Some(time)) {
+            let glimpse = self.glimpse().collect();
+            self.glimpses.push_back((time, glimpse));
+        }
+        Ok(base)
+    }
+
     /// Hands over whatever is ready.
-    fn deliver(&mut self) {
+    fn deliver(&mut self, base: Base) {
+        debug_assert!(self.glimpses.len() <= KEPT);
         let mut place = std::ptr::null();
         loop {
             // SAFETY: What it returns stays valid until the next picture is
@@ -204,7 +266,8 @@ impl Encoder {
             (self.outlet)(Encoded {
                 format: Format::Av1,
                 data: data.to_vec().into(),
-                is_start: frame.flags & aom::AOM_FRAME_IS_KEY != 0,
+                base,
+                kept: self.references.kept(),
                 time: frame.pts as u64,
             });
         }
@@ -225,10 +288,11 @@ impl Encode for Encoder {
         Some(Maker::Processor("libaom"))
     }
 
-    fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError> {
+    fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
         self.converter.take(image, &mut self.tables)?;
         let time = self.time.map_or(time, |last| time.max(last + 1));
         self.time = Some(time);
+        let base = self.plan(time, wish)?;
 
         let tables = &mut self.tables;
         let width = tables.size.width as i32;
@@ -238,7 +302,7 @@ impl Encode for Encoder {
             Colours::Full => aom::AOM_IMG_FMT_I444,
         };
         let mut picture = MaybeUninit::uninit();
-        let flags = if is_start { START } else { 0 };
+        let flags = if base == Base::Nothing { START } else { 0 };
         // SAFETY: The tables are as large as the format says, and they outlive
         // the calls. The library copies them.
         let code = unsafe {
@@ -268,7 +332,7 @@ impl Encode for Encoder {
             )
         };
         check(&self.context, code)?;
-        self.deliver();
+        self.deliver(base);
         Ok(true)
     }
 

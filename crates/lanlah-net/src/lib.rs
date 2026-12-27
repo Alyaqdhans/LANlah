@@ -31,8 +31,8 @@ use lanlah_wire::control::Control;
 use lanlah_wire::id::PeerId;
 
 pub use crate::flow::{
-    Backlog, Cut, Deal, Director, Ear, Hearing, LAYERS, LOOK, Parcel, Part, Place, Probe, Reach,
-    STEPS, Seat, Stuck, Upload, View, conduct, need,
+    Backlog, Cut, Deal, Director, Ear, Fresh, Hearing, LAYERS, LOOK, Parcel, Part, Place, Probe,
+    REMAINS, Reach, STEPS, Seat, Stuck, Upload, View, conduct, need,
 };
 pub use crate::line::{Line, measure};
 pub use crate::link::{Farewell, Link, Quality};

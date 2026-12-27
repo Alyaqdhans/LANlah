@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use bytes::Bytes;
 
 use crate::av1;
+use crate::fidelity::EncodedBy;
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 use crate::picture::{Pixels, Planes, Size};
@@ -56,15 +57,33 @@ pub(crate) struct Recipe {
     /// Bits per second.
     pub(crate) bits: u32,
     pub(crate) content: Content,
+    pub(crate) by: EncodedBy,
 }
+
+/// What a picture builds on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Base {
+    /// Nothing, so anybody can begin with it.
+    #[default]
+    Nothing,
+    /// The one before it.
+    Last,
+    /// An older one that was kept, and that was taken at this time.
+    Kept(u64),
+}
+
+/// How many pictures an encoder keeps at most, for those who have missed something.
+pub(crate) const KEPT: usize = av1::KEPT;
 
 /// An encoded picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Encoded {
     pub(crate) format: Format,
     pub(crate) data: Bytes,
-    /// Whether it does not build on any other.
-    pub(crate) is_start: bool,
+    /// What it builds on.
+    pub(crate) base: Base,
+    /// When everything was taken that the encoder keeps from now on.
+    pub(crate) kept: [Option<u64>; KEPT],
     /// The time that was given with the picture.
     pub(crate) time: u64,
 }
@@ -88,9 +107,9 @@ pub(crate) enum Image<'a> {
 
 /// Encodes pictures. When it is dropped, it hands over everything it still has.
 pub(crate) trait Encode {
-    /// Takes a picture. Shrinks it if necessary. Returns whether there was time
-    /// for it.
-    fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError>;
+    /// Takes a picture that should build on something. Shrinks it if necessary. Returns
+    /// whether there was time for it. If it cannot build on that, it builds on nothing.
+    fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError>;
 
     /// Changes how many bits per second there are, and how many pictures per second
     /// really share them.
@@ -150,9 +169,14 @@ pub(crate) fn decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     }
 }
 
-/// Whether the graphics adapter does this better than the processor.
-pub(crate) const fn needs_help(content: Content, formats: Formats) -> bool {
-    matches!(content, Content::Lively) || !formats.has(Format::Av1)
+/// Whether the graphics adapter should do this instead of the processor.
+pub(crate) const fn needs_help(recipe: Recipe, formats: Formats) -> bool {
+    let is_wanted = match recipe.by {
+        EncodedBy::Automatic => matches!(recipe.content, Content::Lively),
+        EncodedBy::Processor => false,
+        EncodedBy::Adapter => true,
+    };
+    is_wanted || !formats.has(Format::Av1)
 }
 
 /// Makes the best encoder for something that everybody who watches can show.
@@ -163,7 +187,7 @@ pub(crate) fn encoder(
     has_help: bool,
     outlet: Outlet,
 ) -> Result<Box<dyn Encode>, VideoError> {
-    if has_help && needs_help(recipe.content, formats) {
+    if has_help && needs_help(recipe, formats) {
         return system_encoder(recipe, formats, outlet);
     }
     if formats.has(Format::Av1) {
@@ -231,7 +255,7 @@ mod tests {
             let mut scenery = Scenery::new(0, false);
             let result = encoder.and_then(|mut encoder| {
                 let picture = scenery.paint(0, 0.0);
-                encoder.encode(image(picture), 0, true)
+                encoder.encode(image(picture), 0, Base::Nothing)
             });
             println!("{way:?}: {result:?}");
             result.is_ok()
@@ -252,6 +276,7 @@ mod tests {
             rate: 30,
             bits,
             content,
+            by: EncodedBy::default(),
         };
         encoder(recipe, Formats::default().with(format), has_help, outlet)
     }
@@ -296,19 +321,20 @@ mod tests {
             let mut spent = Duration::ZERO;
             for number in 0..30 {
                 let picture = scenery.paint(number, number as f32 / 30.0);
-                let wants_start = number == 20;
+                let wish = if number == 20 {
+                    Base::Nothing
+                } else {
+                    Base::Last
+                };
                 let time = u64::from(number) * 33_333;
                 let begin = Instant::now();
-                let is_taken = encoder.encode(image(picture), time, wants_start).unwrap();
+                let is_taken = encoder.encode(image(picture), time, wish).unwrap();
                 assert!(is_taken, "{way:?}, {number}");
                 let result = next(&shelf);
                 spent += begin.elapsed();
                 assert_eq!(result.format, way.1);
-                assert_eq!(
-                    result.is_start,
-                    number == 0 || wants_start,
-                    "{way:?}, {number}"
-                );
+                let is_start = result.base == Base::Nothing;
+                assert_eq!(is_start, number % 20 == 0, "{way:?}, {number}");
                 assert_eq!(result.time, time, "{way:?}");
                 // Nothing may be held back.
                 let shown = decoder.decode(&result.data, Some(size)).unwrap();
@@ -351,7 +377,7 @@ mod tests {
                 for number in 0..25 {
                     let picture = scenery.paint(number, number as f32 / 10.0);
                     let time = u64::from(number) * 33_333;
-                    encoder.encode(image(picture), time, false).unwrap();
+                    encoder.encode(image(picture), time, Base::Last).unwrap();
                     let data = next(&shelf).data;
                     let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                     assert_eq!(shown.size(), size);
@@ -401,7 +427,7 @@ mod tests {
             for number in 0..60 {
                 let picture = scenery.paint(number, number as f32 / 30.0);
                 let time = u64::from(number) * 33_333;
-                encoder.encode(image(picture), time, false).unwrap();
+                encoder.encode(image(picture), time, Base::Last).unwrap();
                 let data = next(&shelf).data;
                 let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                 if number >= 30 {
@@ -432,7 +458,12 @@ mod tests {
             for number in 0..10 {
                 let picture = scenery.paint(number, 0.0);
                 let time = u64::from(number) * 33_333;
-                encoder.encode(image(picture), time, number == 6).unwrap();
+                let wish = if number == 6 {
+                    Base::Nothing
+                } else {
+                    Base::Last
+                };
+                encoder.encode(image(picture), time, wish).unwrap();
                 let result = next(&shelf);
                 if number == 6 {
                     let mut decoder = decoder(way.1).unwrap();
@@ -464,7 +495,7 @@ mod tests {
                     let shift = row * Scenery::size().width as usize * 4;
                     let time = count * 33_333;
                     encoder
-                        .encode(image(&pixels[shift..]), time, false)
+                        .encode(image(&pixels[shift..]), time, Base::Last)
                         .unwrap();
                     count += 1;
                 }

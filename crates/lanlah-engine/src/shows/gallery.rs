@@ -275,7 +275,8 @@ impl Exhibit {
         self.viewer.receive(Arrival {
             layer: caption.layer,
             number: caption.number,
-            is_start: caption.is_start,
+            base: caption.base,
+            is_kept: caption.is_kept,
             time,
             size: Size::new(caption.width.into(), caption.height.into()),
             format,

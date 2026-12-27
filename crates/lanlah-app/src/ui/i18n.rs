@@ -518,6 +518,8 @@ phrases! {
     LateBy: "Later than the fastest one", "التأخر عن أسرع صورة";
     SoundWaits: "The sound waits for the pictures", "انتظار الصوت للصور";
     Behind: "Behind altogether", "التأخر الإجمالي";
+    NewStarts: "New starts", "بدايات جديدة";
+    Repairs: "Repairs with an older picture", "إصلاحات بصورة أقدم";
     LayerGood: "For everybody with enough room", "لمن لديه سعة كافية";
     LayerLight: "For everybody else", "لمن عداهم";
     PassingOn: "How it gets to everybody", "كيف يصل إلى الجميع";
@@ -759,6 +761,9 @@ phrases! {
     ShowBitrate: "Megabits per second at most", "أقصى ميغابت في الثانية";
     ShowBitrateHint: "For each viewer. Less is used where the network has no room for more",
         "لكل مشاهد، ويُستخدم أقل من ذلك عندما لا تتسع الشبكة لأكثر";
+    ShowEncodedBy: "Encoded by", "الترميز بواسطة";
+    ShowEncodedByHint: "The processor makes smaller and sharper pictures. The graphics adapter leaves it free for everything else, such as games. Automatic uses the first for text and the second for movement",
+        "يصنع المعالج صورًا أصغر حجمًا وأوضح، أما بطاقة الرسومات فتتركه متفرغًا لما عدا ذلك كالألعاب. الوضع التلقائي يختار الأول للنصوص والثانية للحركة";
     ShowPointer: "Show the mouse pointer", "إظهار مؤشر الفأرة";
     ShowSound: "Let others hear it as well", "إسماع الآخرين صوته أيضًا";
     ShowSoundHint: "The whole computer, or only the window you show. Never the voices of others",

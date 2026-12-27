@@ -40,7 +40,7 @@ use super::gpu::{Gpu, Texture};
 use super::header::Header;
 use super::scaler::Scaler;
 use super::{Free, flag, foundation, number, pack};
-use crate::codec::{Encode, Encoded, FINEST, Image, Outlet, Recipe, VideoError};
+use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 
@@ -100,7 +100,7 @@ impl Encode for Encoder {
         Some(Maker::Adapter(Arc::clone(&gpu.name)))
     }
 
-    fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError> {
+    fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
         let from_memory = match image {
             Image::Texture(_) => None,
             Image::Memory(pixels) => {
@@ -124,7 +124,7 @@ impl Encode for Encoder {
                 self.start(&texture.gpu)?
             }
         };
-        let result = inner.encode(texture, time, is_start);
+        let result = inner.encode(texture, time, wish != Base::Last);
         self.inner = Some(inner);
         self.desk = from_memory;
         result
@@ -331,7 +331,8 @@ impl Exit {
         (self.outlet)(Encoded {
             format: self.format,
             data: data.into(),
-            is_start,
+            base: if is_start { Base::Nothing } else { Base::Last },
+            kept: [None; KEPT],
             time: (time / 10) as u64,
         });
         Ok(())

@@ -348,7 +348,7 @@ LANlah looks simple, and everything technical is one press away:
 |---|---|---|
 | A message | Right-click it, **Details** | Its place in the chain, when it was written and when it arrived, who has handed it over, what it builds on, its size, fingerprint and signature |
 | A voice | Press [the small curve](#how-the-connection-is-doing), then somebody | Formats, bits per second, how much is held back, lost and made up, and what the removal of noise takes |
-| What somebody shows | Move the pointer over it and press the gauge. For what you show yourself, press your place on the line | The format, who encodes and decodes it, size, pictures per second, speed, how late it is, and [who passes it on](#showing-something) |
+| What somebody shows | Move the pointer over it and press the gauge. For what you show yourself, press your place on the line | The format, who encodes and decodes it, size, pictures per second, speed, how late it is, how often something was missing, and [who passes it on](#showing-something) |
 | A file | [The small arrow](#sending-files) behind its size | Who has which parts, what moves right now, and how fast |
 | A vote | The small arrow below it | Who has voted, and when |
 | What you have missed | Press the line while it grows | What comes from whom |
@@ -370,7 +370,7 @@ If you want to see all of that right away, switch on **Show everything technical
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes, by itself or as you like. New devices are used at once, and when one is unplugged, the usual one takes over.
 
-**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound. Also whether pictures that you cannot see are paused, and whether you pass on what you watch when [many people](#showing-something) do.
+**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound. On Windows and macOS, also who encodes them: the processor makes smaller and sharper pictures, and the graphics adapter leaves it free for a game. Also whether pictures that you cannot see are paused, and whether you pass on what you watch when [many people](#showing-something) do.
 
 **Keys.** Those that work whatever is in front, and a list of all others. [More above](#keys).
 

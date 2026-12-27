@@ -8,10 +8,12 @@ More people at once.
 
 - **Everybody who watches helps.** When too many people watch a show for one connection, they pass it on to each other in pieces, like a torrent, but within a tenth of a second. Whoever shows it only sends it about once. With 10 people who can send 20 Mbit/s each, everybody gets 11 Mbit/s instead of 1.6, and with 20 people 10 instead of 0.8. It happens by itself when it is needed, never in the same building, and a switch keeps your connection out of it
 - **Calm scenes take a tenth.** LANlah stops where nobody can tell the difference any more. Somebody who types takes about 0.1 Mbit/s and a landscape that moves 0.3, where it was up to 3 before
+- **Nobody spoils a show for the others.** When something does not arrive at somebody, the show goes on from an older picture that they still have. That takes 24 kB instead of 137 in a wild scene, and next to nothing while somebody types. Before, everybody had to get a complete new picture then, and when a laptop fell asleep, they got one twice a second
 - **Voices stay quicker** next to everything else. LANlah measures how much your connection can send, and shows and files share it at one pace
 - See who passes on how much of a show, and from whom your pictures come
 - The sound of a show waits for its pictures, so that you hear what you see
 - A limit for everything that leaves your computer, except for voices, in **Settings, Network**
+- Decide who encodes what you show, the processor or the graphics adapter, in **Settings, Showing**
 - Versions before 0.7 still take part. They get their pictures straight from whoever shows them
 
 ## 0.6.0

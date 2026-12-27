@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use lanlah_audio::{Packet, Weight};
-use lanlah_net::{Backlog, Director, LAYERS, Link, Parcel, Part, Place, Reach, Seat, View};
+use lanlah_net::{
+    Backlog, Director, Fresh, LAYERS, Link, Parcel, Part, Place, REMAINS, Reach, Seat, View,
+};
 use lanlah_video::{Formats, Order, Shot, Size};
 use lanlah_wire::control::{Circle, Control, Help, MAX_CIRCLE, Show, Watching};
 use lanlah_wire::id::PeerId;
@@ -35,16 +37,22 @@ const STALE: Duration = Duration::from_secs(2);
 const CALM: Duration = Duration::from_secs(2);
 /// Lists of people that answers can still belong to.
 const LISTS: usize = 8;
+/// What has left so much earlier than something that got stuck has left completely.
+const MARGIN: Duration = Duration::from_millis(50);
 
 /// Somebody who watches what the user shows.
 pub(super) struct Guest {
     pub(super) route: Route,
     pub(super) watching: Watching,
     place: Place,
-    /// Whether they can put pieces together.
+    /// Whether they can put pieces together, and go on from an older picture.
     knows_pieces: bool,
     /// Whether what is sent to them needs the line that everybody shares.
     is_far: bool,
+    /// [How often they had answered](Link::answers) when something got stuck last, and whether
+    /// that was still so when the next thing did. Then nothing gets to them at all.
+    stuck: Option<u64>,
+    is_gone: bool,
     /// What they can do for the others, and when they said so.
     help: Option<(Instant, Reach<PeerId>)>,
     /// When they got the first piece since then.
@@ -61,6 +69,8 @@ impl Guest {
             place: Place::new(Instant::now()),
             knows_pieces,
             is_far: false,
+            stuck: None,
+            is_gone: false,
             help: None,
             given: None,
             told: 0,
@@ -128,7 +138,21 @@ struct Hall {
     director: Director<PeerId>,
     /// The last pictures that were cut into pieces.
     past: VecDeque<Cut>,
+    /// The pictures of every layer on which another one can still build, and when they were
+    /// sent.
+    kept: [Vec<(u32, Instant)>; LAYERS],
     lists: Lists,
+}
+
+impl Hall {
+    /// Notes which pictures the encoder keeps from now on.
+    fn keep(&mut self, now: Instant, picture: &Shot) {
+        let kept = &mut self.kept[picture.layer];
+        kept.retain(|(number, _)| picture.kept.contains(number));
+        if picture.kept.contains(&picture.number) {
+            kept.push((picture.number, now));
+        }
+    }
 }
 
 /// Everybody who watches what the user shows.
@@ -151,9 +175,9 @@ struct Way<'a> {
     clears: bool,
 }
 
-/// What every layer of a show has to look like, and whether the next picture of it may not build
-/// on any other. Nobody watches those without.
-pub(super) type Orders = [Option<(Order, bool)>; LAYERS];
+/// What every layer of a show has to look like, and what the next picture of it has to build on.
+/// Nobody watches those without.
+pub(super) type Orders = [Option<(Order, Fresh)>; LAYERS];
 
 impl Audience {
     pub(super) fn new(show: Show, identity: Arc<Identity>) -> Self {
@@ -217,7 +241,8 @@ impl Audience {
             show: self.show.id,
             number: picture.number,
             layer: picture.layer as u8,
-            is_start: picture.is_start,
+            base: picture.base,
+            is_kept: picture.kept.contains(&picture.number),
             time: picture.time.as_micros() as u64,
             width: picture.size.width as u16,
             height: picture.size.height as u16,
@@ -229,12 +254,14 @@ impl Audience {
             content: picture.data.clone(),
         };
         let mut hall = self.hall();
+        hall.keep(now, picture);
         let Hall {
             guests,
             director,
             past,
             ..
         } = &mut *hall;
+        let is_start = picture.base.is_none();
         let mut hands = Vec::new();
         let cut = (picture.layer == 0 && director.is_sharing()).then(|| {
             let deal = director.deal(now, picture.number, picture.data.len());
@@ -251,7 +278,8 @@ impl Audience {
         });
         let has_pieces = |peer: &PeerId| cut.is_some() && director.circle().contains(peer);
         for (peer, guest) in guests.iter_mut().filter(|(_, guest)| guest.watching.sees()) {
-            if !guest.place.takes(picture.layer, picture.is_start) {
+            let is_waiting = guest.place.is_waiting();
+            if !guest.place.takes(picture.layer, picture.base) {
                 continue;
             }
             let parcel = if has_pieces(peer) {
@@ -263,7 +291,7 @@ impl Audience {
                 let way = Way {
                     link: &guest.route.link,
                     is_far: guest.is_far,
-                    clears: picture.is_start,
+                    clears: is_start || is_waiting,
                 };
                 self.send(way, parcel, None);
             }
@@ -284,7 +312,7 @@ impl Audience {
         let others = director.circle().len().saturating_sub(1);
         drop(hall);
         // Only the first thing that somebody gets of a picture can take the place of others.
-        let clears = picture.is_start && straight.is_none();
+        let clears = is_start && straight.is_none();
         for (place, link) in ways.iter().enumerate() {
             if let Some(link) = link {
                 self.hand(link, &cut, place, others, clears);
@@ -355,6 +383,14 @@ impl Audience {
         }
     }
 
+    /// The same, but they still have older pictures of a layer, the newest one first.
+    pub(super) fn repair_for(&self, peer: PeerId, layer: usize, have: &[u32]) {
+        if let Some(guest) = self.hall().guests.get_mut(&peer) {
+            let have = have.iter().copied().take(REMAINS);
+            guest.place.repair(layer, have);
+        }
+    }
+
     /// Somebody says what they can do for the others.
     pub(super) fn hear_help(&self, peer: PeerId, help: &Help) {
         let mut hall = self.hall();
@@ -399,15 +435,35 @@ impl Audience {
         let now = Instant::now();
         let mut hall = self.hall();
         let Hall {
-            guests, director, ..
+            guests,
+            director,
+            kept,
+            ..
         } = &mut *hall;
         let (mut circle, count) = (0, guests.len());
         let mut everybody = Vec::with_capacity(count);
         for (peer, guest) in guests.iter_mut().filter(|(_, guest)| guest.watching.sees()) {
             let link = &guest.route.link;
-            let view = link.view();
+            let (view, answers) = (link.view(), link.answers());
+            if guest.stuck != Some(answers) {
+                guest.is_gone = false;
+            }
             if view.is_hopeless() {
                 self.clear(link);
+                guest.is_gone = guest.stuck.replace(answers) == Some(answers);
+                // Whoever waits already has not got what others got in the meantime.
+                if guest.knows_pieces && !guest.place.is_waiting() {
+                    // Whatever has left before the rest got stuck will arrive.
+                    let layer = guest.place.layer();
+                    let since = guest.place.since();
+                    let is_there = |sent: Instant| {
+                        let passed = now.saturating_duration_since(sent);
+                        sent >= since && passed > view.backlog.age + MARGIN
+                    };
+                    let have = kept[layer].iter().rev();
+                    let have = have.filter(|(_, sent)| is_there(*sent));
+                    guest.place.repair(layer, have.map(|(number, _)| *number));
+                }
             }
             guest.is_far = is_limited || !link.is_near();
             let part = if !guest.is_far {
@@ -420,6 +476,7 @@ impl Audience {
             };
             everybody.push(Seat {
                 who: *peer,
+                is_there: !guest.is_gone,
                 place: &mut guest.place,
                 view,
                 part,
@@ -443,7 +500,14 @@ impl Audience {
                 room: Size::new(side(|w| w.width), side(|w| w.height)),
                 formats: known.reduce(Formats::shared).unwrap_or_default(),
             };
-            Some((order, cut.is_start))
+            let fresh = match cut.fresh {
+                Fresh::Older(have) => {
+                    let is_kept = |number: &u32| kept[layer].iter().any(|kept| kept.0 == *number);
+                    Fresh::older(have.into_iter().flatten().find(is_kept))
+                }
+                fresh => fresh,
+            };
+            Some((order, fresh))
         });
         self.introduce(now, &mut hall);
         self.repair(now, hall);

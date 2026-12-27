@@ -613,6 +613,19 @@ pub enum Focus {
     Motion,
 }
 
+/// Who encodes a show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EncodedBy {
+    /// The processor for text, and the graphics adapter for whatever moves.
+    #[default]
+    Automatic,
+    /// The processor.
+    Processor,
+    /// The graphics adapter if it can.
+    Adapter,
+}
+
 /// How good it is what others see of the own screen, and how the user sees theirs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -629,6 +642,8 @@ pub struct Show {
     pub rate: u16,
     /// Megabits per second at most. Zero finds a good value.
     pub bitrate: u16,
+    /// Who encodes it.
+    pub encoded_by: EncodedBy,
     /// Whether others see the mouse pointer.
     pub pointer: bool,
     /// Whether others hear it as well.
@@ -674,6 +689,11 @@ impl Show {
                 Focus::Text => lanlah_video::Focus::Sharpness,
                 Focus::Motion => lanlah_video::Focus::Motion,
             },
+            encoded_by: match self.encoded_by {
+                EncodedBy::Automatic => lanlah_video::EncodedBy::Automatic,
+                EncodedBy::Processor => lanlah_video::EncodedBy::Processor,
+                EncodedBy::Adapter => lanlah_video::EncodedBy::Adapter,
+            },
             has_pointer: self.pointer,
         }
     }
@@ -691,6 +711,7 @@ impl Default for Show {
             height: 1080,
             rate: 60,
             bitrate: 0,
+            encoded_by: EncodedBy::default(),
             pointer: true,
             sound: true,
             sound_bitrate: 128,

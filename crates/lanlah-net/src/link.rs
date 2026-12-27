@@ -332,6 +332,13 @@ impl Link {
         }
     }
 
+    /// How often they have said that something new has arrived. As long as this does not
+    /// change, nothing gets to them.
+    #[must_use]
+    pub fn answers(&self) -> u64 {
+        self.0.gauge.read().news
+    }
+
     /// What was sent with [`Link::send_picture`] and has not left yet.
     #[must_use]
     pub fn backlog(&self) -> Backlog {

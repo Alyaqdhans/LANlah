@@ -44,6 +44,9 @@ const CHANCES: u32 = 3;
 const UNSEEN: Duration = Duration::from_secs(3);
 /// How often everybody is asked to look again from then on.
 const KNOCK: Duration = Duration::from_millis(250);
+/// Pictures that are remembered because others may build on them. Whoever shows them keeps fewer
+/// at a time, but does not say when they are gone.
+const REMEMBERED: usize = 16;
 
 /// An encoded picture that has arrived.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,8 +55,10 @@ pub struct Arrival {
     pub layer: u8,
     /// Counts the pictures of the layer.
     pub number: u32,
-    /// Whether it does not build on the one before.
-    pub is_start: bool,
+    /// The number of the picture on which it builds. Nothing is needed for one without that.
+    pub base: Option<u32>,
+    /// Whether another one can build on it for a while.
+    pub is_kept: bool,
     /// When it was taken, since the beginning of the show.
     pub time: Duration,
     /// Its size. What is encoded may be larger.
@@ -77,11 +82,21 @@ pub enum ViewerEvent {
     Unseen,
     /// Somebody looks at them again.
     Seen,
-    /// Pictures are missing, and only one that builds on no other helps.
-    Lost,
+    /// Pictures are missing. One that builds on any of these helps, and one that builds on
+    /// nothing always does.
+    Lost(Remains),
     /// The pictures cannot be decoded. [`crate::known_formats`] does not name their
     /// format any more, unless there is no other.
     Broken(VideoError),
+}
+
+/// What somebody still has who has missed pictures.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Remains {
+    /// The layer of the pictures.
+    pub layer: u8,
+    /// Their numbers, the newest one first. Nothing if only a start helps.
+    pub have: Vec<u32>,
 }
 
 /// How a show arrives.
@@ -101,6 +116,10 @@ pub struct Figures {
     pub delay: Duration,
     /// How long decoding takes.
     pub decoding: Duration,
+    /// How often the show had to begin anew.
+    pub starts: u32,
+    /// How often it went on from an older picture instead, because something was missing.
+    pub repairs: u32,
 }
 
 enum Message {
@@ -163,6 +182,9 @@ impl Viewer {
                     failures: 0,
                     shelf: Vec::new(),
                     last: None,
+                    kept: VecDeque::new(),
+                    starts: 0,
+                    repairs: 0,
                     missing: None,
                     asked: None,
                     pieced: None,
@@ -252,6 +274,12 @@ struct Worker {
     shelf: Vec<Arrival>,
     /// Layer, number and time of the last picture that was decoded.
     last: Option<(u8, u32, Duration)>,
+    /// The numbers of others that were decoded, and on which something can still build. The
+    /// newest one is at the end.
+    kept: VecDeque<u32>,
+    /// Pictures so far that build on nothing, and those that build on an older one.
+    starts: u32,
+    repairs: u32,
     /// Since when something is missing.
     missing: Option<Instant>,
     /// When a fresh start was asked for.
@@ -394,21 +422,29 @@ impl Worker {
 
     /// The place of the picture on the shelf that comes next.
     fn next(&self) -> Option<usize> {
+        let waiting = self.shelf.iter().enumerate();
         // A fresh start makes everything before it pointless.
-        let start = self
-            .shelf
-            .iter()
-            .enumerate()
-            .filter(|(_, arrival)| arrival.is_start)
-            .max_by_key(|(_, arrival)| arrival.time);
-        if let Some((place, _)) = start {
+        let starts = waiting
+            .clone()
+            .filter(|(_, arrival)| arrival.base.is_none());
+        if let Some((place, _)) = starts.max_by_key(|(_, arrival)| arrival.time) {
             return Some(place);
         }
-        let (layer, number, _) = self.last?;
-        let number = number.wrapping_add(1);
-        self.shelf
-            .iter()
-            .position(|arrival| arrival.layer == layer && arrival.number == number)
+        let (layer, last, _) = self.last?;
+        let is_there = |base: u32| base == last || self.kept.contains(&base);
+        let ready = waiting.filter(|(_, arrival)| {
+            arrival.layer == layer && arrival.number > last && arrival.base.is_some_and(is_there)
+        });
+        ready
+            .min_by_key(|(_, arrival)| arrival.number)
+            .map(|(place, _)| place)
+    }
+
+    /// Forgets everything that was decoded. Only a start helps then.
+    fn forget(&mut self) {
+        self.last = None;
+        self.kept.clear();
+        self.shelf.clear();
     }
 
     /// Whether there are pictures that are a lot newer than this one, and too many to
@@ -425,15 +461,30 @@ impl Worker {
         let mut painted = Instant::now();
         while let Some(place) = self.next() {
             let arrival = self.shelf.swap_remove(place);
-            if !arrival.is_start && self.is_behind(&arrival) {
+            if arrival.base.is_some() && self.is_behind(&arrival) {
                 tracing::debug!("this computer cannot keep up with a show");
-                self.last = None;
-                self.shelf.clear();
+                self.forget();
                 self.lose(Instant::now());
                 break;
             }
             self.shelf.retain(|other| other.time > arrival.time);
-            self.last = Some((arrival.layer, arrival.number, arrival.time));
+            let now = (arrival.layer, arrival.number, arrival.time);
+            let last = self.last.replace(now).map(|(_, last, _)| last);
+            if arrival.base != last || last.is_none() {
+                // Nothing builds on what was before, apart from this one.
+                self.kept.retain(|number| Some(*number) == arrival.base);
+                if arrival.base.is_none() {
+                    self.starts += 1;
+                } else {
+                    self.repairs += 1;
+                }
+            }
+            if arrival.is_kept {
+                self.kept.push_back(arrival.number);
+                if self.kept.len() > REMEMBERED {
+                    self.kept.pop_front();
+                }
+            }
             self.missing = None;
             let is_wanted = self.next().is_none() || painted.elapsed() >= PAUSE;
             if self.decode(&arrival, is_wanted) {
@@ -467,7 +518,11 @@ impl Worker {
     /// Asks for a fresh start.
     fn lose(&mut self, now: Instant) {
         self.asked = Some(now);
-        (self.report)(ViewerEvent::Lost);
+        let remains = self.last.map(|(layer, ..)| Remains {
+            layer,
+            have: self.kept.iter().rev().copied().collect(),
+        });
+        (self.report)(ViewerEvent::Lost(remains.unwrap_or_default()));
     }
 
     /// Returns whether there is a new picture to look at.
@@ -495,10 +550,9 @@ impl Worker {
                 // Nobody knows what state it is in.
                 shielded(|| drop(decoder));
                 tracing::debug!(%error, number = arrival.number, "a picture is damaged");
-                // The next ones build on it.
-                self.last = None;
-                self.shelf.clear();
-                self.failures += u32::from(arrival.is_start);
+                // The next ones build on it, and nobody knows what is left of the others.
+                self.forget();
+                self.failures += u32::from(arrival.base.is_none());
                 if self.failures == CHANCES {
                     self.failures = 0;
                     codec::distrust(format);
@@ -513,7 +567,7 @@ impl Worker {
         };
         let maker = decoder.maker();
         self.decoder = Some((format, decoder));
-        if arrival.is_start {
+        if arrival.base.is_none() {
             self.failures = 0;
         }
         let spent = begin.elapsed();
@@ -548,8 +602,11 @@ impl Worker {
             |value: fn(&Mark) -> Duration| self.history.iter().map(value).sum::<Duration>() / count;
         let (delay, decoding) = (average(|mark| mark.delay), average(|mark| mark.decoding));
         let bytes: usize = self.history.iter().map(|mark| mark.bytes).sum();
+        // The first one was no surprise.
+        let (starts, repairs) = (self.starts.saturating_sub(1), self.repairs);
         let mut shared = self.shared();
         let figures = &mut shared.figures;
+        (figures.starts, figures.repairs) = (starts, repairs);
         figures.rate = self.history.len() as f32 / WINDOW.as_secs_f32();
         figures.bits = (bytes * 8) as u32;
         (figures.delay, figures.decoding) = (delay, decoding);
@@ -560,7 +617,7 @@ impl Worker {
 mod tests {
     use super::*;
     use crate::capture::Target;
-    use crate::fidelity::Fidelity;
+    use crate::fidelity::{Fidelity, Focus};
     use crate::scenery::{Label, Scene, Scenery};
     use crate::studio::{Order, Shot, Studio, StudioEvent};
 
@@ -571,7 +628,8 @@ mod tests {
             Self {
                 layer: shot.layer as u8,
                 number: shot.number,
-                is_start: shot.is_start,
+                base: shot.base,
+                is_kept: shot.kept.contains(&shot.number),
                 time: shot.time,
                 size: shot.size,
                 format: shot.format,
@@ -619,6 +677,11 @@ mod tests {
         (Viewer::with_patience(patience, report).unwrap(), events)
     }
 
+    /// Waits for the next event, and says whether pictures are missing.
+    fn is_lost(events: &Receiver<ViewerEvent>) -> bool {
+        matches!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Lost(_)))
+    }
+
     #[test]
     fn a_show_can_be_watched() {
         let (studio, shots) = studio(360);
@@ -626,9 +689,9 @@ mod tests {
         assert_eq!(viewer.picture(), None);
         studio.order(0, Some(order(2_000_000)));
         let mut seen = Vec::new();
-        for count in 0..40 {
+        for count in 0_u32..40 {
             let shot = shots.recv_timeout(PATIENCE).unwrap();
-            assert_eq!(shot.is_start, count == 0);
+            assert_eq!(shot.base, count.checked_sub(1));
             assert_eq!(shot.number, count);
             viewer.receive(shot.into());
             assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
@@ -651,7 +714,7 @@ mod tests {
         loop {
             let shot = shots.recv_timeout(PATIENCE).unwrap();
             let is_done = shot.size == Size::new(320, 180);
-            assert_eq!(shot.is_start, is_done);
+            assert_eq!(shot.base.is_none(), is_done);
             viewer.receive(shot.into());
             assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
             if is_done {
@@ -742,7 +805,7 @@ mod tests {
         }
         // The first three are decoded, and then something is missing.
         assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
-        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Lost));
+        assert!(is_lost(&events), "nobody has noticed");
         assert_ne!(Scenery::read(&viewer.picture().unwrap()), last);
         // It arrives after all.
         viewer.receive(missing);
@@ -753,20 +816,94 @@ mod tests {
         let mut arrivals = take(5);
         arrivals.remove(0);
         for arrival in arrivals {
-            assert!(!arrival.is_start);
+            assert!(arrival.base.is_some());
             viewer.receive(arrival);
         }
-        assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Lost));
+        assert!(is_lost(&events), "nobody has noticed");
         studio.refresh(0);
         loop {
             let arrival = take(1).remove(0);
-            let is_start = arrival.is_start;
+            let is_start = arrival.base.is_none();
             viewer.receive(arrival);
             if is_start {
                 break;
             }
         }
         while events.recv_timeout(PATIENCE).unwrap() != ViewerEvent::Painted {}
+    }
+
+    #[test]
+    fn a_show_goes_on_with_an_older_picture() {
+        let (studio, shots) = studio(360);
+        // Nobody changes over to another encoder in the middle of it.
+        studio.set_fidelity(Fidelity {
+            height: Some(360),
+            rate: 30,
+            focus: Focus::Sharpness,
+            ..Fidelity::default()
+        });
+        studio.order(0, Some(order(2_000_000)));
+        let (viewer, events) = viewer();
+        // Somebody else misses nothing.
+        let (other, seen) = self::viewer();
+        let next = || {
+            let shot = shots.recv_timeout(PATIENCE).unwrap();
+            other.receive(shot.clone().into());
+            assert_eq!(seen.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+            shot
+        };
+        let start = next();
+        assert_eq!((start.base, &start.kept[..]), (None, &[0][..]));
+        let size = start.data.len();
+        let watch = |shot: Shot| {
+            viewer.receive(shot.into());
+            assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+        };
+        watch(start);
+        // For more than a second, everything arrives.
+        for _ in 0..40 {
+            watch(next());
+        }
+        // Then a lot does not, and what builds on it is of no use.
+        for _ in 0..3 {
+            next();
+        }
+        viewer.receive(next().into());
+        let ViewerEvent::Lost(remains) = events.recv_timeout(PATIENCE).unwrap() else {
+            panic!("nobody has noticed");
+        };
+        assert_eq!(remains.layer, 0);
+        assert!(remains.have.len() > 1, "{remains:?}");
+        assert!(remains.have.is_sorted_by(|a, b| a > b), "{remains:?}");
+        let newest = remains.have[0];
+        studio.repair(0, newest);
+        let shot = loop {
+            let shot = next();
+            if shot.base != shot.number.checked_sub(1) {
+                break shot;
+            }
+        };
+        assert_eq!(shot.base, Some(newest));
+        assert!(shot.data.len() < size / 3, "{} of {size}", shot.data.len());
+        let repaired = shot.number;
+        watch(shot);
+        // From here on, everything is as it was.
+        for number in repaired + 1..repaired + 30 {
+            let shot = next();
+            assert_eq!((shot.number, shot.base), (number, Some(number - 1)));
+            watch(shot);
+            assert!(viewer.picture() == other.picture(), "{number} is damaged");
+        }
+
+        // What nobody has any more cannot be used.
+        studio.repair(0, 1);
+        let shot = loop {
+            let shot = next();
+            if shot.base != shot.number.checked_sub(1) {
+                break shot;
+            }
+        };
+        assert_eq!(shot.base, None);
     }
 
     /// The thread of a viewer that nobody has started.
@@ -780,6 +917,9 @@ mod tests {
             failures: 0,
             shelf: Vec::new(),
             last: None,
+            kept: VecDeque::new(),
+            starts: 0,
+            repairs: 0,
             missing: None,
             asked: None,
             pieced: None,
@@ -796,7 +936,8 @@ mod tests {
         Arrival {
             layer: 0,
             number,
-            is_start: false,
+            base: number.checked_sub(1),
+            is_kept: false,
             time: Duration::from_millis(16) * number,
             size: Size::new(2, 2),
             format: Format::Av1,
@@ -822,7 +963,7 @@ mod tests {
         events.try_recv().unwrap_err();
         worker.missing = since.checked_sub(PATIENCE_PIECES);
         assert!(worker.catch_up());
-        assert_eq!(events.try_recv(), Ok(ViewerEvent::Lost));
+        assert!(is_lost(&events), "nobody has noticed");
     }
 
     #[test]
@@ -854,7 +995,7 @@ mod tests {
         studio.refresh(0);
         loop {
             let arrival: Arrival = shots.recv_timeout(PATIENCE).unwrap().into();
-            let is_start = arrival.is_start;
+            let is_start = arrival.base.is_none();
             viewer.receive(arrival);
             if is_start {
                 break;

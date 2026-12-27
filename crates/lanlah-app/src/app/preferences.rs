@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use lanlah_engine::settings::{
-    Activation, Adapter, Appearance, Backend, Chord, Clock, Density, Fetch, Focus, Language, Noise,
-    Settings, Sheet, Theme, Wire, Wording,
+    Activation, Adapter, Appearance, Backend, Chord, Clock, Density, EncodedBy, Fetch, Focus,
+    Language, Noise, Settings, Sheet, Theme, Wire, Wording,
 };
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
@@ -156,6 +156,7 @@ pub(crate) enum Change {
     ShowRate(u16),
     /// In megabits per second, or zero for a good value.
     ShowBitrate(u16),
+    ShowEncodedBy(EncodedBy),
     ShowPointer(bool),
     ShowSound(bool),
     ShowSoundBitrate(u16),
@@ -239,6 +240,7 @@ impl Change {
             Self::ShowHeight(height) => settings.show.height = height,
             Self::ShowRate(rate) => settings.show.rate = rate,
             Self::ShowBitrate(megabits) => settings.show.bitrate = megabits,
+            Self::ShowEncodedBy(maker) => settings.show.encoded_by = maker,
             Self::ShowPointer(on) => settings.show.pointer = on,
             Self::ShowSound(on) => settings.show.sound = on,
             Self::ShowSoundBitrate(kilobits) => settings.show.sound_bitrate = kilobits,

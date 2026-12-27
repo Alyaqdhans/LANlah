@@ -32,7 +32,7 @@ use objc2_video_toolbox::{
 };
 
 use super::surface::Surface;
-use crate::codec::{Encode, Encoded, FINEST, Image, Outlet, Recipe, VideoError};
+use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 use crate::units::{add_marked, measured_units};
@@ -89,7 +89,8 @@ impl Encode for Encoder {
         Some(Maker::Adapter("VideoToolbox".into()))
     }
 
-    fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError> {
+    fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
+        let is_start = wish != Base::Last;
         let inner = match self.inner.take() {
             Some(inner) => inner,
             None => self.start()?,
@@ -383,7 +384,8 @@ fn unpack(sample: &CMSampleBuffer, format: Format) -> Result<Encoded, VideoError
     Ok(Encoded {
         format,
         data: data.into(),
-        is_start,
+        base: if is_start { Base::Nothing } else { Base::Last },
+        kept: [None; KEPT],
         time: time.value.max(0).cast_unsigned(),
     })
 }

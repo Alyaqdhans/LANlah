@@ -35,7 +35,7 @@ pub use conductor::{Ear, Hearing, LOOK, STEPS, conduct};
 pub use courier::{Backlog, Parcel};
 pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Turn};
 pub use crew::{Deal, Reach, Stuck};
-pub use director::{Cut, Director, LAYERS, Part, Place, Seat};
+pub use director::{Cut, Director, Fresh, LAYERS, Part, Place, REMAINS, Seat};
 pub(crate) use meter::Meter;
 pub(crate) use pacer::{LEAN, Pacer};
 pub(crate) use pilot::Pilot;

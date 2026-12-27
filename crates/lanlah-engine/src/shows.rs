@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_audio::{Audio, Origin, Shape, Soundtrack, Track, Trouble, Weight};
-use lanlah_net::{Line, Link};
+use lanlah_net::{Fresh, Line, Link};
 use lanlah_video::{
     Fidelity, Format, Formats, Makings, Size, Studio, StudioEvent, Target, VideoError, Viewer,
     ViewerEvent, known_formats,
@@ -433,6 +433,13 @@ impl Theatre {
         }
     }
 
+    /// Somebody has missed pictures of a layer, but still has some older ones.
+    pub(crate) fn repair(&self, peer: PeerId, show: u32, layer: u8, have: &[u32]) {
+        if let Some(audience) = self.audience(show) {
+            audience.repair_for(peer, layer.into(), have);
+        }
+    }
+
     /// Somebody says what they can do for the others who watch.
     pub(crate) fn hear_help(&self, peer: PeerId, help: &Help) {
         if let Some(audience) = self.audience(help.show) {
@@ -518,8 +525,10 @@ impl Theatre {
         let orders = own.audience.direct(known, is_limited, most);
         for (layer, order) in orders.into_iter().enumerate() {
             own.studio.order(layer, order.map(|order| order.0));
-            if order.is_some_and(|(_, is_start)| is_start) {
-                own.studio.refresh(layer);
+            match order.map(|order| order.1) {
+                Some(Fresh::Start) => own.studio.refresh(layer),
+                Some(Fresh::Older([Some(number), ..])) => own.studio.repair(layer, number),
+                _ => {}
             }
         }
     }
@@ -553,8 +562,15 @@ impl Theatre {
 
     /// Starts to watch what somebody shows, or says how large it is shown now, and
     /// whether the user wants to hear it. Not everybody `is_understood` who says that they
-    /// cannot see it.
-    pub(crate) fn watch(&self, link: &Link, room: Size, hears: bool, is_understood: bool) {
+    /// cannot see it, and not everybody `repairs` a show with an older picture.
+    pub(crate) fn watch(
+        &self,
+        link: &Link,
+        room: Size,
+        hears: bool,
+        is_understood: bool,
+        repairs: bool,
+    ) {
         let peer = link.peer();
         let Some(show) = self.others.get(&peer) else {
             return;
@@ -578,7 +594,14 @@ impl Theatre {
         let (answer, id) = (link.clone(), show.id);
         let viewer = Viewer::open(move |event| match event {
             ViewerEvent::Painted => (bell.0)(),
-            ViewerEvent::Lost => answer.send(&Control::Refresh(id)),
+            ViewerEvent::Lost(remains) if repairs && !remains.have.is_empty() => {
+                answer.send(&Control::Repair {
+                    show: id,
+                    layer: remains.layer,
+                    have: remains.have,
+                });
+            }
+            ViewerEvent::Lost(_) => answer.send(&Control::Refresh(id)),
             // The engine may already be gone while quitting.
             ViewerEvent::Unseen | ViewerEvent::Seen => drop(stage.send(Cue::Glance(peer))),
             ViewerEvent::Broken(_) => drop(stage.send(Cue::Unreadable(peer))),

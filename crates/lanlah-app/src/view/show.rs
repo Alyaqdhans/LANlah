@@ -221,7 +221,16 @@ fn arriving(app: &App, peer: PeerId) -> Facts {
     if let Some(wait) = wait.filter(|wait| !wait.is_zero()) {
         facts.push((Phrase::SoundWaits, time(wait)));
     }
+    facts.extend(gaps(figures.starts, figures.repairs));
     facts
+}
+
+/// How often a show had to begin anew, and how often it went on from an older picture.
+fn gaps(starts: u32, repairs: u32) -> [(Phrase, String); 2] {
+    [
+        (Phrase::NewStarts, i18n::number(starts.into())),
+        (Phrase::Repairs, i18n::number(repairs.into())),
+    ]
 }
 
 /// How the pictures of the user are made. Whoever has less room than the others gets their own.
@@ -244,7 +253,7 @@ fn making(app: &App) -> Vec<(Option<Phrase>, Facts)> {
             &megabits(making.bits),
             &megabits(making.most),
         );
-        let facts = vec![
+        let mut facts = vec![
             (Phrase::PictureFormat, i18n::isolate(making.format.name())),
             (Phrase::EncodedBy, maker(app, &making.maker)),
             (Phrase::PictureSize, dimensions(making.size)),
@@ -255,6 +264,7 @@ fn making(app: &App) -> Vec<(Option<Phrase>, Facts)> {
             (Phrase::PictureSpeed, speed),
             (Phrase::EncodingTime, time(making.encoding)),
         ];
+        facts.extend(gaps(making.starts, making.repairs));
         ((!is_shared).then_some(title), facts)
     });
     std::iter::once((None, vec![viewers]))

@@ -26,11 +26,64 @@ const STAY_MOST: Duration = Duration::from_secs(120);
 /// this share of the bits at most, and all of them together take this share of the line.
 const LIGHTER: f64 = 0.6;
 const ASIDE: f64 = 0.25;
-/// Fresh starts are large, so there is some time between them.
+/// Fresh starts are large, so there is some time between them. Pictures that build on an older
+/// one are small.
 const FRESH: Duration = Duration::from_millis(300);
+const REPAIRED: Duration = Duration::from_millis(100);
+/// How many older pictures somebody can name who has missed something.
+pub const REMAINS: usize = 8;
 /// How long they wait until it is known how much fits through the line, if whole pictures may be
 /// too much. Otherwise the first one would fill it at once.
 const CURIOUS: Duration = Duration::from_millis(400);
+
+/// What the next picture has to build on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fresh {
+    /// On the one before it, because nobody misses anything.
+    #[default]
+    No,
+    /// On nothing.
+    Start,
+    /// On one with any of these numbers. The newest one comes first.
+    Older([Option<u32>; REMAINS]),
+}
+
+impl Fresh {
+    /// What helps both somebody who needs this and somebody who needs something else.
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::No, need) | (need, Self::No) => need,
+            (Self::Start, _) | (_, Self::Start) => Self::Start,
+            (Self::Older(some), Self::Older(others)) => {
+                let some = some.into_iter().flatten();
+                Self::older(some.filter(|number| others.contains(&Some(*number))))
+            }
+        }
+    }
+
+    /// One of these pictures is enough. If there are none, only a start helps.
+    pub fn older(numbers: impl IntoIterator<Item = u32>) -> Self {
+        let mut have = [None; REMAINS];
+        let numbers = numbers.into_iter();
+        for (place, number) in have.iter_mut().zip(numbers) {
+            *place = Some(number);
+        }
+        if have[0].is_some() {
+            Self::Older(have)
+        } else {
+            Self::Start
+        }
+    }
+
+    /// Whether a picture helps that builds on another one, or on nothing.
+    fn is_met_by(self, base: Option<u32>) -> bool {
+        match self {
+            Self::No => true,
+            Self::Start => base.is_none(),
+            Self::Older(have) => base.is_none() || have.contains(&base),
+        }
+    }
+}
 
 /// Which pictures somebody gets.
 #[derive(Clone, Copy, Debug)]
@@ -39,8 +92,8 @@ pub struct Place {
     /// Since when they get pictures of this layer, and for how long at least.
     since: Instant,
     stay: Duration,
-    /// Whether they cannot do anything with a picture that builds on others.
-    needs_start: bool,
+    /// What they need before they can make use of other pictures.
+    needs: Fresh,
 }
 
 impl Place {
@@ -51,13 +104,33 @@ impl Place {
             layer: 0,
             since: now,
             stay: STAY,
-            needs_start: true,
+            needs: Fresh::Start,
         }
     }
 
     /// They have missed pictures, and only one that builds on no other helps.
     pub const fn restart(&mut self) {
-        self.needs_start = true;
+        self.needs = Fresh::Start;
+    }
+
+    /// They have missed pictures of a layer, but still have some older ones, the newest one
+    /// first. One that builds on any of those is enough.
+    pub fn repair(&mut self, layer: usize, have: impl IntoIterator<Item = u32>) {
+        if layer == self.layer && self.needs != Fresh::Start {
+            self.needs = Fresh::older(have);
+        }
+    }
+
+    /// Whether they have missed something, so whatever still waits for them is of no use.
+    #[must_use]
+    pub fn is_waiting(&self) -> bool {
+        self.needs != Fresh::No
+    }
+
+    /// Since when they get pictures of their layer.
+    #[must_use]
+    pub const fn since(&self) -> Instant {
+        self.since
     }
 
     /// From now on they get the pictures of another layer.
@@ -80,11 +153,13 @@ impl Place {
         self.layer
     }
 
-    /// Whether a picture is for them. `is_start` says that it does not build on
-    /// any other. When it is for them, they are expected to get it.
-    pub fn takes(&mut self, layer: usize, is_start: bool) -> bool {
-        let takes = self.layer == layer && (is_start || !self.needs_start);
-        self.needs_start &= !takes;
+    /// Whether a picture is for them that builds on the one with the number `base`, or on
+    /// nothing. When it is for them, they are expected to get it.
+    pub fn takes(&mut self, layer: usize, base: Option<u32>) -> bool {
+        let takes = self.layer == layer && self.needs.is_met_by(base);
+        if takes {
+            self.needs = Fresh::No;
+        }
         takes
     }
 }
@@ -94,8 +169,8 @@ impl Place {
 pub struct Cut {
     /// Bits per second.
     pub bits: f64,
-    /// Whether the next picture may not build on any other.
-    pub is_start: bool,
+    /// What the next picture has to build on.
+    pub fresh: Fresh,
 }
 
 /// In which way somebody gets their pictures.
@@ -120,13 +195,16 @@ pub struct Seat<'a, K> {
     pub view: View,
     /// In which way they get their pictures.
     pub part: Part<K>,
+    /// Whether anything gets to them. As long as nothing does, nobody makes a picture only
+    /// because they need it, which all others would get as well.
+    pub is_there: bool,
 }
 
 /// Decides which pictures everybody who watches a stream gets. People are known by their `K`.
 #[derive(Clone, Debug)]
 pub struct Director<K> {
     pilots: [Pilot; LAYERS],
-    /// When a layer got a fresh start.
+    /// When a layer got something fresh at last.
     fresh: [Option<Instant>; LAYERS],
     crew: Crew<K>,
     /// Since when it would be of use to know how much fits through the line.
@@ -166,7 +244,7 @@ impl<K: Copy + Ord> Director<K> {
             .min(most / 8.0);
         for seat in everybody.iter_mut() {
             let place = &mut *seat.place;
-            if seat.view.is_hopeless() {
+            if seat.view.is_hopeless() && place.needs == Fresh::No {
                 place.restart();
             }
             let has_pieces =
@@ -229,13 +307,9 @@ impl<K: Copy + Ord> Director<K> {
                 self.pilots[layer] = Pilot::default();
                 return None;
             }
-            let is_recent = |time| now.saturating_duration_since(time) <= FRESH;
-            let is_start = !is_early
-                && watching.clone().any(|seat| seat.place.needs_start)
-                && !self.fresh[layer].is_some_and(is_recent);
-            if is_start {
-                self.fresh[layer] = Some(now);
-            }
+            let there = watching.clone().filter(|seat| seat.is_there && !is_early);
+            let needs = there.map(|seat| seat.place.needs);
+            let fresh = self.refresh(now, layer, needs.fold(Fresh::No, Fresh::and));
             let has_pieces = |seat: &&Seat<'_, K>| {
                 layer == 0 && is_sharing && self.crew.circle().contains(&seat.who)
             };
@@ -249,9 +323,24 @@ impl<K: Copy + Ord> Director<K> {
             };
             Some(Cut {
                 bits: self.pilots[layer].steer(now, views, most.min(limit)),
-                is_start,
+                fresh,
             })
         })
+    }
+
+    /// Somebody who gets a layer `needs` something. Returns that if it is time for it.
+    fn refresh(&mut self, now: Instant, layer: usize, needs: Fresh) -> Fresh {
+        let pause = match needs {
+            Fresh::No => return needs,
+            Fresh::Start => FRESH,
+            Fresh::Older(_) => REPAIRED,
+        };
+        let is_recent = |time| now.saturating_duration_since(time) <= pause;
+        if self.fresh[layer].is_some_and(is_recent) {
+            return Fresh::No;
+        }
+        self.fresh[layer] = Some(now);
+        needs
     }
 
     /// Everybody who gets the pictures of the first layer in pieces, as soon as whole ones are
@@ -334,29 +423,80 @@ mod tests {
         let now = Instant::now();
         let mut director = Director::default();
         let mut place = Place::new(now);
-        assert!(!place.takes(0, false));
-        assert!(!place.takes(1, true));
-        let mut direct = |now, place: &mut Place| {
+        assert!(!place.takes(0, Some(7)));
+        assert!(!place.takes(1, None));
+        let mut direct = |now, place: &mut Place, is_there| {
             let seat = Seat {
                 who: 1,
+                is_there,
                 place,
                 view: view(50.0),
                 part: Part::Whole,
             };
             director.direct(now, None, &mut [seat], 10e6)
         };
-        let cuts = direct(now, &mut place);
-        assert!(cuts[0].is_some_and(|cut| cut.is_start));
+        let cuts = direct(now, &mut place, true);
+        assert!(cuts[0].is_some_and(|cut| cut.fresh == Fresh::Start));
         assert_eq!(cuts[1], None);
-        assert!(place.takes(0, true));
-        assert!(place.takes(0, false));
+        assert!(place.takes(0, None));
+        assert!(place.takes(0, Some(8)));
         // There is some time between two fresh starts.
         place.restart();
         let soon = now + FRESH / 3;
-        let cuts = direct(soon, &mut place);
-        assert!(cuts[0].is_some_and(|cut| !cut.is_start));
+        let cuts = direct(soon, &mut place, true);
+        assert!(cuts[0].is_some_and(|cut| cut.fresh == Fresh::No));
+        // It is of no use for somebody whom nothing reaches.
         let later = now + 2 * FRESH;
-        let cuts = direct(later, &mut place);
-        assert!(cuts[0].is_some_and(|cut| cut.is_start));
+        let cuts = direct(later, &mut place, false);
+        assert!(cuts[0].is_some_and(|cut| cut.fresh == Fresh::No));
+        let cuts = direct(later, &mut place, true);
+        assert!(cuts[0].is_some_and(|cut| cut.fresh == Fresh::Start));
+    }
+
+    #[test]
+    fn one_picture_helps_everybody_who_has_missed_something() {
+        let now = Instant::now();
+        let mut places = [Place::new(now); 3];
+        for place in &mut places {
+            assert!(place.takes(0, None));
+        }
+        let mut director = Director::default();
+        let mut direct = |now, places: &mut [Place; 3]| {
+            let seats = places.iter_mut().enumerate();
+            let seats = seats.map(|(who, place)| Seat {
+                who,
+                is_there: true,
+                place,
+                view: view(50.0),
+                part: Part::Whole,
+            });
+            let cuts = director.direct(now, None, &mut seats.collect::<Vec<_>>(), 10e6);
+            cuts[0].expect("somebody watches").fresh
+        };
+        assert_eq!(direct(now, &mut places), Fresh::No);
+        // They have missed different things.
+        places[0].repair(0, [40, 28, 16]);
+        places[2].repair(0, [28, 16, 4]);
+        // What belongs to another layer is of no use.
+        places[1].repair(1, [3]);
+        let Fresh::Older(numbers) = direct(now, &mut places) else {
+            panic!("nobody needs a start");
+        };
+        assert_eq!(numbers[..3], [Some(28), Some(16), None]);
+        // Until it comes, others are of no use for them.
+        assert!(!places[0].takes(0, Some(50)) && places[1].takes(0, Some(50)));
+        for place in &mut places {
+            assert!(place.takes(0, Some(28)) && place.takes(0, Some(51)));
+        }
+        // Not everybody has the same.
+        let later = now + 2 * REPAIRED;
+        places[0].repair(0, [40]);
+        places[2].repair(0, [28]);
+        assert_eq!(direct(later, &mut places), Fresh::No);
+        assert_eq!(direct(now + 2 * FRESH, &mut places), Fresh::Start);
+        // Whoever needs a start does not change their mind.
+        places[1].restart();
+        places[1].repair(0, [28]);
+        assert!(!places[1].takes(0, Some(28)) && places[1].takes(0, None));
     }
 }
