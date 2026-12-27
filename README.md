@@ -167,7 +167,7 @@ LANlah takes the short way.
 
 ### Stay out of the way
 
-- The installer has 16 MB. While nothing happens, LANlah uses no processor time.
+- The installer has 19 MB. While nothing happens, LANlah uses no processor time.
 - One program, no browser inside, no service in the background, nothing that reports home.
 - It asks nobody on the internet for anything, unless you let it look for new versions.
 
@@ -546,7 +546,7 @@ Files pay little for that: in the third situation, they arrive with 67 Mbit/s in
 
 | What | How much |
 |---|---|
-| Installer | 16 MB |
+| Installer | 19 MB |
 | Processor while nothing happens | 0 % |
 | Processor in a voice | 13 % of one core, and 22 % when every noise is removed |
 | Processor while watching a screen as well | 17 % of one core, and 26 % when every noise is removed |
