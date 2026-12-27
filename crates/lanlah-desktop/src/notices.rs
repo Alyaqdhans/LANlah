@@ -105,6 +105,17 @@ impl fmt::Debug for Herald {
     }
 }
 
+/// Removes what is still shown, and takes back the introduction. Only Windows remembers that.
+#[cfg_attr(
+    not(windows),
+    expect(clippy::unnecessary_wraps, reason = "it can fail elsewhere")
+)]
+pub(crate) fn forget() -> io::Result<()> {
+    #[cfg(windows)]
+    system::forget()?;
+    Ok(())
+}
+
 impl Herald {
     /// Introduces LANlah to the system. The icon is a PNG file that has to stay where it is.
     /// `answered` is called from any thread.

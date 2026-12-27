@@ -35,13 +35,29 @@ const FIELD: &str = "reply";
 /// Between the parts of what comes back from a notification.
 const GAP: char = '\u{1f}';
 
+/// Where that is written down.
+fn entry() -> String {
+    format!(r"Software\Classes\AppUserModelId\{NAME}")
+}
+
 /// Writes down who LANlah is.
 fn introduce(icon: &Path) -> io::Result<()> {
-    let key = format!(r"Software\Classes\AppUserModelId\{NAME}");
+    let key = entry();
     let icon = icon.display().to_string();
     registry::set_text(&key, Some("DisplayName"), "LANlah")?;
     registry::set_text(&key, Some("IconUri"), &icon)?;
     registry::set_text(&key, Some("CustomActivator"), &format!("{{{CALLBACK:?}}}"))
+}
+
+/// Removes what is still shown, and what is written down.
+pub(super) fn forget() -> io::Result<()> {
+    let history = ToastNotificationManager::History();
+    let cleared = history.and_then(|history| history.ClearWithId(&HSTRING::from(NAME)));
+    if let Err(error) = cleared {
+        // Windows does not know anything about LANlah, or there is nobody to show anything to.
+        tracing::debug!(%error, "there are no notices to remove");
+    }
+    registry::remove_all(&entry())
 }
 
 /// What comes back when somebody presses something. It cannot contain control characters,

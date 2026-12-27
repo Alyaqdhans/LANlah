@@ -82,8 +82,7 @@ pub enum Touch {
     Choice(u32, Token),
     /// There is a place for it, or not any more. That is only told on Linux.
     Place(bool),
-    /// They want to quit. That is only told by [`watch_dock`](crate::watch_dock) on macOS.
-    #[cfg(target_os = "macos")]
+    /// They want to quit. The icon itself never says that, but the one in the Dock of macOS does.
     Quit,
 }
 

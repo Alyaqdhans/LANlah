@@ -6,6 +6,7 @@
 mod activation;
 mod autostart;
 mod badge;
+mod curfew;
 #[cfg(target_os = "linux")]
 mod daylight;
 #[cfg(target_os = "macos")]
@@ -24,6 +25,7 @@ mod tray;
 pub use crate::activation::activate;
 pub use crate::autostart::Autostart;
 pub use crate::badge::wear;
+pub use crate::curfew::{Curfew, come_back};
 #[cfg(target_os = "linux")]
 pub use crate::daylight::daylight;
 #[cfg(target_os = "macos")]
@@ -40,6 +42,17 @@ pub use crate::tray::{Face, Item, Picture, Touch, Tray};
 /// What a desktop gives to whoever may bring a window to the front. Only some of them do, and
 /// the others do not need it.
 pub type Token = Option<String>;
+
+/// Takes back what this program has told the system: that it starts together with the computer,
+/// and, on Windows, whose notifications these are. That is for whoever removes it.
+///
+/// # Errors
+///
+/// Fails when the system does not allow it.
+pub fn unregister() -> std::io::Result<()> {
+    let withdrawn = Autostart::new([""; 0]).and_then(|autostart| autostart.withdraw());
+    notices::forget().and(withdrawn)
+}
 
 /// Text inside of XML. Whatever cannot be there is left out.
 #[cfg_attr(

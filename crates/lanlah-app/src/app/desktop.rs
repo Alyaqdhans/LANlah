@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use iced::futures::stream;
 use iced::window::{self, Mode};
 use iced::{Size, Task};
-use lanlah_desktop::{Autostart, Face, Item, Picture, Placement, Shade, Token, Touch, Tray};
+use lanlah_desktop::{
+    Autostart, Curfew, Face, Item, Picture, Placement, Shade, Token, Touch, Tray,
+};
 use lanlah_engine::settings::Theme;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::ConversationId;
@@ -212,12 +214,21 @@ pub(crate) struct State {
     watches_dock: bool,
     /// What was open when the window was closed.
     left: Option<ConversationId>,
+    /// Whether the window opens when somebody has updated LANlah.
+    comes_back: Option<bool>,
+    /// Hears when it is time to go. The system waits for as long as this exists.
+    _curfew: Option<Curfew>,
 }
 
 impl State {
     /// Also returns what somebody does with the icon.
     pub(super) fn new(has_window: bool) -> (Self, UnboundedReceiver<Touch>) {
         let (touches, list) = mpsc::unbounded_channel();
+        let ask = touches.clone();
+        let curfew = Curfew::new(move || {
+            // Nobody listens any more while quitting.
+            let _ = ask.send(Touch::Quit);
+        });
         let this = Self {
             has_window,
             has_place: false,
@@ -229,6 +240,10 @@ impl State {
             #[cfg(target_os = "macos")]
             watches_dock: false,
             left: None,
+            comes_back: None,
+            _curfew: curfew
+                .inspect_err(|error| tracing::warn!(%error, "nobody says when it is time to go"))
+                .ok(),
         };
         (this, list)
     }
@@ -488,8 +503,10 @@ impl App {
                 self.desktop.has_place = is_there;
                 Task::none()
             }
-            #[cfg(target_os = "macos")]
-            Touch::Quit => self.quit(),
+            Touch::Quit => {
+                tracing::info!("it is time to go");
+                self.quit()
+            }
             _ => Task::none(),
         }
     }
@@ -578,6 +595,15 @@ impl App {
             self.tell_that_it_stays();
         }
         closed
+    }
+
+    /// Whoever replaces the program with a newer one can start it again just as it was.
+    pub(super) fn follow_window(&mut self) {
+        let has_window = self.desktop.has_window;
+        if self.desktop.comes_back != Some(has_window) {
+            self.desktop.comes_back = Some(has_window);
+            lanlah_desktop::come_back(&self.options.at_start(!has_window));
+        }
     }
 
     /// Brings the window to the front, and opens it if there is none. Some desktops only allow

@@ -7,6 +7,9 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+pub(crate) use system::command;
+
 /// A program that can start together with the computer. More precisely, it starts as soon as
 /// the user has signed in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +73,25 @@ impl Autostart {
         }
         Ok(())
     }
+
+    /// This program is about to be removed, so it does not start together with the computer any
+    /// more. Another copy that does so instead is left alone.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the system does not allow it.
+    pub fn withdraw(&self) -> io::Result<()> {
+        // Not everybody writes a path in the same way.
+        let real = |program: &Path| program.canonicalize().ok();
+        let is_other = |program: PathBuf| {
+            let program = real(&program);
+            program.is_some() && program != real(&self.program)
+        };
+        if self.place.program().is_some_and(is_other) {
+            return Ok(());
+        }
+        self.set(false)
+    }
 }
 
 /// The text between the first two quotation marks, or up to the first space without any.
@@ -123,6 +145,12 @@ mod system {
         quoted
     }
 
+    /// All arguments of a program on one line.
+    pub(crate) fn command(arguments: &[OsString]) -> String {
+        let arguments = arguments.iter().map(|text| quoted(&text.to_string_lossy()));
+        arguments.collect::<Vec<_>>().join(" ")
+    }
+
     impl Place {
         #[expect(clippy::unnecessary_wraps, reason = "it can fail elsewhere")]
         pub(super) fn usual() -> io::Result<Self> {
@@ -148,12 +176,8 @@ mod system {
         pub(super) fn add(&self, program: &Path, arguments: &[OsString]) -> io::Result<()> {
             // The path is always in quotation marks. Otherwise, Windows would try
             // `C:\Program.exe` first.
-            let mut command = format!("\"{}\"", program.display());
-            for argument in arguments {
-                command.push(' ');
-                command.push_str(&quoted(&argument.to_string_lossy()));
-            }
-            registry::set_text(&self.run, Some(&self.name), &command)?;
+            let command = format!("\"{}\" {}", program.display(), command(arguments));
+            registry::set_text(&self.run, Some(&self.name), command.trim_end())?;
             // Whoever switches it on here does not want it to be off there.
             registry::remove(&self.approved, &self.name)
         }
@@ -167,7 +191,8 @@ mod system {
     #[cfg(test)]
     pub(super) mod tests {
         use super::*;
-        use crate::registry::tests::{remove_all, set_bytes};
+        use crate::registry::remove_all;
+        use crate::registry::tests::set_bytes;
 
         /// A place that nobody looks at, which goes away at the end.
         pub(in super::super) struct Aside(String);
@@ -186,7 +211,7 @@ mod system {
 
         impl Drop for Aside {
             fn drop(&mut self) {
-                remove_all(&self.0);
+                remove_all(&self.0).unwrap();
             }
         }
 
@@ -197,6 +222,9 @@ mod system {
             assert_eq!(quoted(r"D:\my data\"), r#""D:\my data\\""#);
             assert_eq!(quoted(r#"a\"b"#), r#""a\\\"b""#);
             assert_eq!(quoted(""), "\"\"");
+            let arguments = ["--hidden", "--data", r"D:\my data"].map(OsString::from);
+            assert_eq!(command(&arguments), r#"--hidden --data "D:\my data""#);
+            assert_eq!(command(&[]), "");
         }
 
         #[test]
@@ -470,6 +498,28 @@ mod tests {
         now.set(false).unwrap();
         now.follow().unwrap();
         assert!(!now.is_on());
+    }
+
+    #[test]
+    fn whoever_is_removed_does_not_start_any_more() {
+        let (_aside, place) = aside("removed");
+        let folder = tempfile::tempdir().unwrap();
+        let (one, other) = (folder.path().join("one"), folder.path().join("other"));
+        std::fs::write(&one, "").unwrap();
+        std::fs::write(&other, "").unwrap();
+        autostart(&other, &place).set(true).unwrap();
+        let removed = autostart(&one, &place);
+        removed.withdraw().unwrap();
+        assert!(removed.is_on(), "the user wants another copy to start");
+        removed.set(true).unwrap();
+        removed.withdraw().unwrap();
+        assert!(!removed.is_on());
+        // Nobody can start what is not there.
+        autostart(&other, &place).set(true).unwrap();
+        std::fs::remove_file(&other).unwrap();
+        removed.withdraw().unwrap();
+        assert!(!removed.is_on());
+        removed.withdraw().unwrap();
     }
 
     #[test]

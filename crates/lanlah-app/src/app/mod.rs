@@ -688,6 +688,7 @@ impl App {
         self.mark_read();
         self.follow_details();
         self.show_icon();
+        self.follow_window();
         self.follow_notices();
         self.follow_keys();
         let dyed = self.follow_shade();

@@ -5,8 +5,8 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows_sys::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
-    RegSetKeyValueW,
+    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW,
+    RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
 };
 
 /// The longest text that is read, in units of UTF-16. Commands are not longer than this.
@@ -99,10 +99,16 @@ pub(crate) fn remove(key: &str, name: &str) -> io::Result<()> {
     })
 }
 
-/// Only for tests, which write what usually others do, and leave nothing behind.
+/// Removes a key and everything below it.
+pub(crate) fn remove_all(key: &str) -> io::Result<()> {
+    // SAFETY: The text ends with a zero.
+    forgive(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(key).as_ptr()) })
+}
+
+/// Only for tests, which write what usually others do.
 #[cfg(test)]
 pub(crate) mod tests {
-    use windows_sys::Win32::System::Registry::{REG_BINARY, RegDeleteTreeW};
+    use windows_sys::Win32::System::Registry::REG_BINARY;
 
     use super::*;
 
@@ -121,12 +127,6 @@ pub(crate) mod tests {
         check(code).unwrap();
     }
 
-    /// Removes a key and everything below it.
-    pub(crate) fn remove_all(key: &str) {
-        // SAFETY: The text ends with a zero.
-        forgive(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(key).as_ptr()) }).unwrap();
-    }
-
     #[test]
     fn values_come_and_go() {
         let key = format!(r"Software\LANlah test values {}", std::process::id());
@@ -141,7 +141,8 @@ pub(crate) mod tests {
         assert_eq!(first_byte(&key, "a"), None, "it is a text");
         remove(&key, "a").unwrap();
         assert_eq!(text(&key, "a"), None);
-        remove_all(&key);
+        remove_all(&key).unwrap();
         assert_eq!(text(&key, ""), None);
+        remove_all(&key).unwrap();
     }
 }

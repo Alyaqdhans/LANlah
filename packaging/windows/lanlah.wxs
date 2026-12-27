@@ -6,6 +6,8 @@
   It installs for everybody on the computer without asking anything, which needs the
   rights of an administrator, and opens the firewall for LANlah. Whoever wants to
   choose, or has no such rights, takes the setup.
+
+  Windows ends a LANlah that runs before it touches its files. LANlah knows that question.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
      xmlns:fire="http://schemas.microsoft.com/wix/FirewallExtension">
@@ -68,6 +70,13 @@
         </Component>
       </Directory>
     </Directory>
+
+    <!-- Takes back what LANlah has told Windows, for the user who removes it. -->
+    <CustomAction Id="Unregister" FileKey="Program" ExeCommand="--unregister"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="Unregister" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
 
     <Feature Id="Everything" Title="LANlah" Level="1">
       <ComponentRef Id="Program" />

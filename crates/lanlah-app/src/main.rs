@@ -39,6 +39,12 @@ const SMALLEST: Size = Size::new(420.0, 480.0);
 fn main() -> ExitCode {
     let options = match Request::parse(std::env::args_os().skip(1)) {
         Ok(Request::Run(options)) => options,
+        Ok(Request::Unregister) => {
+            return match lanlah_desktop::unregister() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => answer(&error.to_string(), ExitCode::FAILURE),
+            };
+        }
         Ok(Request::Version) => return answer(&format!("lanlah {VERSION}"), ExitCode::SUCCESS),
         Ok(Request::Help) => return answer(HELP, ExitCode::SUCCESS),
         Err(error) => return answer(&format!("{error}\n\n{HELP}"), ExitCode::from(2)),
