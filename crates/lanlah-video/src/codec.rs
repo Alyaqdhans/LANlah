@@ -60,6 +60,9 @@ pub(crate) struct Recipe {
     pub(crate) bits: u32,
     pub(crate) content: Content,
     pub(crate) by: EncodedBy,
+    /// Whether every second picture should be one on which no other builds. Graphics adapters
+    /// always do that if they can.
+    pub(crate) has_spares: bool,
 }
 
 /// What a picture builds on.
@@ -68,7 +71,7 @@ pub(crate) enum Base {
     /// Nothing, so anybody can begin with it.
     #[default]
     Nothing,
-    /// The one before it.
+    /// The last one that was not spare.
     Last,
     /// An older one that was kept, and that was taken at this time.
     Kept(u64),
@@ -84,6 +87,8 @@ pub(crate) struct Encoded {
     pub(crate) data: Bytes,
     /// What it builds on.
     pub(crate) base: Base,
+    /// Whether no other builds on it.
+    pub(crate) is_spare: bool,
     /// When everything was taken that the encoder keeps from now on.
     pub(crate) kept: [Option<u64>; KEPT],
     /// The time that was given with the picture.
@@ -177,6 +182,9 @@ pub(crate) fn decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     }
 }
 
+/// Whether LANlah knows how to encode with a graphics adapter on this system.
+pub(crate) const HAS_ADAPTERS: bool = cfg!(any(windows, target_os = "macos"));
+
 /// Whether the graphics adapter should do this instead of the processor.
 pub(crate) const fn needs_help(recipe: Recipe, formats: Formats) -> bool {
     let is_wanted = match recipe.by {
@@ -248,7 +256,7 @@ mod tests {
 
     use super::*;
     use crate::convert::{Converter, Tables};
-    use crate::scenery::Scenery;
+    use crate::scenery::{Scene, Scenery};
 
     type Shelf = Arc<Mutex<Vec<Encoded>>>;
 
@@ -286,6 +294,7 @@ mod tests {
             bits,
             content,
             by: EncodedBy::default(),
+            has_spares: false,
         };
         encoder(recipe, Formats::default().with(format), has_help, outlet)
     }
@@ -458,10 +467,48 @@ mod tests {
     }
 
     #[test]
+    fn anybody_can_do_without_spare_pictures() {
+        let size = Size::new(960, 540);
+        for (content, format, has_help) in ways() {
+            let (outlet, shelf) = outlet();
+            let recipe = Recipe {
+                size,
+                full: size,
+                rate: 60,
+                bits: 3_000_000,
+                content,
+                by: EncodedBy::default(),
+                has_spares: true,
+            };
+            let formats = Formats::default().with(format);
+            let mut encoder = encoder(recipe, formats, has_help, outlet).unwrap();
+            let [mut all, mut some] = [(); 2].map(|()| decoder(format).unwrap());
+            let mut scenery = Scenery::of(Scene {
+                has_storm: true,
+                ..Scene::default()
+            });
+            let mut bytes = [0; 2];
+            for number in 0..90 {
+                let picture = scenery.paint(number, number as f32 / 60.0);
+                let time = u64::from(number) * 16_667;
+                encoder.encode(image(picture), time, Base::Last).unwrap();
+                let result = next(&shelf);
+                bytes[usize::from(result.is_spare)] += result.data.len();
+                let shown = all.decode(&result.data, Some(size)).unwrap();
+                if !result.is_spare {
+                    let without = some.decode(&result.data, Some(size)).unwrap();
+                    assert!(shown.is_some() && shown == without, "{format:?}, {number}");
+                }
+                assert!(has_help || result.is_spare == (number % 2 == 1), "{number}");
+            }
+            let share = 100 * bytes[1] / (bytes[0] + bytes[1]);
+            println!("{content:?} {format:?}, by an adapter: {has_help}, {share} % are spare");
+        }
+    }
+
+    #[test]
     fn a_show_goes_on_in_another_size() {
-        // The squares of the number must not be as large as the blocks of the encoder. When two
-        // of them trade their colours, it takes that for no change at all.
-        let full = Size::new(960, 540);
+        let full = Size::new(1280, 720);
         let recipe = |width: u32, rate| Recipe {
             size: full.within(Size::new(width, 9999)),
             full,
@@ -469,19 +516,20 @@ mod tests {
             bits: 2_000_000,
             content: Content::Lively,
             by: EncodedBy::Processor,
+            has_spares: false,
         };
         let (outlet, shelf) = outlet();
-        let mut encoder = encoder(recipe(960, 30), known_formats(), false, outlet).unwrap();
+        let mut encoder = encoder(recipe(1280, 30), known_formats(), false, outlet).unwrap();
         let mut decoder = decoder(Format::Av1).unwrap();
         let mut scenery = Scenery::new(0, true);
         let mut number = 0_u32;
         for (width, rate) in [
+            (1280, 30),
             (960, 30),
-            (720, 30),
-            (480, 15),
-            (240, 60),
-            (360, 60),
-            (960, 30),
+            (640, 15),
+            (320, 60),
+            (480, 60),
+            (1280, 30),
         ] {
             let recipe = recipe(width, rate);
             assert!(encoder.adapt(recipe).unwrap(), "{width}");
@@ -512,7 +560,7 @@ mod tests {
         // Nobody has room for more than there was in the beginning.
         let larger = Recipe {
             size: Size::new(1920, 1080),
-            ..recipe(960, 30)
+            ..recipe(1280, 30)
         };
         assert!(!encoder.adapt(larger).unwrap());
     }

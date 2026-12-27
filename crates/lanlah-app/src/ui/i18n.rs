@@ -518,6 +518,7 @@ phrases! {
     LateBy: "Later than the fastest one", "التأخر عن أسرع صورة";
     SoundWaits: "The sound waits for the pictures", "انتظار الصوت للصور";
     Behind: "Behind altogether", "التأخر الإجمالي";
+    LeftOut: "Left out, because there is no room for all", "صور متروكة لضيق السعة";
     NewStarts: "New starts", "بدايات جديدة";
     Repairs: "Repairs with an older picture", "إصلاحات بصورة أقدم";
     LayerGood: "For everybody with enough room", "لمن لديه سعة كافية";
@@ -529,6 +530,7 @@ phrases! {
     PassingFromHint: "The share of the pictures that comes from them", "حصة الصور التي تصل منه";
     HandsOn: "Hands on {a}", "يمرّر {a}";
     GetsFromOthers: "gets it from the others", "يصله من الآخرين";
+    DoesWithout: "Has no room for {a} of the pictures", "لا يتسع اتصاله لـ {a} من الصور";
     OthersSend: "The others send", "يرسل الآخرون";
     YouHandOn: "You hand on", "تمرّر أنت";
     YourLine: "Your connection can send", "يستطيع اتصالك إرسال";

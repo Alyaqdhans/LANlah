@@ -20,16 +20,17 @@ use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonQualityVsSpeed, CODECAPI_AVEncCommonRateControlMode,
     CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize,
     CODECAPI_AVEncVideoForceKeyFrame, CODECAPI_AVEncVideoMaxNumRefFrame, CODECAPI_AVEncVideoMinQP,
-    CODECAPI_AVLowLatencyMode, ICodecAPI, IMFMediaEventGenerator, IMFMediaType, IMFSample,
-    IMFShutdown, IMFTransform, MEError, METransformDrainComplete, METransformHaveOutput,
-    METransformNeedInput, MF_E_TRANSFORM_STREAM_CHANGE, MF_EVENT_TYPE, MF_LOW_LATENCY,
-    MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE,
-    MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_VIDEO_PROFILE,
-    MF_TRANSFORM_ASYNC_UNLOCK, MFSampleExtension_CleanPoint, MFT_MESSAGE_COMMAND_DRAIN,
-    MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_END_OF_STREAM,
-    MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_DATA_BUFFER,
-    MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_NV12,
-    MFVideoInterlace_Progressive, eAVEncAV1VProfile_Main_420_8, eAVEncCommonRateControlMode_CBR,
+    CODECAPI_AVEncVideoTemporalLayerCount, CODECAPI_AVLowLatencyMode, ICodecAPI,
+    IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFShutdown, IMFTransform, MEError,
+    METransformDrainComplete, METransformHaveOutput, METransformNeedInput,
+    MF_E_TRANSFORM_STREAM_CHANGE, MF_EVENT_TYPE, MF_LOW_LATENCY, MF_MT_AVG_BITRATE,
+    MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MPEG_SEQUENCE_HEADER,
+    MF_MT_PIXEL_ASPECT_RATIO, MF_MT_VIDEO_PROFILE, MF_TRANSFORM_ASYNC_UNLOCK,
+    MFSampleExtension_CleanPoint, MFT_MESSAGE_COMMAND_DRAIN, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_MESSAGE_NOTIFY_START_OF_STREAM,
+    MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES,
+    MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
+    eAVEncAV1VProfile_Main_420_8, eAVEncCommonRateControlMode_CBR,
     eAVEncCommonRateControlMode_PeakConstrainedVBR, eAVEncCommonRateControlMode_UnconstrainedVBR,
     eAVEncH264VProfile_Base, eAVEncH264VProfile_High, eAVEncH264VProfile_Main,
     eAVEncH265VProfile_Main_420_8,
@@ -44,6 +45,7 @@ use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, V
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 use crate::picture::Size;
+use crate::units;
 
 /// Pictures that can be with the encoder at the same time.
 const PICTURES: usize = 4;
@@ -196,6 +198,9 @@ fn tune(api: &ICodecAPI, recipe: Recipe) {
     set("order", &CODECAPI_AVEncMPVDefaultBPictureCount, number(0));
     set("references", &CODECAPI_AVEncVideoMaxNumRefFrame, number(1));
     set("speed", &CODECAPI_AVEncCommonQualityVsSpeed, number(33));
+    // Then nothing builds on every second picture, and whoever has less room than others can do
+    // without those. That costs next to nothing.
+    set("layers", &CODECAPI_AVEncVideoTemporalLayerCount, number(2));
 }
 
 /// Says what goes in and what comes out.
@@ -336,10 +341,12 @@ impl Exit {
                 data.to_vec()
             }
         })?;
+        let is_spare = !is_start && units::is_spare(self.format, units::units(&data));
         (self.outlet)(Encoded {
             format: self.format,
             data: data.into(),
             base: if is_start { Base::Nothing } else { Base::Last },
+            is_spare,
             kept: [None; KEPT],
             time: (time / 10) as u64,
             size: self.size,

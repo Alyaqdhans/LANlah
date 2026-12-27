@@ -12,9 +12,11 @@ const PICTURE: u8 = 1;
 /// picture this one builds.
 pub(crate) const LENGTH: usize = 28;
 const SHORT: usize = 24;
-/// Marks a picture that does not build on any other, and one that stays for a while.
+/// Marks a picture that does not build on any other, one that stays for a while, and one on which
+/// no other builds.
 const START: u8 = 1;
 const KEPT: u8 = 2;
+const SPARE: u8 = 4;
 
 /// How a picture is encoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +74,9 @@ pub struct Caption {
     /// Whether whoever shows it keeps it for a while. When somebody has missed something, the
     /// show can go on from there.
     pub is_kept: bool,
+    /// Whether no other picture builds on it, so anybody can do without it. The next one builds on
+    /// the last one that is not like that.
+    pub is_spare: bool,
     /// The size or quality it was made for. Going to another layer begins with
     /// a picture that builds on nothing.
     pub layer: u8,
@@ -93,8 +98,13 @@ impl Caption {
         data.put_u8(PICTURE);
         data.put_u8(self.codec as u8);
         data.put_u8(self.layer);
-        let start = if self.base.is_none() { START } else { 0 };
-        data.put_u8(start | if self.is_kept { KEPT } else { 0 });
+        let flags = [
+            (self.base.is_none(), START),
+            (self.is_kept, KEPT),
+            (self.is_spare, SPARE),
+        ];
+        let flags = flags.into_iter().filter(|(is_set, _)| *is_set);
+        data.put_u8(flags.map(|(_, flag)| flag).sum());
         data.put_u32_le(self.show);
         data.put_u32_le(self.number);
         data.put_u64_le(self.time);
@@ -122,6 +132,7 @@ impl Caption {
             layer,
             base: (flags & START == 0).then_some(base),
             is_kept: flags & KEPT != 0,
+            is_spare: flags & SPARE != 0,
             codec,
             show,
             number,
@@ -146,6 +157,7 @@ mod tests {
                 number: 7,
                 base: Some(3),
                 is_kept: true,
+                is_spare: false,
                 layer: 1,
                 time: 1 << 40,
                 width: 3840,
@@ -165,7 +177,14 @@ mod tests {
                 base: None,
                 ..caption
             };
-            assert_eq!(Caption::decode(start.encode()), Some(start));
+            let spare = Caption {
+                is_kept: false,
+                is_spare: true,
+                ..caption
+            };
+            for caption in [start, spare] {
+                assert_eq!(Caption::decode(caption.encode()), Some(caption));
+            }
         }
     }
 

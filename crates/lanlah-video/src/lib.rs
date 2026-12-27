@@ -18,7 +18,7 @@ mod pace;
 mod picture;
 mod scenery;
 mod studio;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod units;
 mod viewer;
 #[cfg(windows)]

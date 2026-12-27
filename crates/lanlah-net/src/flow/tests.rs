@@ -817,6 +817,51 @@ fn a_slow_viewer_does_not_spoil_it_for_others() {
     assert!(net.rate(streams[2]) > 2.5);
 }
 
+/// Two people watch, one of whom has a slow way down. Returns how it goes for both, and the
+/// megabits per second that they get.
+fn one_is_slow(kind: Kind, slow: f64) -> [(super::sim::Seen, f64); 2] {
+    let mut net = Net::new();
+    let line = Line::new(100.0, 100, 8000);
+    for down in [line, line, Line::new(slow, 100, 8000)] {
+        let (up, down) = (net.line(line), net.line(down));
+        net.host(up, down, Style::Steady);
+    }
+    let ways = net.meet(3);
+    net.say(&ways, Load::Voice);
+    net.run(SETTLE);
+    let streams = net.share(0, &[(1, kind), (2, kind)], 14.0);
+    net.run(SETTLE);
+    net.measure("one of two has a slow way down");
+    let mut seen = net.seen(0).into_iter();
+    let seen = streams
+        .iter()
+        .map(|stream| (seen.next().unwrap(), net.rate(*stream)));
+    let seen: Vec<_> = seen.collect();
+    seen.try_into().expect("there are two")
+}
+
+#[test]
+fn whoever_has_less_room_does_without_some_pictures() {
+    for slow in [6.0, 8.0, 10.0, 13.0] {
+        let [(_, before), (all, slowly)] = one_is_slow(Kind::Old, slow);
+        let [(best, good), (some, enough)] = one_is_slow(Kind::Near, slow);
+        println!("{slow} Mbit/s for the second of them");
+        println!(
+            "  everybody the same: {before:.1} and {slowly:.1} Mbit/s, {:.0} per second",
+            all.rate
+        );
+        println!(
+            "  one does without some: {good:.1} and {enough:.1} Mbit/s, {:.0} per second",
+            some.rate
+        );
+        assert!(good > 1.1 * before, "{good} after {before}");
+        assert!(enough > 0.85 * slowly, "{enough} after {slowly}");
+        assert!(best.rate > 57.0 && some.rate > 28.0, "{best:?} {some:?}");
+        // Nobody waits for much longer than before.
+        assert!(some.usual < all.usual + 40.0, "{some:?} {all:?}");
+    }
+}
+
 #[test]
 fn good_pictures_come_back() {
     let mut net = Net::new();

@@ -22,12 +22,12 @@ use objc2_core_video::{
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
-    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_DataRateLimits,
-    kVTCompressionPropertyKey_ExpectedFrameRate, kVTCompressionPropertyKey_MaxKeyFrameInterval,
-    kVTCompressionPropertyKey_ProfileLevel, kVTCompressionPropertyKey_RealTime,
-    kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix,
-    kVTEncodeFrameOptionKey_ForceKeyFrame, kVTProfileLevel_H264_High_AutoLevel,
-    kVTProfileLevel_HEVC_Main_AutoLevel,
+    kVTCompressionPropertyKey_BaseLayerFrameRate, kVTCompressionPropertyKey_ColorPrimaries,
+    kVTCompressionPropertyKey_DataRateLimits, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_MaxKeyFrameInterval, kVTCompressionPropertyKey_ProfileLevel,
+    kVTCompressionPropertyKey_RealTime, kVTCompressionPropertyKey_TransferFunction,
+    kVTCompressionPropertyKey_YCbCrMatrix, kVTEncodeFrameOptionKey_ForceKeyFrame,
+    kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
 
@@ -36,7 +36,7 @@ use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, V
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 use crate::picture::Size;
-use crate::units::{add_marked, measured_units};
+use crate::units::{add_marked, is_spare, measured_units};
 
 /// Pictures that can be with the encoder at the same time.
 const PICTURES: u32 = 4;
@@ -201,6 +201,12 @@ impl Inner {
                 (
                     kVTCompressionPropertyKey_YCbCrMatrix,
                     kCVImageBufferYCbCrMatrix_ITU_R_709_2.as_ref(),
+                ),
+                // Then nothing builds on every second picture, and whoever has less room than
+                // others can do without those.
+                (
+                    kVTCompressionPropertyKey_BaseLayerFrameRate,
+                    CFNumber::new_f64(f64::from(recipe.rate.max(2)) / 2.0).as_ref(),
                 ),
             ] {
                 if let Err(error) = inner.set(name, value) {
@@ -386,13 +392,15 @@ fn unpack(sample: &CMSampleBuffer, format: Format, size: Size) -> Result<Encoded
             add_marked(&mut data, set);
         }
     }
-    for unit in measured_units(&measured, head) {
+    let units = measured_units(&measured, head);
+    for unit in &units {
         add_marked(&mut data, unit);
     }
     Ok(Encoded {
         format,
         data: data.into(),
         base: if is_start { Base::Nothing } else { Base::Last },
+        is_spare: !is_start && is_spare(format, units),
         kept: [None; KEPT],
         time: time.value.max(0).cast_unsigned(),
         size,

@@ -38,6 +38,8 @@ const ANYTHING: u32 = 20_000_000;
 const NOTICEABLE: f32 = 0.06;
 /// How often the graphics adapter may fail before the processor does everything.
 const CHANCES: u32 = 3;
+/// With fewer pictures per second, nobody should do without any.
+const FLUENT: u32 = 20;
 
 /// What a layer has to look like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +50,9 @@ pub struct Order {
     pub room: Size,
     /// The formats that everybody who gets it can show.
     pub formats: Formats,
+    /// Whether somebody would like to do without every second picture. Some encoders make such
+    /// ones in any case.
+    pub has_spares: bool,
 }
 
 /// An encoded picture on its way to those who watch.
@@ -63,6 +68,8 @@ pub struct Shot {
     /// The numbers of the pictures on which [another one](Studio::repair) can still build from
     /// now on. If this one is among them, it stays for a while.
     pub kept: Vec<u32>,
+    /// Whether no other builds on it, so that anybody can do without it.
+    pub is_spare: bool,
     /// When it was taken, since the beginning of the show.
     pub time: Duration,
     /// How long encoding took.
@@ -224,7 +231,7 @@ struct Layer {
 #[derive(Default)]
 struct Trail {
     next: u32,
-    /// The last one.
+    /// The last one that was not spare.
     last: Option<u32>,
     /// Those that the encoder keeps, and when they were taken.
     kept: Vec<(u32, u64)>,
@@ -242,7 +249,9 @@ impl Trail {
             Base::Last => self.last,
             Base::Kept(time) => find(time).map(|kept| kept.0),
         };
-        self.last = Some(number);
+        if !encoded.is_spare {
+            self.last = Some(number);
+        }
         self.kept.push((number, encoded.time));
         self.kept
             .retain(|(_, time)| encoded.kept.contains(&Some(*time)));
@@ -329,6 +338,7 @@ impl Worker {
                                 bits: order.bits,
                                 content: Content::default(),
                                 by: self.fidelity.encoded_by,
+                                has_spares: false,
                             },
                             formats: order.formats,
                             encoder: None,
@@ -386,7 +396,7 @@ impl Worker {
         let most = self.fidelity.most(source);
         self.most.store(most, Ordering::Relaxed);
         let content = self.mood.content(self.fidelity.focus);
-        let has_help = self.failures < CHANCES;
+        let has_help = codec::HAS_ADAPTERS && self.failures < CHANCES;
         let mut spent = Duration::ZERO;
         for (number, layer) in self.layers.iter_mut().enumerate() {
             let Some(layer) = layer.as_mut().filter(|layer| layer.due <= now) else {
@@ -400,6 +410,10 @@ impl Worker {
                 content,
                 layer.order.bits.min(most),
             );
+            let recipe = Recipe {
+                has_spares: layer.order.has_spares && recipe.rate >= FLUENT,
+                ..recipe
+            };
             let interval = Duration::from_secs(1) / recipe.rate.max(1);
             // Late pictures do not make the next ones late as well.
             layer.due = (layer.due + interval).max(now);
@@ -520,6 +534,7 @@ impl Layer {
                 data,
                 time,
                 size,
+                is_spare,
                 ..
             } = encoded;
             let time = Duration::from_micros(time);
@@ -531,6 +546,7 @@ impl Layer {
                 number,
                 base,
                 kept,
+                is_spare,
                 time,
                 spent,
                 size,
@@ -582,6 +598,7 @@ mod tests {
             } else {
                 codec::known_formats()
             },
+            has_spares: false,
         };
         let begin = Instant::now();
         studio.order(0, Some(order(10_000_000)));
@@ -616,6 +633,7 @@ mod tests {
             bits: 1_000_000,
             room: Size::new(320, 180),
             formats: codec::known_formats(),
+            has_spares: false,
         };
         let mut number = 0;
         for _ in 0..3 {

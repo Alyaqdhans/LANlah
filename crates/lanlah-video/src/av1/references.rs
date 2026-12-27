@@ -34,6 +34,8 @@ const RENEWED: [usize; 2] = [1, 2];
 pub(crate) const KEPT: usize = 3;
 
 /// Which older pictures the encoder keeps.
+///
+/// Every second picture can be a spare one. It takes no place, so nothing can build on it.
 #[derive(Debug, Default)]
 pub(super) struct References {
     /// When the picture in every place was taken, unless nothing may build on it any more.
@@ -41,8 +43,9 @@ pub(super) struct References {
     /// How large they are, and how large the next one is.
     sizes: [Size; 8],
     size: Size,
-    /// Pictures so far.
+    /// Pictures so far that were not spare, and whether the last one was.
     count: usize,
+    was_spare: bool,
     /// When something was kept at last, and for a longer time, and whose turn it is next.
     kept: u64,
     long: u64,
@@ -56,6 +59,8 @@ pub(super) struct Plan {
     pub(super) references: aom::aom_svc_ref_frame_config_t,
     /// What it builds on in the end.
     pub(super) base: Base,
+    /// Whether nothing will build on it.
+    pub(super) is_spare: bool,
 }
 
 impl References {
@@ -91,8 +96,8 @@ impl References {
     }
 
     /// Decides what a picture builds on and which places it takes. If the one that it should
-    /// build on is gone, it builds on nothing.
-    pub(super) fn plan(&mut self, time: u64, wish: Base) -> Plan {
+    /// build on is gone, it builds on nothing. Every second one is spare if there should be any.
+    pub(super) fn plan(&mut self, time: u64, wish: Base, has_spares: bool) -> Plan {
         let mut references = aom::aom_svc_ref_frame_config_t {
             reference: [0; 7],
             ref_idx: [0; 7],
@@ -118,6 +123,7 @@ impl References {
                 sizes: [self.size; 8],
                 size: self.size,
                 count: 1,
+                was_spare: false,
                 kept: time,
                 long: time,
                 turn: 0,
@@ -125,8 +131,11 @@ impl References {
             return Plan {
                 references,
                 base: Base::Nothing,
+                is_spare: false,
             };
         };
+        let is_spare = has_spares && base == Base::Last && !self.was_spare;
+        self.was_spare = is_spare;
         // Names that are not used must not belong to a place that is renewed.
         references.ref_idx = [place as i32; 7];
         let mut look = |name: usize, place: usize| {
@@ -152,6 +161,13 @@ impl References {
                 look(EARLIER, earlier);
             }
         }
+        if is_spare {
+            return Plan {
+                references,
+                base,
+                is_spare,
+            };
+        }
         let has_long = self.places[LONG].is_some();
         let mut take = |name: usize, place: usize| {
             references.ref_idx[name] = place as i32;
@@ -172,7 +188,11 @@ impl References {
             }
         }
         self.count += 1;
-        Plan { references, base }
+        Plan {
+            references,
+            base,
+            is_spare,
+        }
     }
 }
 
@@ -193,12 +213,12 @@ mod tests {
     #[test]
     fn everybody_can_follow() {
         let mut references = References::default();
-        assert_eq!(references.plan(0, Base::Last).base, Base::Nothing);
+        assert_eq!(references.plan(0, Base::Last, false).base, Base::Nothing);
         // What a viewer has who has seen everything.
         let mut seen = [Some(0); 8];
         for number in 1..2000 {
             let time = number * STEP;
-            let plan = references.plan(time, Base::Last);
+            let plan = references.plan(time, Base::Last, false);
             assert_eq!(plan.base, Base::Last);
             assert_eq!(seen[looks(&plan)[0]], Some(time - STEP));
             // The encoder treats a picture in another way if one of these names is renewed.
@@ -226,18 +246,18 @@ mod tests {
     fn whoever_has_missed_something_can_go_on() {
         let mut references = References::default();
         for number in 0..100 {
-            references.plan(number * STEP, Base::Last);
+            references.plan(number * STEP, Base::Last, false);
         }
         let kept = references.kept().into_iter().flatten().max().unwrap();
         let time = 100 * STEP;
-        let plan = references.plan(time, Base::Kept(kept));
+        let plan = references.plan(time, Base::Kept(kept), false);
         assert_eq!((plan.base, looks(&plan).len()), (Base::Kept(kept), 1));
         // From then on, nothing builds on what may be missing.
         let mut known = vec![kept, time];
         for number in 101..200 {
             let time = number * STEP;
             let before = references.places;
-            let plan = references.plan(time, Base::Last);
+            let plan = references.plan(time, Base::Last, false);
             for place in looks(&plan) {
                 assert!(before[place].is_some_and(|picture| known.contains(&picture)));
             }
@@ -247,8 +267,34 @@ mod tests {
             assert!(is_kept || number > 100 + 2 * SOON / STEP, "{number}");
         }
         // What is gone cannot be used.
-        let gone = references.plan(200 * STEP, Base::Kept(kept));
+        let gone = references.plan(200 * STEP, Base::Kept(kept), false);
         assert_eq!(gone.base, Base::Nothing);
+    }
+
+    #[test]
+    fn anybody_can_do_without_spare_pictures() {
+        let mut references = References::default();
+        references.plan(0, Base::Last, true);
+        let mut last = 0;
+        for number in 1..500 {
+            let time = number * STEP;
+            let before = references.places;
+            let plan = references.plan(time, Base::Last, true);
+            assert_eq!(plan.is_spare, number % 2 == 1, "{number}");
+            assert_eq!(before[looks(&plan)[0]], Some(last), "{number}");
+            if plan.is_spare {
+                assert_eq!(plan.references.refresh, [0; 8]);
+                assert_eq!(references.places, before);
+            } else {
+                last = time;
+            }
+        }
+        // Whatever repairs something is never spare.
+        let kept = references.kept().into_iter().flatten().max().unwrap();
+        for time in [600, 601, 602] {
+            let plan = references.plan(time * STEP, Base::Kept(kept), true);
+            assert!(!plan.is_spare && plan.base == Base::Kept(kept));
+        }
     }
 
     #[test]
@@ -258,7 +304,7 @@ mod tests {
         let mut number = 0;
         let mut go_on = |references: &mut References, count, wish| {
             for _ in 0..count {
-                references.plan(number * STEP, wish);
+                references.plan(number * STEP, wish, false);
                 number += 1;
             }
         };

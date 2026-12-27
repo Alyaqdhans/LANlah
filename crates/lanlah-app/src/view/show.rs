@@ -221,8 +221,16 @@ fn arriving(app: &App, peer: PeerId) -> Facts {
     if let Some(wait) = wait.filter(|wait| !wait.is_zero()) {
         facts.push((Phrase::SoundWaits, time(wait)));
     }
+    if figures.left_out > 0.005 {
+        facts.push((Phrase::LeftOut, percent(figures.left_out)));
+    }
     facts.extend(gaps(figures.starts, figures.repairs));
     facts
+}
+
+/// Which part of something it is.
+pub(super) fn percent(share: f32) -> String {
+    i18n::isolate(&format!("{:.0} %", share * 100.0))
 }
 
 /// How often a show had to begin anew, and how often it went on from an older picture.

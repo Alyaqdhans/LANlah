@@ -53,6 +53,20 @@ pub struct Backlog {
     pub age: Duration,
 }
 
+/// When something has been waiting for longer than this, there is no room for anything that
+/// nobody needs. Whoever hands pieces on uses all of their line, so there is nearly always
+/// something that waits for a moment.
+const ROOM: Duration = Duration::from_millis(40);
+const ROOM_FOR_PIECES: Duration = Duration::from_millis(150);
+
+impl Backlog {
+    /// Whether there is room for a spare picture, or for a piece of one.
+    #[must_use]
+    pub fn has_room(&self, is_piece: bool) -> bool {
+        self.age <= if is_piece { ROOM_FOR_PIECES } else { ROOM }
+    }
+}
+
 /// What a courier is asked to do.
 #[derive(Debug)]
 pub(crate) enum Order {

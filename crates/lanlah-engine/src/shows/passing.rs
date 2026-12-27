@@ -16,7 +16,7 @@ const STEP: Duration = Duration::from_millis(250);
 pub struct Passing(Arc<Mutex<Tally>>);
 
 /// What passes between the user and somebody else because of a show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Share {
     /// Who that is. For a show that the user watches, the user is one of them.
     pub peer: PeerId,
@@ -27,6 +27,8 @@ pub struct Share {
     pub handed: u64,
     /// Bits per second that they could hand on, if they have said so.
     pub free: Option<u64>,
+    /// Which part of the pictures the user leaves out for them, because there is no room for all.
+    pub left_out: f32,
 }
 
 impl Share {
@@ -38,12 +40,13 @@ impl Share {
             bits: 0,
             handed: 0,
             free: None,
+            left_out: 0.0,
         }
     }
 }
 
 /// How the pictures of a show get around.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Flow {
     /// Whether they come in pieces that people hand to each other.
     pub is_shared: bool,
@@ -55,8 +58,18 @@ pub struct Flow {
     pub wait: Duration,
 }
 
-/// Bytes that somebody got or sent, and that they have handed on.
-type Sums = BTreeMap<PeerId, (usize, usize)>;
+/// What somebody got or sent for a while.
+#[derive(Clone, Copy, Debug, Default)]
+struct Sum {
+    bytes: usize,
+    /// Bytes that they have handed on.
+    handed: usize,
+    /// Pictures that came straight from whoever shows them, and those that were left out.
+    pictures: u32,
+    left_out: u32,
+}
+
+type Sums = BTreeMap<PeerId, Sum>;
 
 #[derive(Debug, Default)]
 struct Tally {
@@ -82,11 +95,24 @@ impl Passing {
     /// Notes that so many bytes passed between somebody and the user, and how many of them they
     /// hand on. Only pieces are handed on.
     pub(super) fn note(&self, peer: PeerId, bytes: usize, handed: Option<usize>) {
+        if handed.is_some() {
+            self.tally().shared = Some(Instant::now());
+        }
+        self.add(peer, |sum| {
+            sum.bytes += bytes;
+            sum.handed += handed.unwrap_or_default();
+            sum.pictures += u32::from(handed.is_none());
+        });
+    }
+
+    /// Notes that a picture was left out for somebody.
+    pub(super) fn note_left_out(&self, peer: PeerId) {
+        self.add(peer, |sum| sum.left_out += 1);
+    }
+
+    fn add(&self, peer: PeerId, change: impl FnOnce(&mut Sum)) {
         let now = Instant::now();
         let mut tally = self.tally();
-        if handed.is_some() {
-            tally.shared = Some(now);
-        }
         let is_over = |step: &(Instant, Sums)| now.duration_since(step.0) >= STEP;
         if tally.steps.back().is_none_or(is_over) {
             tally.steps.push_back((now, Sums::new()));
@@ -97,9 +123,7 @@ impl Passing {
             tally.steps.pop_front();
         }
         if let Some((_, sums)) = tally.steps.back_mut() {
-            let sum = sums.entry(peer).or_default();
-            sum.0 += bytes;
-            sum.1 += handed.unwrap_or_default();
+            change(sums.entry(peer).or_default());
         }
     }
 
@@ -136,17 +160,20 @@ impl Passing {
         let steps = tally.steps.iter().filter(|step| is_recent(step.0));
         let first = steps.clone().next().map_or(now, |step| step.0);
         let mut sums = Sums::new();
-        for (peer, (bytes, handed)) in steps.flat_map(|step| &step.1) {
+        for (peer, part) in steps.flat_map(|step| &step.1) {
             let sum = sums.entry(*peer).or_default();
-            sum.0 += bytes;
-            sum.1 += handed;
+            sum.bytes += part.bytes;
+            sum.handed += part.handed;
+            sum.pictures += part.pictures;
+            sum.left_out += part.left_out;
         }
         let time = now.duration_since(first).max(STEP).as_secs_f64();
-        let shares = sums.into_iter().map(|(peer, (bytes, handed))| Share {
+        let shares = sums.into_iter().map(|(peer, sum)| Share {
             peer,
-            bits: bits(bytes as f64 / time),
-            handed: bits(handed as f64 / time),
+            bits: bits(sum.bytes as f64 / time),
+            handed: bits(sum.handed as f64 / time),
             free: tally.free.get(&peer).copied(),
+            left_out: sum.left_out as f32 / (sum.left_out + sum.pictures).max(1) as f32,
         });
         Flow {
             is_shared: tally.shared.is_some_and(is_recent),
@@ -181,6 +208,12 @@ mod tests {
         // certain.
         assert!(first.bits.abs_diff(4 * second.bits) < 100, "{flow:?}");
         assert!((5 * second.handed).abs_diff(3 * second.bits) < 100);
+        for _ in 0..3 {
+            passing.note(anna, 1000, None);
+            passing.note_left_out(anna);
+        }
+        // There was one before.
+        assert!((passing.read().shares[0].left_out - 3.0 / 7.0).abs() < 1e-6);
         passing.forget(bob);
         assert_eq!(passing.read().shares.len(), 1);
     }

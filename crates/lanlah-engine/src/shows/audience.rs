@@ -48,7 +48,8 @@ pub(super) struct Guest {
     pub(super) route: Route,
     pub(super) watching: Watching,
     place: Place,
-    /// Whether they can put pieces together, and go on from an older picture.
+    /// Whether they can put pieces together, go on from an older picture, and do without spare
+    /// ones.
     knows_pieces: bool,
     /// Whether what is sent to them needs the line that everybody shares.
     is_far: bool,
@@ -147,6 +148,44 @@ impl Lists {
     }
 }
 
+/// How much of a layer is spare.
+#[derive(Default)]
+struct Portions {
+    /// Bytes of the last pictures, and of those that were spare.
+    all: f64,
+    spare: f64,
+    /// Whether there should be any, and how many others there were since the last one.
+    is_wanted: bool,
+    others: u32,
+}
+
+impl Portions {
+    /// How much a picture counts compared to the one after it.
+    const FADE: f64 = 0.98;
+    /// If there is none among so many pictures, the encoder does not know how to do it.
+    const PATIENCE: u32 = 60;
+
+    fn note(&mut self, picture: &Shot) {
+        let bytes = picture.data.len() as f64;
+        self.all = Self::FADE * self.all + bytes;
+        self.spare *= Self::FADE;
+        if picture.is_spare {
+            self.spare += bytes;
+            self.others = 0;
+        } else if self.is_wanted {
+            self.others = self.others.saturating_add(1);
+        }
+    }
+
+    /// Which share is left for those who do without spare pictures, if that is known.
+    fn share(&self) -> Option<f64> {
+        if self.others > Self::PATIENCE {
+            return Some(1.0);
+        }
+        (self.spare > 0.0).then(|| (1.0 - self.spare / self.all).clamp(0.4, 1.0))
+    }
+}
+
 /// What the thread that encodes and the engine both need.
 #[derive(Default)]
 struct Hall {
@@ -159,12 +198,14 @@ struct Hall {
     kept: [Vec<(u32, Instant)>; LAYERS],
     /// How large the last one was that builds on nothing.
     fresh: [usize; LAYERS],
+    portions: [Portions; LAYERS],
     lists: Lists,
 }
 
 impl Hall {
-    /// Notes which pictures the encoder keeps from now on, and how large a start is.
+    /// Notes which pictures the encoder keeps from now on, and how large they are.
     fn keep(&mut self, now: Instant, picture: &Shot) {
+        self.portions[picture.layer].note(picture);
         if picture.base.is_none() {
             self.fresh[picture.layer] = picture.data.len();
         }
@@ -264,6 +305,7 @@ impl Audience {
             layer: picture.layer as u8,
             base: picture.base,
             is_kept: picture.kept.contains(&picture.number),
+            is_spare: picture.is_spare,
             time: picture.time.as_micros() as u64,
             width: picture.size.width as u16,
             height: picture.size.height as u16,
@@ -303,19 +345,26 @@ impl Audience {
             if !guest.place.takes(picture.layer, picture.base) {
                 continue;
             }
-            let parcel = if has_pieces(peer) {
+            let has_pieces = has_pieces(peer);
+            let parcel = if has_pieces {
                 straight.clone()
             } else {
                 Some(whole.clone())
             };
-            if let Some(parcel) = parcel {
-                let way = Way {
-                    link: &guest.route.link,
-                    is_far: guest.is_far,
-                    clears: is_start || is_waiting,
-                };
-                self.send(way, parcel, None);
+            let Some(parcel) = parcel else {
+                continue;
+            };
+            let backlog = guest.route.link.backlog();
+            if picture.is_spare && guest.knows_pieces && !backlog.has_room(has_pieces) {
+                self.passing.note_left_out(*peer);
+                continue;
             }
+            let way = Way {
+                link: &guest.route.link,
+                is_far: guest.is_far,
+                clears: is_start || is_waiting,
+            };
+            self.send(way, parcel, None);
         }
         let Some(cut) = cut else {
             return;
@@ -460,6 +509,7 @@ impl Audience {
             director,
             kept,
             fresh,
+            portions,
             ..
         } = &mut *hall;
         let (mut circle, count) = (0, guests.len());
@@ -500,13 +550,18 @@ impl Audience {
             };
             everybody.push(Seat {
                 who: *peer,
+                is_modest: guest.knows_pieces,
                 is_there: !guest.is_gone,
                 place: &mut guest.place,
                 view,
                 part,
             });
         }
-        let cuts = director.direct(now, known, &mut everybody, most);
+        let shares = portions.each_ref().map(Portions::share);
+        let cuts = director.direct(now, known, &mut everybody, most, shares);
+        for (portions, cut) in portions.iter_mut().zip(&cuts) {
+            portions.is_wanted = cut.is_some_and(|cut| cut.has_spares);
+        }
         let orders = std::array::from_fn(|layer| {
             let cut = cuts[layer]?;
             let watching = guests.values().filter(|guest| guest.place.layer() == layer);
@@ -523,6 +578,7 @@ impl Audience {
                 bits: cut.bits as u32,
                 room: Size::new(side(|w| w.width), side(|w| w.height)),
                 formats: known.reduce(Formats::shared).unwrap_or_default(),
+                has_spares: cut.has_spares,
             };
             let fresh = match cut.fresh {
                 Fresh::Older(have) => {

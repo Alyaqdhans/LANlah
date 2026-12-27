@@ -9,7 +9,7 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Flow, Share};
 
 use super::connections::fact;
-use super::show::megabits;
+use super::show::{megabits, percent};
 use crate::app::{App, Message};
 use crate::ui::controls::{Side, tip};
 use crate::ui::i18n::{self, Counted, Phrase};
@@ -118,6 +118,7 @@ fn person<'a>(
     let parts = tip(ui, parts, ui.say(hint), Side::Top);
     let content = Column::new().push(head.spacing(10.0)).push(parts);
     let content = content.extend(helps(ui, share));
+    let content = content.extend(does_without(ui, share));
     let content = content.spacing(3.0).padding([5.0, 20.0]);
     content.align_x(ui.start()).into()
 }
@@ -134,6 +135,16 @@ fn helps<'a>(ui: &Ui, share: &Share) -> Option<Element<'a, Message>> {
     let text = i18n::tell(ui.lang, Phrase::HandsOn, &text, "");
     let text = Line::new(text).size(size::TINY).color(ui.colors.muted);
     Some(text.into())
+}
+
+/// Which part of the pictures somebody has no room for.
+fn does_without<'a>(ui: &Ui, share: &Share) -> Option<Element<'a, Message>> {
+    (share.left_out > 0.005).then(|| {
+        let part = percent(share.left_out);
+        let text = i18n::tell(ui.lang, Phrase::DoesWithout, &part, "");
+        let text = Line::new(text).size(size::TINY).color(ui.colors.muted);
+        text.into()
+    })
 }
 
 /// The numbers about it.

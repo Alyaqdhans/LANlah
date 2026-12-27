@@ -40,6 +40,8 @@ const EFFORT: Duration = Duration::from_millis(350);
 /// While pictures are waiting, only the last one is painted, unless that takes longer
 /// than this.
 const PAUSE: Duration = Duration::from_millis(100);
+/// When decoding those that are waiting takes longer than this, it does without spare ones.
+const BUSY: Duration = Duration::from_millis(50);
 /// How many starts in a row have to fail before a format is given up.
 const CHANCES: u32 = 3;
 /// When nobody has looked at a new picture for this long, nobody can see it.
@@ -61,6 +63,8 @@ pub struct Arrival {
     pub base: Option<u32>,
     /// Whether another one can build on it for a while.
     pub is_kept: bool,
+    /// Whether no other builds on it.
+    pub is_spare: bool,
     /// When it was taken, since the beginning of the show.
     pub time: Duration,
     /// Its size. What is encoded may be larger.
@@ -124,6 +128,9 @@ pub struct Figures {
     pub starts: u32,
     /// How often it went on from an older picture instead, because something was missing.
     pub repairs: u32,
+    /// Which part of the pictures never came, because there was no room for them and nothing
+    /// builds on them.
+    pub left_out: f32,
 }
 
 enum Message {
@@ -186,6 +193,7 @@ impl Viewer {
                     failures: 0,
                     shelf: Vec::new(),
                     last: None,
+                    anchor: None,
                     kept: VecDeque::new(),
                     starts: 0,
                     repairs: 0,
@@ -265,6 +273,8 @@ struct Mark {
     bytes: usize,
     delay: Duration,
     decoding: Duration,
+    /// How many were left out before it.
+    left_out: u32,
 }
 
 struct Worker {
@@ -277,8 +287,10 @@ struct Worker {
     failures: u32,
     /// Pictures that have arrived too early.
     shelf: Vec<Arrival>,
-    /// Layer, number and time of the last picture that was decoded.
+    /// Layer, number and time of the last picture that had its turn, and the number of the last
+    /// one that was not spare. The next one usually builds on that.
     last: Option<(u8, u32, Duration)>,
+    anchor: Option<u32>,
     /// The numbers of others that were decoded, and on which something can still build. The
     /// newest one is at the end.
     kept: VecDeque<u32>,
@@ -405,6 +417,7 @@ impl Worker {
             bytes: arrival.data.len(),
             delay,
             decoding: Duration::ZERO,
+            left_out: 0,
         });
         if arrival.is_pieced {
             self.pieced = Some(now);
@@ -440,7 +453,7 @@ impl Worker {
             return Some(place);
         }
         let (layer, last, _) = self.last?;
-        let is_there = |base: u32| base == last || self.kept.contains(&base);
+        let is_there = |base: u32| self.anchor == Some(base) || self.kept.contains(&base);
         let ready = waiting.filter(|(_, arrival)| {
             arrival.layer == layer && arrival.number > last && arrival.base.is_some_and(is_there)
         });
@@ -451,7 +464,7 @@ impl Worker {
 
     /// Forgets everything that was decoded. Only a start helps then.
     fn forget(&mut self) {
-        self.last = None;
+        (self.last, self.anchor) = (None, None);
         self.kept.clear();
         self.shelf.clear();
     }
@@ -477,9 +490,13 @@ impl Worker {
                 break;
             }
             self.shelf.retain(|other| other.time > arrival.time);
-            let now = (arrival.layer, arrival.number, arrival.time);
-            let last = self.last.replace(now).map(|(_, last, _)| last);
-            if arrival.base != last || last.is_none() {
+            let last = self.last;
+            self.last = Some((arrival.layer, arrival.number, arrival.time));
+            let anchor = self.anchor;
+            if !arrival.is_spare {
+                self.anchor = Some(arrival.number);
+            }
+            if arrival.base != anchor || anchor.is_none() {
                 // Nothing builds on what was before, apart from this one.
                 self.kept.retain(|number| Some(*number) == arrival.base);
                 if arrival.base.is_none() {
@@ -487,6 +504,8 @@ impl Worker {
                 } else {
                     self.repairs += 1;
                 }
+            } else if let (Some((_, last, _)), Some(mark)) = (last, self.history.back_mut()) {
+                mark.left_out += arrival.number.saturating_sub(last + 1);
             }
             if arrival.is_kept {
                 self.kept.push_back(arrival.number);
@@ -495,6 +514,9 @@ impl Worker {
                 }
             }
             self.missing = None;
+            if arrival.is_spare && self.effort * self.shelf.len() as u32 > BUSY {
+                continue;
+            }
             let is_wanted = self.next().is_none() || painted.elapsed() >= PAUSE;
             if self.decode(&arrival, is_wanted) {
                 painted = Instant::now();
@@ -611,11 +633,13 @@ impl Worker {
             |value: fn(&Mark) -> Duration| self.history.iter().map(value).sum::<Duration>() / count;
         let (delay, decoding) = (average(|mark| mark.delay), average(|mark| mark.decoding));
         let bytes: usize = self.history.iter().map(|mark| mark.bytes).sum();
+        let left_out: u32 = self.history.iter().map(|mark| mark.left_out).sum();
         // The first one was no surprise.
         let (starts, repairs) = (self.starts.saturating_sub(1), self.repairs);
         let mut shared = self.shared();
         let figures = &mut shared.figures;
         (figures.starts, figures.repairs) = (starts, repairs);
+        figures.left_out = left_out as f32 / (left_out + count) as f32;
         figures.rate = self.history.len() as f32 / WINDOW.as_secs_f32();
         figures.bits = (bytes * 8) as u32;
         (figures.delay, figures.decoding) = (delay, decoding);
@@ -639,6 +663,7 @@ mod tests {
                 number: shot.number,
                 base: shot.base,
                 is_kept: shot.kept.contains(&shot.number),
+                is_spare: shot.is_spare,
                 time: shot.time,
                 size: shot.size,
                 format: shot.format,
@@ -673,6 +698,7 @@ mod tests {
             bits,
             formats: codec::known_formats(),
             room: Size::new(9999, 9999),
+            has_spares: false,
         }
     }
 
@@ -916,6 +942,43 @@ mod tests {
         assert_eq!(shot.base, None);
     }
 
+    #[test]
+    fn nobody_misses_spare_pictures() {
+        let (studio, shots) = studio(360);
+        studio.set_fidelity(Fidelity {
+            height: Some(360),
+            rate: 30,
+            focus: Focus::Sharpness,
+            ..Fidelity::default()
+        });
+        let order = Order {
+            has_spares: true,
+            ..order(2_000_000)
+        };
+        studio.order(0, Some(order));
+        let (viewer, events) = viewer();
+        let (mut last, mut spares) = (None, 0);
+        for _ in 0..60 {
+            let shot = shots.recv_timeout(PATIENCE).unwrap();
+            assert_eq!(shot.base, last);
+            if shot.is_spare {
+                assert!(!shot.kept.contains(&shot.number));
+                spares += 1;
+                continue;
+            }
+            last = Some(shot.number);
+            viewer.receive(shot.into());
+            // Nothing is missing, and nothing has to be repaired.
+            assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+        }
+        assert!(spares >= 29, "{spares}");
+        let figures = viewer.figures();
+        assert_eq!(figures.repairs, 0);
+        assert!((0.4..0.6).contains(&figures.left_out), "{figures:?}");
+        thread::sleep(2 * super::PATIENCE);
+        assert_eq!(events.try_recv().ok(), None);
+    }
+
     /// The thread of a viewer that nobody has started.
     fn worker(report: impl Fn(ViewerEvent) + Send + 'static) -> Worker {
         let (_inbox, messages) = mpsc::channel();
@@ -927,6 +990,7 @@ mod tests {
             failures: 0,
             shelf: Vec::new(),
             last: None,
+            anchor: None,
             kept: VecDeque::new(),
             starts: 0,
             repairs: 0,
@@ -949,6 +1013,7 @@ mod tests {
             number,
             base: number.checked_sub(1),
             is_kept: false,
+            is_spare: false,
             time: Duration::from_millis(16) * number,
             size: Size::new(2, 2),
             format: Format::Av1,

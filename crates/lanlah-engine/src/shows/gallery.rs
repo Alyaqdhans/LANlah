@@ -83,14 +83,17 @@ impl Ring {
     /// Hands a piece on to all others. Returns how many bytes that are.
     fn hand_on(&mut self, lane: u64, slip: Slip, content: &Bytes) -> usize {
         self.used = Some(Instant::now());
-        let is_start = slip.cutting.caption.base.is_none();
+        let Caption { base, is_spare, .. } = slip.cutting.caption;
         let label = slip.handed_on().encode();
         let size = label.len() + content.len();
-        if is_start {
+        if base.is_none() {
             self.fresh = size;
         }
         let mut sum = 0;
         for (link, is_far) in self.ways.iter().take(self.count).flatten() {
+            if is_spare && !link.backlog().has_room(true) {
+                continue;
+            }
             sum += size;
             if *is_far {
                 self.spent += on_the_line(size);
@@ -287,6 +290,7 @@ impl Exhibit {
             number: caption.number,
             base: caption.base,
             is_kept: caption.is_kept,
+            is_spare: caption.is_spare,
             time,
             size: Size::new(caption.width.into(), caption.height.into()),
             format,

@@ -115,7 +115,7 @@ While you are in a voice, everybody in it can show a screen or a window to the o
 | Pictures per second at most | 60 for games, 30 is enough for everything else |
 | With its sound | Others hear the program of the window, or the whole computer when you show a screen. They never hear each other come back |
 
-Everybody gets as much as their connection can carry, and nobody gets more than fits into their window. If somebody has a slow connection, the others do not notice. Voices always go first.
+Everybody gets as much as their connection can carry, and nobody gets more than fits into their window. If somebody has a slower connection, they get a few pictures less, or lighter ones, and the others do not notice. Voices always go first.
 
 Your own place on the line says how many people watch. Press that to show something else or to change how good it is. The same button in the row above your name ends it. Nothing leaves your computer before the first of the others watches.
 
@@ -348,7 +348,7 @@ LANlah looks simple, and everything technical is one press away:
 |---|---|---|
 | A message | Right-click it, **Details** | Its place in the chain, when it was written and when it arrived, who has handed it over, what it builds on, its size, fingerprint and signature |
 | A voice | Press [the small curve](#how-the-connection-is-doing), then somebody | Formats, bits per second, how much is held back, lost and made up, and what the removal of noise takes |
-| What somebody shows | Move the pointer over it and press the gauge. For what you show yourself, press your place on the line | The format, who encodes and decodes it, size, pictures per second, speed, how late it is, how often something was missing, and [who passes it on](#showing-something) |
+| What somebody shows | Move the pointer over it and press the gauge. For what you show yourself, press your place on the line | The format, who encodes and decodes it, size, pictures per second, speed, how late it is, how often something was missing, how many pictures there was no room for, and [who passes it on](#showing-something) |
 | A file | [The small arrow](#sending-files) behind its size | Who has which parts, what moves right now, and how fast |
 | A vote | The small arrow below it | Who has voted, and when |
 | What you have missed | Press the line while it grows | What comes from whom |

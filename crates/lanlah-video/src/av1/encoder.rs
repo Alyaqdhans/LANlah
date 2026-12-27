@@ -229,8 +229,9 @@ impl Encoder {
         moved.count() * MOVED > before.len()
     }
 
-    /// Decides what the picture in the tables builds on, and tells the library.
-    fn plan(&mut self, time: u64, wish: Base) -> Result<Base, VideoError> {
+    /// Decides what the picture in the tables builds on, and tells the library. Returns that, and
+    /// whether nothing will build on this one.
+    fn plan(&mut self, time: u64, wish: Base) -> Result<(Base, bool), VideoError> {
         let is_text = self.recipe.content == Content::Still;
         let wish = match wish {
             Base::Kept(since) if is_text && self.has_moved(since) => Base::Nothing,
@@ -239,7 +240,8 @@ impl Encoder {
         let Plan {
             mut references,
             base,
-        } = self.references.plan(time, wish);
+            is_spare,
+        } = self.references.plan(time, wish, self.recipe.has_spares);
         // SAFETY: The library copies what it is told.
         let code = unsafe {
             let name = aom::AV1E_SET_SVC_REF_FRAME_CONFIG as c_int;
@@ -253,11 +255,11 @@ impl Encoder {
             let glimpse = self.glimpse().collect();
             self.glimpses.push_back((time, glimpse));
         }
-        Ok(base)
+        Ok((base, is_spare))
     }
 
     /// Hands over whatever is ready.
-    fn deliver(&mut self, base: Base) {
+    fn deliver(&mut self, base: Base, is_spare: bool) {
         debug_assert!(self.glimpses.len() <= KEPT);
         let mut place = std::ptr::null();
         loop {
@@ -281,6 +283,7 @@ impl Encoder {
                 format: Format::Av1,
                 data: data.to_vec().into(),
                 base,
+                is_spare,
                 kept: self.references.kept(),
                 time: frame.pts as u64,
                 size: self.recipe.size,
@@ -307,7 +310,7 @@ impl Encode for Encoder {
         self.converter.take(image, &mut self.tables)?;
         let time = self.time.map_or(time, |last| time.max(last + 1));
         self.time = Some(time);
-        let base = self.plan(time, wish)?;
+        let (base, is_spare) = self.plan(time, wish)?;
 
         let tables = &mut self.tables;
         let width = tables.size.width as i32;
@@ -347,7 +350,7 @@ impl Encode for Encoder {
             )
         };
         check(&self.context, code)?;
-        self.deliver(base);
+        self.deliver(base, is_spare);
         Ok(true)
     }
 

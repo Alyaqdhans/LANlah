@@ -26,6 +26,12 @@ const STAY_MOST: Duration = Duration::from_secs(120);
 /// this share of the bits at most, and all of them together take this share of the line.
 const LIGHTER: f64 = 0.6;
 const ASIDE: f64 = 0.25;
+/// How long there are spare pictures at least once somebody does without them, and which share of
+/// a layer is usually left for them.
+const SPARING: Duration = Duration::from_secs(10);
+const USUAL_SHARE: f64 = 0.65;
+/// Whoever can take nearly everything does not have to do without anything.
+const NEARLY: f64 = 0.97;
 /// Fresh starts are large, so there is some time between them. Pictures that build on an older
 /// one are small.
 const FRESH: Duration = Duration::from_millis(300);
@@ -171,6 +177,8 @@ pub struct Cut {
     pub bits: f64,
     /// What the next picture has to build on.
     pub fresh: Fresh,
+    /// Whether every second picture should be a spare one, on which no other builds.
+    pub has_spares: bool,
 }
 
 /// In which way somebody gets their pictures.
@@ -195,6 +203,8 @@ pub struct Seat<'a, K> {
     pub view: View,
     /// In which way they get their pictures.
     pub part: Part<K>,
+    /// Whether they can do without spare pictures.
+    pub is_modest: bool,
     /// Whether anything gets to them. As long as nothing does, nobody makes a picture only
     /// because they need it, which all others would get as well.
     pub is_there: bool,
@@ -206,6 +216,8 @@ pub struct Director<K> {
     pilots: [Pilot; LAYERS],
     /// When a layer got something fresh at last.
     fresh: [Option<Instant>; LAYERS],
+    /// Until when there are spare pictures.
+    sparing: [Option<Instant>; LAYERS],
     crew: Crew<K>,
     /// Since when it would be of use to know how much fits through the line.
     curious: Option<Instant>,
@@ -216,6 +228,7 @@ impl<K> Default for Director<K> {
         Self {
             pilots: Default::default(),
             fresh: [None; LAYERS],
+            sparing: [None; LAYERS],
             crew: Crew::default(),
             curious: None,
         }
@@ -228,6 +241,9 @@ impl<K: Copy + Ord> Director<K> {
     /// second. So many bytes per second can leave here, if that is `known`. Do this ten
     /// times a second, and twice as often while the crew [is needed](Self::needs_help).
     ///
+    /// Of the bits of every layer, only a share is needed by those who do without spare pictures,
+    /// if that is known already.
+    ///
     /// Before that, drop what waits for those whose view [is hopeless](View::is_hopeless), and
     /// tell their place that they need something else.
     pub fn direct(
@@ -236,6 +252,7 @@ impl<K: Copy + Ord> Director<K> {
         known: Option<f64>,
         everybody: &mut [Seat<'_, K>],
         most: f64,
+        portions: [Option<f64>; LAYERS],
     ) -> [Option<Cut>; LAYERS] {
         let is_sharing = self.crew.is_sharing();
         let best = everybody
@@ -317,15 +334,22 @@ impl<K: Copy + Ord> Director<K> {
             let moves = views.clone().any(|seat| is_moving(&seat));
             let views = views.filter(|seat| !moves || is_moving(seat));
             let is_far = views.clone().any(|seat| is_far(&seat));
-            let views = views.map(|seat| seat.view);
+            let share = portions[layer].unwrap_or(USUAL_SHARE);
+            let views = views.map(|seat| (seat.view, if seat.is_modest { share } else { 1.0 }));
             let limit = match layer {
                 0 => shared.unwrap_or(f64::INFINITY),
                 _ if is_sharing => lighter,
                 _ => f64::INFINITY,
             };
+            let bits = self.pilots[layer].steer(now, views.clone(), is_far, most.min(limit));
+            let mut modest = views.filter(|(_, share)| *share < 1.0);
+            if modest.any(|(view, _)| view.room() < NEARLY * bits) {
+                self.sparing[layer] = Some(now + SPARING);
+            }
             Some(Cut {
-                bits: self.pilots[layer].steer(now, views, is_far, most.min(limit)),
+                bits,
                 fresh,
+                has_spares: self.sparing[layer].is_some_and(|until| now < until),
             })
         })
     }
@@ -430,12 +454,13 @@ mod tests {
         let mut direct = |now, place: &mut Place, is_there| {
             let seat = Seat {
                 who: 1,
+                is_modest: false,
                 is_there,
                 place,
                 view: view(50.0),
                 part: Part::Whole,
             };
-            director.direct(now, None, &mut [seat], 10e6)
+            director.direct(now, None, &mut [seat], 10e6, [None; LAYERS])
         };
         let cuts = direct(now, &mut place, true);
         assert!(cuts[0].is_some_and(|cut| cut.fresh == Fresh::Start));
@@ -456,6 +481,45 @@ mod tests {
     }
 
     #[test]
+    fn whoever_does_without_spare_pictures_does_not_hold_up_the_others() {
+        let now = Instant::now();
+        let mut director = Director::default();
+        let mut direct = |now, rooms: [(f64, bool); 2], share| {
+            let mut places = [Place::new(now); 2];
+            let seats = places.iter_mut().zip(rooms).enumerate();
+            let seats = seats.map(|(who, (place, (megabits, is_modest)))| Seat {
+                who,
+                is_modest,
+                is_there: true,
+                place,
+                view: view(megabits),
+                part: Part::Near,
+            });
+            let mut seats: Vec<_> = seats.collect();
+            let cuts = director.direct(now, None, &mut seats, 30e6, [share; LAYERS]);
+            let cut = cuts[0].expect("somebody watches");
+            ((cut.bits / 1e5).round() / 10.0, cut.has_spares)
+        };
+        // An older version needs everything.
+        assert_eq!(
+            direct(now, [(20.0, true), (10.0, false)], None),
+            (8.0, false)
+        );
+        let mut time = now;
+        let mut last = Default::default();
+        for _ in 0..30 {
+            time += Duration::from_millis(100);
+            last = direct(time, [(20.0, true), (10.0, true)], Some(0.6));
+        }
+        assert_eq!(last, (13.3, true));
+        // It does not change all the time.
+        time += SPARING / 2;
+        assert!(direct(time, [(20.0, true), (20.0, true)], Some(0.6)).1);
+        time += SPARING;
+        assert!(!direct(time, [(20.0, true), (20.0, true)], Some(0.6)).1);
+    }
+
+    #[test]
     fn one_picture_helps_everybody_who_has_missed_something() {
         let now = Instant::now();
         let mut places = [Place::new(now); 3];
@@ -467,12 +531,14 @@ mod tests {
             let seats = places.iter_mut().enumerate();
             let seats = seats.map(|(who, place)| Seat {
                 who,
+                is_modest: false,
                 is_there: true,
                 place,
                 view: view(50.0),
                 part: Part::Whole,
             });
-            let cuts = director.direct(now, None, &mut seats.collect::<Vec<_>>(), 10e6);
+            let mut seats: Vec<_> = seats.collect();
+            let cuts = director.direct(now, None, &mut seats, 10e6, [None; LAYERS]);
             cuts[0].expect("somebody watches").fresh
         };
         assert_eq!(direct(now, &mut places), Fresh::No);

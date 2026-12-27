@@ -415,6 +415,7 @@ mod tests {
             layer: 0,
             base: Some(8),
             is_kept: false,
+            is_spare: false,
             time: 12_345,
             width: 1920,
             height: 1080,

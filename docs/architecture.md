@@ -116,7 +116,17 @@ On Windows and macOS, a picture stays on the graphics adapter from the screen to
 
 **Two kinds of pictures.** Letters and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics adapter does it, in the newest format that everybody who watches can show: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) notices what is shown and changes over. Whoever knows better decides in the settings that only one of both encodes.
 
-**Who gets what.** Everybody gets the same pictures, because encoding is expensive. Ten times a second, [`director.rs`](../crates/lanlah-net/src/flow/director.rs) looks at what every connection has room for and tells the encoder how many bits there are. If somebody has far less room than the others, there is a second, lighter version, so that they do not spoil it for everybody. With few bits, letters stay sharp but move less often, and games stay fluent but get smaller ([`fidelity.rs`](../crates/lanlah-video/src/fidelity.rs)).
+**Who gets what.** Everybody gets the same pictures, because encoding is expensive. Ten times a second, [`director.rs`](../crates/lanlah-net/src/flow/director.rs) looks at what every connection has room for and tells the encoder how many bits there are. Whoever has a little less room than the others does without some pictures, and if somebody has far less, there is a second, lighter version, so that they do not spoil it for everybody. With few bits, letters stay sharp but move less often, and games stay fluent but get smaller ([`fidelity.rs`](../crates/lanlah-video/src/fidelity.rs)).
+
+**Spare pictures.** Nothing builds on every second picture, so anybody can do without it. The encoders of graphics adapters always work like that, which costs them less than 0.2 dB, and AV1 on the processor does as soon as somebody needs it. If a spare picture would have to wait for somebody, they do not get it. The others neither wait nor get less because of that, and what they get themselves stays just as sharp. This is what two viewers get when one of them has a slow way down, in the simulated network:
+
+| Line of the second viewer | Before, both | With spare pictures, the first | The second |
+|---|---|---|---|
+| 6 Mbit/s | 4.7 Mbit/s | 6.1 Mbit/s | 5.3 Mbit/s, 47 of 60 pictures |
+| 10 Mbit/s | 7.2 Mbit/s | 9.8 Mbit/s | 8.8 Mbit/s, 50 of 60 pictures |
+| 13 Mbit/s | 8.8 Mbit/s | 12.3 Mbit/s | 11.0 Mbit/s, 50 of 60 pictures |
+
+Whoever hands a show on does the same for the next one, and a computer that does not decode fast enough leaves out spare ones as well.
 
 **A slow line needs its time.** A page of text has 60 kB, which takes a second at 0.5 Mbit/s. So the first picture for somebody far away is a coarse one, and the next ones make it sharp. What waits is only dropped if there is more of it than a new beginning would need. Otherwise, the rest is there sooner, no matter how long it has waited. And as long as somebody is stuck, the others do not wait for them.
 

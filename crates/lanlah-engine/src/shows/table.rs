@@ -20,6 +20,8 @@ const WEIGHT: usize = 64 * 1024 * 1024;
 struct Open {
     puzzle: Puzzle,
     since: Instant,
+    /// Whether nothing builds on it.
+    is_spare: bool,
     /// Whether somebody was asked for what is missing.
     is_asked: bool,
 }
@@ -46,6 +48,7 @@ impl Table {
         let open = self.open.entry(number).or_insert_with(|| Open {
             puzzle: Puzzle::new(slip.cutting),
             since: now,
+            is_spare: caption.is_spare,
             is_asked: false,
         });
         open.puzzle.add(slip, content);
@@ -60,11 +63,19 @@ impl Table {
 
     /// A picture is complete.
     pub(super) fn note(&mut self, caption: &Caption) {
-        self.open.remove(&caption.number);
-        self.done.insert(caption.number);
-        if caption.base != caption.number.checked_sub(1) {
-            // Whoever has missed something goes on from here, and nobody needs what was before.
-            self.first = self.first.max(caption.number);
+        let number = caption.number;
+        self.open.remove(&number);
+        self.done.insert(number);
+        // Nobody needs what is between this one and the one on which it builds. That was a spare
+        // one, or whoever has missed something goes on from here.
+        let between = caption.base.map_or(0, |base| base.saturating_add(1))..number;
+        if caption.base.is_none() || between.len() > 1 {
+            self.first = self.first.max(number);
+        } else {
+            for number in between {
+                self.open.remove(&number);
+                self.done.insert(number);
+            }
         }
         self.tidy();
     }
@@ -95,7 +106,7 @@ impl Table {
         let lost = self.open.iter_mut().find(|(number, open)| {
             let later = done.range(**number..).count();
             let passed = now.saturating_duration_since(open.since);
-            !open.is_asked && later >= LATER && passed >= LATE
+            !open.is_asked && !open.is_spare && later >= LATER && passed >= LATE
         });
         lost.map(|(number, open)| {
             open.is_asked = true;
@@ -113,12 +124,19 @@ mod tests {
     use super::*;
 
     fn cut(number: u32, is_start: bool) -> Cut {
+        let base = number.checked_sub(1).filter(|_| !is_start);
+        cut_on(number, base, false)
+    }
+
+    /// A picture that builds on another one, and on which nothing builds if it `is_spare`.
+    fn cut_on(number: u32, base: Option<u32>, is_spare: bool) -> Cut {
         let caption = Caption {
             show: 1,
             number,
             layer: 0,
-            base: number.checked_sub(1).filter(|_| !is_start),
+            base,
             is_kept: false,
+            is_spare,
             time: u64::from(number) * 16_000,
             width: 640,
             height: 360,
@@ -161,6 +179,37 @@ mod tests {
         assert!(put(&mut table, now, &cut(7 + OLD, false), &[0, 1, 2]));
         assert!(!put(&mut table, now, &cut(6, false), &[1, 2]));
         assert!(table.open.is_empty() && table.done.len() == 1);
+    }
+
+    #[test]
+    fn nobody_waits_for_spare_pictures() {
+        let now = Instant::now();
+        let mut table = Table::default();
+        assert!(put(&mut table, now, &cut(0, true), &[0, 1, 2]));
+        // Every second one only arrives in part, or not at all. The others may still overtake
+        // each other.
+        let picture = |number: u32| cut_on(number, Some((number - 1) / 2 * 2), number % 2 == 1);
+        assert!(!put(&mut table, now, &picture(2), &[0]));
+        for number in [1, 3, 4, 6, 7, 8, 10, 12, 14, 16, 18, 20] {
+            let has_all = number % 2 == 0;
+            let places = if has_all { &[0, 1, 2][..] } else { &[1] };
+            assert_eq!(put(&mut table, now, &picture(number), places), has_all);
+        }
+        // Only the one that others build on is missed.
+        let later = now + LATE;
+        assert_eq!(table.missing(later).map(|(number, _)| number), Some(2));
+        assert_eq!(table.missing(later), None);
+        assert!(!put(&mut table, now, &picture(7), &[0, 2]));
+        assert!(put(&mut table, now, &picture(2), &[1, 2]));
+        // Whoever has missed more goes on from an older one, and nothing in between is of use.
+        assert!(!put(&mut table, now, &picture(22), &[0]));
+        assert!(put(
+            &mut table,
+            now,
+            &cut_on(30, Some(12), false),
+            &[0, 1, 2]
+        ));
+        assert!(!put(&mut table, now, &picture(22), &[1, 2]));
     }
 
     #[test]

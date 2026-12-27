@@ -100,7 +100,7 @@ Every picture has a stream of its own, so one that got stuck does not hold up th
 | 1 | 1, for a picture |
 | 1 | Format: 1 is H.264, 2 is HEVC, both with start codes. 3 is AV1 as a row of open bitstream units |
 | 1 | Layer |
-| 1 | 1 if it does not build on any other picture, plus 2 if it is kept |
+| 1 | 1 if it does not build on any other picture, plus 2 if it is kept, plus 4 if it is spare |
 | 4 | Number of the show |
 | 4 | Number of the picture in its layer |
 | 8 | Microseconds since the show began |
@@ -109,7 +109,9 @@ Every picture has a stream of its own, so one that got stuck does not hold up th
 
 The sender decides which layer somebody gets, and going to another one begins with a picture that stands alone. When there is one, everything before it is pointless: streams that are still on their way are reset.
 
-A picture usually builds on the one with the number before in the same layer. Some are kept, which means that the encoder remembers them for a while, at most three at a time. A client that has missed something names those of them that it still has, at most eight, with `Repair`. The show then goes on with a picture that builds on one of these. Everybody who has that one can use it, no matter what is missing in between, and nothing that comes later builds on anything else from before. If a client has none of them, it sends `Refresh` and gets a picture that stands alone. So does everybody else with a version before 0.7.0.
+A picture usually builds on the last one before it in the same layer that is not spare. No other picture builds on a spare one, so whoever has no room for it does not get it, and has no trouble with the next one. Versions before 0.7.0 always get all of them, because they expect every number.
+
+Some are kept, which means that the encoder remembers them for a while, at most three at a time. A client that has missed something names those of them that it still has, at most eight, with `Repair`. The show then goes on with a picture that builds on one of these. Everybody who has that one can use it, no matter what is missing in between, and nothing that comes later builds on anything else from before. If a client has none of them, it sends `Refresh` and gets a picture that stands alone. So does everybody else with a version before 0.7.0.
 
 The sound of a show consists of datagrams like those of a voice, in two channels and with 20 ms each:
 

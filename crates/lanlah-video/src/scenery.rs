@@ -17,6 +17,10 @@ const SQUARE: usize = 16;
 const COLUMNS: usize = 16;
 /// Bits of the number that is shown. The rest is there to notice mistakes.
 const BITS: u32 = 24;
+/// Dark and light for a square, for four of them that are next to each other. The differences do
+/// not add up to nothing in any way: when two squares of the same kind trade their colours inside
+/// of a block, encoders that are in a hurry take that for no change at all.
+const INKS: [[u8; 2]; 4] = [[20, 235], [30, 220], [45, 205], [60, 190]];
 /// Grains of sand in the air during a storm.
 const GRAINS: u32 = 24_000;
 
@@ -206,13 +210,14 @@ impl Scenery {
         }
     }
 
-    /// Paints the number into the upper left corner, as black and white squares.
+    /// Paints the number into the upper left corner, as dark and light squares.
     fn write(&mut self, number: u32) {
         let number = number & ((1 << BITS) - 1);
         let bits = number | check(number) << BITS;
         for bit in 0..32 {
-            let colour = if bits >> bit & 1 == 1 { 235 } else { 20 };
             let (left, top) = place(bit);
+            let ink = INKS[left / SQUARE % 2 + top / SQUARE % 2 * 2];
+            let colour = ink[(bits >> bit & 1) as usize];
             for row in top..top + SQUARE {
                 let begin = (row * SIZE.width as usize + left) * 4;
                 self.pixels[begin..][..SQUARE * 4].fill(colour);

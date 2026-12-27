@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use super::{Client, PATIENCE, gather_by, meeting_point};
 use crate::settings::{EncodedBy, Focus};
-use crate::{Command, Event, Label, Makings, Scene, Scenery, Serving, Settings, Target, Viewer};
+use crate::{
+    Command, Event, Label, Makings, Passing, Scene, Scenery, Serving, Settings, Target, Viewer,
+};
 
 /// The longest that packets wait in front of the line. Others are dropped.
 const QUEUE: Duration = Duration::from_millis(400);
@@ -232,12 +234,13 @@ fn gaps(viewer: &Viewer) -> u32 {
 /// Anna shows something to Bob, who has this version and is reached over a line, and to Carol.
 struct Party {
     line: Line,
-    /// How Anna makes the pictures.
+    /// How Anna makes the pictures, and who gets them.
     makings: Makings,
+    passing: Passing,
     bobs: Arc<Viewer>,
     carols: Arc<Viewer>,
     /// Everybody has to stay.
-    _people: [Client; 3],
+    people: [Client; 3],
 }
 
 impl Party {
@@ -294,7 +297,8 @@ fn show(version: Option<&'static str>) -> Party {
         ((one.me, other.me) == (anna, bob)).then_some(line.port)
     });
     people[0].send(Command::StartShow(STORM));
-    let makings = people[0].shows(|shows| shows.makings.is_some()).makings;
+    let own = people[0].shows(|shows| shows.makings.is_some());
+    let passing = own.passing[0].1.clone();
     let [bobs, carols] = [1, 2].map(|place| {
         people[place].shows(|shows| shows.others.len() == 1);
         people[place].watch(anna, 180)
@@ -303,10 +307,11 @@ fn show(version: Option<&'static str>) -> Party {
     see(&carols, 1);
     Party {
         line,
-        makings: makings.unwrap(),
+        makings: own.makings.unwrap(),
+        passing,
         bobs,
         carols,
-        _people: people,
+        people,
     }
 }
 
@@ -340,4 +345,32 @@ fn an_older_version_gets_new_starts() {
         let figures = party.bobs.figures();
         assert_eq!(figures.repairs, 0, "{figures:?}");
     }
+}
+
+#[test]
+fn whoever_has_less_room_does_without_some_pictures() {
+    let party = show(None);
+    let [_, bob, carol] = party.people.each_ref().map(|one| one.me);
+    let left_out = |peer| {
+        let flow = party.passing.read();
+        let share = flow.shares.into_iter().find(|share| share.peer == peer);
+        share.map_or(0.0, |share| share.left_out)
+    };
+    // Until now, there is room for nearly everything.
+    assert!(left_out(bob) < 0.12, "{}", left_out(bob));
+    // Then there is less than the show has bits.
+    party.line.set_rate(1_800_000);
+    let start = Instant::now();
+    while left_out(bob) < 0.15 {
+        assert!(start.elapsed() < PATIENCE, "{:?}", party.passing.read());
+        thread::sleep(Duration::from_millis(50));
+    }
+    println!("{:?} {:?}", party.passing.read(), party.makings.read());
+    assert!(left_out(carol) < 0.08, "{}", left_out(carol));
+    // He does not miss them, and gets everything else.
+    let gaps = gaps(&party.bobs);
+    see(&party.bobs, 60);
+    let figures = party.bobs.figures();
+    assert!((9.0..19.5).contains(&figures.rate), "{figures:?}");
+    assert_eq!(figures.starts + figures.repairs, gaps, "{figures:?}");
 }

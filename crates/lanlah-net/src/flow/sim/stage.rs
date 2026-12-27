@@ -62,6 +62,9 @@ struct Picture {
     layer: usize,
     number: u32,
     is_start: bool,
+    /// The picture on which it builds, and whether nothing builds on this one.
+    base: Option<u32>,
+    is_spare: bool,
     made: Instant,
     size: usize,
     /// Whether some of it goes straight to everybody, and how many pieces of the rest are needed.
@@ -111,6 +114,8 @@ impl Puzzle {
 struct Screen {
     /// The picture that comes next. Nothing if only a start helps.
     next: Option<(usize, u32)>,
+    /// The last one that was not spare.
+    anchor: Option<u32>,
     puzzles: BTreeMap<(usize, u32), Puzzle>,
     /// When the last picture was made, and when it was seen.
     made: Option<Instant>,
@@ -123,6 +128,7 @@ impl Screen {
     const fn new(now: Instant) -> Self {
         Self {
             next: None,
+            anchor: None,
             puzzles: BTreeMap::new(),
             made: None,
             seen: now,
@@ -141,15 +147,22 @@ impl Screen {
             return Some(*place);
         }
         let next = self.next?;
-        self.puzzles.get(&next)?.is_complete().then_some(next)
+        let builds = |puzzle: &Puzzle| puzzle.picture.is_some_and(|it| it.base == self.anchor);
+        let mut puzzles = self.puzzles.range(next..(next.0 + 1, 0));
+        let found = puzzles.find(|(_, puzzle)| puzzle.is_complete() && builds(puzzle));
+        found.map(|(place, _)| *place)
     }
 
     /// Shows everything that can be shown.
     fn show(&mut self, now: Instant, since: Instant) {
         while let Some((layer, number)) = self.ready() {
             let puzzle = self.puzzles.remove(&(layer, number));
-            let made = puzzle.and_then(|puzzle| puzzle.picture);
-            let made = made.expect("it is complete").made;
+            let picture = puzzle.and_then(|puzzle| puzzle.picture);
+            let picture = picture.expect("it is complete");
+            if !picture.is_spare {
+                self.anchor = Some(number);
+            }
+            let made = picture.made;
             self.puzzles
                 .retain(|place, _| place.0 == layer && place.1 > number);
             self.next = Some((layer, number + 1));
@@ -186,8 +199,10 @@ pub(super) struct Show {
     viewers: Vec<Viewer>,
     /// What the layers look like.
     cuts: [Option<Cut>; LAYERS],
-    /// Pictures of every layer so far, and how large the last start was.
+    /// Pictures of every layer so far, the last one that was not spare, and how large the last
+    /// start was.
     numbers: [u32; LAYERS],
+    anchors: [Option<u32>; LAYERS],
     fresh: [usize; LAYERS],
     /// How small the encoder can make a start and other pictures.
     least: (usize, usize),
@@ -272,6 +287,7 @@ impl Net {
             viewers: Vec::new(),
             cuts: [None; LAYERS],
             numbers: [0; LAYERS],
+            anchors: [None; LAYERS],
             fresh: [0; LAYERS],
             least: (0, 0),
             ways: BTreeMap::new(),
@@ -425,6 +441,12 @@ impl Net {
         }
     }
 
+    /// Whether there is room for something that nobody needs.
+    fn has_room(&self, flow: usize, is_piece: bool) -> bool {
+        let Flow { from, to, .. } = self.flows[flow];
+        self.view(from, to, flow).backlog.has_room(is_piece)
+    }
+
     /// Forgets everything that has waited for too long, if a start with so many bytes is there
     /// sooner. Returns whether that is so.
     fn clear(&mut self, flow: usize, view: &View, fresh: usize) -> bool {
@@ -518,6 +540,7 @@ impl Net {
             .zip(views)
             .map(|(viewer, (view, _))| Seat {
                 who: viewer.host,
+                is_modest: viewer.kind > Kind::Old,
                 is_there: true,
                 place: &mut viewer.place,
                 view,
@@ -534,7 +557,9 @@ impl Net {
             });
         let known = self.hosts[from].upload.known();
         let mut seats: Vec<_> = seats.collect();
-        let cuts = show.director.direct(now, known, &mut seats, show.most);
+        let cuts = show
+            .director
+            .direct(now, known, &mut seats, show.most, [None; LAYERS]);
         show.bits.0 += cuts[0].map_or(0.0, |cut| cut.bits);
         show.bits.1 += 1;
         // A start that was asked for before may still have to be made.
@@ -585,9 +610,20 @@ impl Net {
             show.numbers[layer] += 1;
             // Pictures differ in size, and now and then everything looks different.
             let is_new = count % 300 == 299;
+            let was_spare = show.anchors[layer] != count.checked_sub(1);
+            let is_spare = cut.has_spares && !is_start && !is_new && !was_spare;
             let mut size = cut.bits / 8.0 * PICTURE.as_secs_f64() * (0.5 + self.random.share());
             if is_start || is_new {
                 size *= 6.0;
+            } else if cut.has_spares {
+                // Those on which others build are larger.
+                size *= if is_spare { 0.7 } else { 1.3 };
+            }
+            // Nobody can do anything with those that come before the first start.
+            let anchor = show.anchors[layer].unwrap_or(count.wrapping_sub(1));
+            let base = (!is_start).then_some(anchor);
+            if !is_spare {
+                show.anchors[layer] = Some(count);
             }
             let least = if is_start || is_new {
                 show.least.0
@@ -606,9 +642,9 @@ impl Net {
             let viewers = show.viewers.iter_mut();
             let viewers = viewers.filter(|viewer| viewer.place.layer() == layer);
             let takers = viewers.map(|viewer| {
-                let base = (!is_start).then(|| count.wrapping_sub(1));
                 let takes = viewer.place.takes(layer, base);
-                (viewer.flow, takes, circle.contains(&viewer.host))
+                let can_skip = is_spare && viewer.kind > Kind::Old;
+                (viewer.flow, takes, can_skip, circle.contains(&viewer.host))
             });
             let takers: Vec<_> = takers.collect();
             let deal = (!circle.is_empty()).then(|| show.director.deal(now, count, size));
@@ -617,6 +653,8 @@ impl Net {
                 layer,
                 number: count,
                 is_start,
+                base,
+                is_spare,
                 made: now,
                 size,
                 has_straight: deal.as_ref().is_some_and(|deal| deal.straight > 0),
@@ -625,7 +663,10 @@ impl Net {
             show.past.insert((layer, count), picture);
             show.past
                 .retain(|(other, old), _| *other != layer || *old + PAST > count);
-            for (flow, takes, has_pieces) in takers {
+            for (flow, takes, can_skip, has_pieces) in takers {
+                if can_skip && !self.has_room(flow, has_pieces) {
+                    continue;
+                }
                 self.flows[flow].sent += 1;
                 if !takes {
                     continue;
@@ -731,7 +772,9 @@ impl Net {
                     goes_on: false,
                 };
                 let way = self.shows[show].ways[&way];
-                self.deliver(way, show, picture, what, false);
+                if !picture.is_spare || self.has_room(way, true) {
+                    self.deliver(way, show, picture, what, false);
+                }
             }
         }
         let (now, since) = (self.now, self.since);
@@ -773,7 +816,10 @@ impl Net {
             return;
         };
         let screen = &mut viewer.screen;
-        let is_done = |puzzle: &Puzzle| puzzle.is_complete() || puzzle.is_asked;
+        let is_done = |puzzle: &Puzzle| {
+            let is_spare = puzzle.picture.is_some_and(|picture| picture.is_spare);
+            puzzle.is_complete() || puzzle.is_asked || is_spare
+        };
         if screen.puzzles.get(&(0, number)).is_none_or(is_done) {
             return;
         }
