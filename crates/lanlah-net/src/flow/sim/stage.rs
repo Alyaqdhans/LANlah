@@ -186,8 +186,11 @@ pub(super) struct Show {
     viewers: Vec<Viewer>,
     /// What the layers look like.
     cuts: [Option<Cut>; LAYERS],
-    /// Pictures of every layer so far.
+    /// Pictures of every layer so far, and how large the last start was.
     numbers: [u32; LAYERS],
+    fresh: [usize; LAYERS],
+    /// How small the encoder can make a start and other pictures.
+    least: (usize, usize),
     /// The ways from one who watches to another one, and to whoever shows it.
     ways: BTreeMap<(usize, usize), usize>,
     /// Pictures that can be sent again.
@@ -269,6 +272,8 @@ impl Net {
             viewers: Vec::new(),
             cuts: [None; LAYERS],
             numbers: [0; LAYERS],
+            fresh: [0; LAYERS],
+            least: (0, 0),
             ways: BTreeMap::new(),
             past: BTreeMap::new(),
             bits: (0.0, 0),
@@ -284,6 +289,11 @@ impl Net {
         let wait = PICTURE.mul_f64(self.random.share());
         self.plan(self.now + wait, What::Picture(show));
         flows
+    }
+
+    /// The encoder of a stream cannot make a start smaller than this, nor any other picture.
+    pub(in super::super) fn set_least(&mut self, show: usize, start: usize, other: usize) {
+        self.shows[show].least = (start, other);
     }
 
     /// Somebody who only knows whole pictures begins to watch a stream. Returns the way to them.
@@ -415,15 +425,30 @@ impl Net {
         }
     }
 
-    /// Forgets everything that has waited for too long, and returns whether that is so.
-    fn clear(&mut self, flow: usize, view: &View) -> bool {
-        if view.is_hopeless() {
+    /// Forgets everything that has waited for too long, if a start with so many bytes is there
+    /// sooner. Returns whether that is so.
+    fn clear(&mut self, flow: usize, view: &View, fresh: usize) -> bool {
+        let is_hopeless = view.is_hopeless(fresh);
+        if is_hopeless {
             let Flow { from, to, .. } = self.flows[flow];
             let handle = self.handle(from, to).expect("they are connected");
             let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
             self.flows[flow].drop_waiting(&mut peer.connection);
         }
-        view.is_hopeless()
+        is_hopeless
+    }
+
+    /// How large a start is for somebody who watches, or their share of it if they hand it on.
+    fn fresh(&self, show: usize, host: usize) -> usize {
+        let show = &self.shows[show];
+        let circle = show.director.circle();
+        let viewer = show.viewers.iter().find(|viewer| viewer.host == host);
+        let layer = viewer.map_or(0, |viewer| viewer.place.layer());
+        if layer == 0 && show.director.is_sharing() && circle.contains(&host) {
+            show.fresh[0] / circle.len()
+        } else {
+            show.fresh[layer]
+        }
     }
 
     /// Everybody who hands something on says how their ways to the others are.
@@ -447,7 +472,7 @@ impl Net {
             let mut views = Vec::with_capacity(ways.len());
             for (to, way) in ways {
                 let mut view = self.view(*from, to, way);
-                self.clear(way, &view);
+                self.clear(way, &view, self.fresh(number, *from));
                 // What waits in the network counts as well.
                 view.backlog.age += self.queue(*from, to);
                 views.push((to, view));
@@ -477,16 +502,21 @@ impl Net {
         let ways: Vec<_> = viewers.map(|viewer| (viewer.host, viewer.flow)).collect();
         let views = ways.into_iter().map(|(host, flow)| {
             let view = self.view(from, host, flow);
-            self.clear(flow, &view);
-            view
+            let is_hopeless = self.clear(flow, &view, self.fresh(number, host));
+            (view, is_hopeless)
         });
         let views: Vec<_> = views.collect();
         let show = &mut self.shows[number];
+        for (viewer, (_, is_hopeless)) in show.viewers.iter_mut().zip(&views) {
+            if *is_hopeless {
+                viewer.place.restart();
+            }
+        }
         let seats = show
             .viewers
             .iter_mut()
             .zip(views)
-            .map(|(viewer, view)| Seat {
+            .map(|(viewer, (view, _))| Seat {
                 who: viewer.host,
                 is_there: true,
                 place: &mut viewer.place,
@@ -559,7 +589,15 @@ impl Net {
             if is_start || is_new {
                 size *= 6.0;
             }
-            let size = (size as usize).max(HEAD + 1);
+            let least = if is_start || is_new {
+                show.least.0
+            } else {
+                show.least.1
+            };
+            let size = (size as usize).max(HEAD + 1).max(least);
+            if is_start {
+                show.fresh[layer] = size;
+            }
             let circle = if layer == 0 {
                 show.director.circle().to_vec()
             } else {

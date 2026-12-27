@@ -20,9 +20,11 @@ use crate::format::Format;
 use crate::making::{Maker, WINDOW};
 use crate::picture::{Planes, Size};
 
-/// How long a missing picture may take before a fresh start is asked for. If pictures come in
-/// pieces, those may take another way first.
+/// How long a missing picture may take before another one is asked for, and how much longer than
+/// it takes to ask. What got lost is sent again by itself, which is just as quick. If pictures
+/// come in pieces, those may take another way first.
 const PATIENCE: Duration = Duration::from_millis(120);
+const MARGIN: Duration = Duration::from_millis(40);
 const PATIENCE_PIECES: Duration = Duration::from_millis(700);
 /// For how long that is so after the last one that came in pieces.
 const PIECED: Duration = Duration::from_secs(2);
@@ -69,6 +71,8 @@ pub struct Arrival {
     pub data: Bytes,
     /// Whether it came in pieces that others have handed on.
     pub is_pieced: bool,
+    /// How long it takes to ask for something and get it.
+    pub trip: Duration,
 }
 
 /// Something happened to a viewer.
@@ -188,6 +192,7 @@ impl Viewer {
                     missing: None,
                     asked: None,
                     pieced: None,
+                    trip: Duration::ZERO,
                     effort: Duration::ZERO,
                     history: VecDeque::new(),
                     quickest: None,
@@ -286,6 +291,8 @@ struct Worker {
     asked: Option<Instant>,
     /// When the last picture came in pieces.
     pieced: Option<Instant>,
+    /// How long it takes to ask for something and get it.
+    trip: Duration,
     /// How long decoding a picture usually takes.
     effort: Duration,
     history: VecDeque<Mark>,
@@ -347,11 +354,12 @@ impl Worker {
     /// How long a missing picture may take.
     fn patience_for_missing(&self) -> Duration {
         let is_recent = |pieced: Instant| pieced.elapsed() < PIECED;
-        if self.pieced.is_some_and(is_recent) {
+        let usual = if self.pieced.is_some_and(is_recent) {
             PATIENCE_PIECES
         } else {
             PATIENCE
-        }
+        };
+        usual.max(self.trip + MARGIN)
     }
 
     /// Notices when nobody looks at the pictures. From then on, everybody is asked to look
@@ -401,6 +409,7 @@ impl Worker {
         if arrival.is_pieced {
             self.pieced = Some(now);
         }
+        self.trip = arrival.trip;
         let is_late = self.last.is_some_and(|(_, _, time)| arrival.time <= time);
         if !is_late {
             self.shelf.push(arrival);
@@ -635,6 +644,7 @@ mod tests {
                 format: shot.format,
                 data: shot.data,
                 is_pieced: false,
+                trip: Duration::ZERO,
             }
         }
     }
@@ -923,6 +933,7 @@ mod tests {
             missing: None,
             asked: None,
             pieced: None,
+            trip: Duration::ZERO,
             effort: Duration::ZERO,
             history: VecDeque::new(),
             quickest: None,
@@ -943,6 +954,7 @@ mod tests {
             format: Format::Av1,
             data: Bytes::new(),
             is_pieced: false,
+            trip: Duration::ZERO,
         }
     }
 

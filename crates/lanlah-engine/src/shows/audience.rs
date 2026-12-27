@@ -39,6 +39,9 @@ const CALM: Duration = Duration::from_secs(2);
 const LISTS: usize = 8;
 /// What has left so much earlier than something that got stuck has left completely.
 const MARGIN: Duration = Duration::from_millis(50);
+/// A picture that builds on an older one is so many times smaller than one that builds on
+/// nothing, or even smaller than that.
+const REPAIR: usize = 4;
 
 /// Somebody who watches what the user shows.
 pub(super) struct Guest {
@@ -75,6 +78,19 @@ impl Guest {
             given: None,
             told: 0,
         }
+    }
+
+    /// The pictures among those that are `kept` which they will have, no matter what becomes of
+    /// everything that has been waiting for so long. The newest one comes first.
+    fn have(&self, now: Instant, age: Duration, kept: &[(u32, Instant)]) -> Vec<u32> {
+        if !self.knows_pieces {
+            return Vec::new();
+        }
+        let since = self.place.since();
+        let has_left =
+            |sent: Instant| sent >= since && now.saturating_duration_since(sent) > age + MARGIN;
+        let kept = kept.iter().rev().filter(|(_, sent)| has_left(*sent));
+        kept.map(|(number, _)| *number).collect()
     }
 
     /// What they can do for the others, of whom there are so many, unless nothing was heard from
@@ -141,12 +157,17 @@ struct Hall {
     /// The pictures of every layer on which another one can still build, and when they were
     /// sent.
     kept: [Vec<(u32, Instant)>; LAYERS],
+    /// How large the last one was that builds on nothing.
+    fresh: [usize; LAYERS],
     lists: Lists,
 }
 
 impl Hall {
-    /// Notes which pictures the encoder keeps from now on.
+    /// Notes which pictures the encoder keeps from now on, and how large a start is.
     fn keep(&mut self, now: Instant, picture: &Shot) {
+        if picture.base.is_none() {
+            self.fresh[picture.layer] = picture.data.len();
+        }
         let kept = &mut self.kept[picture.layer];
         kept.retain(|(number, _)| picture.kept.contains(number));
         if picture.kept.contains(&picture.number) {
@@ -438,6 +459,7 @@ impl Audience {
             guests,
             director,
             kept,
+            fresh,
             ..
         } = &mut *hall;
         let (mut circle, count) = (0, guests.len());
@@ -448,21 +470,23 @@ impl Audience {
             if guest.stuck != Some(answers) {
                 guest.is_gone = false;
             }
-            if view.is_hopeless() {
-                self.clear(link);
-                guest.is_gone = guest.stuck.replace(answers) == Some(answers);
-                // Whoever waits already has not got what others got in the meantime.
-                if guest.knows_pieces && !guest.place.is_waiting() {
-                    // Whatever has left before the rest got stuck will arrive.
-                    let layer = guest.place.layer();
-                    let since = guest.place.since();
-                    let is_there = |sent: Instant| {
-                        let passed = now.saturating_duration_since(sent);
-                        sent >= since && passed > view.backlog.age + MARGIN
-                    };
-                    let have = kept[layer].iter().rev();
-                    let have = have.filter(|(_, sent)| is_there(*sent));
-                    guest.place.repair(layer, have.map(|(number, _)| *number));
+            if view.is_late() {
+                let layer = guest.place.layer();
+                let has_pieces = director.is_sharing() && director.circle().contains(peer);
+                let parts = if has_pieces {
+                    director.circle().len()
+                } else {
+                    1
+                };
+                let have = guest.have(now, view.backlog.age, &kept[layer]);
+                let share = if have.is_empty() { 1 } else { REPAIR };
+                if view.is_hopeless(fresh[layer] / parts / share) {
+                    self.clear(link);
+                    guest.is_gone = guest.stuck.replace(answers) == Some(answers);
+                    // Whoever waits already knows better what they have.
+                    if !guest.place.is_waiting() {
+                        guest.place.repair(layer, have);
+                    }
                 }
             }
             guest.is_far = is_limited || !link.is_near();

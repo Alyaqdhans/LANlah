@@ -228,7 +228,8 @@ impl<K: Copy + Ord> Director<K> {
     /// second. So many bytes per second can leave here, if that is `known`. Do this ten
     /// times a second, and twice as often while the crew [is needed](Self::needs_help).
     ///
-    /// Drop what waits for those whose view [is hopeless](View::is_hopeless).
+    /// Before that, drop what waits for those whose view [is hopeless](View::is_hopeless), and
+    /// tell their place that they need something else.
     pub fn direct(
         &mut self,
         now: Instant,
@@ -244,9 +245,6 @@ impl<K: Copy + Ord> Director<K> {
             .min(most / 8.0);
         for seat in everybody.iter_mut() {
             let place = &mut *seat.place;
-            if seat.view.is_hopeless() && place.needs == Fresh::No {
-                place.restart();
-            }
             let has_pieces =
                 is_sharing && place.layer == 0 && self.crew.circle().contains(&seat.who);
             let is_behind = has_pieces && self.crew.is_behind(now, seat.who);
@@ -313,16 +311,20 @@ impl<K: Copy + Ord> Director<K> {
             let has_pieces = |seat: &&Seat<'_, K>| {
                 layer == 0 && is_sharing && self.crew.circle().contains(&seat.who)
             };
-            let views = watching
-                .filter(|seat| !has_pieces(seat))
-                .map(|seat| seat.view);
+            let views = watching.filter(|seat| !has_pieces(seat));
+            // Nobody waits for those who got stuck, as long as there is anybody else.
+            let is_moving = |seat: &&Seat<'_, K>| !seat.view.is_late();
+            let moves = views.clone().any(|seat| is_moving(&seat));
+            let views = views.filter(|seat| !moves || is_moving(seat));
+            let is_far = views.clone().any(|seat| is_far(&seat));
+            let views = views.map(|seat| seat.view);
             let limit = match layer {
                 0 => shared.unwrap_or(f64::INFINITY),
                 _ if is_sharing => lighter,
                 _ => f64::INFINITY,
             };
             Some(Cut {
-                bits: self.pilots[layer].steer(now, views, most.min(limit)),
+                bits: self.pilots[layer].steer(now, views, is_far, most.min(limit)),
                 fresh,
             })
         })

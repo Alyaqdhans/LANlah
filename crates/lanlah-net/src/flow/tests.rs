@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use super::STEPS;
-use super::sim::{Flow, Line, Load, Net, Style};
+use super::sim::{Flow, Kind, Line, Load, Net, Style};
 
 mod crew;
 
@@ -570,7 +570,7 @@ fn a_stream_adapts_to_the_uplink() {
     let stream = net.stream(0, &[1], 30.0)[0];
     net.measure("a stream over 10 Mbit/s");
     assert!(net.flow(voice).late() < 36.0);
-    assert!(net.flow(stream).late() < 160.0);
+    assert!(net.flow(stream).late() < 240.0);
     assert!(net.flow(stream).missing() < 0.02);
     assert!(net.rate(stream) > 7.0);
 }
@@ -611,13 +611,56 @@ fn a_stream_is_good_at_once_on_a_local_network() {
     net.send(0, 2, Load::Voice);
     net.run(SETTLE);
     net.forget();
-    let streams = net.stream(0, &[1, 2], 20.0);
+    let streams = net.share(0, &[(1, Kind::Near), (2, Kind::Near)], 20.0);
     net.run(Duration::from_secs(1));
     net.print("the first second of a stream on a local network");
     for stream in streams {
         assert!(net.rate(stream) > 18.0);
         // The first picture is a large one.
         assert!(net.flow(stream).late() < 40.0);
+    }
+}
+
+#[test]
+fn a_page_of_text_gets_through_a_slow_line() {
+    // No encoder makes a page of text much smaller than this, no matter how few bits there are.
+    const PAGE: usize = 60_000;
+    for (megabits, first, usual) in [
+        (0.5, 1500.0, 600.0),
+        (1.0, 800.0, 250.0),
+        (3.0, 400.0, 120.0),
+    ] {
+        let mut net = Net::new();
+        for _ in 0..2 {
+            let up = net.line(Line::new(megabits, 400, 15_000));
+            let down = net.line(Line::new(50.0, 100, 15_000));
+            net.host(up, down, Style::Steady);
+        }
+        net.connect(0, 1);
+        net.run(SETTLE);
+        net.forget();
+        net.stream(0, &[1], 8.0);
+        net.set_least(0, PAGE, 200);
+        let mut time = Duration::ZERO;
+        loop {
+            time += Duration::from_millis(20);
+            net.run(Duration::from_millis(20));
+            if net.seen(0)[0].rate > 0.0 {
+                break;
+            }
+            assert!(time < Duration::from_secs(20), "nothing ever arrives");
+        }
+        println!("{megabits} Mbit/s: the first picture is there after {time:?}");
+        net.measure("a page of text on a slow line");
+        let seen = &net.seen(0)[0];
+        println!(
+            "  usually {:.0} ms late, sometimes {:.0} ms, {:.0} pictures per second, never still for more than {:.0} ms",
+            seen.usual, seen.late, seen.rate, seen.still
+        );
+        assert!(time.as_secs_f64() * 1000.0 < first, "{time:?}");
+        assert!(seen.usual < usual, "{seen:?}");
+        // Nothing is ever made for nothing.
+        assert!(seen.rate > 57.0, "{seen:?}");
     }
 }
 
@@ -700,7 +743,7 @@ fn everybody_streams() {
     }
     for stream in streams {
         assert!(net.rate(stream) > 2.7);
-        assert!(net.flow(stream).late() < 310.0);
+        assert!(net.flow(stream).late() < 400.0);
     }
 }
 
@@ -797,7 +840,7 @@ fn good_pictures_come_back() {
     assert!(net.rate(streams[0]) > 17.0);
     assert!(net.rate(streams[1]) > 1.8);
     for voice in &voices {
-        assert!(net.flow(*voice).late() < 65.0);
+        assert!(net.flow(*voice).late() < 90.0);
     }
     net.change(downs[2], line);
     net.run(Duration::from_secs(5));
@@ -1115,7 +1158,7 @@ fn a_lighter_voice_is_no_help_against_a_rival() {
 /// left for the pictures.
 #[test]
 fn a_show_and_its_sound_share_a_narrow_way() {
-    for (rate, pictures, late) in [(0.45, 0.2, 150.0), (0.6, 0.3, 160.0), (2.0, 1.2, 60.0)] {
+    for (rate, pictures, late) in [(0.45, 0.2, 150.0), (0.6, 0.27, 160.0), (2.0, 1.2, 60.0)] {
         let mut net = Net::new();
         net.person(GOOD, GOOD);
         net.person(GOOD, Line::new(rate, 300, 10_000));

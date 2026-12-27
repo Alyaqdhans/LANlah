@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use lanlah_video::Viewer;
 use lanlah_wire::id::PeerId;
 
-use super::narrow::{Line, STORM, WIDE};
+use super::narrow::{Line, STORM, WIDE, anew};
 use super::{Client, DUNES, PATIENCE, gather, gather_by, next_picture};
 use crate::settings::{EncodedBy, Focus};
 use crate::{Command, Flow, Passing, Settings, Size};
@@ -145,14 +145,12 @@ fn whoever_misses_pieces_goes_on_from_an_older_picture() {
     let names = people.each_ref().map(|one| one.me);
     gather_by(&mut people, |one, other| {
         let place = names.iter().position(|name| *name == one.me).unwrap();
-        if other.port == bob {
-            lines[place].port
-        } else {
-            other.port
-        }
+        (other.port == bob).then(|| lines[place].port)
     });
-    let [anna, mut carol, mut dan, mut bob] = people;
+    let [mut anna, mut carol, mut dan, mut bob] = people;
     anna.send(Command::StartShow(STORM));
+    let makings = anna.shows(|shows| shows.makings.is_some()).makings;
+    let makings = makings.unwrap();
     let watching = [&mut carol, &mut dan, &mut bob].map(|one| {
         one.shows(|shows| shows.others.len() == 1);
         one.look_at(anna.me)
@@ -166,16 +164,12 @@ fn whoever_misses_pieces_goes_on_from_an_older_picture() {
     while viewer.figures().repairs == 0 {
         breaks += 1;
         assert!(breaks < 16, "{:?}", viewer.figures());
-        let set_rate = |rate| {
-            for line in &lines {
-                line.set_rate(rate);
-            }
-        };
-        // After a short break, everything only comes late, and after a long one, nothing is left
-        // to build on.
-        set_rate(0);
-        std::thread::sleep(Duration::from_millis(900 + 300 * (breaks % 4)));
-        set_rate(WIDE);
+        // They break off until something is made for him.
+        let before = anew(&makings);
+        Line::break_off(&lines, || anew(&makings) != before);
+        for line in &lines {
+            line.set_rate(WIDE);
+        }
         let number = next_picture(viewer, 360, 0);
         next_picture(viewer, 360, number + 30);
     }

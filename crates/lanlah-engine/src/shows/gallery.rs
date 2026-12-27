@@ -43,6 +43,8 @@ struct Ring {
     ways: Vec<Option<(Link, bool)>>,
     /// Bytes that needed the line since somebody asked.
     spent: usize,
+    /// How large the last piece of a picture was that builds on nothing.
+    fresh: usize,
     /// When there was something to hand on at last, and when somebody was told what the user
     /// can do.
     used: Option<Instant>,
@@ -81,8 +83,12 @@ impl Ring {
     /// Hands a piece on to all others. Returns how many bytes that are.
     fn hand_on(&mut self, lane: u64, slip: Slip, content: &Bytes) -> usize {
         self.used = Some(Instant::now());
+        let is_start = slip.cutting.caption.base.is_none();
         let label = slip.handed_on().encode();
         let size = label.len() + content.len();
+        if is_start {
+            self.fresh = size;
+        }
         let mut sum = 0;
         for (link, is_far) in self.ways.iter().take(self.count).flatten() {
             sum += size;
@@ -199,6 +205,7 @@ impl Exhibit {
             peers,
             ways: Vec::new(),
             spent: before.as_ref().map_or(0, |ring| ring.spent),
+            fresh: before.as_ref().map_or(0, |ring| ring.fresh),
             used: before.and_then(|ring| ring.used),
             said: None,
         };
@@ -208,8 +215,11 @@ impl Exhibit {
 
     /// Forgets everything that waits for others, if it will never catch up.
     fn drop_late(&self) {
-        let ways = self.ring.iter().flat_map(|ring| ring.ways.iter().flatten());
-        for (link, _) in ways.filter(|(link, _)| link.view().is_hopeless()) {
+        let Some(ring) = &self.ring else {
+            return;
+        };
+        let ways = ring.ways.iter().flatten();
+        for (link, _) in ways.filter(|(link, _)| link.view().is_hopeless(ring.fresh)) {
             link.clear_pictures(self.lane());
         }
     }
@@ -282,6 +292,7 @@ impl Exhibit {
             format,
             data,
             is_pieced,
+            trip: self.link.quality().round_trip,
         });
     }
 

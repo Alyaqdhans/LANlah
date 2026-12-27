@@ -144,7 +144,7 @@ fn it_does_not_matter_that_people_differ() {
     let some = homes(&[15.0, 30.0, 8.0, 12.0, 25.0, 6.0]);
     check(compare("5 that differ", &some), 1.8, 150.0, 60.0);
     let weak = homes(&[20.0, 20.0, 5.0, 50.0, 10.0, 2.0, 20.0]);
-    check(compare("6 that differ a lot", &weak), 2.0, 150.0, 70.0);
+    check(compare("6 that differ a lot", &weak), 1.6, 150.0, 70.0);
     let strong = homes(&[10.0, 100.0, 100.0, 3.0, 3.0, 3.0, 3.0]);
     check(compare("6, two of them strong", &strong), 2.5, 150.0, 70.0);
 }

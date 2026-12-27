@@ -779,20 +779,35 @@ fn meeting() -> (Client, Client, Client, ConversationId) {
 
 /// Lets everybody take part in the voice of a new group.
 fn gather(people: &mut [Client]) -> ConversationId {
-    gather_by(people, |_one, other| other.port)
+    gather_by(people, |_one, _other| None)
 }
 
-/// The same, where the first of two reaches the other one at a certain port.
-fn gather_by(people: &mut [Client], port: impl Fn(&Client, &Client) -> u16) -> ConversationId {
-    for (place, one) in people.iter().enumerate() {
-        for other in &people[place + 1..] {
-            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port(one, other)));
-            one.send(Command::Introduce(other.me, address));
-        }
-    }
+/// The same, where the first of two may reach the other one at another port.
+fn gather_by(
+    people: &mut [Client],
+    port: impl Fn(&Client, &Client) -> Option<u16>,
+) -> ConversationId {
     let others = people.len() - 1;
-    for one in people.iter_mut() {
-        one.everybody_online(others);
+    let pairs = (0..=others).flat_map(|one| (one + 1..=others).map(move |other| (one, other)));
+    let (special, usual): (Vec<_>, Vec<_>) =
+        pairs.partition(|(one, other)| port(&people[*one], &people[*other]).is_some());
+    // Everybody tells everybody else where people are. Whoever hears of the usual way before
+    // they are connected takes that one.
+    let mut known = vec![0; people.len()];
+    for (one, other) in special {
+        let port = port(&people[one], &people[other]).unwrap();
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let peer = people[other].me;
+        people[one].send(Command::Introduce(peer, address));
+        people[one].online(peer);
+        known[one] += 1;
+    }
+    for (one, other) in usual {
+        people[one].meet(&people[other]);
+    }
+    let waiting = people.iter_mut().zip(known);
+    for (one, known) in waiting.filter(|(_, known)| *known < others) {
+        one.everybody_online(others - known);
     }
     people[0].send(Command::CreateGroup {
         name: "Band".to_owned(),
