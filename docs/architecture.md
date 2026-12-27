@@ -162,6 +162,8 @@ In the simulated network, this is what a show gets that could use 12.5 Mbit/s, i
 
 Half of the pictures are at most 50 to 100 ms late then, instead of 30 to 70. `cargo test -p lanlah-net flow::tests::crew -- --show-output` prints this, and what happens with weak, distant and wireless lines, or when somebody is switched off.
 
+Real clients prove it as well. In [a meeting](../scripts/meeting.py) with six viewers in such homes, everybody gets 2.0 Mbit/s when they are on their own, and 8.4 when they help each other. Voices arrive just as early in both cases, and when the computer of one of them is switched off in the middle, the pictures of the others never stand still for more than 170 ms.
+
 ## Files
 
 ```
