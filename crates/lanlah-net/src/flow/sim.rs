@@ -183,6 +183,8 @@ struct Peer {
     connection: Connection,
     /// Hands over streams unless the connection does that itself.
     meter: Option<Meter>,
+    /// Since when a file has been waiting for its turn on the line.
+    since: Option<Instant>,
     other: usize,
     alarm: Option<Instant>,
     is_connected: bool,
@@ -962,16 +964,18 @@ impl Net {
                 .iter_mut()
                 .filter_map(|(_, flow)| flow.waiting.front_mut());
             let picture = pictures.min_by_key(|(_, _, since)| *since);
-            let since = picture.as_ref().map(|picture| picture.2);
-            let (id, left, urgency) = if let Some((id, left, _)) = picture {
-                (*id, left, Urgency::Urgent)
+            let (id, left, urgency, since) = if let Some((id, left, since)) = picture {
+                (*id, left, Urgency::Urgent, *since)
             } else {
-                if let Some(pacer) = pacer {
-                    pacer.leave(handle.0);
-                }
                 let mut files = flows.iter_mut().filter(|(_, flow)| flow.left > 0);
-                let (_, file) = files.next()?;
-                (file.stream?, &mut file.left, Urgency::Patient)
+                let Some((_, file)) = files.next() else {
+                    if let Some(pacer) = pacer {
+                        pacer.leave(handle.0);
+                    }
+                    return None;
+                };
+                let since = *peer.since.get_or_insert(self.now);
+                (file.stream?, &mut file.left, Urgency::Patient, since)
             };
             let mut size = *left;
             if let Some(meter) = &mut peer.meter {
@@ -985,8 +989,9 @@ impl Net {
                 }
                 size = size.min(packets * packet);
             }
-            if let Some((pacer, since)) = pacer.as_mut().zip(since) {
-                let packets = pacer.packets(self.now, handle.0, since, packet);
+            if let Some(pacer) = pacer {
+                let turn = (urgency, since);
+                let packets = pacer.packets(self.now, handle.0, turn, packet);
                 if packets == 0 {
                     return Some(pacer.pause(packet));
                 }
@@ -1004,6 +1009,7 @@ impl Net {
             if let Some(pacer) = pacer {
                 pacer.spend(written + written.div_ceil(packet) * 60);
             }
+            peer.since = None;
             *left -= written;
             if *left == 0 {
                 stream.finish().expect("it is open");
@@ -1090,6 +1096,7 @@ impl Peer {
         Self {
             connection,
             meter,
+            since: None,
             other,
             alarm: None,
             is_connected: false,

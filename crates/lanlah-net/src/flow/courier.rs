@@ -32,6 +32,8 @@ const PIECE: usize = 64 * 1024;
 const PRIORITY: i32 = 1_000_000_000;
 /// How long timers stay exact after the last parcel.
 const EXACT: Duration = Duration::from_secs(2);
+/// When files go to several people over the same line, everybody has a turn of this length.
+const SHIFT: Duration = Duration::from_millis(20);
 
 /// Something large.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,6 +141,9 @@ pub(crate) struct Courier {
     waiting: VecDeque<Shipment>,
     /// Pieces of files, at most one of each.
     loads: BTreeMap<Turn, Load>,
+    /// Since when they have been waiting for their turn on the line, and since when they have it.
+    since: Option<Instant>,
+    begun: Option<Instant>,
     /// Parcels that were carried since the beginning.
     number: i32,
 }
@@ -168,6 +173,8 @@ impl Courier {
             counter,
             waiting: VecDeque::new(),
             loads: BTreeMap::new(),
+            since: None,
+            begun: None,
             number: 0,
         }
     }
@@ -221,7 +228,9 @@ impl Courier {
                 }
                 continue;
             }
-            let since = self.oldest().unwrap_or(now);
+            // Whoever begins to wait again every time never has a turn.
+            let since = self.oldest();
+            let since = since.unwrap_or_else(|| *self.since.get_or_insert(now));
             let is_near = self.is_local || self.gauge.is_near();
             let turn = self.line.turn(now, who, is_near, since, packet, urgency);
             let packets = match turn {
@@ -257,6 +266,10 @@ impl Courier {
             let order = tokio::select! {
                 biased;
                 size = self.load(most) => {
+                    let begun = *self.begun.get_or_insert(now);
+                    if now.saturating_duration_since(begun) >= SHIFT {
+                        (self.since, self.begun) = (None, None);
+                    }
                     meter.spend(size, urgency);
                     self.line.spend(is_near, size, size.div_ceil(packet));
                     self.gauge.record.pass(Way::Up, record::files(size));

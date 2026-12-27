@@ -73,9 +73,9 @@ impl Line {
         state.update();
     }
 
-    /// How many packets of this size a connection may send now that has something `since` then,
-    /// or how long it has to wait until it should ask again. It `is_near` when it does not need
-    /// the line.
+    /// How many packets of this size a connection may send now that has been waiting for its turn
+    /// `since` then, or how long it has to wait until it should ask again. It `is_near` when it
+    /// does not need the line.
     pub(crate) fn turn(
         &self,
         now: Instant,
@@ -96,7 +96,7 @@ impl Line {
         let Some(pacer) = state.pacer.as_mut().filter(|_| !is_free) else {
             return Ok(usize::MAX);
         };
-        match pacer.packets(now, who, since, size) {
+        match pacer.packets(now, who, (urgency, since), size) {
             0 => Err(pacer.pause(size)),
             packets => Ok(packets),
         }

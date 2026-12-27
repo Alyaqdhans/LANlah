@@ -3,10 +3,14 @@
 //! Every connection finds out on its own how much it may send. When several of them have
 //! something large in the same moment, they make a queue together, voices have to wait in it,
 //! and then all of them slow down more than necessary. Once it was [measured](super::Probe) how
-//! much can leave, they share it before there is a queue. Whoever has waited longest goes first.
+//! much can leave, they share it before there is a queue. Pictures go before files, and among
+//! those that are alike, whatever has waited longest goes first.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+
+use super::Urgency;
 
 /// The share of what can leave that is a good pace. A little less than everything keeps the
 /// queue empty.
@@ -16,6 +20,10 @@ const PATIENCE: f64 = 0.004;
 /// Whoever does not ask again for so long does not wait any more.
 const FORGET: Duration = Duration::from_millis(20);
 
+/// When it is the turn of a connection: what it has, and since when that has been waiting for
+/// its turn. The same thing has to keep that time until it leaves, or it always goes last.
+type Turn = (Urgency, Instant);
+
 /// One pace for everything that leaves a computer. Connections are known by numbers.
 #[derive(Clone, Debug)]
 pub(crate) struct Pacer {
@@ -24,8 +32,8 @@ pub(crate) struct Pacer {
     /// Bytes that may leave right away.
     credit: f64,
     updated: Instant,
-    /// Everybody who waits for their turn: since when, and when they asked last.
-    waiting: BTreeMap<usize, (Instant, Instant)>,
+    /// Everybody who waits for their turn, and when they asked last.
+    waiting: BTreeMap<usize, (Turn, Instant)>,
 }
 
 impl Pacer {
@@ -50,16 +58,10 @@ impl Pacer {
         self.waiting.remove(&who);
     }
 
-    /// How many packets of this size a connection may send now that has something `since` then.
-    /// If there are none, it waits for its turn until it asks again.
-    pub(crate) fn packets(
-        &mut self,
-        now: Instant,
-        who: usize,
-        since: Instant,
-        size: usize,
-    ) -> usize {
-        self.waiting.insert(who, (since, now));
+    /// How many packets of this size a connection may send now. If there are none, it waits for
+    /// its turn until it asks again.
+    pub(crate) fn packets(&mut self, now: Instant, who: usize, turn: Turn, size: usize) -> usize {
+        self.waiting.insert(who, (turn, now));
         let passed = now.saturating_duration_since(self.updated).as_secs_f64();
         self.updated = now;
         let most = (self.rate * PATIENCE).max(2.0 * size as f64);
@@ -69,7 +71,7 @@ impl Pacer {
         let first = self
             .waiting
             .iter()
-            .min_by_key(|(who, (since, _))| (*since, **who));
+            .min_by_key(|(who, ((urgency, since), _))| (Reverse(*urgency), *since, **who));
         if first.is_some_and(|(first, _)| *first == who) {
             (self.credit / size as f64).max(0.0) as usize
         } else {
@@ -97,21 +99,32 @@ mod tests {
     fn whoever_waits_longest_goes_first() {
         let start = Instant::now();
         let mut pacer = Pacer::new(start, 1e6);
-        let second = start + Duration::from_millis(1);
-        assert_eq!(pacer.packets(start, 2, start, 1000), 0);
-        let later = start + Duration::from_millis(2);
-        assert_eq!(pacer.packets(later, 1, second, 1000), 0);
-        assert_eq!(pacer.packets(later, 2, start, 1000), 2);
+        let after = |millis| start + Duration::from_millis(millis);
+        let (first, second) = ((Urgency::Urgent, start), (Urgency::Urgent, after(1)));
+        assert_eq!(pacer.packets(start, 2, first, 1000), 0);
+        assert_eq!(pacer.packets(after(2), 1, second, 1000), 0);
+        assert_eq!(pacer.packets(after(2), 2, first, 1000), 2);
         pacer.spend(2000);
-        assert_eq!(pacer.packets(later, 2, start, 1000), 0);
+        assert_eq!(pacer.packets(after(2), 2, first, 1000), 0);
         assert_eq!(pacer.pause(1000), Duration::from_millis(1));
         pacer.leave(2);
-        let later = later + Duration::from_millis(1);
-        assert_eq!(pacer.packets(later, 1, second, 1000), 1);
+        assert_eq!(pacer.packets(after(3), 1, second, 1000), 1);
         // Nobody waits for somebody who does not ask any more.
-        assert_eq!(pacer.packets(later, 2, start, 1000), 1);
-        assert_eq!(pacer.packets(later, 1, second, 1000), 0);
-        assert!(pacer.packets(later + FORGET, 1, second, 1000) > 0);
+        assert_eq!(pacer.packets(after(3), 2, first, 1000), 1);
+        assert_eq!(pacer.packets(after(3), 1, second, 1000), 0);
+        assert!(pacer.packets(after(3) + FORGET, 1, second, 1000) > 0);
+    }
+
+    #[test]
+    fn pictures_go_before_files() {
+        let start = Instant::now();
+        let mut pacer = Pacer::new(start, 1e6);
+        let after = |millis| start + Duration::from_millis(millis);
+        let (file, picture) = ((Urgency::Patient, start), (Urgency::Urgent, after(3)));
+        assert_eq!(pacer.packets(after(4), 1, picture, 1000), 4);
+        assert_eq!(pacer.packets(after(4), 2, file, 1000), 0);
+        pacer.leave(1);
+        assert_eq!(pacer.packets(after(4), 2, file, 1000), 4);
     }
 
     #[test]
@@ -120,7 +133,8 @@ mod tests {
         let mut pacer = Pacer::new(start, 1e6);
         pacer.spend(3000);
         let packets = |pacer: &mut Pacer, time| {
-            pacer.packets(start + Duration::from_millis(time), 1, start, 1000)
+            let turn = (Urgency::Urgent, start);
+            pacer.packets(start + Duration::from_millis(time), 1, turn, 1000)
         };
         assert_eq!(packets(&mut pacer, 3), 0);
         assert_eq!(packets(&mut pacer, 5), 2);

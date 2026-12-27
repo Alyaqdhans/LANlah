@@ -488,6 +488,35 @@ async fn everybody_shares_a_line() {
     assert!((times[0] - times[1]).abs() < 0.3, "{times:?}");
 }
 
+/// Files to several people share it as well, and everybody has a turn.
+#[tokio::test]
+async fn files_share_a_line() {
+    let (first, second) = pair();
+    let third = Identity::generate().unwrap();
+    let mut a = Person::start(&first);
+    let mut others = [Person::start(&second), Person::start(&third)];
+    let mut links = Vec::new();
+    for other in &mut others {
+        a.learn(other);
+        be_helpful(a.up().await);
+        links.push(other.up().await);
+    }
+    a.mesh.line().set_limit(Some(1e6));
+    let start = Instant::now();
+    let mut readers = JoinSet::new();
+    for link in links {
+        readers.spawn(async move {
+            assert_eq!(read(ask(&link, 400_000).await).await, 400_000);
+            start.elapsed().as_secs_f64()
+        });
+    }
+    let times = readers.join_all().await;
+    assert!(
+        times.iter().all(|time| *time > 0.6 && *time < 2.0),
+        "{times:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_line_is_measured() {
     let (_a, to_b, _b, to_a) = acquaintances().await;

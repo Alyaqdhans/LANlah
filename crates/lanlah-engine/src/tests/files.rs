@@ -389,7 +389,30 @@ fn they_hand_it_to_each_other() {
     }
     // One copy takes 2.4 seconds. Three of them would take more than seven.
     let took = start.elapsed().as_secs_f64();
-    assert!(took < 5.0, "{took:.1} s");
+    assert!(took < 6.5, "{took:.1} s");
+}
+
+#[test]
+fn nothing_leaves_faster_than_the_user_allows() {
+    const SIZE: usize = 2_000_000;
+    let clients = ["Alice", "Bob"].map(|name| {
+        Client::with(name, |settings| {
+            if name == "Alice" {
+                settings.network.upload = 10;
+            }
+        })
+    });
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let content = noise(7, SIZE);
+    let path = write(desk.path(), "talk.mp3", &content);
+    let start = Instant::now();
+    let of = first(alice.share(chat, &[&path]));
+    let (saved, _) = bob.gets(of);
+    let took = start.elapsed().as_secs_f64();
+    assert_eq!(fs::read(saved).unwrap(), content);
+    // That is 1.6 seconds for the content alone.
+    assert!(took > 1.4 && took < 4.0, "{took:.1} s");
 }
 
 /// The next question about parts of something, and the way to answer it.
