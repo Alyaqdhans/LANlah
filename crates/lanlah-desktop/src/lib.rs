@@ -6,6 +6,8 @@
 mod activation;
 mod autostart;
 mod badge;
+#[cfg(target_os = "linux")]
+mod daylight;
 #[cfg(target_os = "macos")]
 mod dock;
 mod door;
@@ -14,6 +16,7 @@ mod notices;
 mod placement;
 #[cfg(windows)]
 mod registry;
+mod reveal;
 mod shade;
 mod sight;
 mod tray;
@@ -21,12 +24,15 @@ mod tray;
 pub use crate::activation::activate;
 pub use crate::autostart::Autostart;
 pub use crate::badge::wear;
+#[cfg(target_os = "linux")]
+pub use crate::daylight::daylight;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
 pub use crate::door::{Door, Knock, knock};
 pub use crate::load::Load;
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
 pub use crate::placement::Placement;
+pub use crate::reveal::reveal;
 pub use crate::shade::Shade;
 pub use crate::sight::is_hidden;
 pub use crate::tray::{Face, Item, Picture, Touch, Tray};

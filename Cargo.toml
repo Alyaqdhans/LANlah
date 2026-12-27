@@ -104,7 +104,7 @@ windows-core = "0.101"
 windows-numerics = "0.101"
 x11rb = "0.13.2"
 yuv = "0.8.23"
-zbus = { version = "6.8", default-features = false, features = ["proxy", "tokio"] }
+zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
 
 # Persistence
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -118,7 +118,7 @@ ksni = "0.4.0"
 libc = "0.2.192"
 lexopt = "0.3.2"
 mimalloc = { version = "3.7", default-features = false }
-opener = { version = "0.9", features = ["reveal"] }
+opener = "0.9"
 raw-window-handle = "0.6.2"
 rfd = "0.18"
 rustix = { version = "1.1", default-features = false, features = ["std", "time"] }

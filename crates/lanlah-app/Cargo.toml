@@ -27,7 +27,6 @@ emojis.workspace = true
 iced = { workspace = true, features = [
     "advanced",
     "crisp",
-    "linux-theme-detection",
     "tokio",
     "wayland",
     "web-colors",

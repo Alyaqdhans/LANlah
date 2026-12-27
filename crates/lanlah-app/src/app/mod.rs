@@ -436,7 +436,7 @@ impl App {
         } = start;
         let ears = Arc::<voice::Ears>::default();
         let news = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
-        let theme = system::theme().map(Message::SystemTheme);
+        let theme = system_theme();
         let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
         // Whoever has never been here has to see something.
         let is_hidden = options.is_hidden && !settings.profile.name.is_empty();
@@ -2000,6 +2000,24 @@ fn knocks(folder: PathBuf) -> impl stream::Stream<Item = Knock> {
             let knock = knock.map_err(|error| tracing::warn!(%error, "nobody can knock any more"));
             Some((knock.ok()?, Some(door)))
         }
+    })
+}
+
+/// Whether everything else on the desktop is dark.
+#[cfg(not(target_os = "linux"))]
+fn system_theme() -> Task<Message> {
+    system::theme().map(Message::SystemTheme)
+}
+
+/// Whether everything else on the desktop is dark, now and whenever that changes.
+#[cfg(target_os = "linux")]
+fn system_theme() -> Task<Message> {
+    Task::run(lanlah_desktop::daylight(), |is_dark| {
+        Message::SystemTheme(match is_dark {
+            Some(true) => Mode::Dark,
+            Some(false) => Mode::Light,
+            None => Mode::None,
+        })
     })
 }
 

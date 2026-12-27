@@ -1,6 +1,7 @@
 //! Files that are sent and received.
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -394,7 +395,7 @@ impl App {
             }
             Action::Reveal(of) => {
                 if let Some(path) = self.files.path(of).map(Path::to_owned) {
-                    return outside(move || opener::reveal(path));
+                    return outside(move || show(&path));
                 }
             }
             Action::Details(of) => {
@@ -701,6 +702,20 @@ fn outside(work: impl FnOnce() -> Result<(), opener::OpenError> + Send + 'static
         }
         Message::Opened(failure.is_none())
     })
+}
+
+/// Shows where a file lies. Not everybody can point at it, but its folder always opens.
+fn show(path: &Path) -> Result<(), opener::OpenError> {
+    let Err(error) = lanlah_desktop::reveal(path) else {
+        return Ok(());
+    };
+    match path.parent() {
+        Some(folder) if error.kind() != io::ErrorKind::NotFound => {
+            tracing::debug!(%error, "only the folder is shown");
+            opener::open(folder)
+        }
+        _ => Err(opener::OpenError::Io(error)),
+    }
 }
 
 /// Opens a link, file or folder with whatever the system uses for it.
