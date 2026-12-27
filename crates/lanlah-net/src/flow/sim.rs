@@ -305,6 +305,8 @@ pub(super) struct Net {
     trials: Vec<Trial>,
     /// Computers that are switched off.
     gone: Vec<usize>,
+    /// People who are not connected to each other.
+    apart: Vec<(usize, usize)>,
     random: Random,
     since: Instant,
 }
@@ -326,6 +328,7 @@ impl Net {
             parcels: Vec::new(),
             trials: Vec::new(),
             gone: Vec::new(),
+            apart: Vec::new(),
             random: Random(seed()),
             since: start,
         }

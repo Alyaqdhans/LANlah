@@ -26,13 +26,14 @@ from pathlib import Path
 
 # Small enough for every screen the walk takes place on.
 WIDTH, HEIGHT = 1000, 640
-# Orders arrive faster than events of a real person, and the screen of a test
-# computer is not a real one.
-EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
+# The screen of a test computer is not a real one.
+EXPECTED = "winit::platform_impl::linux::x11"
 # Orders have to be drawn as well.
 MOST_AT_REST = 8
 # Without a driver for a graphics adapter, there is only one window on Windows.
 MAKESHIFT = r"kind: Software, backends: \[Direct3D\]"
+# Nothing there encodes pictures either, so the processor does.
+HELPLESS = "the graphics adapter does not encode"
 # Seconds after which the application must be stuck.
 PATIENCE = 420
 # Something to send that is there everywhere.
@@ -491,8 +492,9 @@ def main():
     met = len(set(re.findall(r"connected peer=(\S+)", log)))
     if met < 4:
         problems.append(f"only {met} of 4 people were found")
+    expected = f"{EXPECTED}|{HELPLESS}" if re.search(MAKESHIFT, log) else EXPECTED
     problems += [line for line in log.splitlines() if re.search(r"^\S+ +(WARN|ERROR) ", line)
-                 and not re.search(EXPECTED, line)]
+                 and not re.search(expected, line)]
     drawn = [int(count) for count in re.findall(r"drawn since the last time pictures=(\d+)", log)]
     if not drawn or drawn[-1] > MOST_AT_REST:
         problems.append(f"the window was drawn {drawn[-1:]} times while nothing happened")

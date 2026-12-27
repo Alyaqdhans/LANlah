@@ -12,6 +12,8 @@
 //! 3. One piece more than necessary goes around, if that does not cost too much. Any other one
 //!    may get lost then, so nobody notices when somebody leaves.
 //! 4. Whoever cannot keep up rests, and what got stuck there takes another way.
+//! 5. Whoever hands something on needs a way to everybody else. Not all people are connected to
+//!    each other, so those who are not get whole pictures.
 //!
 //! [theory]: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-2008-47.pdf
 
@@ -75,7 +77,7 @@ pub struct Watcher<K> {
 pub struct Reach<K> {
     /// How many bytes per second of their line are [free](super::Upload::free) for it.
     pub free: f64,
-    /// Their ways to the others.
+    /// Their ways to all others whom they are connected to.
     pub ways: Vec<(K, View)>,
 }
 
@@ -114,7 +116,7 @@ pub struct Crew<K> {
     is_wanted: bool,
     /// Whether everything goes straight to everybody, because that is not too much.
     is_enough: bool,
-    /// Everybody who can put pieces together.
+    /// Everybody who can put pieces together, and whom all others can reach.
     circle: Vec<K>,
     /// Those of them who hand pieces on.
     hands: BTreeMap<K, Hand>,
@@ -160,7 +162,8 @@ impl<K: Copy + Ord> Crew<K> {
         self.straight < 1.0 && !self.chosen.is_empty()
     }
 
-    /// Everybody who gets their pictures in pieces while [that is so](Self::is_sharing).
+    /// Everybody who gets their pictures in pieces while [that is so](Self::is_sharing). The
+    /// others need whole ones.
     #[must_use]
     pub fn circle(&self) -> &[K] {
         &self.circle
@@ -193,16 +196,18 @@ impl<K: Copy + Ord> Crew<K> {
         taken: f64,
         most: f64,
     ) -> f64 {
-        self.circle.clear();
-        self.circle
-            .extend(watchers.iter().map(|watcher| watcher.who));
+        self.gather(watchers);
         let gone = self
             .hands
             .extract_if(.., |who, _| !self.circle.contains(who));
         for (_, hand) in gone {
             self.stuck.extend(hand.given());
         }
-        self.look(now, watchers);
+        let circle = watchers
+            .iter()
+            .filter(|watcher| self.circle.contains(&watcher.who));
+        let circle: Vec<_> = circle.collect();
+        self.look(now, &circle);
 
         let rate: f64 = watchers.iter().map(|watcher| watcher.way.rate).sum();
         let waiting: f64 = watchers.iter().map(|w| w.way.backlog.bytes as f64).sum();
@@ -210,13 +215,14 @@ impl<K: Copy + Ord> Crew<K> {
         self.known = known;
         self.own = (OWN * known - waiting / CATCH_UP - taken).max(0.0);
         let everybody = (watchers.len() + others) as f64;
+        let whole = everybody - circle.len() as f64;
         let limit = if self.is_enough { ENOUGH_STILL } else { ENOUGH };
         self.is_enough = watchers.len() < 2 || everybody * most / 8.0 + taken <= limit * known;
-        let (passed, spare) = self.choose(others as f64, most / 8.0);
+        let (passed, spare) = self.choose(whole, most / 8.0);
         // What is handed on only leaves once here, and the spare piece in addition.
-        let saved = watchers.len() as f64 - 1.0 - spare;
+        let saved = circle.len() as f64 - 1.0 - spare;
         let room = if passed > 0.0 && saved > 0.0 {
-            let all = self.own / (others as f64 + 1.0 + spare);
+            let all = self.own / (whole + 1.0 + spare);
             all.min((self.own + saved * passed) / everybody)
         } else {
             self.own / everybody.max(1.0)
@@ -228,8 +234,59 @@ impl<K: Copy + Ord> Crew<K> {
         bits
     }
 
+    /// Finds out who can put pieces together. Whoever has no way to somebody else, or cannot be
+    /// reached by them, gets whole pictures: the one with the most gaps first, until there are
+    /// none.
+    fn gather(&mut self, watchers: &[Watcher<K>]) {
+        let before = std::mem::take(&mut self.circle);
+        let count = watchers.len();
+        let places = watchers
+            .iter()
+            .enumerate()
+            .map(|(place, watcher)| (watcher.who, place));
+        let places: BTreeMap<K, usize> = places.collect();
+        // Everybody has a row, with a mark for everybody they cannot reach.
+        let mut gaps = vec![false; count * count];
+        for (place, watcher) in watchers.iter().enumerate() {
+            let Some(reach) = &watcher.reach else {
+                continue;
+            };
+            let row = &mut gaps[place * count..][..count];
+            row.fill(true);
+            row[place] = false;
+            for place in reach.ways.iter().filter_map(|(who, _)| places.get(who)) {
+                row[*place] = false;
+            }
+        }
+        let is_gap = |a: usize, b: usize| gaps[a * count + b] || gaps[b * count + a];
+        // Whoever has just come waits until the others know them. Whoever can do less for the
+        // others is missed less.
+        let is_new = |place: usize| !before.contains(&watchers[place].who);
+        let free = |place: usize| {
+            let reach = watchers[place].reach.as_ref();
+            reach.map_or(0.0, |reach| reach.free)
+        };
+        let mut here: Vec<usize> = (0..count).collect();
+        loop {
+            let lacks = here.iter().map(|one| {
+                let others = here.iter().filter(|other| is_gap(*one, **other));
+                (*one, others.count())
+            });
+            let worst = lacks.filter(|(_, lacks)| *lacks > 0).max_by(|a, b| {
+                let order = (a.1, is_new(a.0)).cmp(&(b.1, is_new(b.0)));
+                order.then_with(|| free(b.0).total_cmp(&free(a.0)))
+            });
+            let Some((worst, _)) = worst else {
+                break;
+            };
+            here.retain(|place| *place != worst);
+        }
+        self.circle
+            .extend(here.into_iter().map(|place| watchers[place].who));
+    }
+
     /// Finds out who can keep up.
-    fn look(&mut self, now: Instant, watchers: &[Watcher<K>]) {
+    fn look(&mut self, now: Instant, watchers: &[&Watcher<K>]) {
         let busy = if self.chosen.is_empty() {
             &self.circle
         } else {
@@ -277,8 +334,8 @@ impl<K: Copy + Ord> Crew<K> {
     }
 
     /// Finds out for whom everything comes late, because their own line is too slow.
-    fn compare(&mut self, now: Instant, watchers: &[Watcher<K>], usual: Duration) {
-        let is_chosen = |watcher: &&Watcher<K>| self.chosen.contains(&watcher.who);
+    fn compare(&mut self, now: Instant, watchers: &[&Watcher<K>], usual: Duration) {
+        let is_chosen = |watcher: &&&Watcher<K>| self.chosen.contains(&watcher.who);
         let reaches = watchers.iter().filter(is_chosen);
         let reaches: Vec<_> = reaches
             .filter_map(|watcher| watcher.reach.as_ref())
@@ -317,10 +374,10 @@ impl<K: Copy + Ord> Crew<K> {
     fn choose(&mut self, others: f64, most: f64) -> (f64, f64) {
         self.chosen.clear();
         self.has_spare = false;
-        if self.is_enough {
+        if self.is_enough || self.circle.len() < 2 {
             return (0.0, 0.0);
         }
-        let count = (self.circle.len().max(2) - 1) as f64;
+        let count = (self.circle.len() - 1) as f64;
         let hands = self.hands.iter();
         // Whoever is weak is left alone even while whoever is strong has to rest.
         let strengths = hands.clone().map(|(_, hand)| hand.strength(count));
@@ -558,6 +615,40 @@ mod tests {
         assert_eq!(spares, [10; 6]);
         // Something tiny goes to everybody at once.
         assert_eq!(crew.deal(now, 60, 300).pieces, 0);
+    }
+
+    #[test]
+    fn whoever_cannot_reach_everybody_gets_whole_pictures() {
+        let start = Instant::now();
+        let mut crew = Crew::default();
+        // Every pair here has no way to each other.
+        let mut gather = |count: usize, gaps: &[(usize, usize)]| {
+            let watchers = (0..count).map(|who| {
+                // Whoever has a higher number can do more.
+                let mut watcher = watcher(who, count, 20.0 + who as f64, 0);
+                let is_gap = |other: usize| {
+                    let pairs = [(who, other), (other, who)];
+                    gaps.iter().any(|gap| pairs.contains(gap))
+                };
+                let reach = watcher.reach.as_mut().expect("everybody has one");
+                reach.ways.retain(|(other, _)| !is_gap(*other));
+                watcher
+            });
+            let watchers: Vec<_> = watchers.collect();
+            crew.hear(start, Some(2.5e6), &watchers, 0, 0.0, 12e6);
+            crew.circle().to_vec()
+        };
+        assert_eq!(gather(5, &[]), [0, 1, 2, 3, 4]);
+        // Only one of the two has to go, the one who can do less.
+        assert_eq!(gather(5, &[(3, 4)]), [0, 1, 2, 4]);
+        // The others do not know somebody new.
+        assert_eq!(
+            gather(6, &[(5, 0), (5, 1), (5, 2), (5, 4)]),
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(gather(6, &[(5, 4)]), [0, 1, 2, 3, 4]);
+        assert_eq!(gather(6, &[]), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(gather(4, &[(0, 1), (0, 2), (0, 3), (2, 3)]), [1, 3]);
     }
 
     #[test]

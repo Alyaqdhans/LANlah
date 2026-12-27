@@ -231,7 +231,7 @@ impl<K: Copy + Ord> Director<K> {
                 self.fresh[layer] = Some(now);
             }
             let has_pieces = |seat: &&Seat<'_, K>| {
-                layer == 0 && is_sharing && matches!(seat.part, Part::Pieces(_))
+                layer == 0 && is_sharing && self.crew.circle().contains(&seat.who)
             };
             let views = watching
                 .filter(|seat| !has_pieces(seat))
@@ -248,15 +248,11 @@ impl<K: Copy + Ord> Director<K> {
         })
     }
 
-    /// Everybody who gets the pictures of the first layer in pieces. Nobody as long as whole
-    /// ones are not too much.
+    /// Everybody who gets the pictures of the first layer in pieces, as soon as whole ones are
+    /// too much. The others always need whole ones.
     #[must_use]
     pub fn circle(&self) -> &[K] {
-        if self.crew.is_sharing() {
-            self.crew.circle()
-        } else {
-            &[]
-        }
+        self.crew.circle()
     }
 
     /// Decides how a picture of the first layer gets to everybody in the

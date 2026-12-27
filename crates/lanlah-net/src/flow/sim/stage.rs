@@ -333,6 +333,11 @@ impl Net {
         self.direct(show);
     }
 
+    /// Two people do not want to have anything to do with each other.
+    pub(in super::super) fn separate(&mut self, one: usize, other: usize) {
+        self.apart.push((one, other));
+    }
+
     /// Switches a computer off, without a word to anybody.
     pub(in super::super) fn switch_off(&mut self, host: usize) {
         self.gone.push(host);
@@ -432,7 +437,10 @@ impl Net {
             if *kind != Kind::Hands || self.gone.contains(from) {
                 continue;
             }
-            let others = hosts.iter().filter(|(to, _)| to != from);
+            let others = hosts.iter().filter(|(to, _)| {
+                let is_apart = |pair: &(usize, usize)| [(*from, *to), (*to, *from)].contains(pair);
+                to != from && !self.apart.iter().any(is_apart)
+            });
             let ways: Vec<_> = others
                 .map(|(to, _)| (*to, self.shows[number].ways[&(*from, *to)]))
                 .collect();
@@ -673,10 +681,9 @@ impl Net {
             } => (Some(place), goes_on.then_some(size)),
         };
         if let Some((place, size)) = place.zip(piece) {
-            let circle = self.shows[show].viewers.iter().filter(|viewer| {
-                viewer.host != to && viewer.place.layer() == 0 && viewer.kind >= Kind::Idle
-            });
-            let ways: Vec<_> = circle.map(|other| (to, other.host)).collect();
+            let circle = self.shows[show].director.circle().iter();
+            let circle = circle.filter(|other| **other != to);
+            let ways: Vec<_> = circle.map(|other| (to, *other)).collect();
             for way in ways {
                 let what = Piece::Part {
                     place,

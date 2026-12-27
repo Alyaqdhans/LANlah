@@ -277,9 +277,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             if state.unfolded.is_moving() || state.grown.is_moving() {
                 let seconds = state.pace.tick(*now);
-                state.unfolded.step(seconds);
-                state.grown.step(seconds);
-                shell.invalidate_layout();
+                // The same picture is prepared once more after that, and has nothing new then.
+                if seconds > 0.0 {
+                    state.unfolded.step(seconds);
+                    state.grown.step(seconds);
+                    shell.invalidate_layout();
+                }
                 shell.request_redraw();
             } else {
                 state.pace.rest();

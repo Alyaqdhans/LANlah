@@ -382,8 +382,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Screens<'_, Message> {
             return;
         };
         if state.down.is_moving() {
-            state.down.step(state.pace.tick(*now));
-            shell.invalidate_layout();
+            let seconds = state.pace.tick(*now);
+            // The same picture is prepared once more after that, and has nothing new then.
+            if seconds > 0.0 {
+                state.down.step(seconds);
+                shell.invalidate_layout();
+            }
             shell.request_redraw();
         } else {
             state.pace.rest();

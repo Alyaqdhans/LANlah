@@ -273,6 +273,17 @@ fn not_everybody_helps() {
 }
 
 #[test]
+fn not_everybody_is_connected() {
+    let mut party = Party::new(&[HOME; 7]);
+    println!();
+    party.net.separate(2, 5);
+    let outcome = party.show("two of six have no connection", Kind::Hands, 6);
+    // One of them needs whole pictures.
+    assert!(outcome.bits > 5.0 && outcome.seen.usual < 150.0);
+    assert!(outcome.seen.rate > 50.0, "{outcome:?}");
+}
+
+#[test]
 fn two_people_show_something() {
     println!();
     let outcomes = [(Kind::Old, "straight"), (Kind::Hands, "handed on")].map(|(kind, way)| {
