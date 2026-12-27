@@ -1,6 +1,5 @@
 expect: header failure
 file key: 59454c4c4f57205355424d4152494e45
-identity: AGE-SECRET-KEY-1EGTZVFFV20835NWYV6270LXYVK2VKNX2MMDKWYKLMGR48UAWX40Q2P2LM0
 comment: lines in the header end with CRLF instead of LF
 
 age-encryption.org/v1

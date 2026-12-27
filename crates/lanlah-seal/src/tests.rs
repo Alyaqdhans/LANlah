@@ -103,7 +103,8 @@ fn nobody_reads_a_password_in_a_log() {
 }
 
 /// One of the files that everybody who reads this format is tested with. They come from
-/// <https://github.com/C2SP/CCTV/tree/main/age>.
+/// <https://github.com/C2SP/CCTV/tree/main/age>. The lines named `identity` are left out: their
+/// keys are public and nothing here needs them, but they look like secrets that got out.
 struct Sample {
     facts: HashMap<String, String>,
     file: Vec<u8>,
