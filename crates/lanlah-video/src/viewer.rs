@@ -20,8 +20,12 @@ use crate::format::Format;
 use crate::making::{Maker, WINDOW};
 use crate::picture::{Planes, Size};
 
-/// How long a missing picture may take before a fresh start is asked for.
+/// How long a missing picture may take before a fresh start is asked for. If pictures come in
+/// pieces, those may take another way first.
 const PATIENCE: Duration = Duration::from_millis(120);
+const PATIENCE_PIECES: Duration = Duration::from_millis(700);
+/// For how long that is so after the last one that came in pieces.
+const PIECED: Duration = Duration::from_secs(2);
 /// Time between two times of asking.
 const AGAIN: Duration = Duration::from_millis(400);
 /// Pictures that may wait for a missing one, and their size in bytes.
@@ -58,6 +62,8 @@ pub struct Arrival {
     pub format: Format,
     /// The picture itself.
     pub data: Bytes,
+    /// Whether it came in pieces that others have handed on.
+    pub is_pieced: bool,
 }
 
 /// Something happened to a viewer.
@@ -159,6 +165,7 @@ impl Viewer {
                     last: None,
                     missing: None,
                     asked: None,
+                    pieced: None,
                     effort: Duration::ZERO,
                     history: VecDeque::new(),
                     quickest: None,
@@ -249,6 +256,8 @@ struct Worker {
     missing: Option<Instant>,
     /// When a fresh start was asked for.
     asked: Option<Instant>,
+    /// When the last picture came in pieces.
+    pieced: Option<Instant>,
     /// How long decoding a picture usually takes.
     effort: Duration,
     history: VecDeque<Mark>,
@@ -294,7 +303,7 @@ impl Worker {
     fn wake(&self) -> Option<Instant> {
         let missing = self.missing.map(|since| {
             let asked = self.asked.map_or(since, |asked| asked + AGAIN);
-            asked.max(since + PATIENCE)
+            asked.max(since + self.patience_for_missing())
         });
         // The figures have to say so when nothing comes any more.
         let still = self.history.back().map(|mark| mark.arrived + WINDOW);
@@ -305,6 +314,16 @@ impl Worker {
             shared.waiting.map(|since| since + self.patience)
         };
         [missing, still, unseen].into_iter().flatten().min()
+    }
+
+    /// How long a missing picture may take.
+    fn patience_for_missing(&self) -> Duration {
+        let is_recent = |pieced: Instant| pieced.elapsed() < PIECED;
+        if self.pieced.is_some_and(is_recent) {
+            PATIENCE_PIECES
+        } else {
+            PATIENCE
+        }
     }
 
     /// Notices when nobody looks at the pictures. From then on, everybody is asked to look
@@ -351,6 +370,9 @@ impl Worker {
             delay,
             decoding: Duration::ZERO,
         });
+        if arrival.is_pieced {
+            self.pieced = Some(now);
+        }
         let is_late = self.last.is_some_and(|(_, _, time)| arrival.time <= time);
         if !is_late {
             self.shelf.push(arrival);
@@ -432,7 +454,7 @@ impl Worker {
         let since = *self.missing.get_or_insert(now);
         let weight: usize = self.shelf.iter().map(|arrival| arrival.data.len()).sum();
         let is_full = self.shelf.len() > SHELF || weight > WEIGHT;
-        let is_overdue = now - since >= PATIENCE || is_full;
+        let is_overdue = now - since >= self.patience_for_missing() || is_full;
         if is_overdue && self.asked.is_none_or(|asked| now - asked >= AGAIN) {
             self.lose(now);
         }
@@ -554,6 +576,7 @@ mod tests {
                 size: shot.size,
                 format: shot.format,
                 data: shot.data,
+                is_pieced: false,
             }
         }
     }
@@ -746,26 +769,31 @@ mod tests {
         while events.recv_timeout(PATIENCE).unwrap() != ViewerEvent::Painted {}
     }
 
-    #[test]
-    fn whoever_is_too_slow_skips_a_part() {
+    /// The thread of a viewer that nobody has started.
+    fn worker(report: impl Fn(ViewerEvent) + Send + 'static) -> Worker {
         let (_inbox, messages) = mpsc::channel();
-        let mut worker = Worker {
+        Worker {
             inbox: messages,
             shared: Arc::default(),
-            report: Box::new(|_| {}),
+            report: Box::new(report),
             decoder: None,
             failures: 0,
             shelf: Vec::new(),
             last: None,
             missing: None,
             asked: None,
-            effort: Duration::from_millis(3),
+            pieced: None,
+            effort: Duration::ZERO,
             history: VecDeque::new(),
             quickest: None,
             patience: UNSEEN,
             knock: Instant::now(),
-        };
-        let arrival = |number: u32| Arrival {
+        }
+    }
+
+    /// A picture in which there is nothing.
+    fn arrival(number: u32) -> Arrival {
+        Arrival {
             layer: 0,
             number,
             is_start: false,
@@ -773,7 +801,34 @@ mod tests {
             size: Size::new(2, 2),
             format: Format::Av1,
             data: Bytes::new(),
-        };
+            is_pieced: false,
+        }
+    }
+
+    #[test]
+    fn pieces_may_take_another_way_first() {
+        let (sender, events) = mpsc::channel();
+        let mut worker = worker(move |event| sender.send(event).unwrap());
+        worker.last = Some((0, 7, Duration::from_millis(112)));
+        worker.shelve(arrival(9));
+        assert!(worker.catch_up());
+        // Something is missing for longer than usual.
+        let since = Instant::now().checked_sub(2 * super::PATIENCE).unwrap();
+        worker.missing = Some(since);
+        let mut pieced = arrival(10);
+        pieced.is_pieced = true;
+        worker.shelve(pieced);
+        assert!(worker.catch_up());
+        events.try_recv().unwrap_err();
+        worker.missing = since.checked_sub(PATIENCE_PIECES);
+        assert!(worker.catch_up());
+        assert_eq!(events.try_recv(), Ok(ViewerEvent::Lost));
+    }
+
+    #[test]
+    fn whoever_is_too_slow_skips_a_part() {
+        let mut worker = worker(|_| {});
+        worker.effort = Duration::from_millis(3);
         // The network has stood still for a second. That is made up for quickly.
         worker.shelf = (1..60).map(arrival).collect();
         assert!(!worker.is_behind(&arrival(0)));

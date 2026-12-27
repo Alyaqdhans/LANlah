@@ -208,8 +208,14 @@ impl<K: Copy + Ord> Director<K> {
         // Whoever gets something lighter takes some of the same line.
         let taken = far(1).count() as f64 * self.pilots[1].rate() / 8.0;
         let whole = far(0).count() - watchers.len();
-        let shared = (!watchers.is_empty())
-            .then(|| self.crew.hear(now, known, &watchers, whole, taken, most));
+        let shared = if watchers.is_empty() {
+            // Nobody is left who could hand anything on.
+            self.crew = Crew::default();
+            None
+        } else {
+            let crew = &mut self.crew;
+            Some(crew.hear(now, known, &watchers, whole, taken, most))
+        };
         let is_sharing = self.crew.is_sharing();
         let is_unknown = known.is_none() && self.crew.needs_help();
         self.curious = is_unknown.then(|| self.curious.unwrap_or(now));
@@ -253,6 +259,12 @@ impl<K: Copy + Ord> Director<K> {
     #[must_use]
     pub fn circle(&self) -> &[K] {
         self.crew.circle()
+    }
+
+    /// Whether anybody hands anything on at the moment.
+    #[must_use]
+    pub const fn is_sharing(&self) -> bool {
+        self.crew.is_sharing()
     }
 
     /// Decides how a picture of the first layer gets to everybody in the

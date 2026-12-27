@@ -639,6 +639,9 @@ pub struct Show {
     pub on_top: bool,
     /// Whether the pictures of others stay away while nobody can see them.
     pub pause_unseen: bool,
+    /// Whether the user hands on what they watch to others who watch the same, when the
+    /// connection of whoever shows it is not enough for everybody.
+    pub hand_on: bool,
 }
 
 impl Show {
@@ -693,6 +696,7 @@ impl Default for Show {
             sound_bitrate: 128,
             on_top: false,
             pause_unseen: true,
+            hand_on: true,
         }
     }
 }
@@ -763,6 +767,19 @@ pub struct Network {
     pub manual: Vec<String>,
     /// Go by the clocks of the others if that of this computer is wrong.
     pub common_time: bool,
+    /// Megabits per second that pictures and files may take at most when they leave this
+    /// computer. Zero finds a good value.
+    pub upload: u16,
+}
+
+impl Network {
+    /// Limits that are offered, in megabits per second.
+    pub const UPLOADS: [u16; 7] = [0, 2, 5, 10, 20, 50, 100];
+
+    /// The same in bytes per second, if there should be a limit.
+    pub(crate) fn to_limit(&self) -> Option<f64> {
+        (self.upload != 0).then(|| f64::from(self.upload) * 1e6 / 8.0)
+    }
 }
 
 impl Default for Network {
@@ -774,6 +791,7 @@ impl Default for Network {
             ignored: BTreeSet::new(),
             manual: Vec::new(),
             common_time: true,
+            upload: 0,
         }
     }
 }

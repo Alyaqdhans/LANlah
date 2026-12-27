@@ -35,6 +35,8 @@ pub struct Probe {
     packets: usize,
     /// A block is long enough if it takes so much longer than a single packet.
     clear: Duration,
+    /// Nobody needs to know whether it is more than so many bytes per second.
+    enough: f64,
 }
 
 impl Default for Probe {
@@ -42,6 +44,7 @@ impl Default for Probe {
         Self {
             packets: FIRST,
             clear: CLEAR,
+            enough: f64::INFINITY,
         }
     }
 }
@@ -54,6 +57,16 @@ impl Probe {
         Self {
             packets: packets.clamp(LEAST, LAST),
             clear: CLEAR_AGAIN,
+            enough: f64::INFINITY,
+        }
+    }
+
+    /// The same if nobody needs to know whether it is more than so many bytes per second.
+    pub(crate) fn up_to(self, enough: f64) -> Self {
+        Self {
+            packets: self.packets.min(FIRST),
+            enough,
+            ..self
         }
     }
 
@@ -83,7 +96,7 @@ impl Probe {
         let best = fastest(NOISE);
         let last = rates.iter().rev().find(|rate| rate.0 >= ALIKE * best);
         let longest = last.map_or(NOISE, |rate| rate.1);
-        if longest >= self.clear || self.packets >= LAST {
+        if longest >= self.clear || self.packets >= LAST || best >= self.enough {
             let visible = fastest(VISIBLE);
             return Some(if visible >= ALIKE * best {
                 visible
@@ -140,6 +153,11 @@ mod tests {
         let time = Duration::from_secs_f64(bytes as f64 / rate);
         let again = probe.note(&mut [(bytes, time)]);
         assert!(again.is_some_and(|again| (again / rate - 1.0).abs() < 0.01));
+        // Nobody wants to know how much faster it is than allowed.
+        let mut probe = Probe::again(100.0 * rate).up_to(rate);
+        assert_eq!(probe.packets(), FIRST);
+        let quick = &mut [(FIRST * 1500, Duration::from_millis(1))];
+        assert!(probe.note(quick).is_some_and(|found| found > rate));
         // It is a lot faster now.
         let mut probe = Probe::again(rate);
         let quick = &mut [(bytes, Duration::from_millis(5))];

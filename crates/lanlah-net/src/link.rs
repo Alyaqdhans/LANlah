@@ -305,7 +305,7 @@ impl Link {
     ///
     /// Pictures of a `lane` build on each other. One that `is_start` does not
     /// need any other, so what is still waiting in its lane is dropped.
-    pub fn send_picture(&self, lane: u32, parcel: Parcel, is_start: bool) {
+    pub fn send_picture(&self, lane: u64, parcel: Parcel, is_start: bool) {
         self.0
             .backlog
             .add(parcel.label.len() + 2 + parcel.content.len());
@@ -319,7 +319,7 @@ impl Link {
     }
 
     /// Forgets all pictures of a lane that have not left yet.
-    pub fn clear_pictures(&self, lane: u32) {
+    pub fn clear_pictures(&self, lane: u64) {
         drop(self.0.courier.send(Order::Clear(lane)));
     }
 

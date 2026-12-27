@@ -1,0 +1,531 @@
+//! Everybody who watches what the user shows.
+//!
+//! A picture goes from the thread that encodes straight to the connections of everybody who
+//! watches. When the line of the user is not enough for that, everybody gets another piece of it
+//! and hands it to all others. The [`Director`] decides who gets what, and this does it.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use lanlah_audio::{Packet, Weight};
+use lanlah_net::{Backlog, Director, LAYERS, Link, Parcel, Part, Place, Reach, Seat, View};
+use lanlah_video::{Formats, Order, Shot, Size};
+use lanlah_wire::control::{Circle, Control, Help, MAX_CIRCLE, Show, Watching};
+use lanlah_wire::id::PeerId;
+use lanlah_wire::identity::Identity;
+use lanlah_wire::piece::{Cut, Slip};
+use lanlah_wire::show::Caption;
+use lanlah_wire::sound::Source;
+
+use super::passing::Passing;
+use super::supply::{Need, middle, on_the_line};
+use super::{codec, formats, lane, pace};
+use crate::route::Route;
+
+/// Pictures that can be handed over once more.
+const PAST: usize = 60;
+/// Whoever got a piece and has not said anything for so long is not there any more. The time
+/// that packets need comes on top of that, and how often they should say something.
+const SILENT: Duration = Duration::from_millis(200);
+/// What somebody can do is worth nothing any more after this time.
+const STALE: Duration = Duration::from_secs(2);
+/// For how long more would be of use at least, so that not everybody is told again and again.
+const CALM: Duration = Duration::from_secs(2);
+/// Lists of people that answers can still belong to.
+const LISTS: usize = 8;
+
+/// Somebody who watches what the user shows.
+pub(super) struct Guest {
+    pub(super) route: Route,
+    pub(super) watching: Watching,
+    place: Place,
+    /// Whether they can put pieces together.
+    knows_pieces: bool,
+    /// Whether what is sent to them needs the line that everybody shares.
+    is_far: bool,
+    /// What they can do for the others, and when they said so.
+    help: Option<(Instant, Reach<PeerId>)>,
+    /// When they got the first piece since then.
+    given: Option<Instant>,
+    /// The number of the list of people that they know, or 0 for none.
+    told: u32,
+}
+
+impl Guest {
+    pub(super) fn new(link: Link, watching: Watching, knows_pieces: bool) -> Self {
+        Self {
+            route: Route::new(link),
+            watching,
+            place: Place::new(Instant::now()),
+            knows_pieces,
+            is_far: false,
+            help: None,
+            given: None,
+            told: 0,
+        }
+    }
+
+    /// What they can do for the others, of whom there are so many, unless nothing was heard from
+    /// them for a while.
+    fn reach(&self, now: Instant, count: usize) -> Option<Reach<PeerId>> {
+        let passed = |since: Instant| now.saturating_duration_since(since);
+        let trip = self.route.link.quality().round_trip;
+        let patience = SILENT + pace(count) + 3 * trip / 2;
+        let is_silent = self.given.is_some_and(|since| passed(since) > patience);
+        let (said, reach) = self.help.as_ref()?;
+        (!is_silent && passed(*said) < STALE).then(|| reach.clone())
+    }
+}
+
+/// What those who watch were told about each other.
+#[derive(Default)]
+struct Lists {
+    /// The last ones, with their numbers.
+    known: VecDeque<(u32, Vec<PeerId>)>,
+    count: usize,
+    is_wanted: bool,
+    /// Until when more would be of use.
+    wanted: Option<Instant>,
+}
+
+impl Lists {
+    fn number(&self) -> u32 {
+        self.known.back().map_or(0, |list| list.0)
+    }
+
+    fn find(&self, number: u32) -> Option<&[PeerId]> {
+        let mut known = self.known.iter();
+        known.find(|list| list.0 == number).map(|list| &list.1[..])
+    }
+
+    /// Takes in who is there now. So many of them get pieces.
+    fn set(&mut self, now: Instant, peers: Vec<PeerId>, count: usize, is_wanted: bool) {
+        if is_wanted {
+            self.wanted = Some(now + CALM);
+        }
+        let is_wanted = self.wanted.is_some_and(|until| now < until);
+        let is_same = match self.known.back() {
+            Some((_, before)) => *before == peers,
+            None => peers.is_empty(),
+        };
+        if is_same && (self.count, self.is_wanted) == (count, is_wanted) {
+            return;
+        }
+        (self.count, self.is_wanted) = (count, is_wanted);
+        self.known.push_back((self.number() + 1, peers));
+        while self.known.len() > LISTS {
+            self.known.pop_front();
+        }
+    }
+}
+
+/// What the thread that encodes and the engine both need.
+#[derive(Default)]
+struct Hall {
+    guests: BTreeMap<PeerId, Guest>,
+    director: Director<PeerId>,
+    /// The last pictures that were cut into pieces.
+    past: VecDeque<Cut>,
+    lists: Lists,
+}
+
+/// Everybody who watches what the user shows.
+pub(super) struct Audience {
+    show: Show,
+    identity: Arc<Identity>,
+    lane: u64,
+    hall: Mutex<Hall>,
+    /// Bytes that needed the line since somebody asked.
+    spent: AtomicUsize,
+    pub(super) passing: Passing,
+}
+
+/// The way to somebody.
+#[derive(Clone, Copy)]
+struct Way<'a> {
+    link: &'a Link,
+    is_far: bool,
+    /// Whether nothing that is still waiting there is of any use.
+    clears: bool,
+}
+
+/// What every layer of a show has to look like, and whether the next picture of it may not build
+/// on any other. Nobody watches those without.
+pub(super) type Orders = [Option<(Order, bool)>; LAYERS];
+
+impl Audience {
+    pub(super) fn new(show: Show, identity: Arc<Identity>) -> Self {
+        Self {
+            show,
+            lane: lane(identity.peer().stub(), show.id),
+            identity,
+            hall: Mutex::default(),
+            spent: AtomicUsize::new(0),
+            passing: Passing::default(),
+        }
+    }
+
+    fn hall(&self) -> MutexGuard<'_, Hall> {
+        self.hall.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Looks at everybody who watches.
+    pub(super) fn each<T>(&self, look: impl FnOnce(&mut BTreeMap<PeerId, Guest>) -> T) -> T {
+        look(&mut self.hall().guests)
+    }
+
+    /// Forgets all pictures for somebody that have not left yet.
+    pub(super) fn clear(&self, link: &Link) {
+        link.clear_pictures(self.lane);
+    }
+
+    /// Bytes that needed the line since this was asked for last.
+    pub(super) fn spent(&self) -> usize {
+        self.spent.swap(0, Ordering::Relaxed)
+    }
+
+    /// Sends something to somebody, who hands it on to so many others if it is a piece.
+    fn send(&self, way: Way<'_>, parcel: Parcel, others: Option<usize>) {
+        let size = parcel.label.len() + parcel.content.len();
+        if way.is_far {
+            self.spent.fetch_add(on_the_line(size), Ordering::Relaxed);
+        }
+        let handed = others.map(|others| others * size);
+        self.passing.note(way.link.peer(), size, handed);
+        way.link.send_picture(self.lane, parcel, way.clears);
+    }
+
+    /// Sends a piece to whoever hands it on to so many others. That takes a moment, so nobody
+    /// should have to wait for it.
+    fn hand(&self, link: &Link, cut: &Cut, place: usize, others: usize, clears: bool) {
+        if let Some((slip, content)) = cut.piece(place) {
+            let label = slip.sign(&self.identity, &self.show, &content).encode();
+            let way = Way {
+                link,
+                is_far: true,
+                clears,
+            };
+            self.send(way, Parcel { label, content }, Some(others));
+        }
+    }
+
+    /// Sends a picture to everybody it was made for.
+    pub(super) fn deliver(&self, picture: &Shot) {
+        let caption = Caption {
+            show: self.show.id,
+            number: picture.number,
+            layer: picture.layer as u8,
+            is_start: picture.is_start,
+            time: picture.time.as_micros() as u64,
+            width: picture.size.width as u16,
+            height: picture.size.height as u16,
+            codec: codec(picture.format),
+        };
+        let now = Instant::now();
+        let whole = Parcel {
+            label: caption.encode(),
+            content: picture.data.clone(),
+        };
+        let mut hall = self.hall();
+        let Hall {
+            guests,
+            director,
+            past,
+            ..
+        } = &mut *hall;
+        let mut hands = Vec::new();
+        let cut = (picture.layer == 0 && director.is_sharing()).then(|| {
+            let deal = director.deal(now, picture.number, picture.data.len());
+            let pieces = deal.hands[..deal.pieces].iter().map(|hand| hand.1);
+            hands.extend(deal.hands.iter().map(|hand| hand.0));
+            let owner = self.identity.peer().stub();
+            Cut::new(owner, caption, picture.data.clone(), pieces)
+        });
+        let cut = cut.flatten();
+        let straight = cut.as_ref().and_then(Cut::straight);
+        let straight = straight.map(|(slip, content)| Parcel {
+            label: Slip::encode(&slip),
+            content,
+        });
+        let has_pieces = |peer: &PeerId| cut.is_some() && director.circle().contains(peer);
+        for (peer, guest) in guests.iter_mut().filter(|(_, guest)| guest.watching.sees()) {
+            if !guest.place.takes(picture.layer, picture.is_start) {
+                continue;
+            }
+            let parcel = if has_pieces(peer) {
+                straight.clone()
+            } else {
+                Some(whole.clone())
+            };
+            if let Some(parcel) = parcel {
+                let way = Way {
+                    link: &guest.route.link,
+                    is_far: guest.is_far,
+                    clears: picture.is_start,
+                };
+                self.send(way, parcel, None);
+            }
+        }
+        let Some(cut) = cut else {
+            return;
+        };
+        past.push_back(cut.clone());
+        if past.len() > PAST {
+            past.pop_front();
+        }
+        let ways = hands.iter().map(|who| {
+            let guest = guests.get_mut(who)?;
+            guest.given.get_or_insert(now);
+            Some(guest.route.link.clone())
+        });
+        let ways: Vec<_> = ways.collect();
+        let others = director.circle().len().saturating_sub(1);
+        drop(hall);
+        // Only the first thing that somebody gets of a picture can take the place of others.
+        let clears = picture.is_start && straight.is_none();
+        for (place, link) in ways.iter().enumerate() {
+            if let Some(link) = link {
+                self.hand(link, &cut, place, others, clears);
+            }
+        }
+    }
+
+    /// Sends a piece of the sound to everybody who wants to hear it and gets this weight.
+    pub(super) fn play(&self, weight: Weight, packet: &Packet) {
+        let hall = self.hall();
+        for guest in hall.guests.values().filter(|guest| guest.watching.hears) {
+            guest.route.send(Source::Show(self.show.id), weight, packet);
+        }
+    }
+
+    pub(super) fn is_heard(&self) -> bool {
+        let hall = self.hall();
+        hall.guests.values().any(|guest| guest.watching.hears)
+    }
+
+    /// Whether anybody can see it.
+    pub(super) fn is_seen(&self) -> bool {
+        let hall = self.hall();
+        hall.guests.values().any(|guest| guest.watching.sees())
+    }
+
+    /// Whether those who watch have to help each other.
+    pub(super) fn needs_help(&self) -> bool {
+        let hall = self.hall();
+        hall.director.needs_help()
+    }
+
+    /// Somebody wants to watch, or does so in another way. Returns whether they are new, and
+    /// whether they see it now and did not before, or the other way round.
+    pub(super) fn seat(&self, link: &Link, watching: Watching, knows_pieces: bool) -> (bool, bool) {
+        let mut hall = self.hall();
+        let peer = link.peer();
+        if let Some(guest) = hall.guests.get_mut(&peer)
+            && guest.route.link.id() == link.id()
+        {
+            let before = std::mem::replace(&mut guest.watching, watching);
+            if before.sees() && !watching.sees() {
+                self.clear(link);
+                // Whoever comes back knows none of the pictures in between.
+                guest.place.restart();
+            }
+            return (false, before.sees() != watching.sees());
+        }
+        let guest = Guest::new(link.clone(), watching, knows_pieces);
+        hall.guests.insert(peer, guest);
+        (true, true)
+    }
+
+    /// Somebody does not watch any more. Returns whether they did.
+    pub(super) fn leave(&self, peer: PeerId) -> bool {
+        let guest = self.hall().guests.remove(&peer);
+        self.passing.forget(peer);
+        guest.is_some_and(|guest| {
+            self.clear(&guest.route.link);
+            true
+        })
+    }
+
+    /// Somebody has missed pictures.
+    pub(super) fn refresh(&self, peer: PeerId) {
+        if let Some(guest) = self.hall().guests.get_mut(&peer) {
+            guest.place.restart();
+        }
+    }
+
+    /// Somebody says what they can do for the others.
+    pub(super) fn hear_help(&self, peer: PeerId, help: &Help) {
+        let mut hall = self.hall();
+        let Hall { guests, lists, .. } = &mut *hall;
+        let (Some(guest), Some(peers)) = (guests.get_mut(&peer), lists.find(help.round)) else {
+            return;
+        };
+        let ways = peers.iter().zip(&help.ways).filter_map(|(who, way)| {
+            let way = (*way)?;
+            let backlog = Backlog {
+                bytes: way.waiting as usize,
+                age: Duration::from_millis(way.age.into()),
+            };
+            let rate = way.rate as f64;
+            Some((*who, View { rate, backlog }))
+        });
+        let reach = Reach {
+            free: help.free as f64,
+            ways: ways.collect(),
+        };
+        self.passing.note_free(peer, reach.free);
+        guest.help = Some((Instant::now(), reach));
+        guest.given = None;
+    }
+
+    /// Pieces of a picture have not reached somebody.
+    pub(super) fn miss(&self, peer: PeerId, picture: u32, pieces: u32) {
+        let mut hall = self.hall();
+        if !hall.director.circle().contains(&peer) {
+            return;
+        }
+        for place in (0..u32::BITS).filter(|place| pieces & (1 << place) != 0) {
+            hall.director.miss(picture, place as usize);
+        }
+    }
+
+    /// Looks at everybody who can see it, and decides what they get from now on. So many bytes
+    /// per second can leave the computer, if that is `known`. While the user allows only so
+    /// much, that `is_limited`, and whoever is near needs a part of it as well. Nobody wants
+    /// more than `most` bits per second.
+    pub(super) fn direct(&self, known: Option<f64>, is_limited: bool, most: f64) -> Orders {
+        let now = Instant::now();
+        let mut hall = self.hall();
+        let Hall {
+            guests, director, ..
+        } = &mut *hall;
+        let (mut circle, count) = (0, guests.len());
+        let mut everybody = Vec::with_capacity(count);
+        for (peer, guest) in guests.iter_mut().filter(|(_, guest)| guest.watching.sees()) {
+            let link = &guest.route.link;
+            let view = link.view();
+            if view.is_hopeless() {
+                self.clear(link);
+            }
+            guest.is_far = is_limited || !link.is_near();
+            let part = if !guest.is_far {
+                Part::Near
+            } else if guest.knows_pieces && circle < MAX_CIRCLE {
+                circle += 1;
+                Part::Pieces(guest.reach(now, count))
+            } else {
+                Part::Whole
+            };
+            everybody.push(Seat {
+                who: *peer,
+                place: &mut guest.place,
+                view,
+                part,
+            });
+        }
+        let cuts = director.direct(now, known, &mut everybody, most);
+        let orders = std::array::from_fn(|layer| {
+            let cut = cuts[layer]?;
+            let watching = guests.values().filter(|guest| guest.place.layer() == layer);
+            let watching: Vec<_> = watching
+                .map(|guest| guest.watching)
+                .filter(Watching::sees)
+                .collect();
+            let side = |side: fn(&Watching) -> u16| {
+                let sides = watching.iter().map(side);
+                sides.max().map_or(0, u32::from)
+            };
+            let known = watching.iter().map(|watching| formats(watching.codecs));
+            let order = Order {
+                bits: cut.bits as u32,
+                room: Size::new(side(|w| w.width), side(|w| w.height)),
+                formats: known.reduce(Formats::shared).unwrap_or_default(),
+            };
+            Some((order, cut.is_start))
+        });
+        self.introduce(now, &mut hall);
+        self.repair(now, hall);
+        orders
+    }
+
+    /// Tells everybody who can put pieces together about each other, if there is something new.
+    fn introduce(&self, now: Instant, hall: &mut Hall) {
+        let Hall {
+            guests,
+            director,
+            lists,
+            ..
+        } = hall;
+        let mut peers = Vec::new();
+        let mut count = 0;
+        if director.needs_help() {
+            peers.extend_from_slice(director.circle());
+            count = peers.len();
+            let others = guests.iter().filter(|(peer, guest)| {
+                let joins = guest.is_far && guest.knows_pieces && guest.watching.sees();
+                joins && !director.circle().contains(peer)
+            });
+            peers.extend(others.map(|(peer, _)| *peer));
+            peers.truncate(MAX_CIRCLE);
+        }
+        lists.set(now, peers, count, director.is_wanted());
+        let number = lists.number();
+        let peers = lists.find(number).unwrap_or_default();
+        let stubs: Vec<_> = peers.iter().map(PeerId::stub).collect();
+        for (peer, guest) in guests {
+            let is_listed = peers.contains(peer);
+            let told = if is_listed { number } else { 0 };
+            if std::mem::replace(&mut guest.told, told) == told {
+                continue;
+            }
+            guest.route.link.send(&Control::Circle(Circle {
+                show: self.show.id,
+                round: number,
+                peers: if is_listed { stubs.clone() } else { Vec::new() },
+                count: lists.count as u16,
+                is_wanted: lists.is_wanted,
+            }));
+        }
+    }
+
+    /// Sends pieces on another way that got stuck.
+    fn repair(&self, now: Instant, mut hall: MutexGuard<'_, Hall>) {
+        let Hall {
+            guests,
+            director,
+            past,
+            ..
+        } = &mut *hall;
+        let mut pieces = Vec::new();
+        for stuck in director.repair(now) {
+            let is_it = |cut: &&Cut| cut.cutting().caption.number == stuck.picture;
+            if let Some(cut) = past.iter().find(is_it)
+                && let Some(guest) = guests.get_mut(&stuck.hand)
+            {
+                guest.given.get_or_insert(now);
+                pieces.push((guest.route.link.clone(), cut.clone(), stuck.place));
+            }
+        }
+        let others = director.circle().len().saturating_sub(1);
+        drop(hall);
+        for (link, cut, place) in pieces {
+            self.hand(&link, &cut, place, others, false);
+        }
+    }
+
+    /// What the show needs of the line, if anything of it goes there.
+    pub(super) fn need(&self) -> Option<Need> {
+        let hall = self.hall();
+        let guests = hall.guests.values();
+        let far = guests.filter(|guest| guest.is_far && guest.watching.sees());
+        let links: Vec<_> = far.map(|guest| guest.route.link.clone()).collect();
+        (links.len() > 1).then(|| Need {
+            turn: 0,
+            is_wanted: hall.director.needs_help(),
+            age: middle(links.iter().map(|link| link.backlog().age)),
+            links,
+        })
+    }
+}

@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use super::pacer::LEAN;
 use super::probe::Probe;
 
 /// The share of the line that pictures of others may take, together with own ones. The rest is
@@ -37,6 +38,8 @@ const MEASURING: Duration = Duration::from_secs(2);
 const TURN: Duration = Duration::from_millis(120);
 /// How long usage looks back, in seconds.
 const LOOK_BACK: f64 = 0.4;
+/// If so many times as much can leave as the user allows, it does not matter how much it is.
+const PLENTY: f64 = 1.3;
 
 /// What something needs of the line.
 #[derive(Clone, Copy, Debug)]
@@ -52,6 +55,8 @@ struct Usage {
 pub struct Upload<K> {
     /// Bytes per second, and until when that is good enough.
     known: Option<(f64, Instant)>,
+    /// Bytes per second that the user allows.
+    limit: Option<f64>,
     /// How long it was good enough before.
     review: Duration,
     /// Whether something has waited since then that should fit.
@@ -72,6 +77,7 @@ impl<K> Default for Upload<K> {
     fn default() -> Self {
         Self {
             known: None,
+            limit: None,
             review: REVIEW,
             is_shaken: false,
             wanted: None,
@@ -86,10 +92,37 @@ impl<K> Default for Upload<K> {
 }
 
 impl<K: Copy + Ord> Upload<K> {
-    /// Bytes per second that can leave, if that was measured.
+    /// Bytes per second that can leave, if that was measured or the user allows only so much.
     #[must_use]
     pub fn known(&self) -> Option<f64> {
-        self.known.map(|known| known.0)
+        let measured = self.known.map(|known| known.0);
+        measured.into_iter().chain(self.limit).reduce(f64::min)
+    }
+
+    /// Whether that was measured.
+    #[must_use]
+    pub const fn is_measured(&self) -> bool {
+        self.known.is_some()
+    }
+
+    /// The user allows only so many bytes per second from now on, no matter how much could
+    /// leave.
+    pub fn set_limit(&mut self, limit: Option<f64>) {
+        // Of what can leave, only this share is used.
+        self.limit = limit.map(|limit| limit / LEAN);
+    }
+
+    /// If so many bytes per second can leave, nobody needs to know any more about it.
+    fn enough(&self) -> f64 {
+        self.limit.map_or(f64::INFINITY, |limit| PLENTY * limit)
+    }
+
+    /// Forgets how much can leave. That may be different when it is needed again.
+    pub fn forget(&mut self) {
+        *self = Self {
+            limit: self.limit,
+            ..Self::default()
+        };
     }
 
     /// Whether the line should be measured now, and how. `is_wanted` says that a show could use
@@ -138,6 +171,7 @@ impl<K: Copy + Ord> Upload<K> {
                 let since = is_wanted.then(|| *self.wanted.get_or_insert(now));
                 since.is_some_and(|since| passed(since) >= TURN * turn as u32)
             }
+            Some((known, _)) if !self.is_shaken && known >= self.enough() => false,
             // Whoever does nothing for others anyway is not disturbed.
             Some((_, until)) if self.is_shaken || !self.usage.is_empty() => now >= until,
             Some((_, until)) => now >= until + REVIEW_MOST,
@@ -152,11 +186,12 @@ impl<K: Copy + Ord> Upload<K> {
         }
         self.due = None;
         self.measuring = Some(now);
-        Some(
-            self.known()
-                .filter(|_| !is_first)
-                .map_or_else(Probe::default, Probe::again),
-        )
+        let measured = self.known.filter(|_| !is_first);
+        let probe = measured.map_or_else(Probe::default, |known| Probe::again(known.0));
+        Some(match self.limit {
+            Some(_) => probe.up_to(self.enough()),
+            None => probe,
+        })
     }
 
     /// Takes in how many bytes per second can leave.
@@ -199,7 +234,7 @@ impl<K: Copy + Ord> Upload<K> {
     /// How many bytes per second of the line are free for a show of somebody else.
     #[must_use]
     pub fn free(&self, show: K) -> f64 {
-        let Some((known, _)) = self.known else {
+        let Some(known) = self.known().filter(|_| self.is_measured()) else {
             return 0.0;
         };
         let own = self.usage.get(&None).map_or(0.0, |usage| usage.rate);
@@ -259,6 +294,37 @@ mod tests {
         assert!(is_due);
         upload.found(now, 8e5);
         assert_eq!(upload.known(), Some(8e5));
+    }
+
+    #[test]
+    fn the_user_can_allow_less() {
+        let now = Instant::now();
+        let mut upload = Upload::<u8>::default();
+        upload.set_limit(Some(LEAN * 1e6));
+        // That is something to begin with. But others only rely on what was measured.
+        assert_eq!((upload.known(), upload.free(1)), (Some(1e6), 0.0));
+        upload.found(now, 3e6);
+        assert_eq!(upload.known(), Some(1e6));
+        assert!((upload.free(1) - HANDED * 1e6).abs() < 1.0);
+        // It does not have to be measured again as long as it is a lot more.
+        upload.look(now);
+        upload.spend(None, 100_000);
+        upload.look(now + TICK);
+        assert!(
+            upload
+                .review(now + REVIEW, true, 0, Duration::ZERO)
+                .is_none()
+        );
+        upload.set_limit(None);
+        assert_eq!(upload.known(), Some(3e6));
+        assert!(
+            upload
+                .review(now + REVIEW, true, 0, Duration::ZERO)
+                .is_some()
+        );
+        upload.set_limit(Some(LEAN * 1e6));
+        upload.forget();
+        assert!(!upload.is_measured() && upload.known().is_some());
     }
 
     #[test]

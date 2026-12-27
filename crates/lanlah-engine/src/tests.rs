@@ -5,6 +5,7 @@ mod files;
 mod keeping;
 mod moving;
 mod narrow;
+mod passing;
 
 use std::collections::HashSet;
 use std::f32::consts::TAU;
@@ -101,11 +102,29 @@ impl Client {
     }
 
     fn open_at(home: TempDir, settings: Settings, clock: Clock) -> Self {
+        Self::open_as(home, settings, clock, None)
+    }
+
+    /// Starts a client that tells others it is another version.
+    fn saying(name: &str, version: &'static str, change: impl FnOnce(&mut Settings)) -> Self {
+        let mut settings = Self::settings(name);
+        change(&mut settings);
+        let home = tempfile::tempdir().unwrap();
+        Self::open_as(home, settings, Clock::default(), Some(version))
+    }
+
+    fn open_as(
+        home: TempDir,
+        settings: Settings,
+        clock: Clock,
+        version: Option<&'static str>,
+    ) -> Self {
         let paths = Paths::within(home.path());
         let ears = Arc::<Mutex<Vec<f32>>>::default();
         let surroundings = Surroundings {
             hardware: hardware(&settings.profile.name, &ears),
             clock: clock.clone(),
+            version,
             ..Surroundings::default()
         };
         let (engine, mut events) = Engine::start_in(paths, settings.clone(), surroundings).unwrap();
@@ -752,33 +771,37 @@ fn next_picture(viewer: &Viewer, height: u32, after: u32) -> u32 {
 
 /// Three people who take part in the voice of a group.
 fn meeting() -> (Client, Client, Client, ConversationId) {
-    let (mut anna, mut bob, mut carol) = (
-        Client::new("Anna"),
-        Client::new("Bob"),
-        Client::new("Carol"),
-    );
-    anna.meet(&bob);
-    anna.meet(&carol);
-    bob.meet(&carol);
-    for client in [&mut anna, &mut bob, &mut carol] {
-        client.everybody_online(2);
+    let mut people = ["Anna", "Bob", "Carol"].map(Client::new);
+    let group = gather(&mut people);
+    let [anna, bob, carol] = people;
+    (anna, bob, carol, group)
+}
+
+/// Lets everybody take part in the voice of a new group.
+fn gather(people: &mut [Client]) -> ConversationId {
+    for (place, one) in people.iter().enumerate() {
+        people[place + 1..].iter().for_each(|other| one.meet(other));
     }
-    anna.send(Command::CreateGroup {
+    let others = people.len() - 1;
+    for one in people.iter_mut() {
+        one.everybody_online(others);
+    }
+    people[0].send(Command::CreateGroup {
         name: "Band".to_owned(),
         emblem: String::new(),
-        members: vec![bob.me, carol.me],
+        members: people[1..].iter().map(|one| one.me).collect(),
     });
-    let group = anna.opened();
-    for client in [&mut bob, &mut carol] {
-        client.conversation(|conversation| conversation.id == group);
+    let group = people[0].opened();
+    for one in &mut people[1..] {
+        one.conversation(|conversation| conversation.id == group);
     }
-    for client in [&mut anna, &mut bob, &mut carol] {
-        client.send(Command::JoinVoice(group));
+    for one in &*people {
+        one.send(Command::JoinVoice(group));
     }
-    for client in [&mut anna, &mut bob, &mut carol] {
-        client.voices(|voices| voices.own.is_some() && voices.others.len() == 2);
+    for one in people {
+        one.voices(|voices| voices.own.is_some() && voices.others.len() == others);
     }
-    (anna, bob, carol, group)
+    group
 }
 
 #[test]

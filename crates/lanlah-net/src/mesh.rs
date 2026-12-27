@@ -135,8 +135,8 @@ impl Mesh {
 
     /// The line that everything leaves through.
     #[must_use]
-    pub fn line(&self) -> &Line {
-        &self.line
+    pub fn line(&self) -> Arc<Line> {
+        Arc::clone(&self.line)
     }
 
     /// Replaces the configuration. A different connection port only takes

@@ -57,12 +57,12 @@ pub(crate) enum Order {
     /// Carry a picture of a lane. A fresh start makes everything in the lane
     /// that has not left yet pointless.
     Carry {
-        lane: u32,
+        lane: u64,
         parcel: Parcel,
         is_start: bool,
     },
     /// Forget what waits in a lane.
-    Clear(u32),
+    Clear(u64),
     /// Carry a piece of a file.
     Load(Turn, Load),
 }
@@ -114,7 +114,7 @@ impl Counter {
 
 /// A parcel that has not been handed over completely.
 struct Shipment {
-    lane: u32,
+    lane: u64,
     /// Open once the first piece was handed over.
     stream: Option<SendStream>,
     left: Bytes,

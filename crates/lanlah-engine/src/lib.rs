@@ -65,7 +65,7 @@ pub use crate::luggage::{Guest, LuggageError, move_in, turn_away, unpack, welcom
 pub use crate::paths::Paths;
 pub use crate::route::Serving;
 pub use crate::settings::Settings;
-pub use crate::shows::{Bell, Shows};
+pub use crate::shows::{Bell, Flow, Passing, Share, Shows};
 pub use crate::voice::Voices;
 
 use crate::clocks::Clocks;
@@ -148,7 +148,7 @@ impl Engine {
         settings: Settings,
         surroundings: Surroundings,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
-        let identity = files::load_identity(&paths.identity())?;
+        let identity = Arc::new(files::load_identity(&paths.identity())?);
         let Surroundings {
             hardware,
             bell,
@@ -177,7 +177,15 @@ impl Engine {
         let voices = Switchboard::new(me, &settings, hardware, clock.clone(), events.clone())?;
         let (stage, cues) = mpsc::unbounded_channel();
         let audio = Arc::clone(voices.audio());
-        let theatre = Theatre::new(events.clone(), stage, bell, audio, &settings.show);
+        let theatre = Theatre::new(
+            Arc::clone(&identity),
+            events.clone(),
+            stage,
+            bell,
+            audio,
+            mesh.line(),
+            &settings,
+        );
         let (clerks, reports) = mpsc::unbounded_channel();
         let rack = Rack::new(paths.files());
         let depot = Depot::new(rack, &settings.files, clerks);

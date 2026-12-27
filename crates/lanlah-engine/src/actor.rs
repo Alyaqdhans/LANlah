@@ -12,6 +12,7 @@ mod keeping;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_audio::Trouble;
@@ -35,7 +36,7 @@ use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
 use crate::luggage::{self, Packing};
 use crate::settings::Settings;
-use crate::shows::{Cue, REHEARSAL, Theatre};
+use crate::shows::{Cue, Theatre};
 use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, FileTrouble, Notice, Part, Paths, Person, Ready};
 use crate::{Target, VERSION, VideoError};
@@ -107,6 +108,11 @@ impl Session {
     fn knows_glances(&self) -> bool {
         self.version >= Some((0, 6))
     }
+
+    /// Whether they can put pictures together that come in pieces.
+    fn knows_pieces(&self) -> bool {
+        self.version >= Some((0, 7))
+    }
 }
 
 /// The first two numbers of a version.
@@ -133,7 +139,7 @@ pub(crate) struct Actor {
     me: PeerId,
     /// Which version it tells others it is.
     version: &'static str,
-    identity: Identity,
+    identity: Arc<Identity>,
     store: Store,
     settings: Settings,
     paths: Paths,
@@ -213,7 +219,7 @@ fn configuration<'a>(
 impl Actor {
     #[expect(clippy::too_many_arguments, reason = "called in a single place")]
     pub(crate) fn new(
-        identity: Identity,
+        identity: Arc<Identity>,
         mut store: Store,
         people: &[PeerRecord],
         settings: Settings,
@@ -318,6 +324,10 @@ impl Actor {
                         if let Some(session) = self.sessions.get(&peer) {
                             self.theatre.glance(&session.link);
                         }
+                        Ok(())
+                    }
+                    Cue::Measured(rate) => {
+                        self.theatre.measured(rate);
                         Ok(())
                     }
                 },
@@ -640,6 +650,7 @@ impl Actor {
             self.tell_everybody(&Control::Profile(self.profile()));
         }
         if before.network != self.settings.network {
+            self.theatre.set_limit(self.settings.network.to_limit());
             // This looks at the clocks as well.
             self.update_mesh()?;
         }
@@ -657,6 +668,7 @@ impl Actor {
         if before.show != self.settings.show {
             self.theatre.set_fidelity(self.settings.show.to_video());
             self.theatre.set_pausing(self.settings.show.pause_unseen);
+            self.theatre.set_helping(self.settings.show.hand_on);
             for session in self.sessions.values() {
                 self.theatre.glance(&session.link);
             }
@@ -857,7 +869,7 @@ impl Actor {
                 .is_some_and(|conversation| conversation.interest == Interest::Nothing);
         let outcomes = self.voices.moved(link, allowed, is_quiet);
         if !self.voices.is_with(peer) {
-            self.theatre.seat(link, None);
+            self.theatre.seat(link, None, false);
         }
         self.follow(outcomes)
     }
@@ -1148,11 +1160,23 @@ impl Actor {
             }
             Control::Show(show) => self.hear_show(link, show)?,
             Control::Watch(watching) => {
-                self.theatre
-                    .seat(link, watching.filter(|_| self.voices.is_with(peer)));
-                self.rehearse();
+                let watching = watching.filter(|_| self.voices.is_with(peer));
+                let session = self.sessions.get(&peer);
+                let knows_pieces = session.is_some_and(Session::knows_pieces);
+                self.theatre.seat(link, watching, knows_pieces);
+                self.plan_rehearsal();
             }
             Control::Refresh(show) => self.theatre.refresh(peer, show),
+            Control::Circle(circle) => {
+                self.theatre.gather(peer, circle, &self.companions());
+                self.plan_rehearsal();
+            }
+            Control::Help(help) => self.theatre.hear_help(peer, &help),
+            Control::Miss {
+                show,
+                picture,
+                pieces,
+            } => self.theatre.miss(peer, show, picture, pieces),
             Control::Contacts(contacts) => {
                 for contact in contacts.into_iter().take(MAX_CONTACTS) {
                     self.mesh.learn(contact.peer, contact.address);
@@ -1241,12 +1265,18 @@ impl Actor {
         }
     }
 
-    /// Plans the next look at the viewers, if there are any.
-    fn rehearse(&mut self) {
-        self.rehearsal = self
-            .theatre
-            .is_watched()
-            .then(|| Instant::now() + REHEARSAL);
+    /// The connections to everybody in the same voice.
+    fn companions(&self) -> Vec<Link> {
+        let sessions = self.sessions.values();
+        let with = sessions.filter(|session| self.voices.is_with(session.link.peer()));
+        with.map(|session| session.link.clone()).collect()
+    }
+
+    /// Plans the next look at the viewers, if there are any, or if the user hands something on.
+    fn plan_rehearsal(&mut self) {
+        let next = self.theatre.pause().map(|pause| Instant::now() + pause);
+        // Nothing is put off by planning again.
+        self.rehearsal = next.map(|next| self.rehearsal.map_or(next, |due| due.min(next)));
     }
 
     // --- Timers ---------------------------------------------------------------
@@ -1262,9 +1292,9 @@ impl Actor {
             self.theatre.look();
             self.voices.look(&self.theatre);
         }
-        if self.rehearsal.is_some_and(|due| due <= now) {
-            self.theatre.direct();
-            self.rehearse();
+        if self.rehearsal.take_if(|due| *due <= now).is_some() {
+            self.theatre.rehearse(&self.companions());
+            self.plan_rehearsal();
         }
         if self.tidy <= now {
             self.tidy()?;
