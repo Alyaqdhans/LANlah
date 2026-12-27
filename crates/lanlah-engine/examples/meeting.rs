@@ -12,7 +12,7 @@
 //! file for the others, for instance `0:200` a file of 200 megabytes from the first one.
 //! Some seconds of all that are measured, beginning at a certain time (in seconds since
 //! 1970): how late ticks are heard, how old pictures are when they can be seen, and how
-//! fast files arrive.
+//! fast files arrive. With `LANLAH_ALONE`, nobody hands on what they watch.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
@@ -27,7 +27,7 @@ use lanlah_engine::settings::{Activation, Noise};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{Command, Draft, Engine, Event, FileState, Format};
-use lanlah_engine::{Hardware, Kind, Label, Paths, Planes};
+use lanlah_engine::{Hardware, Kind, Label, Passing, Paths, Planes};
 use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -152,11 +152,13 @@ impl Listener {
 /// Watches what somebody shows.
 struct Spectator {
     viewer: Arc<Viewer>,
+    passing: Passing,
     seen: Option<Arc<Planes>>,
     /// How old every picture was in milliseconds, and when it could be seen.
     pictures: Vec<(f64, f64)>,
-    /// How much of it arrived in every second.
+    /// How much of it arrived in every second, and how much was handed on.
     megabits: Vec<f64>,
+    handed: Vec<f64>,
 }
 
 impl Spectator {
@@ -291,6 +293,7 @@ impl Meeting {
         settings.voice.level = false;
         settings.show.height = HEIGHT;
         settings.show.bitrate = MEGABITS;
+        settings.show.hand_on = std::env::var_os("LANLAH_ALONE").is_none();
         // Everybody wants everything.
         settings.files.fetch_large = true;
         Ok(settings)
@@ -369,6 +372,9 @@ impl Participant {
                 for spectator in self.spectators.values_mut() {
                     let bits = spectator.viewer.figures().bits;
                     spectator.megabits.push(f64::from(bits) / 1e6);
+                    let flow = spectator.passing.read();
+                    let handed: u64 = flow.shares.iter().map(|share| share.handed).sum();
+                    spectator.handed.push(handed as f64 / 1e6);
                 }
             }
             thread::sleep(Duration::from_millis(1));
@@ -457,12 +463,16 @@ impl Participant {
                 self.engine.send(Command::WatchShow(*peer, room));
             }
         }
+        let passing: HashMap<_, _> = shows.passing.into_iter().collect();
         for (peer, viewer) in shows.watched {
+            let passing = passing.get(&peer).cloned().unwrap_or_default();
             self.spectators.entry(peer).or_insert_with(|| Spectator {
                 viewer,
+                passing,
                 seen: None,
                 pictures: Vec::new(),
                 megabits: Vec::new(),
+                handed: Vec::new(),
             });
         }
     }
@@ -501,7 +511,7 @@ impl Participant {
             let figures = spectator.viewer.figures();
             println!(
                 "show {} rate {:.1} ms {:.0} {:.0} {:.0} gap {:.0} megabits {:.2} \
-                 size {} {} format {}",
+                 handed {:.2} size {} {} format {}",
                 self.people.get(peer).ok_or("a stranger shows something")?,
                 ages.len() as f64 / (until - from),
                 share(&ages, 0.5),
@@ -509,6 +519,7 @@ impl Participant {
                 share(&ages, 0.99),
                 gaps.fold(0.0, f64::max),
                 average(&spectator.megabits),
+                average(&spectator.handed),
                 figures.size.width,
                 figures.size.height,
                 figures.format.map_or("none", Format::name),

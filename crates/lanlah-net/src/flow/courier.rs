@@ -231,7 +231,7 @@ impl Courier {
             // Whoever begins to wait again every time never has a turn.
             let since = self.oldest();
             let since = since.unwrap_or_else(|| *self.since.get_or_insert(now));
-            let is_near = self.is_local || self.gauge.is_near();
+            let is_near = self.gauge.is_near(self.is_local);
             let turn = self.line.turn(now, who, is_near, since, packet, urgency);
             let packets = match turn {
                 Ok(turn) => packets.min(turn),

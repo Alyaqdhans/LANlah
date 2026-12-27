@@ -223,7 +223,7 @@ impl Link {
     /// others share.
     #[must_use]
     pub fn is_near(&self) -> bool {
-        self.is_local() || self.0.gauge.is_near()
+        self.0.gauge.is_near(self.is_local())
     }
 
     /// What everything leaves through.

@@ -64,6 +64,10 @@ class Meeting:
     air: Line = None
     # Who has a slow computer: a percentage of a processor core, by their numbers.
     slow: dict = field(default_factory=dict)
+    # Whether everybody keeps to themselves what they watch, and whose computer is switched off
+    # in the middle of the meeting.
+    alone: bool = False
+    gone: int = None
     # What nobody should have to put up with: how late voices are, how much of them is
     # made up, how old pictures are, how long they stand still, and how few there are.
     voice: float = 150
@@ -71,8 +75,9 @@ class Meeting:
     age: float = 400
     gap: float = 700
     rate: float = 20
-    # Megabits per second that everybody gets of a file.
+    # Megabits per second that everybody gets of a file, and of a show.
     file: float = 1
+    show: float = 0
 
 
 def home(up, down, **more):
@@ -80,6 +85,7 @@ def home(up, down, **more):
 
 
 FAST = home(500, 500, delay=0.2, buffer=20)
+HOME = home(20, 50)
 
 MEETINGS = [
     Meeting("local network: four people, two shows",
@@ -105,6 +111,16 @@ MEETINGS = [
     Meeting("one wireless network for four people with a show and a file",
             [None] * 4, [0], files={1: 120},
             air=Line(75, delay=0.5, buffer=100, loss=0.3, more="slot 1ms 6ms")),
+    # Six people watch, which is too much for one of these homes.
+    Meeting("one show for six homes, and everybody is on their own",
+            [HOME] * 7, [0], alone=True, rate=15),
+    Meeting("one show for six homes, and they help each other",
+            [HOME] * 7, [0], show=6),
+    Meeting("they help each other, and one of them is switched off",
+            [HOME] * 7, [0], show=5, gone=3),
+    Meeting("they help each other, and everybody has another connection",
+            [HOME, home(15, 50), home(30, 100), home(8, 40), home(12, 50), home(25, 50),
+             home(6, 30)], [0], show=5),
     Meeting("one of three viewers has a very slow computer",
             [FAST] * 4, [0], slow={3: 24}, voice=400, age=800, rate=10),
 ]
@@ -189,13 +205,18 @@ def hold(program, meeting, folder):
         own.mkdir()
         command = [*f"ip netns exec {BRIDGE}{number}".split(), program, own, number,
                    len(meeting.homes), shows or "-", files or "-", f"{begin:.3f}", MEASURE]
+        surroundings = {**os.environ, "LANLAH_ALONE": "1"} if meeting.alone else None
         with open(own / "notes", "w") as notes, open(own / "trouble", "w") as trouble:
             people.append(subprocess.Popen(list(map(str, command)), cwd=own, stdout=notes,
-                                           stderr=trouble))
+                                           stderr=trouble, env=surroundings))
         if number in meeting.slow:
             slow_down(people[-1].pid, meeting.slow[number])
     spent = []
     for moment in (begin, begin + MEASURE):
+        if spent and meeting.gone is not None:
+            time.sleep(MEASURE / 2)
+            # Nobody has time to say goodbye.
+            people[meeting.gone].kill()
         time.sleep(max(moment - time.time(), 0))
         spent.append([work(person.pid) for person in people])
     efforts = [(after - before) / MEASURE for before, after in zip(*spent)]
@@ -207,8 +228,9 @@ def hold(program, meeting, folder):
             person.kill()
             person.wait()
         own = folder / str(number)
-        lines += [(number, line) for line in (own / "notes").read_text().splitlines()]
-        if person.returncode != 0:
+        lines += [(number, line) for line in (own / "notes").read_text().splitlines()
+                  if not line.startswith(f"voice {meeting.gone} ")]
+        if person.returncode != 0 and number != meeting.gone:
             trouble = (own / "trouble").read_text().strip()
             problems.append(f"{number} ended with {person.returncode}: {trouble}")
     return lines, efforts, problems
@@ -236,8 +258,8 @@ def judge(meeting, lines, problems):
             heard, of, buffer, invented = numbers(line, "heard", "of", "buffer", "invented")
             voices.append((middle, late, last, heard / of, buffer, invented))
         else:
-            rate, gap, megabits = numbers(line, "rate", "gap", "megabits")
-            shows.append((middle, late, last, rate, gap, megabits))
+            rate, gap, megabits, handed = numbers(line, "rate", "gap", "megabits", "handed")
+            shows.append((middle, late, last, rate, gap, megabits, handed))
     if voices:
         middle, late, last, heard, buffer, invented = zip(*voices)
         print(f"  {len(voices):2} voices: {max(middle):4.0f} {max(late):4.0f} {max(last):4.0f} ms "
@@ -250,16 +272,20 @@ def judge(meeting, lines, problems):
         if min(heard) < 0.95:
             problems.append(f"only {min(heard) * 100:.0f} % of a voice is heard")
     if shows:
-        middle, late, last, rate, gap, megabits = zip(*shows)
+        middle, late, last, rate, gap, megabits, handed = zip(*shows)
         print(f"  {len(shows):2} shows:  {max(middle):4.0f} {max(late):4.0f} {max(last):4.0f} ms "
               f"old, {max(gap):4.0f} ms without a new picture, {min(rate):4.1f} to "
               f"{max(rate):4.1f} per second, {min(megabits):4.1f} to {max(megabits):4.1f} Mbit/s")
+        if max(handed) > 0:
+            print(f"             they hand on {min(handed):4.1f} to {max(handed):4.1f} Mbit/s")
         if max(late) > meeting.age:
             problems.append(f"pictures are up to {max(late):.0f} ms old")
         if max(gap) > meeting.gap:
             problems.append(f"a show stood still for {max(gap):.0f} ms")
         if min(rate) < meeting.rate:
             problems.append(f"a show has only {min(rate):.1f} pictures per second")
+        if min(megabits) < meeting.show:
+            problems.append(f"a show has only {min(megabits):.1f} Mbit/s")
     if files:
         print(f"  {len(files):2} files:  {min(files):4.1f} to {max(files):4.1f} Mbit/s")
         if min(files) < meeting.file:
