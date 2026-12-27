@@ -14,6 +14,7 @@ use quinn::{Connection, SendStream, VarInt, WriteError};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{Gauge, Meter, Urgency};
+use crate::line::Line;
 use crate::precision::Precision;
 use crate::record::{self, Way};
 
@@ -35,7 +36,7 @@ const EXACT: Duration = Duration::from_secs(2);
 /// Something large.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parcel {
-    /// Says what is in it. At most 255 bytes.
+    /// Says what is in it. At most 255 bytes. A single zero means that nobody looks at it.
     pub label: Bytes,
     /// What is in it.
     pub content: Bytes,
@@ -131,6 +132,9 @@ impl Shipment {
 pub(crate) struct Courier {
     connection: Connection,
     gauge: Arc<Gauge>,
+    /// What all couriers share, unless the way is a short one.
+    line: Arc<Line>,
+    is_local: bool,
     counter: Arc<Counter>,
     waiting: VecDeque<Shipment>,
     /// Pieces of files, at most one of each.
@@ -152,11 +156,15 @@ impl Courier {
     pub(crate) const fn new(
         connection: Connection,
         gauge: Arc<Gauge>,
+        line: Arc<Line>,
+        is_local: bool,
         counter: Arc<Counter>,
     ) -> Self {
         Self {
             connection,
             gauge,
+            line,
+            is_local,
             counter,
             waiting: VecDeque::new(),
             loads: BTreeMap::new(),
@@ -167,12 +175,14 @@ impl Courier {
     /// Works until the connection ends or nobody has orders any more.
     pub(crate) async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
         let mut meter = Meter::new(Arc::clone(&self.gauge), Instant::now());
+        let who = self.connection.stable_id();
         let mut exact: Option<Precision> = None;
         loop {
             while let Ok(order) = orders.try_recv() {
                 self.take(order);
             }
             if self.waiting.is_empty() && self.loads.is_empty() {
+                self.line.leave(who);
                 let order = tokio::select! {
                     order = orders.recv() => order,
                     () = tokio::time::sleep(EXACT), if exact.is_some() => {
@@ -194,8 +204,11 @@ impl Courier {
             } else {
                 Urgency::Urgent
             };
-            let packets = meter.packets(Instant::now(), packet, urgency);
+            let now = Instant::now();
+            let packets = meter.packets(now, packet, urgency);
             if packets == 0 {
+                // The others do not have to wait for that.
+                self.line.leave(who);
                 let pause = meter.wait(packet, urgency);
                 let news = self.gauge.news();
                 tokio::select! {
@@ -208,11 +221,29 @@ impl Courier {
                 }
                 continue;
             }
-            let most = (packets * packet).min(PIECE);
+            let since = self.oldest().unwrap_or(now);
+            let is_near = self.is_local || self.gauge.is_near();
+            let turn = self.line.turn(now, who, is_near, since, packet, urgency);
+            let packets = match turn {
+                Ok(turn) => packets.min(turn),
+                Err(pause) => {
+                    let order = tokio::select! {
+                        () = tokio::time::sleep(pause) => continue,
+                        order = orders.recv() => order,
+                    };
+                    match order {
+                        Some(order) => self.take(order),
+                        None => return,
+                    }
+                    continue;
+                }
+            };
+            let most = packets.saturating_mul(packet).min(PIECE);
             if urgency == Urgency::Urgent {
                 match self.hand_over(most).await {
                     Ok(size) => {
                         meter.spend(size, urgency);
+                        self.line.spend(is_near, size, size.div_ceil(packet));
                         self.gauge.record.pass(Way::Up, record::pictures(size));
                     }
                     Err(error) => {
@@ -227,6 +258,7 @@ impl Courier {
                 biased;
                 size = self.load(most) => {
                     meter.spend(size, urgency);
+                    self.line.spend(is_near, size, size.div_ceil(packet));
                     self.gauge.record.pass(Way::Up, record::files(size));
                     continue;
                 }

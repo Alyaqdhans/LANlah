@@ -18,6 +18,7 @@ use tokio::time::Instant;
 
 use crate::discovery::{Discovery, Report};
 use crate::flow::{self, Gauge};
+use crate::line::Line;
 use crate::link::{self, Closing, Farewell, Link};
 use crate::networks::{self, Network, NetworkKind};
 use crate::{Config, Event, NetError, tls};
@@ -72,6 +73,7 @@ enum Input {
 pub struct Mesh {
     inputs: mpsc::UnboundedSender<Input>,
     port: u16,
+    line: Arc<Line>,
 }
 
 impl Mesh {
@@ -109,6 +111,7 @@ impl Mesh {
             reports,
         ));
         tokio::spawn(accept(endpoint.clone(), server, inputs.clone()));
+        let line = Arc::default();
         let actor = Actor {
             me: identity.peer(),
             endpoint,
@@ -118,15 +121,22 @@ impl Mesh {
             routes: HashMap::new(),
             events,
             inputs: inputs.downgrade(),
+            line: Arc::clone(&line),
         };
         tokio::spawn(actor.run(queue, sightings));
-        Ok((Self { inputs, port }, receiver))
+        Ok((Self { inputs, port, line }, receiver))
     }
 
     /// The port that accepts connections.
     #[must_use]
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The line that everything leaves through.
+    #[must_use]
+    pub fn line(&self) -> &Line {
+        &self.line
     }
 
     /// Replaces the configuration. A different connection port only takes
@@ -334,6 +344,7 @@ struct Actor {
     routes: HashMap<PeerId, Route>,
     events: mpsc::Sender<Event>,
     inputs: mpsc::WeakUnboundedSender<Input>,
+    line: Arc<Line>,
 }
 
 impl Actor {
@@ -521,7 +532,8 @@ impl Actor {
 
         let kind = networks::kind_towards(&self.attached, address.ip());
         tracing::info!(?peer, %address, ?kind, dialed, "connected");
-        let (link, queue) = Link::new(peer, connection, gauge, kind, dialed);
+        let shared = Arc::clone(&self.line);
+        let (link, queue) = Link::new(peer, connection, gauge, shared, kind, dialed);
         if dialed {
             route.learn(address, kind);
         }

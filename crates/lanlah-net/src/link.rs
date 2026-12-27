@@ -15,8 +15,9 @@ use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
 use crate::flow::{
-    Backlog, Counter, Courier, Gauge, Hearing, LABEL, LARGEST, Order, PARCEL, Parcel, STEPS,
+    Backlog, Counter, Courier, Gauge, Hearing, LABEL, LARGEST, Order, PARCEL, Parcel, STEPS, View,
 };
+use crate::line::{FILLER, Line};
 use crate::networks::NetworkKind;
 use crate::record::{self, Record, Way};
 use crate::{Answer, Event, Hangup, Question, Reply, tls};
@@ -118,6 +119,7 @@ struct Inner {
     peer: PeerId,
     connection: Connection,
     gauge: Arc<Gauge>,
+    line: Arc<Line>,
     kind: NetworkKind,
     dialed: bool,
     since: Instant,
@@ -158,6 +160,7 @@ impl Link {
         peer: PeerId,
         connection: Connection,
         gauge: Arc<Gauge>,
+        line: Arc<Line>,
         kind: NetworkKind,
         dialed: bool,
     ) -> (Self, Ends) {
@@ -168,6 +171,7 @@ impl Link {
             peer,
             connection,
             gauge,
+            line,
             kind,
             dialed,
             since: Instant::now(),
@@ -209,6 +213,30 @@ impl Link {
         self.0.kind
     }
 
+    /// Whether the network is one inside of a building or of a computer.
+    fn is_local(&self) -> bool {
+        use NetworkKind::{Local, Loopback, Virtual};
+        matches!(self.0.kind, Local | Loopback | Virtual)
+    }
+
+    /// Whether they are so close that what is sent to them does not need the line that all
+    /// others share.
+    #[must_use]
+    pub fn is_near(&self) -> bool {
+        self.is_local() || self.0.gauge.is_near()
+    }
+
+    /// What everything leaves through.
+    pub(crate) fn outlet(&self) -> (Connection, Arc<Line>, bool) {
+        let line = Arc::clone(&self.0.line);
+        (self.0.connection.clone(), line, self.is_near())
+    }
+
+    /// How long a packet takes there and back without any queue.
+    pub(crate) fn shortest(&self) -> Duration {
+        self.0.gauge.read().shortest
+    }
+
     /// Whether this side made the connection.
     pub(crate) fn dialed(&self) -> bool {
         self.0.dialed
@@ -248,7 +276,10 @@ impl Link {
     pub fn send_quickly(&self, data: Bytes) {
         let size = data.len();
         match self.0.connection.send_datagram(data) {
-            Ok(()) => self.note(Way::Up, record::sound(size)),
+            Ok(()) => {
+                self.0.line.spend(self.is_near(), size, 1);
+                self.note(Way::Up, record::sound(size));
+            }
             Err(error) => {
                 tracing::trace!(%error, peer = ?self.0.peer, "a packet was not sent");
             }
@@ -290,6 +321,15 @@ impl Link {
     /// Forgets all pictures of a lane that have not left yet.
     pub fn clear_pictures(&self, lane: u32) {
         drop(self.0.courier.send(Order::Clear(lane)));
+    }
+
+    /// How the connection is doing for somebody who gets pictures.
+    #[must_use]
+    pub fn view(&self) -> View {
+        View {
+            rate: self.rate(),
+            backlog: self.backlog(),
+        }
     }
 
     /// What was sent with [`Link::send_picture`] and has not left yet.
@@ -420,7 +460,8 @@ pub(crate) async fn drive(
     let connection = link.0.connection.clone();
     let writer = tokio::spawn(write(link.clone(), ends.outbox));
     let (gauge, backlog) = (Arc::clone(&link.0.gauge), Arc::clone(&link.0.backlog));
-    let courier = Courier::new(connection.clone(), gauge, backlog);
+    let shared = Arc::clone(&link.0.line);
+    let courier = Courier::new(connection.clone(), gauge, shared, link.is_local(), backlog);
     let courier = tokio::spawn(courier.run(ends.orders));
     let reader = tokio::spawn(read(link, incoming, ends.shelf, events));
     let error = connection.closed().await;
@@ -519,6 +560,11 @@ async fn open(mut stream: RecvStream, space: &mut Space, record: &Record) -> Opt
     let mut label = [0; LABEL];
     let label = &mut label[..usize::from(head[1])];
     stream.read_exact(label).await.ok()?;
+    if label == FILLER {
+        // They only want to know how long it takes.
+        while stream.read_chunk(LARGEST, true).await.ok()?.is_some() {}
+        return None;
+    }
     let mut content = BytesMut::new();
     while let Some(chunk) = stream.read_chunk(LARGEST, true).await.ok()? {
         let bytes = chunk.bytes;

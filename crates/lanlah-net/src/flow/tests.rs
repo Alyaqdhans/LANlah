@@ -9,6 +9,8 @@ use std::time::Duration;
 use super::STEPS;
 use super::sim::{Flow, Line, Load, Net, Style};
 
+mod crew;
+
 /// Time for everything to settle.
 const SETTLE: Duration = Duration::from_secs(3);
 /// Time that is measured.

@@ -21,11 +21,12 @@ use quinn_proto::{
     Event, ServerConfig, StreamEvent, StreamId, Transmit, TransportConfig,
 };
 
-use super::{
-    Backlog, Cut, Director, Ear, Gauge, Hearing, LAYERS, LOOK, Meter, Place, STEPS, Urgency, View,
-    conduct, need,
-};
+use self::stage::{Parcel, Show, Trial};
+use super::{Ear, Gauge, Hearing, LOOK, Meter, Pacer, STEPS, Upload, Urgency, conduct, need};
 use crate::tls;
+
+mod stage;
+pub(super) use stage::{Kind, Seen};
 
 /// Time between two packets of a voice.
 const VOICE: Duration = Duration::from_millis(20);
@@ -39,8 +40,6 @@ const VOICES: [(u32, u64); STEPS] = [(64_000, 20), (64_000, 20), (24_000, 40), (
 const SOUNDS: [(u32, u64); STEPS] = [(128_000, 20), (48_000, 40), (48_000, 40), (24_000, 60)];
 /// What is needed to place a piece of a sound.
 const LABEL: usize = 12;
-/// How often the director of a stream looks at everybody who watches.
-const REHEARSAL: Duration = Duration::from_millis(100);
 /// Time between two pictures of a video.
 const PICTURE: Duration = Duration::from_micros(16_667);
 /// Pictures that may wait before new ones are skipped.
@@ -49,7 +48,7 @@ const PICTURES: usize = 3;
 const PIECE: usize = 1024 * 1024;
 /// How exact the timers of the computers are.
 const TICK: Duration = Duration::from_millis(1);
-/// What everything that is sent starts with: when and by whom.
+/// What everything that is sent starts with: when, by whom, and which parcel it is.
 const HEAD: usize = 16;
 
 /// A line in one direction.
@@ -95,6 +94,8 @@ struct Wire {
     /// When things are held up next.
     pause: Instant,
     dropped: u64,
+    /// Bytes that went through it.
+    carried: u64,
 }
 
 /// What somebody sends to somebody else.
@@ -112,6 +113,10 @@ pub(super) enum Load {
     Video(f64),
     /// The pictures of a stream that adapts to everybody who watches it.
     Stream,
+    /// Pieces of them that somebody hands on.
+    Handed,
+    /// Somebody misses some of them.
+    Question,
     /// As much as possible.
     File,
     /// The same in pieces of a megabyte, with pauses of up to this many milliseconds.
@@ -192,6 +197,10 @@ struct Host {
     up: usize,
     down: usize,
     peers: BTreeMap<ConnectionHandle, Peer>,
+    /// What all connections share, once it is known how much can leave.
+    pacer: Option<Pacer>,
+    /// What is known about their line. Shows are known by their number.
+    upload: Upload<usize>,
 }
 
 enum What {
@@ -207,6 +216,8 @@ enum What {
     Rehearsal(usize),
     /// Somebody looks at everybody who hears them.
     Look(usize),
+    /// Somebody who watches a stream looks whether a picture is complete.
+    Check(usize, usize, u32),
 }
 
 struct Entry {
@@ -259,20 +270,6 @@ fn seed() -> u64 {
     seed.and_then(|seed| seed.parse().ok()).unwrap_or(7)
 }
 
-/// A stream that adapts to everybody who watches it.
-struct Show {
-    director: Director,
-    /// The most bits per second.
-    most: f64,
-    from: usize,
-    /// The ways to everybody who watches, and which pictures they get.
-    seats: Vec<(usize, Place)>,
-    /// What the layers look like.
-    cuts: [Option<Cut>; LAYERS],
-    /// Pictures so far.
-    number: u32,
-}
-
 /// Somebody who talks to several others.
 struct Talk {
     from: usize,
@@ -302,6 +299,12 @@ pub(super) struct Net {
     done: Vec<usize>,
     shows: Vec<Show>,
     talks: Vec<Talk>,
+    /// Everything large that was sent for a stream.
+    parcels: Vec<Parcel>,
+    /// Those who find out how much they can send.
+    trials: Vec<Trial>,
+    /// Computers that are switched off.
+    gone: Vec<usize>,
     random: Random,
     since: Instant,
 }
@@ -320,6 +323,9 @@ impl Net {
             done: Vec::new(),
             shows: Vec::new(),
             talks: Vec::new(),
+            parcels: Vec::new(),
+            trials: Vec::new(),
+            gone: Vec::new(),
             random: Random(seed()),
             since: start,
         }
@@ -333,6 +339,7 @@ impl Net {
             arrival: self.now,
             pause: self.now,
             dropped: 0,
+            carried: 0,
         });
         self.wires.len() - 1
     }
@@ -363,6 +370,8 @@ impl Net {
             up,
             down,
             peers: BTreeMap::new(),
+            pacer: None,
+            upload: Upload::default(),
         });
         self.hosts.len() - 1
     }
@@ -444,35 +453,6 @@ impl Net {
         self.flows.len() - 1
     }
 
-    /// Starts a stream that others watch, and returns the ways to them.
-    pub(super) fn stream(&mut self, from: usize, viewers: &[usize], most: f64) -> Vec<usize> {
-        let show = self.shows.len();
-        self.shows.push(Show {
-            director: Director::default(),
-            most: most * 1e6,
-            from,
-            seats: Vec::new(),
-            cuts: [None; LAYERS],
-            number: 0,
-        });
-        self.begin_show();
-        let flows = viewers.iter().map(|to| self.watch(show, *to)).collect();
-        self.plan(self.now, What::Rehearsal(show));
-        // Nobody starts at exactly the same time.
-        let wait = PICTURE.mul_f64(self.random.share());
-        self.plan(self.now + wait, What::Picture(show));
-        flows
-    }
-
-    /// Somebody begins to watch a stream. Returns the way to them.
-    pub(super) fn watch(&mut self, show: usize, viewer: usize) -> usize {
-        let flow = self.add(self.shows[show].from, viewer, Load::Stream);
-        let place = Place::new(self.now);
-        self.shows[show].seats.push((flow, place));
-        self.direct(show);
-        flow
-    }
-
     /// Somebody talks to others, with a voice that adapts to every one of them. Returns the
     /// ways to them.
     pub(super) fn talk(&mut self, from: usize, to: &[usize]) -> Vec<usize> {
@@ -526,13 +506,6 @@ impl Net {
         (times, changes)
     }
 
-    /// The layer whose pictures are sent on this way.
-    pub(super) fn layer(&self, flow: usize) -> usize {
-        let seats = self.shows.iter().flat_map(|show| &show.seats);
-        let mut seats = seats.filter(|(other, _)| *other == flow);
-        seats.next().expect("it is a stream").1.layer()
-    }
-
     pub(super) fn flow(&self, flow: usize) -> &Flow {
         &self.flows[flow]
     }
@@ -553,8 +526,15 @@ impl Net {
             flow.delays.clear();
         }
         for wire in &mut self.wires {
-            wire.dropped = 0;
+            (wire.dropped, wire.carried) = (0, 0);
         }
+        self.shows.iter_mut().for_each(|show| show.forget(self.now));
+    }
+
+    /// Megabits per second that went through a line.
+    pub(super) fn carried(&self, wire: usize) -> f64 {
+        let seconds = (self.now - self.since).as_secs_f64();
+        self.wires[wire].carried as f64 * 8.0 / seconds / 1e6
     }
 
     /// Lets time pass.
@@ -650,10 +630,8 @@ impl Net {
             }
             What::Turn(flow) => self.turn(flow),
             What::Picture(show) => self.picture(show),
-            What::Rehearsal(show) => {
-                self.direct(show);
-                self.plan(self.now + REHEARSAL, What::Rehearsal(show));
-            }
+            What::Rehearsal(show) => self.rehearse(show),
+            What::Check(show, viewer, picture) => self.check(show, viewer, picture),
             What::Look(talk) => {
                 self.look(talk);
                 self.plan(self.now + LOOK, What::Look(talk));
@@ -662,6 +640,9 @@ impl Net {
     }
 
     fn receive(&mut self, from: usize, to: usize, data: BytesMut) {
+        if self.gone.contains(&from) || self.gone.contains(&to) {
+            return;
+        }
         let mut answer = Vec::new();
         let host = &mut self.hosts[to];
         let event =
@@ -720,6 +701,7 @@ impl Net {
         // What a packet weighs on the line includes the headers of IP and UDP.
         let weight = (size + 28) as f64 * 8.0 / (line.rate * 1e6);
         wire.free = wire.free.max(time) + Duration::from_secs_f64(weight);
+        wire.carried += size as u64 + 28;
         if self.random.share() < line.loss {
             return None;
         }
@@ -742,18 +724,26 @@ impl Net {
     fn head(&self, flow: usize) -> [u8; HEAD] {
         let mut head = [0; HEAD];
         head[..8].copy_from_slice(&self.stamp().to_le_bytes());
-        head[8..].copy_from_slice(&(flow as u64).to_le_bytes());
+        head[8..12].copy_from_slice(&(flow as u32).to_le_bytes());
         head
     }
 
     /// Notes that something arrived.
     fn arrived(&mut self, head: &[u8], size: usize) {
-        let number = |range| u64::from_le_bytes(<[u8; 8]>::try_from(&head[range]).unwrap());
-        let sent = self.start + Duration::from_nanos(number(0..8));
-        let flow = &mut self.flows[number(8..16) as usize];
+        let sent = u64::from_le_bytes(<[u8; 8]>::try_from(&head[..8]).unwrap());
+        let sent = self.start + Duration::from_nanos(sent);
+        let number = |range| u32::from_le_bytes(<[u8; 4]>::try_from(&head[range]).unwrap());
+        let (place, parcel) = (number(8..12) as usize, number(12..16) as usize);
+        let Some(flow) = self.flows.get_mut(place) else {
+            // That was only sent to find out how long it takes.
+            return;
+        };
         flow.bytes += size as u64;
         if sent >= self.since {
             flow.delays.push(self.now - sent);
+        }
+        if let Some(parcel) = parcel.checked_sub(1) {
+            self.take(place, parcel);
         }
     }
 
@@ -781,6 +771,7 @@ impl Net {
                     .datagrams()
                     .send(data.into(), true)
                     .expect("voices fit into a packet");
+                self.spend(from, if is_voice { VOICE_SIZE } else { SOUND_SIZE });
                 self.plan(self.now + VOICE, What::Turn(number));
             }
             Load::Talk | Load::Music => {
@@ -798,6 +789,7 @@ impl Net {
                     .datagrams()
                     .send(data.into(), true)
                     .expect("sounds fit into a packet");
+                self.spend(from, size as usize);
                 let wait = Duration::from_millis(milliseconds);
                 self.plan(self.now + wait, What::Turn(number));
             }
@@ -821,7 +813,7 @@ impl Net {
                 }
                 self.plan(self.now + PICTURE, What::Turn(number));
             }
-            Load::Stream => {}
+            Load::Stream | Load::Handed | Load::Question => {}
             Load::File | Load::Pieces(_) => {
                 let id = peer.connection.streams().open(Dir::Uni);
                 flow.stream = id;
@@ -837,6 +829,13 @@ impl Net {
             }
         }
         self.drive(from, handle);
+    }
+
+    /// Notes that something leaves that waits for nobody.
+    fn spend(&mut self, host: usize, bytes: usize) {
+        if let Some(pacer) = &mut self.hosts[host].pacer {
+            pacer.spend(bytes + 60);
+        }
     }
 
     /// Looks at everybody who hears somebody, and decides what they get.
@@ -877,100 +876,6 @@ impl Net {
             }
         }
         self.talks[number].listeners = listeners;
-    }
-
-    /// Looks at everybody who watches a stream, and decides what they get.
-    fn direct(&mut self, number: usize) {
-        let now = self.now;
-        let from = self.shows[number].from;
-        let flows: Vec<_> = self.shows[number].seats.iter().map(|seat| seat.0).collect();
-        let views = flows.into_iter().map(|flow| {
-            let handle = self.handle(from, self.flows[flow].to).expect("connected");
-            let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
-            let flow = &mut self.flows[flow];
-            let meter = peer.meter.as_ref().expect("streams only know this style");
-            let waiting = &flow.waiting;
-            let view = View {
-                rate: meter.gauge().read().average_rate(),
-                backlog: Backlog {
-                    bytes: waiting.iter().map(|(_, left, _)| left).sum(),
-                    age: waiting
-                        .front()
-                        .map_or(Duration::ZERO, |first| now - first.2),
-                },
-            };
-            if view.is_hopeless() {
-                flow.drop_waiting(&mut peer.connection);
-            }
-            view
-        });
-        let views: Vec<_> = views.collect();
-        let show = &mut self.shows[number];
-        let places = show.seats.iter_mut().map(|(_, place)| place);
-        let mut everybody: Vec<_> = places.zip(views).collect();
-        let cuts = show.director.direct(now, &mut everybody, show.most);
-        // A start that was asked for before may still have to be made.
-        for (cut, before) in show.cuts.iter_mut().zip(cuts) {
-            let is_waiting = cut.is_some_and(|cut| cut.is_start);
-            *cut = before;
-            if let Some(cut) = cut {
-                cut.is_start |= is_waiting;
-            }
-        }
-    }
-
-    /// Encodes the next picture of every layer of a stream and sends it to everybody.
-    fn picture(&mut self, number: usize) {
-        let now = self.now;
-        self.plan(now + PICTURE, What::Picture(number));
-        self.shows[number].number += 1;
-        // Now and then everything looks different.
-        let is_new = self.shows[number].number.is_multiple_of(300);
-        for layer in 0..LAYERS {
-            let show = &mut self.shows[number];
-            let Some(cut) = &mut show.cuts[layer] else {
-                continue;
-            };
-            let is_start = std::mem::take(&mut cut.is_start);
-            // Pictures differ in size.
-            let mut size = cut.bits / 8.0 * PICTURE.as_secs_f64() * (0.5 + self.random.share());
-            if is_start || is_new {
-                size *= 6.0;
-            }
-            let from = show.from;
-            let seats = show.seats.iter_mut();
-            let seats = seats.filter(|(_, place)| place.layer() == layer);
-            let takers: Vec<_> = seats
-                .map(|(flow, place)| (*flow, place.takes(layer, is_start)))
-                .collect();
-            for (flow, takes) in takers {
-                self.flows[flow].sent += 1;
-                if takes {
-                    self.deliver(from, flow, size as usize, is_start);
-                }
-            }
-        }
-    }
-
-    /// Sends a picture of a stream to somebody.
-    fn deliver(&mut self, from: usize, flow: usize, size: usize, is_start: bool) {
-        let head = self.head(flow);
-        let handle = self.handle(from, self.flows[flow].to).expect("connected");
-        let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
-        let flow = &mut self.flows[flow];
-        if is_start {
-            flow.drop_waiting(&mut peer.connection);
-        }
-        let id = peer.connection.streams().open(Dir::Uni);
-        let id = id.expect("few are open");
-        let mut stream = peer.connection.send_stream(id);
-        let priority = i32::MAX - flow.number;
-        stream.set_priority(priority).expect("it is open");
-        stream.write(&head).expect("there is space");
-        flow.number += 1;
-        flow.waiting
-            .push_back((id, size.max(HEAD + 1) - HEAD, self.now));
-        self.drive(from, handle);
     }
 
     /// Lets a connection do everything it wants to do now.
@@ -1038,7 +943,8 @@ impl Net {
     /// says when to do that again.
     fn feed(&mut self, host: usize, handle: ConnectionHandle) -> Option<Duration> {
         const CHUNK: Bytes = Bytes::from_static(&[0; 65_536]);
-        let peer = self.hosts[host].peers.get_mut(&handle).expect("it exists");
+        let Host { peers, pacer, .. } = &mut self.hosts[host];
+        let peer = peers.get_mut(&handle).expect("it exists");
         let to = peer.other;
         // What fits into a packet next to the numbers of the stream.
         let packet = peer.connection.datagrams().max_size().unwrap_or(1200) - 16;
@@ -1049,12 +955,17 @@ impl Net {
             .filter(|(_, flow)| flow.from == host && flow.to == to)
             .collect();
         loop {
-            let picture = flows
+            let pictures = flows
                 .iter_mut()
-                .find_map(|(_, flow)| flow.waiting.front_mut());
+                .filter_map(|(_, flow)| flow.waiting.front_mut());
+            let picture = pictures.min_by_key(|(_, _, since)| *since);
+            let since = picture.as_ref().map(|picture| picture.2);
             let (id, left, urgency) = if let Some((id, left, _)) = picture {
                 (*id, left, Urgency::Urgent)
             } else {
+                if let Some(pacer) = pacer {
+                    pacer.leave(handle.0);
+                }
                 let mut files = flows.iter_mut().filter(|(_, flow)| flow.left > 0);
                 let (_, file) = files.next()?;
                 (file.stream?, &mut file.left, Urgency::Patient)
@@ -1063,7 +974,18 @@ impl Net {
             if let Some(meter) = &mut peer.meter {
                 let packets = meter.packets(self.now, packet, urgency);
                 if packets == 0 {
+                    if let Some(pacer) = pacer {
+                        // The others do not have to wait for that.
+                        pacer.leave(handle.0);
+                    }
                     return Some(meter.wait(packet, urgency));
+                }
+                size = size.min(packets * packet);
+            }
+            if let Some((pacer, since)) = pacer.as_mut().zip(since) {
+                let packets = pacer.packets(self.now, handle.0, since, packet);
+                if packets == 0 {
+                    return Some(pacer.pause(packet));
                 }
                 size = size.min(packets * packet);
             }
@@ -1075,6 +997,9 @@ impl Net {
             };
             if let Some(meter) = &mut peer.meter {
                 meter.spend(written, urgency);
+            }
+            if let Some(pacer) = pacer {
+                pacer.spend(written + written.div_ceil(packet) * 60);
             }
             *left -= written;
             if *left == 0 {
@@ -1093,7 +1018,9 @@ impl Net {
     fn react(&mut self, host: usize, handle: ConnectionHandle, event: Event) {
         match event {
             Event::Connected => self.peer(host, handle).is_connected = true,
-            Event::ConnectionLost { reason } => panic!("a connection was lost: {reason}"),
+            Event::ConnectionLost { reason } => {
+                assert!(!self.gone.is_empty(), "a connection was lost: {reason}");
+            }
             Event::DatagramReceived => {
                 while let Some(data) = self.peer(host, handle).connection.datagrams().recv() {
                     self.arrived(&data, data.len());
@@ -1110,6 +1037,7 @@ impl Net {
                 }
             }
             Event::Stream(StreamEvent::Readable { id }) => self.read(host, handle, id),
+            Event::Stream(StreamEvent::Finished { id }) => self.finish(host, handle, id),
             _ => {}
         }
     }
@@ -1146,8 +1074,10 @@ impl Net {
             self.peer(host, handle).incoming.remove(&id);
             self.arrived(&head, received);
         } else {
-            let flow = u64::from_le_bytes(<[u8; 8]>::try_from(&head[8..]).unwrap());
-            self.flows[flow as usize].bytes += received as u64;
+            let flow = u32::from_le_bytes(<[u8; 4]>::try_from(&head[8..12]).unwrap());
+            if let Some(flow) = self.flows.get_mut(flow as usize) {
+                flow.bytes += received as u64;
+            }
         }
     }
 }

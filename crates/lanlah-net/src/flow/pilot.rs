@@ -53,6 +53,11 @@ pub(crate) struct Pilot {
 }
 
 impl Pilot {
+    /// Bits per second that the stream may have at the moment.
+    pub(crate) const fn rate(&self) -> f64 {
+        self.rate
+    }
+
     /// Looks at everybody who watches and returns how many bits per second the
     /// stream may have from now on, but not more than `most`.
     pub(crate) fn steer(
@@ -65,6 +70,11 @@ impl Pilot {
             .into_iter()
             .map(|view| view.room())
             .fold(f64::INFINITY, f64::min);
+        self.go(now, room, most)
+    }
+
+    /// The same if so many bits per second are possible.
+    pub(crate) fn go(&mut self, now: Instant, room: f64, most: f64) -> f64 {
         let goal = room.min(most).max(LEAST);
         self.rate = match self.updated.replace(now) {
             // The connections already know roughly what to expect.

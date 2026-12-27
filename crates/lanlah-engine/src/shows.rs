@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use lanlah_audio::{Audio, Origin, Packet, Shape, Soundtrack, Track, Trouble, Weight};
-use lanlah_net::{Director, Link, Parcel, Place, View};
+use lanlah_net::{Director, Link, Parcel, Part, Place, Seat, View};
 use lanlah_video::{
     Arrival, Fidelity, Format, Formats, Makings, Order, Shot, Size, Studio, StudioEvent, Target,
     VideoError, Viewer, ViewerEvent, known_formats,
@@ -101,7 +101,7 @@ impl fmt::Debug for Bell {
 }
 
 /// Somebody who watches what the user shows.
-struct Seat {
+struct Guest {
     route: Route,
     watching: Watching,
     place: Place,
@@ -110,11 +110,11 @@ struct Seat {
 /// Everybody who watches what the user shows.
 struct Audience {
     show: u32,
-    seats: Mutex<HashMap<PeerId, Seat>>,
+    seats: Mutex<HashMap<PeerId, Guest>>,
 }
 
 impl Audience {
-    fn seats(&self) -> MutexGuard<'_, HashMap<PeerId, Seat>> {
+    fn seats(&self) -> MutexGuard<'_, HashMap<PeerId, Guest>> {
         self.seats.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -167,7 +167,7 @@ struct Production {
     /// Records the sound while somebody hears it.
     soundtrack: Option<Soundtrack>,
     audience: Arc<Audience>,
-    director: Director,
+    director: Director<PeerId>,
 }
 
 /// Where the sound of something comes from.
@@ -431,7 +431,7 @@ impl Theatre {
     /// What the sound of the user's show looks like at best, if somebody hears it.
     pub(crate) fn sound(&self, peer: PeerId) -> Option<Shape> {
         let own = self.own.as_ref().filter(|own| own.show.has_sound)?;
-        let hears = |seat: &Seat| seat.watching.hears;
+        let hears = |seat: &Guest| seat.watching.hears;
         own.audience.seats().get(&peer).filter(|seat| hears(seat))?;
         self.sound.map(Soundtrack::shape)
     }
@@ -471,7 +471,7 @@ impl Theatre {
         };
         let peer = link.peer();
         let mut seats = own.audience.seats();
-        let is_same = |seat: &&mut Seat| seat.route.link.id() == link.id();
+        let is_same = |seat: &&mut Guest| seat.route.link.id() == link.id();
         let known = seats.get_mut(&peer).filter(is_same);
         let (is_change, is_glance) = match (
             watching.filter(|watching| watching.show == own.show.id),
@@ -487,7 +487,7 @@ impl Theatre {
                 (false, before.sees() != watching.sees())
             }
             (Some(watching), None) => {
-                let seat = Seat {
+                let seat = Guest {
                     route: Route::new(link.clone()),
                     watching,
                     place: Place::new(Instant::now().into_std()),
@@ -543,9 +543,9 @@ impl Theatre {
         };
         let mut seats = own.audience.seats();
         let mut everybody: Vec<_> = seats
-            .values_mut()
-            .filter(|seat| seat.watching.sees())
-            .map(|seat| {
+            .iter_mut()
+            .filter(|(_, seat)| seat.watching.sees())
+            .map(|(peer, seat)| {
                 let link = &seat.route.link;
                 let view = View {
                     rate: link.rate(),
@@ -554,12 +554,17 @@ impl Theatre {
                 if view.is_hopeless() {
                     link.clear_pictures(own.show.id);
                 }
-                (&mut seat.place, view)
+                Seat {
+                    who: *peer,
+                    place: &mut seat.place,
+                    view,
+                    part: Part::Whole,
+                }
             })
             .collect();
         let now = Instant::now().into_std();
         let most = f64::from(own.studio.most());
-        let cuts = own.director.direct(now, &mut everybody, most);
+        let cuts = own.director.direct(now, None, &mut everybody, most);
         for (layer, cut) in cuts.into_iter().enumerate() {
             let Some(cut) = cut else {
                 own.studio.order(layer, None);

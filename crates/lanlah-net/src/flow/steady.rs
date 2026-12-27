@@ -118,6 +118,8 @@ pub(crate) struct Figures {
     pub(super) news: u64,
     /// How long packets wait in queues.
     pub(crate) queue: Duration,
+    /// How long they take there and back without any queue.
+    pub(crate) shortest: Duration,
     /// The most that was on its way since the window was reviewed.
     peak: u64,
     /// Bytes that were handed over since then.
@@ -137,6 +139,8 @@ impl Figures {
     }
 }
 
+/// Whoever answers within this time is in the same building, or as good as that.
+const NEAR: Duration = Duration::from_millis(3);
 /// For so long, a network that was full shows how much it can take.
 const FRESH: Duration = Duration::from_secs(2);
 
@@ -192,6 +196,12 @@ impl Gauge {
         let is_fresh = |full| now.saturating_duration_since(full) < FRESH;
         figures.full.filter(|full| is_fresh(*full))?;
         Some(figures.average)
+    }
+
+    /// Whether the other side is so close that nothing has to leave through a line that others
+    /// share.
+    pub(crate) fn is_near(&self) -> bool {
+        self.with(|figures| figures.shortest < NEAR)
     }
 
     pub(super) fn want(&self, urgency: Urgency) {
@@ -406,6 +416,7 @@ impl Steady {
             figures.rate = rate;
             figures.real = self.window / (lowest + target.max(queue));
             figures.patient = patient;
+            figures.shortest = Duration::from_secs_f64(lowest);
         });
     }
 

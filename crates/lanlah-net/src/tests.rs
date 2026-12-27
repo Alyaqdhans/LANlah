@@ -8,9 +8,12 @@ use lanlah_wire::control::Control;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::identity::Identity;
 use tokio::sync::mpsc;
-use tokio::time::timeout;
+use tokio::task::JoinSet;
+use tokio::time::{Instant, timeout};
 
-use crate::{Backlog, Config, Event, Farewell, Hangup, Link, Mesh, Parcel, Reply, Traffic};
+use crate::{
+    Backlog, Config, Event, Farewell, Hangup, Link, Mesh, Parcel, Probe, Reply, Traffic, measure,
+};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -425,6 +428,77 @@ fn be_helpful(link: Link) {
             });
         }
     });
+}
+
+/// What is sent to several people leaves at one pace, and voices do not have to wait for it.
+#[tokio::test]
+async fn everybody_shares_a_line() {
+    let (first, second) = pair();
+    let third = Identity::generate().unwrap();
+    let mut a = Person::start(&first);
+    let mut others = [Person::start(&second), Person::start(&third)];
+    let mut links = Vec::new();
+    for other in &mut others {
+        a.learn(other);
+        links.push((a.up().await, other.up().await));
+    }
+    a.mesh.line().set_limit(Some(1e6));
+    let start = Instant::now();
+    for number in 1..=10 {
+        for (link, _) in &links {
+            let parcel = Parcel {
+                label: Bytes::copy_from_slice(&[number]),
+                content: vec![number; 50_000].into(),
+            };
+            link.send_picture(1, parcel, false);
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let mut readers = JoinSet::new();
+    for (_, link) in &links {
+        let link = link.clone();
+        readers.spawn(async move {
+            for _ in 0..10 {
+                timeout(PATIENCE, link.receive_parcel())
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+            start.elapsed().as_secs_f64()
+        });
+    }
+    // A voice does not have to wait for a second.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let sent = Instant::now();
+    links[0].0.send_quickly(Bytes::from_static(b"a word"));
+    let word = timeout(PATIENCE, links[0].1.receive_quickly()).await;
+    assert_eq!(word.unwrap().unwrap(), Bytes::from_static(b"a word"));
+    assert!(
+        sent.elapsed() < Duration::from_millis(100),
+        "{:?}",
+        sent.elapsed()
+    );
+    let times = readers.join_all().await;
+    // A million bytes, and what is written around them.
+    assert!(
+        times.iter().all(|time| *time > 0.85 && *time < 2.0),
+        "{times:?}"
+    );
+    // Nobody has the line for themselves: what is older goes first.
+    assert!((times[0] - times[1]).abs() < 0.3, "{times:?}");
+}
+
+#[tokio::test]
+async fn a_line_is_measured() {
+    let (_a, to_b, _b, to_a) = acquaintances().await;
+    assert!(to_b.is_near());
+    let rate = timeout(PATIENCE, measure(&[to_b], Probe::default())).await;
+    let rate = rate.unwrap().expect("somebody is there");
+    // That is as fast as this computer, which has other things to do.
+    assert!(rate > 1e6, "{rate}");
+    // Nothing of that looks like a picture.
+    let parcel = timeout(Duration::from_millis(100), to_a.receive_parcel());
+    assert_eq!(parcel.await.ok(), None);
 }
 
 async fn ask(link: &Link, size: u32) -> Reply {
