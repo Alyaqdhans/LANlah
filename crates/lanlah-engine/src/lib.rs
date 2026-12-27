@@ -112,6 +112,8 @@ pub struct Surroundings {
     pub bell: Bell,
     /// Says what time it is.
     pub clock: Clock,
+    /// Which version it says it is, if that is not the truth.
+    pub version: Option<&'static str>,
 }
 
 /// A running client.
@@ -151,6 +153,7 @@ impl Engine {
             hardware,
             bell,
             clock,
+            version,
         } = surroundings;
         let mut store = Store::open(&paths.history(), identity.peer())?;
         store.set_clock(clock.clone());
@@ -182,6 +185,7 @@ impl Engine {
             identity, store, &people, settings, paths, clock, clocks, mesh, voices, theatre, depot,
             events,
         );
+        let actor = actor.saying(version.unwrap_or(VERSION));
         let thread = std::thread::Builder::new()
             .name("lanlah-engine".to_owned())
             .spawn(move || {

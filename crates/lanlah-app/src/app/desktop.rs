@@ -18,6 +18,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use super::preferences::{self, Page};
 use super::{App, Message, SIZE, Tone, scale, voice};
+use crate::releases::Version;
 use crate::ui::i18n::{Counted, Phrase};
 use crate::ui::sign::{self, Mood, Paint};
 use crate::ui::theme::Colors;
@@ -118,8 +119,8 @@ impl Look {
     }
 }
 
-/// What LANlah remembers about its window. Nobody would call that a setting, so it has a file
-/// of its own.
+/// What LANlah remembers about its window, and about what the user has heard already. Nobody
+/// would call that a setting, so it has a file of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Memory {
@@ -130,6 +131,8 @@ struct Memory {
     place: Option<[f64; 4]>,
     /// Whether the user has been told that everything goes on without the window.
     is_known: bool,
+    /// The newest version of LANlah that the user has been told about.
+    told: Option<Version>,
 }
 
 impl Memory {
@@ -252,6 +255,11 @@ impl State {
 /// The file with what is remembered about the window.
 fn memory(paths: &Paths) -> PathBuf {
     paths.data().join("window.toml")
+}
+
+/// The newest version that the user has heard about.
+pub(super) fn told_version(paths: &Paths) -> Option<Version> {
+    Memory::read(&memory(paths)).told
 }
 
 /// Opens the main window where it was.
@@ -597,6 +605,14 @@ impl App {
         closed
     }
 
+    /// Nobody has to tell the user about this version again.
+    pub(super) fn remember_news(&self, version: Version) {
+        let file = memory(&self.paths);
+        let known = Memory::read(&file);
+        let told = Some(version);
+        Memory { told, ..known }.write(&file);
+    }
+
     /// Whoever replaces the program with a newer one can start it again just as it was.
     pub(super) fn follow_window(&mut self) {
         let has_window = self.desktop.has_window;
@@ -717,6 +733,7 @@ mod tests {
             is_maximized: true,
             place: Some([-1200.0, 40.0, 816.0, 639.0]),
             is_known: true,
+            told: Version::parse("0.7.1"),
         };
         memory.write(&file);
         assert_eq!(Memory::read(&file), memory);

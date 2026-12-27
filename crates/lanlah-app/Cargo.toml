@@ -43,6 +43,7 @@ lexopt.workspace = true
 mimalloc.workspace = true
 opener.workspace = true
 rfd.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -54,6 +55,7 @@ tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 unicode-script.workspace = true
 unicode-segmentation.workspace = true
+ureq.workspace = true
 
 [build-dependencies]
 winresource.workspace = true

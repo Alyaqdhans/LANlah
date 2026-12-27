@@ -43,6 +43,8 @@ pub struct Settings {
     pub storage: Storage,
     /// How LANlah gets along with the rest of the desktop.
     pub desktop: Desktop,
+    /// How the user learns about newer versions.
+    pub versions: Versions,
 }
 
 /// How the user presents themselves.
@@ -294,6 +296,26 @@ impl Default for Desktop {
             stays: None,
             icon: true,
             hidden: true,
+        }
+    }
+}
+
+/// How the user learns about newer versions of LANlah.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Versions {
+    /// Whether to tell them that somebody else has one already.
+    pub nearby: bool,
+    /// Whether to ask the project on the internet once a day.
+    pub online: bool,
+}
+
+impl Default for Versions {
+    fn default() -> Self {
+        Self {
+            nearby: true,
+            // LANlah asks nobody on the internet for anything by itself.
+            online: false,
         }
     }
 }
@@ -795,6 +817,7 @@ impl Settings {
             network: table(&mut root, "network", &mut is_damaged),
             storage: table(&mut root, "storage", &mut is_damaged),
             desktop: table(&mut root, "desktop", &mut is_damaged),
+            versions: table(&mut root, "versions", &mut is_damaged),
         };
         let scales = Appearance::SCALES;
         settings.appearance.scale = settings
@@ -867,6 +890,7 @@ mod tests {
         settings.storage.keep = Some(Keep::Days(90));
         settings.notices.wording = Wording::Sender;
         settings.desktop.stays = Some(false);
+        settings.versions.online = true;
         settings.files.folder = Some(PathBuf::from("D:/from friends"));
         settings.files.fetch = Fetch::Pictures;
         settings.network.manual.push("26.1.2.3".to_owned());

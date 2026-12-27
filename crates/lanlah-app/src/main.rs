@@ -6,6 +6,7 @@
 mod app;
 mod logging;
 mod options;
+mod releases;
 #[cfg(feature = "remote")]
 mod remote;
 mod render;

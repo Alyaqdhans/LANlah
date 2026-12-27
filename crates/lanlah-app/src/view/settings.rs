@@ -17,8 +17,10 @@ use super::{
     HEAD, INDENT, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
     network_label, showing, sound,
 };
+use crate::app::news::Answer;
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message, moving};
+use crate::releases;
 use crate::render::{self, Gpu, GpuKind};
 use crate::ui::block::HEIGHT;
 use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word};
@@ -859,9 +861,45 @@ fn about(app: &App) -> Sections<'_> {
         row(Phrase::SourceCode, REPOSITORY.to_owned(), source),
     ];
     sections.extend(licenses);
+    sections.extend(versions(app));
     sections.extend(moment(app));
     sections.push(heading(ui, Phrase::Thanks, None));
     sections.push(ui.paragraph(CREDITS, size::SMALL, colors.muted).into());
+    sections
+}
+
+/// Whether there is a newer version, and who may say so.
+fn versions(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let versions = &app.settings.versions;
+    let mut sections = vec![heading(ui, Phrase::NewVersions, None)];
+    if let Some(news) = app.news() {
+        let place = Message::OpenLink(releases::PLACE.to_owned());
+        let see = word(ui, ui.say(Phrase::SeeNews), Some(place));
+        let texts = texts(ui, &app.describe_news(news), None);
+        sections.push(spaced(ui.row([texts, see.into()]).spacing(24.0)));
+    }
+    let answer = match app.news.answer {
+        Answer::Newest(_) if app.news().is_none() => Phrase::IsNewest,
+        Answer::Silence => Phrase::GithubIsSilent,
+        _ => Phrase::VersionsOnlineHint,
+    };
+    sections.extend([
+        toggle(
+            ui,
+            Phrase::VersionsNearby,
+            Some(Phrase::VersionsNearbyHint),
+            versions.nearby,
+            Change::VersionsNearby,
+        ),
+        toggle(
+            ui,
+            Phrase::VersionsOnline,
+            Some(answer),
+            versions.online,
+            Change::VersionsOnline,
+        ),
+    ]);
     sections
 }
 

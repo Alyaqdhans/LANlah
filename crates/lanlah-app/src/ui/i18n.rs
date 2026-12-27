@@ -937,6 +937,19 @@ phrases! {
     KindTunnel: "VPN", "VPN";
     KindLoopback: "This computer", "هذا الحاسوب";
     Version: "Version", "الإصدار";
+    NewVersions: "New versions", "الإصدارات الجديدة";
+    VersionIsOut: "LANlah {a} is out", "صدر LANlah {a}";
+    HasVersion: "{a} already has LANlah {b}", "لدى {a} الإصدار {b} من LANlah";
+    SeeNews: "See what is new", "اطّلع على الجديد";
+    VersionsNearby: "Say when somebody has a newer version", "التنبيه عندما يكون لدى أحد إصدار أحدث";
+    VersionsNearbyHint: "Everybody nearby tells you anyway which version they have",
+        "كل من حولك يخبرك أصلًا بالإصدار الذي لديه";
+    VersionsOnline: "Ask GitHub once a day", "سؤال GitHub مرة في اليوم";
+    VersionsOnlineHint: "Without this, LANlah asks nobody on the internet for anything. GitHub learns where the question comes from, but nothing about you.",
+        "من دون هذا لا يسأل LANlah أحدًا على الإنترنت عن شيء. يعرف GitHub من أين جاء السؤال، ولا يعرف شيئًا عنك.";
+    IsNewest: "GitHub says that this is the newest version", "يقول GitHub إن هذا أحدث إصدار";
+    GithubIsSilent: "GitHub cannot be reached at the moment. LANlah tries again in an hour.",
+        "يتعذر الوصول إلى GitHub الآن. يحاول LANlah مجددًا بعد ساعة.";
     SourceCode: "Source code", "الشيفرة المصدرية";
     Licenses: "Licenses of everything inside", "رخص كل ما بداخله";
     License: "Free software under the GNU GPL, version 3 or later", "برنامج حر برخصة GNU GPL، الإصدار 3 أو ما بعده";

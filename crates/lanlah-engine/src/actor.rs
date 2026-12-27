@@ -131,6 +131,8 @@ struct Touched {
 
 pub(crate) struct Actor {
     me: PeerId,
+    /// Which version it tells others it is.
+    version: &'static str,
     identity: Identity,
     store: Store,
     settings: Settings,
@@ -240,6 +242,7 @@ impl Actor {
         store.set_usual(settings.storage.keep);
         Self {
             me: identity.peer(),
+            version: VERSION,
             identity,
             store,
             settings,
@@ -266,6 +269,11 @@ impl Actor {
             depot,
             memory: files::Memory::default(),
         }
+    }
+
+    /// Lets it tell others that it is this version.
+    pub(crate) fn saying(self, version: &'static str) -> Self {
+        Self { version, ..self }
     }
 
     pub(crate) async fn run(
@@ -1042,7 +1050,7 @@ impl Actor {
     fn greet(&mut self, link: Link) -> Result<(), StoreError> {
         let peer = link.peer();
         link.send(&Control::Hello(Hello {
-            version: VERSION.to_owned(),
+            version: self.version.to_owned(),
             profile: self.profile(),
             presence: self.presence.clone(),
             discoverable: self.settings.network.visible,

@@ -16,7 +16,8 @@
 //! pictures!", pictures.
 //! Everything they know is kept in the
 //! folder. With the name of a network, they stay away from all others; the first line they
-//! print does the same for the settings of the application.
+//! print does the same for the settings of the application. With `LANLAH_VERSION` they say that
+//! they are another version than they are.
 
 use std::collections::{BTreeSet, HashSet};
 use std::error::Error;
@@ -197,11 +198,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         settings.files.large = 20;
         settings.files.upload = 12;
         // They babble and hear nothing, whatever this computer has.
+        let version = std::env::var("LANLAH_VERSION").ok();
         let surroundings = Surroundings {
             hardware: Hardware::Imagined {
                 microphone: babble(index as u32 + 1),
                 speakers: Arc::new(|_| {}),
             },
+            version: version.map(|version| &*version.leak()),
             ..Surroundings::default()
         };
         let (engine, mut events) = Engine::start_in(paths, settings, surroundings)?;

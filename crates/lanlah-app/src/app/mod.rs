@@ -11,6 +11,7 @@ pub(crate) mod keeping;
 pub(crate) mod keys;
 pub(crate) mod load;
 pub(crate) mod moving;
+pub(crate) mod news;
 pub(crate) mod notices;
 pub(crate) mod preferences;
 pub(crate) mod show;
@@ -45,6 +46,7 @@ use lanlah_engine::{
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::options::Options;
+use crate::releases::Version;
 use crate::render::{self, Gpu};
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
@@ -229,6 +231,11 @@ pub(crate) enum WindowEvent {
 pub(crate) enum Message {
     /// The engine has news.
     Engine(Vec<Event>),
+    /// The project has answered which version is the newest one. The number is that of the
+    /// question.
+    Released(u64, Option<Version>),
+    /// It is time to ask the project once more, unless somebody has done that already.
+    AskForRelease(u64),
     Window(window::Id, WindowEvent),
     /// Somebody has started LANlah once more to see its window.
     Knocked(Knock),
@@ -366,6 +373,7 @@ pub(crate) struct App {
     pub(crate) files: files::State,
     pub(crate) desktop: desktop::State,
     pub(crate) load: load::Gauge,
+    pub(crate) news: news::State,
     pub(crate) notices: notices::State,
     pub(crate) keys: keys::State,
 
@@ -435,7 +443,7 @@ impl App {
             ready,
         } = start;
         let ears = Arc::<voice::Ears>::default();
-        let news = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
+        let arrivals = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system_theme();
         let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
         // Whoever has never been here has to see something.
@@ -459,7 +467,8 @@ impl App {
             .conversations
             .into_iter()
             .map(|info| (info.id, Chat::new(info)));
-        let app = Self {
+        let news = news::State::new(desktop::told_version(&paths));
+        let mut app = Self {
             // The answer to what the system prefers arrives a moment later.
             ui: style(&settings, true, &ready.clock),
             drawn_with: settings.graphics.clone(),
@@ -487,6 +496,7 @@ impl App {
             files: files::State::default(),
             desktop,
             load: load::Gauge::default(),
+            news,
             notices,
             keys,
             open: None,
@@ -513,8 +523,9 @@ impl App {
             settings,
         };
         app.follow_autostart();
+        let release = app.ask_for_release();
         let tasks = [
-            open, news, theme, knocks, touches, answers, presses, picture,
+            open, arrivals, theme, knocks, touches, answers, presses, picture, release,
         ];
         (app, Task::batch(tasks))
     }
@@ -712,6 +723,8 @@ impl App {
                     .map(|event| self.hear(event))
                     .collect::<Vec<_>>(),
             ),
+            Message::Released(round, version) => self.hear_release(round, version),
+            Message::AskForRelease(round) => self.ask_again(round),
             Message::Window(id, event) => {
                 let dyed = match event {
                     WindowEvent::Opened(_) => self.dye(id),
@@ -1229,6 +1242,7 @@ impl App {
         match event {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
+                return self.tell_news();
             }
             Event::Conversation(info) => return self.hear_conversation(*info),
             Event::Opened(conversation) => return self.show(conversation),
@@ -1890,9 +1904,13 @@ impl App {
             Action::Change(Change::Autostart(is_on)) => return self.set_autostart(is_on),
             Action::Change(change) => {
                 let is_about_start = matches!(change, Change::StartHidden(_));
+                let is_about_releases = matches!(change, Change::VersionsOnline(_));
                 self.configure(|settings| change.apply(settings));
                 if is_about_start {
                     return self.update_autostart();
+                }
+                if is_about_releases {
+                    return self.ask_for_release();
                 }
             }
             Action::TryNotice => self.try_notice(),

@@ -125,6 +125,10 @@ pub(crate) enum Change {
     /// Whether LANlah starts together with the computer. Only the system remembers that.
     Autostart(bool),
     StartHidden(bool),
+    /// Whether to tell the user that somebody has a newer version.
+    VersionsNearby(bool),
+    /// Whether to ask the project for the newest one.
+    VersionsOnline(bool),
     Microphone(Option<String>),
     Speakers(Option<String>),
     /// In percent.
@@ -213,6 +217,8 @@ impl Change {
             Self::Icon(on) => settings.desktop.icon = on,
             Self::Autostart(_) => {}
             Self::StartHidden(on) => settings.desktop.hidden = on,
+            Self::VersionsNearby(on) => settings.versions.nearby = on,
+            Self::VersionsOnline(on) => settings.versions.online = on,
             Self::Microphone(device) => settings.voice.microphone = device,
             Self::Speakers(device) => settings.voice.speakers = device,
             Self::Gain(percent) => settings.voice.gain = percent,
