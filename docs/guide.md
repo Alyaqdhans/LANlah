@@ -14,9 +14,13 @@
 - [When you were away](#when-you-were-away)
 - [What nobody can change](#what-nobody-can-change)
 - [When a clock is wrong](#when-a-clock-is-wrong)
-- [Keyboard](#keyboard)
+- [Without the window](#without-the-window)
+- [Keys](#keys)
+- [Everything there is to know](#everything-there-is-to-know)
 - [Settings](#settings)
 - [Your data](#your-data)
+- [On another computer](#on-another-computer)
+- [New versions](#new-versions)
 - [When something does not work](#when-something-does-not-work)
 
 ## The line
@@ -67,7 +71,11 @@ While you talk, a row above your own name shows where, no matter what else you l
 
 Press a letter on the line to change how loud that person is for you, from nothing to twice as loud. LANlah remembers it.
 
-LANlah notices when you talk and sends nothing in between. If it cuts you off, or if it sends your keyboard as well, **Settings → Voice** has everything for that: a volume from which on you are heard, a key to hold while you talk, and stronger removal of noise. The key also works while a game is in front, on Windows and macOS. On Linux it works while LANlah is in front.
+LANlah notices when you talk and sends nothing in between. If it cuts you off, **Settings → Voice** has something for that: a volume from which on you are heard, or a key to hold while you talk. That [key](#keys) also works while a game is in front.
+
+**Noise.** Everything around your voice is removed: keyboards, fans, dogs, traffic, and music as well. If others are supposed to hear that, press the button next to the microphone, and press it again when you are done. **Settings → Voice** has four steps, from leaving everything to removing everything. The strongest one makes you 40 ms later for the others than the one before it, and takes about a tenth of one processor core. If your computer is too slow for it, LANlah uses the one before it and says so.
+
+**Weak connections.** Whoever has one gets a lighter voice, or a very light one if that is still too much, so that it arrives in time. The others still hear the full quality. After a while LANlah tries the better one again. What somebody gets, and why, is in the details of their [connection](#how-the-connection-is-doing). If you switch **Automatic quality** off, everybody gets what you have chosen, however it arrives.
 
 Your microphone is only open while you are in a voice or try it out in the settings.
 
@@ -278,15 +286,41 @@ If only two of you are there and nobody knows whose clock is right, both of you 
 
 Messages that were written with a clock that is ahead are shown with the time at which they really were written, as far as anybody can tell. Before version 0.5, a single one of them moved everything after it into the future.
 
-## Keyboard
+## Without the window
+
+**When you close the window,** messages, calls, voices and files go on. The icon next to the clock, which is in the menu bar on macOS, lights up when something is new and swings while you are in a voice. Press it to get the window back, with what was open before. Starting LANlah again does the same.
+
+Its menu has everything that needs no window: answer a call, switch the microphone off, leave a voice, how you appear to others, and **Quit LANlah**, which really ends it. If the window should always do that when you close it, choose so in **Settings → Desktop**.
+
+Some desktops on Linux have no place for such icons. GNOME gets one with the extension [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/). Without a place for the icon, closing the window ends LANlah, unless you decide otherwise.
+
+**Notifications** tell you about messages, calls, voices in groups and everything else while you look at something else. Press one to see what it is about. You can answer a message right there on Windows, macOS and KDE, and take or decline a call on every system.
+
+- **Settings → Notifications** says what you are told about, whether it makes a sound, and how much it shows: who has written what, only who, or neither.
+- Every conversation can have a choice of its own. Press its name and then **Notifications**: everything, only what answers you, or nothing.
+- LANlah uses the notifications of your system. So whatever you have set there counts as well, for example that nobody disturbs you during a game.
+
+**Together with the computer.** In **Settings → Desktop**, LANlah can start as soon as you sign in, with or without its window.
+
+## Keys
+
+**Whatever is in front,** also during a game, these can have a key: talk while it is held, switch the microphone off and on, hear nobody, remove noise, answer a call and hang up. Choose them in **Settings → Keys**, by pressing what you want to use: a key, several of them together, or a button of the mouse. The game notices them as well, so take something it does not use. LANlah asks the system about these keys only, and never looks at any other.
+
+On Linux with Wayland, only the desktop may listen to keys. It asks you which ones you want to use. GNOME 48 and later and KDE Plasma know how to do that.
+
+**In the window,** everything can be done without a mouse:
 
 | Keys | What happens |
 |---|---|
+| Tab, Shift+Tab | The next thing, or the one before |
+| Arrow keys | Whatever is next in that direction |
+| Enter | Press it |
+| Shift+F10, or the menu key | Its menu |
+| Escape | Close whatever is open, and back to writing |
 | Ctrl+K or Ctrl+F | Search people, groups and messages |
 | Alt+Up, Alt+Down | The conversation above or below |
 | Page Up, Page Down | Scroll through the conversation |
 | Up in an empty field | Correct your last message |
-| Escape | Close whatever is open |
 | Ctrl+, | Settings |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Larger, smaller, normal size |
 | Ctrl+Shift+E | All the room for writing, or the conversation again |
@@ -294,6 +328,24 @@ Messages that were written with a clock that is ahead are shown with the time at
 | Left and right in a picture | The one before or after it |
 
 The keys for bold text, lists and so on are [above](#writing). On a Mac, use Command instead of Ctrl. Just start typing to write, there is no need to click into the field first.
+
+## Everything there is to know
+
+LANlah looks simple, and everything technical is one press away:
+
+![Everything about a message: who has signed it, how it came here, what it builds on, its fingerprint and its signature](pictures/origin.png)
+
+| About | Where | What is there |
+|---|---|---|
+| A message | Right-click it, **Details** | Its place in the chain, when it was written and when it arrived, who has handed it over, what it builds on, its size, fingerprint and signature |
+| A voice | Press [the small curve](#how-the-connection-is-doing), then somebody | Formats, bits per second, how much is held back, lost and made up, and what the removal of noise takes |
+| What somebody shows | Move the pointer over it and press the gauge. For what you show yourself, press your place on the line | The format, who encodes and decodes it, size, pictures per second, speed, and how late it is |
+| A file | [The small arrow](#sending-files) behind its size | Who has which parts, what moves right now, and how fast |
+| A vote | The small arrow below it | Who has voted, and when |
+| What you have missed | Press the line while it grows | What comes from whom |
+| LANlah itself | **Settings → About** | How much of the processor, the memory and the network it takes right now |
+
+If you want to see all of that right away, switch on **Show everything technical right away** in **Settings → Look**.
 
 ## Settings
 
@@ -303,17 +355,25 @@ The keys for bold text, lists and so on are [above](#writing). On a Mac, use Com
 
 **Chat.** What Enter does, whether others see that you have read or are writing something, and whether the controls for formatting are there.
 
+**Notifications.** What you are told about while you look at something else, how much it shows, and whether it makes a sound. [More above](#without-the-window).
+
 **Files.** What comes without asking, how much room small and large files may take, from which size on a file is large, where downloads go and whether to ask every time, whether others get your large files again without asking you, and how fast files are sent and received at most.
 
-**Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes. New devices are used at once, and when one is unplugged, the usual one takes over.
+**Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes, by itself or as you like. New devices are used at once, and when one is unplugged, the usual one takes over.
 
-**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound.
+**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound. Also whether pictures that you cannot see are paused.
+
+**Keys.** Those that work whatever is in front, and a list of all others. [More above](#keys).
 
 **Graphics.** Which graphics adapter draws the window. Laptops usually have two: the integrated one saves battery, the dedicated one is fast. Chat needs little, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
 
 **Network.** Which networks are used, addresses to look for, and ports. Everybody must use the same discovery port to find each other. Also whether LANlah goes by the clocks of the others when yours is [wrong](#when-a-clock-is-wrong).
 
 **Storage.** How much room your conversations and files take, for how long messages are kept, and what every single conversation has to do with that. [More below](#your-data).
+
+**Desktop.** What happens when you close the window, the icon, and starting together with the computer.
+
+**About.** The version, [newer ones](#new-versions), the source code, and what LANlah takes from your computer at the moment.
 
 ## Your data
 
@@ -365,6 +425,16 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 
 **Without LANlah.** The file has the format of [age](https://age-encryption.org), and in it is an ordinary archive with your messages as a SQLite database. `age --decrypt Rayan.lanlah | tar --extract` unpacks it.
 
+## New versions
+
+**Settings → About** says when there is a newer version. LANlah learns that from the people around you: as soon as one of them has it, it tells you once, and one press leads you to the page where you get it.
+
+If you want to know earlier, switch on **Ask GitHub once a day**. It is off at first, because LANlah asks nobody on the internet for anything by itself. GitHub learns where the question comes from, as every web page does, but nothing about you.
+
+**To update,** install the new version over the old one. On Windows, a LANlah that runs ends for that and comes back as it was, with its window or without it. On macOS and Linux, quit it first. Everything you have stays. Everybody can do that whenever they like, because different versions understand each other.
+
+**To remove LANlah,** uninstall it like any other program. Everything it has kept for you stays in [its folders](#your-data), in case you come back. If that should be gone as well, delete these folders afterwards. On macOS and Linux, switch off **Start together with the computer** before.
+
 ## When something does not work
 
 **Nobody shows up.**
@@ -394,7 +464,11 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 
 **Dropping files does not work on Linux.** With Wayland, use the paper clip for now.
 
-**It says that LANlah is already running.** Two copies cannot share a folder. Look for the other window.
+**It says that LANlah is already running.** Usually, starting it once more brings its window to the front. If you see this instead, the one that runs does not answer. It may be about to quit, so try again after a moment, and otherwise end it with the task manager of your system.
+
+**I am not told about messages.** Press **Show** in **Settings → Notifications**. If nothing shows up, the notifications of LANlah are switched off in the settings of your system, or you have asked your system not to disturb you. On Linux, the desktop needs a service for notifications, which nearly all of them have.
+
+**There is no icon next to the clock.** Windows hides new ones behind the small arrow there. Drag it out to keep it in view. On GNOME, it needs [an extension](#without-the-window).
 
 **The window stays black or flickers.** Start it with another graphics interface: open `settings.toml` in the settings folder and write `backend = "open-gl"` below `[graphics]`.
 

@@ -73,6 +73,10 @@ The chain of a conversation is a thread that is woven between people. Everybody 
 
 In the settings, every conversation stands on a line that is as long as the room it takes.
 
+## Outside of the window
+
+The icon next to the clock is the L of the line with somebody standing on it, drawn for every size and in the colours that the user has chosen. It says how things are without a number: its two colours trade places when something is new, both turn grey when nobody can be reached, the line swings while there is a voice, and whoever stands on it is hollow while the others do not hear them. Where a system draws something for LANlah, such as a title bar, a menu or a notification, that looks as LANlah does as far as the system allows it, and otherwise like the system. It never pretends to be something else.
+
 ## Two colours
 
 Text and the line. Every other shade is mixed from the sheet they lie on. By day the dark sheet writes on the light one, by night it is the other way round. Red and green only appear where something failed or worked. The colours people send are theirs: emoji stay colourful in messages.
