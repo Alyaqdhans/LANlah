@@ -118,6 +118,8 @@ On Windows and macOS, a picture stays on the graphics adapter from the screen to
 
 **Who gets what.** Everybody gets the same pictures, because encoding is expensive. Ten times a second, [`director.rs`](../crates/lanlah-net/src/flow/director.rs) looks at what every connection has room for and tells the encoder how many bits there are. If somebody has far less room than the others, there is a second, lighter version, so that they do not spoil it for everybody. With few bits, letters stay sharp but move less often, and games stay fluent but get smaller ([`fidelity.rs`](../crates/lanlah-video/src/fidelity.rs)).
 
+**Nobody goes back and forth.** Every large picture leaves less room for the ones after it, so a shortage of half a second means nothing. Only when there is too little on average for a while, or far too little for a moment, do pictures get smaller. What did not last is tried again later and later. AV1 on the processor can build on pictures of another size, so it does not even begin anew for that: the first picture in another size takes 0.3 to 4 kB.
+
 **Good enough is enough.** When little happens, an encoder spends all bits it may have to come closer and closer to the original, far beyond what anybody can see. So there is a finest step it may use. A landscape that moves takes a tenth of the bits then, somebody who types a third, and nobody can tell the difference. What is saved is there for more people, for files, and for weak connections. Scenes that need more than there is stay as they are.
 
 **Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over.
@@ -134,6 +136,8 @@ On Windows and macOS, a picture stays on the graphics adapter from the screen to
 | A storm with 8 Mbit/s | 137 kB | 24 kB |
 
 Only letters that have moved in the meantime begin anew, because that is just as small then, and sharper. As long as nothing gets to somebody at all, nothing is made for them. So a laptop that falls asleep in the middle of a show does not cost the others anything.
+
+The processor does all of that. Graphics adapters still begin anew: on Windows, few of their encoders can go back to an older picture, and on a Mac, only a mode can that leaves out pictures as soon as there are few bits.
 
 **Sound** is recorded while somebody hears it. For a window, that is the sound of its program. For a screen, it is everything except LANlah, so nobody hears their own voice come back.
 

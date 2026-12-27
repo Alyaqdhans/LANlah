@@ -324,6 +324,7 @@ impl Worker {
                             tailor: Tailor::default(),
                             recipe: Recipe {
                                 size: Size::default(),
+                                full: Size::default(),
                                 rate: 1,
                                 bits: order.bits,
                                 content: Content::default(),
@@ -477,15 +478,18 @@ impl Layer {
         let Desk { layer, start, .. } = desk;
         let rate = self.pace.step(Instant::now(), recipe.rate);
         let share = recipe.bits as f32 / rate;
-        let bits = self.recipe.bits;
-        let is_same =
-            Recipe { bits, ..recipe } == self.recipe && self.formats == self.order.formats;
         let is_stubborn = self.audit.is_stubborn(Instant::now(), recipe.bits);
         if is_stubborn {
             tracing::debug!(layer, "an encoder does not listen");
         }
-        let usable = self.encoder.as_mut().filter(|_| is_same && !is_stubborn);
-        if let Some(encoder) = usable {
+        let helps = |recipe| codec::needs_help(recipe, self.formats);
+        let is_right = self.formats == self.order.formats && helps(recipe) == helps(self.recipe);
+        let usable = self.encoder.as_mut().filter(|_| is_right && !is_stubborn);
+        if let Some(encoder) = usable
+            && encoder.adapt(recipe)?
+        {
+            let bits = self.recipe.bits;
+            self.recipe = Recipe { bits, ..recipe };
             if (share / self.share - 1.0).abs() <= NOTICEABLE {
                 return Ok(());
             }
@@ -512,12 +516,16 @@ impl Layer {
             drop(trail);
             let builds_on = encoded.base;
             let Encoded {
-                format, data, time, ..
+                format,
+                data,
+                time,
+                size,
+                ..
             } = encoded;
             let time = Duration::from_micros(time);
             let spent = start.elapsed().saturating_sub(time);
             bytes.fetch_add(data.len() as u64, Ordering::Relaxed);
-            makings.note(layer, recipe.size, (format, builds_on), data.len(), spent);
+            makings.note(layer, size, (format, builds_on), data.len(), spent);
             report(StudioEvent::Shot(Shot {
                 layer,
                 number,
@@ -525,7 +533,7 @@ impl Layer {
                 kept,
                 time,
                 spent,
-                size: recipe.size,
+                size,
                 format,
                 data,
             }));

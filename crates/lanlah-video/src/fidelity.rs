@@ -71,8 +71,23 @@ const POOR: f64 = 0.035;
 const POOR_STILL: f64 = 0.006;
 /// How much better things must be before more is tried.
 const MARGIN: f64 = 1.5;
-/// How long they have to be better.
+/// How long they have to be better. When more was tried in vain, it takes twice as long the next
+/// time, up to the second value.
 const TRIAL: Duration = Duration::from_secs(3);
+const LONGEST_TRIAL: Duration = Duration::from_secs(48);
+/// In the beginning, nobody knows yet how much there is. So for the first while, it only takes
+/// a moment.
+const BEGINNING: Duration = Duration::from_secs(5);
+const FIRST_TRIAL: Duration = Duration::from_secs(1);
+/// More was tried in vain if it did not last for this long.
+const PROOF: Duration = Duration::from_secs(10);
+/// Seconds that the bits are averaged over. Every change begins with a large picture, and for a
+/// moment there is nearly no room for others. That does not mean anything.
+const LOOK_BACK: f64 = 1.5;
+/// With less than this share of what is needed, everything piles up. Then nobody waits longer
+/// than this.
+const FAR_LESS: f64 = 0.33;
+const EMERGENCY: Duration = Duration::from_millis(400);
 /// Sides of the smaller sizes, compared to the full one.
 const SIZES: [f64; 5] = [1.0, 0.75, 0.5, 0.375, 0.25];
 /// Pictures per second compared to the wish.
@@ -96,12 +111,35 @@ impl Fidelity {
 }
 
 /// Finds out how to use the bits of a show.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Tailor {
     /// How much is left out, as a place in the lists above.
     step: usize,
-    /// Since when more would be possible.
+    /// Bits per second that there usually are, and when they were looked at last.
+    usual: Option<(Instant, f64)>,
+    /// Since when there is far less than needed.
+    short: Option<Instant>,
+    /// Since when more would be possible, and for how long it has to be.
     better: Option<Instant>,
+    trial: Duration,
+    /// When more was tried last.
+    tried: Option<Instant>,
+    /// When the show has begun.
+    begun: Option<Instant>,
+}
+
+impl Default for Tailor {
+    fn default() -> Self {
+        Self {
+            step: 0,
+            usual: None,
+            short: None,
+            better: None,
+            trial: TRIAL,
+            tried: None,
+            begun: None,
+        }
+    }
 }
 
 impl Tailor {
@@ -121,27 +159,66 @@ impl Tailor {
             size.pixels() as f64 * f64::from(rate) * poor
         };
         let bits_now = f64::from(bits);
-        while self.step + 1 < SIZES.len() && needs(self.step) > bits_now {
-            self.step += 1;
-            self.better = None;
-        }
-        if self.step > 0 && needs(self.step - 1) * MARGIN < bits_now {
-            let since = *self.better.get_or_insert(now);
-            if now.saturating_duration_since(since) >= TRIAL {
-                self.step -= 1;
-                self.better = None;
+        let usual = self.average(now, bits_now);
+        let passed = |since: Instant| now.saturating_duration_since(since);
+        let is_short = FAR_LESS * needs(self.step) > bits_now;
+        self.short = is_short.then(|| self.short.unwrap_or(now));
+        let is_urgent = self.short.is_some_and(|since| passed(since) >= EMERGENCY);
+        if needs(self.step) > usual.max(bits_now) || is_urgent {
+            let before = self.step;
+            while self.step + 1 < SIZES.len() && needs(self.step) > bits_now {
+                self.step += 1;
             }
-        } else {
+            if let Some(tried) = self.tried.filter(|_| self.step > before) {
+                self.trial = if passed(tried) < PROOF {
+                    (2 * self.trial).min(LONGEST_TRIAL)
+                } else {
+                    TRIAL
+                };
+            }
             self.better = None;
+            return self.recipe(full, fidelity, content, bits);
         }
+        // Every change needs a large picture, so it should be the only one.
+        let has_room = |step: &usize| needs(*step) * MARGIN < usual.min(bits_now);
+        let best = (0..self.step).find(has_room);
+        let since = best.map(|_| self.better.unwrap_or(now));
+        self.better = since;
+        let trial = if passed(*self.begun.get_or_insert(now)) < BEGINNING {
+            FIRST_TRIAL
+        } else {
+            self.trial
+        };
+        if let (Some(best), Some(since)) = (best, since)
+            && passed(since) >= trial
+        {
+            self.step = best;
+            self.better = None;
+            self.tried = Some(now);
+        }
+        self.recipe(full, fidelity, content, bits)
+    }
+
+    /// What is left of the full size and rate at the moment.
+    fn recipe(&self, full: Size, fidelity: &Fidelity, content: Content, bits: u32) -> Recipe {
         let (size, rate, _) = Self::leave_out(self.step, full, fidelity, content);
         Recipe {
             size,
+            full,
             rate,
             bits,
             content,
             by: fidelity.encoded_by,
         }
+    }
+
+    /// How many bits there usually are, now that there are so many.
+    fn average(&mut self, now: Instant, bits: f64) -> f64 {
+        let (before, average) = self.usual.unwrap_or((now, bits));
+        let passed = now.saturating_duration_since(before).as_secs_f64();
+        let average = average + (bits - average) * (1.0 - (-passed / LOOK_BACK).exp());
+        self.usual = Some((now, average));
+        average
     }
 
     fn leave_out(
@@ -210,26 +287,76 @@ mod tests {
         assert_eq!(least.size, Size::new(480, 270));
     }
 
+    /// Lets a line change, picture by picture: for so many seconds, there are so many megabits
+    /// per second. Returns the heights of the pictures and how long they were like that.
+    fn follow(line: &[(f32, f32)]) -> Vec<(u32, f32)> {
+        const STEP: f32 = 0.02;
+        let mut tailor = Tailor::default();
+        let (mut now, fidelity) = (Instant::now(), Fidelity::default());
+        let mut heights: Vec<(u32, f32)> = Vec::new();
+        for (seconds, megabits) in line {
+            for _ in 0..(seconds / STEP).round() as u32 {
+                now += Duration::from_secs_f32(STEP);
+                let bits = (megabits * 1e6) as u32;
+                let recipe = tailor.fit(now, SCREEN, ANYWHERE, &fidelity, Content::Lively, bits);
+                match heights.last_mut() {
+                    Some((height, time)) if *height == recipe.size.height => *time += STEP,
+                    _ => heights.push((recipe.size.height, STEP)),
+                }
+            }
+        }
+        heights
+    }
+
     #[test]
     fn it_does_not_go_back_and_forth() {
-        let start = Instant::now();
-        let mut tailor = Tailor::default();
-        let fidelity = Fidelity::default();
-        let mut fit = |seconds: f32, bits| {
-            let now = start + Duration::from_secs_f32(seconds);
-            tailor
-                .fit(now, SCREEN, ANYWHERE, &fidelity, Content::Lively, bits)
-                .size
-                .height
-        };
-        assert_eq!(fit(0.0, 10_000_000), 1080);
-        assert_eq!(fit(1.0, 4_000_000), 810);
         // A little more is not enough, and a lot more has to last.
-        assert_eq!(fit(9.0, 5_000_000), 810);
-        assert_eq!(fit(10.0, 12_000_000), 810);
-        assert_eq!(fit(11.0, 5_000_000), 810);
-        assert_eq!(fit(12.0, 12_000_000), 810);
-        assert_eq!(fit(14.9, 12_000_000), 810);
-        assert_eq!(fit(15.1, 12_000_000), 1080);
+        let line = [
+            (5.0, 10.0),
+            (6.0, 4.0),
+            (20.0, 5.0),
+            (2.0, 12.0),
+            (5.0, 5.0),
+        ];
+        let heights = follow(&line);
+        assert_eq!(heights.len(), 2, "{heights:?}");
+        assert_eq!((heights[0].0, heights[1].0), (1080, 810), "{heights:?}");
+        // The sooner, the less there is.
+        assert!((8.0..10.0).contains(&heights[0].1), "{heights:?}");
+        let much_less = follow(&[(5.0, 10.0), (5.0, 0.5)]);
+        assert_eq!(much_less.len(), 2, "{much_less:?}");
+        assert!((5.3..5.5).contains(&much_less[0].1), "{much_less:?}");
+        // When there is enough for a while, everything comes back.
+        let line = [(5.0, 10.0), (6.0, 4.0), (12.0, 12.0)];
+        let heights: Vec<_> = follow(&line).iter().map(|(height, _)| *height).collect();
+        assert_eq!(heights, [1080, 810, 1080]);
+    }
+
+    #[test]
+    fn a_show_soon_finds_its_size() {
+        // The network only finds out little by little how much there is room for.
+        let climb = [(0.2, 2.0), (0.2, 3.2), (0.2, 5.0), (0.2, 8.0), (5.0, 12.0)];
+        let heights = follow(&climb);
+        assert_eq!(heights.len(), 2, "{heights:?}");
+        assert_eq!((heights[0].0, heights[1].0), (540, 1080), "{heights:?}");
+        assert!(heights[0].1 < 2.5, "{heights:?}");
+    }
+
+    #[test]
+    fn a_short_shortage_changes_nothing() {
+        // That is what happens after every large picture, as it was measured.
+        let round = [(3.0, 6.0), (0.25, 3.0), (0.25, 1.6), (0.25, 3.3)];
+        let line: Vec<_> = round.into_iter().cycle().take(40).collect();
+        assert_eq!(follow(&line).len(), 1);
+    }
+
+    #[test]
+    fn what_did_not_work_is_tried_less_and_less() {
+        // There seems to be enough, but only as long as it is not used.
+        let round = [(6.0, 7.0), (2.0, 3.0)];
+        let line: Vec<_> = round.into_iter().cycle().take(100).collect();
+        let heights = follow(&line);
+        let tries = heights.iter().filter(|(height, _)| *height == 1080);
+        assert!(tries.count() < 12, "{heights:?}");
     }
 }

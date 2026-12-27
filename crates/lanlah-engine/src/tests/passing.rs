@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use lanlah_video::Viewer;
 use lanlah_wire::id::PeerId;
 
-use super::{Client, DUNES, PATIENCE, gather, next_picture};
+use super::narrow::{Line, STORM, WIDE};
+use super::{Client, DUNES, PATIENCE, gather, gather_by, next_picture};
+use crate::settings::{EncodedBy, Focus};
 use crate::{Command, Flow, Passing, Settings, Size};
 
 /// Nobody can send much, and everybody notices, although all of them are on the same computer.
@@ -125,4 +127,63 @@ fn whoever_watches_hands_it_on() {
     wait(&watching[2].1, "nobody helps", |flow| !flow.is_shared);
     let before = next_picture(&watching[0].0, 360, 0);
     next_picture(&watching[0].0, 360, before + 30);
+}
+
+#[test]
+fn whoever_misses_pieces_goes_on_from_an_older_picture() {
+    let change = |settings: &mut Settings| {
+        weak(settings);
+        // The processor always remembers some older pictures.
+        settings.show.encoded_by = EncodedBy::Processor;
+        settings.show.focus = Focus::Motion;
+        settings.show.pause_unseen = false;
+    };
+    let mut people = ["Anna", "Carol", "Dan", "Bob"].map(|name| Client::with(name, change));
+    // Whatever goes to Bob takes a line of its own.
+    let bob = people[3].port;
+    let lines = [0, 1, 2].map(|_| Line::to(bob, WIDE));
+    let names = people.each_ref().map(|one| one.me);
+    gather_by(&mut people, |one, other| {
+        let place = names.iter().position(|name| *name == one.me).unwrap();
+        if other.port == bob {
+            lines[place].port
+        } else {
+            other.port
+        }
+    });
+    let [anna, mut carol, mut dan, mut bob] = people;
+    anna.send(Command::StartShow(STORM));
+    let watching = [&mut carol, &mut dan, &mut bob].map(|one| {
+        one.shows(|shows| shows.others.len() == 1);
+        one.look_at(anna.me)
+    });
+    let (viewer, passing) = &watching[2];
+    next_picture(viewer, 360, 0);
+    let is_shared = |flow: &Flow| flow.is_shared && flow.shares.len() >= 3;
+    wait(passing, "Bob gets pieces", is_shared);
+
+    let mut breaks = 0;
+    while viewer.figures().repairs == 0 {
+        breaks += 1;
+        assert!(breaks < 16, "{:?}", viewer.figures());
+        let set_rate = |rate| {
+            for line in &lines {
+                line.set_rate(rate);
+            }
+        };
+        // After a short break, everything only comes late, and after a long one, nothing is left
+        // to build on.
+        set_rate(0);
+        std::thread::sleep(Duration::from_millis(900 + 300 * (breaks % 4)));
+        set_rate(WIDE);
+        let number = next_picture(viewer, 360, 0);
+        next_picture(viewer, 360, number + 30);
+    }
+    println!("{breaks} breaks: {:?}", viewer.figures());
+    // He still gets them in pieces, and the others have seen everything.
+    wait(passing, "Bob gets pieces again", is_shared);
+    for (viewer, _) in &watching[..2] {
+        let number = next_picture(viewer, 360, 0);
+        next_picture(viewer, 360, number + 30);
+    }
 }

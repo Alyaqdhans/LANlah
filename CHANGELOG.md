@@ -12,6 +12,7 @@ More people at once.
 - **Voices stay quicker** next to everything else. LANlah measures how much your connection can send, and shows and files share it at one pace
 - See who passes on how much of a show, and from whom your pictures come
 - The sound of a show waits for its pictures, so that you hear what you see
+- On a connection that is just between two sizes, a show does not go back and forth between them every few seconds any more, and it finds the right size sooner when it begins
 - A limit for everything that leaves your computer, except for voices, in **Settings, Network**
 - Decide who encodes what you show, the processor or the graphics adapter, in **Settings, Showing**
 - Versions before 0.7 still take part. They get their pictures straight from whoever shows them

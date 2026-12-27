@@ -89,10 +89,19 @@ fn check(context: &aom::aom_codec_ctx_t, code: aom::aom_codec_err_t) -> Result<(
     Err(VideoError::Broken(texts.join(": ")))
 }
 
+/// How little time a picture may take. Whatever is large gets the highest speed.
+const fn speed(recipe: Recipe) -> u32 {
+    match recipe.content {
+        Content::Still => 9,
+        Content::Lively if recipe.size.pixels() < 1_000_000 => 10,
+        Content::Lively => 11,
+    }
+}
+
 /// Threads and columns that are encoded at the same time (as a power of two).
 fn share(recipe: Recipe) -> (u32, u32) {
     let cores = thread::available_parallelism().map_or(1, |count| count.get() as u32);
-    let useful = match recipe.size.pixels() {
+    let useful = match recipe.full.pixels() {
         0..400_000 => 1,
         400_000..1_000_000 => 2,
         _ => 4,
@@ -126,6 +135,11 @@ impl Encoder {
         settings.g_profile = u32::from(colours == Colours::Full);
         settings.g_w = recipe.size.width;
         settings.g_h = recipe.size.height;
+        if recipe.content == Content::Lively {
+            // Then they can become larger without beginning anew. Letters never become smaller.
+            settings.g_forced_max_frame_width = recipe.full.width;
+            settings.g_forced_max_frame_height = recipe.full.height;
+        }
         settings.g_timebase.num = 1;
         settings.g_timebase.den = 1_000_000;
         settings.g_pass = aom::AOM_RC_ONE_PASS;
@@ -158,14 +172,14 @@ impl Encoder {
             check(&context, code)?;
             context
         };
-        let (tuning, speed) = match recipe.content {
-            Content::Still => (c"screen", c"9"),
-            Content::Lively if recipe.size.pixels() < 1_000_000 => (c"default", c"10"),
-            Content::Lively => (c"default", c"11"),
+        let tuning = match recipe.content {
+            Content::Still => c"screen",
+            Content::Lively => c"default",
         };
-        let columns = CString::new(columns.to_string()).unwrap_or_default();
+        let number = |value: u32| CString::new(value.to_string()).unwrap_or_default();
+        let (speed, columns) = (number(speed(recipe)), number(columns));
         let own = [
-            (c"cpu-used", speed),
+            (c"cpu-used", speed.as_c_str()),
             (c"tune-content", tuning),
             (c"tile-columns", columns.as_c_str()),
             // A picture that changes completely may take this many times the room
@@ -186,7 +200,7 @@ impl Encoder {
             context,
             settings,
             recipe,
-            references: References::default(),
+            references: References::new(recipe.size),
             glimpses: VecDeque::new(),
             converter: Converter::default(),
             tables: Tables::new(recipe.size, colours),
@@ -269,6 +283,7 @@ impl Encoder {
                 base,
                 kept: self.references.kept(),
                 time: frame.pts as u64,
+                size: self.recipe.size,
             });
         }
     }
@@ -333,6 +348,36 @@ impl Encode for Encoder {
         };
         check(&self.context, code)?;
         self.deliver(base);
+        Ok(true)
+    }
+
+    fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
+        let (known, most) = (self.recipe, &self.settings);
+        let is_new = recipe.size != known.size;
+        let has_room = recipe.size.width <= most.g_forced_max_frame_width
+            && recipe.size.height <= most.g_forced_max_frame_height;
+        if recipe.content != known.content
+            || is_new && !(has_room && self.references.resize(recipe.size))
+        {
+            return Ok(false);
+        }
+        let bits = known.bits;
+        self.recipe = Recipe { bits, ..recipe };
+        if is_new {
+            (self.settings.g_w, self.settings.g_h) = (recipe.size.width, recipe.size.height);
+            // SAFETY: The library copies the settings, and a speed is a number.
+            let (size, speed) = unsafe {
+                let context = &raw mut *self.context;
+                let name = aom::AOME_SET_CPUUSED as c_int;
+                (
+                    aom::aom_codec_enc_config_set(context, &raw const *self.settings),
+                    aom::aom_codec_control(context, name, speed(recipe).cast_signed()),
+                )
+            };
+            check(&self.context, size)?;
+            check(&self.context, speed)?;
+            self.tables = Tables::new(recipe.size, self.tables.colours);
+        }
         Ok(true)
     }
 

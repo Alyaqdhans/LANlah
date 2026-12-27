@@ -18,8 +18,8 @@ use crate::{Command, Event, Label, Scene, Serving, Target};
 const QUEUE: Duration = Duration::from_millis(400);
 
 /// A line to somebody that only carries so much. Nothing is in the way of their answers.
-struct Line {
-    port: u16,
+pub(super) struct Line {
+    pub(super) port: u16,
     /// Bits per second. Without any, everything gets lost.
     rate: Arc<AtomicU32>,
     is_over: Arc<AtomicBool>,
@@ -28,7 +28,7 @@ struct Line {
 
 impl Line {
     /// A line to a port of this computer. Whoever sends something to its own port gets there.
-    fn to(port: u16, rate: u32) -> Self {
+    pub(super) fn to(port: u16, rate: u32) -> Self {
         let socket = || {
             let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             socket.set_nonblocking(true).unwrap();
@@ -50,7 +50,7 @@ impl Line {
         }
     }
 
-    fn set_rate(&self, rate: u32) {
+    pub(super) fn set_rate(&self, rate: u32) {
         self.rate.store(rate, Ordering::Relaxed);
     }
 }
@@ -168,9 +168,9 @@ fn a_weak_connection_gets_a_lighter_voice() {
 }
 
 /// Bits per second that are enough for a show.
-const WIDE: u32 = 20_000_000;
+pub(super) const WIDE: u32 = 20_000_000;
 /// Something that needs so many bits that they pile up as soon as the line breaks off.
-const STORM: Target = Target::Scenery(Scene {
+pub(super) const STORM: Target = Target::Scenery(Scene {
     seed: 0,
     label: Label::Number,
     has_storm: true,
@@ -235,8 +235,8 @@ fn whoever_misses_something_goes_on_from_an_older_picture() {
     let mut breaks = 0;
     while bobs.figures().repairs < 2 {
         breaks += 1;
-        assert!(breaks < 8, "{:?}", bobs.figures());
-        break_off(&line, &bobs, 800);
+        assert!(breaks < 10, "{:?}", bobs.figures());
+        break_off(&line, &bobs, 900);
     }
     let count = |figures: Figures| figures.starts + figures.repairs;
     println!("{breaks} breaks: {:?}", bobs.figures());
@@ -257,11 +257,12 @@ fn whoever_misses_something_goes_on_from_an_older_picture() {
 #[test]
 fn an_older_version_gets_new_starts() {
     let (line, [bobs, _], people) = show(Some("0.6.0"));
-    for _ in 0..3 {
-        break_off(&line, &bobs, 800);
+    let mut breaks = 0;
+    while bobs.figures().starts < 2 {
+        breaks += 1;
+        assert!(breaks < 10, "{:?}", bobs.figures());
+        break_off(&line, &bobs, 900);
+        assert_eq!(bobs.figures().repairs, 0, "{:?}", bobs.figures());
     }
-    let figures = bobs.figures();
-    assert_eq!(figures.repairs, 0, "{figures:?}");
-    assert!(figures.starts > 0, "{figures:?}");
     drop(people);
 }

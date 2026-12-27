@@ -9,6 +9,7 @@
 use libaom_sys as aom;
 
 use crate::codec::Base;
+use crate::picture::Size;
 
 /// Places for the last pictures.
 const LATEST: usize = 5;
@@ -37,6 +38,9 @@ pub(crate) const KEPT: usize = 3;
 pub(super) struct References {
     /// When the picture in every place was taken, unless nothing may build on it any more.
     places: [Option<u64>; 8],
+    /// How large they are, and how large the next one is.
+    sizes: [Size; 8],
+    size: Size,
     /// Pictures so far.
     count: usize,
     /// When something was kept at last, and for a longer time, and whose turn it is next.
@@ -55,6 +59,32 @@ pub(super) struct Plan {
 }
 
 impl References {
+    /// For pictures of this size.
+    pub(super) fn new(size: Size) -> Self {
+        Self {
+            size,
+            ..Self::default()
+        }
+    }
+
+    /// Goes on with pictures of another size, unless they have to begin anew for that.
+    ///
+    /// None of the others may be more than twice as large, not even one that is not used, or
+    /// more than 16 times smaller. And everybody has to have all of them, because the format
+    /// says "as large as that one".
+    pub(super) fn resize(&mut self, size: Size) -> bool {
+        let is_close = |other: u32, this: u32| 2 * this >= other && this <= 16 * other;
+        let mut places = self.places.iter().zip(&self.sizes);
+        let is_possible = places.all(|(picture, other)| {
+            let is_right = is_close(other.width, size.width) && is_close(other.height, size.height);
+            picture.is_some() && is_right
+        });
+        if is_possible {
+            self.size = size;
+        }
+        is_possible
+    }
+
     /// Everything that is kept, by when it was taken.
     pub(super) fn kept(&self) -> [Option<u64>; KEPT] {
         [TURNS[0], TURNS[1], LONG].map(|place| self.places[place])
@@ -70,7 +100,12 @@ impl References {
         };
         // One that was just taken is at several places, and these are the ones where it stays.
         let mut places = [LONG, TURNS[0], TURNS[1]].into_iter();
-        let mut kept = |time| places.find(|place| self.places[*place] == Some(time));
+        let mut kept = |time| {
+            let is_it = |place: &usize| {
+                self.places[*place] == Some(time) && self.sizes[*place] == self.size
+            };
+            places.find(is_it)
+        };
         let base = match wish {
             Base::Kept(time) => kept(time).map(|place| (wish, place)),
             Base::Last if self.count > 0 => Some((wish, (self.count - 1) % LATEST)),
@@ -80,6 +115,8 @@ impl References {
             // It takes all places.
             *self = Self {
                 places: [Some(time); 8],
+                sizes: [self.size; 8],
+                size: self.size,
                 count: 1,
                 kept: time,
                 long: time,
@@ -120,6 +157,7 @@ impl References {
             references.ref_idx[name] = place as i32;
             references.refresh[place] = 1;
             self.places[place] = Some(time);
+            self.sizes[place] = self.size;
         };
         take(RENEWED[0], self.count % LATEST);
         if base == Base::Last {
@@ -211,5 +249,33 @@ mod tests {
         // What is gone cannot be used.
         let gone = references.plan(200 * STEP, Base::Kept(kept));
         assert_eq!(gone.base, Base::Nothing);
+    }
+
+    #[test]
+    fn pictures_can_change_their_size() {
+        let large = Size::new(1920, 1080);
+        let mut references = References::new(large);
+        let mut number = 0;
+        let mut go_on = |references: &mut References, count, wish| {
+            for _ in 0..count {
+                references.plan(number * STEP, wish);
+                number += 1;
+            }
+        };
+        go_on(&mut references, 10, Base::Last);
+        assert!(!references.resize(Size::new(480, 270)));
+        assert!(references.resize(Size::new(960, 540)));
+        go_on(&mut references, 1, Base::Last);
+        // Some of the others are too large until they have been replaced.
+        assert!(!references.resize(Size::new(480, 270)));
+        go_on(&mut references, 200, Base::Last);
+        assert!(references.resize(Size::new(480, 270)));
+        go_on(&mut references, 100, Base::Last);
+        // Whoever has missed something does not have all of them.
+        let kept = references.kept().into_iter().flatten().max().unwrap();
+        go_on(&mut references, 1, Base::Kept(kept));
+        assert!(!references.resize(large));
+        go_on(&mut references, 100, Base::Last);
+        assert!(references.resize(large));
     }
 }

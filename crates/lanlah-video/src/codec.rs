@@ -52,6 +52,8 @@ pub(crate) const FINEST: u32 = 20;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Recipe {
     pub(crate) size: Size,
+    /// The size that pictures get as soon as there is enough room for them.
+    pub(crate) full: Size,
     /// Pictures per second.
     pub(crate) rate: u32,
     /// Bits per second.
@@ -86,6 +88,8 @@ pub(crate) struct Encoded {
     pub(crate) kept: [Option<u64>; KEPT],
     /// The time that was given with the picture.
     pub(crate) time: u64,
+    /// The size that others see.
+    pub(crate) size: Size,
 }
 
 /// Where encoded pictures go. They can come a little later than they were given,
@@ -110,6 +114,10 @@ pub(crate) trait Encode {
     /// Takes a picture that should build on something. Shrinks it if necessary. Returns
     /// whether there was time for it. If it cannot build on that, it builds on nothing.
     fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError>;
+
+    /// Goes on with another recipe, apart from the bits. Returns whether that is possible
+    /// without beginning anew.
+    fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError>;
 
     /// Changes how many bits per second there are, and how many pictures per second
     /// really share them.
@@ -273,6 +281,7 @@ mod tests {
     ) -> Result<Box<dyn Encode>, VideoError> {
         let recipe = Recipe {
             size,
+            full: size,
             rate: 30,
             bits,
             content,
@@ -446,6 +455,66 @@ mod tests {
             let is_own = !way.2;
             assert!(!is_own || bits < BITS as usize / 4, "{way:?}: {bits}");
         }
+    }
+
+    #[test]
+    fn a_show_goes_on_in_another_size() {
+        // The squares of the number must not be as large as the blocks of the encoder. When two
+        // of them trade their colours, it takes that for no change at all.
+        let full = Size::new(960, 540);
+        let recipe = |width: u32, rate| Recipe {
+            size: full.within(Size::new(width, 9999)),
+            full,
+            rate,
+            bits: 2_000_000,
+            content: Content::Lively,
+            by: EncodedBy::Processor,
+        };
+        let (outlet, shelf) = outlet();
+        let mut encoder = encoder(recipe(960, 30), known_formats(), false, outlet).unwrap();
+        let mut decoder = decoder(Format::Av1).unwrap();
+        let mut scenery = Scenery::new(0, true);
+        let mut number = 0_u32;
+        for (width, rate) in [
+            (960, 30),
+            (720, 30),
+            (480, 15),
+            (240, 60),
+            (360, 60),
+            (960, 30),
+        ] {
+            let recipe = recipe(width, rate);
+            assert!(encoder.adapt(recipe).unwrap(), "{width}");
+            let (mut largest, mut worst) = (0, f64::MAX);
+            for count in 0..110 {
+                let picture = scenery.paint(number, number as f32 / 30.0);
+                let time = u64::from(number) * 33_333;
+                encoder.encode(image(picture), time, Base::Last).unwrap();
+                let result = next(&shelf);
+                assert_eq!(result.base == Base::Nothing, number == 0, "{number}");
+                assert_eq!(result.size, recipe.size);
+                let shown = decoder.decode(&result.data, Some(result.size));
+                let shown = shown.unwrap().unwrap();
+                assert_eq!(shown.size(), recipe.size);
+                assert_eq!(Scenery::read(&shown), Some(number), "{width}");
+                let mut tables = Tables::new(recipe.size, shown.colours());
+                let mut converter = Converter::default();
+                converter.take(image(picture), &mut tables).unwrap();
+                worst = quality(&shown, &tables).min(worst);
+                if count < 5 {
+                    largest = result.data.len().max(largest);
+                }
+                number += 1;
+            }
+            println!("{width}: {largest} bytes at most, {worst:.1} dB at least");
+            assert!(worst > 40.0, "{width}: {worst:.1} dB");
+        }
+        // Nobody has room for more than there was in the beginning.
+        let larger = Recipe {
+            size: Size::new(1920, 1080),
+            ..recipe(960, 30)
+        };
+        assert!(!encoder.adapt(larger).unwrap());
     }
 
     #[test]

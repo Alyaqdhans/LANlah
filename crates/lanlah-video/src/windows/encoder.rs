@@ -43,6 +43,7 @@ use super::{Free, flag, foundation, number, pack};
 use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 use crate::making::Maker;
+use crate::picture::Size;
 
 /// Pictures that can be with the encoder at the same time.
 const PICTURES: usize = 4;
@@ -128,6 +129,12 @@ impl Encode for Encoder {
         self.inner = Some(inner);
         self.desk = from_memory;
         result
+    }
+
+    fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
+        // With fewer pictures, every single one gets more bits, see below.
+        let known = self.recipe;
+        Ok(recipe.size == known.size && recipe.rate <= known.rate)
     }
 
     fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError> {
@@ -268,6 +275,7 @@ struct Exit {
     transform: IMFTransform,
     stream: u32,
     format: Format,
+    size: Size,
     header: Header,
     outlet: Outlet,
 }
@@ -334,6 +342,7 @@ impl Exit {
             base: if is_start { Base::Nothing } else { Base::Last },
             kept: [None; KEPT],
             time: (time / 10) as u64,
+            size: self.size,
         });
         Ok(())
     }
@@ -431,6 +440,7 @@ impl Inner {
             transform: transform.clone(),
             stream: output,
             format,
+            size: recipe.size,
             header: Header::new(
                 format,
                 if format == Format::Av1 {

@@ -35,6 +35,7 @@ use super::surface::Surface;
 use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 use crate::making::Maker;
+use crate::picture::Size;
 use crate::units::{add_marked, measured_units};
 
 /// Pictures that can be with the encoder at the same time.
@@ -109,6 +110,11 @@ impl Encode for Encoder {
         result
     }
 
+    fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
+        // The number of pictures is only what it expects.
+        Ok(recipe.size == self.recipe.size)
+    }
+
     fn set_budget(&mut self, bits: u32, _rate: f32) -> Result<(), VideoError> {
         // The system finds out from the times of the pictures how many there are.
         self.recipe.bits = bits;
@@ -122,6 +128,7 @@ impl Encode for Encoder {
 /// What becomes of encoded pictures.
 struct Exit {
     format: Format,
+    size: Size,
     outlet: Outlet,
     /// Pictures that are with the encoder.
     waiting: AtomicU32,
@@ -160,6 +167,7 @@ impl Inner {
         };
         let exit = Box::new(Exit {
             format,
+            size: recipe.size,
             outlet,
             waiting: AtomicU32::new(0),
             status: AtomicI32::new(0),
@@ -350,14 +358,14 @@ unsafe extern "C-unwind" fn finished(
         tracing::debug!("the encoder has left out a picture");
         return;
     };
-    match unpack(sample, exit.format) {
+    match unpack(sample, exit.format, exit.size) {
         Ok(encoded) => (exit.outlet)(encoded),
         Err(error) => tracing::warn!(%error, "an encoded picture is unusable"),
     }
 }
 
 /// Brings a picture into the form in which others expect it.
-fn unpack(sample: &CMSampleBuffer, format: Format) -> Result<Encoded, VideoError> {
+fn unpack(sample: &CMSampleBuffer, format: Format, size: Size) -> Result<Encoded, VideoError> {
     let missing = || VideoError::Broken("there is no picture".to_owned());
     // SAFETY: Plain calls about a sample that exists. The memory that is filled is as
     // long as it was said to be.
@@ -387,6 +395,7 @@ fn unpack(sample: &CMSampleBuffer, format: Format) -> Result<Encoded, VideoError
         base: if is_start { Base::Nothing } else { Base::Last },
         kept: [None; KEPT],
         time: time.value.max(0).cast_unsigned(),
+        size,
     })
 }
 
