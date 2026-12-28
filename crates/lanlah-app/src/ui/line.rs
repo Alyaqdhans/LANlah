@@ -19,6 +19,8 @@ pub(crate) struct Line {
     content: String,
     font: Font,
     text_size: f32,
+    /// The height, relative to the size of the text.
+    leading: f32,
     color: Option<Color>,
     align: Horizontal,
     width: Length,
@@ -33,6 +35,7 @@ impl Line {
             content: content.into(),
             font: SANS,
             text_size: size::BODY,
+            leading: 1.4,
             color: None,
             align: Horizontal::Left,
             width: Length::Shrink,
@@ -59,6 +62,12 @@ impl Line {
         self
     }
 
+    /// Changes the height, relative to the size of the text.
+    pub(super) fn leading(mut self, leading: f32) -> Self {
+        self.leading = leading;
+        self
+    }
+
     /// Changes the colour, which is inherited otherwise.
     pub(crate) fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
@@ -77,7 +86,7 @@ impl Line {
             content,
             bounds: Size::INFINITE,
             size: Pixels(self.text_size),
-            line_height: LineHeight::Relative(1.4),
+            line_height: LineHeight::Relative(self.leading),
             font: self.font,
             align_x: Alignment::Default,
             align_y: Vertical::Top,
@@ -119,8 +128,9 @@ impl Line {
     }
 }
 
+/// A line that was shaped, so that this happens only once.
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     content: String,
     /// The font and size, and whether all fonts were there.
     look: Option<(Font, f32, bool)>,
@@ -133,6 +143,50 @@ struct State {
 impl State {
     fn shown(&self) -> &Paragraph {
         self.short.as_ref().map_or(&self.full, |(_, short)| short)
+    }
+
+    /// Gets a line ready for so much room. Returns how much of that it takes.
+    pub(super) fn arrange(&mut self, line: &Line, available: f32) -> Size {
+        let look = Some((line.font, line.text_size, fonts::are_complete()));
+        if self.look != look || self.content != line.content {
+            // A line break would hide everything after it.
+            self.full = line.shape(&line.content.replace('\n', " "));
+            self.coverage = Coverage::of(self.full.buffer());
+            self.content.clone_from(&line.content);
+            self.look = look;
+            self.short = None;
+        }
+        if self.full.min_width() <= available + 0.5 {
+            self.short = None;
+        } else if self
+            .short
+            .as_ref()
+            .is_none_or(|(width, _)| (width - available).abs() > 0.5)
+        {
+            self.short = Some((available, line.shorten(available)));
+        }
+        self.shown().min_bounds()
+    }
+
+    pub(super) fn draw(
+        &self,
+        renderer: &mut Renderer,
+        room: Rectangle,
+        align: Horizontal,
+        color: Color,
+        clip: Rectangle,
+    ) {
+        if !self.coverage.is_enough() {
+            return;
+        }
+        let shown = self.shown();
+        let slack = room.width - shown.min_width();
+        let x = match align {
+            Horizontal::Left => room.x,
+            Horizontal::Center => room.x + slack / 2.0,
+            Horizontal::Right => room.x + slack,
+        };
+        renderer.fill_paragraph(shown, Point::new(x, room.y), color, clip);
     }
 }
 
@@ -156,27 +210,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
         limits: &layout::Limits,
     ) -> layout::Node {
         let state = tree.state.downcast_mut::<State>();
-        let look = Some((self.font, self.text_size, fonts::are_complete()));
-        if state.look != look || state.content != self.content {
-            // A line break would hide everything after it.
-            state.full = self.shape(&self.content.replace('\n', " "));
-            state.coverage = Coverage::of(state.full.buffer());
-            state.content.clone_from(&self.content);
-            state.look = look;
-            state.short = None;
-        }
-        let available = limits.max().width;
-        let natural = state.full.min_bounds();
-        if natural.width <= available + 0.5 {
-            state.short = None;
-        } else if state
-            .short
-            .as_ref()
-            .is_none_or(|(width, _)| (width - available).abs() > 0.5)
-        {
-            state.short = Some((available, self.shorten(available)));
-        }
-        let shown = state.shown().min_bounds();
+        let shown = state.arrange(self, limits.max().width);
         layout::Node::new(limits.resolve(self.width, Length::Shrink, shown))
     }
 
@@ -190,29 +224,48 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let color = self.color.unwrap_or(style.text_color);
         let state = tree.state.downcast_ref::<State>();
-        if !state.coverage.is_enough() {
-            return;
-        }
-        let bounds = layout.bounds();
-        let shown = state.shown();
-        let slack = bounds.width - shown.min_width();
-        let x = match self.align {
-            Horizontal::Left => bounds.x,
-            Horizontal::Center => bounds.x + slack / 2.0,
-            Horizontal::Right => bounds.x + slack,
-        };
-        renderer.fill_paragraph(
-            shown,
-            Point::new(x, bounds.y),
-            self.color.unwrap_or(style.text_color),
-            *viewport,
-        );
+        state.draw(renderer, layout.bounds(), self.align, color, *viewport);
     }
 }
 
 impl<'a, Message: 'a> From<Line> for Element<'a, Message, Theme, Renderer> {
     fn from(line: Line) -> Self {
         Self::new(line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_does_not_fit_ends_in_dots() {
+        fonts::install();
+        let mut state = State::default();
+        let mut shown = |line: &Line, width: f32| {
+            let size = state.arrange(line, width);
+            let text = state.shown().buffer().lines[0].text().to_owned();
+            (text, size.width)
+        };
+        for text in ["Write to Friday gaming", "اكتب إلى أصدقاء الجمعة"] {
+            let line = Line::new(text);
+            let (whole, width) = shown(&line, f32::INFINITY);
+            assert_eq!(whole, text);
+            let room = width * 0.7;
+            let (part, width) = shown(&line, room);
+            let start = part.strip_suffix('…').unwrap();
+            assert!(text.starts_with(start) && start.len() > 8, "{part}");
+            assert!(width <= room, "{part}: {width} of {room}");
+            assert_eq!(shown(&line, room * 2.0).0, text);
+        }
+        // The end of a name says what it is.
+        let line = Line::new("holiday in the mountains.jpeg").middle();
+        let (part, _) = shown(&line, 100.0);
+        assert!(
+            part.starts_with("hol") && part.ends_with("ins.jpeg"),
+            "{part}"
+        );
     }
 }

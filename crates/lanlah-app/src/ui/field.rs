@@ -21,10 +21,10 @@ use iced::advanced::graphics::text::{Raw, Renderer as _, to_attributes, to_color
 use iced::advanced::input_method::{self, InputMethod};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::mouse::click;
-use iced::advanced::text::Renderer as _;
 use iced::advanced::widget::operation::{Focusable, Operation};
 use iced::advanced::widget::{Id, Tree, Widget, tree};
-use iced::advanced::{Renderer as _, Shell, Text, mouse, renderer, text};
+use iced::advanced::{Renderer as _, Shell, mouse, renderer};
+use iced::alignment::Horizontal;
 use iced::keyboard::key::{Code, Named, Physical};
 use iced::keyboard::{self, Key, Modifiers};
 use iced::time::Instant;
@@ -35,6 +35,7 @@ use iced::{
 
 use super::fonts::{self, Coverage, slanted};
 use super::format::{self, Format, Rewrite};
+use super::line::{self, Line};
 use super::markup::{self, Ink, Role};
 use super::motion::{PRESS, Pace, Spring};
 use super::shaped::{self, Pointing, align, highlight, stretches, with_fonts};
@@ -1133,7 +1134,7 @@ struct State {
     /// How strong the line below is, from 0 to 1.
     strength: Option<Spring>,
     pace: Pace,
-    placeholder: text::paragraph::Plain<<Renderer as text::Renderer>::Paragraph>,
+    placeholder: line::State,
 }
 
 impl State {
@@ -1181,7 +1182,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
     fn layout(
         &mut self,
         tree: &mut Tree,
-        renderer: &Renderer,
+        _renderer: &Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
         let padding = self.frame.map_or(Padding::ZERO, |frame| frame.padding);
@@ -1195,17 +1196,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
         let line_height = inner.line_height();
 
         let state = tree.state.downcast_mut::<State>();
-        state.placeholder.update(Text {
-            content: &self.placeholder,
-            bounds: Size::INFINITE,
-            size: Pixels(self.text_size),
-            line_height: text::LineHeight::Absolute(Pixels(line_height)),
-            font: renderer.default_font(),
-            align_x: text::Alignment::Default,
-            align_y: iced::alignment::Vertical::Top,
-            shaping: text::Shaping::Advanced,
-            wrapping: text::Wrapping::None,
-        });
+        let placeholder = Line::new(self.placeholder.as_str());
+        let placeholder = placeholder.size(self.text_size).leading(LEADING);
+        state.placeholder.arrange(&placeholder, width);
 
         let tallest = line_height * f32::from(self.max_lines);
         // Somebody else may have decided on a height already.
@@ -1404,14 +1397,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
 
         renderer.with_layer(clip, |renderer| {
             if inner.is_empty() {
-                let slack = bounds.width - state.placeholder.min_width();
-                let start = if self.rtl { bounds.x + slack } else { bounds.x };
-                renderer.fill_paragraph(
-                    state.placeholder.raw(),
-                    Point::new(start, bounds.y),
-                    self.colors.placeholder,
-                    clip,
-                );
+                let align = if self.rtl {
+                    Horizontal::Right
+                } else {
+                    Horizontal::Left
+                };
+                let color = self.colors.placeholder;
+                state.placeholder.draw(renderer, bounds, align, color, clip);
             }
             let mut paint = |x: f32, y: f32, width: f32, height: f32, color: Color| {
                 renderer.fill_quad(
