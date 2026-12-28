@@ -230,6 +230,15 @@ def tour(walk, texts):
         # Looking for graphics adapters takes a while.
         walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
+        if page == "storage":
+            # Nobody says yes to that here.
+            walk.scroll(700, 400, -80)
+            walk.wait(700)
+            walk.click(-45, -203)
+            walk.wait()
+            walk.picture("leaving-for-good")
+            walk.key("Escape")
+            walk.wait()
     # Once the line has arrived, nothing happens here, so nothing may be drawn.
     walk.wait(1000)
     walk.say("count")

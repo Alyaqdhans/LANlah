@@ -972,6 +972,14 @@ phrases! {
         "تقرر كل مجموعة ذلك معًا، وإلى أن تفعل فالمدة سنة.";
     EveryConversation: "Every conversation", "كل محادثة";
     KeptFor: "{a}, kept {b}", "{a}، تُحفظ {b}";
+    RemoveAll: "Remove everything", "إزالة كل شيء";
+    RemoveAllHint: "Do this before you uninstall LANlah for good. Your ID, messages, settings and small files disappear from this computer. What you have downloaded stays.",
+        "افعل ذلك قبل إزالة LANlah نهائيًا. يختفي من هذا الجهاز معرّفك ورسائلك وإعداداتك والملفات الصغيرة، ويبقى ما نزّلته.";
+    RemoveAllTitle: "Remove everything from this computer?", "إزالة كل شيء من هذا الجهاز؟";
+    RemoveAllText: "Nobody can bring it back, and to others you will be somebody new. If you may come back one day, save all of it as a file first. LANlah closes after that. Your downloads stay in {a}.",
+        "لا يستطيع أحد استعادته، وستكون للآخرين شخصًا جديدًا. إن كنت قد تعود يومًا فاحفظ كل ذلك في ملف أولًا. بعد ذلك يُغلق LANlah، وتبقى تنزيلاتك في {a}.";
+    AllRemoved: "Everything is removed. You can uninstall LANlah now.", "أُزيل كل شيء. يمكنك الآن إزالة برنامج LANlah.";
+    NotAllRemoved: "Not everything could be removed", "لم يُزَل كل شيء";
     ClearEverything: "Clear everything", "مسح كل شيء";
     ClearEverythingHint: "All messages disappear from this computer. Others keep theirs.",
         "تختفي كل الرسائل من هذا الجهاز وتبقى لدى الآخرين.";

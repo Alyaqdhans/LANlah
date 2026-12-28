@@ -13,13 +13,18 @@ use lanlah_wire::file::{Cut, Listing, MAX_LISTING, hash_of};
 use lanlah_wire::id::{BlobHash, PartHash};
 use lanlah_wire::op::Timestamp;
 
+use crate::farewell::leave;
 use crate::files::write_atomically;
+use crate::luggage::insist;
 
 /// The longest name of a file that is kept here. Together with the folder, it is short
 /// enough for programs that cannot open long paths.
 const NAME: usize = 120;
 /// Folder with what is in all files that are cut into parts.
 const LISTINGS: &str = "listings";
+/// The least number of a folder. The data can lie where somebody has folders of their own, and
+/// those may be called `2024` or `cafe`.
+const LEAST: u64 = 1 << 44;
 
 /// What has to be known about a file to make sense of its listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +106,7 @@ impl Rack {
         // A clock that was turned back must not lead to a folder that exists.
         let folders = fs::read_dir(&root).into_iter().flatten().flatten();
         let numbers = folders.filter_map(|entry| number_of(&entry.file_name()));
-        let last = numbers.fold(Timestamp::now().as_raw(), u64::max);
+        let last = numbers.fold(Timestamp::now().as_raw().max(LEAST), u64::max);
         Self {
             root,
             last: Arc::new(AtomicU64::new(last)),
@@ -214,9 +219,39 @@ pub(crate) fn picked(holding: &Holding) -> Option<PartSet> {
     Some(postcard::from_bytes(&picked.files).unwrap_or_else(|_| PartSet::none(0)))
 }
 
+/// Removes everything that LANlah has kept in a folder, but nothing else that may be there.
+pub(crate) fn clear(root: &Path) -> io::Result<()> {
+    let list = |folder: &Path| match fs::read_dir(folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        entries => entries?.collect::<io::Result<Vec<_>>>(),
+    };
+    for entry in list(root)? {
+        let path = entry.path();
+        if number_of(&entry.file_name()).is_some() && path.is_dir() {
+            insist(|| fs::remove_dir_all(&path))?;
+        }
+    }
+    let listings = root.join(LISTINGS);
+    for entry in list(&listings)? {
+        // Those that were not written completely have an ending.
+        let path = entry.path();
+        let hash = path
+            .file_stem()
+            .and_then(OsStr::to_str)
+            .map(str::parse::<BlobHash>);
+        if matches!(hash, Some(Ok(_))) {
+            insist(|| fs::remove_file(&path))?;
+        }
+    }
+    leave(&listings)?;
+    leave(root)
+}
+
 /// The number of a folder, unless it is called something else.
 fn number_of(name: &OsStr) -> Option<u64> {
-    u64::from_str_radix(name.to_str()?, 16).ok()
+    let name = name.to_str()?;
+    let number = u64::from_str_radix(name, 16).ok()?;
+    (number >= LEAST && name == format!("{number:x}")).then_some(number)
 }
 
 /// Copies whatever is there of something to another place, and makes sure that every part of
@@ -264,6 +299,11 @@ mod tests {
         }
         let own = home.path().join("mine.txt");
         fs::write(&own, "x").unwrap();
+        let folders = ["2024", "cafe", "00001a2b3c4d5e6f", "1A2B3C4D5E6F7"];
+        let folders = folders.map(|name| home.path().join("files").join(name));
+        for folder in &folders {
+            fs::create_dir(folder).unwrap();
+        }
         for path in [
             own.clone(),
             home.path().join("files/mine.txt"),
@@ -285,6 +325,7 @@ mod tests {
         assert!(new.parent().unwrap().exists());
         let is_there: Vec<bool> = kept.iter().map(|path| path.exists()).collect();
         assert_eq!(is_there, [false, false, true]);
+        assert!(folders.iter().all(|folder| folder.exists()));
     }
 
     #[test]

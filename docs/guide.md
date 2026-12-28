@@ -21,6 +21,7 @@
 - [Your data](#your-data)
 - [On another computer](#on-another-computer)
 - [New versions](#new-versions)
+- [Removing LANlah](#removing-lanlah)
 - [When something does not work](#when-something-does-not-work)
 
 ## The line
@@ -455,7 +456,22 @@ If you want to know earlier, switch on **Ask GitHub once a day**. It is off at f
 
 **To update,** install the new version over the old one. On Windows, a LANlah that runs ends for that and comes back as it was, with its window or without it. On macOS and Linux, quit it first. Everything you have stays. Everybody can do that whenever they like, because different versions understand each other.
 
-**To remove LANlah,** uninstall it like any other program. Everything it has kept for you stays in [its folders](#your-data), in case you come back. If that should be gone as well, delete these folders afterwards. On macOS and Linux, switch off **Start together with the computer** before.
+## Removing LANlah
+
+Uninstall it like any other program. What it has kept for you stays in [its folders](#your-data), in case you come back.
+
+**If all of that should go as well,** press **Remove** at the end of **Settings → Storage** before you uninstall it. Your ID, your messages, your settings and small files disappear from your computer, LANlah closes, and the system does not start it any more. What you have downloaded stays. Nobody can bring back the rest, so save it [as a file](#on-another-computer) first if you may come back one day.
+
+| System | How to uninstall it |
+|---|---|
+| Windows, with the setup | **Settings → Apps → Installed apps**. It asks whether everything should go, so you do not need the button |
+| Windows, with the MSI package | The same place. It does not ask, but `msiexec /x <package> REMOVEDATA=1` removes everything |
+| macOS | Pull LANlah from **Applications** to the trash |
+| Linux | `sudo apt remove lanlah` or `sudo dnf remove lanlah`. An AppImage is a single file that you can delete |
+
+**In scripts,** `lanlah --remove-data` does the same as the button, without asking. A LANlah that is running quits first. The uninstaller of the setup is `unins000.exe`: with `/VERYSILENT` it does not ask anything, and with `/VERYSILENT /REMOVEDATA` everything goes.
+
+None of this needs a restart. Everybody who uses the same computer with an account of their own has data of their own, and that stays until they remove it.
 
 ## When something does not work
 

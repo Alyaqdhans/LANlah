@@ -30,7 +30,7 @@ pub use crate::curfew::{Curfew, come_back};
 pub use crate::daylight::daylight;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
-pub use crate::door::{Door, Knock, knock};
+pub use crate::door::{Door, Knock, ask_to_quit, knock};
 pub use crate::load::Load;
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
 pub use crate::placement::Placement;

@@ -32,9 +32,9 @@ const SETTINGS: &str = "settings.toml";
 const HISTORY: &str = "history.db";
 /// Says that everything in the folder should take its place, and which folder is for what is
 /// there now. Nobody needs that if it is empty.
-const READY: &str = "ready";
+pub(crate) const READY: &str = "ready";
 /// What such a folder is called.
-const BEFORE: &str = "before";
+pub(crate) const BEFORE: &str = "before";
 /// Bytes of the key and the settings at most.
 const SMALL: u64 = 1 << 20;
 /// How often a file is moved when something else is just looking at it, and the pause between.
@@ -85,7 +85,7 @@ impl Drop for Scrap {
 }
 
 /// The same path with something behind the name.
-fn beside(path: &Path, ending: &str) -> PathBuf {
+pub(crate) fn beside(path: &Path, ending: &str) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(ending);
     path.with_file_name(name)
@@ -288,7 +288,7 @@ pub fn move_in(paths: &Paths) -> io::Result<bool> {
 
 /// Does something with a file, again if something else is just looking at it. Programs that
 /// look for viruses do that with everything new.
-fn insist(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn insist(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
     let mut tries = 1;
     loop {
         match work() {

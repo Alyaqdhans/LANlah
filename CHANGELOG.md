@@ -19,6 +19,7 @@ More people at once.
 - **Films and calm games stay large on weak connections.** A show gets smaller only when what it shows really needs more than there is. Before, everything was treated like the wildest game
 - A file next to a show that people hand to each other does not stand still for seconds any more
 - **Take only what you need from a folder.** Look inside before anything is downloaded, search in it, choose single files or whole folders, and see how large they are altogether. More can come later. The list stays quick, also with a million files in it
+- **Leave without a trace.** **Settings, Storage** can remove everything that LANlah has kept on your computer, and the setup for Windows asks whether it should. Your downloads stay, and nobody has to restart anything. `lanlah --remove-data` does the same for scripts
 - **Files that you put into a folder stay yours.** When one with the same name arrives, yours gets a number
 - **Shows are quicker.** The graphics adapter of a laptop encodes a picture in 8 to 13 ms, where it took 20 to 40
 - A screen that is connected to a second graphics card is encoded by the first one if that card refuses to do it. That used to be left to the processor

@@ -109,6 +109,8 @@ pub(crate) enum Question {
     RemoveMember(ConversationId, PeerId),
     /// Remove everything that LANlah keeps by itself.
     RemoveFiles,
+    /// Remove everything that LANlah has on this computer, because the user leaves for good.
+    RemoveEverything,
     /// Open something that came from somebody else and is a program.
     OpenProgram(AttachmentId),
     /// The same for a file in the folder that the user looks into, by its place.
@@ -160,6 +162,11 @@ impl Question {
                 Phrase::RemoveFilesTitle,
                 Phrase::RemoveFilesText,
                 Phrase::Remove,
+            ),
+            Self::RemoveEverything => (
+                Phrase::RemoveAllTitle,
+                Phrase::RemoveAllText,
+                Phrase::RemoveAll,
             ),
             Self::OpenProgram(_) | Self::OpenProgramInside(_) => (
                 Phrase::OpenProgramTitle,
@@ -302,6 +309,7 @@ impl Question {
             | Self::ForgetEverywhere(_)
             | Self::Block(_)
             | Self::FetchAnyway { .. }
+            | Self::RemoveEverything
             | Self::OpenProgram(_)
             | Self::OpenProgramInside(_) => None,
         }

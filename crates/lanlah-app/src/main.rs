@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use iced::{Pixels, Size, window};
-use lanlah_desktop::Curfew;
+use lanlah_desktop::{Autostart, Curfew};
 use lanlah_engine::load_settings;
 use lanlah_engine::{Bell, Engine, Event, Lock, Paths, StartError, Surroundings, VERSION};
 use mimalloc::MiMalloc;
@@ -36,6 +36,8 @@ static GLOBAL: MiMalloc = MiMalloc;
 
 /// How long a restarted client waits for the previous one to finish.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// The same for whoever is going to remove everything.
+const MORE_PATIENCE: Duration = Duration::from_secs(30);
 /// The smallest window everything still fits into.
 const SMALLEST: Size = Size::new(420.0, 480.0);
 
@@ -48,14 +50,12 @@ fn main() -> ExitCode {
                 Err(error) => answer(&error.to_string(), ExitCode::FAILURE),
             };
         }
+        Ok(Request::RemoveData(options)) => return remove_data(&options),
         Ok(Request::Version) => return answer(&format!("lanlah {VERSION}"), ExitCode::SUCCESS),
         Ok(Request::Help) => return answer(HELP, ExitCode::SUCCESS),
         Err(error) => return answer(&format!("{error}\n\n{HELP}"), ExitCode::from(2)),
     };
-    let paths = match &options.data {
-        Some(folder) => Some(Paths::within(folder)),
-        None => Paths::system(),
-    };
+    let paths = options.paths();
     let result = match paths.clone() {
         Some(paths) => run(options, paths),
         None => Err(StartError::NoHome.into()),
@@ -68,9 +68,70 @@ fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// Removes everything that LANlah has kept, and says how that went.
+fn remove_data(options: &Options) -> ExitCode {
+    let paths = options.paths();
+    // Nobody knows the language of the user any more after that.
+    let lang = language(paths.as_ref());
+    let result = match &paths {
+        Some(paths) => leave(options, paths),
+        None => Err(StartError::NoHome.into()),
+    };
+    // Whoever has pressed a button does not read what a program prints.
+    match result {
+        Ok(()) if options.follows => {
+            tell(rfd::MessageLevel::Info, Phrase::AllRemoved.get(lang));
+            ExitCode::SUCCESS
+        }
+        Err(error) if options.follows => {
+            let title = Phrase::NotAllRemoved.get(lang);
+            tell(rfd::MessageLevel::Error, &format!("{title}\n\n{error:#}"));
+            ExitCode::FAILURE
+        }
+        Ok(()) => answer(
+            "Everything that LANlah has kept is removed.",
+            ExitCode::SUCCESS,
+        ),
+        Err(error) => {
+            let text = format!("Not everything could be removed: {error:#}");
+            answer(&text, ExitCode::FAILURE)
+        }
+    }
+}
+
+fn leave(options: &Options, paths: &Paths) -> anyhow::Result<()> {
+    if options.data.is_none() {
+        lanlah_desktop::unregister()?;
+    } else {
+        // The system may know another copy, with other data.
+        for is_hidden in [true, false] {
+            Autostart::new(options.at_start(is_hidden))?.revoke()?;
+        }
+    }
+    if !paths.data().exists() && !paths.settings().exists() {
+        return Ok(());
+    }
+    let lock = match Lock::claim(paths) {
+        Err(StartError::AlreadyRunning) => {
+            if !options.follows {
+                let asked = lanlah_desktop::ask_to_quit(paths.data());
+                asked.context("LANlah is still running, and does not hear that it should quit")?;
+            }
+            claim(paths, MORE_PATIENCE)?
+        }
+        lock => lock?,
+    };
+    lanlah_engine::remove_everything(paths, lock).context("something is still in use")
+}
+
 fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     let begun = Instant::now();
-    let lock = match claim(&paths, options.follows) {
+    let patience = if options.follows {
+        PATIENCE
+    } else {
+        Duration::ZERO
+    };
+    let lock = match claim(&paths, patience) {
         // The user was faster than the system.
         Err(StartError::AlreadyRunning) if options.is_hidden => return Ok(()),
         // Whoever starts it once more wants to see its window.
@@ -151,11 +212,11 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
 
 /// Claims the data folder. After a restart, the previous client may still be
 /// saying goodbye.
-fn claim(paths: &Paths, follows: bool) -> Result<Lock, StartError> {
+fn claim(paths: &Paths, patience: Duration) -> Result<Lock, StartError> {
     let start = Instant::now();
     loop {
         match Lock::claim(paths) {
-            Err(StartError::AlreadyRunning) if follows && start.elapsed() < PATIENCE => {
+            Err(StartError::AlreadyRunning) if start.elapsed() < patience => {
                 std::thread::sleep(Duration::from_millis(100));
             }
             result => return result,
@@ -198,28 +259,29 @@ fn answer(text: &str, code: ExitCode) -> ExitCode {
     code
 }
 
+/// The language that the user has chosen.
+fn language(paths: Option<&Paths>) -> Lang {
+    let settings = paths.map(load_settings).unwrap_or_default();
+    Lang::resolve(settings.appearance.language)
+}
+
 /// Tells the user why there is no window.
 fn complain(error: &anyhow::Error, paths: Option<&Paths>) {
-    let lang = Lang::resolve(
-        paths
-            .map(load_settings)
-            .unwrap_or_default()
-            .appearance
-            .language,
-    );
-    let is_running = matches!(error.downcast_ref(), Some(StartError::AlreadyRunning));
-    let (title, text) = if is_running {
-        (Phrase::AlreadyRunning.get(lang), String::new())
-    } else {
-        (Phrase::CannotStart.get(lang), format!("{error:#}"))
-    };
-    rfd::MessageDialog::new()
-        .set_level(if is_running {
-            rfd::MessageLevel::Info
-        } else {
-            rfd::MessageLevel::Error
-        })
-        .set_title("LANlah")
-        .set_description(format!("{title}\n\n{text}").trim())
-        .show();
+    let lang = language(paths);
+    if matches!(error.downcast_ref(), Some(StartError::AlreadyRunning)) {
+        return tell(rfd::MessageLevel::Info, Phrase::AlreadyRunning.get(lang));
+    }
+    let title = Phrase::CannotStart.get(lang);
+    tell(rfd::MessageLevel::Error, &format!("{title}\n\n{error:#}"));
+}
+
+/// Says something without a window.
+fn tell(level: rfd::MessageLevel, text: &str) {
+    if cfg!(feature = "remote") {
+        // Tests stay out of the way of whoever is using the computer.
+        let _ = answer(text, ExitCode::SUCCESS);
+        return;
+    }
+    let dialog = rfd::MessageDialog::new().set_level(level);
+    dialog.set_title("LANlah").set_description(text).show();
 }

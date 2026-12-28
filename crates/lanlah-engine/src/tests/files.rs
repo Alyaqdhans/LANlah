@@ -747,6 +747,46 @@ fn what_an_older_version_did_not_fetch_comes_after_the_update() {
     assert_eq!(fs::read(here).unwrap(), content);
 }
 
+#[test]
+fn whoever_leaves_for_good_keeps_what_has_arrived() {
+    let clients = ["Alice", "Bob"].map(|name| {
+        Client::with(name, |settings| {
+            settings.files.large = 2;
+            if name == "Bob" {
+                settings.files.download = 16;
+            }
+        })
+    });
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let small = write(desk.path(), "map.png", &noise(1, 200_000));
+    let song = write(desk.path(), "song.flac", &noise(2, 2_200_000));
+    let film = write(desk.path(), "film.mkv", &noise(3, 30_000_000));
+    let message = alice.share(chat, &[&small, &song, &film]);
+    let of = |position| AttachmentId { message, position };
+    bob.receives_files();
+    bob.keeps(&["map.png"]);
+    bob.fetch(of(1));
+    let (song, _) = bob.gets(of(1));
+    bob.fetch(of(2));
+    bob.file(of(2), |info| match info.state {
+        FileState::Arriving(way) => way.done > 2_000_000,
+        _ => false,
+    });
+    bob.engine.take().unwrap().quit();
+
+    let paths = Paths::within(bob.home.path());
+    let unfinished = song.with_file_name("film.mkv.part");
+    assert!(unfinished.exists() && paths.history().exists());
+    crate::remove_everything(&paths, crate::Lock::claim(&paths).unwrap()).unwrap();
+    assert!(!unfinished.exists(), "nobody can go on with that");
+    assert_eq!(fs::read(&song).unwrap(), noise(2, 2_200_000));
+    fs::remove_dir_all(song.parent().unwrap()).unwrap();
+    let left = fs::read_dir(bob.home.path()).unwrap();
+    let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
 /// `cargo test --profile fast -p lanlah-engine speed_between -- --ignored --show-output`, with
 /// the size in megabytes in `SIZE`.
 #[test]

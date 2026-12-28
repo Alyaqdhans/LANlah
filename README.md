@@ -603,6 +603,8 @@ lanlah --data <folder>       Keep everything in this folder. Several copies can 
 lanlah --hidden              Do not open the window
 lanlah --unregister          Take back everything LANlah has told the system, for
                              example that it starts together with the computer
+lanlah --remove-data         The same, and remove everything it has kept: your ID,
+                             messages, settings and small files. Nobody asks first
 lanlah --version             Print the version
 lanlah --help                Print all options
 ```
@@ -619,6 +621,8 @@ lanlah --help                Print all options
 | Linux | `~/.local/share/lanlah` | `~/.config/lanlah` |
 
 `identity.key` is who you are, so do not give it to anybody. To be the same person on another computer, use **Settings → You → Save as a file**.
+
+All of this stays when you uninstall LANlah. **Settings → Storage → Remove everything** removes it, and so does the setup for Windows if you tell it to. [More about that](docs/guide.md#removing-lanlah)
 
 </details>
 

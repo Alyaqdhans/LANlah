@@ -10,7 +10,7 @@ mod handing;
 mod haul;
 mod ledger;
 mod plan;
-mod rack;
+pub(crate) mod rack;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -694,24 +694,7 @@ impl Depot {
         self.trimming.insert(hash);
         let (rack, reports) = (self.rack.clone(), self.reports.clone());
         spawn_blocking(move || {
-            let end = rack.open(&holding).map_or(End::Dropped, |stock| {
-                let nothing = PartSet::none(stock.listing().files.len() as u64);
-                if let Err(error) = stock.choose(Some(&nothing)) {
-                    tracing::warn!(%error, "a folder could not be tidied up");
-                }
-                match Settled::of(&stock, picked(&holding)) {
-                    Some(left) if left.files.count() > 0 => End::Settled(left.into()),
-                    Some(_) => {
-                        stock.discard();
-                        End::Dropped
-                    }
-                    None => End::Done(stock.root()),
-                }
-            });
-            if matches!(end, End::Dropped) {
-                discard(&rack, &holding);
-            }
-            drop(reports.send(Report::Trimmed(hash, end)));
+            drop(reports.send(Report::Trimmed(hash, trim(&rack, &holding))));
         });
     }
 
@@ -1017,6 +1000,32 @@ fn picture(path: &Path, size: u64) -> Option<Media> {
         height,
         preview: Glimpse { blur }.encode(),
     })
+}
+
+/// Removes everything of a folder that is not complete, and all of anything else.
+pub(crate) fn trim(rack: &Rack, holding: &Holding) -> End {
+    let end = rack.open(holding).map_or(End::Dropped, |stock| {
+        if !holding.is_folder {
+            stock.discard();
+            return End::Dropped;
+        }
+        let nothing = PartSet::none(stock.listing().files.len() as u64);
+        if let Err(error) = stock.choose(Some(&nothing)) {
+            tracing::warn!(%error, "a folder could not be tidied up");
+        }
+        match Settled::of(&stock, picked(holding)) {
+            Some(left) if left.files.count() > 0 => End::Settled(left.into()),
+            Some(_) => {
+                stock.discard();
+                End::Dropped
+            }
+            None => End::Done(stock.root()),
+        }
+    });
+    if matches!(end, End::Dropped) {
+        discard(rack, holding);
+    }
+    end
 }
 
 fn discard(rack: &Rack, holding: &Holding) {

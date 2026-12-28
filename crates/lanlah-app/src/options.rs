@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use lanlah_engine::Paths;
 use lexopt::prelude::*;
 
 /// What `--help` prints.
@@ -19,6 +20,10 @@ Options:
   --unregister          Take back that LANlah starts together with the computer, and
                         everything else that it has told the system. Uninstallers
                         do that.
+  --remove-data         The same, and remove everything that LANlah has kept here: who
+                        you are, your messages, your settings and small files. What
+                        you have downloaded stays. A LANlah that is running quits
+                        first. Nobody asks whether you are sure.
   --screenshot <file>   Take a picture of the window (PPM) shortly after the
                         start and quit.
   --version             Print the version.
@@ -31,7 +36,7 @@ pub(crate) struct Options {
     pub(crate) data: Option<PathBuf>,
     /// Where to put a picture of the window.
     pub(crate) screenshot: Option<PathBuf>,
-    /// Another client is just about to quit; wait for it.
+    /// Another client is just about to quit, so wait for it.
     pub(crate) follows: bool,
     /// The window does not open at first.
     pub(crate) is_hidden: bool,
@@ -44,6 +49,8 @@ pub(crate) enum Request {
     Run(Options),
     /// Take back everything that was told to the system.
     Unregister,
+    /// Remove everything that was kept as well.
+    RemoveData(Options),
     /// Print the version.
     Version,
     /// Print how to use the command line.
@@ -56,6 +63,7 @@ impl Request {
         arguments: impl IntoIterator<Item = impl Into<OsString>>,
     ) -> Result<Self, lexopt::Error> {
         let mut options = Options::default();
+        let mut is_over = false;
         let mut parser = lexopt::Parser::from_args(arguments);
         while let Some(argument) = parser.next()? {
             match argument {
@@ -64,34 +72,52 @@ impl Request {
                 Long("follow") => options.follows = true,
                 Long("hidden") => options.is_hidden = true,
                 Long("unregister") => return Ok(Self::Unregister),
+                Long("remove-data") => is_over = true,
                 Short('V') | Long("version") => return Ok(Self::Version),
                 Short('h') | Long("help") => return Ok(Self::Help),
                 other => return Err(other.unexpected()),
             }
         }
-        Ok(Self::Run(options))
+        Ok(if is_over {
+            Self::RemoveData(options)
+        } else {
+            Self::Run(options)
+        })
     }
 }
 
 impl Options {
+    /// The folders that everything is kept in, unless nobody knows where they are.
+    pub(crate) fn paths(&self) -> Option<Paths> {
+        match &self.data {
+            Some(folder) => Some(Paths::within(folder)),
+            None => Paths::system(),
+        }
+    }
+
     /// The arguments that start the application again just like this.
     pub(crate) fn again(&self) -> Vec<OsString> {
-        self.with("--follow", true)
+        self.with(&["--follow"])
+    }
+
+    /// The arguments that remove everything as soon as this one has quit.
+    pub(crate) fn afterwards(&self) -> Vec<OsString> {
+        self.with(&["--remove-data", "--follow"])
     }
 
     /// The arguments with which the system starts it, for example together with the computer.
     pub(crate) fn at_start(&self, is_hidden: bool) -> Vec<OsString> {
-        self.with("--hidden", is_hidden)
+        self.with(if is_hidden { &["--hidden"] } else { &[] })
     }
 
-    fn with(&self, option: &str, is_wanted: bool) -> Vec<OsString> {
-        let option = is_wanted.then(|| option.into());
+    fn with(&self, options: &[&str]) -> Vec<OsString> {
+        let options = options.iter().map(Into::into);
         let data = self.data.iter().flat_map(|folder| {
             // The system may start it somewhere else.
             let folder = std::path::absolute(folder).unwrap_or_else(|_| folder.clone());
             ["--data".into(), folder.into()]
         });
-        option.into_iter().chain(data).collect()
+        options.chain(data).collect()
     }
 }
 
@@ -128,5 +154,22 @@ mod tests {
         assert_eq!(Request::parse(["--help"]).ok(), Some(Request::Help));
         let unregister = Request::parse(["--unregister"]).ok();
         assert_eq!(unregister, Some(Request::Unregister));
+    }
+
+    #[test]
+    fn everything_is_only_removed_from_the_right_folder() {
+        let Ok(Request::RemoveData(options)) = Request::parse(["--remove-data"]) else {
+            panic!("these arguments are fine");
+        };
+        assert_eq!(options, Options::default());
+        let own = Options {
+            data: Some("some folder".into()),
+            ..Options::default()
+        };
+        let Ok(Request::RemoveData(options)) = Request::parse(own.afterwards()) else {
+            panic!("the application has to understand itself");
+        };
+        assert_eq!(options.data, std::path::absolute("some folder").ok());
+        assert!(options.follows);
     }
 }

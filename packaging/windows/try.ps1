@@ -24,9 +24,9 @@ function Invoke-Installer([string] $File, [string] $Arguments) {
     $installer.ExitCode
 }
 
-function Invoke-Msi([string] $Action, [string] $File) {
+function Invoke-Msi([string] $Action, [string] $File, [string] $More) {
     $log = Join-Path ([IO.Path]::GetTempPath()) 'lanlah-msi.txt'
-    $code = Invoke-Installer msiexec "/$Action `"$File`" /qn /norestart /l*v `"$log`""
+    $code = Invoke-Installer msiexec "/$Action `"$File`" /qn /norestart /l*v `"$log`" $More"
     # The reason of a failure is above the first line with "value 3".
     if ($code) { Select-String 'value 3\.' $log -Context 12, 0 | Select-Object -First 1 | Out-Host }
     $code
@@ -95,6 +95,27 @@ function Assert-Back($Process) {
     $process
 }
 
+# What LANlah keeps for somebody who has used it for a while, where it usually is, and something
+# that they have downloaded with it.
+$kept = "$env:LOCALAPPDATA\LANlah\data\history.db", "$env:LOCALAPPDATA\LANlah\data\identity.key",
+    "$env:LOCALAPPDATA\LANlah\data\files\19b64f1a2c0000\map.png", "$env:APPDATA\LANlah\config\settings.toml"
+$download = "$HOME\Downloads\LANlah\film.mkv"
+
+function New-Data {
+    $kept + $download | ForEach-Object { $null = New-Item -Force -ItemType File $_ }
+}
+
+function Assert-Data([bool] $Stays) {
+    $there = @($kept | Where-Object { Test-Path $_ })
+    Assert-That (Test-Path $download) 'a download is gone'
+    if ($Stays) {
+        Assert-That ($there.Count -eq $kept.Count) "only this is still there: $there"
+    } else {
+        $folders = "$env:LOCALAPPDATA\LANlah", "$env:APPDATA\LANlah" | Where-Object { Test-Path $_ }
+        Assert-That (-not $folders) "this is still there: $folders"
+    }
+}
+
 # Nothing waits for the next start of the computer, and Windows has forgotten LANlah.
 function Assert-Gone([string] $Folder) {
     $left = @(Get-Entry) + @($Folder, $notices | Where-Object { Test-Path $_ })
@@ -124,9 +145,15 @@ Assert-That ((Invoke-Msi i $msis[0]) -ne 0) 'a newer version was replaced by an 
 $code = Invoke-Installer $setups[1] '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER'
 Assert-That ($code -ne 0) 'the setup has installed it a second time'
 Assert-Installed ($Version -replace '-.*') $folder
+New-Data
 Assert-That ((Invoke-Msi x $msis[1]) -eq 0) 'it cannot be removed'
 Assert-Ended $process
 Assert-Gone $folder
+Assert-Data $true
+Assert-That ((Invoke-Msi i $msis[1]) -eq 0) 'it cannot be installed again'
+Assert-That ((Invoke-Msi x $msis[1] 'REMOVEDATA=1') -eq 0) 'it cannot be removed with everything'
+Assert-Gone $folder
+Assert-Data $false
 $left = @($shortcut | Where-Object { Test-Path $_ }) + @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
 Assert-That (-not $left) "this is still there: $left"
 
@@ -141,11 +168,16 @@ $process = Assert-Back $process
 Assert-Installed $Version $folder
 Assert-That ((Invoke-Msi i $msis[1]) -ne 0) 'the MSI package has installed it a second time'
 Assert-Installed $Version $folder
-Invoke-Installer "$folder\unins000.exe" /VERYSILENT | Out-Null
-Assert-Ended $process
-# The uninstaller removes itself a moment later.
-for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
-Assert-Gone $folder
+New-Data
+foreach ($option in '', ' /REMOVEDATA') {
+    if ($option) { Assert-That ((Invoke-Installer $setups[1] $quietly) -eq 0) 'it cannot be installed again' }
+    Invoke-Installer "$folder\unins000.exe" "/VERYSILENT$option" | Out-Null
+    Assert-Ended $process
+    # The uninstaller removes itself a moment later.
+    for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
+    Assert-Gone $folder
+    Assert-Data (-not $option)
+}
 
 Remove-Item -Recurse -Force $older
 'Everything was installed, updated and removed.'

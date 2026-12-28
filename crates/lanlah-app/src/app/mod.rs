@@ -762,7 +762,11 @@ impl App {
                 };
                 Task::batch([self.handle_window(id, event), dyed])
             }
-            Message::Knocked(knock) => self.raise(knock.token),
+            Message::Knocked(Knock::Show(token)) => self.raise(token),
+            Message::Knocked(Knock::Quit) => {
+                tracing::info!("somebody needs the data");
+                self.make_way()
+            }
             Message::Touched(touch) => self.handle_touch(touch),
             Message::Announce(conversation) => {
                 self.announce_news(conversation);
@@ -1240,6 +1244,30 @@ impl App {
         }
         self.lock = None;
         self.remember_window().chain(iced::exit())
+    }
+
+    /// Quits because somebody else is waiting for the data. Nothing is written any more, and the
+    /// lock is only given up at the very end.
+    fn make_way(&mut self) -> Task<Message> {
+        if let Some(engine) = self.engine.take() {
+            engine.quit();
+        }
+        iced::exit()
+    }
+
+    /// The user leaves for good. Another copy of this program removes everything, because this
+    /// one still uses it.
+    fn leave_for_good(&mut self) -> Task<Message> {
+        let started = std::env::current_exe().and_then(|program| {
+            std::process::Command::new(program)
+                .args(self.options.afterwards())
+                .spawn()
+        });
+        if let Err(error) = started {
+            tracing::error!(%error, "nobody is there to remove everything");
+            return self.toast(Tone::Bad, self.ui.say(Phrase::NotAllRemoved));
+        }
+        self.make_way()
     }
 
     fn restart(&mut self) -> Task<Message> {
@@ -1854,6 +1882,7 @@ impl App {
                         task = self.handle_inside(inside::Action::OpenProgram(place));
                     }
                     Question::FetchAnyway { of, .. } => self.fetch_anyway(of),
+                    Question::RemoveEverything => return self.leave_for_good(),
                     Question::ForgetEverywhere(keep) => self.keep_all(keep),
                     Question::ClearEverything => {
                         for conversation in self.chats.keys() {
@@ -2053,7 +2082,7 @@ fn batches(
     })
 }
 
-/// Everybody who knocks because they want to see the window.
+/// Everybody who knocks, because they want to see the window or need the data.
 fn knocks(folder: PathBuf) -> impl stream::Stream<Item = Knock> {
     stream::unfold(None, move |door| {
         let folder = folder.clone();

@@ -607,7 +607,7 @@ gh attestation verify <file> --repo Alyaqdhans/LANlah
 <details>
 <summary><b>من سطر الأوامر</b></summary>
 
-يحفظ `lanlah --data` متبوعًا باسم مجلد كل شيء في ذلك المجلد، فيمكن تشغيل عدة نسخ جنبًا إلى جنب لكل منها مجلده. ويبدأ `lanlah --hidden` دون نافذة. ويسحب `lanlah --unregister` كل ما أخبر به النظام، مثل أن يبدأ مع تشغيل الجهاز. ويطبع `lanlah --version` رقم الإصدار، و`lanlah --help` كل الخيارات.
+يحفظ `lanlah --data` متبوعًا باسم مجلد كل شيء في ذلك المجلد، فيمكن تشغيل عدة نسخ جنبًا إلى جنب لكل منها مجلده. ويبدأ `lanlah --hidden` دون نافذة. ويسحب `lanlah --unregister` كل ما أخبر به النظام، مثل أن يبدأ مع تشغيل الجهاز. ويفعل `lanlah --remove-data` ذلك ويزيل أيضًا كل ما احتفظ به: معرّفك ورسائلك وإعداداتك والملفات الصغيرة، ودون أن يسأل. ويطبع `lanlah --version` رقم الإصدار، و`lanlah --help` كل الخيارات.
 
 </details>
 
@@ -621,6 +621,8 @@ gh attestation verify <file> --repo Alyaqdhans/LANlah
 | Linux | `~/.local/share/lanlah` | `~/.config/lanlah` |
 
 الملف `identity.key` هو أنت، فلا تعطه لأحد. ولتبقى الشخص نفسه على جهاز آخر استخدم **حفظ في ملف** في صفحة «أنت» من الإعدادات.
+
+يبقى كل ذلك بعد إزالة البرنامج. ولإزالته أيضًا استخدم **إزالة كل شيء** في آخر صفحة «التخزين» من الإعدادات، ويعرض برنامج الإزالة في Windows ذلك أيضًا. [المزيد عن ذلك](docs/guide.md#removing-lanlah)
 
 </details>
 

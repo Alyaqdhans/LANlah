@@ -156,10 +156,21 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                     let (taken, most) = (i18n::bytes(*taken), i18n::bytes(*most));
                     i18n::tell(ui.lang, text, &taken, &most)
                 }
+                Question::RemoveEverything => {
+                    let folder = app.downloads().display().to_string();
+                    i18n::tell(ui.lang, text, &folder, "")
+                }
                 _ => ui.say(text).to_owned(),
             };
             let text = ui.paragraph(text, size::BODY, ui.colors.muted);
-            (title, body.push(inset(text)), submit)
+            let mut body = body.push(inset(text));
+            if *question == Question::RemoveEverything {
+                let save = Message::Moving(moving::Action::Pack);
+                let save = word(ui, ui.say(Phrase::TakeAlong), Some(save));
+                let save = container(save).width(Fill).align_x(ui.start());
+                body = body.push(Space::new().height(6.0)).push(inset(save));
+            }
+            (title, body, submit)
         }
     };
 

@@ -92,6 +92,19 @@ impl Autostart {
         }
         self.set(false)
     }
+
+    /// The same if it was switched on with exactly these arguments. Several copies can keep
+    /// their data in different places, and only one of them starts together with the computer.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the system does not allow it.
+    pub fn revoke(&self) -> io::Result<()> {
+        if self.place.content() == Some(system::written(&self.program, &self.arguments)) {
+            return self.set(false);
+        }
+        Ok(())
+    }
 }
 
 /// The text between the first two quotation marks, or up to the first space without any.
@@ -151,6 +164,14 @@ mod system {
         arguments.collect::<Vec<_>>().join(" ")
     }
 
+    /// How a program with its arguments is written down there.
+    pub(super) fn written(program: &Path, arguments: &[OsString]) -> String {
+        // The path is always in quotation marks. Otherwise, Windows would try
+        // `C:\Program.exe` first.
+        let text = format!("\"{}\" {}", program.display(), command(arguments));
+        text.trim_end().to_owned()
+    }
+
     impl Place {
         #[expect(clippy::unnecessary_wraps, reason = "it can fail elsewhere")]
         pub(super) fn usual() -> io::Result<Self> {
@@ -168,16 +189,18 @@ mod system {
             registry::text(&self.run, &self.name).is_some() && !is_forbidden
         }
 
+        /// What is written there.
+        pub(super) fn content(&self) -> Option<String> {
+            registry::text(&self.run, &self.name)
+        }
+
         pub(super) fn program(&self) -> Option<PathBuf> {
-            let command = registry::text(&self.run, &self.name)?;
-            first_word(&command).map(PathBuf::from)
+            first_word(&self.content()?).map(PathBuf::from)
         }
 
         pub(super) fn add(&self, program: &Path, arguments: &[OsString]) -> io::Result<()> {
-            // The path is always in quotation marks. Otherwise, Windows would try
-            // `C:\Program.exe` first.
-            let command = format!("\"{}\" {}", program.display(), command(arguments));
-            registry::set_text(&self.run, Some(&self.name), command.trim_end())?;
+            let command = written(program, arguments);
+            registry::set_text(&self.run, Some(&self.name), &command)?;
             // Whoever switches it on here does not want it to be off there.
             registry::remove(&self.approved, &self.name)
         }
@@ -280,8 +303,13 @@ mod system {
             self.file.exists()
         }
 
+        /// What is written there.
+        pub(super) fn content(&self) -> Option<String> {
+            std::fs::read_to_string(&self.file).ok()
+        }
+
         pub(super) fn program(&self) -> Option<PathBuf> {
-            let text = std::fs::read_to_string(&self.file).ok()?;
+            let text = self.content()?;
             let (_, rest) = text.split_once("<array>")?;
             let (_, rest) = rest.split_once("<string>")?;
             let (program, _) = rest.split_once("</string>")?;
@@ -293,12 +321,22 @@ mod system {
         }
 
         pub(super) fn add(&self, program: &Path, arguments: &[OsString]) -> io::Result<()> {
-            let program = program.as_os_str().to_owned();
-            let words = std::iter::once(&program).chain(arguments);
-            let words: Vec<_> = words.map(|word| escaped(&word.to_string_lossy())).collect();
-            let words = words.join("</string>\n\t\t<string>");
-            let text = format!(
-                r#"<?xml version="1.0" encoding="UTF-8"?>
+            super::write(&self.file, &written(program, arguments))
+        }
+
+        pub(super) fn remove(&self) -> io::Result<()> {
+            super::remove(&self.file)
+        }
+    }
+
+    /// How a program with its arguments is written down there.
+    pub(super) fn written(program: &Path, arguments: &[OsString]) -> String {
+        let program = program.as_os_str().to_owned();
+        let words = std::iter::once(&program).chain(arguments);
+        let words: Vec<_> = words.map(|word| escaped(&word.to_string_lossy())).collect();
+        let words = words.join("</string>\n\t\t<string>");
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -317,13 +355,7 @@ mod system {
 </dict>
 </plist>
 "#
-            );
-            super::write(&self.file, &text)
-        }
-
-        pub(super) fn remove(&self) -> io::Result<()> {
-            super::remove(&self.file)
-        }
+        )
     }
 }
 
@@ -370,8 +402,13 @@ mod system {
             }
         }
 
+        /// What is written there.
+        pub(super) fn content(&self) -> Option<String> {
+            std::fs::read_to_string(&self.file).ok()
+        }
+
         pub(super) fn is_on(&self) -> bool {
-            let text = std::fs::read_to_string(&self.file).unwrap_or_default();
+            let text = self.content().unwrap_or_default();
             // That is how desktops switch something off without removing it.
             let is_off = |line: &str| {
                 let line = line.replace(' ', "");
@@ -381,33 +418,37 @@ mod system {
         }
 
         pub(super) fn program(&self) -> Option<PathBuf> {
-            let text = std::fs::read_to_string(&self.file).ok()?;
+            let text = self.content()?;
             let command = text.lines().find_map(|line| line.strip_prefix("Exec="))?;
             let program = first_word(command)?;
             Some(program.replace("%%", "%").into())
         }
 
         pub(super) fn add(&self, program: &Path, arguments: &[OsString]) -> io::Result<()> {
-            let mut command = quoted(&program.to_string_lossy());
-            for argument in arguments {
-                command.push(' ');
-                command.push_str(&quoted(&argument.to_string_lossy()));
-            }
-            let text = format!(
-                "[Desktop Entry]\n\
-                 Type=Application\n\
-                 Name=LANlah\n\
-                 Exec={command}\n\
-                 Icon=lanlah\n\
-                 Terminal=false\n\
-                 X-GNOME-Autostart-enabled=true\n"
-            );
-            super::write(&self.file, &text)
+            super::write(&self.file, &written(program, arguments))
         }
 
         pub(super) fn remove(&self) -> io::Result<()> {
             super::remove(&self.file)
         }
+    }
+
+    /// How a program with its arguments is written down there.
+    pub(super) fn written(program: &Path, arguments: &[OsString]) -> String {
+        let mut command = quoted(&program.to_string_lossy());
+        for argument in arguments {
+            command.push(' ');
+            command.push_str(&quoted(&argument.to_string_lossy()));
+        }
+        format!(
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=LANlah\n\
+             Exec={command}\n\
+             Icon=lanlah\n\
+             Terminal=false\n\
+             X-GNOME-Autostart-enabled=true\n"
+        )
     }
 
     #[cfg(test)]
@@ -520,6 +561,22 @@ mod tests {
         removed.withdraw().unwrap();
         assert!(!removed.is_on());
         removed.withdraw().unwrap();
+    }
+
+    #[test]
+    fn a_copy_with_other_data_still_starts() {
+        let (_aside, place) = aside("copies");
+        let one = autostart(Path::new("/some where/lanlah"), &place);
+        let other = Autostart {
+            arguments: vec!["--data".into(), "other data".into()],
+            ..one.clone()
+        };
+        one.set(true).unwrap();
+        other.revoke().unwrap();
+        assert!(one.is_on());
+        one.revoke().unwrap();
+        assert!(!one.is_on());
+        one.revoke().unwrap();
     }
 
     #[test]
