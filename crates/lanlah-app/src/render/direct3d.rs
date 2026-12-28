@@ -156,6 +156,8 @@ mod tests {
     #[test]
     fn every_shader_is_compiled_before_a_release() {
         let _turn = my_turn();
+        // Other tests need some that LANlah does not.
+        MISSING.lock().unwrap().clear();
         help();
         fonts::install();
         let (backends, wish) = (wgpu::Backends::DX12, <_>::default());
