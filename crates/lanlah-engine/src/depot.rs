@@ -182,6 +182,8 @@ struct Running {
     stock: Option<Arc<Stock>>,
     /// Whether it was told to stop.
     is_stopping: bool,
+    /// Whether nobody wants what has come of it any more.
+    is_dropped: bool,
     speed: f64,
     /// Bytes that had come at some time.
     before: (Instant, u64),
@@ -713,6 +715,7 @@ impl Depot {
         self.order(hash, Order::Stop(is_dropped));
         if let Some(running) = self.running.get_mut(&hash) {
             running.is_stopping = true;
+            running.is_dropped |= is_dropped;
         }
     }
 
@@ -818,6 +821,7 @@ impl Depot {
             meter,
             stock: None,
             is_stopping: false,
+            is_dropped: false,
             speed: 0.0,
             before: (Instant::now(), 0),
             told: 0,
@@ -833,11 +837,18 @@ impl Depot {
         }
     }
 
-    /// Nothing more arrives of something. Returns what can be handed out of it.
-    pub(crate) fn ended(&mut self, hash: BlobHash) -> Option<Arc<Stock>> {
+    /// Nothing more arrives of something. Returns what can be handed out of it, and what has
+    /// become of it.
+    pub(crate) fn ended(&mut self, hash: BlobHash, end: End) -> (Option<Arc<Stock>>, End) {
         self.hurry();
         self.ledger(hash).fetch(false);
-        self.running.remove(&hash)?.stock
+        match self.running.remove(&hash) {
+            // It may have been complete just before it heard of that, but its files are gone.
+            // Whoever wants it again since then gets it anew.
+            Some(running) if running.is_dropped => (None, End::Dropped),
+            Some(running) => (running.stock, end),
+            None => (None, end),
+        }
     }
 
     /// How far something is, unless it is about to stop.

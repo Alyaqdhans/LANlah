@@ -119,6 +119,9 @@ pub struct Surroundings {
     pub clock: Clock,
     /// Which version it says it is, if that is not the truth.
     pub version: Option<&'static str>,
+    /// How much later it hears what has become of a file, as on a slow computer.
+    #[cfg(test)]
+    pub(crate) lag: Duration,
 }
 
 /// Everything that waits for the network happens in here. While somebody talks, shows or watches
@@ -172,6 +175,8 @@ impl Engine {
             bell,
             clock,
             version,
+            #[cfg(test)]
+            lag,
         } = surroundings;
         let mut store = Store::open(&paths.history(), identity.peer())?;
         store.set_clock(clock.clone());
@@ -201,6 +206,8 @@ impl Engine {
             &settings,
         );
         let (clerks, reports) = mpsc::unbounded_channel();
+        #[cfg(test)]
+        let reports = tests::later(reports, lag, &runtime);
         let rack = Rack::new(paths.files());
         let depot = Depot::new(rack, &settings.files, clerks);
         let actor = actor::Actor::new(

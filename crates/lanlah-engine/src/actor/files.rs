@@ -976,7 +976,7 @@ impl Actor {
 
     /// Nothing more arrives of something, for whatever reason.
     fn finish(&mut self, hash: BlobHash, end: End) -> Result<(), StoreError> {
-        let stock = self.depot.ended(hash);
+        let (stock, end) = self.depot.ended(hash, end);
         match end {
             End::Done(path) => {
                 let Some(mut holding) = self.store.holding(hash)? else {

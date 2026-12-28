@@ -1,7 +1,7 @@
 //! Single files of a folder.
 
 use super::*;
-use crate::{Inside, PartSet, Pick, Portion};
+use crate::{PartSet, Pick, Portion};
 
 /// What is in the folder that Alice sends, with the sizes of the files.
 const FILES: [(&str, usize); 5] = [
@@ -83,15 +83,30 @@ impl Inside {
 }
 
 impl Client {
-    /// Waits until the folder that somebody looks into is as it should be.
+    /// Waits until the folder that somebody looks into is as it should be, if it is not yet.
     fn finds_inside(&mut self, accept: impl Fn(&Inside) -> bool) -> Inside {
+        if let Some(inside) = self.inside.as_ref().filter(|inside| accept(inside)) {
+            return inside.clone();
+        }
         self.wait("something in a folder", |event| match event {
             Event::Inside(inside) if accept(&inside) => Some(*inside),
             _ => None,
         })
     }
 
+    /// Waits until somebody knows something about how a folder gets around.
+    fn finds_details<T>(&mut self, pick: impl Fn(&FileDetails) -> Option<T>) -> T {
+        if let Some(found) = self.details.as_ref().and_then(&pick) {
+            return found;
+        }
+        self.wait("something about a folder", |event| match event {
+            Event::Details(news) => news.iter().find_map(|(_, details)| pick(details)),
+            _ => None,
+        })
+    }
+
     fn look(&mut self, of: AttachmentId) -> Inside {
+        self.inside = None;
         self.send(Command::LookInside(Some(of)));
         self.finds_inside(|inside| inside.listing.is_some())
     }
@@ -177,14 +192,12 @@ fn single_files_can_be_picked_and_handed_on() {
     assert_eq!(places.file(city).unwrap(), path.join(some[0]));
     // Alice does not take that for everything.
     alice.send(Command::ShowDetails(vec![of]));
-    let held = alice.wait("what Bob has", |event| match event {
-        Event::Details(news) => news[0].1.people.iter().find_map(|one| {
-            let is_told = one.peer == bob.me && one.held != Held::Nothing;
-            is_told.then(|| one.held.clone())
-        }),
-        _ => None,
+    alice.finds_details(|details| {
+        let held = &details.people.iter().find(|one| one.peer == bob.me)?.held;
+        assert_ne!(*held, Held::Everything);
+        let is_all = count(held, inside.have.size()) == inside.have.count();
+        is_all.then_some(())
     });
-    assert_eq!(count(&held, inside.have.size()), inside.have.count());
 
     // Now Bob is the only one who is there, and he knows what is in the folder.
     alice.engine.take().unwrap().quit();
@@ -194,12 +207,9 @@ fn single_files_can_be_picked_and_handed_on() {
     carol.pick(of, seen.pick(&some[..1]));
     let (path, _) = carol.gets_portion(of, 1);
     assert_eq!(carol.finds(&path), some[..1]);
-    let from = carol.wait("who has given it", |event| match event {
-        Event::Details(news) => {
-            let given = news[0].1.people.iter().find(|one| one.gives.bytes > 0);
-            given.map(|one| one.peer)
-        }
-        _ => None,
+    let from = carol.finds_details(|details| {
+        let given = details.people.iter().find(|one| one.gives.bytes > 0);
+        given.map(|one| one.peer)
     });
     assert_eq!(from, bob.me);
     // He does not have this one.

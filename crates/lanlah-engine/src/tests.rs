@@ -18,13 +18,14 @@ use lanlah_wire::clock::Clock;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{Body, Timestamp};
 use tempfile::TempDir;
+use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::settings::{Activation, Noise};
-use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
-use crate::{Hardware, Label, Notice, PeerPreferences, Scene, Scenery, Settings, Shows, Size};
-use crate::{Surroundings, Target, Viewer, Voices};
+use crate::{Command, Content, Conversation, Engine, Entry, Event, FileDetails, Hardware, Inside};
+use crate::{Kind, Label, Notice, Part, Paths, PeerPreferences, Person, Scene, Scenery, Settings};
+use crate::{Shows, Size, Surroundings, Target, Viewer, Voices};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -57,6 +58,27 @@ impl Wait {
     }
 }
 
+/// Hands everything on, but later.
+pub(super) fn later<T: Send + 'static>(
+    mut news: mpsc::UnboundedReceiver<T>,
+    lag: Duration,
+    runtime: &Runtime,
+) -> mpsc::UnboundedReceiver<T> {
+    if lag.is_zero() {
+        return news;
+    }
+    let (sender, receiver) = mpsc::unbounded_channel();
+    runtime.spawn(async move {
+        while let Some(one) = news.recv().await {
+            tokio::time::sleep(lag).await;
+            if sender.send(one).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
 struct Client {
     home: TempDir,
     settings: Settings,
@@ -68,6 +90,11 @@ struct Client {
     ears: Arc<Mutex<Vec<f32>>>,
     /// The clock of its computer.
     clock: Clock,
+    /// The folder that it looks into. Nobody hears the same twice, so whoever has not listened
+    /// has to remember it.
+    inside: Option<Inside>,
+    /// The same for how a file gets around.
+    details: Option<FileDetails>,
 }
 
 /// The tone in which somebody speaks.
@@ -132,31 +159,39 @@ impl Client {
     }
 
     fn open_at(home: TempDir, settings: Settings, clock: Clock) -> Self {
-        Self::open_as(home, settings, clock, None)
+        let surroundings = Surroundings {
+            clock,
+            ..Surroundings::default()
+        };
+        Self::open_in(home, settings, surroundings)
     }
 
     /// Starts a client that tells others it is another version.
     fn saying(name: &str, version: &'static str, change: impl FnOnce(&mut Settings)) -> Self {
         let mut settings = Self::settings(name);
         change(&mut settings);
-        let home = tempfile::tempdir().unwrap();
-        Self::open_as(home, settings, Clock::default(), Some(version))
-    }
-
-    fn open_as(
-        home: TempDir,
-        settings: Settings,
-        clock: Clock,
-        version: Option<&'static str>,
-    ) -> Self {
-        let paths = Paths::within(home.path());
-        let ears = Arc::<Mutex<Vec<f32>>>::default();
         let surroundings = Surroundings {
-            hardware: hardware(&settings.profile.name, &ears),
-            clock: clock.clone(),
-            version,
+            version: Some(version),
             ..Surroundings::default()
         };
+        Self::open_in(tempfile::tempdir().unwrap(), settings, surroundings)
+    }
+
+    /// Starts a client on a slow computer.
+    fn slow(name: &str, lag: Duration) -> Self {
+        let surroundings = Surroundings {
+            lag,
+            ..Surroundings::default()
+        };
+        let home = tempfile::tempdir().unwrap();
+        Self::open_in(home, Self::settings(name), surroundings)
+    }
+
+    fn open_in(home: TempDir, settings: Settings, mut surroundings: Surroundings) -> Self {
+        let paths = Paths::within(home.path());
+        let ears = Arc::<Mutex<Vec<f32>>>::default();
+        surroundings.hardware = hardware(&settings.profile.name, &ears);
+        let clock = surroundings.clock.clone();
         let (engine, mut events) = Engine::start_in(paths, settings.clone(), surroundings).unwrap();
         let Some(Event::Ready(ready)) = events.blocking_recv() else {
             panic!("the first event has to be `Ready`");
@@ -170,6 +205,8 @@ impl Client {
             port: ready.port,
             ears,
             clock,
+            inside: None,
+            details: None,
         }
     }
 
@@ -201,6 +238,19 @@ impl Client {
         self.send(Command::Introduce(other.me, address));
     }
 
+    /// The next event, if there is one already.
+    fn event(&mut self) -> Result<Event, TryRecvError> {
+        let event = self.events.try_recv()?;
+        match &event {
+            Event::Inside(inside) => self.inside = Some(Inside::clone(inside)),
+            Event::Details(news) => {
+                self.details = news.last().map(|(_, details)| details.clone());
+            }
+            _ => {}
+        }
+        Ok(event)
+    }
+
     /// Waits for an event that `pick` is interested in.
     fn wait<T>(&mut self, what: &str, pick: impl FnMut(Event) -> Option<T>) -> T {
         self.wait_for(what, PATIENCE.as_secs(), pick)
@@ -216,7 +266,7 @@ impl Client {
     ) -> T {
         let mut wait = Wait::new(Duration::from_secs(seconds));
         loop {
-            match self.events.try_recv() {
+            match self.event() {
                 Ok(event) => {
                     if let Some(found) = pick(event) {
                         return found;

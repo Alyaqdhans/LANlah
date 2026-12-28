@@ -15,7 +15,7 @@ use lanlah_wire::op::{Attachment, Header, Links, Media, Message, Op};
 
 use super::*;
 use crate::settings::Fetch;
-use crate::{Draft, FileDetails, FileInfo, FileState, FileTrouble, Standing, Whereabouts};
+use crate::{Draft, FileInfo, FileState, FileTrouble, Standing, Whereabouts};
 
 /// Something that cannot be made smaller, and that is different for every `seed`.
 fn noise(seed: u64, size: usize) -> Vec<u8> {
@@ -95,7 +95,7 @@ impl Client {
         let mut last = None;
         let mut wait = Wait::new(PATIENCE);
         loop {
-            match self.events.try_recv() {
+            match self.event() {
                 Ok(Event::Files(news)) => {
                     wait.go_on();
                     for (known, info) in news {
@@ -512,7 +512,7 @@ fn files_are_asked_for_gently_next_to_a_show() {
         answer.finish();
         (of, mesh)
     };
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let runtime = Runtime::new().unwrap();
     let talk = runtime.block_on(async { tokio::time::timeout(PATIENCE, talk).await });
     let (of, mesh) = talk.expect("Anna has to ask");
     let (saved, _) = anna.gets(of);
@@ -713,6 +713,24 @@ fn everything_that_is_kept_can_be_removed_at_once() {
     bob.fetch(of);
     bob.gets(of);
     bob.keeps(&names[..1]);
+}
+
+#[test]
+fn what_was_removed_in_the_last_moment_can_come_back() {
+    let bob = Client::slow("Bob", Duration::from_millis(300));
+    let ([mut alice, mut bob], chat) = friends([Client::new("Alice"), bob]);
+    let desk = tempfile::tempdir().unwrap();
+    let content = noise(9, 100_000);
+    let path = write(desk.path(), "map.png", &content);
+    let of = first(alice.share(chat, &[&path]));
+    bob.receives_files();
+    // All of it is on the disk, but his LANlah has not heard of that yet.
+    bob.keeps(&["map.png"]);
+    bob.send(Command::RemoveFile(of));
+    bob.fetch(of);
+    bob.file(of, |info| info.state == FileState::Away);
+    let (path, _) = bob.gets(of);
+    assert!(fs::read(path).is_ok_and(|again| again == content));
 }
 
 #[test]
