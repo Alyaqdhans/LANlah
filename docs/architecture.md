@@ -321,6 +321,8 @@ How loud somebody is changes twenty times a second. That does not go through the
 
 **When LANlah starts,** its window is empty, and one line draws everything else ([`opening.rs`](../crates/lanlah-app/src/ui/opening.rs)). Nothing waits for that. All of the window is laid out, can be pressed and hears the keyboard from the first picture on, it is only drawn somewhere else for a while. Where that is depends on how long ago the pen has passed it, so the state is a single number: the time. If there is no line in a window that could draw it, everything is there at once.
 
+**Whatever closes** leaves its last picture behind. The renderer of LANlah wraps the one of iced, so it can remember how a menu was drawn and draw it once more after it is gone ([`afterimage.rs`](../crates/lanlah-app/src/render/afterimage.rs)). Nothing in the state of the application has to know about it.
+
 **Colours** are mixed anew for every picture while they change ([`theme.rs`](../crates/lanlah-app/src/ui/theme.rs)). The line keeps its old colour for a moment and then remembers how far each new one has climbed, so whoever tries all of them sees one follow the other.
 
 [`app`](../crates/lanlah-app/src/app) holds the state and is the only place that changes it. [`view`](../crates/lanlah-app/src/view) turns it into widgets and changes nothing.

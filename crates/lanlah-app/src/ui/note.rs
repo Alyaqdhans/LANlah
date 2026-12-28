@@ -1,6 +1,7 @@
-//! A short note about something that has happened.
+//! Short notes, which come out of a line and go back into it.
 //!
-//! It comes out of a line of its own, which is good or bad news, and goes back into it.
+//! What has happened stands on a line of its own, which is good or bad news. A word about
+//! what can be done hangs below the large one.
 
 use std::cell::RefCell;
 
@@ -18,11 +19,11 @@ use crate::render::{Afterimage, Renderer};
 /// How much of the time belongs to the line, before the note comes out of it.
 const FIRST: f32 = 0.3;
 
-/// Content on a line of its own.
+/// Content on a line of its own, or below another one.
 pub(crate) struct Note<'a, Message> {
     content: Element<'a, Message>,
-    fill: Color,
-    line: Color,
+    /// What is behind it, and its line.
+    own: Option<(Color, Color)>,
     rtl: bool,
 }
 
@@ -36,10 +37,23 @@ impl<'a, Message> Note<'a, Message> {
     ) -> Self {
         Self {
             content: content.into(),
-            fill,
-            line,
+            own: Some((fill, line)),
             rtl,
         }
+    }
+
+    /// Hangs below a line that is there already.
+    pub(crate) fn hanging(content: impl Into<Element<'a, Message>>) -> Self {
+        Self {
+            content: content.into(),
+            own: None,
+            rtl: false,
+        }
+    }
+
+    /// How high its own line is.
+    const fn line_height(&self) -> f32 {
+        if self.own.is_some() { WIDTH } else { 0.0 }
     }
 }
 
@@ -70,8 +84,7 @@ impl Drop for State {
 #[derive(Clone, Copy, Debug)]
 struct Sheet {
     area: Rectangle,
-    fill: Color,
-    line: Color,
+    own: Option<(Color, Color)>,
     rtl: bool,
 }
 
@@ -83,6 +96,18 @@ impl Sheet {
         share: f32,
         content: impl FnOnce(&mut Renderer, &Rectangle),
     ) {
+        let Some((fill, line_color)) = self.own else {
+            // It comes down from above.
+            let shift = Vector::new(0.0, (self.area.height * (share - 1.0)).round());
+            if let Some(clip) = self.area.intersection(viewport) {
+                renderer.with_layer(clip, |renderer| {
+                    renderer.with_translation(shift, |renderer| {
+                        content(renderer, &(clip - shift));
+                    });
+                });
+            }
+            return;
+        };
         // First there is a line, and then something comes out of it.
         let width = self.area.width * (share / FIRST).clamp(0.0, 1.0);
         let out = ((share - FIRST) / (1.0 - FIRST)).clamp(0.0, 1.0);
@@ -100,7 +125,7 @@ impl Sheet {
             },
             ..renderer::Quad::default()
         };
-        renderer.fill_quad(line, self.line);
+        renderer.fill_quad(line, line_color);
         let above = Rectangle {
             height: self.area.height - WIDTH,
             ..self.area
@@ -115,7 +140,7 @@ impl Sheet {
                     bounds: above,
                     ..renderer::Quad::default()
                 };
-                renderer.fill_quad(sheet, self.fill);
+                renderer.fill_quad(sheet, fill);
                 content(renderer, &(clip - shift));
             });
         });
@@ -154,7 +179,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
         let content = self.content.as_widget_mut();
         let node = content.layout(&mut tree.children[0], renderer, &limits.loose());
-        let size = node.size() + Size::new(0.0, WIDTH);
+        let size = node.size() + Size::new(0.0, self.line_height());
         Node::with_children(size, vec![node.move_to(Point::ORIGIN)])
     }
 
@@ -237,8 +262,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
         let state = tree.state.downcast_ref::<State>();
         let sheet = Sheet {
             area: layout.bounds(),
-            fill: self.fill,
-            line: self.line,
+            own: self.own,
             rtl: self.rtl,
         };
         let lift = Vector::new(0.0, state.lift.value().round());
