@@ -46,7 +46,7 @@ pub(crate) enum Content {
 
 /// The finest step between two values that the encoders of graphics adapters may use, from 0 to
 /// 51. What is finer costs a lot in calm scenes, and nobody sees it.
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", test))]
 pub(crate) const FINEST: u32 = 20;
 
 /// How an encoder should work.
@@ -135,6 +135,12 @@ pub(crate) trait Encode {
     /// How long it takes until it is used to another budget.
     fn settles(&self) -> Duration {
         Duration::ZERO
+    }
+
+    /// Whether nobody got the last picture, because it was far too large for the line. Then it
+    /// wants the same one again, or a newer one.
+    fn is_owing(&self) -> bool {
+        false
     }
 
     /// Who does it. For some, that is only known after the first picture.
@@ -331,6 +337,26 @@ mod tests {
         }
     }
 
+    /// Gives a picture to an encoder. If that is busy at the moment, it does not take it.
+    fn give(encoder: &mut dyn Encode, picture: Image<'_>, time: u64, wish: Base) {
+        let start = Instant::now();
+        while !encoder.encode(picture, time, wish).unwrap() {
+            assert!(start.elapsed() < Duration::from_secs(5), "it is not wanted");
+        }
+    }
+
+    /// The same, and waits until it comes out.
+    fn make(
+        encoder: &mut dyn Encode,
+        picture: Image<'_>,
+        time: u64,
+        wish: Base,
+        shelf: &Shelf,
+    ) -> Encoded {
+        give(encoder, picture, time, wish);
+        next(shelf)
+    }
+
     fn image(data: &[u8]) -> Image<'_> {
         Image::Memory(Pixels {
             size: Scenery::size(),
@@ -357,9 +383,7 @@ mod tests {
                 };
                 let time = u64::from(number) * 33_333;
                 let begin = Instant::now();
-                let is_taken = encoder.encode(image(picture), time, wish).unwrap();
-                assert!(is_taken, "{way:?}, {number}");
-                let result = next(&shelf);
+                let result = make(&mut *encoder, image(picture), time, wish, &shelf);
                 spent += begin.elapsed();
                 assert_eq!(result.format, way.1);
                 let is_start = result.base == Base::Nothing;
@@ -406,8 +430,7 @@ mod tests {
                 for number in 0..25 {
                     let picture = scenery.paint(number, number as f32 / 10.0);
                     let time = u64::from(number) * 33_333;
-                    encoder.encode(image(picture), time, Base::Last).unwrap();
-                    let data = next(&shelf).data;
+                    let data = make(&mut *encoder, image(picture), time, Base::Last, &shelf).data;
                     let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                     assert_eq!(shown.size(), size);
                     if number == 24 {
@@ -456,8 +479,7 @@ mod tests {
             for number in 0..60 {
                 let picture = scenery.paint(number, number as f32 / 30.0);
                 let time = u64::from(number) * 33_333;
-                encoder.encode(image(picture), time, Base::Last).unwrap();
-                let data = next(&shelf).data;
+                let data = make(&mut *encoder, image(picture), time, Base::Last, &shelf).data;
                 let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                 if number >= 30 {
                     let mut tables = Tables::new(size, shown.colours());
@@ -504,8 +526,7 @@ mod tests {
             for number in 0..90 {
                 let picture = scenery.paint(number, number as f32 / 60.0);
                 let time = u64::from(number) * 16_667;
-                encoder.encode(image(picture), time, Base::Last).unwrap();
-                let result = next(&shelf);
+                let result = make(&mut *encoder, image(picture), time, Base::Last, &shelf);
                 bytes[usize::from(result.is_spare)] += result.data.len();
                 let shown = all.decode(&result.data, Some(size)).unwrap();
                 if !result.is_spare {
@@ -552,8 +573,7 @@ mod tests {
             for count in 0..110 {
                 let picture = scenery.paint(number, number as f32 / 30.0);
                 let time = u64::from(number) * 33_333;
-                encoder.encode(image(picture), time, Base::Last).unwrap();
-                let result = next(&shelf);
+                let result = make(&mut *encoder, image(picture), time, Base::Last, &shelf);
                 assert_eq!(result.base == Base::Nothing, number == 0, "{number}");
                 assert_eq!(result.size, recipe.size);
                 let shown = decoder.decode(&result.data, Some(result.size));
@@ -621,8 +641,7 @@ mod tests {
             let page = page(number);
             for touch in 0..5 {
                 let time = u64::from(1000 * number + 120 * touch) * 1000;
-                encoder.encode(image(&page), time, Base::Last).unwrap();
-                let data = next(&shelf).data;
+                let data = make(&mut *encoder, image(&page), time, Base::Last, &shelf).data;
                 let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                 let mut tables = Tables::new(size, shown.colours());
                 let mut converter = Converter::default();
@@ -659,8 +678,7 @@ mod tests {
                 } else {
                     Base::Last
                 };
-                encoder.encode(image(picture), time, wish).unwrap();
-                let result = next(&shelf);
+                let result = make(&mut *encoder, image(picture), time, wish, &shelf);
                 assert_eq!(result.time, time, "{way:?}");
                 if result.base == Base::Nothing {
                     starts.push((number, result.data.len()));
@@ -680,17 +698,15 @@ mod tests {
             let size = Size::new(640, 360);
             let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
             let mut scenery = Scenery::new(0, true);
-            for number in 0..10 {
+            for number in 0..20 {
                 let picture = scenery.paint(number, 0.0);
                 let time = u64::from(number) * 33_333;
-                let wish = if number == 6 {
-                    Base::Nothing
-                } else {
-                    Base::Last
-                };
-                encoder.encode(image(picture), time, wish).unwrap();
-                let result = next(&shelf);
-                if number == 6 {
+                // Where the encoder would have made a spare one, and where not.
+                let is_wanted = [6, 13].contains(&number);
+                let wish = if is_wanted { Base::Nothing } else { Base::Last };
+                let result = make(&mut *encoder, image(picture), time, wish, &shelf);
+                if is_wanted {
+                    assert_eq!(result.base, Base::Nothing, "{way:?}, {number}");
                     let mut decoder = decoder(way.1).unwrap();
                     let shown = decoder.decode(&result.data, Some(size)).unwrap().unwrap();
                     assert_eq!(Scenery::read(&shown), Some(number), "{way:?}");
@@ -714,14 +730,12 @@ mod tests {
             let (outlet, shelf) = outlet();
             let mut encoder = start(way, Size::new(1280, 720), 4_000_000, outlet).unwrap();
             let mut count = 0;
-            let mut run = |encoder: &mut Box<dyn Encode>| {
+            let mut run = |encoder: &mut dyn Encode| {
                 for number in 0..30 {
                     let row = number * 37 % 64;
                     let shift = row * Scenery::size().width as usize * 4;
                     let time = count * 33_333;
-                    encoder
-                        .encode(image(&pixels[shift..]), time, Base::Last)
-                        .unwrap();
+                    give(encoder, image(&pixels[shift..]), time, Base::Last);
                     count += 1;
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -729,11 +743,11 @@ mod tests {
                 pictures.iter().map(|p| p.data.len()).sum::<usize>()
             };
             // The first picture is larger than all others.
-            run(&mut encoder);
-            let many = run(&mut encoder);
+            run(&mut *encoder);
+            let many = run(&mut *encoder);
             encoder.set_budget(1_000_000, 30.0).unwrap();
-            run(&mut encoder);
-            let few = run(&mut encoder);
+            run(&mut *encoder);
+            let few = run(&mut *encoder);
             // In one second.
             println!("{way:?}: {many} bytes, then {few}");
             // The Macs that test this have no hardware for it, and what they use instead

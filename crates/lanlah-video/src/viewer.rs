@@ -20,6 +20,7 @@ use crate::codec::{self, Decode, VideoError};
 use crate::format::Format;
 use crate::making::{Maker, WINDOW};
 use crate::picture::{Planes, Size};
+use crate::precision::Precision;
 
 /// How long a missing picture may take before another one is asked for, and how much longer than
 /// it takes to ask. What got lost is sent again by itself, which is just as quick. If pictures
@@ -379,6 +380,7 @@ struct Worker {
 
 impl Worker {
     fn run(mut self) {
+        let _exact = Precision::new();
         loop {
             let message = match self.wake() {
                 Some(wake) => {

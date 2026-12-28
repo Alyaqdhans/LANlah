@@ -109,10 +109,10 @@ Every system has its own way to do this:
 |---|---|---|---|
 | Choosing | A list with small pictures | The window of the system, since macOS 14 | The dialog of the desktop on Wayland, a list on X11 |
 | Capturing | Desktop Duplication for screens, Windows Graphics Capture for windows | ScreenCaptureKit | PipeWire on Wayland, memory shared with the server on X11 |
-| Encoding games and films | Media Foundation, on the adapter that has the pictures | VideoToolbox | The processor |
+| Encoding games and films | Media Foundation, on the adapter that has the pictures if that can do it | VideoToolbox | The processor |
 | Sound | The loopback of WASAPI, for some processes | ScreenCaptureKit | The protocol of PulseAudio, which PipeWire knows as well |
 
-On Windows and macOS, a picture stays on the graphics adapter from the screen to the encoder.
+On Windows and macOS, a picture stays on the graphics adapter from the screen to the encoder. Some laptops have a second adapter whose encoder refuses to work, although a screen is connected to it. Then the pictures go to the other adapter, already in the size in which they are shown. That takes 3 to 5 ms, a lot less than the processor would need to encode them.
 
 **Two kinds of pictures.** Letters and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics adapter does it, in the newest format that everybody who watches can show: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) notices what is shown and changes over. Whoever knows better decides in the settings that only one of both encodes.
 
@@ -143,7 +143,26 @@ At 33 dB, small letters can hardly be read, and from 45 dB on, nobody sees a dif
 
 **Good enough is enough.** When little happens, an encoder spends all bits it may have to come closer and closer to the original, far beyond what anybody can see. So there is a finest step it may use. A landscape that moves takes a tenth of the bits then, somebody who types a third, and nobody can tell the difference. What is saved is there for more people, for files, and for weak connections. Scenes that need more than there is stay as they are.
 
-**Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over. The network says ten times a second how many bits there are. Encoders of graphics adapters forget every time how large their pictures are, and use two or three times as much as they have when that changes too often. So they only hear of what there usually is, and seldom ([`purse.rs`](../crates/lanlah-video/src/purse.rs)). Some even begin anew when there are more bits than in the beginning, so they first hear of the most that there can ever be, with a picture that nobody sees.
+**Every picture is as large as it may be.** The encoder of a graphics adapter can take care of that itself, as long as it hears how many bits there are per second. That is fine for a line that stays the way it is. But the network says something else ten times a second, and an encoder needs seconds to get used to that. So on Windows, LANlah decides for every single picture how coarse it is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where nobody sees a difference any more, to 49. How large the last ones were says how large the next one will be:
+
+- The coarser a picture is already, the more every further step takes away. That is the same for letters, films and sand in a storm, only more or less so, which is learned from what comes out
+- Whatever was too much is made up for within a quarter of a second
+- Spare pictures are a little coarser, because nothing builds on them. What does not move gets finer for as long as there is room
+- When everything changes at once, a picture can be ten times as large as expected. Nobody gets that one. The same picture is made again at once, as a new start that fits
+
+This is what two real clients see of a wild scene with 720 lines, on lines that take 15 ms in each direction:
+
+| Line | The encoder decides | LANlah decides |
+|---|---|---|
+| 1 Mbit/s | 23 pictures a second with 212 lines, 8 starts in 20 seconds | 27 with 360 lines, 1 start |
+| 3 Mbit/s | 26 with 275 lines, 10 starts | 30 with 720 lines, 2 starts |
+| 5 Mbit/s | 27 with 299 lines, up to 680 ms late | 30 with 720 lines, up to 40 ms late |
+
+With the same bits, the pictures are as good as before, and a calm scene needs a fifth to a twentieth of them.
+
+**Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over. Two pictures that nobody sees show whether an encoder does what it is told. If not, it decides itself how large pictures are, and so does every one for AV1, which nobody could try yet. Such encoders use two or three times as much as they have when they hear something else too often. So they only hear of what there usually is, and seldom ([`purse.rs`](../crates/lanlah-video/src/purse.rs)). Some begin anew when there are more bits than in the beginning, so they first hear of the most that there can ever be. And some begin anew one picture too late if that one would be spare. Then there is another one before it, which nobody sees.
+
+**A picture is there soon.** Windows only looks at its timers every 16 ms unless somebody asks for more, and there are encoders that look at them all the time. So LANlah asks for exact ones while something is shown or watched ([`precision.rs`](../crates/lanlah-video/src/precision.rs)), and lets encoders work as fast as they can, which costs 0.1 to 0.3 dB. An Intel adapter needs 13 ms for a picture with 1080 lines in HEVC since then, instead of 25 to 44, and 8 for one with 720 lines, instead of 18 to 43.
 
 **Quick or clear.** Pictures can overtake each other and get lost, and what got lost is sent again by itself. While people talk to each other, the viewer puts them in order and shows the newest one at once, even if that is not quite even on a bad line. If nobody says anything, nobody notices when everything comes a moment later. Then it is held back for as long as some of the last pictures were late, up to two seconds ([`calm.rs`](../crates/lanlah-engine/src/shows/calm.rs)). Whoever shows something hears of that, so large pictures may take their time and less of the line has to stay free. This is what becomes of a minute in the simulated network:
 

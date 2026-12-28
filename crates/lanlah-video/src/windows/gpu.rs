@@ -113,11 +113,20 @@ impl Gpu {
         Ok(self.manager.get_or_init(|| manager))
     }
 
+    /// All adapters, the one that the system uses first at the beginning.
+    pub(super) fn all() -> Result<impl Iterator<Item = IDXGIAdapter1>, VideoError> {
+        super::get_ready()?;
+        // SAFETY: Plain calls without pointers. There is an error after the last one.
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+            Ok((0..).map_while(move |number| factory.EnumAdapters1(number).ok()))
+        }
+    }
+
     /// The adapter that the system uses first.
     pub(crate) fn usual() -> Result<Rc<Self>, VideoError> {
-        // SAFETY: Plain calls without pointers.
-        let adapter = unsafe { CreateDXGIFactory1::<IDXGIFactory1>()?.EnumAdapters1(0)? };
-        Self::open(&adapter)
+        let missing = || VideoError::Unsupported("there is no adapter".to_owned());
+        Self::open(&Self::all()?.next().ok_or_else(missing)?)
     }
 
     /// Fills whatever a texture has beyond a picture with the edge of the picture,

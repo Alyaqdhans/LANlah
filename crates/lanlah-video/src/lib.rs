@@ -16,7 +16,10 @@ mod making;
 mod mood;
 mod pace;
 mod picture;
+mod precision;
 mod purse;
+#[cfg(any(windows, test))]
+mod ration;
 mod scenery;
 mod studio;
 #[cfg(any(windows, target_os = "macos", test))]

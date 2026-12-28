@@ -20,6 +20,7 @@ mod scaler;
 mod screen;
 #[cfg(test)]
 mod stage;
+mod tuning;
 mod window;
 
 use std::mem::ManuallyDrop;
@@ -28,7 +29,7 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{E_ACCESSDENIED, VARIANT_BOOL};
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::Variant::{
-    VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BOOL, VT_UI4,
+    VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_BOOL, VT_UI4, VT_UI8,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -100,6 +101,11 @@ fn number(value: u32) -> VARIANT {
     variant(VT_UI4, VARIANT_0_0_0 { ulVal: value })
 }
 
+/// A larger one, for the few properties that have room for several in one.
+fn wide(value: u64) -> VARIANT {
+    variant(VT_UI8, VARIANT_0_0_0 { ullVal: value })
+}
+
 /// Yes or no the way properties of codecs want it.
 fn flag(value: bool) -> VARIANT {
     let boolean = VARIANT_BOOL(if value { -1 } else { 0 });
@@ -136,13 +142,15 @@ unsafe impl<T> Send for Free<T> {}
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::{Arc, Mutex, PoisonError, mpsc};
     use std::time::{Duration, Instant};
 
     use super::stage::Stage;
     use super::*;
-    use crate::codec::Image;
-    use crate::picture::Size;
+    use crate::codec::{Base, Content, Encode, Encoded, Image, Outlet, Recipe};
+    use crate::fidelity::EncodedBy;
+    use crate::picture::{Pixels, Size};
+    use crate::scenery::Scenery;
 
     /// Windows of different tests would cover each other.
     static STAGE: Mutex<()> = Mutex::new(());
@@ -153,7 +161,7 @@ mod tests {
             return None;
         };
         let press = Press::new(texture, texture.size).unwrap();
-        let read = |pixels: &crate::picture::Pixels<'_>| {
+        let read = |pixels: &Pixels<'_>| {
             let place = usize::try_from(y).ok()? * pixels.stride + usize::try_from(x).ok()? * 4;
             let [blue, green, red] = *pixels.data.get(place..)?.first_chunk()?;
             Some([red, green, blue])
@@ -181,6 +189,63 @@ mod tests {
         open(target)
             .inspect_err(|error| println!("{target:?}: {error}"))
             .ok()
+    }
+
+    #[test]
+    fn pictures_of_every_adapter_can_be_encoded() {
+        let size = Scenery::size();
+        let recipe = Recipe {
+            size: Size::new(640, 360),
+            full: size,
+            rate: 30,
+            bits: 2_000_000,
+            most: 4_000_000,
+            content: Content::Lively,
+            by: EncodedBy::Adapter,
+            has_spares: false,
+            patience: Duration::ZERO,
+        };
+        let mut scenery = Scenery::new(0, true);
+        let mut found = Vec::new();
+        for adapter in gpu::Gpu::all().unwrap() {
+            let Ok(gpu) = gpu::Gpu::open(&adapter) else {
+                continue;
+            };
+            let home = gpu.name.to_string();
+            let texture = Texture::new(gpu, size).unwrap();
+            let (sender, shots) = mpsc::channel::<Encoded>();
+            let sender = Mutex::new(sender);
+            let outlet: Outlet = Arc::new(move |shot| {
+                let _ = sender.lock().unwrap().send(shot);
+            });
+            let mut encoder = Encoder::new(recipe, crate::known_formats(), outlet);
+            let mut decoder = None;
+            let start = Instant::now();
+            let result = (0..5).try_for_each(|number| {
+                let stride = size.width as usize * 4;
+                let data = scenery.paint(number, 0.0);
+                texture.upload(&Pixels { size, stride, data });
+                let time = u64::from(number) * 33_333;
+                while !encoder.encode(Image::Texture(&texture), time, Base::Last)? {
+                    assert!(start.elapsed() < Duration::from_secs(10), "{home} is stuck");
+                }
+                let shot = shots.recv_timeout(Duration::from_secs(5)).unwrap();
+                let decoder = decoder.get_or_insert_with(|| {
+                    crate::codec::decoder(shot.format).expect("it is known")
+                });
+                let shown = decoder.decode(&shot.data, Some(recipe.size))?;
+                let shown = shown.expect("it is wanted");
+                assert_eq!(Scenery::read(&shown), Some(number), "{home}");
+                Ok::<(), VideoError>(())
+            });
+            println!("{home}: {result:?} by {:?}", encoder.maker());
+            found.push((home, result.is_ok()));
+        }
+        // If one of them can encode, there are pictures of all.
+        assert!(
+            found.iter().all(|(_, is_ok)| *is_ok) || found.iter().all(|(_, is_ok)| !is_ok),
+            "{found:?}"
+        );
     }
 
     #[test]

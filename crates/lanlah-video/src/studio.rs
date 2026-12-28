@@ -22,6 +22,7 @@ use crate::making::Makings;
 use crate::mood::Mood;
 use crate::pace::Pace;
 use crate::picture::Size;
+use crate::precision::Precision;
 use crate::purse::Purse;
 
 /// How many layers there can be.
@@ -291,17 +292,20 @@ impl Worker {
     }
 
     fn work(&mut self) -> Result<(), VideoError> {
+        let mut exact = None;
         loop {
             // Until the next picture is due, there is time for messages.
             let due = self.layers.iter().flatten().map(|layer| layer.due).min();
             let message = match due {
                 None => {
                     self.capture = None;
+                    exact = None;
                     self.inbox
                         .recv()
                         .map_err(|_gone| RecvTimeoutError::Disconnected)
                 }
                 Some(due) => {
+                    exact.get_or_insert_with(Precision::new);
                     let wait = due.saturating_duration_since(Instant::now());
                     self.inbox.recv_timeout(wait)
                 }
@@ -422,7 +426,9 @@ impl Worker {
             let interval = Duration::from_secs(1) / recipe.rate.max(1);
             // Late pictures do not make the next ones late as well.
             layer.due = (layer.due + interval).max(now);
-            if !(is_new || is_touch || layer.wish != Base::Last) {
+            let encoder = layer.encoder.as_deref();
+            let is_owing = encoder.is_some_and(Encode::is_owing);
+            if !(is_new || is_touch || is_owing || layer.wish != Base::Last) {
                 continue;
             }
             let begin = Instant::now();
