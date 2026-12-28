@@ -1,0 +1,46 @@
+---
+/** There is only one such page on GitHub, so it speaks both languages. */
+import Frame from '../components/Frame.astro';
+import Icon from '../components/Icon.astro';
+import Links from '../components/Links.astro';
+import Logo from '../components/Logo.astro';
+import ThemeScript from '../components/ThemeScript.astro';
+import { POLICY } from '../policy.mjs';
+import { address, words } from '../words';
+import '../styles/base.css';
+import '../styles/frame.css';
+import '../styles/docs.css';
+---
+
+<!doctype html>
+<html lang="en" dir="ltr" data-cut>
+    <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="Content-Security-Policy" content={POLICY} />
+        <meta name="viewport" content="width=device-width" />
+        <meta name="robots" content="noindex" />
+        <title>LANlah: the line is cut</title>
+        <link rel="icon" href={address('en', 'icon.svg')} type="image/svg+xml" />
+        <ThemeScript />
+    </head>
+    <body>
+        <Frame language="en" label={words.en.menu}>
+            <a slot="list" class="brand" href={address('en')}>
+                <Logo />
+                LANlah
+            </a>
+            <Links language="en" />
+            <main class="article nothing">
+                <h1>The line is cut here.</h1>
+                <p>This page is not there, or not any more.</p>
+                <p lang="ar" dir="rtl">
+                    <a href={address('ar')}>انقطع الخط هنا. هذه الصفحة غير موجودة، أو لم تعد موجودة.</a>
+                </p>
+            </main>
+            <a slot="foot" class="block" href={address('en')}>
+                {words.en.home}
+                <Icon name="next" />
+            </a>
+        </Frame>
+    </body>
+</html>

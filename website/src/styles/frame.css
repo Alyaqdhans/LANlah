@@ -1,0 +1,378 @@
+/*
+ * What is around every page: the list at the side, the line, and the next step at its end.
+ * It is the window of LANlah, with a page in it.
+ */
+
+:root {
+    --rail: clamp(15.5rem, 21vw, 19.5rem);
+    --edge: clamp(1.25rem, 2.2vw, 2.25rem);
+    /* Below the line there is room for a remark. */
+    --below: 1.9rem;
+    --foot: 5.6rem;
+    --bar: 0rem;
+    /* Where the line runs on a small screen, and where it has turned. */
+    --side: 12;
+    --from: var(--bend);
+}
+
+.skip {
+    position: fixed;
+    z-index: 9;
+    inset-block-start: -10rem;
+    inset-inline-start: 1rem;
+    padding: 0.75rem 1.25rem;
+    background: var(--line);
+    color: var(--on-line);
+    text-decoration: none;
+}
+
+.skip:focus {
+    inset-block-start: 1rem;
+    color: var(--on-line);
+}
+
+/* --- The list --------------------------------------------------------------------------- */
+
+.rail {
+    position: fixed;
+    z-index: 3;
+    inset-block: 0;
+    inset-inline: 0 auto;
+    display: flex;
+    flex-direction: column;
+    width: var(--rail);
+    height: auto;
+    margin: 0;
+    padding-block: 1.6rem 2.5rem;
+    padding-inline: var(--edge) 1rem;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    border: 0;
+    background: none;
+    color: inherit;
+    scrollbar-gutter: stable;
+}
+
+.rail ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.rail a {
+    display: block;
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.rail a:hover {
+    color: var(--line);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font: 500 1.25rem/1.2 var(--display);
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.brand .logo {
+    width: 1.5em;
+    height: 1.5em;
+    flex: none;
+}
+
+[dir='rtl'] .logo,
+[dir='rtl'] .turns {
+    transform: scaleX(-1);
+}
+
+.icon {
+    display: block;
+    width: 1.25em;
+    height: 1.25em;
+    flex: none;
+}
+
+.rail .brand {
+    display: flex;
+}
+
+/* --- The line --------------------------------------------------------------------------- */
+
+lan-line {
+    position: fixed;
+    z-index: 5;
+    inset: 0;
+    pointer-events: none;
+}
+
+lan-line svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+[dir='rtl'] lan-line {
+    transform: scaleX(-1);
+}
+
+lan-line path {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: var(--wire);
+}
+
+/* Without scripts, it is an L that does not move. */
+lan-line:not(:defined)::before {
+    content: '';
+    position: absolute;
+    inset-block: 6rem calc(var(--below) - 0px);
+    inset-inline: calc(var(--rail) - var(--wire)) 0;
+    border: solid var(--line);
+    border-width: 0 0 var(--wire) var(--wire);
+    border-end-start-radius: var(--bend);
+}
+
+/* --- The page --------------------------------------------------------------------------- */
+
+.page {
+    margin-inline-start: var(--rail);
+    padding-inline: clamp(1.75rem, 4.6vw, 5rem) var(--edge);
+    padding-block: 0 calc(var(--foot) + 3rem);
+}
+
+.links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.35rem 1.5rem;
+    padding-block: 1.6rem 0;
+    font: 500 0.95rem/1.5 var(--sans);
+}
+
+.links a {
+    text-decoration: none;
+}
+
+.links button {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin: -0.5rem;
+    padding: 0;
+}
+
+.links button:hover {
+    color: var(--line);
+}
+
+/* --- The next step ---------------------------------------------------------------------- */
+
+.foot {
+    position: fixed;
+    z-index: 4;
+    inset-block-end: 0;
+    inset-inline: var(--rail) 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    isolation: isolate;
+    height: var(--foot);
+    padding-block-end: var(--below);
+    padding-inline: clamp(1.75rem, 4.6vw, 5rem) var(--edge);
+    background: var(--sheet);
+}
+
+/* This far it goes on, once somebody has read so far. */
+.foot::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset-block-end: var(--below);
+    inset-inline: var(--from) 0;
+    height: var(--wire);
+    background: color-mix(in srgb, var(--ink) 24%, var(--sheet));
+}
+
+[data-cut] .foot::after {
+    display: none;
+}
+
+/* Above it, the page disappears below the sheet. */
+.foot::before {
+    content: '';
+    position: absolute;
+    inset-block: -1.75rem 100%;
+    inset-inline: 0;
+    background: linear-gradient(to top, var(--sheet), transparent);
+    pointer-events: none;
+}
+
+.block {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.7rem;
+    flex: none;
+    min-height: 3.6rem;
+    margin-inline-start: auto;
+    padding: 0.5rem 1.5rem;
+    background: var(--line);
+    color: var(--on-line);
+    font: 500 1.0625rem/1.25 var(--sans);
+    text-decoration: none;
+    transition: background-color 100ms;
+}
+
+.block:hover {
+    background: color-mix(in srgb, var(--line) 90%, var(--ink));
+    color: var(--on-line);
+}
+
+.block:active {
+    background: color-mix(in srgb, var(--line) 80%, var(--ink));
+}
+
+.block small {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+
+.remark {
+    position: absolute;
+    inset-block-end: 0.45rem;
+    inset-inline-start: clamp(1.75rem, 4.6vw, 5rem);
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    line-height: 1.3;
+}
+
+/* --- Small screens ---------------------------------------------------------------------- */
+
+.bar {
+    display: none;
+}
+
+@media (width < 60rem) {
+    :root {
+        --rail: 0rem;
+        --bar: 3.75rem;
+        --foot: 4.9rem;
+        --below: 1.6rem;
+        --edge: 1rem;
+        --from: 30px;
+    }
+
+    .bar {
+        position: fixed;
+        z-index: 6;
+        inset-block-start: 0;
+        inset-inline: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: var(--bar);
+        padding-inline: 0.55rem 0.5rem;
+        background: var(--sheet);
+    }
+
+    .bar button {
+        display: grid;
+        place-items: center;
+        width: 2.75rem;
+        height: 2.75rem;
+        padding: 0;
+    }
+
+    .rail {
+        display: none;
+        z-index: 7;
+        width: auto;
+        inset: 0;
+        padding: 5rem 1.5rem 3rem;
+        background: var(--sheet);
+    }
+
+    .rail:popover-open {
+        display: flex;
+    }
+
+    .page {
+        padding-inline: 2.1rem var(--edge);
+        padding-block-start: var(--bar);
+    }
+
+    .foot {
+        padding-inline: 2.1rem 0;
+    }
+
+    .block {
+        min-height: 3.1rem;
+    }
+
+    .remark {
+        inset-block-end: 0.3rem;
+        inset-inline-start: 2.1rem;
+        font-size: 0.75rem;
+    }
+
+    .links {
+        padding-block: 0.75rem 0;
+        justify-content: flex-start;
+    }
+
+    lan-line:not(:defined)::before {
+        inset-block-start: var(--bar);
+        inset-inline: 10px 0;
+    }
+}
+
+@media (width >= 60rem) {
+    /* A menu on a small screen, and always there on a large one. */
+    .rail[popover]:not(:popover-open) {
+        display: flex;
+    }
+
+    .rail .close {
+        display: none;
+    }
+}
+
+.rail .close {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-end: 0.5rem;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+}
+
+@media (width >= 60rem) {
+    .rail .close {
+        display: none;
+    }
+}
+
+@media print {
+    .rail,
+    .foot,
+    .bar,
+    .links,
+    lan-line {
+        display: none !important;
+    }
+
+    .page {
+        margin: 0;
+        padding: 0;
+    }
+}

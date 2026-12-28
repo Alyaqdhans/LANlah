@@ -1,0 +1,11 @@
+---
+/** Puts on the theme before anything is drawn. Without a choice, it is that of the system. */
+---
+
+<script is:inline>
+    (() => {
+        const choice = typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+        const isLight = choice ? choice === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
+        document.documentElement.dataset.theme = isLight ? 'light' : 'dark';
+    })();
+</script>

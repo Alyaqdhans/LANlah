@@ -1,0 +1,79 @@
+---
+/** Every file of the newest release, by system. */
+import { release, type System } from '../landing/release';
+import { texts } from '../landing/texts';
+import { address, GITHUB, type Language } from '../words';
+
+interface Props {
+    language: Language;
+}
+
+const { language } = Astro.props;
+const t = texts[language].download;
+
+/** The files of a system by what they are, because some of them come for several processors. */
+function kinds(system: System) {
+    const files = release?.files.filter((file) => file.system === system) ?? [];
+    return [...new Set(files.map((file) => file.kind))].map((kind) => ({
+        kind,
+        files: files.filter((file) => file.kind === kind),
+    }));
+}
+const systems = Object.entries(t.systems) as [System, (typeof t.systems)[System]][];
+---
+
+{release ? (
+    <div class="systems">
+        {systems.map(([system, { name, needs }]) => (
+            <section class="system" id={`get-${system}`}>
+                <h3>{name}</h3>
+                <p class="needs">{needs}</p>
+                <ul>
+                    {kinds(system).map(({ kind, files }) => (
+                        <li>
+                            {files.length > 1 ? t.files[kind] : <a href={files[0]?.link}>{t.files[kind]}</a>}
+                            <span>
+                                {files.map((file) =>
+                                    files.length > 1 ? (
+                                        <bdi>
+                                            <a href={file.link}>{file.processor}</a> {file.size}
+                                        </bdi>
+                                    ) : (
+                                        <bdi>{file.size}</bdi>
+                                    ),
+                                )}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            </section>
+        ))}
+    </div>
+) : (
+    <p>
+        <a href={`${GITHUB}/releases/latest`}>{t.offline}</a>
+    </p>
+)}
+<p class="note">
+    {t.unsigned} <a href={address(language, 'begin/install/')}>{t.how}</a>
+</p>
+{release && (
+    <details class="others">
+        <summary>{t.sums}</summary>
+        <dl class="sums">
+            {release.files.map((file) => (
+                <div>
+                    <dt>
+                        <code>{file.name}</code>
+                    </dt>
+                    <dd>
+                        <code>{file.sum}</code>
+                    </dd>
+                </div>
+            ))}
+        </dl>
+        <p class="note">
+            <a href={`${GITHUB}/releases`}>{t.all}</a>
+        </p>
+    </details>
+)}

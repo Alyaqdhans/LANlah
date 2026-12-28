@@ -1,0 +1,13 @@
+---
+/** The next page stands at the end of the line. This is the way back. */
+const { prev } = Astro.locals.starlightRoute.pagination;
+---
+
+{prev && (
+    <p class="back">
+        {Astro.locals.t('page.previousLink')}:{' '}
+        <a rel="prev" href={prev.href}>
+            {prev.label}
+        </a>
+    </p>
+)}

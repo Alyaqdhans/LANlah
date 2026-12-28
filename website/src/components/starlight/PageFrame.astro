@@ -1,0 +1,29 @@
+---
+/** The window of LANlah around a page of the documentation. */
+import Frame from '../Frame.astro';
+import Icon from '../Icon.astro';
+import Search from '../Search.astro';
+import type { Language } from '../../words';
+
+const { locale, pagination } = Astro.locals.starlightRoute;
+const language: Language = locale === 'ar' ? 'ar' : 'en';
+const { next } = pagination;
+---
+
+<Frame language={language} label={Astro.locals.t('sidebarNav.accessibleLabel')}>
+    <slot name="sidebar" slot="list" />
+    <slot name="header" />
+    <slot />
+    <Fragment slot="foot">
+        <Search language={language} />
+        {next && (
+            <a class="block step" rel="next" href={next.href}>
+                <span>
+                    <small>{Astro.locals.t('page.nextLink')}</small>
+                    {next.label}
+                </span>
+                <Icon name="next" />
+            </a>
+        )}
+    </Fragment>
+</Frame>

@@ -1,0 +1,46 @@
+---
+/** A page, and next to it what is on it. */
+import type { StarlightRouteData } from '@astrojs/starlight/route-data';
+
+type Item = NonNullable<StarlightRouteData['toc']>['items'][number];
+
+const { toc } = Astro.locals.starlightRoute;
+const items = (toc?.items ?? []).filter((item) => item.slug !== '_top');
+const flat = (list: Item[]): Item[] => list.flatMap((item) => [item, ...flat(item.children)]);
+const parts = flat(items);
+---
+
+<div class="columns">
+    <div class="article">
+        <slot />
+    </div>
+    {parts.length > 1 && (
+        <nav class="contents" aria-label={Astro.locals.t('tableOfContents.onThisPage')}>
+            <ul>
+                {parts.map((item) => (
+                    <li>
+                        <a class:list={{ deep: item.depth > 2 }} href={`#${item.slug}`}>
+                            {item.text}
+                        </a>
+                    </li>
+                ))}
+            </ul>
+        </nav>
+    )}
+</div>
+<script>
+    // The part that is being read stands on a piece of the line.
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('.contents a')];
+    const parts = links.flatMap((link) => {
+        const title = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+        return title ? [{ link, title }] : [];
+    });
+    const mark = () => {
+        const open = parts.findLast(({ title }) => title.getBoundingClientRect().top < innerHeight * 0.3);
+        for (const { link } of parts) link.toggleAttribute('data-open', link === open?.link);
+    };
+    if (parts.length > 0) {
+        addEventListener('scroll', mark, { passive: true });
+        mark();
+    }
+</script>

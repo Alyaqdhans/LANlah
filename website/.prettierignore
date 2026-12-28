@@ -1,0 +1,10 @@
+# Written like all other documents.
+*.md
+dist
+.astro
+node_modules
+package-lock.json
+# Made from the documents of the repository.
+src/content/docs
+# Made by scripts/fonts.py.
+src/styles/fonts.css

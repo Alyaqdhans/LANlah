@@ -1,0 +1,75 @@
+<!doctype html>
+<!-- What is shown with a link to the website. `card.html?ar` is the Arabic one. A picture of it with
+     1200 x 630 pixels belongs into `public`, as `card-en.png` and `card-ar.png`. -->
+<meta charset="utf-8" />
+<style>
+    @font-face {
+        font-family: Display;
+        src: url('../../assets/fonts/LANlahDisplay-Regular.ttf');
+    }
+    @font-face {
+        font-family: Sans;
+        src: url('../../assets/fonts/LANlahSans-Regular.ttf');
+    }
+    body {
+        position: relative;
+        width: 1200px;
+        height: 630px;
+        margin: 0;
+        overflow: hidden;
+        background: #182120;
+        color: #e8e9e9;
+    }
+    svg {
+        position: absolute;
+        inset: 0;
+    }
+    [dir='rtl'] svg {
+        transform: scaleX(-1);
+    }
+    h1 {
+        position: absolute;
+        inset-block-start: 92px;
+        inset-inline-start: 330px;
+        width: 830px;
+        margin: 0;
+        font: 400 92px/1.06 Display;
+    }
+    [dir='rtl'] h1 {
+        font-size: 88px;
+        line-height: 1.24;
+        inset-block-start: 74px;
+    }
+    b {
+        position: absolute;
+        inset-block-start: 84px;
+        inset-inline-start: 64px;
+        font: 400 48px/1 Display;
+    }
+    p {
+        position: absolute;
+        inset-block-end: 74px;
+        inset-inline-start: 330px;
+        margin: 0;
+        color: #a1a5a5;
+        font: 26px/1.3 Sans;
+    }
+</style>
+<body>
+    <svg viewBox="0 0 1200 630" fill="none" stroke="#e98b55" stroke-width="7">
+        <path d="M0 158H226Q258 158 258 190V530Q258 562 290 562H1200" />
+    </svg>
+    <b>LANlah</b>
+    <h1></h1>
+    <p></p>
+    <script>
+        const arabic = location.search === '?ar';
+        document.documentElement.dir = arabic ? 'rtl' : 'ltr';
+        document.querySelector('h1').textContent = arabic
+            ? 'خط واحد بينك وبين كل من على شبكتك.'
+            : 'One line between you and everyone on your network.';
+        document.querySelector('p').textContent = arabic
+            ? 'أصوات وشاشات وملفات ودردشة. بلا خادم ولا حساب.'
+            : 'Voices, screens, files and chat. No server, no account.';
+    </script>
+</body>

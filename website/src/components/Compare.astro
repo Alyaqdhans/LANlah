@@ -1,0 +1,159 @@
+---
+/**
+ * Two ways side by side, as lines that are as long as their numbers. It is a table, so nobody
+ * has to see the lines to know what they say.
+ */
+interface Props {
+    title: string;
+    unit: string;
+    /** What LANlah does, and what it is compared with. */
+    ways: [string, string];
+    rows: { name: string; values: [number, number] }[];
+}
+
+const { title, unit, ways, rows } = Astro.props;
+const most = Math.max(...rows.flatMap((row) => row.values));
+---
+
+<table class="compare">
+    <caption>
+        <strong>{title}</strong>
+        <span>{unit}</span>
+    </caption>
+    <thead>
+        <tr>
+            <td></td>
+            {ways.map((way, index) => (
+                <th scope="col" class={index ? 'usual' : 'ours'}>
+                    {way}
+                </th>
+            ))}
+        </tr>
+    </thead>
+    <tbody>
+        {rows.map(({ name, values }) => (
+            <tr>
+                <th scope="row">{name}</th>
+                {values.map((value, index) => (
+                    <td class={index ? 'usual' : 'ours'}>
+                        <span class="track" style={`--share: ${value / most}`}>
+                            <span class="mark" />
+                            <span class="value">{value}</span>
+                        </span>
+                    </td>
+                ))}
+            </tr>
+        ))}
+    </tbody>
+</table>
+
+<style>
+    .compare {
+        display: block;
+        max-width: 46rem;
+        font-size: 1rem;
+        line-height: 1.35;
+    }
+
+    caption,
+    thead,
+    tbody,
+    tr {
+        display: block;
+    }
+
+    caption {
+        padding-block-end: 0.9rem;
+        text-align: start;
+    }
+
+    caption strong {
+        font: 500 1.25rem/1.3 var(--display);
+    }
+
+    caption span {
+        color: var(--muted);
+        font-size: 0.9375rem;
+        margin-inline-start: 0.5rem;
+    }
+
+    thead tr {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1.75rem;
+        padding-block-end: 1.1rem;
+    }
+
+    thead td {
+        display: none;
+    }
+
+    thead th {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 0.9375rem;
+    }
+
+    thead th::before {
+        content: '';
+        width: 1.6rem;
+        height: var(--wire);
+        background: var(--mark);
+    }
+
+    .ours {
+        --mark: var(--line);
+    }
+
+    .usual {
+        --mark: light-dark(#787f7c, #7f8685);
+    }
+
+    tbody tr {
+        padding: 0.55rem 0;
+    }
+
+    tbody th {
+        display: block;
+        padding: 0;
+        font-weight: 400;
+        text-align: start;
+    }
+
+    tbody td {
+        display: block;
+        padding: 0;
+    }
+
+    .track {
+        display: flex;
+        align-items: center;
+        gap: 0.7rem;
+        height: 1.35rem;
+    }
+
+    /* As in the details of a file: a line that is as long as what it stands for. */
+    .mark {
+        width: calc((100% - 4rem) * var(--share));
+        height: 5px;
+        background: var(--mark);
+        border-start-end-radius: 3px;
+        border-end-end-radius: 3px;
+    }
+
+    .value {
+        font-variant-numeric: tabular-nums;
+        font-size: 0.9375rem;
+    }
+
+    .ours .value {
+        font-weight: 700;
+    }
+
+    .usual .value {
+        color: var(--muted);
+    }
+</style>
