@@ -78,7 +78,7 @@ avif-parse = "2.1"
 fast_image_resize = "6.2"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "qoi", "tiff", "webp"] }
 jxl-image-rs-integration = "0.8"
-moxcms = "0.8"
+moxcms = "0.9"
 thumbhash = "0.1"
 zune-core = "0.5"
 zune-jpegxl = "0.5.5"
