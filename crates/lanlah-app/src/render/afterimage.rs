@@ -99,3 +99,55 @@ impl Stroke {
         Some(Self::Raw(raw.clone(), letters))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use iced::advanced::Renderer as _;
+    use iced::advanced::renderer::{Headless, Quad};
+    use iced::{Font, Pixels, Size, Vector};
+
+    use super::*;
+
+    #[test]
+    fn nothing_reaches_out_of_what_is_left() {
+        let _turn = super::super::my_turn();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let opened = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), None);
+        let Some(mut renderer) = runtime.block_on(opened) else {
+            println!("nothing here can draw");
+            return;
+        };
+        let all = Rectangle::with_size(Size::new(8.0, 8.0));
+        let list = Rectangle {
+            y: 2.0,
+            height: 6.0,
+            ..all
+        };
+        // A list cuts itself off, and it has been scrolled.
+        let image = renderer.remember(|renderer| {
+            renderer.with_translation(Vector::new(0.0, -20.0), |renderer| {
+                let bounds = list + Vector::new(0.0, 20.0);
+                renderer.with_layer(bounds, |renderer| {
+                    let row = Quad {
+                        bounds,
+                        ..Quad::default()
+                    };
+                    renderer.fill_quad(row, Color::WHITE);
+                });
+            });
+        });
+        let upper = Rectangle { height: 4.0, ..all };
+        for (clip, last) in [(all, 8), (upper, 4)] {
+            renderer.reset(all);
+            renderer.with_layer(clip, |renderer| renderer.recall(&image, &clip));
+            let size = Size::new(8, 8);
+            let pixels = Headless::screenshot(&mut renderer, size, 1.0, Color::BLACK);
+            let is_white = |y: usize| pixels[(y * 8 + 4) * 4] > 200;
+            let rows: Vec<bool> = (0..8).map(is_white).collect();
+            let expected: Vec<bool> = (0..8).map(|y| (2..last).contains(&y)).collect();
+            assert_eq!(rows, expected);
+        }
+    }
+}
