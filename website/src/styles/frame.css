@@ -125,15 +125,14 @@ lan-line path {
     stroke-width: var(--wire);
 }
 
-/* Without scripts, it is an L that does not move. */
+/* Without scripts, it is an L that does not move. Everything in here is mirrored in Arabic. */
 lan-line:not(:defined)::before {
     content: '';
     position: absolute;
-    inset-block: 6rem calc(var(--below) - 0px);
-    inset-inline: calc(var(--rail) - var(--wire)) 0;
+    inset: 6rem 0 var(--below) calc(var(--rail) - var(--wire));
     border: solid var(--line);
     border-width: 0 0 var(--wire) var(--wire);
-    border-end-start-radius: var(--bend);
+    border-bottom-left-radius: var(--bend);
 }
 
 /* --- The page --------------------------------------------------------------------------- */
@@ -329,8 +328,8 @@ lan-line:not(:defined)::before {
     }
 
     lan-line:not(:defined)::before {
-        inset-block-start: var(--bar);
-        inset-inline: 10px 0;
+        top: var(--bar);
+        left: 10px;
     }
 }
 

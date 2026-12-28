@@ -290,6 +290,20 @@ Many people let LANlah start together with their computer, when nothing of it is
 
 There is no switch in iced or wgpu for the last three, so two of the crates below them are copies with a small change. [`vendor`](../vendor/README.md) says what they are, and GitHub compares them with the originals.
 
+All of that also holds when the last window was closed and is opened again with the icon next to the clock, because iced lets go of the adapter with it.
+
+| Seconds until the first picture | 0.6.0 | 0.7.0 |
+|---|---|---|
+| Laptop with an Intel and an NVIDIA adapter, everything in memory | 0.69 | 0.10 |
+| The same, a program that has never run there before | 1.2 to 1.5 | 0.14 to 0.29 |
+| The same, only the window, with the icon next to the clock | 0.89 | 0.03 |
+| Windows on GitHub, everything in memory | 0.19 to 0.32 | 0.09 to 0.11 |
+| Windows on GitHub, nothing in memory | 2.6 to 4.4 | 2.1 to 3.8 |
+| macOS on GitHub, nothing in memory | 3.3 to 3.9 | 2.7 |
+| Linux on GitHub, nothing in memory | 0.57 to 0.65 | 0.46 to 0.51 |
+
+When nothing is in memory, the disk decides, and the disks of these computers are somewhere else in their network. What is left then is the system that reads its own libraries, and our program. Two more things were tried and left out, because they were as often slower as faster: reading the whole program ahead, and loading libraries only when they are needed.
+
 The record says how long each step took, counted from the first line of `main`: `the engine runs`, `everything is open`, `drawing the window`, and `the first picture is there`.
 
 ## The window

@@ -27,6 +27,7 @@ No server, no account, no internet needed. Written in Rust for Windows, macOS an
 [![Video](https://img.shields.io/badge/video-AV1%20%7C%20HEVC%20%7C%20H.264-9f4417?style=flat-square&labelColor=182120)](#formats-and-standards)
 [![Voice](https://img.shields.io/badge/voice-Opus-9f4417?style=flat-square&labelColor=182120)](#formats-and-standards)
 
+[**Website**](https://alyaqdhans.github.io/LANlah/) ·
 [**Download**](https://github.com/Alyaqdhans/LANlah/releases/latest) ·
 [User guide](docs/guide.md) ·
 [How it works](#how-it-works) ·
@@ -110,6 +111,8 @@ LANlah takes the short way.
 - A whole screen or a single window, with its sound, and several people at the same time.
 - Letters stay sharp and games stay fluent, because LANlah notices what is shown and encodes each in its own way.
 - Everybody gets as much as their connection can carry. Somebody with a slow one does not spoil it for the others.
+- **Ten people can watch over the connection of a home.** When it cannot serve all of them, they pass the pictures on to each other, so whoever shows something sends it about once.
+- **Quick or clear.** While people talk, everything is seen at once. If nobody does and the connection is bad, a show comes up to two seconds later and does not stand still any more.
 - Watch several shows next to each other, on the whole screen, or in a window of its own that stays in front of your game.
 - While nobody can see your window, only the sound arrives. The pictures are back as soon as you look.
 
@@ -169,10 +172,11 @@ LANlah takes the short way.
 ### Stay out of the way
 
 - The installer has 19 MB. While nothing happens, LANlah uses no processor time.
+- It opens in a tenth of a second, and lets the large graphics card of a laptop sleep on.
 - One program, no browser inside, no service in the background, nothing that reports home.
 - It asks nobody on the internet for anything, unless you let it look for new versions.
 
-Next come [more people at once, a website and more](https://github.com/Alyaqdhans/LANlah/milestone/9).
+Next come [plugins, roles in groups, and a place to share what you have made](https://github.com/Alyaqdhans/LANlah/milestone/10).
 
 ## What it looks like
 
@@ -548,6 +552,7 @@ Files pay little for that: in the third situation, they arrive with 67 Mbit/s in
 | What | How much |
 |---|---|
 | Installer | 19 MB |
+| Until the window is there | 0.1 seconds, and 0.3 at the very first start |
 | Processor while nothing happens | 0 % |
 | Processor in a voice | 13 % of one core, and 22 % when every noise is removed |
 | Processor while watching a screen as well | 17 % of one core, and 26 % when every noise is removed |
@@ -675,13 +680,15 @@ LANlah is a workspace of 15 crates. The arrows between them only point one way, 
 | [`docs`](docs) | The [guide](docs/guide.md), the [architecture](docs/architecture.md), the [protocol](docs/protocol.md), the [design](docs/design.md), and [how to try things on GitHub's computers](docs/testing-on-github.md) |
 | [`packaging`](packaging) | Installers and packages for every system |
 | [`scripts`](scripts) | Tests with real windows and real networks |
+| [`website`](website) | [The website](https://alyaqdhans.github.io/LANlah/), which takes its texts from the guide and this page |
+| [`vendor`](vendor) | Copies of two crates by others with a small change each, and why |
 | [`assets`](assets) | Fonts, icons and their licenses |
 
 ## How it is tested
 
 GitHub does this on Windows, macOS and Linux for every change:
 
-- **More than 600 tests,** some of them with random input for whatever must hold for any input. For the chain, four people write, delete, vote, forget and meet, in an order that is new every time, and have to end up with the same.
+- **More than 700 tests,** some of them with random input for whatever must hold for any input. For the chain, four people write, delete, vote, forget and meet, in an order that is new every time, and have to end up with the same.
 - **Complete clients that talk to each other.** Their microphones exist only in memory. Everybody hums a tone of their own, and the test listens who is heard. What they show are dunes with a number in the corner that says which picture arrived.
 - **39 simulated networks** with rates, buffers, delay, loss and pauses, in which a minute passes in a moment.
 - **A walk through the real application** in both languages, together with four simulated people. It takes 71 pictures.
@@ -700,8 +707,9 @@ Before a version is published, every package is built, installed, started and re
 | [0.3.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.3.1) | See live how connections are doing. Write with all of Markdown | Released |
 | [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | Released |
 | [0.5.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.5.0) | Files and folders of any size, from several people at once, with all details for whoever wants them. Pictures in the chat. Limits, so that no disk is ever full. Clocks that are wrong are noticed | Released |
-| [0.6.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.6.0) | Everything goes on without the window, with notifications, an icon and keys that work everywhere. Every noise around a voice is gone, and weak connections get a lighter one. The details of everything for whoever wants them. Taking everything along to another computer | **Released, the latest** |
-| [0.7.0](https://github.com/Alyaqdhans/LANlah/milestone/9) | More people at once: viewers pass a show on to each other. Single files of a folder, a website, and removing LANlah with everything it keeps | Planned |
+| [0.6.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.6.0) | Everything goes on without the window, with notifications, an icon and keys that work everywhere. Every noise around a voice is gone, and weak connections get a lighter one. The details of everything for whoever wants them. Taking everything along to another computer | Released |
+| [0.7.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.0) | More people at once: viewers pass a show on to each other, calm scenes take a tenth, and weak connections get a show that flows. Single files of a folder, a website, and removing LANlah with everything it keeps. It opens at once | **Released, the latest** |
+| [0.8.0](https://github.com/Alyaqdhans/LANlah/milestone/10) | Your own: plugins that add or change what you want, roles that say who may do what in a group, and a place to share plugins | Planned |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) tracks every single step, and [the changes](CHANGELOG.md) list what is new in each version.
 
@@ -717,7 +725,7 @@ Through a virtual network such as Radmin VPN, Tailscale or ZeroTier, yes. LANlah
 <details>
 <summary><b>How many people can talk, and how many can watch?</b></summary>
 
-Everybody sends straight to everybody, so the upload of each person sets the limit. A voice takes about 90 kbit/s for each listener, and less for those with a weak connection, so 5 Mbit/s are enough for dozens of them. A screen takes 2 to 12 Mbit/s for each viewer. On a local network that hardly matters, and over the connection of a home two to four viewers are realistic. In [0.7.0](https://github.com/Alyaqdhans/LANlah/issues/70), viewers are going to pass it on to each other.
+Everybody sends straight to everybody, so the upload of each person sets the limit. A voice takes about 90 kbit/s for each listener, and less for those with a weak connection, so 5 Mbit/s are enough for dozens of them. A screen takes 2 to 12 Mbit/s for each viewer. On a local network that hardly matters. Over the connection of a home it is enough for two or three viewers, and when there are more, they pass the show on to each other. With 10 people who can send 20 Mbit/s each, everybody gets 11 Mbit/s instead of 1.6, and with 20 people 10 instead of 0.8.
 
 </details>
 

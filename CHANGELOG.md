@@ -21,6 +21,8 @@ More people at once.
 - **Take only what you need from a folder.** Look inside before anything is downloaded, search in it, choose single files or whole folders, and see how large they are altogether. More can come later. The list stays quick, also with a million files in it
 - **Leave without a trace.** **Settings, Storage** can remove everything that LANlah has kept on your computer, and the setup for Windows asks whether it should. Your downloads stay, and nobody has to restart anything. `lanlah --remove-data` does the same for scripts
 - **Files that you put into a folder stay yours.** When one with the same name arrives, yours gets a number
+- **Open at once.** The window is there after a tenth of a second, where it took two thirds of one. On a laptop with two graphics cards it is as quick when you bring it back with the icon next to the clock, which took almost a second. LANlah does not wake the large card any more only to leave it alone, and that saves battery as well
+- **[A website](https://alyaqdhans.github.io/LANlah/)** that says what LANlah is, has the right download for your computer, and the whole guide with a search. In English and Arabic, and so is the guide itself now
 - **Shows are quicker.** The graphics adapter of a laptop encodes a picture in 8 to 13 ms, where it took 20 to 40
 - A screen that is connected to a second graphics card is encoded by the first one if that card refuses to do it. That used to be left to the processor
 - **Voices stay quicker** next to everything else. LANlah measures how much your connection can send, and shows and files share it at one pace
