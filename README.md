@@ -691,7 +691,7 @@ GitHub does this on Windows, macOS and Linux for every change:
 - **More than 700 tests,** some of them with random input for whatever must hold for any input. For the chain, four people write, delete, vote, forget and meet, in an order that is new every time, and have to end up with the same.
 - **Complete clients that talk to each other.** Their microphones exist only in memory. Everybody hums a tone of their own, and the test listens who is heard. What they show are dunes with a number in the corner that says which picture arrived.
 - **39 simulated networks** with rates, buffers, delay, loss and pauses, in which a minute passes in a moment.
-- **A walk through the real application** in both languages, together with four simulated people. It takes 71 pictures.
+- **A walk through the real application** in both languages, together with four simulated people. It takes 78 pictures.
 - Lints, formatting, and the licenses and known problems of all dependencies.
 
 Before a version is published, every package is built, installed, started and removed again, on Windows also while LANlah runs.
