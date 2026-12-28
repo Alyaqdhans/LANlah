@@ -37,6 +37,9 @@ const ENOUGH: f32 = 0.86;
 const PASSES: f32 = 0.3;
 /// How long somebody may take to find out where the line leads.
 const PATIENCE: f32 = 0.6;
+/// The longest step between two pictures. On a slow computer it has fewer of them, and is over
+/// in time.
+const LONGEST: f32 = 0.2;
 /// How long the pen takes for a line of this length.
 const STROKE: f32 = 0.86;
 const USUAL: f32 = 1500.0;
@@ -245,7 +248,7 @@ struct Straight {
 
 impl Entrance {
     fn go_on(&mut self, now: Instant, course: Course, corners: Vec<Point>) -> bool {
-        self.time += self.pace.tick(now);
+        self.time += self.pace.tick_within(now, LONGEST);
         // Nobody knows yet where it leads.
         let is_lost = corners.len() < 2;
         if self.phase == Phase::Over || !motion::is_allowed() || (is_lost && self.time > PATIENCE) {
@@ -905,6 +908,21 @@ mod tests {
         let title = Rectangle::new(Point::new(368.0, 120.0), Size::new(600.0, 60.0));
         let place = at(end).find(title, Way::Rises).unwrap();
         assert!((1.0..350.0).contains(&place.shift.y), "{place:?}");
+    }
+
+    #[test]
+    fn a_slow_computer_does_not_take_longer() {
+        let mut entrance = Entrance {
+            phase: Phase::Announced,
+            ..Entrance::default()
+        };
+        let start = Instant::now();
+        let mut now = start;
+        while entrance.go_on(now, Course::Stays, corners()) {
+            now += Duration::from_millis(180);
+        }
+        let took = now - start;
+        assert!(took < Duration::from_millis(2100), "{took:?}");
     }
 
     #[test]

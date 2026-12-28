@@ -2,6 +2,20 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.7.1
+
+Movement that says something.
+
+- **One line draws the window.** When LANlah starts, there is nothing but you. Then one line is written from your name through the window, and everything comes out of it: whoever is there rises, and what hangs below it comes down. That takes a second and a half, but nobody has to wait for it. Everything works from the first moment, and a key or a press ends it. A switch in **Settings, Look** turns it off
+- **Colours change while you watch.** Another theme, background or line fades in, and a moment later the new colour climbs up the line. The same happens when your system changes between day and night
+- **Whatever closes goes somewhere.** Menus and dialogs are rolled up into the line they came from, and short notes go back into theirs. Before, they were gone at once. The place where you write grows with every line, and the conversation glides out of its way
+- **Nothing covers what you read.** The way back to the newest message hangs below the line now, instead of lying on the conversation. In a narrow window, the buttons of a call do not stand on the people in it any more, and the last rows of the details end above the line
+- Whoever comes steps onto the line, and the others move together to make room
+- The colour of the line has a name that one can read, and the one that is chosen swells
+- In a low window, the cursor stays in sight in a long text. It used to end up below the line
+- The colours of some pictures are right now, for instance those with a table of their own for each of the three
+- **[The website](https://alyaqdhans.github.io/LANlah/)** shows on its first page what happens on the line, in a film of four parts that can be pressed and stopped. Answers are let down and belong to their questions at first sight, the line rises over the search instead of getting a second one, and phones get pictures that can be read there
+
 ## 0.7.0
 
 More people at once.
