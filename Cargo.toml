@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor"]
 default-members = ["crates/lanlah-app"]
 
 [workspace.package]
@@ -193,6 +194,11 @@ cast_sign_loss = "allow"
 multiple_crate_versions = "allow"
 # Structured log templates use braces on purpose.
 literal_string_with_formatting_args = "allow"
+
+# Copies with a small change each. `vendor/README.md` says why.
+[patch.crates-io]
+fontdb = { path = "vendor/fontdb" }
+wgpu-hal = { path = "vendor/wgpu-hal" }
 
 [profile.dev]
 debug = "line-tables-only"

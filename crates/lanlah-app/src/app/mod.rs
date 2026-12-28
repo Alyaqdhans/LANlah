@@ -56,7 +56,7 @@ use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::Colors;
-use crate::ui::{Ui, emoji};
+use crate::ui::{Ui, emoji, fonts};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
 use preferences::{Change, Form, Page};
@@ -272,6 +272,8 @@ pub(crate) enum Message {
     Edited(FieldName),
     /// The caret is somewhere else.
     Moved,
+    /// Texts look different, because of the fonts of the system.
+    Lettered,
     Submitted(FieldName),
     Editing(FieldName, Editing),
     Pasted(FieldName, Option<String>),
@@ -357,6 +359,8 @@ impl Picker {
 /// Everything the application needs to begin.
 pub(crate) struct Start {
     pub(crate) options: Options,
+    /// Whether there is no window at first.
+    pub(crate) is_hidden: bool,
     pub(crate) paths: Paths,
     pub(crate) lock: Lock,
     pub(crate) settings: Settings,
@@ -365,8 +369,6 @@ pub(crate) struct Start {
     /// Hears when it is time to go, and says so with the next one.
     pub(crate) curfew: Option<Curfew>,
     pub(crate) farewells: UnboundedReceiver<()>,
-    /// When it was started.
-    pub(crate) begun: std::time::Instant,
     pub(crate) ready: Ready,
 }
 
@@ -459,6 +461,7 @@ impl App {
     pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
         let Start {
             options,
+            is_hidden,
             paths,
             lock,
             settings,
@@ -467,14 +470,11 @@ impl App {
             ready,
             curfew,
             farewells,
-            begun,
         } = start;
         let ears = Arc::<voice::Ears>::default();
         let arrivals = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system_theme();
         let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
-        // Whoever has never been here has to see something.
-        let is_hidden = options.is_hidden && !settings.profile.name.is_empty();
         let (window, open) = if is_hidden {
             (window::Id::unique(), Task::none())
         } else {
@@ -487,6 +487,7 @@ impl App {
         });
         let (notices, list) = notices::State::new();
         let answers = Task::run(desktop::arrivals(list), Message::Answered);
+        let letters = Task::run(desktop::arrivals(fonts::news()), |()| Message::Lettered);
         let (keys, list) = keys::State::new();
         let presses = Task::run(desktop::arrivals(list), Message::Keys);
         let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
@@ -552,9 +553,10 @@ impl App {
         app.follow_autostart();
         let release = app.ask_for_release();
         let tasks = [
-            open, arrivals, theme, knocks, touches, farewells, answers, presses, picture, release,
+            open, arrivals, theme, knocks, touches, farewells, answers, letters, presses, picture,
+            release,
         ];
-        tracing::info!(after = ?begun.elapsed(), "everything is open");
+        tracing::info!(after = ?crate::logging::uptime(), "everything is open");
         (app, Task::batch(tasks))
     }
 
@@ -845,7 +847,7 @@ impl App {
             // There is nothing to write in the others.
             Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
-            Message::Moved => Task::none(),
+            Message::Moved | Message::Lettered => Task::none(),
             Message::Submitted(field) => self.submitted(field),
             Message::Editing(field, editing) => self.edit(field, editing),
             Message::Pasted(field, text) => {

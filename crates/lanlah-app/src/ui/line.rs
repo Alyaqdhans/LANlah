@@ -8,6 +8,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::{Color, Element, Font, Length, Pixels, Point, Rectangle, Size, Theme};
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::fonts::{self, Coverage};
 use super::theme::{SANS, size};
 use crate::render::Renderer;
 
@@ -121,7 +122,9 @@ impl Line {
 #[derive(Default)]
 struct State {
     content: String,
-    look: Option<(Font, f32)>,
+    /// The font and size, and whether all fonts were there.
+    look: Option<(Font, f32, bool)>,
+    coverage: Coverage,
     full: Paragraph,
     /// The shortened text and the width it was shortened to.
     short: Option<(f32, Paragraph)>,
@@ -153,10 +156,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
         limits: &layout::Limits,
     ) -> layout::Node {
         let state = tree.state.downcast_mut::<State>();
-        let look = Some((self.font, self.text_size));
+        let look = Some((self.font, self.text_size, fonts::are_complete()));
         if state.look != look || state.content != self.content {
             // A line break would hide everything after it.
             state.full = self.shape(&self.content.replace('\n', " "));
+            state.coverage = Coverage::of(state.full.buffer());
             state.content.clone_from(&self.content);
             state.look = look;
             state.short = None;
@@ -187,6 +191,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
+        if !state.coverage.is_enough() {
+            return;
+        }
         let bounds = layout.bounds();
         let shown = state.shown();
         let slack = bounds.width - shown.min_width();

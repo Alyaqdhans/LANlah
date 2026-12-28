@@ -6,9 +6,10 @@
 
 A company of simulated people joins in, so there is somebody to talk to. The walk
 fails when the application does or warns about something, when it does not find
-everybody, when the window is drawn although nothing happens, and when a picture is
-empty or shows the same as an earlier one, which means that a click missed. It runs
-on every change, on Windows, macOS and Linux.
+everybody, when the window is drawn although nothing happens, when a letter is not in
+the fonts that come with LANlah, and when a picture is empty or shows the same as an
+earlier one, which means that a click missed. It runs on every change, on Windows,
+macOS and Linux.
 `pictures.py` uses it for the pictures of the documentation.
 """
 
@@ -562,6 +563,8 @@ def main():
         expected.append(BUSY)
     problems += [line for line in log.splitlines() if re.search(r"^\S+ +(WARN|ERROR) ", line)
                  and not re.search("|".join(expected), line)]
+    if "read the fonts of the system" in log:
+        problems.append("something has letters that are not in our own fonts")
     drawn = [int(count) for count in re.findall(r"drawn since the last time pictures=(\d+)", log)]
     if not drawn or drawn[-1] > MOST_AT_REST:
         problems.append(f"the window was drawn {drawn[-1:]} times while nothing happened")

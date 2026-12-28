@@ -42,6 +42,8 @@ const MORE_PATIENCE: Duration = Duration::from_secs(30);
 const SMALLEST: Size = Size::new(420.0, 480.0);
 
 fn main() -> ExitCode {
+    // Whatever takes time later is measured from here.
+    logging::uptime();
     let options = match Request::parse(std::env::args_os().skip(1)) {
         Ok(Request::Run(options)) => options,
         Ok(Request::Unregister) => {
@@ -125,7 +127,6 @@ fn leave(options: &Options, paths: &Paths) -> anyhow::Result<()> {
 }
 
 fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
-    let begun = Instant::now();
     let patience = if options.follows {
         PATIENCE
     } else {
@@ -157,7 +158,9 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     }
 
     let settings = load_settings(&paths);
-    render::wish(settings.graphics.clone());
+    // Whoever has never been here has to see something.
+    let is_hidden = options.is_hidden && !settings.profile.name.is_empty();
+    render::wish(settings.graphics.clone(), !is_hidden);
     let surroundings = Surroundings {
         #[cfg(feature = "remote")]
         hardware: remote::hardware(),
@@ -170,6 +173,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     let Some(Event::Ready(ready)) = events.blocking_recv() else {
         anyhow::bail!("the engine stopped right away");
     };
+    tracing::info!(after = ?logging::uptime(), "the engine runs");
 
     fonts::install();
     let system = iced::Settings {
@@ -185,6 +189,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     remote::start();
     let start = RefCell::new(Some(Start {
         options,
+        is_hidden,
         paths,
         lock,
         settings,
@@ -193,7 +198,6 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         ready: *ready,
         curfew,
         farewells,
-        begun,
     }));
     iced::daemon(
         move || App::boot(start.take().expect("the application starts once")),

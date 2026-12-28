@@ -18,7 +18,7 @@ use iced::{Color, Event, Font, Length, Pixels, Point, Rectangle, Size, Theme, bo
 use lanlah_engine::wire::control::Availability;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::fonts::has_emblem;
+use super::fonts::{self, Coverage, has_emblem};
 use super::loudness::Loudness;
 use super::motion::{PRESS, Pace, Spring, keep_swinging};
 use super::shaped::with_fonts;
@@ -205,9 +205,9 @@ impl Ink {
     /// Finds the ink, or remembers where it was.
     fn of(content: &str, font: Font) -> Self {
         thread_local! {
-            static KNOWN: RefCell<HashMap<(String, Font), Ink>> = RefCell::default();
+            static KNOWN: RefCell<HashMap<(String, Font, bool), Ink>> = RefCell::default();
         }
-        let key = (content.to_owned(), font);
+        let key = (content.to_owned(), font, fonts::are_complete());
         if let Some(known) = KNOWN.with_borrow(|known| known.get(&key).copied()) {
             return known;
         }
@@ -266,8 +266,9 @@ impl Ink {
 }
 
 struct State {
-    /// What the paragraph shows, and the bits of its size.
-    shaped: Option<(String, Font, u32)>,
+    /// What the paragraph shows, the bits of its size, and whether all fonts were there.
+    shaped: Option<(String, Font, u32, bool)>,
+    coverage: Coverage,
     paragraph: <Renderer as text::Renderer>::Paragraph,
     /// How far the line swings.
     swing: Spring,
@@ -278,6 +279,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             shaped: None,
+            coverage: Coverage::default(),
             paragraph: <_>::default(),
             swing: Spring::at(0.0, PRESS),
             pace: Pace::default(),
@@ -306,9 +308,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
     ) -> layout::Node {
         let state = tree.state.downcast_mut::<State>();
         let size = Ink::of(&self.content, self.font).fit(self.size, self.width);
-        let is_known = state.shaped.as_ref().is_some_and(|(content, font, bits)| {
-            *content == self.content && *font == self.font && *bits == size.to_bits()
-        });
+        let look = (self.font, size.to_bits(), fonts::are_complete());
+        let is_known = state
+            .shaped
+            .as_ref()
+            .is_some_and(|(content, font, bits, all)| {
+                *content == self.content && (*font, *bits, *all) == look
+            });
         if !is_known {
             state.paragraph = text::Paragraph::with_text(Text {
                 content: &self.content,
@@ -321,7 +327,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
                 shaping: text::Shaping::Advanced,
                 wrapping: text::Wrapping::None,
             });
-            state.shaped = Some((self.content.clone(), self.font, size.to_bits()));
+            state.coverage = Coverage::of(state.paragraph.buffer());
+            state.shaped = Some((self.content.clone(), look.0, look.1, look.2));
         }
         layout::Node::new(Size::new(self.width, self.height()))
     }
@@ -380,7 +387,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
         };
         let corner = Point::new(left - ink.left * size, top - ink.top * size);
         let color = self.color.unwrap_or(style.text_color);
-        renderer.fill_paragraph(&state.paragraph, corner, color, *viewport);
+        if state.coverage.is_enough() {
+            renderer.fill_paragraph(&state.paragraph, corner, color, *viewport);
+        }
 
         if let Some((availability, color)) = self.line {
             let thickness = self.thickness();
@@ -459,7 +468,7 @@ mod tests {
 
     #[test]
     fn ink_is_found_in_both_scripts() {
-        crate::ui::fonts::install();
+        fonts::install();
         for letter in ["S", "M", "I", "ن", "ع", "ر", "ل", "ج", "?"] {
             let ink = Ink::of(letter, DISPLAY);
             assert!(

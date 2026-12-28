@@ -1,0 +1,142 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -13,7 +13,7 @@
+ edition = "2021"
+ rust-version = "1.82.0"
+ name = "wgpu-hal"
+-version = "27.0.4"
++version = "27.0.4+lanlah"
+ authors = ["gfx-rs developers"]
+ build = "build.rs"
+ autolib = false
+@@ -427,7 +427,5 @@
+ optional = true
+ default-features = false
+ 
+-[lints.rust.unexpected_cfgs]
+-level = "warn"
+-priority = 0
+-check-cfg = ["cfg(web_sys_unstable_apis)"]
++[lints.rust]
++warnings = "allow"
+--- a/src/dx12/device.rs
++++ b/src/dx12/device.rs
+@@ -397,14 +397,25 @@
+ 
+         let full_stage = format!("{}_{}", naga_stage.to_hlsl_str(), key.shader_model.to_str());
+ 
+-        let compiled_shader = self.compiler_container.compile(
+-            self,
+-            &key.source,
+-            source_name,
+-            &key.entry_point,
+-            stage_bit,
+-            &full_stage,
+-        )?;
++        let shader = super::hints::Shader {
++            source: &key.source,
++            entry_point: &key.entry_point,
++            profile: &full_stage,
++        };
++        let compiled_shader = if let Some(shader) = super::hints::compiled(&shader) {
++            shader
++        } else {
++            let compiled_shader = self.compiler_container.compile(
++                self,
++                &key.source,
++                source_name,
++                &key.entry_point,
++                stage_bit,
++                &full_stage,
++            )?;
++            super::hints::missed(&shader, &compiled_shader);
++            compiled_shader
++        };
+ 
+         {
+             let mut shader_cache = self.shader_cache.lock();
+--- /dev/null
++++ b/src/dx12/hints.rs
+@@ -0,0 +1,62 @@
++//! What whoever uses this crate knows better than the crate.
++//!
++//! LANlah added this file, see `vendor/README.md` in its repository.
++
++use alloc::vec::Vec;
++use core::slice;
++use std::sync::OnceLock;
++
++use windows::Win32::Graphics::Dxgi::IDXGIAdapter3;
++
++/// A shader, the way it is handed to the compiler.
++#[derive(Clone, Copy, Debug)]
++pub struct Shader<'a> {
++    pub source: &'a str,
++    pub entry_point: &'a str,
++    /// Such as `vs_5_1`.
++    pub profile: &'a str,
++}
++
++/// Answers questions before something slow is done.
++#[derive(Clone, Copy, Debug)]
++pub struct Hints {
++    /// Whether an adapter should be opened at all, given its LUID. That wakes its card.
++    pub is_wanted: fn(i64) -> bool,
++    /// What a shader was compiled to earlier.
++    pub compiled: fn(&Shader<'_>) -> Option<Vec<u8>>,
++    /// Hears about every shader that had to be compiled, and what it was compiled to.
++    pub missed: fn(&Shader<'_>, &[u8]),
++}
++
++static HINTS: OnceLock<Hints> = OnceLock::new();
++
++/// Gives the answers. Only the first ones count.
++pub fn give(hints: Hints) {
++    drop(HINTS.set(hints));
++}
++
++pub(super) fn is_wanted(adapter: &IDXGIAdapter3) -> bool {
++    HINTS.get().is_none_or(|hints| {
++        let Ok(about) = (unsafe { adapter.GetDesc1() }) else {
++            return true;
++        };
++        let luid = about.AdapterLuid;
++        (hints.is_wanted)((i64::from(luid.HighPart) << 32) | i64::from(luid.LowPart))
++    })
++}
++
++pub(super) fn compiled(shader: &Shader<'_>) -> Option<super::CompiledShader> {
++    let bytecode = (HINTS.get()?.compiled)(shader)?;
++    Some(super::CompiledShader::Precompiled(bytecode))
++}
++
++pub(super) fn missed(shader: &Shader<'_>, compiled: &super::CompiledShader) {
++    if let Some(hints) = HINTS.get() {
++        let bytecode = compiled.create_native_shader();
++        // SAFETY: `compiled` owns this memory, and outlives the call.
++        let bytecode = unsafe {
++            slice::from_raw_parts(bytecode.pShaderBytecode.cast(), bytecode.BytecodeLength)
++        };
++        (hints.missed)(shader, bytecode);
++    }
++}
+--- a/src/dx12/instance.rs
++++ b/src/dx12/instance.rs
+@@ -155,6 +155,7 @@
+ 
+         adapters
+             .into_iter()
++            .filter(|raw| super::hints::is_wanted(raw))
+             .filter_map(|raw| {
+                 super::Adapter::expose(
+                     raw,
+--- a/src/dx12/mod.rs
++++ b/src/dx12/mod.rs
+@@ -78,6 +78,7 @@
+ mod dcomp;
+ mod descriptor;
+ mod device;
++pub mod hints;
+ mod instance;
+ mod sampler;
+ mod shader_compilation;

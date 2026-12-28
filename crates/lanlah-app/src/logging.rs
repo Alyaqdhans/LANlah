@@ -1,6 +1,8 @@
 //! A record of what happens, for finding out what went wrong.
 
 use std::path::Path;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use tracing::Level;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
@@ -17,6 +19,13 @@ const FILTER: &str =
     "warn,lanlah=info,lanlah_engine=info,lanlah_net=info,lanlah_store=info,wgpu_hal=error";
 /// Days that are kept.
 const DAYS: usize = 5;
+
+/// How long LANlah has been running. The first one who asks starts the clock.
+pub(crate) fn uptime() -> Duration {
+    static BEGUN: OnceLock<Instant> = OnceLock::new();
+
+    BEGUN.get_or_init(Instant::now).elapsed()
+}
 
 /// Starts recording into a folder, one file per day.
 pub(crate) fn start(folder: &Path) -> anyhow::Result<()> {

@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use iced::advanced::clipboard::{self, Clipboard};
 use iced::advanced::graphics::text::cosmic_text::{
-    self, Action, Attrs, AttrsList, Buffer, Change, Cursor, Edit, Editor, Metrics, Motion,
-    Selection, Shaping, Wrap,
+    self, Action, Attrs, AttrsList, Buffer, BufferLine, Change, Cursor, Edit, Editor, Metrics,
+    Motion, Selection, Shaping, Wrap,
 };
 use iced::advanced::graphics::text::{Raw, Renderer as _, to_attributes, to_color};
 use iced::advanced::input_method::{self, InputMethod};
@@ -33,7 +33,7 @@ use iced::{
     window,
 };
 
-use super::fonts::slanted;
+use super::fonts::{self, Coverage, slanted};
 use super::format::{self, Format, Rewrite};
 use super::markup::{self, Ink, Role};
 use super::motion::{PRESS, Pace, Spring};
@@ -72,6 +72,8 @@ struct Inner {
     blank: f32,
     /// With which colours and in which size the text was painted, unless it has changed.
     painted: Option<(Colors, f32)>,
+    /// Whether all fonts were there when the text was shaped.
+    is_complete: bool,
 }
 
 impl Default for Draft {
@@ -113,6 +115,7 @@ impl Draft {
             goal: None,
             blank: 0.0,
             painted: None,
+            is_complete: fonts::are_complete(),
         }));
         this.set("");
         this
@@ -593,6 +596,18 @@ impl Inner {
             Wrap::None
         };
         let metrics = Metrics::new(text_size, (text_size * LEADING).round());
+        if fonts::are_complete() {
+            if !std::mem::replace(&mut self.is_complete, true) {
+                self.editor.with_buffer_mut(|buffer| {
+                    let lines = buffer.lines.iter_mut();
+                    lines.for_each(BufferLine::reset_shaping);
+                });
+            }
+        } else {
+            // Letters that are missing are shown as boxes here, or nobody would know what
+            // they are doing.
+            self.editor.with_buffer(Coverage::of);
+        }
         // Changing the text makes a new copy of it, and what has been drawn so
         // far would point to the old one.
         let is_arranged = self.editor.with_buffer(|buffer| {

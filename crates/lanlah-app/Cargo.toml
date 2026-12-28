@@ -64,6 +64,8 @@ winresource.workspace = true
 proptest.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+blake3.workspace = true
+windows = { workspace = true, features = ["Win32_Graphics_Dxgi"] }
 windows-sys = { workspace = true, features = ["Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
 
 [lints]

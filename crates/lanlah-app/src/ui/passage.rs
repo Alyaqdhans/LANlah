@@ -12,6 +12,7 @@ use iced::alignment::Vertical;
 use iced::{Color, Font, Length, Pixels, Point, Rectangle, Size, Theme};
 
 use super::Element;
+use super::fonts::{self, Coverage};
 use super::theme::SANS;
 use crate::render::Renderer;
 
@@ -60,8 +61,10 @@ impl Passage {
 #[derive(Default)]
 struct State {
     content: String,
-    /// The font, size, leading and width the text was laid out with.
-    look: Option<(Font, f32, f32, f32)>,
+    /// The font, size, leading and width the text was laid out with, and whether all fonts
+    /// were there.
+    look: Option<(Font, f32, f32, f32, bool)>,
+    coverage: Coverage,
     paragraph: Paragraph,
 }
 
@@ -86,7 +89,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
     ) -> layout::Node {
         let width = limits.max().width;
         let state = tree.state.downcast_mut::<State>();
-        let look = Some((self.font, self.text_size, self.leading, width));
+        let is_complete = fonts::are_complete();
+        let look = Some((self.font, self.text_size, self.leading, width, is_complete));
         if state.look != look || state.content != self.content {
             state.paragraph = Paragraph::with_text(Text {
                 content: &self.content,
@@ -99,6 +103,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
                 shaping: text::Shaping::Advanced,
                 wrapping: text::Wrapping::Word,
             });
+            state.coverage = Coverage::of(state.paragraph.buffer());
             state.content.clone_from(&self.content);
             state.look = look;
         }
@@ -115,7 +120,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
         _cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let paragraph = &tree.state.downcast_ref::<State>().paragraph;
+        let State {
+            coverage,
+            paragraph,
+            ..
+        } = tree.state.downcast_ref();
+        if !coverage.is_enough() {
+            return;
+        }
         let bounds = layout.bounds();
         let x = if self.is_right {
             bounds.x + bounds.width - paragraph.min_width()
@@ -140,7 +152,7 @@ mod tests {
 
     /// Where the ink of a text begins and ends, relative to its block.
     fn extent(content: &str, width: f32) -> (f32, f32, f32) {
-        crate::ui::fonts::install();
+        fonts::install();
         let paragraph = Paragraph::with_text(Text {
             content,
             bounds: Size::new(width, f32::INFINITY),

@@ -279,6 +279,19 @@ Files never get in the way of voices, because they go through the same [queue](#
 
 **Pictures** are opened by a thread of their own, no larger than they are shown and with the right side up ([`open.rs`](../crates/lanlah-pictures/src/open.rs)). They come from other people, so none of the decoders is written in C, the memory they may use is limited, and one that stumbles does not take LANlah along. JPEG, PNG, GIF, WebP, BMP, TIFF, ICO and QOI come from [image](https://github.com/image-rs/image), AVIF from [rav1d](https://github.com/memorysafety/rav1d) and JPEG XL from [jxl-rs](https://github.com/libjxl/jxl-rs), the decoder that browsers use as well.
 
+## The start
+
+Many people let LANlah start together with their computer, when nothing of it is in memory yet. So whatever takes time happens next to everything else, or later, or not at all:
+
+- **The graphics adapter** is opened in the background as soon as the settings are known, while the engine starts and the window is being made ([`stage.rs`](../crates/lanlah-app/src/render/stage.rs)). If the window does not suit it, it is opened once more.
+- **Other adapters sleep on.** With Direct3D, wgpu opens all of them to choose one. In a laptop that wakes the large card, only for LANlah to draw with the small one, and takes between 0.3 and 0.9 seconds. LANlah asks Windows which one saves power, which works without opening any, and lets wgpu see only that one ([`direct3d.rs`](../crates/lanlah-app/src/render/direct3d.rs)).
+- **Shaders are compiled before a release.** The compiler that comes with Windows took 0.2 seconds for them at every start. [`direct3d.bin`](../assets/shaders/direct3d.bin) has all results, by the hash of what they were made from. If one is missing, it is compiled as before, but a test and the walk through all screens notice it.
+- **The fonts of the system** are read when a text has a letter that none of LANlah's own fonts has, in the background ([`fonts.rs`](../crates/lanlah-app/src/ui/fonts.rs)). Such a text is not shown for up to half a second, because its letters are about to come. After that, it is shown without them. When the fonts are there, everything is shaped once more. The interface itself never needs them, and the walk notices if it does.
+
+There is no switch in iced or wgpu for the last three, so two of the crates below them are copies with a small change. [`vendor`](../vendor/README.md) says what they are, and GitHub compares them with the originals.
+
+The record says how long each step took, counted from the first line of `main`: `the engine runs`, `everything is open`, `drawing the window`, and `the first picture is there`.
+
 ## The window
 
 LANlah uses [iced](https://iced.rs), which redraws on the graphics adapter and only when something changes. What iced does not have is in [`ui`](../crates/lanlah-app/src/ui):
