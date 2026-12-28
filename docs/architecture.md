@@ -196,6 +196,8 @@ With the same bits, the pictures are as good as before, and a calm scene needs a
 
 A good line does not wait at all. The time changes by a tenth of a second in every second, so nobody notices, and twice as fast as soon as somebody has something to say. The sound of the show and the voice of whoever shows it wait as well. The jitter buffer makes them a little slower or faster for that. Rain and applause cannot be stretched, so pauses get longer, and if that is not enough, there is one soft gap ([`rests.rs`](../crates/lanlah-audio/src/rests.rs)). Whoever shows something can recommend that it is quick or clear, and everybody who watches decides.
 
+An encoder could use that time to look ahead. With 16 pictures, that brings about half a decibel, but the mode for it takes five to eight times as long: up to 180 ms for a picture with 720 lines, where there are 33. So LANlah does not do that.
+
 When a picture is missing for longer than sending it again takes, the viewer asks for one that does not build on it.
 
 **Missing something costs little.** A picture that stands alone is large, and everybody gets it, even if only one of them has missed something. So the encoder remembers some pictures of the last three seconds ([`references.rs`](../crates/lanlah-video/src/av1/references.rs)). Whoever has missed something says which of them they still have, and [`director.rs`](../crates/lanlah-net/src/flow/director.rs) picks one that everybody has who needs something. The next picture builds on that one:
@@ -265,6 +267,8 @@ A file is known by its content, not by its name. [`pack.rs`](../crates/lanlah-fi
 
 - **Who is asked for what** is decided by [`plan.rs`](../crates/lanlah-engine/src/depot/plan.rs). Whoever has all of it is asked for what nobody else has yet, everybody begins somewhere else, and when an answer takes too long, somebody else helps out.
 - **What moves between whom** is noted in a [ledger](../crates/lanlah-engine/src/depot/ledger.rs) for every file. As long as somebody looks at its details, the engine reads it four times a second and asks the others how much they have.
+- **Some files of a folder** are enough. To look inside, only the listing is fetched ([`actor/inside.rs`](../crates/lanlah-engine/src/actor/inside.rs)). Whatever is not wanted counts like something that is here already, so nobody is ever asked for it. The choice can change while everything is on its way: all that is being written comes to its end, whatever nobody wants any more is removed, and it goes on. Others see parts like any others and can fetch them, so this works with older versions as well.
+- **Nothing of the user gets lost.** When a file is complete and something else has its name, that gets another one, unless the new file has everything that is in it. After a power cut, there can be files that are too short or full of zeros, and nobody needs those.
 - **Going on after a restart** needs a note about which parts have arrived. It is written every 15 seconds, after making sure that they really are on the disk.
 - **Who may have what** is decided anew for every single question, by the one that knows the history: only members, only what was sent while they were there, and large files only if their sender allows it ([`actor/files.rs`](../crates/lanlah-engine/src/actor/files.rs)).
 - **What LANlah keeps by itself** lies in numbered folders under its real name, so it can be found without LANlah as well ([`rack.rs`](../crates/lanlah-engine/src/depot/rack.rs)). What a user has saved somewhere stays there until they remove it themselves.
@@ -295,6 +299,8 @@ A conversation can be saved as a web page, Markdown or JSON ([`transcript.rs`](.
 LANlah asks nobody on the internet for anything by itself. Which version is the newest one, it learns from what others say when they greet it. If the user allows it, it also asks for the address of the newest release on GitHub once a day ([`releases.rs`](../crates/lanlah-app/src/releases.rs)). That is a single request without any content, the certificate is checked by whatever the system trusts, and only three numbers of the answer are read.
 
 Every phrase is declared once with its English and Arabic text in [`i18n.rs`](../crates/lanlah-app/src/ui/i18n.rs), so a missing translation does not compile.
+
+**A list of a million files** is ordered once in the background, which takes about a second, and searched there as well in 0.2 seconds. A choice is one bit for each file, so choosing all of them takes a tenth of a millisecond. The window only makes the rows in sight ([`rows.rs`](../crates/lanlah-app/src/ui/rows.rs)).
 
 ## The desktop
 

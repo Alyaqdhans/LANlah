@@ -13,7 +13,7 @@ use lanlah_net::{Answer, Hangup, Link, Question};
 use lanlah_store::Holding;
 use lanlah_wire::file::{COMING, MISSING, Request};
 use lanlah_wire::id::{BlobHash, PeerId};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{OnceCell, Semaphore, mpsc, oneshot};
 use tokio::task::spawn_blocking;
 
 use super::Report;
@@ -44,9 +44,12 @@ pub(crate) struct Inquiry {
 pub(crate) enum Goods {
     /// It was used before.
     Open(BlobHash, Arc<Stock>),
-    /// It has to be opened first.
-    Closed(Box<Holding>),
+    /// It has to be opened first, by whoever is the first one to ask.
+    Closed(Box<Holding>, Door),
 }
+
+/// Something that is opened once, no matter how many ask for it at the same time.
+pub(crate) type Door = Arc<OnceCell<Arc<Stock>>>;
 
 /// Answers everything that somebody asks for, until the connection ends.
 pub(super) async fn serve(
@@ -115,23 +118,28 @@ impl Clerk {
     }
 
     async fn open(&self, goods: Goods) -> Option<(BlobHash, Arc<Stock>)> {
-        let holding = match goods {
+        let (holding, door) = match goods {
             Goods::Open(hash, stock) => return Some((hash, stock)),
-            Goods::Closed(holding) => holding,
+            Goods::Closed(holding, door) => (holding, door),
         };
-        let (rack, hash) = (self.rack.clone(), holding.hash);
-        let opened = spawn_blocking(move || rack.open(&holding)).await.ok()?;
-        match opened {
-            Ok(stock) => {
-                let stock = Arc::new(stock);
-                drop(self.reports.send(Report::Opened(hash, Arc::clone(&stock))));
-                Some((hash, stock))
+        let hash = holding.hash;
+        let open = async || {
+            let rack = self.rack.clone();
+            let opened = spawn_blocking(move || rack.open(&holding)).await;
+            match opened.ok()? {
+                Ok(stock) => {
+                    let stock = Arc::new(stock);
+                    drop(self.reports.send(Report::Opened(hash, Arc::clone(&stock))));
+                    Some(stock)
+                }
+                Err(error) => {
+                    self.report(hash, &error);
+                    None
+                }
             }
-            Err(error) => {
-                self.report(hash, &error);
-                None
-            }
-        }
+        };
+        let stock = door.get_or_try_init(|| async { open().await.ok_or(()) });
+        Some((hash, Arc::clone(stock.await.ok()?)))
     }
 
     /// Something is not here any more, although it should be.

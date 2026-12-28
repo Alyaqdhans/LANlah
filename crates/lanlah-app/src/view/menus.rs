@@ -11,7 +11,7 @@ use lanlah_engine::{Content, Interest, Kind, Person};
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    keeping, nothing, origin, proposal, show, standing,
+    inside, keeping, nothing, origin, proposal, show, standing,
 };
 use crate::app::chat::Post;
 use crate::app::dialog::{self, Dialog, Question};
@@ -87,6 +87,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
             ]
         }
         Menu::File(of) => file::deeds(app, *of),
+        Menu::Inside(place) => inside::deeds(app, *place),
         Menu::Pinned => vec![pinned(app)],
         Menu::Versions(message) => vec![keeping::versions(app, *message)],
         Menu::Origin(message) => vec![origin::page(app, *message)],

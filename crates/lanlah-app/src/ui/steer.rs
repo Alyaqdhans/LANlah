@@ -70,6 +70,10 @@ struct View {
 /// That was all of it.
 struct ViewEnd;
 
+/// Whatever comes next is in a row of a list that only has those in sight, until there is
+/// nothing.
+struct InRow(Option<u64>);
+
 /// Says that there is something the keyboard should reach.
 pub(crate) fn stop(operation: &mut dyn Operation, bounds: Rectangle, kind: Kind) {
     operation.custom(None, bounds, &mut Stop(kind));
@@ -94,6 +98,19 @@ pub(crate) fn view(
     view.wish
 }
 
+/// Visits everything in a row of a list that only has those in sight. The next time, the same
+/// row may be the first one or the last one.
+pub(crate) fn row(
+    operation: &mut dyn Operation,
+    bounds: Rectangle,
+    key: u64,
+    visit: impl FnOnce(&mut dyn Operation),
+) {
+    operation.custom(None, bounds, &mut InRow(Some(key)));
+    visit(operation);
+    operation.custom(None, bounds, &mut InRow(None));
+}
+
 // --- What the keyboard sees -------------------------------------------------------
 
 /// Something that can be reached.
@@ -105,6 +122,8 @@ struct Found {
     view: Option<(usize, Rectangle)>,
     /// The number of the field, if it is one, and whether somebody writes there.
     field: Option<(usize, bool)>,
+    /// The row it is in, if the list only has those in sight, and its number there.
+    row: Option<(u64, usize)>,
 }
 
 impl Found {
@@ -114,6 +133,7 @@ impl Found {
             kind,
             view: None,
             field: None,
+            row: None,
         }
     }
 }
@@ -127,6 +147,8 @@ struct Survey {
     views: usize,
     /// The lists that everything is in at the moment.
     open: Vec<(usize, Rectangle)>,
+    /// The row that everything is in, and the number of what comes next there.
+    row: Option<(u64, usize)>,
 }
 
 impl Survey {
@@ -135,8 +157,12 @@ impl Survey {
             self.found.push(Found {
                 view: self.open.last().copied(),
                 field,
+                row: self.row,
                 ..Found::new(area, kind)
             });
+            if let Some((_, number)) = &mut self.row {
+                *number += 1;
+            }
         }
     }
 
@@ -170,6 +196,8 @@ impl Operation for Survey {
             self.views += 1;
         } else if state.is::<ViewEnd>() {
             self.open.pop();
+        } else if let Some(InRow(key)) = state.downcast_ref() {
+            self.row = key.map(|key| (key, 0));
         }
     }
 }
@@ -709,8 +737,15 @@ impl<Message> Steer<'_, Message> {
         let Some(at) = state.at else {
             return;
         };
-        let is_same = survey.found.len() == at.count && survey.found[at.index].kind == at.stop.kind;
-        let index = if is_same {
+        let count = survey.found.len();
+        let index = if at.stop.row.is_some() {
+            // Rows come and go while such a list is scrolled.
+            let same = survey
+                .found
+                .iter()
+                .position(|found| found.row == at.stop.row);
+            same.or_else(|| closest(&survey.found, at.stop.area))
+        } else if count == at.count && survey.found[at.index].kind == at.stop.kind {
             Some(at.index)
         } else {
             closest(&survey.found, at.stop.area)
@@ -719,7 +754,7 @@ impl<Message> Steer<'_, Message> {
             state.stop();
             return;
         };
-        if survey.found[index] != at.stop || !is_same {
+        if survey.found[index] != at.stop || (index, count) != (at.index, at.count) {
             // It has moved, and the mark goes with it.
             let delay = state.delay;
             state.go(&survey, index, bounds, self.rtl);
@@ -1040,6 +1075,31 @@ mod tests {
         layer(&mut survey, here);
         stop(&mut survey, here, Kind::Press);
         assert_eq!((survey.found.len(), survey.layers), (1, 1));
+    }
+
+    #[test]
+    fn a_row_is_the_same_wherever_it_is() {
+        let look = |keys: &[u64]| {
+            let mut survey = Survey::default();
+            let place = area(0.0, 0.0, 10.0, 10.0);
+            stop(&mut survey, place, Kind::Press);
+            for key in keys {
+                row(&mut survey, place, *key, |operation| {
+                    stop(operation, place, Kind::Press);
+                    stop(operation, place, Kind::Press);
+                });
+            }
+            stop(&mut survey, place, Kind::Press);
+            survey
+                .found
+                .into_iter()
+                .map(|found| found.row)
+                .collect::<Vec<_>>()
+        };
+        let (before, after) = (look(&[4, 5]), look(&[5, 6]));
+        assert_eq!(before[4], Some((5, 1)));
+        assert_eq!(after.iter().position(|row| *row == before[4]), Some(2));
+        assert_eq!((before[0], before[5]), (None, None));
     }
 
     #[test]

@@ -12,12 +12,12 @@
 //! it. After a 📚 or "Keep writing!", they write a lot as soon as whoever asked for it is
 //! gone, so that there is something to catch up with; every further 📚 means as much again.
 //! One of them also sends a large file then, and sends it again to whoever asks for it. With
-//! a 📎 or "Send me something!", they send files and a folder at once, and with a 🎨 or "Show me
-//! pictures!", pictures.
-//! Everything they know is kept in the
-//! folder. With the name of a network, they stay away from all others; the first line they
-//! print does the same for the settings of the application. With `LANLAH_VERSION` they say that
-//! they are another version than they are.
+//! a 📎 or "Send me something!", they send files and a folder at once, with a 🎨 or "Show me
+//! pictures!", pictures, and with a 📁 or "How was the festival?", a folder with more in it than
+//! most people want to have. Everything they know is kept in the folder. With the name of a
+//! network, they stay away from all others; the first line they print does the same for the
+//! settings of the application. With `LANLAH_VERSION` they say that they are another version
+//! than they are.
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::error::Error;
@@ -257,6 +257,8 @@ enum Wish {
     Miss(usize),
     /// Files.
     Get,
+    /// A folder to pick something out of.
+    Browse,
     /// Pictures.
     See,
 }
@@ -268,6 +270,8 @@ impl Wish {
             Self::Miss(text.matches('📚').count().max(1) * MEANWHILE)
         } else if says('📎', "Send me something!") {
             Self::Get
+        } else if says('📁', "How was the festival?") {
+            Self::Browse
         } else if says('🎨', "Show me pictures!") {
             Self::See
         } else if says('📞', "Shall we talk?") {
@@ -329,12 +333,7 @@ async fn perform(mut company: Vec<Actor>) {
                         if let Wish::Miss(count) = wish {
                             meanwhile = Some((conversation, count, reader));
                         }
-                        if let Wish::See = wish {
-                            give_pictures(&mut company[index], index, conversation).await;
-                            continue;
-                        }
-                        if let Wish::Get = wish {
-                            give_files(&mut company[index], index, conversation).await;
+                        if give(&mut company[index], index, conversation, wish).await {
                             continue;
                         }
                         let actor = &company[index];
@@ -387,6 +386,19 @@ async fn perform(mut company: Vec<Actor>) {
     }
 }
 
+/// Sends files, if that is what somebody wants. Otherwise returns `false`.
+async fn give(actor: &mut Actor, index: usize, conversation: ConversationId, wish: Wish) -> bool {
+    match wish {
+        Wish::Get => give_files(actor, index, conversation).await,
+        Wish::See => give_pictures(actor, index, conversation).await,
+        // One folder like that is enough.
+        Wish::Browse if index == 2 => give_folder(actor, conversation).await,
+        Wish::Browse => {}
+        _ => return false,
+    }
+    true
+}
+
 /// Everybody has something else to send.
 async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationId) {
     match index {
@@ -410,6 +422,44 @@ async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationI
         }
         _ => {}
     }
+}
+
+/// Everything that is left of a weekend, of which most people only want some.
+async fn give_folder(actor: &mut Actor, conversation: ConversationId) {
+    const FOLDER: &str = "summer festival";
+    let songs = [
+        "First light",
+        "Salt and cedar",
+        "على الخط",
+        "Low tide",
+        "Nine lanterns",
+        "ليلة صيف",
+        "Harbour street",
+    ];
+    let songs = songs.iter().zip(1..);
+    let songs = songs.map(|(name, number)| (format!("Music/{number} {name}.ogg"), 900_000));
+    let photos = |day: &'static str, first: usize, count: usize| {
+        let numbers = first..first + count;
+        let size = |number: usize| 240_000 + number * 7919 % 260_000;
+        numbers.map(move |number| (format!("Photos/{day}/IMG_{number:04}.jpg"), size(number)))
+    };
+    let others = [
+        ("Videos/fireworks.mp4", 8_400_000),
+        ("Videos/opening.mp4", 5_100_000),
+        ("programme.pdf", 640_000),
+        ("قائمة الضيوف.xlsx", 48_000),
+    ];
+    let others = others.map(|(name, size)| (name.to_owned(), size));
+    let photos = photos("Friday", 8, 14).chain(photos("Saturday", 22, 19));
+    let all = songs.chain(photos).chain(others);
+    let all: Vec<_> = all
+        .map(|(name, size)| (format!("{FOLDER}/{name}"), size))
+        .collect();
+    let all: Vec<_> = all
+        .iter()
+        .map(|(name, size)| (name.as_str(), *size))
+        .collect();
+    send_files(actor, conversation, "Take what you like", &all).await;
 }
 
 /// Makes files that nobody can make smaller, and sends them. Those in a folder are sent as

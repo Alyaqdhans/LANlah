@@ -125,6 +125,7 @@ LANlah takes the short way.
 ### Send files
 
 - **Files and folders of any size,** as fast as your network is. Drop them into the window, or paste a picture.
+- **Only what you need from a folder.** Look inside before anything is downloaded, search in it, and choose single files.
 - **From several people at once.** Whoever has a part of a file already hands it on, so the one who sends it to a whole group often has to send it only once.
 - Every part is checked, and after an interruption or a restart it goes on from there.
 - **See exactly what happens,** if you like. A small arrow opens the details of a file: who has which parts, what moves between whom at this moment, and how fast.

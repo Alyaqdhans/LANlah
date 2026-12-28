@@ -16,6 +16,7 @@ publish.workspace = true
 bytes.workspace = true
 lanlah-punctual.workspace = true
 lanlah-wire.workspace = true
+postcard.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
@@ -32,7 +33,6 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-postcard.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 

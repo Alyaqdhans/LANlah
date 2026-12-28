@@ -207,6 +207,7 @@ fn a_copy_knows_nothing_about_the_other_computer() {
         place: Whereabouts::Kept,
         path: "C:\\somewhere\\else\\cat.jpg".to_owned(),
         bookmark: None,
+        picked: None,
         is_paused: false,
         used: Timestamp::now(),
     };

@@ -7,6 +7,7 @@ pub(crate) mod chat;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
+pub(crate) mod inside;
 pub(crate) mod keeping;
 pub(crate) mod keys;
 pub(crate) mod load;
@@ -82,6 +83,8 @@ pub(crate) enum FieldName {
     Search,
     /// The one field a dialog can have.
     Dialog,
+    /// Above what is in a folder.
+    Inside,
     /// Above the emoji.
     Emoji,
     Name,
@@ -98,6 +101,7 @@ impl FieldName {
             Self::Composer => "composer",
             Self::Search => "search",
             Self::Dialog => "dialog",
+            Self::Inside => "inside",
             Self::Emoji => "emoji",
             Self::Name => "name",
             Self::About => "about",
@@ -126,6 +130,8 @@ pub(crate) enum Menu {
     Attach,
     /// Something that was sent.
     File(AttachmentId),
+    /// A file in the folder that the user looks into, by its place.
+    Inside(u32),
     Pinned,
     /// What a message has said until now.
     Versions(OpId),
@@ -283,6 +289,7 @@ pub(crate) enum Message {
     Show(show::Action),
     Keeping(keeping::Action),
     Files(files::Action),
+    Inside(inside::Action),
     Moving(moving::Action),
     /// Looks for a place for a conversation as a file, and writes it there.
     WriteDown(ConversationId, Option<PathBuf>),
@@ -335,6 +342,16 @@ pub(crate) struct Picker {
     pub(crate) found: Vec<&'static Emoji>,
     /// Position of the group on screen.
     pub(crate) group: usize,
+}
+
+impl Picker {
+    fn new() -> Self {
+        Self {
+            query: Draft::new(MAX_QUERY),
+            found: Vec::new(),
+            group: 0,
+        }
+    }
 }
 
 /// Everything the application needs to begin.
@@ -390,6 +407,8 @@ pub(crate) struct App {
     /// Messages that match the search.
     pub(crate) found: Vec<Entry>,
     pub(crate) form: Option<Form>,
+    /// The folder that the user looks into.
+    pub(crate) inside: Option<inside::Inside>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) menu: Option<(Menu, Place)>,
     pub(crate) picker: Picker,
@@ -516,13 +535,10 @@ impl App {
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
             form: None,
+            inside: None,
             dialog: None,
             menu: None,
-            picker: Picker {
-                query: Draft::new(MAX_QUERY),
-                found: Vec::new(),
-                group: 0,
-            },
+            picker: Picker::new(),
             toasts: Vec::new(),
             next_toast: 0,
             introduction: Draft::with(MAX_NAME, &user_name()),
@@ -656,6 +672,7 @@ impl App {
             FieldName::Composer => self.current().map(|chat| &chat.draft),
             FieldName::Search => Some(&self.search),
             FieldName::Dialog => self.dialog.as_ref().and_then(Dialog::draft),
+            FieldName::Inside => self.inside.as_ref().map(|inside| &inside.query),
             FieldName::Emoji => Some(&self.picker.query),
             FieldName::Name if self.is_new() => Some(&self.introduction),
             FieldName::Name => self.form.as_ref().map(|form| &form.name),
@@ -863,6 +880,7 @@ impl App {
             Message::Show(action) => self.handle_show(action),
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
+            Message::Inside(action) => self.handle_inside(action),
             Message::Opened(true) => Task::none(),
             Message::Opened(false) => self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen)),
             Message::Offers(list) => {
@@ -995,6 +1013,8 @@ impl App {
             .is_some_and(|dialog| dialog.draft().is_some())
         {
             operation::focus(FieldName::Dialog.id())
+        } else if self.dialog.is_none() && self.searches_inside() {
+            operation::focus(FieldName::Inside.id())
         } else if self.is_talking() {
             operation::focus(FieldName::Composer.id())
         } else {
@@ -1006,6 +1026,7 @@ impl App {
     pub(crate) fn is_talking(&self) -> bool {
         self.open.is_some()
             && self.dialog.is_none()
+            && self.inside.is_none()
             && self.form.is_none()
             && self.menu.is_none()
             && self.files.viewed.is_none()
@@ -1015,6 +1036,7 @@ impl App {
         self.menu = None;
         self.end_trial();
         self.form = None;
+        self.leave_inside();
         self.files.viewed = None;
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
             if let Some(previous) = self.current_mut() {
@@ -1159,7 +1181,7 @@ impl App {
                 self.refocus()
             }
             Shortcut::Search | Shortcut::Settings | Shortcut::Neighbour { .. }
-                if self.is_new() || self.dialog.is_some() =>
+                if self.is_new() || self.dialog.is_some() || self.inside.is_some() =>
             {
                 Task::none()
             }
@@ -1527,6 +1549,13 @@ impl App {
 
     /// Starts a message without having to click into the field first.
     fn type_anywhere(&mut self, text: &str) -> Task<Message> {
+        if let Some(inside) = &self.inside
+            && self.dialog.is_none()
+            && self.searches_inside()
+        {
+            inside.query.insert(text);
+            return Task::batch([self.edited(FieldName::Inside), self.refocus()]);
+        }
         if !self.is_talking() || self.current().is_none_or(|chat| !chat.info.joined) {
             return Task::none();
         }
@@ -1563,6 +1592,7 @@ impl App {
                     self.send(Command::Search(query, None));
                 }
             }
+            FieldName::Inside => return self.search_inside(),
             FieldName::Emoji => self.picker.found = emoji::find(&self.picker.query.text()),
             FieldName::Dialog => {
                 if let Some(Dialog::MoveIn { step, .. }) = &mut self.dialog
@@ -1604,7 +1634,7 @@ impl App {
                     _ => Task::none(),
                 }
             }
-            FieldName::Search => Task::none(),
+            FieldName::Search | FieldName::Inside => Task::none(),
         }
     }
 
@@ -1820,6 +1850,10 @@ impl App {
                     Question::OpenProgram(of) => {
                         task = self.handle_files(files::Action::OpenProgram(of));
                     }
+                    Question::OpenProgramInside(place) => {
+                        task = self.handle_inside(inside::Action::OpenProgram(place));
+                    }
+                    Question::FetchAnyway { of, .. } => self.fetch_anyway(of),
                     Question::ForgetEverywhere(keep) => self.keep_all(keep),
                     Question::ClearEverything => {
                         for conversation in self.chats.keys() {

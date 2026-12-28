@@ -17,6 +17,8 @@ use crate::render::Renderer;
 const LONG: f32 = 340.0;
 /// Room between something and its line.
 const GAP: f32 = 4.0;
+/// What there is below something, whether or not it has a line.
+pub(crate) const UNDER: f32 = GAP + WIDTH;
 
 /// How firmly something stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,7 +140,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
         } else {
             0.0
         };
-        let all = Size::new(width, size.height + GAP + WIDTH);
+        let all = Size::new(width, size.height + UNDER);
         Node::with_children(all, vec![node.move_to(Point::new(x, 0.0))])
     }
 

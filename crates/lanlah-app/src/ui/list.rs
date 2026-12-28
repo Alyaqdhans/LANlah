@@ -108,6 +108,8 @@ pub(crate) struct List<'a, Message> {
     is_complete: bool,
     /// Rows glide to new places.
     glides: bool,
+    /// Reacts to the keys that turn pages.
+    has_pages: bool,
     /// The row that never leaves the screen.
     kept: Option<Key>,
     /// The row the line begins below, and who has to know where that is.
@@ -141,6 +143,7 @@ impl<'a, Message> List<'a, Message> {
             is_history: false,
             is_complete: true,
             glides: false,
+            has_pages: false,
             kept: None,
             plug: None,
             scope: 0,
@@ -163,7 +166,14 @@ impl<'a, Message> List<'a, Message> {
     /// is in sight, but only if `complete` says that nothing is missing there.
     pub(crate) fn history(mut self, complete: bool) -> Self {
         self.is_history = true;
+        self.has_pages = true;
         self.is_complete = complete;
+        self
+    }
+
+    /// Lets the keys that turn pages do so.
+    pub(crate) fn pages(mut self) -> Self {
+        self.has_pages = true;
         self
     }
 
@@ -1083,7 +1093,7 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Pressed::Named(key @ (Named::PageUp | Named::PageDown)),
                 ..
-            }) if self.is_history && !shell.is_event_captured() => {
+            }) if self.has_pages && !shell.is_event_captured() => {
                 let page = state.viewport * 0.85;
                 let step = if *key == Named::PageUp { -page } else { page };
                 if motion::is_allowed() {

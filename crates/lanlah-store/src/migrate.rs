@@ -12,15 +12,20 @@ type Direct = ([u8; 16], [u8; 32], i64);
 /// whether it is muted or hidden, and what they have cleared.
 type Own = ([u8; 16], i64, bool, bool, i64);
 
-/// What version 0.6.0 also wants to know: tables and columns.
-const NEW: [(&str, &str, &str); 4] = [
+/// What versions after 0.5.0 also want to know: tables and columns.
+const NEW: [(&str, &str, &str); 7] = [
+    // 0.6.0
     ("op", "arrived", "INTEGER"),
     ("op", "via", "INTEGER"),
     ("conversation", "claimed", "INTEGER"),
     ("upkeep", "is_shared", "INTEGER NOT NULL DEFAULT 0"),
+    // 0.7.0
+    ("content", "picked", "BLOB"),
+    ("content", "picked_size", "INTEGER"),
+    ("content", "is_settled", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
-/// Adds what version 0.6.0 also wants to know. Earlier ones do not look at it, so they can
+/// Adds what later versions also want to know. Earlier ones do not look at it, so they can
 /// still use the database.
 pub(crate) fn add_columns(db: &Connection) -> Result<()> {
     for (table, column, kind) in NEW {

@@ -78,13 +78,20 @@ fn older_databases_get_what_they_lack() {
     drop(store);
     // That is what version 0.5.0 has written.
     let db = Connection::open(&file).unwrap();
-    db.execute_batch("ALTER TABLE op DROP COLUMN arrived; ALTER TABLE op DROP COLUMN via;")
-        .unwrap();
+    db.execute_batch(
+        "ALTER TABLE op DROP COLUMN arrived; ALTER TABLE op DROP COLUMN via;
+         ALTER TABLE content DROP COLUMN picked; ALTER TABLE content DROP COLUMN picked_size;
+         ALTER TABLE content DROP COLUMN is_settled;
+         INSERT INTO content VALUES (zeroblob(32), 0, 5, 1, 'a', NULL, 0, 0);",
+    )
+    .unwrap();
     drop(db);
 
     let store = Store::open(&file, identity.peer()).unwrap();
     let origin = store.origin(op.id()).unwrap().unwrap();
     assert_eq!((origin.arrival, origin.is_genuine), (None, true));
+    let holdings = store.all_holdings().unwrap();
+    assert_eq!((holdings.len(), &holdings[0].picked), (1, &None));
     // Its number stays, so that version 0.5.0 can still open it.
     let version = "user_version";
     let version: i64 = store

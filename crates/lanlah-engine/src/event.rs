@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lanlah_audio::{Devices, Effort, Level, Reception, Side, Trouble};
+use lanlah_files::{PartSet, Places};
 use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{
     Audit, Chain, Conversation, Entry, Keep, Origin, PeerPreferences, PeerRecord, Proposal, Rules,
@@ -13,7 +14,7 @@ use lanlah_store::{
 };
 use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Presence, Profile};
-use lanlah_wire::file::{AttachmentId, Held};
+use lanlah_wire::file::{AttachmentId, Held, Listing};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
 
@@ -171,7 +172,7 @@ pub enum FileState {
     Arriving(Way),
     /// The user wants the rest to wait.
     Paused(Way),
-    /// All of it is here.
+    /// All of it is here, or whatever the user has [picked](FileInfo::picked) out of it.
     Here {
         /// Where it is.
         path: PathBuf,
@@ -182,11 +183,22 @@ pub enum FileState {
     Failed(FileTrouble),
 }
 
+/// Some of the files in a folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Portion {
+    /// How many they are.
+    pub files: u64,
+    /// How many bytes they have.
+    pub size: u64,
+}
+
 /// What there is to know about something that was sent, apart from what its message says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileInfo {
     /// What has become of it.
     pub state: FileState,
+    /// What the user has picked out of a folder, if that is not all of it.
+    pub picked: Option<Portion>,
     /// Who may have it, asks for it or has got it, if it is only sent once.
     pub standings: Vec<(PeerId, Standing)>,
 }
@@ -228,6 +240,24 @@ pub struct FileDetails {
     pub time: Duration,
     /// Everybody else it concerns.
     pub people: Vec<Partner>,
+}
+
+/// What is in a folder, and what is here of it.
+#[derive(Clone, Debug)]
+pub struct Inside {
+    /// The folder.
+    pub of: AttachmentId,
+    /// Everything in it. Nothing as long as nobody has said what that is.
+    pub listing: Option<Arc<Listing>>,
+    /// Whether somebody is about to say so. Otherwise, nobody is there who knows.
+    pub is_coming: bool,
+    /// Where all of that is on this computer, or is going to be. Nothing if none of it was
+    /// ever wanted.
+    pub places: Option<Places>,
+    /// The parts that are here, counted through all files.
+    pub have: PartSet,
+    /// The files that the user wants to have, whether or not they are here.
+    pub wanted: PartSet,
 }
 
 /// How far something is that the user is about to send.
@@ -349,6 +379,8 @@ pub enum Event {
     Files(Vec<(AttachmentId, FileInfo)>),
     /// How files get around whose details the interface shows.
     Details(Vec<(AttachmentId, FileDetails)>),
+    /// What is in the folder that the user looks into.
+    Inside(Box<Inside>),
     /// How far something is that the user is about to send, by the number it was given.
     Draft(u64, Draft),
     /// A large file does not fit any more into what large files may take. The user has to

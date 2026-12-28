@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fs, io};
 
-use lanlah_files::{Bookmark, Origin, Progress, Stock, StockError, short_name};
+use lanlah_files::{Bookmark, Origin, PartSet, Progress, Stock, StockError, short_name};
 use lanlah_store::{Holding, Whereabouts};
 use lanlah_wire::file::{Cut, Listing, MAX_LISTING, hash_of};
 use lanlah_wire::id::{BlobHash, PartHash};
@@ -161,30 +161,28 @@ impl Rack {
         write_atomically(&path, &written(listing, kind.is_folder))
     }
 
-    /// Opens something that is complete, so that it can be handed out.
+    /// Opens something, so that whatever is there of it can be handed out. Nothing changes on
+    /// the disk.
     pub(super) fn open(&self, holding: &Holding) -> Result<Stock, StockError> {
         let listing = self.load(holding.into()).ok_or(StockError::Missing)?;
+        let (listing, path) = (Arc::new(listing), PathBuf::from(&holding.path));
+        if let Some(bookmark) = &holding.bookmark {
+            let bookmark = Bookmark::decode(bookmark).ok_or(StockError::Missing)?;
+            let picked = picked(holding);
+            let picked = picked.as_ref();
+            return Ok(Stock::recall(
+                listing,
+                path,
+                holding.is_folder,
+                &bookmark,
+                picked,
+            ));
+        }
         let origin = match holding.place {
             Whereabouts::Own => Origin::Own,
             Whereabouts::Kept | Whereabouts::Saved => Origin::Others,
         };
-        Ok(Stock::complete(
-            Arc::new(listing),
-            PathBuf::from(&holding.path),
-            holding.is_folder,
-            origin,
-        ))
-    }
-
-    /// Opens something that may not be complete, in order to remove it.
-    pub(super) fn reopen(&self, holding: &Holding) -> Option<Stock> {
-        let Some(bookmark) = &holding.bookmark else {
-            return self.open(holding).ok();
-        };
-        let bookmark: Bookmark = postcard::from_bytes(bookmark).ok()?;
-        let listing = Arc::new(self.load(holding.into())?);
-        let path = PathBuf::from(&holding.path);
-        Stock::resume(listing, path, holding.is_folder, &bookmark).ok()
+        Ok(Stock::complete(listing, path, holding.is_folder, origin))
     }
 
     /// Removes whatever nobody knows any more. Something may be left if there was no time to
@@ -209,19 +207,29 @@ impl Rack {
     }
 }
 
+/// Which files of a folder the user wants to have, if that is not all of them.
+pub(crate) fn picked(holding: &Holding) -> Option<PartSet> {
+    let picked = holding.picked.as_ref()?;
+    // Whoever has picked something does not want to have everything instead.
+    Some(postcard::from_bytes(&picked.files).unwrap_or_else(|_| PartSet::none(0)))
+}
+
 /// The number of a folder, unless it is called something else.
 fn number_of(name: &OsStr) -> Option<u64> {
     u64::from_str_radix(name.to_str()?, 16).ok()
 }
 
-/// Copies something to another place, and makes sure that every part of it is right.
+/// Copies whatever is there of something to another place, and makes sure that every part of
+/// it is right.
 pub(super) fn copy(
     from: &Stock,
     to: PathBuf,
     progress: &Progress,
 ) -> Result<Option<Stock>, StockError> {
-    let copy = Stock::begin(Arc::clone(from.listing()), to, from.is_folder())?;
-    for part in 0..from.parts() {
+    let listing = Arc::clone(from.listing());
+    let copy = Stock::begin(listing, to, from.is_folder(), from.choice().as_ref())?;
+    let have = from.have();
+    for part in have.rows().flat_map(|(first, count)| first..first + count) {
         if progress.is_cancelled() {
             copy.discard();
             return Ok(None);

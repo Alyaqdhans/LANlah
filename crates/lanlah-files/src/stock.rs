@@ -3,10 +3,12 @@
 //! Parts arrive in any order and from several people. Each of them is checked before it is
 //! written to where it belongs, and can be handed on right after that. A file has another
 //! name until all of it is there, so nobody opens half of one.
+//!
+//! Of a folder, some files are enough. The others can come later, or never.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::fs::{self, File};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,7 +20,7 @@ use bytes::Bytes;
 use lanlah_wire::file::{Cut, Listing};
 use serde::{Deserialize, Serialize};
 
-use crate::names::{Names, unfinished};
+use crate::names::{Names, is_unfinished, unfinished};
 use crate::system::{allow_holes, make_program, mark_as_foreign, read_at, write_at};
 use crate::{PartSet, free_path, free_space};
 
@@ -27,6 +29,8 @@ const OPEN: usize = 8;
 /// How often a file is given its final name when somebody else is just looking at it. The
 /// pauses get longer and add up to five seconds.
 const TRIES: u32 = 14;
+/// Bytes of two files that are compared at once.
+const BLOCK: usize = 256 * 1024;
 
 /// Something went wrong with what this computer has.
 #[derive(Debug, thiserror::Error)]
@@ -72,18 +76,48 @@ pub enum Origin {
 }
 
 /// What has to be written down so that receiving can go on after a restart.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bookmark {
     have: PartSet,
     /// Whether nothing came after it.
     is_last: bool,
+    /// How many bytes that is. Versions before 0.7.0 did not write that down.
+    size: Option<u64>,
 }
 
 impl Bookmark {
-    /// Which share of everything has arrived, from 0 to 1.
+    /// How it is stored.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: bookmarks are plain data.
     #[must_use]
-    pub fn share(&self) -> f64 {
-        self.have.count() as f64 / self.have.size().max(1) as f64
+    pub fn encode(&self) -> Vec<u8> {
+        let data = postcard::to_stdvec(&(&self.have, self.is_last));
+        let data = data.expect("bookmarks are plain data");
+        match &self.size {
+            Some(size) => postcard::to_extend(size, data).expect("bookmarks are plain data"),
+            None => data,
+        }
+    }
+
+    /// Reads one that was stored, maybe by an earlier version.
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let ((have, is_last), rest) = postcard::take_from_bytes(data).ok()?;
+        Some(Self {
+            have,
+            is_last,
+            size: postcard::from_bytes(rest).ok(),
+        })
+    }
+
+    /// How many bytes have arrived of something that has `total` of them.
+    #[must_use]
+    pub fn size(&self, total: u64) -> u64 {
+        // Parts can have different sizes, so this is only a guess.
+        let share = self.have.count() as f64 / self.have.size().max(1) as f64;
+        self.size.unwrap_or((total as f64 * share) as u64)
     }
 
     /// The parts that have arrived.
@@ -116,8 +150,12 @@ struct State {
     have: PartSet,
     /// How many parts every file lacks. Those with their final name have none.
     missing: Vec<Option<u64>>,
+    /// The files that are wanted, if that is not all of them. Those that are here always are.
+    wanted: Option<PartSet>,
     /// How many files do not have their final name.
     unfinished: usize,
+    /// How many of them are wanted.
+    awaited: usize,
     /// Open files, the ones used last at the end.
     open: VecDeque<Handle>,
     /// Those that are not needed any more. Closing them can take long, because a virus
@@ -138,7 +176,7 @@ pub struct Stock {
     cut: Cut,
     /// The number of the first part of every file, and in the end that of all parts.
     firsts: Vec<u64>,
-    names: Names,
+    names: Arc<Names>,
     state: Mutex<State>,
     /// How many files are about to get their final name.
     finishing: AtomicUsize,
@@ -153,17 +191,16 @@ impl Stock {
             Origin::Others => Names::for_others(&listing),
         };
         let mut stock = Self::new(listing, root, is_folder, names);
-        let state = stock
-            .state
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner);
+        let state = stock.own_state();
         state.have = PartSet::all(state.have.size());
         state.missing.fill(None);
         state.unfinished = 0;
+        state.awaited = 0;
         stock
     }
 
-    /// Something that begins to arrive, in a place where nothing is yet.
+    /// Something that begins to arrive, in a place where nothing is yet. Of a folder, only the
+    /// files in `choice` are wanted, or all of them.
     ///
     /// # Errors
     ///
@@ -172,38 +209,54 @@ impl Stock {
         listing: Arc<Listing>,
         root: PathBuf,
         is_folder: bool,
+        choice: Option<&PartSet>,
     ) -> Result<Self, StockError> {
         if let Some(folder) = root.parent() {
             fs::create_dir_all(folder)?;
-            if free_space(folder).is_some_and(|free| free < listing.size()) {
-                return Err(StockError::Full);
-            }
         }
         let names = Names::for_others(&listing);
-        let stock = Self::new(listing, root, is_folder, names);
+        let mut stock = Self::new(listing, root, is_folder, names);
+        stock.own_state().want(choice);
         stock.lay_out()?;
         Ok(stock)
     }
 
     /// Goes on with something that has begun to arrive. Whatever has disappeared in the
-    /// meantime counts as missing again.
+    /// meantime counts as missing again, and what has arrived of files that are not wanted any
+    /// more is removed.
     ///
     /// # Errors
     ///
-    /// Fails when nothing can be written there.
+    /// Fails when there is no space for the rest or when nothing can be written there.
     pub fn resume(
         listing: Arc<Listing>,
         root: PathBuf,
         is_folder: bool,
         bookmark: &Bookmark,
+        choice: Option<&PartSet>,
     ) -> Result<Self, StockError> {
+        let stock = Self::recall(listing, root, is_folder, bookmark, choice);
+        stock.let_go();
+        stock.lay_out()?;
+        Ok(stock)
+    }
+
+    /// The same, but only to hand out what has arrived. Nothing changes on the disk.
+    #[must_use]
+    pub fn recall(
+        listing: Arc<Listing>,
+        root: PathBuf,
+        is_folder: bool,
+        bookmark: &Bookmark,
+        choice: Option<&PartSet>,
+    ) -> Self {
         let names = Names::for_others(&listing);
         let mut stock = Self::new(listing, root, is_folder, names);
         if bookmark.have.size() == stock.parts() {
             stock.look_for(bookmark);
         }
-        stock.lay_out()?;
-        Ok(stock)
+        stock.own_state().want(choice);
+        stock
     }
 
     fn new(listing: Arc<Listing>, root: PathBuf, is_folder: bool, names: Names) -> Self {
@@ -220,7 +273,9 @@ impl Stock {
             root,
             have: PartSet::none(parts),
             missing: missing.map(|file| Some(file.parts.len() as u64)).collect(),
+            wanted: None,
             unfinished: listing.files.len(),
+            awaited: listing.files.len(),
             open: VecDeque::new(),
             closing: Vec::new(),
             fresh: BTreeSet::new(),
@@ -230,11 +285,16 @@ impl Stock {
             is_folder,
             cut,
             firsts,
-            names,
+            names: Arc::new(names),
             state: Mutex::new(state),
             finishing: AtomicUsize::new(0),
             listing,
         }
+    }
+
+    /// The state, as long as nobody else knows this one.
+    fn own_state(&mut self) -> &mut State {
+        self.state.get_mut().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Works with the state. Files are closed once others can do so as well.
@@ -291,10 +351,54 @@ impl Stock {
         self.with(|state| state.have.clone())
     }
 
+    /// How many bytes those are.
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        self.with(|state| self.size_here(state))
+    }
+
+    /// The parts that nobody has to send any more: those that are here, and those of files
+    /// that are not wanted.
+    #[must_use]
+    pub fn unneeded(&self) -> PartSet {
+        self.with(|state| {
+            let mut parts = state.have.clone();
+            for (first, count) in state.wanted.iter().flat_map(PartSet::gaps) {
+                let (start, end) = (first as usize, (first + count) as usize);
+                let (start, end) = (self.firsts[start], self.firsts[end]);
+                parts.insert_row(start, end - start);
+            }
+            parts
+        })
+    }
+
+    /// The files that are wanted, if that is not all of them. Those that are here always are.
+    #[must_use]
+    pub fn choice(&self) -> Option<PartSet> {
+        self.with(|state| state.wanted.clone())
+    }
+
     /// Whether everything is here, with its final name.
     #[must_use]
     pub fn is_complete(&self) -> bool {
         self.with(|state| state.unfinished == 0)
+    }
+
+    /// The same for everything that is wanted.
+    #[must_use]
+    pub fn is_settled(&self) -> bool {
+        self.with(|state| state.awaited == 0)
+    }
+
+    /// Where everything is on this computer, or is going to be.
+    #[must_use]
+    pub fn places(&self) -> Places {
+        Places {
+            listing: Arc::clone(&self.listing),
+            names: Arc::clone(&self.names),
+            root: self.root(),
+            is_folder: self.is_folder,
+        }
     }
 
     /// Whether a file is about to get its final name. That can take a while, because it may
@@ -313,6 +417,32 @@ impl Stock {
     /// The parts of a file.
     fn parts_of(&self, file: usize) -> Range<u64> {
         self.firsts[file]..self.firsts[file + 1]
+    }
+
+    /// How many bytes are here.
+    fn size_here(&self, state: &State) -> u64 {
+        let files = self.listing.files.iter().zip(&state.missing).enumerate();
+        let sizes = files.map(|(file, (known, missing))| match missing {
+            None => known.size,
+            Some(missing) if *missing == known.parts.len() as u64 => 0,
+            Some(_) => {
+                let parts = self
+                    .parts_of(file)
+                    .filter(|part| state.have.contains(*part));
+                parts.map(|part| self.part_size(part) as u64).sum()
+            }
+        });
+        sizes.sum()
+    }
+
+    /// How many bytes all files have that are wanted and of which nothing is here. The others
+    /// may have all of their space already.
+    fn size_to_come(&self, state: &State) -> u64 {
+        let files = self.listing.files.iter().zip(&state.missing).enumerate();
+        let files = files.filter(|(file, (known, missing))| {
+            **missing == Some(known.parts.len() as u64) && state.wants(*file)
+        });
+        files.map(|(_, (known, _))| known.size).sum()
     }
 
     fn find(&self, part: u64) -> Option<Spot> {
@@ -338,11 +468,29 @@ impl Stock {
 
     /// The final path of a file.
     fn path(&self, root: &Path, file: usize) -> PathBuf {
-        if self.is_folder {
-            self.names.file(&self.listing, root, file)
-        } else {
-            root.to_owned()
-        }
+        self.names.path(&self.listing, root, self.is_folder, file)
+    }
+
+    /// The folders that something wanted is in, one flag for each. The outermost one comes
+    /// first.
+    fn needed_folders(&self) -> Vec<bool> {
+        self.with(|state| {
+            let folders = &self.listing.folders;
+            let mut needed = vec![state.wanted.is_none(); folders.len() + 1];
+            needed[0] = true;
+            for (first, count) in state.wanted.iter().flat_map(PartSet::rows) {
+                for file in &self.listing.files[first as usize..(first + count) as usize] {
+                    needed[file.folder as usize] = true;
+                }
+            }
+            // Folders come after the one they are in.
+            for number in (1..needed.len()).rev() {
+                if needed[number] {
+                    needed[folders[number - 1].parent as usize] = true;
+                }
+            }
+            needed
+        })
     }
 
     // --- Reading --------------------------------------------------------------
@@ -429,16 +577,22 @@ impl Stock {
 
     // --- Receiving ------------------------------------------------------------
 
-    /// Creates the folders, and the files in which nothing is.
+    /// Creates the folders, and the files in which nothing is, unless there is no space for
+    /// everything else.
     fn lay_out(&self) -> Result<(), StockError> {
-        let root = self.root();
+        let (root, size) = self.with(|state| (state.root.clone(), self.size_to_come(state)));
+        let folder = root.parent().unwrap_or(&root);
+        if free_space(folder).is_some_and(|free| free < size) {
+            return Err(StockError::Full);
+        }
         if self.is_folder {
-            for number in 0..=self.listing.folders.len() {
+            let folders = self.needed_folders().into_iter().enumerate();
+            for (number, _) in folders.filter(|(_, is_needed)| *is_needed) {
                 fs::create_dir_all(self.names.folder(&self.listing, &root, number as u32))?;
             }
         }
         for (file, known) in self.listing.files.iter().enumerate() {
-            if known.size > 0 {
+            if known.size > 0 || !self.with(|state| state.wants(file)) {
                 continue;
             }
             let mut options = File::options();
@@ -450,14 +604,83 @@ impl Stock {
             self.with(|state| {
                 if state.missing[file].take().is_some() {
                     state.unfinished -= 1;
+                    state.awaited -= 1;
                 }
             });
         }
         Ok(())
     }
 
-    /// Stores a part, unless it is damaged. Returns whether it was the last one and
-    /// everything has its final name now. Can take a while when a file is complete that
+    /// From now on, only these files are wanted, or all of them if there is no `choice`. Those
+    /// that are here stay. What has arrived of others is removed, so nobody may be writing any
+    /// of it at the same time.
+    ///
+    /// # Errors
+    ///
+    /// Fails when there is no space for the rest or when nothing can be written there.
+    pub fn choose(&self, choice: Option<&PartSet>) -> Result<(), StockError> {
+        self.with(|state| state.want(choice));
+        self.let_go();
+        self.lay_out()
+    }
+
+    /// Removes what has arrived of files that are not wanted, and the folders for them.
+    fn let_go(&self) {
+        let unwanted = self.with(|state| {
+            let wanted = state.wanted.clone()?;
+            let files = wanted
+                .gaps()
+                .flat_map(|(first, count)| first..first + count);
+            let unwanted: Vec<_> = files.map(|file| file as usize).collect();
+            for file in &unwanted {
+                let parts = self.parts_of(*file);
+                let count = parts.end - parts.start;
+                if state.missing[*file] != Some(count) {
+                    state.have.remove_row(parts.start, count);
+                    state.missing[*file] = Some(count);
+                }
+                state.fresh.remove(file);
+                state.old.remove(file);
+            }
+            state.close(|handle| !wanted.contains(handle.of as u64));
+            Some(unwanted)
+        });
+        let Some(unwanted) = unwanted else {
+            return;
+        };
+        // There may be a million files, so only what is really there is looked at.
+        let root = self.root();
+        let folder = |number: usize| self.names.folder(&self.listing, &root, number as u32);
+        let mut exists = vec![true];
+        for (number, known) in (1..).zip(&self.listing.folders) {
+            exists.push(exists[known.parent as usize] && folder(number).is_dir());
+        }
+        let there = || (0..exists.len()).filter(|number| exists[*number]);
+        let mut left = HashSet::new();
+        for number in there() {
+            let entries = fs::read_dir(folder(number)).into_iter().flatten().flatten();
+            let paths = entries.map(|entry| entry.path());
+            left.extend(paths.filter(|path| is_unfinished(path)));
+        }
+        let files = &self.listing.files;
+        let unwanted = unwanted.into_iter().filter(|_| !left.is_empty());
+        for file in unwanted.filter(|file| exists[files[*file].folder as usize]) {
+            let path = unfinished(&self.path(&root, file));
+            if left.contains(&path)
+                && let Err(error) = fs::remove_file(&path)
+            {
+                tracing::warn!(%error, ?path, "a file could not be deleted");
+            }
+        }
+        let needed = self.needed_folders();
+        for number in there().rev().filter(|number| !needed[*number]) {
+            // Those with something else in it stay.
+            drop(fs::remove_dir(folder(number)));
+        }
+    }
+
+    /// Stores a part, unless it is damaged. Returns whether it was the last one that is wanted
+    /// and everything has its final name now. Can take a while when a file is complete that
     /// began to arrive before the last start.
     ///
     /// # Errors
@@ -469,7 +692,7 @@ impl Stock {
             return Err(StockError::Damaged);
         }
         let handle = self.with(|state| {
-            let is_new = !state.have.contains(part);
+            let is_new = !state.have.contains(part) && state.wants(spot.file);
             is_new.then(|| {
                 state.fresh.insert(spot.file);
                 self.open(state, spot.file, true)
@@ -520,13 +743,20 @@ impl Stock {
 
         let path = self.path(&self.root(), file);
         let from = unfinished(&path);
-        let to = if self.is_folder || fs::symlink_metadata(&path).is_err() {
-            path
-        } else {
-            // Something else has taken the name in the meantime.
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            free_path(path.parent().unwrap_or(Path::new("")), &name, false)
-        };
+        let mut to = path;
+        if let Ok(found) = fs::symlink_metadata(&to)
+            && !(found.is_file() && adds_nothing(&to, &from))
+        {
+            // Something else has taken the name in the meantime. Whoever looks into a folder
+            // expects everything in it under its own name, so there the other one gets a new
+            // one.
+            let free = free_beside(&to, found.is_dir());
+            if self.is_folder {
+                rename(&to, &free)?;
+            } else {
+                to = free;
+            }
+        }
         rename(&from, &to)?;
         let is_last = self.with(|state| {
             if !self.is_folder {
@@ -534,7 +764,8 @@ impl Stock {
             }
             state.missing[file] = None;
             state.unfinished -= 1;
-            state.unfinished == 0
+            state.awaited -= 1;
+            state.awaited == 0
         });
         mark_as_foreign(&to);
         Ok(is_last)
@@ -583,10 +814,14 @@ impl Stock {
             let count = known.parts.len() as u64;
             missing.push(Some(count));
             let had: Vec<u64> = parts.filter(|part| bookmark.have.contains(*part)).collect();
-            if had.is_empty() {
+            if had.is_empty() && count > 0 {
                 continue;
             }
             let path = self.path(&root, file);
+            if count == 0 {
+                missing[file] = (!is_there(&path, 0)).then_some(0);
+                continue;
+            }
             if had.len() as u64 == count && is_there(&path, known.size) {
                 // Small files are not brought to the disk one by one. If there was no time
                 // to say goodbye, some of them may be nothing but a name.
@@ -610,7 +845,7 @@ impl Stock {
                 old.insert(file);
             }
         }
-        let state = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let state = self.own_state();
         state.have = have;
         state.unfinished = missing.iter().flatten().count();
         state.missing = missing;
@@ -624,8 +859,10 @@ impl Stock {
     ///
     /// Fails when the disk does.
     pub fn bookmark(&self, is_last: bool) -> io::Result<Bookmark> {
-        let (have, fresh) =
-            self.with(|state| (state.have.clone(), std::mem::take(&mut state.fresh)));
+        let (have, size, fresh) = self.with(|state| {
+            let fresh = std::mem::take(&mut state.fresh);
+            (state.have.clone(), self.size_here(state), fresh)
+        });
         for file in fresh {
             let handle = self.with(|state| {
                 // Those with their final name are on the disk or small.
@@ -636,23 +873,78 @@ impl Stock {
                 handle.file.sync_data()?;
             }
         }
-        Ok(Bookmark { have, is_last })
+        Ok(Bookmark {
+            have,
+            is_last,
+            size: Some(size),
+        })
+    }
+
+    /// Copies a single file of a folder to another place, and makes sure that all of it is
+    /// right. Returns where it is, because something else may have the name already.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file is not here, has changed, or cannot be written there.
+    pub fn save(&self, file: usize, to: &Path) -> Result<PathBuf, StockError> {
+        let known = self.listing.files.get(file).ok_or(StockError::Missing)?;
+        if self.with(|state| state.missing[file].is_some()) {
+            return Err(StockError::Missing);
+        }
+        if let Some(folder) = to.parent() {
+            fs::create_dir_all(folder)?;
+            if free_space(folder).is_some_and(|free| free < known.size) {
+                return Err(StockError::Full);
+            }
+        }
+        // Something else may have the name already.
+        let to = free_beside(to, false);
+        let from = unfinished(&to);
+        let write = || {
+            let mut copy = File::create(&from)?;
+            for part in self.parts_of(file) {
+                copy.write_all(&self.read(part)?)?;
+            }
+            if known.is_program {
+                make_program(&copy);
+            }
+            Ok(())
+        };
+        let written = write().and_then(|()| Ok(rename(&from, &to)?));
+        if let Err(error) = written {
+            drop(fs::remove_file(&from));
+            return Err(error);
+        }
+        mark_as_foreign(&to);
+        Ok(to)
     }
 
     /// Deletes everything that has arrived, but nothing else that may be in the folder.
     pub fn discard(&self) {
+        let folders = self.needed_folders();
         let missing = self.listing.files.iter();
         let missing = missing.map(|file| Some(file.parts.len() as u64)).collect();
-        let (root, before) = self.with(|state| {
+        let (root, before, wanted) = self.with(|state| {
             state.have = PartSet::none(self.parts());
             state.unfinished = self.listing.files.len();
+            let wanted = state.wanted.clone();
+            state.awaited = wanted
+                .as_ref()
+                .map_or(state.unfinished, |wanted| wanted.count() as usize);
             // What is deleted does not have to be closed first, so no virus scanner reads it.
             (
                 state.root.clone(),
                 std::mem::replace(&mut state.missing, missing),
+                wanted,
             )
         });
         for (file, missing) in before.into_iter().enumerate() {
+            if wanted
+                .as_ref()
+                .is_some_and(|wanted| !wanted.contains(file as u64))
+            {
+                continue;
+            }
             let path = self.path(&root, file);
             let path = if missing.is_none() {
                 path
@@ -668,7 +960,8 @@ impl Stock {
         self.rest();
         if self.is_folder {
             // From the innermost to the outermost. Those with something else in it stay.
-            for number in (0..=self.listing.folders.len()).rev() {
+            let folders = folders.into_iter().enumerate().rev();
+            for (number, _) in folders.filter(|(_, is_needed)| *is_needed) {
                 let folder = self.names.folder(&self.listing, &root, number as u32);
                 drop(fs::remove_dir(folder));
             }
@@ -677,12 +970,94 @@ impl Stock {
 }
 
 impl State {
+    /// Whether a file is wanted.
+    fn wants(&self, file: usize) -> bool {
+        let wanted = self.wanted.as_ref();
+        wanted.is_none_or(|wanted| wanted.contains(file as u64))
+    }
+
+    /// From now on, these files are wanted, or all of them. Those that are here always are.
+    fn want(&mut self, choice: Option<&PartSet>) {
+        self.wanted = choice.and_then(|choice| {
+            let mut wanted = PartSet::none(self.missing.len() as u64);
+            for (first, count) in choice.rows() {
+                wanted.insert_row(first, count);
+            }
+            for (file, missing) in (0..).zip(&self.missing) {
+                if missing.is_none() {
+                    wanted.insert(file);
+                }
+            }
+            (!wanted.is_complete()).then_some(wanted)
+        });
+        let files = self.missing.iter().enumerate();
+        let awaited = files.filter(|(file, missing)| missing.is_some() && self.wants(*file));
+        self.awaited = awaited.count();
+    }
+
     /// Closes some of the files, but only after nobody has to wait for that any more.
     fn close(&mut self, is_done: impl Fn(&Handle) -> bool) {
         let (done, open) = self.open.drain(..).partition(is_done);
         self.open = open;
         self.closing.extend::<VecDeque<_>>(done);
     }
+}
+
+/// Where everything in a folder is on this computer, or is going to be.
+#[derive(Clone, Debug)]
+pub struct Places {
+    listing: Arc<Listing>,
+    names: Arc<Names>,
+    root: PathBuf,
+    is_folder: bool,
+}
+
+impl Places {
+    /// The folder itself.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// One of the files, by its position in the listing.
+    #[must_use]
+    pub fn file(&self, file: usize) -> Option<PathBuf> {
+        let is_known = file < self.listing.files.len();
+        is_known.then(|| {
+            self.names
+                .path(&self.listing, &self.root, self.is_folder, file)
+        })
+    }
+}
+
+/// A path next to another one where nothing is yet, with almost the same name.
+fn free_beside(path: &Path, is_folder: bool) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    free_path(path.parent().unwrap_or(Path::new("")), &name, is_folder)
+}
+
+/// Whether there is nothing in an old file that is not in the new one as well. A computer that
+/// stops at the wrong moment can leave files behind that are too short or full of zeros.
+fn adds_nothing(old: &Path, new: &Path) -> bool {
+    let compare = || -> io::Result<bool> {
+        let (old, new) = (File::open(old)?, File::open(new)?);
+        let size = old.metadata()?.len();
+        if size > new.metadata()?.len() {
+            return Ok(false);
+        }
+        let (mut before, mut after) = (vec![0; BLOCK], vec![0; BLOCK]);
+        for offset in (0..size).step_by(BLOCK) {
+            let length = (size - offset).min(BLOCK as u64) as usize;
+            read_at(&old, &mut before[..length], offset)?;
+            read_at(&new, &mut after[..length], offset)?;
+            let mut bytes = before[..length].iter().zip(&after[..length]);
+            if !bytes.all(|(old, new)| old == new || *old == 0) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    compare().unwrap_or(false)
 }
 
 /// Renames a file, also if somebody else is just looking at it.
@@ -772,7 +1147,7 @@ mod tests {
     fn a_folder_arrives_in_any_order() {
         let sender = sender();
         let root = sender.folder.path().join("arrived");
-        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true).unwrap();
+        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
         let parts = stock.parts();
         assert_eq!(parts, 1 + 6 + 1 + 1 + 2);
         assert!(!stock.is_complete());
@@ -787,7 +1162,7 @@ mod tests {
         assert_same(&root);
         // It can be handed on.
         let next = sender.folder.path().join("again");
-        let again = Stock::begin(Arc::clone(&sender.listing), next.clone(), true).unwrap();
+        let again = Stock::begin(Arc::clone(&sender.listing), next.clone(), true, None).unwrap();
         assert!(send(&stock, &again, 0..parts));
         assert_same(&next);
     }
@@ -796,7 +1171,7 @@ mod tests {
     fn damaged_parts_are_refused() {
         let sender = sender();
         let root = sender.folder.path().join("arrived");
-        let stock = Stock::begin(Arc::clone(&sender.listing), root, true).unwrap();
+        let stock = Stock::begin(Arc::clone(&sender.listing), root, true, None).unwrap();
         let mut wrong = sender.stock.read(1).unwrap().to_vec();
         wrong[100] ^= 1;
         assert!(matches!(stock.write(1, &wrong), Err(StockError::Damaged)));
@@ -818,7 +1193,7 @@ mod tests {
         let listing = Arc::new(packed.listing);
         let own = Stock::complete(Arc::clone(&listing), file.clone(), false, Origin::Own);
         let root = sender.folder.path().join("large.bin");
-        let stock = Stock::begin(listing, root.clone(), false).unwrap();
+        let stock = Stock::begin(listing, root.clone(), false, None).unwrap();
         assert!(!send(&own, &stock, [3, 0]));
         assert!(!root.exists());
         assert_eq!(stock.place(), sender.folder.path().join("large.bin.part"));
@@ -861,18 +1236,21 @@ mod tests {
         let sender = sender();
         let root = sender.folder.path().join("arrived");
         for is_last in [true, false] {
-            let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true).unwrap();
+            let stock =
+                Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
             send(&sender.stock, &stock, [0, 2, 3, 5, 8]);
             let bookmark = stock.bookmark(is_last).unwrap();
             // Came after the bookmark, so nobody knows about it.
             send(&sender.stock, &stock, [6]);
             drop(stock);
 
-            let bookmark: Bookmark =
-                postcard::from_bytes(&postcard::to_stdvec(&bookmark).unwrap()).unwrap();
+            assert_eq!(
+                Bookmark::decode(&bookmark.encode()).as_ref(),
+                Some(&bookmark)
+            );
             let resume = |bookmark| {
                 let listing = Arc::clone(&sender.listing);
-                Stock::resume(listing, root.clone(), true, bookmark).unwrap()
+                Stock::resume(listing, root.clone(), true, bookmark, None).unwrap()
             };
             let stock = resume(&bookmark);
             assert_eq!(stock.have().count(), 5);
@@ -896,7 +1274,7 @@ mod tests {
     fn what_was_changed_in_the_meantime_comes_again() {
         let sender = sender();
         let root = sender.folder.path().join("arrived");
-        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true).unwrap();
+        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
         // Everything except for the last part of the large file.
         let large = sender
             .listing
@@ -919,28 +1297,34 @@ mod tests {
         fs::write(root.join("read me.txt"), "short").unwrap();
 
         let listing = Arc::clone(&sender.listing);
-        let stock = Stock::resume(listing, root.clone(), true, &bookmark).unwrap();
+        let stock = Stock::resume(listing, root.clone(), true, &bookmark, None).unwrap();
         assert!(!send(&sender.stock, &stock, [0, last]));
         assert!(path.exists() && !stock.is_complete());
         let missing = stock.have().next_missing(0).unwrap();
         assert_eq!(missing, parts.start + 600_000 / 262_144);
         assert!(send(&sender.stock, &stock, [missing]));
         assert_same(&root);
+        // Whoever has written something else there keeps it.
+        assert_eq!(fs::read(root.join("read me (2).txt")).unwrap(), b"short");
     }
 
     #[test]
     fn a_name_without_content_is_noticed_after_a_crash() {
         let sender = sender();
         let root = sender.folder.path().join("arrived");
-        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true).unwrap();
+        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
         send(&sender.stock, &stock, [0]);
         let bookmark = stock.bookmark(false).unwrap();
         drop(stock);
         fs::write(root.join("read me.txt"), [0; 40]).unwrap();
         let listing = Arc::clone(&sender.listing);
-        let stock = Stock::resume(listing, root, true, &bookmark).unwrap();
+        let stock = Stock::resume(listing, root.clone(), true, &bookmark, None).unwrap();
         assert_eq!(stock.have().count(), 0);
         assert!(!stock.is_complete());
+        // There is nothing in it that anybody could miss.
+        assert!(send(&sender.stock, &stock, 0..stock.parts()));
+        assert_same(&root);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 4);
     }
 
     #[test]
@@ -948,7 +1332,8 @@ mod tests {
         let sender = sender();
         let root = sender.folder.path().join("arrived");
         for has_guest in [false, true] {
-            let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true).unwrap();
+            let stock =
+                Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
             send(&sender.stock, &stock, [0, 2, 9]);
             if has_guest {
                 fs::write(root.join("data/mine.txt"), "mine").unwrap();
@@ -961,11 +1346,206 @@ mod tests {
         assert_eq!(fs::read_dir(root.join("data")).unwrap().count(), 1);
     }
 
+    /// The files of the sender with these names, as a choice, and all of their parts.
+    fn choose(sender: &Sender, names: &[&str]) -> (PartSet, Vec<u64>) {
+        let files = &sender.listing.files;
+        let mut choice = PartSet::none(files.len() as u64);
+        let mut parts = Vec::new();
+        for (file, known) in files.iter().enumerate() {
+            if names.contains(&known.name.as_str()) {
+                choice.insert(file as u64);
+                parts.extend(sender.stock.parts_of(file));
+            }
+        }
+        assert_eq!(choice.count(), names.len() as u64);
+        (choice, parts)
+    }
+
+    /// Everything in a folder, with its path from there.
+    fn all_in(root: &Path) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut open = vec![root.to_owned()];
+        while let Some(folder) = open.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.strip_prefix(root).unwrap().to_str().unwrap();
+                found.push(name.replace('\\', "/"));
+                if path.is_dir() {
+                    open.push(path);
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn some_files_of_a_folder_are_enough() {
+        let sender = sender();
+        let root = sender.folder.path().join("arrived");
+        let listing = || Arc::clone(&sender.listing);
+        let (some, parts) = choose(&sender, &["نص.txt", "nothing"]);
+        let stock = Stock::begin(listing(), root.clone(), true, Some(&some)).unwrap();
+        assert_eq!(stock.choice(), Some(some.clone()));
+        assert!(!stock.is_settled());
+        assert_eq!(stock.unneeded().count(), stock.parts() - parts.len() as u64);
+        assert!(send(&sender.stock, &stock, parts.clone()));
+        assert!(stock.is_settled() && !stock.is_complete());
+        assert!(stock.unneeded().is_complete());
+        assert_eq!(all_in(&root), ["data", "data/نص.txt", "nothing"]);
+        assert_eq!((stock.size(), stock.have().count()), (262_144, 1));
+        // Nobody has asked for this one.
+        assert!(!send(&sender.stock, &stock, [0]));
+        assert_eq!(stock.have().count(), 1);
+
+        // They can be handed on without touching anything, also after a restart.
+        let bookmark = stock.bookmark(true).unwrap();
+        assert_eq!(bookmark.size(0), 262_144);
+        drop(stock);
+        let known = Stock::recall(listing(), root.clone(), true, &bookmark, Some(&some));
+        assert_eq!(
+            known.read(parts[0]).unwrap(),
+            sender.stock.read(parts[0]).unwrap()
+        );
+        assert!(known.is_settled());
+        drop(known);
+        fs::remove_dir_all(&root).unwrap();
+        let gone = Stock::recall(listing(), root.clone(), true, &bookmark, Some(&some));
+        assert_eq!(gone.have().count(), 0);
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn a_choice_can_change_at_any_time() {
+        let sender = sender();
+        let root = sender.folder.path().join("arrived");
+        let listing = || Arc::clone(&sender.listing);
+        let stock = Stock::begin(listing(), root.clone(), true, None).unwrap();
+        let (_, large) = choose(&sender, &["large.bin"]);
+        let (_, first) = choose(&sender, &["read me.txt"]);
+        send(
+            &sender.stock,
+            &stock,
+            first.iter().copied().chain(large[..3].iter().copied()),
+        );
+        assert!(root.join("data/large.bin.part").exists());
+
+        // What is here stays, and nothing is left of what is not wanted any more.
+        let (some, parts) = choose(&sender, &["b"]);
+        stock.choose(Some(&some)).unwrap();
+        assert!(!stock.is_settled());
+        assert_eq!(stock.have().rows().collect::<Vec<_>>(), [(first[0], 1)]);
+        assert_eq!(stock.choice().unwrap().count(), 3);
+        assert!(!root.join("data/large.bin.part").exists());
+        assert!(send(&sender.stock, &stock, parts));
+        let here = ["data", "data/more", "data/more/b", "nothing", "read me.txt"];
+        assert_eq!(all_in(&root), here);
+
+        // More of it can come later, and in the end all of it.
+        let (_, rest) = choose(&sender, &["a"]);
+        let bookmark = stock.bookmark(true).unwrap();
+        drop(stock);
+        let (more, _) = choose(&sender, &["a", "b"]);
+        let stock = Stock::resume(listing(), root.clone(), true, &bookmark, Some(&more)).unwrap();
+        assert!(send(&sender.stock, &stock, rest));
+        stock.choose(None).unwrap();
+        assert!(!stock.is_settled() && stock.choice().is_none());
+        assert!(send(&sender.stock, &stock, 0..stock.parts()));
+        assert!(stock.is_complete());
+        assert_same(&root);
+    }
+
+    #[test]
+    fn a_choice_is_kept_when_everything_goes() {
+        let sender = sender();
+        let root = sender.folder.path().join("arrived");
+        let (some, parts) = choose(&sender, &["a", "large.bin"]);
+        let listing = Arc::clone(&sender.listing);
+        let stock = Stock::begin(listing, root.clone(), true, Some(&some)).unwrap();
+        send(&sender.stock, &stock, parts[..4].iter().copied());
+        // The disk was full before anything could be written.
+        fs::write(root.join("data/more/b.part"), "").unwrap();
+        fs::write(root.join("data/mine.part"), "mine").unwrap();
+        let (none, _) = choose(&sender, &[]);
+        stock.choose(Some(&none)).unwrap();
+        assert!(stock.is_settled());
+        assert_eq!(all_in(&root), ["data", "data/mine.part"]);
+        stock.discard();
+        assert_eq!(all_in(&root), ["data", "data/mine.part"]);
+    }
+
+    #[test]
+    fn nothing_of_the_user_is_lost() {
+        let sender = sender();
+        let root = sender.folder.path().join("arrived");
+        let (some, parts) = choose(&sender, &["a"]);
+        let listing = Arc::clone(&sender.listing);
+        let stock = Stock::begin(listing, root.clone(), true, Some(&some)).unwrap();
+        send(&sender.stock, &stock, parts);
+        fs::write(root.join("read me.txt"), "my own words").unwrap();
+        fs::create_dir(root.join("data/large.bin")).unwrap();
+        // It is the same, or as much of it as had come to the disk.
+        fs::write(root.join("data/نص.txt"), &content(262_144, 3)[..5000]).unwrap();
+        fs::write(root.join("data/more/b"), [0; 9]).unwrap();
+        stock.choose(None).unwrap();
+        assert!(send(&sender.stock, &stock, 0..stock.parts()));
+        for (seed, (name, size)) in FILES.iter().enumerate() {
+            let found = fs::read(root.join(name)).unwrap();
+            assert!(found == content(*size, seed), "{name}");
+        }
+        assert_eq!(
+            fs::read(root.join("read me (2).txt")).unwrap(),
+            b"my own words"
+        );
+        assert!(root.join("data/large.bin (2)").is_dir());
+        assert_eq!(fs::read_dir(root.join("data")).unwrap().count(), 4);
+        assert_eq!(fs::read_dir(root.join("data/more")).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_single_file_can_be_saved_elsewhere() {
+        let sender = sender();
+        let file = |name| {
+            let mut files = sender.listing.files.iter();
+            files.position(|file| file.name == name).unwrap()
+        };
+        let to = sender.folder.path().join("elsewhere/copy.bin");
+        for (number, name) in ["copy.bin", "copy (2).bin"].iter().enumerate() {
+            let saved = sender.stock.save(file("large.bin"), &to).unwrap();
+            assert_eq!(saved, to.with_file_name(name), "{number}");
+            assert!(fs::read(saved).unwrap() == content(1_500_000, 2));
+        }
+        let places = sender.stock.places();
+        assert_eq!(
+            places.file(file("b")).unwrap(),
+            sender.stock.root().join("data/more/b")
+        );
+        assert_eq!(places.file(99), None);
+        // What is not right is not copied.
+        fs::write(places.file(file("b")).unwrap(), "changed").unwrap();
+        assert!(matches!(
+            sender.stock.save(file("b"), &to),
+            Err(StockError::Changed)
+        ));
+        assert_eq!(all_in(to.parent().unwrap()), ["copy (2).bin", "copy.bin"]);
+    }
+
+    #[test]
+    fn bookmarks_of_earlier_versions_can_be_read() {
+        let mut have = PartSet::none(10);
+        have.insert_row(2, 5);
+        let data = postcard::to_stdvec(&(have.clone(), true)).unwrap();
+        let bookmark = Bookmark::decode(&data).unwrap();
+        assert_eq!((bookmark.have(), bookmark.size(3000)), (&have, 1500));
+        assert_eq!(bookmark.encode(), data);
+        assert_eq!(Bookmark::decode(&[]), None);
+    }
+
     #[test]
     fn several_people_can_send_at_once() {
         let sender = sender();
         let root = sender.folder.path().join("arrived");
-        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true).unwrap();
+        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
         let ends = thread::scope(|scope| {
             let threads: Vec<_> = (0..4)
                 .map(|shift| {
@@ -1003,12 +1583,12 @@ mod tests {
         let mut block = content(1_000_000, 1);
         for number in 0..size {
             block[..8].copy_from_slice(&number.to_le_bytes());
-            io::Write::write_all(&mut file, &block).unwrap();
+            file.write_all(&block).unwrap();
         }
         drop(file);
         let listing = Arc::new(pack(&path, &Progress::default()).unwrap().listing);
         let from = Stock::complete(Arc::clone(&listing), path, false, Origin::Own);
-        let to = Stock::begin(listing, folder.path().join("there.bin"), false).unwrap();
+        let to = Stock::begin(listing, folder.path().join("there.bin"), false, None).unwrap();
         let began = std::time::Instant::now();
         let next = std::sync::atomic::AtomicU64::new(0);
         let receive = || {

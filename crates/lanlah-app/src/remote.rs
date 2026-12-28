@@ -16,6 +16,7 @@
 //! wait MS           do nothing for a while
 //! pictures N MS     wait until the open conversation has so many pictures, but no longer
 //! file MS NAME      wait until somebody has sent a file with this name there, but no longer
+//! here MS NAME      the same until everything of it has arrived that the user wants to have
 //! size W H          resize the window
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
@@ -61,8 +62,8 @@ static STEPS: Mutex<VecDeque<Step>> = Mutex::new(VecDeque::new());
 static DRAWN: AtomicU32 = AtomicU32::new(0);
 /// Pictures of the open conversation that are here.
 static PICTURES: AtomicUsize = AtomicUsize::new(0);
-/// The names of all files that were sent there.
-static FILES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The names of all files that were sent there, and whether they are here.
+static FILES: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 /// How often somebody looks whether they are.
 const GLANCE: Duration = Duration::from_millis(100);
 /// Whether the orders are for the window that is not the main one.
@@ -94,17 +95,18 @@ enum Step {
 enum Thing {
     /// So many pictures.
     Pictures(usize),
-    /// A file with this name.
-    File(String),
+    /// A file with this name, or all of it.
+    File(String, bool),
 }
 
 impl Thing {
     fn is_here(&self) -> bool {
         match self {
             Self::Pictures(count) => PICTURES.load(Ordering::Relaxed) >= *count,
-            Self::File(name) => {
+            Self::File(name, all) => {
                 let files = FILES.lock().unwrap_or_else(PoisonError::into_inner);
-                files.contains(name)
+                let mut files = files.iter();
+                files.any(|(known, is_here)| known == name && (*is_here || !all))
             }
         }
     }
@@ -200,9 +202,9 @@ pub(crate) fn count_pictures(count: usize) {
     PICTURES.store(count, Ordering::Relaxed);
 }
 
-/// Files with these names were sent to the open conversation.
-pub(crate) fn note_files(names: Vec<String>) {
-    *FILES.lock().unwrap_or_else(PoisonError::into_inner) = names;
+/// Files with these names were sent to the open conversation, and some of them are here.
+pub(crate) fn note_files(files: Vec<(String, bool)>) {
+    *FILES.lock().unwrap_or_else(PoisonError::into_inner) = files;
 }
 
 /// What somebody has chosen in a dialog for files, if they were told to.
@@ -305,13 +307,14 @@ fn millis(text: &str) -> Option<Duration> {
     text.parse().ok().map(Duration::from_millis)
 }
 
-/// Waits for something: `pictures N MS` or `file MS NAME`.
+/// Waits for something: `pictures N MS`, `file MS NAME` or `here MS NAME`.
 fn awaited(name: &str, rest: &str) -> Option<Step> {
     let (first, second) = rest.split_once(' ')?;
     Some(if name == "pictures" {
         Step::Await(Thing::Pictures(first.parse().ok()?), millis(second)?)
     } else {
-        Step::Await(Thing::File(second.to_owned()), millis(first)?)
+        let file = Thing::File(second.to_owned(), name == "here");
+        Step::Await(file, millis(first)?)
     })
 }
 
@@ -373,7 +376,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
         "behind" => vec![Step::Input(Event::Window(window::Event::Unfocused))],
         "wait" => vec![Step::Wait(millis(rest)?)],
-        "pictures" | "file" => vec![awaited(name, rest)?],
+        "pictures" | "file" | "here" => vec![awaited(name, rest)?],
         "slow" => vec![Step::Pretend(Pretence::Slow(rest.parse().ok()?))],
         "count" => vec![Step::Pretend(Pretence::Count)],
         "cover" => vec![Step::Pretend(Pretence::Cover(rest == "on"))],

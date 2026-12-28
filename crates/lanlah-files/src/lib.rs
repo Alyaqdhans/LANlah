@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub use crate::names::{clean_name, free_path, short_name};
 pub use crate::pack::{PackError, Packed, pack};
 pub use crate::parts::PartSet;
-pub use crate::stock::{Bookmark, Origin, Stock, StockError};
+pub use crate::stock::{Bookmark, Origin, Places, Stock, StockError};
 pub use crate::system::free_space;
 
 /// How far something has come that takes a while, for whoever waits for it. They can also

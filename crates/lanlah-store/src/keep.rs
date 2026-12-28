@@ -445,7 +445,8 @@ impl Store {
         let files: i64 = self
             .db
             .prepare_cached(
-                "SELECT COALESCE(SUM(size), 0) FROM content WHERE place <> 0 AND bookmark IS NULL
+                "SELECT COALESCE(SUM(COALESCE(picked_size, size)), 0) FROM content
+                 WHERE place <> 0 AND (bookmark IS NULL OR is_settled = 1)
                  AND hash IN (SELECT hash FROM attachment JOIN op ON op.n = message
                               WHERE op.conversation = ?1)",
             )?

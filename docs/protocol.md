@@ -172,7 +172,7 @@ A message only names what was sent with it: the BLAKE3 hash of the content, name
 
 **Folders** are known by the hash of their listing. It names everything inside, with sizes and the hashes of all parts, and the parts are counted through all files.
 
-**Who has what.** Whoever needs something tells everybody in the conversation with `Seek`, which names messages and positions. So does whoever only wants to see how it gets around, even if they have all of it. Whoever has some of it answers with `Holds`: everything, or rows of parts. Those who are still getting it themselves say so again whenever they have more, up to twice a second.
+**Who has what.** Whoever needs something tells everybody in the conversation with `Seek`, which names messages and positions. So does whoever only wants to see how it gets around, even if they have all of it. Whoever has some of it answers with `Holds`: everything, or rows of parts. Those who are still getting it themselves say so again whenever they have more, up to twice a second. Whoever only wants some files of a folder has rows of parts like that for as long as they like.
 
 **Asking.** Every question has a QUIC stream of its own. The answer comes back in the same one:
 

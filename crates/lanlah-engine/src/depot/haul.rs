@@ -50,6 +50,8 @@ pub(super) struct Job {
     pub(super) path: PathBuf,
     /// What has arrived before.
     pub(super) bookmark: Vec<u8>,
+    /// Which files of a folder are wanted, if that is not all of them.
+    pub(super) picked: Option<PartSet>,
     /// Where to begin, from 0 to 1. That should be somewhere else for everybody.
     pub(super) start: f64,
 }
@@ -61,6 +63,8 @@ pub(super) enum Order {
     Source(Link, AttachmentId, Held),
     /// Somebody is gone or has nothing any more.
     Lose(PeerId),
+    /// Other files of the folder are wanted from now on.
+    Pick(Option<PartSet>),
     /// Stop. What has arrived stays, unless it is `true` that nobody wants it any more.
     Stop(bool),
 }
@@ -70,12 +74,40 @@ pub(super) enum Order {
 pub(crate) enum End {
     /// Everything is there, under this path.
     Done(PathBuf),
+    /// The same for whatever was wanted of a folder.
+    Settled(Box<Settled>),
     /// It was told to stop, and what has arrived can be used later.
     Stopped(Vec<u8>),
     /// It was told to stop, and nothing of it is left.
     Dropped,
     /// It cannot go on.
     Failed(FileTrouble, Vec<u8>),
+}
+
+/// Everything is there that was wanted of a folder.
+#[derive(Debug)]
+pub(crate) struct Settled {
+    pub(crate) path: PathBuf,
+    pub(crate) bookmark: Vec<u8>,
+    /// What was wanted.
+    pub(crate) wanted: Option<PartSet>,
+    /// The files that are there, and how many bytes they have.
+    pub(crate) files: PartSet,
+    pub(crate) size: u64,
+}
+
+impl Settled {
+    /// Finds out what is there. Whoever asks has made sure that nothing else is wanted.
+    /// Returns nothing if the folder is complete.
+    pub(super) fn of(stock: &Stock, wanted: Option<PartSet>) -> Option<Self> {
+        Some(Self {
+            files: stock.choice()?,
+            path: stock.root(),
+            bookmark: written(stock.bookmark(true)),
+            wanted,
+            size: stock.size(),
+        })
+    }
 }
 
 /// How far a haul has come, for whoever wants to know.
@@ -113,7 +145,7 @@ impl Drop for Pending<'_> {
 
 /// Why a question was not answered.
 #[derive(Debug)]
-enum Failure {
+pub(super) enum Failure {
     /// Somebody has hung up.
     Gone,
     /// They do not have it, or this user may not have it.
@@ -203,7 +235,7 @@ impl<'a> Incoming<'a> {
 }
 
 /// Asks somebody what is in it.
-async fn ask_for_listing(
+pub(super) async fn ask_for_listing(
     link: Link,
     of: AttachmentId,
     kind: Kind,
@@ -297,6 +329,8 @@ struct Tools {
 /// Why a haul does not go on.
 enum Stop {
     Told(bool),
+    /// Something else is wanted, so it begins anew with that.
+    Picked,
     Failed(StockError),
 }
 
@@ -325,42 +359,58 @@ impl Haul {
                     self.reports
                         .send(Report::Receiving(hash, Arc::clone(&stock))),
                 );
-                let writing = Arc::new(Semaphore::new(WRITING as usize));
-                let stop = self.work(&stock, &writing).await;
-                // Whatever is being written comes to its end first.
-                drop(writing.acquire_many(WRITING).await);
-                writing.close();
-                Self::finish(stock, stop).await
+                let stop = loop {
+                    let writing = Arc::new(Semaphore::new(WRITING as usize));
+                    let stop = self.work(&stock, &writing).await;
+                    // Whatever is being written comes to its end first, and nothing else begins.
+                    let all = writing.acquire_many(WRITING).await;
+                    writing.close();
+                    drop(all);
+                    if !matches!(stop, Err(Stop::Picked)) {
+                        break stop;
+                    }
+                    if let Err(stop) = self.pick(&stock).await {
+                        break Err(stop);
+                    }
+                };
+                Self::finish(stock, stop, self.job.picked.take()).await
             }
             Err(Stop::Told(true)) => End::Dropped,
-            Err(Stop::Told(false)) => End::Stopped(self.job.bookmark),
+            Err(Stop::Told(false) | Stop::Picked) => End::Stopped(self.job.bookmark),
             Err(Stop::Failed(error)) => End::Failed(error.into(), self.job.bookmark),
         };
         drop(self.reports.send(Report::Ended(hash, end)));
     }
 
+    /// Gets ready for something else that is wanted. What is there of it stays.
+    async fn pick(&self, stock: &Arc<Stock>) -> Result<(), Stop> {
+        let (stock, picked) = (Arc::clone(stock), self.job.picked.clone());
+        let picked = spawn_blocking(move || stock.choose(picked.as_ref())).await;
+        let picked = picked.map_err(|_stopped| Stop::Told(false))?;
+        picked.map_err(Stop::Failed)
+    }
+
     /// Puts everything away.
-    async fn finish(stock: Arc<Stock>, stop: Result<(), Stop>) -> End {
-        let last = {
-            let stock = Arc::clone(&stock);
-            let is_wanted = !matches!(stop, Err(Stop::Told(true)));
-            spawn_blocking(move || {
-                if !is_wanted {
-                    stock.discard();
-                    return Vec::new();
-                }
+    async fn finish(stock: Arc<Stock>, stop: Result<(), Stop>, picked: Option<PartSet>) -> End {
+        let last = spawn_blocking(move || {
+            let bookmark = || {
                 let bookmark = (!stock.is_complete()).then(|| stock.bookmark(true));
-                stock.rest();
                 bookmark.map_or_else(Vec::new, written)
-            })
-        };
-        let bookmark = last.await.unwrap_or_default();
-        match stop {
-            Ok(()) => End::Done(stock.root()),
-            Err(Stop::Told(true)) => End::Dropped,
-            Err(Stop::Told(false)) => End::Stopped(bookmark),
-            Err(Stop::Failed(error)) => End::Failed(error.into(), bookmark),
-        }
+            };
+            let end = match stop {
+                Ok(()) => Settled::of(&stock, picked)
+                    .map_or_else(|| End::Done(stock.root()), |end| End::Settled(end.into())),
+                Err(Stop::Told(true)) => {
+                    stock.discard();
+                    return End::Dropped;
+                }
+                Err(Stop::Told(false) | Stop::Picked) => End::Stopped(bookmark()),
+                Err(Stop::Failed(error)) => End::Failed(error.into(), bookmark()),
+            };
+            stock.rest();
+            end
+        });
+        last.await.unwrap_or(End::Stopped(Vec::new()))
     }
 
     // --- Getting ready ------------------------------------------------------------------
@@ -382,19 +432,20 @@ impl Haul {
             saved.await.map_err(gone)?.map_err(Stop::Failed)?
         };
 
-        let bookmark = postcard::from_bytes::<Bookmark>(&self.job.bookmark).ok();
+        let bookmark = Bookmark::decode(&self.job.bookmark);
         let (path, name, place) = (self.job.path.clone(), self.job.name.clone(), self.job.place);
+        let picked = self.job.picked.clone();
         let open = move || {
-            let listing = Arc::new(listing);
+            let (listing, picked) = (Arc::new(listing), picked.as_ref());
             if let Some(bookmark) = bookmark {
-                return Stock::resume(listing, path, kind.is_folder, &bookmark);
+                return Stock::resume(listing, path, kind.is_folder, &bookmark, picked);
             }
             let path = match (place, path.parent()) {
                 // Something else may have taken the name in the meantime.
                 (Whereabouts::Saved, Some(folder)) => free_path(folder, &name, kind.is_folder),
                 _ => path,
             };
-            Stock::begin(listing, path, kind.is_folder)
+            Stock::begin(listing, path, kind.is_folder, picked)
         };
         let gone = |_stopped| Stop::Told(false);
         let stock = spawn_blocking(open).await.map_err(gone)?;
@@ -417,6 +468,7 @@ impl Haul {
                     Some(Order::Lose(peer)) => {
                         self.sources.remove(&peer);
                     }
+                    Some(Order::Pick(picked)) => self.job.picked = picked,
                     Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
                     None => return Err(Stop::Told(false)),
                 }
@@ -436,6 +488,7 @@ impl Haul {
                         Some(Order::Lose(peer)) => {
                             self.sources.remove(&peer);
                         }
+                        Some(Order::Pick(picked)) => self.job.picked = picked,
                         Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
                         None => return Err(Stop::Told(false)),
                     }
@@ -455,21 +508,15 @@ impl Haul {
     // --- Fetching -----------------------------------------------------------------------
 
     async fn work(&mut self, stock: &Arc<Stock>, writing: &Arc<Semaphore>) -> Result<(), Stop> {
-        if stock.is_complete() {
+        if stock.is_settled() {
             return Ok(());
         }
         let hash = self.job.kind.hash;
         let part = stock.listing().cut().part();
         let start = (stock.parts() as f64 * self.job.start) as u64;
         let chance = RandomState::new().build_hasher().finish();
-        let mut plan = Plan::new(stock.have(), part, start, chance);
-        let here = |have: &PartSet| {
-            let parts = have.rows().flat_map(|(first, count)| first..first + count);
-            parts.map(|part| stock.part_size(part) as u64).sum()
-        };
-        self.meter
-            .done
-            .store(here(&stock.have()), Ordering::Relaxed);
+        let mut plan = Plan::new(stock.unneeded(), part, start, chance);
+        self.meter.done.store(stock.size(), Ordering::Relaxed);
         for (peer, (_, _, held)) in &self.sources {
             plan.hear(*peer, PartSet::of(held, stock.parts()), Instant::now());
         }
@@ -502,6 +549,10 @@ impl Haul {
                         plan.lose(peer);
                         self.sources.remove(&peer);
                     }
+                    Some(Order::Pick(picked)) => {
+                        self.job.picked = picked;
+                        return Err(Stop::Picked);
+                    }
                     Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
                     None => return Err(Stop::Told(false)),
                 },
@@ -524,15 +575,13 @@ impl Haul {
                 _ = look.tick() => {}
             }
             if plan.is_complete() && arrivals.is_empty() && !plan.is_waiting() {
-                if stock.is_complete() {
+                if stock.is_settled() {
                     return Ok(());
                 }
                 if !stock.is_finishing() {
                     // Something had changed on the disk since the last start.
-                    plan.correct(stock.have());
-                    self.meter
-                        .done
-                        .store(here(&stock.have()), Ordering::Relaxed);
+                    plan.correct(stock.unneeded());
+                    self.meter.done.store(stock.size(), Ordering::Relaxed);
                 }
             }
             if is_changed && last.elapsed() > BOOKMARK {
@@ -600,8 +649,5 @@ impl Haul {
 /// How far something has come, as it is stored. Empty if that cannot be said.
 fn written(bookmark: std::io::Result<Bookmark>) -> Vec<u8> {
     let bookmark = bookmark.map_err(|error| tracing::warn!(%error, "a file could not be stored"));
-    let bookmark = bookmark.ok();
-    bookmark.map_or_else(Vec::new, |bookmark| {
-        postcard::to_stdvec(&bookmark).unwrap_or_default()
-    })
+    bookmark.map_or_else(|()| Vec::new(), |bookmark| bookmark.encode())
 }

@@ -86,6 +86,25 @@ def files(walk):
     walk.picture(f"{before}viewer")
     walk.key("Escape")
     walk.wait(700)
+    walk.type("How was the festival?")
+    walk.key("Enter")
+    walk.say("file 60000 summer festival")
+    walk.wait(1500)
+    inside(walk, before)
+
+
+def inside(walk, before):
+    """A folder of photos and a film, picked out of a larger folder."""
+    walk.click(527, -118)
+    walk.wait(900)
+    walk.click(590, 284)
+    walk.click(1050, 318)
+    walk.click(600, 386)
+    walk.click(620, 454)
+    walk.hover(-300, -10)
+    walk.picture(f"{before}inside")
+    walk.key("Escape")
+    walk.wait(700)
 
 
 def write(walk, lines):

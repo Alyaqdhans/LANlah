@@ -265,6 +265,7 @@ def tour(walk, texts):
     walk.scroll(700, 300, 11)
     walk.picture("plan-above")
     files(walk)
+    inside(walk)
     walk.type("📞")
     walk.key("Enter")
     walk.wait(2000)
@@ -405,6 +406,42 @@ def files(walk):
     walk.picture("closer")
     walk.key("Escape")
     walk.wait(500)
+
+
+def inside(walk):
+    """Some files out of a folder."""
+    walk.type("📁")
+    walk.key("Enter")
+    walk.say("file 60000 summer festival")
+    walk.wait(1500)
+    walk.click(527, -118)
+    walk.wait(900)
+    walk.hover(-5, 200)
+    walk.picture("inside")
+    # A folder in another one, and a single file.
+    walk.click(480, 306)
+    walk.click(950, 340)
+    walk.click(500, 476)
+    walk.hover(-5, 200)
+    walk.picture("picked")
+    walk.type("fire")
+    walk.wait()
+    walk.picture("found-inside")
+    walk.click(930, -36)
+    walk.say("here 60000 summer festival")
+    walk.wait(900)
+    walk.hover(-5, 200)
+    walk.picture("some-of-it")
+    # What is here can be opened, and there is more to choose.
+    walk.click(450, -118)
+    walk.wait(900)
+    walk.click(480, 306)
+    walk.click(500, 340)
+    walk.menu(560, 374)
+    walk.picture("file-inside")
+    walk.key("Escape")
+    walk.key("Escape")
+    walk.wait()
 
 
 def read_ppm(path):

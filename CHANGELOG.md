@@ -18,6 +18,8 @@ More people at once.
 - **A show goes on while it changes.** When it got smaller or larger, it used to stand still for a quarter of a second, and for up to two seconds next to a game that needs the whole computer. Now the old size goes on until the new one is ready
 - **Films and calm games stay large on weak connections.** A show gets smaller only when what it shows really needs more than there is. Before, everything was treated like the wildest game
 - A file next to a show that people hand to each other does not stand still for seconds any more
+- **Take only what you need from a folder.** Look inside before anything is downloaded, search in it, choose single files or whole folders, and see how large they are altogether. More can come later. The list stays quick, also with a million files in it
+- **Files that you put into a folder stay yours.** When one with the same name arrives, yours gets a number
 - **Shows are quicker.** The graphics adapter of a laptop encodes a picture in 8 to 13 ms, where it took 20 to 40
 - A screen that is connected to a second graphics card is encoded by the first one if that card refuses to do it. That used to be left to the processor
 - **Voices stay quicker** next to everything else. LANlah measures how much your connection can send, and shows and files share it at one pace

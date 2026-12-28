@@ -11,6 +11,7 @@ mod dialogs;
 mod file;
 mod filing;
 mod home;
+mod inside;
 mod keeping;
 mod keys;
 mod menus;
@@ -97,6 +98,9 @@ fn everything(app: &App) -> Element<'_, Message> {
     }
     if let Some(form) = &app.form {
         layers.push(settings::view(app, form));
+    }
+    if let Some(inside) = &app.inside {
+        layers.extend(inside::view(app, inside));
     }
     if !app.voice.voices.calls.is_empty() {
         layers.push(voice::calls(app));

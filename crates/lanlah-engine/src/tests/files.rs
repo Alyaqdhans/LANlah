@@ -1,5 +1,7 @@
 //! Files on their way between complete clients.
 
+mod picking;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -129,6 +131,7 @@ impl Client {
             of,
             to: None,
             anyway: false,
+            pick: None,
         });
     }
 

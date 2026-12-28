@@ -7,6 +7,7 @@
 mod catching_up;
 mod clock;
 mod files;
+mod inside;
 mod keeping;
 
 use std::collections::{HashMap, HashSet};
@@ -497,13 +498,20 @@ impl Actor {
                 picture,
             } => self.paste(draft, conversation, &name, picture)?,
             Command::Detach(draft) => self.depot.unpack(draft),
-            Command::Fetch { of, to, anyway } => self.fetch_file(of, to, anyway)?,
+            Command::Fetch {
+                of,
+                to,
+                anyway,
+                pick,
+            } => self.fetch_file(of, to, anyway, pick)?,
             Command::Pause(of) => self.pause_file(of)?,
             Command::Cancel(of) => self.cancel_file(of)?,
             Command::AskFor(of) => self.ask_for(of)?,
             Command::Give { of, peer, agrees } => self.give(of, peer, agrees)?,
             Command::ShowDetails(files) => self.follow_files(files)?,
+            Command::LookInside(of) => self.look_inside(of)?,
             Command::SaveAs(of, path) => self.save_file(of, path)?,
+            Command::SaveOne { of, file, to } => self.save_one(of, file, to)?,
             Command::RemoveFile(of) => self.remove_file(of)?,
             Command::RemoveFiles => self.remove_files()?,
             Command::Edit(conversation, target, text) => {

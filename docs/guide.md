@@ -212,6 +212,18 @@ Pictures have the same in their menu, with a right-click. If you always want to 
 
 Files never get in the way of voices or of what somebody shows. They take what is left, so on a narrow line they are slow while somebody shows a screen.
 
+**Single files of a folder.** Press **Look inside** below a folder to see what is in it. Nothing of it is downloaded for that. A press on a file chooses it, and the mark at the end of a row chooses a whole folder. At the bottom you see how much that is altogether:
+
+![What is in a folder. A folder of photos and a single file are chosen](pictures/inside.png)
+
+- **Download** fetches what you have chosen and nothing else. The message says how many files you have, and that you did not want the rest.
+- **Choose more** opens the list again at any time. What is here stands on a line, and a press opens it. With a right-click, you can save a single file somewhere else.
+- If the folder is still on its way, all of it is chosen. Take away what you do not need.
+- Type something to search in large folders. The first row then chooses everything that was found.
+- What you have can go on to others, even if whoever has sent the folder is gone.
+
+If you have put a file of your own into such a folder and later choose one with the same name, yours stays and gets a number.
+
 **Small files** belong to everybody in the conversation. They come by themselves, LANlah keeps them, and whoever comes back later gets them from anybody who has them. They have 5 GB of room. When that is used up, whatever nobody has looked at for the longest time goes first, and the files of pinned messages go last.
 
 **Large files,** from 100 MB on, are sent once, to those who are on the line. That way, nobody has to keep the films of everybody else. They go to your folder for downloads when you press **Download**. Whoever was not there sees what was sent and by whom, but cannot download it. They can press **Ask for it**, and whoever has sent it decides.

@@ -270,6 +270,19 @@ phrases! {
     RemoveFile: "Remove from the disk", "إزالته من القرص";
     Pause: "Pause", "إيقاف مؤقت";
     GoOn: "Go on", "متابعة";
+    LookInside: "Look inside", "تصفح المحتوى";
+    PickMore: "Choose more", "اختيار المزيد";
+    RestNotPicked: "you did not choose the rest", "لم تختر الباقي";
+    SearchInside: "Search in it", "ابحث فيه";
+    AllInside: "Everything", "الكل";
+    AllFound: "Everything that was found", "كل ما عُثر عليه";
+    AreHere: "{a} of them here", "{a} منها هنا";
+    PickHint: "Nothing chosen yet", "لم تختر شيئًا بعد";
+    NothingInside: "There is nothing in it", "لا شيء بداخله";
+    AskingInside: "Finding out what is in it", "جارٍ معرفة محتواه";
+    NobodyKnowsInside: "Nobody who has it is on the line. As soon as somebody is, you see here what is in it.",
+        "لا أحد ممن لديهم هذا المجلد على الخط. سترى محتواه هنا حالما يكون أحدهم على الخط.";
+    CopyFingerprint: "Copy the fingerprint", "نسخ البصمة";
     TryAgain: "Try again", "إعادة المحاولة";
     AskForIt: "Ask {a} for it", "اطلبه من {a}";
     AskAgain: "Ask again", "اطلبه مجددًا";
