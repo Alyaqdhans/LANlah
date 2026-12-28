@@ -366,11 +366,11 @@ fn an_older_version_gets_new_starts() {
 fn whoever_has_less_room_does_without_some_pictures() {
     let party = show(None);
     let [_, bob, carol] = party.people.each_ref().map(|one| one.me);
-    let left_out = |peer| {
-        let flow = party.passing.read();
-        let share = flow.shares.into_iter().find(|share| share.peer == peer);
-        share.map_or(0.0, |share| share.left_out)
+    let share = |peer| {
+        let shares = party.passing.read().shares;
+        shares.into_iter().find(|share| share.peer == peer)
     };
+    let left_out = |peer| share(peer).map_or(0.0, |share| share.left_out);
     let until = |is_so: &dyn Fn() -> bool| {
         let start = Instant::now();
         while !is_so() {
@@ -380,8 +380,10 @@ fn whoever_has_less_room_does_without_some_pictures() {
     };
     // As soon as the line is known, there is room for nearly everything.
     until(&|| left_out(bob) < 0.12);
-    // Then there is less than the show has bits.
-    party.line.set_rate(1_800_000);
+    // Then there is clearly less than the show has bits. A slow computer makes fewer pictures,
+    // which need less.
+    let bits = share(carol).map_or(0, |share| share.bits);
+    party.line.set_rate(u32::try_from(bits * 2 / 3).unwrap());
     until(&|| left_out(bob) > 0.15);
     println!("{:?} {:?}", party.passing.read(), party.makings.read());
     until(&|| left_out(carol) < 0.08);
@@ -389,8 +391,9 @@ fn whoever_has_less_room_does_without_some_pictures() {
     see(&party.bobs, 20);
     let before = gaps(&party.bobs);
     see(&party.bobs, 60);
-    let figures = party.bobs.figures();
-    assert!((8.0..19.5).contains(&figures.rate), "{figures:?}");
+    let (figures, all) = (party.bobs.figures(), party.carols.figures());
+    let part = figures.rate / all.rate;
+    assert!((0.3..0.95).contains(&part), "{figures:?} of {all:?}");
     // Something may have got stuck on the smaller line.
     assert!(gaps(&party.bobs) <= before + 1, "{figures:?}");
 }
