@@ -8,13 +8,13 @@
  * found.
  */
 
+import { BEND, through, type Point } from '../way';
 import { keep, recall } from './memory';
-import { calm, Clock, Spring } from './spring';
+import { calm, Clock, ride, Spring } from './spring';
+import { addDot, moveDot, put } from './svg';
 
-type Point = readonly [x: number, y: number];
-
-/** How round the corners are, as `--bend`. */
-const BEND = 18;
+/** How quickly a dot runs along it, per second. */
+const SPEED = 460;
 /** How long a new colour waits before it sets off, so that the page has changed by then. */
 const LATER = 260;
 const KEY = 'lanlah-line';
@@ -31,33 +31,17 @@ interface Before {
     paths: string[][];
 }
 
-/** A way through all of these points with round corners, and how long it is. */
-function through(points: readonly Point[]): { path: string; length: number } {
-    const parts = points.slice(1).map(([x, y], index) => {
-        const [fromX, fromY] = points[index] ?? [x, y];
-        const length = Math.hypot(x - fromX, y - fromY);
-        const across = length > 0 ? (x - fromX) / length : 0;
-        const down = length > 0 ? (y - fromY) / length : 0;
-        return { x, y, length, across, down };
-    });
-    // Two corners share what is between them.
-    const room = (index: number) => {
-        const isEnd = index === 0 || index === parts.length - 1;
-        return (parts[index]?.length ?? 0) / (isEnd ? 1 : 2);
-    };
-    let path = `M${points[0]?.join(' ')}`;
-    let length = 0;
-    parts.forEach(({ x, y, length: own, across, down }, index) => {
-        const next = parts[index + 1];
-        const turn = next ? across * next.down - down * next.across : 0;
-        const r = turn === 0 ? 0 : Math.min(BEND, room(index), room(index + 1));
-        path += `L${x - across * r} ${y - down * r}`;
-        if (next && r > 0) {
-            path += `A${r} ${r} 0 0 ${turn > 0 ? 1 : 0} ${x + next.across * r} ${y + next.down * r}`;
-        }
-        length += own - r * (2 - Math.PI / 2);
-    });
-    return { path, length };
+/** How long a dot takes to fall out of the logo. */
+const FALL = 0.24;
+
+/** A dot that runs along the line to its next step. */
+interface Bead {
+    /** How long it has been on its way, in seconds, and when it has to be gone. */
+    age: number;
+    until: number;
+    dot: SVGCircleElement;
+    /** Where it was in the logo, and how large. */
+    before: { x: number; y: number; r: number } | undefined;
 }
 
 /** A pattern of strokes that only draws these parts of a line. */
@@ -86,6 +70,11 @@ export class Line extends HTMLElement {
     /** How much of it still has its former colour, from 0 to 1, counted from where it begins. */
     readonly #former = new Spring(0, 0.8, 0.001);
     readonly #clock = new Clock();
+    #beads: Bead[] = [];
+    /** Where they go into what stands at the end of the line. */
+    #end = 0;
+    /** Whether the line itself can look different by now. */
+    #isStale = true;
     #open: Element | null = null;
     #top: number | undefined;
     #copper: number | undefined;
@@ -156,12 +145,53 @@ export class Line extends HTMLElement {
         this.#ask();
     }
 
+    /** Lets a dot run along it, from where it begins to what stands at its end. */
+    send() {
+        if (calm.matches || this.#beads.length > 0) return;
+        const dot = addDot(this.querySelector('svg'));
+        // The logo is a line with a dot on it. Where it stands above this one, its dot falls down
+        // here, and it gets another one.
+        const own = document.querySelector('.rail [aria-current] .logo circle');
+        let before: Bead['before'];
+        if (own?.checkVisibility({ visibilityProperty: true })) {
+            const { left, right, top, width: size } = own.getBoundingClientRect();
+            const middle = (left + right) / 2;
+            const isMirrored = document.documentElement.dir === 'rtl';
+            const x = isMirrored ? document.documentElement.clientWidth - middle : middle;
+            before = { x, y: top + size / 2, r: size / 2 };
+            own.animate({ scale: [0, 0, 1] }, { duration: 900, easing: 'cubic-bezier(0.22, 0.25, 0, 1)' });
+        }
+        this.#beads.push({ age: 0, until: Infinity, dot, before });
+        this.#run();
+        this.#next();
+    }
+
+    /** Whatever runs along it goes back into it. */
+    settle() {
+        for (const bead of this.#beads) bead.until = Math.min(bead.until, bead.age + 0.18);
+    }
+
+    /** Asks for another picture of all of it. */
     #ask() {
+        this.#isStale = true;
+        this.#next();
+    }
+
+    /** Asks for another picture of what runs along it. */
+    #next() {
         if (this.#asked === 0) this.#asked = requestAnimationFrame((now) => this.#draw(now));
     }
 
     #draw(now: number) {
         this.#asked = 0;
+        if (this.#isStale) this.#lay();
+        this.#isStale = false;
+        this.#run();
+        this.#go(now);
+    }
+
+    /** Finds out where it leads, and draws it. */
+    #lay() {
         const paths = this.querySelectorAll('path');
         const foot = document.querySelector('.foot');
         if (!foot) return;
@@ -205,10 +235,9 @@ export class Line extends HTMLElement {
             // Nobody can be reached here.
             const cut = through([...begin, [turn, height * 0.24]]);
             const until = (cut.length + 60) * this.#former.value;
-            for (const path of paths) path.setAttribute('d', `${cut.path}q0 26 -13 44`);
-            paths[0]?.setAttribute('stroke-dasharray', only([[until, cut.length + 60]]));
-            paths[2]?.setAttribute('stroke-dasharray', only([[0, until]]));
-            this.#go(now);
+            for (const path of paths) put(path, 'd', `${cut.path}q0 26 -13 44`);
+            put(paths[0], 'stroke-dasharray', only([[until, cut.length + 60]]));
+            put(paths[2], 'stroke-dasharray', only([[0, until]]));
             return;
         }
 
@@ -253,12 +282,38 @@ export class Line extends HTMLElement {
         parts.forEach((part, index) => {
             const between = (from: number, to: number) =>
                 only(part.map(([a, b]) => [Math.max(a, from), Math.min(b, to)] as const));
-            paths[index]?.setAttribute('stroke-dasharray', between(until, written));
-            paths[index + 2]?.setAttribute('stroke-dasharray', between(0, Math.min(until, written)));
+            put(paths[index], 'stroke-dasharray', between(until, written));
+            put(paths[index + 2], 'stroke-dasharray', between(0, Math.min(until, written)));
         });
-        for (const path of paths) path.setAttribute('d', whole.path);
+        for (const path of paths) put(path, 'd', whole.path);
+        this.#end = Math.min(gap, length);
         document.documentElement.toggleAttribute('data-read', isRead);
-        this.#go(now);
+    }
+
+    /** Moves the dots on. */
+    #run() {
+        const path = this.querySelector('path');
+        const end = this.#end;
+        this.#beads = this.#beads.filter(({ age, until, dot, before }) => {
+            const from = before?.x ?? 0;
+            const runs = age - (before ? FALL : 0);
+            const takes = (end - from) / SPEED;
+            if (!path || runs >= takes || age >= until) {
+                dot.remove();
+                return false;
+            }
+            const goal = path.getPointAtLength(from + (end - from) * ride(runs / takes, 0.08));
+            // The longer something falls, the quicker it is.
+            const fallen = before ? Math.min(age / FALL, 1) ** 2 : 1;
+            // It comes out of the line or the logo, beats like a heart, and goes back into it.
+            const left = Math.min(takes - runs, until - age);
+            const size = Math.min(before ? 1 : age / 0.18, left / 0.18, 1);
+            const y = before ? before.y + (goal.y - before.y) * fallen : goal.y;
+            const r = before ? before.r + (7 - before.r) * fallen : 7;
+            moveDot(dot, goal.x, y, r, size, Math.max(runs, 0));
+            if (fallen < 1) put(dot, 'stroke-width', 3 * fallen);
+            return true;
+        });
     }
 
     /** The way over the field to search in, while it is higher than nothing. */
@@ -303,11 +358,14 @@ export class Line extends HTMLElement {
     /** Asks for another picture while something moves. */
     #go(now: number) {
         const all = [this.#way, this.#rise, this.#lit, this.#written, this.#more, this.#former];
-        if (all.every((spring) => spring.rests)) {
+        const isStill = all.every((spring) => spring.rests);
+        if (isStill && this.#beads.length === 0) {
             this.#clock.rest();
             return;
         }
         const seconds = this.#clock.seconds(now);
+        for (const bead of this.#beads) bead.age += seconds;
+        if (isStill) return this.#next();
         for (const spring of all) spring.step(seconds);
         this.#ask();
     }

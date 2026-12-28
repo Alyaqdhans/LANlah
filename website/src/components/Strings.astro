@@ -3,6 +3,8 @@
  * People who stand on the line. It is a string, so it swings when somebody plucks it: that is
  * how LANlah shows who is heard.
  */
+import { letterOf } from '../letters';
+
 interface Props {
     people: string[];
     hint: string;
@@ -10,13 +12,7 @@ interface Props {
 
 const { people, hint } = Astro.props;
 
-/** How far a letter reaches below its line of writing, relative to its size. They stand on the
- * other line with whatever is lowest. The numbers are from the font. */
-const DEPTHS: Record<string, number> = { س: 0.256, ن: 0.26, م: 0.168, ع: 0.256, ر: 0.26 };
-const letters = people.map((name) => {
-    const letter = [...name][0] ?? '';
-    return { name, letter, depth: DEPTHS[letter] ?? 0 };
-});
+const letters = people.map((name) => ({ name, ...letterOf(name) }));
 ---
 
 <div class="strings">

@@ -70,6 +70,34 @@ main > section {
     padding-block-start: clamp(2.5rem, 7vh, 5rem);
 }
 
+/* There is something to look at, next to the headline if there is room for it. */
+.first lan-scene {
+    max-width: 27rem;
+    margin-block-start: 2.75rem;
+}
+
+@media (width >= 76rem) {
+    .first {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) clamp(19rem, 26vw, 29rem);
+        column-gap: clamp(1.5rem, 3vw, 4rem);
+        align-items: end;
+    }
+
+    .first h1 {
+        font-size: min(5.25vw, 6rem);
+    }
+
+    .first lan-scene {
+        max-width: none;
+        margin-block-start: 0;
+    }
+
+    .first .show {
+        grid-column: 1 / -1;
+    }
+}
+
 h1 {
     max-width: 13.5ch;
     font-size: clamp(2.6rem, 0.6rem + 5.7vw, 6rem);
