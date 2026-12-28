@@ -197,7 +197,7 @@ If you want to know more, press the small arrow. Everybody has a line that stand
 <table>
 <tr>
 <td width="50%"><img src="docs/pictures/home.png" alt="Everybody who is online stands on the line"></td>
-<td width="50%"><img src="docs/pictures/arabic.png" alt="The same in Arabic, mirrored, in the light theme"></td>
+<td width="50%"><img src="docs/pictures/arabic-home.png" alt="The same in Arabic, mirrored, in the light theme"></td>
 </tr>
 <tr>
 <td>Whoever is online stands on the line.</td>

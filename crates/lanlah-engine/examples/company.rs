@@ -14,7 +14,8 @@
 //! One of them also sends a large file then, and sends it again to whoever asks for it. With
 //! a 📎 or "Send me something!", they send files and a folder at once, with a 🎨 or "Show me
 //! pictures!", pictures, and with a 📁 or "How was the festival?", a folder with more in it than
-//! most people want to have. Everything they know is kept in the folder. With the name of a
+//! most people want to have. They understand the same in Arabic, see [`Wish`]. Everything they
+//! know is kept in the folder. With the name of a
 //! network, they stay away from all others; the first line they print does the same for the
 //! settings of the application. With `LANLAH_VERSION` they say that they are another version
 //! than they are.
@@ -265,20 +266,21 @@ enum Wish {
 
 impl Wish {
     fn of(text: &str) -> Self {
-        let says = |emoji: char, sentence: &str| text.contains(emoji) || text == sentence;
-        if says('📚', "Keep writing!") {
+        let says =
+            |emoji: char, sentences: [&str; 2]| text.contains(emoji) || sentences.contains(&text);
+        if says('📚', ["Keep writing!", "واصلوا الكتابة!"]) {
             Self::Miss(text.matches('📚').count().max(1) * MEANWHILE)
-        } else if says('📎', "Send me something!") {
+        } else if says('📎', ["Send me something!", "أرسلوا لي شيئًا!"]) {
             Self::Get
-        } else if says('📁', "How was the festival?") {
+        } else if says('📁', ["How was the festival?", "كيف كان المهرجان؟"]) {
             Self::Browse
-        } else if says('🎨', "Show me pictures!") {
+        } else if says('🎨', ["Show me pictures!", "أروني صورًا!"]) {
             Self::See
-        } else if says('📞', "Shall we talk?") {
+        } else if says('📞', ["Shall we talk?", "هل نتحدث؟"]) {
             Self::Talk
-        } else if says('📺', "Show us!") {
+        } else if says('📺', ["Show us!", "اعرضوا لنا!"]) {
             Self::Watch
-        } else if says('📝', "What is the plan?") {
+        } else if says('📝', ["What is the plan?", "ما الخطة؟"]) {
             Self::Know
         } else {
             Self::Hear

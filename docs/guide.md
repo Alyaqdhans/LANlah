@@ -1,5 +1,7 @@
 # User guide
 
+[العربية](guide.ar.md)
+
 - [The line](#the-line)
 - [Finding people](#finding-people)
 - [Virtual networks](#virtual-networks)

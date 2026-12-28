@@ -28,7 +28,7 @@
 [![الصوت](https://img.shields.io/badge/voice-Opus-9f4417?style=flat-square&labelColor=182120)](#الصيغ-والمعايير)
 
 [**التنزيل**](https://github.com/Alyaqdhans/LANlah/releases/latest) ·
-[دليل الاستخدام (بالإنجليزية)](docs/guide.md) ·
+[دليل الاستخدام](docs/guide.ar.md) ·
 [كيف يعمل](#كيف-يعمل) ·
 [الصيغ](#الصيغ-والمعايير) ·
 [خطة العمل](#خطة-العمل) ·
@@ -180,11 +180,11 @@
 
 كلمة «خط» في العربية تعني الخط المرسوم والخط المكتوب معًا، والنافذة مصنوعة من هذين ولا شيء غيرهما: حروف، وخط واحد يمتد ممن تحادثه إلى حيث تكتب. يكون الخط متصلًا ما دمتما متصلين، وينقطع إذا غادر أحد، ويهتز تحت من يُسمع صوته. [لماذا يبدو هكذا؟](docs/design.md)
 
-![أربعة أشخاص يتحدثون، والخط يهتز تحت من يُسمع صوته](docs/pictures/voice.png)
+![أربعة أشخاص يتحدثون، والخط يهتز تحت من يُسمع صوته](docs/pictures/arabic-voice.png)
 
 من ينضم إلى محادثة صوتية يقف على الخط، ويهتز الخط تحت من يتكلم.
 
-![شخصان يعرضان شيئًا في الوقت نفسه، وتتدلى الصورتان من الخط](docs/pictures/show.png)
+![شخصان يعرضان شيئًا في الوقت نفسه، وتتدلى الصورتان من الخط](docs/pictures/arabic-show.png)
 
 وما يعرضونه يتدلى من الخط. اسحب العصا لتكبيره، وادفعها إلى الأعلى إذا اكتفيت.
 
@@ -198,7 +198,7 @@
 
 <table>
 <tr>
-<td width="50%"><img src="docs/pictures/arabic.png" alt="كل من هو متصل يقف على الخط، والواجهة معكوسة"></td>
+<td width="50%"><img src="docs/pictures/arabic-home.png" alt="كل من هو متصل يقف على الخط، والواجهة معكوسة"></td>
 <td width="50%"><img src="docs/pictures/home.png" alt="الواجهة نفسها بالإنجليزية وفي الوضع الداكن"></td>
 </tr>
 <tr>
@@ -215,7 +215,7 @@
 </tr>
 <tr>
 <td><img src="docs/pictures/arabic-writing.png" alt="قائمة وجدول قيد الكتابة، وفوقهما ما سيراه الآخرون"></td>
-<td><img src="docs/pictures/connections.png" alt="لكل اتصال خط يبيّن كم تستغرق الحزم"></td>
+<td><img src="docs/pictures/arabic-connections.png" alt="لكل اتصال خط يبيّن كم تستغرق الحزم"></td>
 </tr>
 <tr>
 <td>للرسائل الطويلة المساحة كلها، وترى فيها ما سيراه الآخرون.</td>
@@ -223,7 +223,7 @@
 </tr>
 <tr>
 <td><img src="docs/pictures/arabic-chain.png" alt="لكل شخص صف، وخيط يمتد من كل قيد إلى ما قبله"></td>
-<td><img src="docs/pictures/catching-up.png" alt="الخط تحت المحادثة بطول ما وصل منها"></td>
+<td><img src="docs/pictures/arabic-catching-up.png" alt="الخط تحت المحادثة بطول ما وصل منها"></td>
 </tr>
 <tr>
 <td>ما يربط المجموعة: خيط منسوج بين أفرادها.</td>
@@ -231,15 +231,15 @@
 </tr>
 <tr>
 <td><img src="docs/pictures/arabic-origin.png" alt="كل شيء عن رسالة: من وقّعها، ومتى كُتبت ومتى وصلت، وما تستند إليه، وبصمتها وتوقيعها"></td>
-<td><img src="docs/pictures/vote.png" alt="تصويت في مجموعة: شخصان يقفان على الخط، وواحد يتدلى تحته"></td>
+<td><img src="docs/pictures/arabic-vote.png" alt="تصويت في مجموعة: شخصان يقفان على الخط، وواحد يتدلى تحته"></td>
 </tr>
 <tr>
 <td>من أين جاءت رسالة، لمن يريد أن يعرف.</td>
 <td>مجموعة تصوّت، ومن يوافق يقف على الخط.</td>
 </tr>
 <tr>
-<td><img src="docs/pictures/away.png" alt="الخط مقطوع وعليه رسالتان تنتظران"></td>
-<td><img src="docs/pictures/graphics.png" alt="قائمة بطاقات الرسومات"></td>
+<td><img src="docs/pictures/arabic-away.png" alt="الخط مقطوع وعليه رسالتان تنتظران"></td>
+<td><img src="docs/pictures/arabic-graphics.png" alt="قائمة بطاقات الرسومات"></td>
 </tr>
 <tr>
 <td>عمر غائب: انقطع الخط، وعليه رسالتان تنتظران.</td>
@@ -301,7 +301,7 @@
 2. **انظر إلى القائمة.** كل من فتحه على الشبكة نفسها يظهر فيها بعد ثوانٍ. اضغط اسمًا لتكتب إليه، أو الهاتف لتتصل به.
 3. **اضغط علامة الزائد** لتبدأ مجموعة. واضغط الموجات بجانب اسمها لتفتح محادثتها الصوتية، ثم الشاشة ذات السهم لتعرض شيئًا.
 
-لم يظهر أحد؟ يمر [الدليل](docs/guide.md#when-something-does-not-work) على الأسباب واحدًا واحدًا، والسبب في الغالب جدار الحماية.
+لم يظهر أحد؟ يمر [الدليل](docs/guide.ar.md#حين-لا-يعمل-شيء-ما) على الأسباب واحدًا واحدًا، والسبب في الغالب جدار الحماية.
 
 ## الشبكات الافتراضية
 
@@ -313,7 +313,7 @@
 | Tailscale | لا شيء، يسأل LANlah برنامج Tailscale عمّن هو متصل |
 | WireGuard وOpenVPN وغيرهما | أضف عنوان صديقك من علامة الزائد، ويكفي أن يفعل ذلك أحدكما |
 
-ويمكنك إيقاف أي شبكة لا تريد استخدامها، كلًّا على حدة. والتفاصيل في [دليل الاستخدام](docs/guide.md#virtual-networks).
+ويمكنك إيقاف أي شبكة لا تريد استخدامها، كلًّا على حدة. والتفاصيل في [دليل الاستخدام](docs/guide.ar.md#الشبكات-الافتراضية).
 
 ## كيف يعمل
 
@@ -622,7 +622,7 @@ gh attestation verify <file> --repo Alyaqdhans/LANlah
 
 الملف `identity.key` هو أنت، فلا تعطه لأحد. ولتبقى الشخص نفسه على جهاز آخر استخدم **حفظ في ملف** في صفحة «أنت» من الإعدادات.
 
-يبقى كل ذلك بعد إزالة البرنامج. ولإزالته أيضًا استخدم **إزالة كل شيء** في آخر صفحة «التخزين» من الإعدادات، ويعرض برنامج الإزالة في Windows ذلك أيضًا. [المزيد عن ذلك](docs/guide.md#removing-lanlah)
+يبقى كل ذلك بعد إزالة البرنامج. ولإزالته أيضًا استخدم **إزالة كل شيء** في آخر صفحة «التخزين» من الإعدادات، ويعرض برنامج الإزالة في Windows ذلك أيضًا. [المزيد عن ذلك](docs/guide.ar.md#إزالة-lanlah)
 
 </details>
 
@@ -680,7 +680,7 @@ cargo run --package lanlah-engine --example company friends
 
 | المجلد | ما فيه |
 |---|---|
-| [`docs`](docs) | [الدليل](docs/guide.md) و[بنية البرنامج](docs/architecture.md) و[البروتوكول](docs/protocol.md) و[التصميم](docs/design.md) و[كيف تجرّب شيئًا على أجهزة GitHub](docs/testing-on-github.md)، بالإنجليزية |
+| [`docs`](docs) | [الدليل](docs/guide.ar.md) و[بنية البرنامج](docs/architecture.md) و[البروتوكول](docs/protocol.md) و[التصميم](docs/design.md) و[كيف تجرّب شيئًا على أجهزة GitHub](docs/testing-on-github.md)، بالإنجليزية |
 | [`packaging`](packaging) | المثبّتات والحزم لكل نظام |
 | [`scripts`](scripts) | اختبارات بنوافذ حقيقية وشبكات حقيقية |
 | [`assets`](assets) | الخطوط والأيقونات ورخصها |
@@ -812,7 +812,7 @@ cargo run --package lanlah-engine --example company friends
 
 ## المساعدة والمساهمة
 
-- **شيء لا يعمل:** انظر في [الدليل](docs/guide.md#when-something-does-not-work)، ثم [افتح مسألة](https://github.com/Alyaqdhans/LANlah/issues/new/choose).
+- **شيء لا يعمل:** انظر في [الدليل](docs/guide.ar.md#حين-لا-يعمل-شيء-ما)، ثم [افتح مسألة](https://github.com/Alyaqdhans/LANlah/issues/new/choose).
 - **سؤال أو فكرة:** [ابدأ نقاشًا](https://github.com/Alyaqdhans/LANlah/discussions) بالعربية أو الإنجليزية.
 - **تريد المساعدة؟** يقول [CONTRIBUTING.md](CONTRIBUTING.md) كيف تبدأ.
 - **وجدت ثغرة أمنية؟** أبلغ عنها [بشكل خاص](SECURITY.md) من فضلك.

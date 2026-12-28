@@ -4,13 +4,43 @@
     cargo build -p lanlah-engine --example company
     python scripts/pictures.py <lanlah> <company> docs/pictures
 
-Needs a screen that is larger than the window. Look at the result before you
-commit it.
+English ones are dark and Arabic ones light. With `--language` and `--theme` it takes only one
+kind, without the language in the names. `website/scripts/pictures.py` does that four times.
+
+Needs a screen that is larger than the window. Look at the result before you commit it.
 """
 
 import tour
 
 SIZE = 1100, 720
+TEXTS = {
+    "english": {
+        "chat": ["Count me in", "I can host this time, no lag I promise 😄"],
+        "send": "Send me something!",
+        "pictures": "Show me pictures!",
+        "festival": "How was the festival?",
+        "talk": "Shall we talk?",
+        "show": "Show us!",
+        "away": ["I will send you the map tonight", "And the rules"],
+        "writing": ["## Friday", "Three rounds, **no excuses**. The rules are in `rules.md`.",
+                    "- [x] Update the game", "Bring snacks", "", "",
+                    "| Round | Map | Players |", "|---|:-:|--:|", "| 1 | Harbour | 4 |",
+                    "| 2 | Old town | 8 |"],
+    },
+    "arabic": {
+        "chat": ["احسبوني معكم", "سأستضيف اللعب هذه المرة 😄"],
+        "send": "أرسلوا لي شيئًا!",
+        "pictures": "أروني صورًا!",
+        "festival": "كيف كان المهرجان؟",
+        "talk": "هل نتحدث؟",
+        "show": "اعرضوا لنا!",
+        "away": ["سأرسل لك الخريطة الليلة", "والقواعد أيضًا"],
+        "writing": ["## الجمعة", "ثلاث جولات، **بلا أعذار**. القواعد في `rules.md`.",
+                    "- [x] تحديث اللعبة", "إحضار القهوة", "", "",
+                    "| الجولة | الخريطة | اللاعبون |", "|---|:-:|--:|", "| ١ | الميناء | ٤ |",
+                    "| ٢ | البلدة القديمة | ٨ |"],
+    },
+}
 
 
 def beginning(walk):
@@ -44,7 +74,7 @@ def chain(walk):
     walk.click(140, 558)
     walk.wait(1200)
     walk.hover(-300, -10)
-    walk.picture("arabic-chain" if walk.is_mirrored else "chain")
+    walk.picture("chain")
     walk.key("Escape")
     walk.click(140, 118)
     walk.wait(600)
@@ -52,48 +82,46 @@ def chain(walk):
 
 def origin(walk):
     """Everything there is to know about a message."""
-    before = "arabic-" if walk.is_mirrored else ""
     walk.menu(480, 426)
     walk.wait()
     walk.click(560, 615)
     walk.wait(700)
     walk.hover(-300, -10)
-    walk.picture(f"{before}origin")
+    walk.picture("origin")
     walk.key("Escape")
 
 
-def files(walk):
+def files(walk, texts):
     """A few files, one of them on its way, and pictures."""
-    before = "arabic-" if walk.is_mirrored else ""
-    walk.type("Send me something!")
+    walk.type(texts["send"])
     walk.key("Enter")
     walk.wait(5000)
     walk.click(420, -118)
     walk.wait(3600)
     walk.hover(-300, -10)
-    walk.picture(f"{before}files")
+    walk.picture("files")
     walk.click(660, -180)
     walk.wait(3000)
     walk.hover(-300, -10)
-    walk.picture(f"{before}file-details")
-    walk.type("Show me pictures!")
+    walk.picture("file-details")
+    walk.type(texts["pictures"])
     walk.key("Enter")
     walk.wait(9000)
     walk.hover(-300, -10)
-    walk.picture(f"{before}pictures")
+    walk.picture("pictures")
     walk.click(500, -400)
     walk.wait(1500)
-    walk.picture(f"{before}viewer")
+    walk.picture("viewer")
     walk.key("Escape")
     walk.wait(700)
-    walk.type("How was the festival?")
+    walk.type(texts["festival"])
     walk.key("Enter")
     walk.say("file 60000 summer festival")
     walk.wait(1500)
-    inside(walk, before)
+    inside(walk)
 
 
-def inside(walk, before):
+def inside(walk):
     """A folder of photos and a film, picked out of a larger folder."""
     walk.click(527, -118)
     walk.wait(900)
@@ -102,7 +130,7 @@ def inside(walk, before):
     walk.click(600, 386)
     walk.click(620, 454)
     walk.hover(-300, -10)
-    walk.picture(f"{before}inside")
+    walk.picture("inside")
     walk.key("Escape")
     walk.wait(700)
 
@@ -117,41 +145,16 @@ def write(walk, lines):
         walk.key("shift+Enter")
     walk.wait(700)
     walk.hover(-300, -10)
-    walk.picture("arabic-writing" if walk.is_mirrored else "writing")
+    walk.picture("writing")
     walk.key("Escape")
     walk.key("ctrl+a")
     walk.key("Backspace")
     walk.wait(700)
 
 
-def main():
-    options = tour.arguments(__doc__.splitlines()[0]).parse_args()
-
-    walk = tour.Walk(False, SIZE)
-    beginning(walk)
-    walk.picture("home")
-    group(walk)
-    walk.picture("vote")
-    chat(walk, "Count me in", "I can host this time, no lag I promise 😄")
-    walk.picture("chat")
-    origin(walk)
-    chain(walk)
-    # That takes less than a second if somebody really comes back.
-    walk.say("away 0")
-    walk.wait(900)
-    walk.say("away 52")
-    walk.wait(900)
-    walk.say("away 66")
-    walk.wait(200)
-    walk.picture("catching-up")
-    walk.say("away 100")
-    walk.wait(900)
-    write(walk, ["## Friday", "Three rounds, **no excuses**. The rules are in `rules.md`.",
-                 "- [x] Update the game", "Bring snacks", "", "",
-                 "| Round | Map | Players |", "|---|:-:|--:|", "| 1 | Harbour | 4 |",
-                 "| 2 | Old town | 8 |"])
-    files(walk)
-    walk.type("Shall we talk?")
+def voices(walk, texts):
+    """They talk to each other, and two of them show something."""
+    walk.type(texts["talk"])
     walk.key("Enter")
     walk.wait(2200)
     walk.click(-67, 52)
@@ -170,8 +173,8 @@ def main():
     walk.wait(700)
     walk.picture("connection")
     walk.key("Escape")
-    # Two of them have something to show. The one who was asked last is large.
-    walk.type("Show us!")
+    # The one who was asked last is large.
+    walk.type(texts["show"])
     walk.key("Enter")
     walk.wait(2600)
     walk.click(521, 122)
@@ -186,6 +189,33 @@ def main():
     walk.picture("choose")
     walk.key("Escape")
     walk.click(278, -100)
+
+
+def take(options, language, theme, before=""):
+    """Takes all pictures in one language."""
+    texts = TEXTS[language]
+    walk = tour.Walk(language == "arabic", SIZE)
+    beginning(walk)
+    walk.picture("home")
+    group(walk)
+    walk.picture("vote")
+    chat(walk, *texts["chat"])
+    walk.picture("chat")
+    origin(walk)
+    chain(walk)
+    # That takes less than a second if somebody really comes back.
+    walk.say("away 0")
+    walk.wait(900)
+    walk.say("away 52")
+    walk.wait(900)
+    walk.say("away 66")
+    walk.wait(200)
+    walk.picture("catching-up")
+    walk.say("away 100")
+    walk.wait(900)
+    write(walk, texts["writing"])
+    files(walk, texts)
+    voices(walk, texts)
     walk.click(278, -42)
     walk.click(100, 177 + 7 * 46)
     walk.wait(3500)
@@ -196,44 +226,37 @@ def main():
     farewell = walk.seconds()
     walk.click(140, 197)
     walk.wait(26000)
-    walk.type("I will send you the map tonight")
-    walk.key("Enter")
-    walk.wait(1200)
-    walk.type("And the rules")
-    walk.key("Enter")
-    walk.wait(1500)
+    for message in texts["away"]:
+        walk.type(message)
+        walk.key("Enter")
+        walk.wait(1300)
     walk.hover(-300, -10)
     walk.picture("away")
     walk.say("quit")
-    tour.go(walk, options, "english", "dark", leaves_after=farewell)
-    save(walk, options.pictures)
-
-    walk = tour.Walk(True, SIZE)
-    beginning(walk)
-    walk.picture("arabic")
-    group(walk)
-    chat(walk, "احسبوني معكم", "سأستضيف اللعب هذه المرة 😄")
-    walk.picture("arabic-chat")
-    origin(walk)
-    chain(walk)
-    write(walk, ["## الجمعة", "ثلاث جولات، **بلا أعذار**. القواعد في `rules.md`.",
-                 "- [x] تحديث اللعبة", "إحضار القهوة", "", "",
-                 "| الجولة | الخريطة | اللاعبون |", "|---|:-:|--:|", "| ١ | الميناء | ٤ |",
-                 "| ٢ | البلدة القديمة | ٨ |"])
-    files(walk)
-    walk.say("quit")
-    tour.go(walk, options, "arabic", "light")
-    save(walk, options.pictures)
+    tour.go(walk, options, language, theme, leaves_after=farewell)
+    save(walk, options.pictures, before)
 
 
-def save(walk, folder):
+def main():
+    parser = tour.arguments(__doc__.splitlines()[0])
+    parser.add_argument("--language", choices=TEXTS)
+    parser.add_argument("--theme", choices=["dark", "light"], default="dark")
+    options = parser.parse_args()
+    if options.language:
+        take(options, options.language, options.theme)
+    else:
+        take(options, "english", "dark")
+        take(options, "arabic", "light", "arabic-")
+
+
+def save(walk, folder, before):
     """Turns what the application saved into files for the documentation."""
     for number, name in enumerate(walk.pictures, start=1):
         source = folder / f"{number:02}-{name}.ppm"
         width, height, pixels = tour.read_ppm(source)
-        tour.write_png(folder / f"{name}.png", width, height, pixels)
+        tour.write_png(folder / f"{before}{name}.png", width, height, pixels)
         source.unlink()
-        print(f"{name}.png, {width} x {height}")
+        print(f"{before}{name}.png, {width} x {height}")
 
 
 if __name__ == "__main__":
