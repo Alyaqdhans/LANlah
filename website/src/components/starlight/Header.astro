@@ -1,0 +1,10 @@
+---
+import Links from '../Links.astro';
+import type { Language } from '../../words';
+
+const { locale, entry } = Astro.locals.starlightRoute;
+const language: Language = locale === 'ar' ? 'ar' : 'en';
+const path = `${entry.id.replace(/^ar\//, '')}/`;
+---
+
+<Links language={language} path={path} />

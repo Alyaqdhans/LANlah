@@ -1,6 +1,7 @@
 //! Which parts of something are there.
 
 use std::iter;
+use std::ops::Range;
 
 use lanlah_wire::file::Held;
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// Bits of a word.
 const BITS: u64 = u64::BITS as u64;
 
-/// Some of the parts that something consists of.
+/// Some of the parts that something consists of, or some of the files in a folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartSet {
     /// How many parts there are at all.
@@ -120,18 +121,45 @@ impl PartSet {
         true
     }
 
-    /// Adds parts that follow each other. Those that do not exist are left out.
-    pub fn insert_row(&mut self, first: u64, count: u64) {
+    /// The words that some parts in a row are in, each with the bits that are meant. Parts
+    /// that do not exist are left out.
+    fn masks(&self, first: u64, count: u64) -> impl Iterator<Item = (usize, u64)> + use<> {
         let end = first.saturating_add(count).min(self.size);
         let mut part = first;
-        while part < end {
-            let word = &mut self.words[(part / BITS) as usize];
-            let row = (end - part).min(BITS - part % BITS);
+        iter::from_fn(move || {
+            let row = end.checked_sub(part).filter(|left| *left > 0)?;
+            let row = row.min(BITS - part % BITS);
             let bits = (u64::MAX >> (BITS - row)) << (part % BITS);
+            let word = (part / BITS) as usize;
+            part += row;
+            Some((word, bits))
+        })
+    }
+
+    /// Adds parts that follow each other. Those that do not exist are left out.
+    pub fn insert_row(&mut self, first: u64, count: u64) {
+        for (word, bits) in self.masks(first, count) {
+            let word = &mut self.words[word];
             self.count += u64::from((bits & !*word).count_ones());
             *word |= bits;
-            part += row;
         }
+    }
+
+    /// Removes parts that follow each other.
+    pub fn remove_row(&mut self, first: u64, count: u64) {
+        for (word, bits) in self.masks(first, count) {
+            let word = &mut self.words[word];
+            self.count -= u64::from((bits & *word).count_ones());
+            *word &= !bits;
+        }
+    }
+
+    /// How many of some parts in a row are in the set.
+    #[must_use]
+    pub fn count_in(&self, row: Range<u64>) -> u64 {
+        let masks = self.masks(row.start, row.end.saturating_sub(row.start));
+        let counts = masks.map(|(word, bits)| u64::from((bits & self.words[word]).count_ones()));
+        counts.sum()
     }
 
     /// The first part from `from` on that `accept` keeps. It is given 64 parts at a time:
@@ -181,12 +209,36 @@ impl PartSet {
         self.count = count;
     }
 
+    /// Removes everything that is in another set.
+    pub fn remove_all(&mut self, other: &Self) {
+        let mut count = 0;
+        for (word, other) in self.words.iter_mut().zip(&other.words) {
+            *word &= !other;
+            count += u64::from(word.count_ones());
+        }
+        for word in self.words.iter().skip(other.words.len()) {
+            count += u64::from(word.count_ones());
+        }
+        self.count = count;
+    }
+
     /// Parts that follow each other, as the first one and how many there are.
     pub fn rows(&self) -> impl Iterator<Item = (u64, u64)> {
         let mut from = 0;
         iter::from_fn(move || {
             let first = self.next(from)?;
             let end = self.next_missing(first).unwrap_or(self.size);
+            from = end;
+            Some((first, end - first))
+        })
+    }
+
+    /// The same for the parts that are not in the set.
+    pub fn gaps(&self) -> impl Iterator<Item = (u64, u64)> {
+        let mut from = 0;
+        iter::from_fn(move || {
+            let first = self.next_missing(from)?;
+            let end = self.next(first).unwrap_or(self.size);
             from = end;
             Some((first, end - first))
         })
@@ -236,18 +288,27 @@ mod tests {
         #[test]
         fn it_behaves_like_a_set(
             size in 1_u64..300,
-            changes in prop::collection::vec((any::<bool>(), 0_u64..300, 1_u64..90), 0..40),
+            changes in prop::collection::vec((0..3, 0_u64..300, 1_u64..90), 0..40),
             others in prop::collection::vec(0_u64..300, 0..60),
         ) {
             let mut set = PartSet::none(size);
             let mut model = BTreeSet::new();
-            for (is_in, first, count) in changes {
-                if is_in {
-                    set.insert_row(first, count);
-                    model.extend((first..first + count).filter(|part| *part < size));
-                } else {
-                    prop_assert_eq!(set.remove(first), model.remove(&first));
+            for (change, first, count) in changes {
+                let row = first..first + count;
+                match change {
+                    0 => {
+                        set.insert_row(first, count);
+                        model.extend(row.clone().filter(|part| *part < size));
+                    }
+                    1 => {
+                        set.remove_row(first, count);
+                        model.retain(|part| !row.contains(part));
+                    }
+                    _ => prop_assert_eq!(set.remove(first), model.remove(&first)),
                 }
+                let own = model.iter().filter(|part| **part >= first).count() as u64;
+                prop_assert_eq!(set.count_in(first..u64::MAX), own);
+                prop_assert_eq!(set.count_in(row.clone()), model.range(row).count() as u64);
             }
             let mut other = PartSet::none(size);
             for part in others {
@@ -262,13 +323,20 @@ mod tests {
                 let alone = model.range(part..).find(|part| !other.contains(**part));
                 prop_assert_eq!(set.next_without(part, &[&other]), alone.copied());
             }
-            let again = PartSet::of(&set.held(1000), size);
+            let mut again = PartSet::of(&set.held(1000), size);
             prop_assert_eq!(&again, &set);
             let sum = set.rows().map(|(_, count)| count).sum::<u64>();
             prop_assert_eq!(sum, set.count());
+            let mut rest = PartSet::all(size);
+            set.rows().for_each(|(first, count)| rest.remove_row(first, count));
+            prop_assert_eq!(set.gaps().collect::<Vec<_>>(), rest.rows().collect::<Vec<_>>());
             set.insert_all(&other);
             prop_assert_eq!(set.count(), (0..size).filter(|part| set.contains(*part)).count() as u64);
             prop_assert_eq!(set.next_without(0, &[&other, &again]), None);
+            set.remove_all(&other);
+            again.remove_all(&other);
+            prop_assert_eq!(&set, &again);
+            prop_assert_eq!(set.next_without(0, &[&other]), set.next(0));
         }
     }
 }

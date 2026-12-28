@@ -5,11 +5,12 @@
 //! history and everybody who is connected.
 
 mod brake;
+mod glance;
 mod handing;
 mod haul;
 mod ledger;
 mod plan;
-mod rack;
+pub(crate) mod rack;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -19,12 +20,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use lanlah_files::{Origin, PackError, Progress, Stock, StockError, pack};
+use lanlah_files::{Origin, PackError, PartSet, Progress, Stock, StockError, pack};
 use lanlah_net::Link;
 use lanlah_pictures::{Look, PictureError, Raw};
 use lanlah_seal::SealError;
 use lanlah_store::{Holding, Whereabouts};
-use lanlah_wire::file::{AttachmentId, Held};
+use lanlah_wire::file::{AttachmentId, Held, Listing};
 use lanlah_wire::id::{BlobHash, PeerId};
 use lanlah_wire::op::{Attachment, Glimpse, Media, Timestamp};
 use tokio::sync::mpsc;
@@ -32,10 +33,10 @@ use tokio::task::spawn_blocking;
 use tokio::time::Instant;
 
 pub(crate) use self::brake::Brake;
-pub(crate) use self::handing::{Goods, Inquiry};
-pub(crate) use self::haul::End;
+pub(crate) use self::handing::{Door, Goods, Inquiry};
+pub(crate) use self::haul::{End, Settled};
 pub(crate) use self::ledger::{Course, Ledger};
-pub(crate) use self::rack::{Kind, Rack, text_of};
+pub(crate) use self::rack::{Kind, Rack, picked, text_of};
 
 use self::haul::{Haul, Job, Meter, Order};
 use crate::{LuggageError, settings};
@@ -50,6 +51,9 @@ pub(crate) const TELL: Duration = Duration::from_millis(250);
 const SHARE: Duration = Duration::from_millis(500);
 /// How many rows of parts they are told about. The longest ones are the most useful.
 pub(crate) const ROWS: usize = 100;
+/// The same for something of which nothing arrives at the moment, so that this is only told
+/// once.
+pub(crate) const ALL_ROWS: usize = 10_000;
 /// How long it takes until a speed counts fully.
 const SMOOTH: Duration = Duration::from_secs(2);
 /// Nobody looks into larger files to see whether they are pictures.
@@ -128,20 +132,25 @@ pub(crate) enum Report {
     Packed(u64, Result<Box<Ready>, FileTrouble>),
     /// Somebody wants to have something.
     Inquiry(Inquiry),
-    /// Something that is complete can be handed out.
+    /// Something can be handed out.
     Opened(BlobHash, Arc<Stock>),
-    /// Something that should be here is not, or not any more what it was.
-    Unreadable(BlobHash),
+    /// What is in a folder, or nothing if somebody does not know.
+    Listed(BlobHash, Option<Arc<Listing>>),
+    /// Something that should be here is not, or not any more what it was. Somebody has begun to
+    /// look for it at this time.
+    Unreadable(BlobHash, Instant),
     /// Something begins to arrive.
     Receiving(BlobHash, Arc<Stock>),
     /// What has arrived so far was written down.
     Bookmark(BlobHash, Vec<u8>),
-    /// Somebody does not have something after all.
-    Lost(BlobHash, PeerId),
+    /// Somebody does not have something after all, although the news with this number said so.
+    Lost(BlobHash, PeerId, u64),
     /// Nothing more arrives of something.
     Ended(BlobHash, End),
+    /// Only what is complete is left of a folder, or nothing at all.
+    Trimmed(BlobHash, End),
     /// Something is where it should be.
-    Found(BlobHash),
+    Found(BlobHash, Instant),
     /// Something was copied for the user, or could not be.
     Copied(PathBuf, Result<(), FileTrouble>),
     /// Everything was packed for another computer, or could not be.
@@ -174,6 +183,8 @@ struct Running {
     stock: Option<Arc<Stock>>,
     /// Whether it was told to stop.
     is_stopping: bool,
+    /// Whether nobody wants what has come of it any more.
+    is_dropped: bool,
     speed: f64,
     /// Bytes that had come at some time.
     before: (Instant, u64),
@@ -181,8 +192,20 @@ struct Running {
     told: u64,
 }
 
-/// Who has something, and how much of it.
-type Sources = HashMap<PeerId, (Link, AttachmentId, Held)>;
+/// Somebody who has something, or a part of it.
+#[derive(Clone, Debug)]
+pub(crate) struct Source {
+    link: Link,
+    /// What they know it as.
+    of: AttachmentId,
+    held: Held,
+    /// The number of the news that say so. When something goes wrong with them, that only counts
+    /// if they have not said anything newer since they were asked.
+    news: u64,
+}
+
+/// Everybody who has something of a file.
+type Sources = HashMap<PeerId, Source>;
 
 /// Something that the user wants to have.
 #[derive(Clone, Copy, Debug)]
@@ -203,14 +226,22 @@ pub(crate) struct Depot {
     /// Everything that is not here completely, although it should be.
     wishes: HashMap<BlobHash, Wish>,
     running: HashMap<BlobHash, Running>,
+    /// What is being tidied up before anything else can happen to it.
+    trimming: HashSet<BlobHash>,
     /// Who has something of what is wanted here.
     sources: HashMap<BlobHash, Sources>,
+    /// How often anybody has said that they have something.
+    news: u64,
     /// Who wants to know what is here.
     seekers: HashMap<BlobHash, HashMap<PeerId, AttachmentId>>,
     /// What cannot go on until the user has done something about it.
     troubles: HashMap<BlobHash, FileTrouble>,
+    /// When somebody last looked for something that was not there at least once.
+    looked: HashMap<BlobHash, Instant>,
     /// What others have asked for recently, what was used last at the end.
     open: Vec<(BlobHash, Arc<Stock>)>,
+    /// What is being opened for them.
+    doors: HashMap<BlobHash, Door>,
     /// What has moved of every file.
     ledgers: HashMap<BlobHash, Arc<Ledger>>,
     /// When there is something to tell.
@@ -239,10 +270,14 @@ impl Depot {
             drafts: HashMap::new(),
             wishes: HashMap::new(),
             running: HashMap::new(),
+            trimming: HashSet::new(),
             sources: HashMap::new(),
+            news: 0,
             seekers: HashMap::new(),
             troubles: HashMap::new(),
+            looked: HashMap::new(),
             open: Vec::new(),
+            doors: HashMap::new(),
             ledgers: HashMap::new(),
             tell: None,
             share: Instant::now(),
@@ -423,7 +458,7 @@ impl Depot {
     /// Removes the files of something that is not needed any more. Those that belong to the
     /// user are left alone.
     pub(crate) fn discard(&mut self, holding: Holding) {
-        self.open.retain(|(hash, _)| *hash != holding.hash);
+        self.close(holding.hash);
         let rack = self.rack.clone();
         spawn_blocking(move || discard(&rack, &holding));
     }
@@ -434,7 +469,7 @@ impl Depot {
         let rack = self.rack.clone();
         spawn_blocking(move || {
             if holding.place == Whereabouts::Saved
-                && let Some(stock) = rack.reopen(&holding)
+                && let Ok(stock) = rack.open(&holding)
             {
                 stock.discard();
             }
@@ -444,9 +479,29 @@ impl Depot {
 
     /// Copies something to where the user wants to have it.
     pub(crate) fn copy(&self, holding: Holding, to: PathBuf) {
+        self.save(to, move |rack, to| save(rack, &holding, to.to_owned()));
+    }
+
+    /// The same for a single file of a folder, by its position in the listing.
+    pub(crate) fn copy_one(&mut self, holding: Holding, file: usize, to: PathBuf) {
+        let stock = self.stock(holding.hash);
+        self.save(to, move |rack, to| {
+            let stock = match stock {
+                Some(stock) => stock,
+                None => Arc::new(rack.open(&holding)?),
+            };
+            Ok(stock.save(file, to)?)
+        });
+    }
+
+    fn save(
+        &self,
+        to: PathBuf,
+        work: impl FnOnce(&Rack, &Path) -> Result<PathBuf, FileTrouble> + Send + 'static,
+    ) {
         let (rack, reports) = (self.rack.clone(), self.reports.clone());
         spawn_blocking(move || {
-            let (path, result) = match save(&rack, &holding, to.clone()) {
+            let (path, result) = match work(&rack, &to) {
                 Ok(path) => (path, Ok(())),
                 Err(trouble) => (to, Err(trouble)),
             };
@@ -466,9 +521,25 @@ impl Depot {
         Some(stock)
     }
 
+    /// Opens something that is here, or of which something is.
+    pub(crate) fn open(&self, holding: Holding) {
+        let (rack, reports) = (self.rack.clone(), self.reports.clone());
+        spawn_blocking(move || {
+            let time = Instant::now();
+            let report = match rack.open(&holding) {
+                Ok(stock) => Report::Opened(holding.hash, Arc::new(stock)),
+                Err(error) => {
+                    tracing::warn!(%error, "a file cannot be opened");
+                    Report::Unreadable(holding.hash, time)
+                }
+            };
+            drop(reports.send(report));
+        });
+    }
+
     /// Something was opened that others want to have.
     pub(crate) fn opened(&mut self, hash: BlobHash, stock: Arc<Stock>) {
-        self.open.retain(|(known, _)| *known != hash);
+        self.close(hash);
         if self.open.len() == OPEN {
             self.open.remove(0);
         }
@@ -478,6 +549,30 @@ impl Depot {
     /// Something is not what it was. It has to be opened again.
     pub(crate) fn close(&mut self, hash: BlobHash) {
         self.open.retain(|(known, _)| *known != hash);
+        self.doors.remove(&hash);
+    }
+
+    /// Something that is about to be opened.
+    pub(crate) fn door(&mut self, hash: BlobHash) -> Door {
+        Arc::clone(self.doors.entry(hash).or_default())
+    }
+
+    // --- What is in it ------------------------------------------------------------------
+
+    /// Finds out whether it is known here what is in a folder.
+    pub(crate) fn look_up(&self, kind: Kind) {
+        let (rack, reports) = (self.rack.clone(), self.reports.clone());
+        spawn_blocking(move || {
+            let listing = rack.load(kind).map(Arc::new);
+            drop(reports.send(Report::Listed(kind.hash, listing)));
+        });
+    }
+
+    /// Asks somebody what is in a folder.
+    pub(crate) fn ask_inside(&self, link: Link, of: AttachmentId, kind: Kind) {
+        let (rack, brake) = (self.rack.clone(), Arc::clone(&self.download));
+        let reports = self.reports.clone();
+        tokio::spawn(glance::ask(link, of, kind, rack, brake, reports));
     }
 
     // --- Who wants what -----------------------------------------------------------------
@@ -525,15 +620,31 @@ impl Depot {
         self.hurry();
     }
 
+    /// Somebody could not hand over what they have according to the news with this number. If
+    /// they have said something newer since, they may just have got it back.
+    pub(crate) fn doubt_source(&mut self, hash: BlobHash, peer: PeerId, news: u64) {
+        let source = self.sources.get(&hash).and_then(|all| all.get(&peer));
+        if source.is_some_and(|source| source.news == news) {
+            self.lose_source(hash, peer);
+        }
+    }
+
     /// Somebody has something of what is wanted here.
     pub(crate) fn hear(&mut self, hash: BlobHash, link: &Link, of: AttachmentId, held: Held) {
         if held == Held::Nothing {
             self.lose_source(hash, link.peer());
             return;
         }
+        self.news += 1;
+        let source = Source {
+            link: link.clone(),
+            of,
+            held,
+            news: self.news,
+        };
         let sources = self.sources.entry(hash).or_default();
-        sources.insert(link.peer(), (link.clone(), of, held.clone()));
-        self.order(hash, Order::Source(link.clone(), of, held));
+        sources.insert(link.peer(), source.clone());
+        self.order(hash, Order::Source(source));
         self.hurry();
     }
 
@@ -591,6 +702,10 @@ impl Depot {
         self.wishes.remove(&hash);
         self.sources.remove(&hash);
         self.troubles.remove(&hash);
+        // Whoever has missed it before that does not know.
+        if let Some(last) = self.looked.get_mut(&hash) {
+            *last = Instant::now();
+        }
     }
 
     /// The user wants something to wait, or to go on.
@@ -605,10 +720,42 @@ impl Depot {
         self.hurry();
     }
 
+    /// The user has picked something else out of a folder.
+    pub(crate) fn pick(&mut self, holding: &Holding) {
+        self.order(holding.hash, Order::Pick(picked(holding)));
+        if let Some(running) = self.running.get_mut(&holding.hash) {
+            running.total = holding.room();
+        }
+    }
+
+    /// Removes everything of a folder that is not complete. Nothing of it may be on its way.
+    pub(crate) fn trim(&mut self, holding: Holding) {
+        let hash = holding.hash;
+        self.wishes.remove(&hash);
+        self.close(hash);
+        self.trimming.insert(hash);
+        let (rack, reports) = (self.rack.clone(), self.reports.clone());
+        spawn_blocking(move || {
+            drop(reports.send(Report::Trimmed(hash, trim(&rack, &holding))));
+        });
+    }
+
+    /// Something is tidied up.
+    pub(crate) fn trimmed(&mut self, hash: BlobHash) {
+        self.trimming.remove(&hash);
+        self.hurry();
+    }
+
+    /// Whether something is on its way, or about to stop.
+    pub(crate) fn is_running(&self, hash: BlobHash) -> bool {
+        self.running.contains_key(&hash)
+    }
+
     fn stop(&mut self, hash: BlobHash, is_dropped: bool) {
         self.order(hash, Order::Stop(is_dropped));
         if let Some(running) = self.running.get_mut(&hash) {
             running.is_stopping = true;
+            running.is_dropped |= is_dropped;
         }
     }
 
@@ -634,6 +781,14 @@ impl Depot {
     /// What is wrong with something that cannot go on.
     pub(crate) fn trouble(&self, hash: BlobHash) -> Option<&FileTrouble> {
         self.troubles.get(&hash)
+    }
+
+    /// Whether nobody has looked for something since this time. Several look at once, some of
+    /// them take long, and what was seen last counts, not what is reported last.
+    pub(crate) fn is_latest(&mut self, hash: BlobHash, time: Instant) -> bool {
+        let last = self.looked.entry(hash).or_insert(time);
+        *last = time.max(*last);
+        *last == time
     }
 
     /// Something cannot go on until the user does something about it.
@@ -664,6 +819,7 @@ impl Depot {
                     (wish.place == Whereabouts::Kept) == is_kept
                         && !wish.is_paused
                         && !self.running.contains_key(*hash)
+                        && !self.trimming.contains(*hash)
                         && !self.troubles.contains_key(*hash)
                         && self.sources.contains_key(*hash)
                 })
@@ -679,16 +835,20 @@ impl Depot {
     /// `start`, from 0 to 1.
     pub(crate) fn begin(&mut self, holding: Holding, name: String, start: f64) {
         let hash = holding.hash;
+        // From now on, whoever knows what is here is the one that writes it.
+        self.close(hash);
         let (orders, receiver) = mpsc::unbounded_channel();
         let meter = Arc::new(Meter::default());
         let ledger = self.ledger(hash);
         ledger.fetch(true);
+        let (place, total) = (holding.place, holding.room());
         let haul = Haul {
             job: Job {
                 kind: Kind::from(&holding),
                 name,
-                place: holding.place,
-                path: PathBuf::from(&holding.path),
+                place,
+                picked: picked(&holding),
+                path: PathBuf::from(holding.path),
                 bookmark: holding.bookmark.unwrap_or_default(),
                 start,
             },
@@ -704,11 +864,12 @@ impl Depot {
         tokio::spawn(haul.run());
         let running = Running {
             orders,
-            place: holding.place,
-            total: holding.size,
+            place,
+            total,
             meter,
             stock: None,
             is_stopping: false,
+            is_dropped: false,
             speed: 0.0,
             before: (Instant::now(), 0),
             told: 0,
@@ -724,11 +885,18 @@ impl Depot {
         }
     }
 
-    /// Nothing more arrives of something. Returns what can be handed out of it.
-    pub(crate) fn ended(&mut self, hash: BlobHash) -> Option<Arc<Stock>> {
+    /// Nothing more arrives of something. Returns what can be handed out of it, and what has
+    /// become of it.
+    pub(crate) fn ended(&mut self, hash: BlobHash, end: End) -> (Option<Arc<Stock>>, End) {
         self.hurry();
         self.ledger(hash).fetch(false);
-        self.running.remove(&hash)?.stock
+        match self.running.remove(&hash) {
+            // It may have been complete just before it heard of that, but its files are gone.
+            // Whoever wants it again since then gets it anew.
+            Some(running) if running.is_dropped => (None, End::Dropped),
+            Some(running) => (running.stock, end),
+            None => (None, end),
+        }
     }
 
     /// How far something is, unless it is about to stop.
@@ -863,6 +1031,7 @@ fn prepare(
         place,
         path: text_of(&path)?,
         bookmark: None,
+        picked: None,
         is_paused: false,
         used: Timestamp::now(),
     };
@@ -890,6 +1059,32 @@ fn picture(path: &Path, size: u64) -> Option<Media> {
         height,
         preview: Glimpse { blur }.encode(),
     })
+}
+
+/// Removes everything of a folder that is not complete, and all of anything else.
+pub(crate) fn trim(rack: &Rack, holding: &Holding) -> End {
+    let end = rack.open(holding).map_or(End::Dropped, |stock| {
+        if !holding.is_folder {
+            stock.discard();
+            return End::Dropped;
+        }
+        let nothing = PartSet::none(stock.listing().files.len() as u64);
+        if let Err(error) = stock.choose(Some(&nothing)) {
+            tracing::warn!(%error, "a folder could not be tidied up");
+        }
+        match Settled::of(&stock, picked(holding)) {
+            Some(left) if left.files.count() > 0 => End::Settled(left.into()),
+            Some(_) => {
+                stock.discard();
+                End::Dropped
+            }
+            None => End::Done(stock.root()),
+        }
+    });
+    if matches!(end, End::Dropped) {
+        discard(rack, holding);
+    }
+    end
 }
 
 fn discard(rack: &Rack, holding: &Holding) {

@@ -7,3 +7,9 @@
 *.ttf binary
 # Every byte of these matters.
 crates/lanlah-seal/tests/age/* binary
+# What others have written, see vendor/README.md.
+vendor/fontdb/** linguist-vendored
+vendor/wgpu-hal/** linguist-vendored
+assets/shaders/*.bin binary
+# Spaces at the end of a line belong to a patch.
+vendor/*.patch -whitespace

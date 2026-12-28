@@ -13,7 +13,7 @@ use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Glimpse, MAX_ATTACHMENTS, Media, Timestamp};
 use lanlah_engine::{Command, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
-use lanlah_engine::{FileTrouble, Notice, Way, Whereabouts};
+use lanlah_engine::{FileTrouble, Notice, Pick, Way, Whereabouts};
 
 use super::dialog::{self, Question};
 use super::{App, Message, Tone};
@@ -180,6 +180,9 @@ pub(crate) struct State {
     followed: Vec<AttachmentId>,
     /// How often the user has opened or closed details, and the last message in which.
     pub(crate) unfolded: (u64, list::Key),
+    /// What was fetched last, where to, and what was picked out of it. There may be a question
+    /// about that.
+    fetched: Option<(AttachmentId, Option<PathBuf>, Option<Pick>)>,
 }
 
 impl State {
@@ -259,11 +262,12 @@ fn tell(command: Command) -> Message {
 }
 
 /// Fetches something wherever that is usual.
-fn fetch(of: AttachmentId) -> Command {
+const fn fetch(of: AttachmentId) -> Command {
     Command::Fetch {
         of,
         to: None,
         anyway: false,
+        pick: None,
     }
 }
 
@@ -408,21 +412,17 @@ impl App {
             Action::Fetch(of) => {
                 let is_chosen = self.settings.files.choose;
                 if let Some((file, _)) = self.attachment(of).filter(|_| is_chosen) {
-                    return choose_place(file, self.downloads(), move |path| {
+                    return choose_place(file, &self.downloads(), move |path| {
                         Message::Files(Action::FetchTo(of, path))
                     });
                 }
-                self.send(fetch(of));
+                self.fetch(of, None, None);
             }
             Action::FetchAll(all) => all.into_iter().for_each(|of| self.send(fetch(of))),
-            Action::FetchTo(of, path) => self.send(Command::Fetch {
-                of,
-                to: Some(path),
-                anyway: false,
-            }),
+            Action::FetchTo(of, path) => self.fetch(of, Some(path), None),
             Action::SaveAs(of) => {
                 if let Some((file, _)) = self.attachment(of) {
-                    return choose_place(file, self.downloads(), move |path| {
+                    return choose_place(file, &self.downloads(), move |path| {
                         Message::Files(Action::Save(of, path))
                     });
                 }
@@ -441,6 +441,29 @@ impl App {
             }
         }
         self.refocus()
+    }
+
+    /// Fetches something, or some files of a folder.
+    pub(super) fn fetch(&mut self, of: AttachmentId, to: Option<PathBuf>, pick: Option<Pick>) {
+        self.files.fetched = Some((of, to.clone(), pick.clone()));
+        self.send(Command::Fetch {
+            of,
+            to,
+            anyway: false,
+            pick,
+        });
+    }
+
+    /// Fetches the same although large files take more room than they may.
+    pub(super) fn fetch_anyway(&mut self, of: AttachmentId) {
+        let fetched = self.files.fetched.take().filter(|(known, ..)| *known == of);
+        let (_, to, pick) = fetched.unwrap_or((of, None, None));
+        self.send(Command::Fetch {
+            of,
+            to,
+            anyway: true,
+            pick,
+        });
     }
 
     /// Whether the details of something are shown. Those of pictures only are if the user
@@ -562,6 +585,21 @@ impl App {
         shown.collect()
     }
 
+    /// The names of all files in the open conversation, and whether they are here.
+    #[cfg(feature = "remote")]
+    pub(crate) fn sent_files(&self) -> Vec<(String, bool)> {
+        let posts = self.current().map_or(&[][..], |chat| &chat.posts);
+        let files = posts.iter().flat_map(|post| {
+            let files = post.attachments().iter().zip(0..);
+            files.map(|(file, position)| {
+                let message = post.entry.id;
+                let of = AttachmentId { message, position };
+                (file.name.clone(), self.files.path(of).is_some())
+            })
+        });
+        files.collect()
+    }
+
     /// The picture that has all the room there is.
     pub(crate) fn viewed(&self) -> Option<Shown> {
         let of = self.files.viewed?;
@@ -623,6 +661,7 @@ impl App {
                 self.files.details.extend(news);
                 Ok(Task::none())
             }
+            Event::Inside(news) => Ok(self.hear_inside(news)),
             Event::Draft(number, draft) => Ok(self.hear_draft(number, draft)),
             Event::TooMuch { of, taken, most } => {
                 let question = Question::FetchAnyway { of, taken, most };
@@ -693,7 +732,9 @@ impl App {
 }
 
 /// Does something outside of LANlah that may take a moment, and says so if it fails.
-fn outside(work: impl FnOnce() -> Result<(), opener::OpenError> + Send + 'static) -> Task<Message> {
+pub(super) fn outside(
+    work: impl FnOnce() -> Result<(), opener::OpenError> + Send + 'static,
+) -> Task<Message> {
     let work = tokio::task::spawn_blocking(work);
     Task::perform(work, |done| {
         let failure = done.map(Result::err).ok().flatten();
@@ -705,7 +746,7 @@ fn outside(work: impl FnOnce() -> Result<(), opener::OpenError> + Send + 'static
 }
 
 /// Shows where a file lies. Not everybody can point at it, but its folder always opens.
-fn show(path: &Path) -> Result<(), opener::OpenError> {
+pub(super) fn show(path: &Path) -> Result<(), opener::OpenError> {
     let Err(error) = lanlah_desktop::reveal(path) else {
         return Ok(());
     };
@@ -725,40 +766,58 @@ pub(super) fn open_outside(target: impl Into<PathBuf>) -> Task<Message> {
 }
 
 /// Lets the user decide where to put something.
-fn choose_place(
+pub(super) fn choose_place(
     file: &Attachment,
-    folder: PathBuf,
+    folder: &Path,
     then: impl Fn(PathBuf) -> Message + Send + 'static,
 ) -> Task<Message> {
-    let is_folder = matches!(file.media, Media::Folder { .. });
     let name = file.name.clone();
-    // The system only knows folders that exist.
+    if !matches!(file.media, Media::Folder { .. }) {
+        return save_as(name, folder, then);
+    }
+    let dialog = search_from(folder);
+    let chosen = async move { dialog.pick_folder().await };
+    Task::perform(chosen, move |found| {
+        let path = found.map(|found| found.path().join(&name));
+        path.map_or(Message::CloseMenu, &then)
+    })
+}
+
+/// The same for a single file.
+pub(super) fn save_as(
+    name: String,
+    folder: &Path,
+    then: impl Fn(PathBuf) -> Message + Send + 'static,
+) -> Task<Message> {
+    let dialog = search_from(folder);
+    let chosen = async move {
+        if let Some(stem) = name.strip_suffix(".jxl") {
+            // Not every program knows it yet, so there is something else to choose.
+            let dialog = dialog.set_file_name(format!("{stem}.png"));
+            let dialog = dialog.add_filter("PNG", &["png"]);
+            dialog.add_filter("JPEG XL", &["jxl"]).save_file().await
+        } else {
+            dialog.set_file_name(name).save_file().await
+        }
+    };
+    Task::perform(chosen, move |found| {
+        let path = found.map(|found| found.path().to_owned());
+        path.map_or(Message::CloseMenu, &then)
+    })
+}
+
+/// A dialog of the system that begins in a folder. It only knows those that exist.
+fn search_from(folder: &Path) -> rfd::AsyncFileDialog {
     let folder = if folder.is_dir() {
         Some(folder)
     } else {
-        folder.parent().map(Path::to_owned)
+        folder.parent()
     };
-    let mut dialog = rfd::AsyncFileDialog::new();
-    if let Some(folder) = folder {
-        dialog = dialog.set_directory(folder);
+    let dialog = rfd::AsyncFileDialog::new();
+    match folder {
+        Some(folder) => dialog.set_directory(folder),
+        None => dialog,
     }
-    let chosen = async move {
-        if is_folder {
-            let found = dialog.pick_folder().await;
-            found.map(|found| found.path().join(&name))
-        } else {
-            let found = if let Some(stem) = name.strip_suffix(".jxl") {
-                // Not every program knows it yet, so there is something else to choose.
-                let dialog = dialog.set_file_name(format!("{stem}.png"));
-                let dialog = dialog.add_filter("PNG", &["png"]);
-                dialog.add_filter("JPEG XL", &["jxl"]).save_file().await
-            } else {
-                dialog.set_file_name(name).save_file().await
-            };
-            found.map(|found| found.path().to_owned())
-        }
-    };
-    Task::perform(chosen, move |path| path.map_or(Message::CloseMenu, &then))
 }
 
 /// Everything there is to know about a picture.
@@ -872,6 +931,7 @@ mod tests {
             let standings = Vec::new();
             let info = FileInfo {
                 state: news,
+                picked: None,
                 standings,
             };
             state.hear(vec![(of(position), info)])

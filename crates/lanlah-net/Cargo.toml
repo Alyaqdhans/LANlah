@@ -15,6 +15,7 @@ publish.workspace = true
 [dependencies]
 bytes.workspace = true
 if-addrs.workspace = true
+lanlah-punctual.workspace = true
 lanlah-wire.workspace = true
 quinn.workspace = true
 quinn-proto.workspace = true
@@ -26,8 +27,8 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Media"] }
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true

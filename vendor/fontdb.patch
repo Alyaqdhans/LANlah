@@ -1,0 +1,42 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -13,7 +13,7 @@
+ edition = "2018"
+ rust-version = "1.60"
+ name = "fontdb"
+-version = "0.23.0"
++version = "0.23.0+lanlah"
+ authors = ["Yevhenii Reizner <razrfalcon@gmail.com>"]
+ description = "A simple, in-memory font database with CSS-like queries."
+ documentation = "https://docs.rs/fontdb/"
+@@ -81,3 +81,6 @@
+ version = "0.5"
+ optional = true
+ default-features = false
++
++[lints.rust]
++warnings = "allow"
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -386,6 +386,12 @@
+         }
+     }
+ 
++    /// Does nothing. cosmic-text asks for the fonts of the system before the first letter is
++    /// shown, but reading hundreds of files takes a while. LANlah does it later, in the
++    /// background, see `vendor/README.md` in its repository.
++    #[cfg(feature = "fs")]
++    pub fn load_system_fonts(&mut self) {}
++
+     /// Attempts to load system fonts.
+     ///
+     /// Supports Windows, Linux and macOS.
+@@ -397,7 +403,7 @@
+     /// Which means that fonts that are not in those directories must
+     /// be added manually.
+     #[cfg(feature = "fs")]
+-    pub fn load_system_fonts(&mut self) {
++    pub fn load_system_fonts_now(&mut self) {
+         #[cfg(target_os = "windows")]
+         {
+             let mut seen = Default::default();

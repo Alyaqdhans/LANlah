@@ -5,11 +5,13 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use lanlah_punctual::Turn;
+
 use crate::devices::Trouble;
 use crate::encoder::{Kind, Rack};
 use crate::tap::{Origin, Sample, Tap};
 use crate::weight::{Shape, Weight, Weights};
-use crate::{BLOCK, Packet, RATE, priority};
+use crate::{BLOCK, Packet, RATE};
 
 /// Length of the heaviest packets.
 const LENGTH: Duration = Duration::from_millis(20);
@@ -108,7 +110,7 @@ fn record(
     began: Instant,
     mut report: impl FnMut(Result<(Weight, Packet), Trouble>),
 ) {
-    priority::raise();
+    Turn::First.take();
     let mut press = match Press::new(wishes.bitrate.load(Ordering::Relaxed)) {
         Ok(press) => press,
         Err(error) => {

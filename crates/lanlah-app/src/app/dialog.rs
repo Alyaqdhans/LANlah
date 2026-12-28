@@ -109,8 +109,12 @@ pub(crate) enum Question {
     RemoveMember(ConversationId, PeerId),
     /// Remove everything that LANlah keeps by itself.
     RemoveFiles,
+    /// Remove everything that LANlah has on this computer, because the user leaves for good.
+    RemoveEverything,
     /// Open something that came from somebody else and is a program.
     OpenProgram(AttachmentId),
+    /// The same for a file in the folder that the user looks into, by its place.
+    OpenProgramInside(u32),
     /// Fetch something although large files take more room than they may.
     FetchAnyway {
         of: AttachmentId,
@@ -159,7 +163,12 @@ impl Question {
                 Phrase::RemoveFilesText,
                 Phrase::Remove,
             ),
-            Self::OpenProgram(_) => (
+            Self::RemoveEverything => (
+                Phrase::RemoveAllTitle,
+                Phrase::RemoveAllText,
+                Phrase::RemoveAll,
+            ),
+            Self::OpenProgram(_) | Self::OpenProgramInside(_) => (
                 Phrase::OpenProgramTitle,
                 Phrase::OpenProgramText,
                 Phrase::OpenFolder,
@@ -296,15 +305,13 @@ impl Question {
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
             Self::RemoveMember(group, peer) => Some(Command::RemoveMember(group, peer)),
             Self::RemoveFiles => Some(Command::RemoveFiles),
-            Self::FetchAnyway { of, .. } => Some(Command::Fetch {
-                of,
-                to: None,
-                anyway: true,
-            }),
             Self::ClearEverything
             | Self::ForgetEverywhere(_)
             | Self::Block(_)
-            | Self::OpenProgram(_) => None,
+            | Self::FetchAnyway { .. }
+            | Self::RemoveEverything
+            | Self::OpenProgram(_)
+            | Self::OpenProgramInside(_) => None,
         }
     }
 }

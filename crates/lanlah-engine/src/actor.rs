@@ -7,21 +7,24 @@
 mod catching_up;
 mod clock;
 mod files;
+mod inside;
 mod keeping;
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
+use lanlah_punctual::Turn;
 use lanlah_seal::Password;
 use lanlah_store::{Access, Change, Entry, Interest, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
 use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Contact, Control, Hello, Participation};
-use lanlah_wire::control::{Presence, Profile, Show, Subject};
+use lanlah_wire::control::{Presence, Profile, Show, Style, Subject};
 use lanlah_wire::frame;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::Identity;
@@ -35,7 +38,7 @@ use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
 use crate::luggage::{self, Packing};
 use crate::settings::Settings;
-use crate::shows::{Cue, REHEARSAL, Theatre};
+use crate::shows::{Cue, SILENCE, Theatre};
 use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, FileTrouble, Notice, Part, Paths, Person, Ready};
 use crate::{Target, VERSION, VideoError};
@@ -107,6 +110,12 @@ impl Session {
     fn knows_glances(&self) -> bool {
         self.version >= Some((0, 6))
     }
+
+    /// Whether they can put pictures together that come in pieces, go on from an older picture
+    /// when they have missed something, and say for how long they hold something back.
+    fn knows_pieces(&self) -> bool {
+        self.version >= Some((0, 7))
+    }
 }
 
 /// The first two numbers of a version.
@@ -133,7 +142,7 @@ pub(crate) struct Actor {
     me: PeerId,
     /// Which version it tells others it is.
     version: &'static str,
-    identity: Identity,
+    identity: Arc<Identity>,
     store: Store,
     settings: Settings,
     paths: Paths,
@@ -213,7 +222,7 @@ fn configuration<'a>(
 impl Actor {
     #[expect(clippy::too_many_arguments, reason = "called in a single place")]
     pub(crate) fn new(
-        identity: Identity,
+        identity: Arc<Identity>,
         mut store: Store,
         people: &[PeerRecord],
         settings: Settings,
@@ -222,7 +231,7 @@ impl Actor {
         clocks: Clocks,
         mesh: Mesh,
         voices: Switchboard,
-        theatre: Theatre,
+        mut theatre: Theatre,
         depot: Depot,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
@@ -238,6 +247,7 @@ impl Actor {
             .collect();
         for person in people.values() {
             voices.set_volume(person.id, &person.preferences);
+            theatre.choose(person.id, person.preferences.show_style);
         }
         store.set_usual(settings.storage.keep);
         Self {
@@ -285,6 +295,7 @@ impl Actor {
     ) {
         self.open_up();
         loop {
+            Turn::follow();
             let wake = self
                 .gossip
                 .values()
@@ -318,6 +329,10 @@ impl Actor {
                         if let Some(session) = self.sessions.get(&peer) {
                             self.theatre.glance(&session.link);
                         }
+                        Ok(())
+                    }
+                    Cue::Measured(rate) => {
+                        self.theatre.measured(rate);
                         Ok(())
                     }
                 },
@@ -413,6 +428,7 @@ impl Actor {
             Command::SetPreferences(peer, preferences) => {
                 self.store.save_preferences(peer, &preferences)?;
                 self.voices.set_volume(peer, &preferences);
+                self.theatre.choose(peer, preferences.show_style);
                 if let Some(session) = self.sessions.get(&peer) {
                     self.theatre
                         .set_hearing(&session.link, preferences.show() > 0.0);
@@ -482,13 +498,20 @@ impl Actor {
                 picture,
             } => self.paste(draft, conversation, &name, picture)?,
             Command::Detach(draft) => self.depot.unpack(draft),
-            Command::Fetch { of, to, anyway } => self.fetch_file(of, to, anyway)?,
+            Command::Fetch {
+                of,
+                to,
+                anyway,
+                pick,
+            } => self.fetch_file(of, to, anyway, pick)?,
             Command::Pause(of) => self.pause_file(of)?,
             Command::Cancel(of) => self.cancel_file(of)?,
             Command::AskFor(of) => self.ask_for(of)?,
             Command::Give { of, peer, agrees } => self.give(of, peer, agrees)?,
             Command::ShowDetails(files) => self.follow_files(files)?,
+            Command::LookInside(of) => self.look_inside(of)?,
             Command::SaveAs(of, path) => self.save_file(of, path)?,
+            Command::SaveOne { of, file, to } => self.save_one(of, file, to)?,
             Command::RemoveFile(of) => self.remove_file(of)?,
             Command::RemoveFiles => self.remove_files()?,
             Command::Edit(conversation, target, text) => {
@@ -598,8 +621,10 @@ impl Actor {
                     && self.voices.is_with(peer)
                 {
                     let is_understood = session.knows_glances();
+                    let repairs = session.knows_pieces();
                     self.theatre
-                        .watch(&session.link, room, hears, is_understood);
+                        .watch(&session.link, room, hears, is_understood, repairs);
+                    self.plan_rehearsal();
                 }
             }
             Command::LeaveShow(peer) => {
@@ -640,6 +665,7 @@ impl Actor {
             self.tell_everybody(&Control::Profile(self.profile()));
         }
         if before.network != self.settings.network {
+            self.theatre.set_limit(self.settings.network.to_limit());
             // This looks at the clocks as well.
             self.update_mesh()?;
         }
@@ -657,12 +683,18 @@ impl Actor {
         if before.show != self.settings.show {
             self.theatre.set_fidelity(self.settings.show.to_video());
             self.theatre.set_pausing(self.settings.show.pause_unseen);
+            self.theatre.set_helping(self.settings.show.hand_on);
             for session in self.sessions.values() {
                 self.theatre.glance(&session.link);
             }
             let sound = self.settings.show.to_sound();
             if let Some(show) = self.theatre.set_sound(sound) {
                 self.tell_members(show.conversation, &Control::Show(Some(show)))?;
+            }
+            let style = self.settings.show.style;
+            if let Some(own) = self.theatre.own().filter(|_| before.show.style != style) {
+                let show = own.id;
+                self.tell_members(own.conversation, &Control::Style { show, style })?;
             }
         }
         Ok(())
@@ -857,7 +889,7 @@ impl Actor {
                 .is_some_and(|conversation| conversation.interest == Interest::Nothing);
         let outcomes = self.voices.moved(link, allowed, is_quiet);
         if !self.voices.is_with(peer) {
-            self.theatre.seat(link, None);
+            self.theatre.seat(link, None, false);
         }
         self.follow(outcomes)
     }
@@ -869,8 +901,8 @@ impl Actor {
         if let Some(own) = self.voices.participation().filter(is_here) {
             if self.store.access(conversation, self.me)? == Access::Full {
                 self.tell_members(conversation, &Control::Voice(Some(own)))?;
-                if let Some(show) = self.theatre.own() {
-                    self.tell_members(conversation, &Control::Show(Some(show)))?;
+                for message in self.poster() {
+                    self.tell_members(conversation, &message)?;
                 }
             } else {
                 let outcomes = self.voices.leave();
@@ -918,14 +950,25 @@ impl Actor {
             has_sound: false,
         };
         let fidelity = self.settings.show.to_video();
-        match self.theatre.start(show, target, fidelity) {
-            Ok(show) => self.tell_members(own.conversation, &Control::Show(Some(show))),
-            Err(error) => {
-                let error = VideoError::Broken(error.to_string());
-                self.emit(Event::Notice(Notice::ShowFailed(error)));
-                Ok(())
-            }
+        if let Err(error) = self.theatre.start(show, target, fidelity) {
+            let error = VideoError::Broken(error.to_string());
+            self.emit(Event::Notice(Notice::ShowFailed(error)));
         }
+        for message in self.poster() {
+            self.tell_members(own.conversation, &message)?;
+        }
+        Ok(())
+    }
+
+    /// What others have to know about the show of the user, if there is one.
+    fn poster(&self) -> impl Iterator<Item = Control> + use<> {
+        let style = self.settings.show.style;
+        self.theatre.own().into_iter().flat_map(move |own| {
+            let show = own.id;
+            // Without this message, it is up to them.
+            let wish = (style != Style::default()).then_some(Control::Style { show, style });
+            [Control::Show(Some(own))].into_iter().chain(wish)
+        })
     }
 
     fn end_show(&mut self) -> Result<(), StoreError> {
@@ -933,7 +976,7 @@ impl Actor {
             return Ok(());
         };
         self.theatre.end();
-        self.rehearsal = None;
+        self.plan_rehearsal();
         self.tell_members(show.conversation, &Control::Show(None))
     }
 
@@ -1063,8 +1106,8 @@ impl Actor {
             && self.store.access(own.conversation, peer)? == Access::Full
         {
             link.send(&Control::Voice(Some(own)));
-            if let Some(show) = self.theatre.own() {
-                link.send(&Control::Show(Some(show)));
+            for message in self.poster() {
+                link.send(&message);
             }
         }
         let session = Session {
@@ -1148,11 +1191,26 @@ impl Actor {
             }
             Control::Show(show) => self.hear_show(link, show)?,
             Control::Watch(watching) => {
-                self.theatre
-                    .seat(link, watching.filter(|_| self.voices.is_with(peer)));
-                self.rehearse();
+                let watching = watching.filter(|_| self.voices.is_with(peer));
+                let session = self.sessions.get(&peer);
+                let knows_pieces = session.is_some_and(Session::knows_pieces);
+                self.theatre.seat(link, watching, knows_pieces);
+                self.plan_rehearsal();
             }
             Control::Refresh(show) => self.theatre.refresh(peer, show),
+            Control::Circle(circle) => {
+                self.theatre.gather(peer, circle, &self.companions());
+                self.plan_rehearsal();
+            }
+            Control::Repair { show, layer, have } => self.theatre.repair(peer, show, layer, &have),
+            Control::Help(help) => self.theatre.hear_help(peer, &help),
+            Control::Miss {
+                show,
+                picture,
+                pieces,
+            } => self.theatre.miss(peer, show, picture, pieces),
+            Control::Style { show, style } => self.theatre.wish(peer, show, style),
+            Control::Patience { show, wait } => self.theatre.set_patience(peer, show, wait),
             Control::Contacts(contacts) => {
                 for contact in contacts.into_iter().take(MAX_CONTACTS) {
                     self.mesh.learn(contact.peer, contact.address);
@@ -1241,12 +1299,18 @@ impl Actor {
         }
     }
 
-    /// Plans the next look at the viewers, if there are any.
-    fn rehearse(&mut self) {
-        self.rehearsal = self
-            .theatre
-            .is_watched()
-            .then(|| Instant::now() + REHEARSAL);
+    /// The connections to everybody in the same voice.
+    fn companions(&self) -> Vec<Link> {
+        let sessions = self.sessions.values();
+        let with = sessions.filter(|session| self.voices.is_with(session.link.peer()));
+        with.map(|session| session.link.clone()).collect()
+    }
+
+    /// Plans the next look at the viewers, if there are any, or if the user hands something on.
+    fn plan_rehearsal(&mut self) {
+        let next = self.theatre.pause().map(|pause| Instant::now() + pause);
+        // Nothing is put off by planning again.
+        self.rehearsal = next.map(|next| self.rehearsal.map_or(next, |due| due.min(next)));
     }
 
     // --- Timers ---------------------------------------------------------------
@@ -1262,9 +1326,11 @@ impl Actor {
             self.theatre.look();
             self.voices.look(&self.theatre);
         }
-        if self.rehearsal.is_some_and(|due| due <= now) {
-            self.theatre.direct();
-            self.rehearse();
+        if self.rehearsal.take_if(|due| *due <= now).is_some() {
+            let companions = self.companions();
+            let is_talked = |but| self.voices.is_talked(but, SILENCE);
+            self.theatre.rehearse(&companions, is_talked);
+            self.plan_rehearsal();
         }
         if self.tidy <= now {
             self.tidy()?;

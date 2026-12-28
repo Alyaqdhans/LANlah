@@ -4,6 +4,9 @@
 ;
 ; It installs for the current user without asking for anything. Whoever installs
 ; for everybody can also open the firewall, so that Windows does not ask later.
+;
+; Its uninstaller asks whether everything that LANlah has kept should go as well.
+; With /SILENT or /VERYSILENT it does not ask, and only /REMOVEDATA removes that.
 
 #ifndef Version
   #error "Pass the version with /DVersion="
@@ -59,6 +62,11 @@ ar.Firewall=السماح لمن على شبكاتك بالاتصال بك (يف�
 en.Msi=LANlah was installed with the MSI package. Update it with that, or uninstall it first. Your messages stay.
 ar.Msi=ثُبّت LANlah بحزمة MSI. حدّثه بها، أو أزله أولًا. ستبقى رسائلك.
 
+en.RemoveData=Should your ID, your messages, your settings and small files go as well?%n%nNobody can bring them back. If you may come back one day, choose No. What you have downloaded stays in any case.
+ar.RemoveData=هل تريد أيضًا إزالة معرّفك ورسائلك وإعداداتك والملفات الصغيرة؟%n%nلا يستطيع أحد استعادتها. إن كنت قد تعود يومًا فاختر «لا». ويبقى ما نزّلته في كل الأحوال.
+en.NotRemoved=Not everything could be removed. What is left is in this folder:%n%n%1
+ar.NotRemoved=لم يُزَل كل شيء. ما بقي موجود في هذا المجلد:%n%n%1
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "firewall"; Description: "{cm:Firewall}"; GroupDescription: "{cm:Networks}"; Check: IsAdminInstallMode
@@ -108,14 +116,30 @@ begin
   RmEndSession(Session);
 end;
 
+// Whether everything that LANlah has kept should go as well.
+function LeavesForGood(Folder: String): Boolean;
+var
+  Place: Integer;
+begin
+  Result := False;
+  for Place := 1 to ParamCount do
+    if CompareText(ParamStr(Place), '/REMOVEDATA') = 0 then
+      Result := True;
+  if not Result and not UninstallSilent and DirExists(Folder) then
+    Result := MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
-  FileName: String;
+  FileName, Folder, Option: String;
+  Leaves: Boolean;
   Tries, Code: Integer;
 begin
   if Step <> usUninstall then
     exit;
   FileName := ExpandConstant('{app}\lanlah.exe');
+  Folder := ExpandConstant('{localappdata}\LANlah\data');
+  Leaves := LeavesForGood(Folder);
   // Windows itself may look into the file for a moment, and as long as it does, nobody is ended.
   for Tries := 1 to 20 do
   begin
@@ -123,7 +147,14 @@ begin
       break;
     Sleep(500);
   end;
-  Exec(FileName, '--unregister', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if Leaves then
+    Option := '--remove-data'
+  else
+    Option := '--unregister';
+  if not Exec(FileName, Option, '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Code := 1;
+  if Leaves and (Code <> 0) and not UninstallSilent then
+    MsgBox(FmtMessage(CustomMessage('NotRemoved'), [Folder]), mbError, MB_OK);
 end;
 
 // Nobody should end up with LANlah twice.

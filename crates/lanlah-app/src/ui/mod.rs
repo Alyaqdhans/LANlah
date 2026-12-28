@@ -43,6 +43,7 @@ pub(crate) mod print;
 pub(crate) mod prose;
 pub(crate) mod rack;
 pub(crate) mod row;
+pub(crate) mod rows;
 pub(crate) mod screens;
 pub(crate) mod shaped;
 pub(crate) mod showcase;

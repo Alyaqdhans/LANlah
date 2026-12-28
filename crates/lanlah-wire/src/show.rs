@@ -8,10 +8,15 @@ use serde::{Deserialize, Serialize};
 
 /// First byte of a caption. Others are free for later versions.
 const PICTURE: u8 = 1;
-/// Length of a caption.
-const LENGTH: usize = 24;
-/// Marks a picture that does not build on any other.
+/// Length of a caption, and how short it may be. Versions before 0.7.0 leave out on which
+/// picture this one builds.
+pub(crate) const LENGTH: usize = 28;
+const SHORT: usize = 24;
+/// Marks a picture that does not build on any other, one that stays for a while, and one on which
+/// no other builds.
 const START: u8 = 1;
+const KEPT: u8 = 2;
+const SPARE: u8 = 4;
 
 /// How a picture is encoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,14 +65,21 @@ impl FromIterator<Codec> for Codecs {
 pub struct Caption {
     /// The show.
     pub show: u32,
-    /// Counts the pictures of a layer. Every picture builds on the one before,
-    /// unless it is a start.
+    /// Counts the pictures of a layer.
     pub number: u32,
+    /// The picture on which it builds, which usually is the one before. Whoever has that can
+    /// make use of it, no matter what is missing in between. Anybody can begin with one that
+    /// builds on nothing.
+    pub base: Option<u32>,
+    /// Whether whoever shows it keeps it for a while. When somebody has missed something, the
+    /// show can go on from there.
+    pub is_kept: bool,
+    /// Whether no other picture builds on it, so anybody can do without it. The next one builds on
+    /// the last one that is not like that.
+    pub is_spare: bool,
     /// The size or quality it was made for. Going to another layer begins with
-    /// a start.
+    /// a picture that builds on nothing.
     pub layer: u8,
-    /// Whether it does not build on any other picture.
-    pub is_start: bool,
     /// Microseconds since the show began.
     pub time: u64,
     /// Width of the picture.
@@ -86,34 +98,47 @@ impl Caption {
         data.put_u8(PICTURE);
         data.put_u8(self.codec as u8);
         data.put_u8(self.layer);
-        data.put_u8(if self.is_start { START } else { 0 });
+        let flags = [
+            (self.base.is_none(), START),
+            (self.is_kept, KEPT),
+            (self.is_spare, SPARE),
+        ];
+        let flags = flags.into_iter().filter(|(is_set, _)| *is_set);
+        data.put_u8(flags.map(|(_, flag)| flag).sum());
         data.put_u32_le(self.show);
         data.put_u32_le(self.number);
         data.put_u64_le(self.time);
         data.put_u16_le(self.width);
         data.put_u16_le(self.height);
+        data.put_u32_le(self.base.unwrap_or(self.number));
         data.freeze()
     }
 
     /// Reads a caption, or returns `None` when it is damaged or something else.
     #[must_use]
     pub fn decode(mut data: Bytes) -> Option<Self> {
-        if data.len() < LENGTH || data.get_u8() != PICTURE {
+        if data.len() < SHORT || data.get_u8() != PICTURE {
             return None;
         }
         let codec = data.get_u8();
         let codec = Codec::ALL.into_iter().find(|known| *known as u8 == codec)?;
         let layer = data.get_u8();
-        let is_start = data.get_u8() & START != 0;
+        let flags = data.get_u8();
+        let (show, number) = (data.get_u32_le(), data.get_u32_le());
+        let time = data.get_u64_le();
+        let (width, height) = (data.get_u16_le(), data.get_u16_le());
+        let base = data.try_get_u32_le().unwrap_or(number.wrapping_sub(1));
         Some(Self {
             layer,
-            is_start,
+            base: (flags & START == 0).then_some(base),
+            is_kept: flags & KEPT != 0,
+            is_spare: flags & SPARE != 0,
             codec,
-            show: data.get_u32_le(),
-            number: data.get_u32_le(),
-            time: data.get_u64_le(),
-            width: data.get_u16_le(),
-            height: data.get_u16_le(),
+            show,
+            number,
+            time,
+            width,
+            height,
         })
     }
 }
@@ -130,8 +155,10 @@ mod tests {
             let caption = Caption {
                 show: 0xdead_beef,
                 number: 7,
+                base: Some(3),
+                is_kept: true,
+                is_spare: false,
                 layer: 1,
-                is_start: true,
                 time: 1 << 40,
                 width: 3840,
                 height: 2160,
@@ -139,7 +166,25 @@ mod tests {
             };
             let data = caption.encode();
             assert_eq!(data.len(), LENGTH);
-            assert_eq!(Caption::decode(data), Some(caption));
+            assert_eq!(Caption::decode(data.clone()), Some(caption));
+            // Older versions do not say on which picture it builds.
+            let earlier = Caption {
+                base: Some(6),
+                ..caption
+            };
+            assert_eq!(Caption::decode(data.slice(..SHORT)), Some(earlier));
+            let start = Caption {
+                base: None,
+                ..caption
+            };
+            let spare = Caption {
+                is_kept: false,
+                is_spare: true,
+                ..caption
+            };
+            for caption in [start, spare] {
+                assert_eq!(Caption::decode(caption.encode()), Some(caption));
+            }
         }
     }
 

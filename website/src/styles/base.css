@@ -1,0 +1,166 @@
+/*
+ * The same two colours, letters and distances as in the application. Everything else is mixed
+ * from the sheet it lies on, see `crates/lanlah-app/src/ui/theme.rs`.
+ */
+@import './fonts.css';
+
+:root {
+    color-scheme: light dark;
+    --sheet: light-dark(#dfe5e0, #182120);
+    --raised: light-dark(#f3f5f3, #272f2f);
+    --ink: light-dark(#121918, #e8e9e9);
+    --muted: light-dark(#505654, #a1a5a5);
+    --faint: light-dark(#919794, #676d6c);
+    --line: light-dark(#9f4417, #e98b55);
+    --on-line: var(--sheet);
+    --hover: color-mix(in srgb, var(--ink) 6%, transparent);
+    --pressed: color-mix(in srgb, var(--ink) 11.5%, transparent);
+    --selection: color-mix(in srgb, var(--line) 28%, transparent);
+
+    --sans: 'LANlah Sans', system-ui, sans-serif;
+    --display: 'LANlah Display', 'LANlah Sans', system-ui, sans-serif;
+    --mono: 'LANlah Mono', ui-monospace, monospace;
+
+    /* Thickness of the line, and how round its corners are. */
+    --wire: 3px;
+    --bend: 18px;
+    /* Fast start, long settle. */
+    --settle: cubic-bezier(0.22, 0.25, 0, 1);
+}
+
+[data-theme='light'] {
+    color-scheme: light;
+}
+
+[data-theme='dark'] {
+    color-scheme: dark;
+}
+
+*,
+::before,
+::after {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+body {
+    margin: 0;
+    background: var(--sheet);
+    color: var(--ink);
+    font: 400 1.0625rem/1.65 var(--sans);
+    -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+    margin: 0;
+    font-family: var(--display);
+    font-weight: 400;
+    line-height: 1.1;
+    text-wrap: balance;
+}
+
+p {
+    margin: 0;
+    text-wrap: pretty;
+}
+
+img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+/* A link is a word that stands on a piece of the line. */
+a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.28em;
+}
+
+a:hover {
+    color: var(--line);
+}
+
+code,
+kbd,
+pre {
+    font-family: var(--mono);
+    /* Paths and commands read from left to right, also in the middle of Arabic. */
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+::selection {
+    background: var(--selection);
+}
+
+:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--line) 60%, transparent);
+    outline-offset: 3px;
+}
+
+* {
+    scrollbar-color: color-mix(in srgb, var(--line) 45%, transparent) transparent;
+    scrollbar-width: thin;
+}
+
+button,
+summary {
+    cursor: pointer;
+}
+
+button {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+
+.hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* Pictures of LANlah come in both themes. */
+[data-theme='light'] .by-night,
+[data-theme='dark'] .by-day {
+    display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) .by-day {
+        display: none;
+    }
+}
+
+@media not (prefers-color-scheme: dark) {
+    :root:not([data-theme]) .by-night {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    *,
+    ::before,
+    ::after {
+        transition-duration: 1ms !important;
+        animation: none !important;
+    }
+}

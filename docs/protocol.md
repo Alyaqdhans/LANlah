@@ -50,6 +50,9 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Show` | What the sender shows, since when, whether it is a screen or a window, and whether it can be heard. Nothing when it is over |
 | `Watch` | The sender wants to watch what the receiver shows: how large, in which formats, and whether with the sound. A size of 0 × 0 while they cannot see it, and nothing when they do not watch any more |
 | `Refresh` | The sender has missed pictures and needs one that does not build on any other |
+| `Repair` | The sender has missed pictures, but still has some older ones that were kept. One that builds on any of those is enough. Since version 0.7.0 |
+| `Style` | How the sender would like others to see what they show: at once, about a second later so that it is clear, or whatever fits. Everybody who watches decides in the end. Without this message, it is up to them. Since version 0.7.0 |
+| `Patience` | For how many milliseconds the sender holds back what the receiver shows. So much later may something arrive without anybody noticing. Zero as soon as everything is seen at once again. Since version 0.7.0 |
 | `Seek` | The [files](#files) that the sender still needs something of |
 | `Holds` | What the sender has of a file that the receiver looks for |
 | `Ask` | The sender has missed a [large file](#large-files) of the receiver and would like to have it |
@@ -91,7 +94,7 @@ Every picture has a stream of its own, so one that got stuck does not hold up th
 |---|---|
 | 1 | 1, for something that comes with a label |
 | 1 | Length of the label |
-| 24 | The label of a picture, see below |
+| 28 | The label of a picture, see below |
 | … | The picture, at most 16 MiB, until the stream ends |
 
 | Bytes of the label | Content |
@@ -99,13 +102,18 @@ Every picture has a stream of its own, so one that got stuck does not hold up th
 | 1 | 1, for a picture |
 | 1 | Format: 1 is H.264, 2 is HEVC, both with start codes. 3 is AV1 as a row of open bitstream units |
 | 1 | Layer |
-| 1 | 1 if it does not build on any other picture, otherwise 0 |
+| 1 | 1 if it does not build on any other picture, plus 2 if it is kept, plus 4 if it is spare |
 | 4 | Number of the show |
 | 4 | Number of the picture in its layer |
 | 8 | Microseconds since the show began |
 | 2 + 2 | Width and height |
+| 4 | Number of the picture on which it builds, or its own if there is none. Versions before 0.7.0 leave this out and always build on the one with the number before |
 
-A picture builds on the one with the number before in the same layer. The sender decides which layer somebody gets, and going to another one begins with a picture that stands alone. When there is one, everything before it is pointless: streams that are still on their way are reset. A client that has missed something and cannot go on sends `Refresh`.
+The sender decides which layer somebody gets, and going to another one begins with a picture that stands alone. When there is one, everything before it is pointless: streams that are still on their way are reset.
+
+A picture usually builds on the last one before it in the same layer that is not spare. No other picture builds on a spare one, so whoever has no room for it does not get it, and has no trouble with the next one. Versions before 0.7.0 always get all of them, because they expect every number.
+
+Some are kept, which means that the encoder remembers them for a while, at most three at a time. A client that has missed something names those of them that it still has, at most eight, with `Repair`. The show then goes on with a picture that builds on one of these. Everybody who has that one can use it, no matter what is missing in between, and nothing that comes later builds on anything else from before. If a client has none of them, it sends `Refresh` and gets a picture that stands alone. So does everybody else with a version before 0.7.0.
 
 The sound of a show consists of datagrams like those of a voice, in two channels and with 20 ms each:
 
@@ -117,6 +125,45 @@ The sound of a show consists of datagrams like those of a voice, in two channels
 
 Versions before 0.3.0 skip all of this. They can still talk to people who show something.
 
+### Pieces
+
+The line of a home can send a show to two or three people at once. When more of them watch it, they have handed it to each other since version 0.7.0. [The architecture](architecture.md#when-one-line-is-not-enough) says how that is decided. Every picture is cut then:
+
+| Part | Where it goes |
+|---|---|
+| Its beginning, if the others cannot hand on everything | Straight to everybody |
+| The rest, in up to 31 pieces | Every piece to somebody else, who hands it to all others |
+| A spare piece: all of these laid over each other with XOR, as if the shorter ones ended with zeros | The same. It can take the place of any other piece, so one of them may get lost |
+
+Every part has a stream of its own like a whole picture. Numbers in the label are little-endian:
+
+| Bytes of the label | Content |
+|---|---|
+| 1 | 2, for a part of a picture |
+| 1 | 1 if whoever gets it hands it on, otherwise 0 |
+| 8 | The beginning of the ID of whoever shows it |
+| 4 | Bytes of the whole picture |
+| 4 | Bytes at its beginning that go straight to everybody |
+| 1 | Number of pieces, without the spare one |
+| 1 | Which piece it is, counted from 0. The number after the last one is the spare piece, and 255 is the beginning |
+| 4 | Where it begins in the picture, 0 for the spare piece |
+| 28 | The label of the picture |
+| 64 | The signature of whoever shows it, for everything that is handed on |
+
+The signature belongs to a BLAKE3 hash with the context `lanlah 2026 piece of a picture`. It covers the ID of the conversation, the time since when the show goes on (8 bytes), the label from the third byte up to the signature, and the content. So nobody can change what they hand on, and nothing can be used for another show.
+
+**Who hands on what.** Three messages are enough for that:
+
+| Message | Meaning |
+|---|---|
+| `Circle` | Whoever shows something tells those who can put pieces together about each other: the beginnings of their IDs, how many of them get pieces, and whether more would be of use. Those at the beginning of the list get pieces. The others get whole pictures, because somebody has no connection to them. An empty list means that nobody needs help any more |
+| `Help` | Everybody on the list answers how much they can send, and how every way to the others is doing: what it can carry, and how much has been waiting for how long. They say that about twenty times a second while pieces arrive. Whoever does not say anything gets none, for instance because the user does not want to help |
+| `Miss` | A picture is still not complete although eight later ones are. It names the pieces, and they take another way |
+
+Only what comes from whoever shows it is handed on, and only to people in the same voice.
+
+**How much a line can carry** is measured before anything depends on it. Whoever wants to know sends a little to several people at the same moment, in streams with a label that is a single 0. Whoever gets that reads it and forgets it. How long it takes until all of it was acknowledged says how fast it has left.
+
 ## Files
 
 A message only names what was sent with it: the BLAKE3 hash of the content, name, size, and what kind of thing it is. Whoever wants to have it asks for it.
@@ -125,7 +172,7 @@ A message only names what was sent with it: the BLAKE3 hash of the content, name
 
 **Folders** are known by the hash of their listing. It names everything inside, with sizes and the hashes of all parts, and the parts are counted through all files.
 
-**Who has what.** Whoever needs something tells everybody in the conversation with `Seek`, which names messages and positions. So does whoever only wants to see how it gets around, even if they have all of it. Whoever has some of it answers with `Holds`: everything, or rows of parts. Those who are still getting it themselves say so again whenever they have more, up to twice a second.
+**Who has what.** Whoever needs something tells everybody in the conversation with `Seek`, which names messages and positions. So does whoever only wants to see how it gets around, even if they have all of it. Whoever has some of it answers with `Holds`: everything, or rows of parts. Those who are still getting it themselves say so again whenever they have more, up to twice a second. Whoever only wants some files of a folder has rows of parts like that for as long as they like.
 
 **Asking.** Every question has a QUIC stream of its own. The answer comes back in the same one:
 
@@ -238,7 +285,7 @@ A rule says what members do unless they decide otherwise on their own computer. 
 
 ## What is forgotten
 
-Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its earlier versions. Others learn of both with `Gone`. A file goes together with the last message it belongs to.
+Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its other versions, whatever arrives first. Whoever never had the message itself, and only knows that it was deleted, removes what was changed about it just the same. Others learn of all of that with `Gone`. A file goes together with the last message it belongs to.
 
 ## Limits
 

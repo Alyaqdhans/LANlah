@@ -1,0 +1,14 @@
+/**
+ * What a browser may load: nothing from anywhere else. The page says so to its visitors, and
+ * with this the browser makes sure of it.
+ */
+export const POLICY = [
+    "default-src 'self'",
+    // The theme is put on before anything is drawn, and the search is written in WebAssembly.
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+].join('; ');

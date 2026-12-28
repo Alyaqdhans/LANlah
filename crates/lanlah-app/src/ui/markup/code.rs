@@ -236,6 +236,21 @@ const LANGUAGES: &[Language] = &[
     },
 ];
 
+/// Other names that people write next to a fence. There are no colours for most of them.
+const OTHERS: &str = "ada ahk asciidoc asm autohotkey awk bibtex clj clojure cmake cobol \
+                      coffeescript csv delphi diff erl erlang f# fortran fs fsharp gcode gdscript \
+                      graphql hcl http jinja jl jq julia latex lisp log matlab mermaid nasm nginx \
+                      nim objc objectivec ocaml octave pascal patch perl pl plain plaintext prolog \
+                      proto protobuf r racket regex ron rst sass scheme sol solidity tcl terraform \
+                      tex text tf tsv txt typst vb vba vbnet verilog vhdl vim wasm wat zig";
+
+/// Whether this names a language, and is not the beginning of the code itself.
+pub(super) fn is_language(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let mut known = LANGUAGES.iter().flat_map(|language| language.names);
+    known.any(|known| *known == name) || OTHERS.split(' ').any(|known| known == name)
+}
+
 /// Cuts code into pieces that are written differently.
 pub(super) fn highlight(code: &str, language: &str) -> Vec<Span> {
     let name = language.to_ascii_lowercase();

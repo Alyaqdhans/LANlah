@@ -10,10 +10,10 @@
 
 mod discovery;
 mod flow;
+mod line;
 mod link;
 mod mesh;
 mod networks;
-mod precision;
 mod question;
 mod record;
 mod tailscale;
@@ -30,8 +30,10 @@ use lanlah_wire::control::Control;
 use lanlah_wire::id::PeerId;
 
 pub use crate::flow::{
-    Backlog, Cut, Director, Ear, Hearing, LAYERS, LOOK, Parcel, Place, STEPS, View, conduct, need,
+    Backlog, Cut, Deal, Director, Ear, Fresh, Hearing, LAYERS, LOOK, Parcel, Part, Place, Probe,
+    REMAINS, Reach, STEPS, Seat, Stuck, Upload, View, Waste, conduct, need,
 };
+pub use crate::line::{Line, measure};
 pub use crate::link::{Farewell, Link, Quality};
 pub use crate::mesh::Mesh;
 pub use crate::networks::{Network, NetworkKind, attached, kind_towards};

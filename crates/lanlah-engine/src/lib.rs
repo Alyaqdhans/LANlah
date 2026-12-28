@@ -12,6 +12,7 @@ mod clocks;
 mod command;
 mod depot;
 mod event;
+mod farewell;
 mod files;
 mod luggage;
 mod paths;
@@ -31,15 +32,17 @@ use std::time::Duration;
 
 use lanlah_audio::AudioError;
 use lanlah_net::{Mesh, NetError};
+use lanlah_punctual::Turn;
 use lanlah_store::Store;
 use lanlah_wire::clock::Clock;
 use lanlah_wire::identity::IdentityError;
+use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc;
 
 pub use lanlah_audio::{
     Device, Devices, Effort, Hardware, Level, Reception, Shape, Side, Trouble, babble,
 };
-pub use lanlah_files::{clean_name, free_path};
+pub use lanlah_files::{PartSet, Places, clean_name, free_path};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
 pub use lanlah_seal::{Password, SealError};
@@ -56,16 +59,18 @@ pub use lanlah_wire as wire;
 
 pub use crate::archive::Archive;
 pub use crate::backlog::{Giver, Progress};
-pub use crate::command::{Command, Part};
+pub use crate::command::{Command, Part, Pick};
 pub use crate::depot::{FileTrouble, Way};
+pub use crate::event::Stored;
 pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
-pub use crate::event::{Handover, Insight, Notice, Partner, Person, Ready, Stored};
+pub use crate::event::{Handover, Inside, Insight, Notice, Partner, Person, Portion, Ready};
+pub use crate::farewell::remove_everything;
 pub use crate::files::{Lock, load_settings};
 pub use crate::luggage::{Guest, LuggageError, move_in, turn_away, unpack, welcome};
 pub use crate::paths::Paths;
 pub use crate::route::Serving;
 pub use crate::settings::Settings;
-pub use crate::shows::{Bell, Shows};
+pub use crate::shows::{Bell, Flow, Passing, Share, Shows};
 pub use crate::voice::Voices;
 
 use crate::clocks::Clocks;
@@ -114,6 +119,22 @@ pub struct Surroundings {
     pub clock: Clock,
     /// Which version it says it is, if that is not the truth.
     pub version: Option<&'static str>,
+    /// How much later it hears what has become of a file, as on a slow computer.
+    #[cfg(test)]
+    pub(crate) lag: Duration,
+}
+
+/// Everything that waits for the network happens in here. While somebody talks, shows or watches
+/// something, it goes before other programs, or voices would be late next to a game that needs the
+/// whole processor.
+fn runtime() -> io::Result<Runtime> {
+    Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("lanlah-net")
+        // Only those that send and receive hear of that. Others do work that takes a while.
+        .on_thread_unpark(Turn::follow)
+        .enable_all()
+        .build()
 }
 
 /// A running client.
@@ -148,12 +169,14 @@ impl Engine {
         settings: Settings,
         surroundings: Surroundings,
     ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), StartError> {
-        let identity = files::load_identity(&paths.identity())?;
+        let identity = Arc::new(files::load_identity(&paths.identity())?);
         let Surroundings {
             hardware,
             bell,
             clock,
             version,
+            #[cfg(test)]
+            lag,
         } = surroundings;
         let mut store = Store::open(&paths.history(), identity.peer())?;
         store.set_clock(clock.clone());
@@ -161,11 +184,7 @@ impl Engine {
         let people = store.peers()?;
         let config = actor::mesh_config(&settings, &store, &people)?;
 
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("lanlah-net")
-            .enable_all()
-            .build()?;
+        let runtime = runtime()?;
         let (mesh, arrivals) = {
             let _entered = runtime.enter();
             Mesh::start(&identity, config)?
@@ -177,8 +196,18 @@ impl Engine {
         let voices = Switchboard::new(me, &settings, hardware, clock.clone(), events.clone())?;
         let (stage, cues) = mpsc::unbounded_channel();
         let audio = Arc::clone(voices.audio());
-        let theatre = Theatre::new(events.clone(), stage, bell, audio, &settings.show);
+        let theatre = Theatre::new(
+            Arc::clone(&identity),
+            events.clone(),
+            stage,
+            bell,
+            audio,
+            mesh.line(),
+            &settings,
+        );
         let (clerks, reports) = mpsc::unbounded_channel();
+        #[cfg(test)]
+        let reports = tests::later(reports, lag, &runtime);
         let rack = Rack::new(paths.files());
         let depot = Depot::new(rack, &settings.files, clerks);
         let actor = actor::Actor::new(

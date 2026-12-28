@@ -1,0 +1,11 @@
+# What was copied, from where, and which files of it are needed. `scripts/vendor.py` reads this.
+
+[fontdb]
+version = "0.23.0"
+sha256 = "457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905"
+files = ["Cargo.toml", "LICENSE", "README.md", "src"]
+
+[wgpu-hal]
+version = "27.0.4"
+sha256 = "5b21cb61c57ee198bc4aff71aeadff4cbb80b927beb912506af9c780d64313ce"
+files = ["Cargo.toml", "LICENSE.APACHE", "LICENSE.MIT", "README.md", "build.rs", "src"]

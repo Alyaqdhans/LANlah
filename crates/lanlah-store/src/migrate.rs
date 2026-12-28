@@ -4,6 +4,7 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Body, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, params};
 
+use crate::log::kind;
 use crate::{Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert};
 
 /// A private conversation: its identifier, the other person, and since when it exists.
@@ -12,24 +13,52 @@ type Direct = ([u8; 16], [u8; 32], i64);
 /// whether it is muted or hidden, and what they have cleared.
 type Own = ([u8; 16], i64, bool, bool, i64);
 
-/// What version 0.6.0 also wants to know: tables and columns.
-const NEW: [(&str, &str, &str); 4] = [
+/// What versions after 0.5.0 also want to know: tables and columns.
+const NEW: [(&str, &str, &str); 7] = [
+    // 0.6.0
     ("op", "arrived", "INTEGER"),
     ("op", "via", "INTEGER"),
     ("conversation", "claimed", "INTEGER"),
     ("upkeep", "is_shared", "INTEGER NOT NULL DEFAULT 0"),
+    // 0.7.0
+    ("content", "picked", "BLOB"),
+    ("content", "picked_size", "INTEGER"),
+    ("content", "is_settled", "INTEGER NOT NULL DEFAULT 0"),
 ];
 
-/// Adds what version 0.6.0 also wants to know. Earlier ones do not look at it, so they can
+/// Adds what later versions also want to know. Earlier ones do not look at it, so they can
 /// still use the database.
-pub(crate) fn add_columns(db: &Connection) -> Result<()> {
+pub(crate) fn add_columns(db: &mut Connection) -> Result<()> {
+    let tx = db.transaction()?;
+    let mut is_older = false;
     for (table, column, kind) in NEW {
-        let is_there = db
+        let is_there = tx
             .prepare("SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2")?
             .exists([table, column])?;
         if !is_there {
-            db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+            tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+            is_older = true;
         }
+    }
+    if is_older {
+        forget_leftovers(&tx)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Versions before 0.7.0 could keep something that a message had said although it was
+/// deleted, see [`apply::forget_versions`].
+fn forget_leftovers(db: &Connection) -> Result<()> {
+    let changed: Vec<(i64, [u8; 16])> = db
+        .prepare(
+            "SELECT DISTINCT conversation, target FROM op
+             WHERE target IS NOT NULL AND kind = ?1 AND signature <> x''",
+        )?
+        .query_map([kind::EDIT], |row| row.try_into())?
+        .collect::<Result<_, _>>()?;
+    for (conversation, message) in changed {
+        apply::forget_versions(db, conversation, OpId::from_bytes(message))?;
     }
     Ok(())
 }

@@ -1,11 +1,17 @@
 //! The fonts everything is written with.
 //!
 //! They are part of the application, so that it looks the same everywhere. Only
-//! scripts they do not cover come from the fonts of the system.
+//! scripts they do not cover come from the fonts of the system. Those are hundreds of
+//! files, which take longer than everything else at the start when they were not read for a
+//! while. So nobody touches them before the first letter that needs them.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Once, OnceLock, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use emojis::{Emoji, EmojiVersion};
 use iced::advanced::graphics::text::cosmic_text::fontdb::{Database, Source};
@@ -13,9 +19,10 @@ use iced::advanced::graphics::text::cosmic_text::{
     Attrs, Buffer, CacheKeyFlags, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping,
     Style,
 };
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use unicode_script::Script;
 
-use super::shaped::with_fonts;
+use super::shaped::{with_fonts, with_raw_fonts};
 
 const FILES: [&[u8]; 13] = [
     include_bytes!("../../../../assets/fonts/LANlahSans-Regular.ttf"),
@@ -40,10 +47,29 @@ pub(super) const EMOJI: &str = "LANlah Emoji";
 pub(super) const EMBLEM: &str = "LANlah Emblem";
 /// The newest emoji that are in there.
 const NEWEST: EmojiVersion = EmojiVersion::new(17, 0);
+/// How long a text without some of its letters is not shown at all, because they are about
+/// to come. After that, it is better to read the rest.
+const PATIENCE: Duration = Duration::from_millis(500);
+
+/// Nobody has needed the fonts of the system so far.
+const UNREAD: u8 = 0;
+/// They are being read.
+const COMING: u8 = 1;
+/// That takes long.
+const LATE: u8 = 2;
+/// They are there, or there are none.
+const THERE: u8 = 3;
+
+/// How far the fonts of the system are.
+static SYSTEM: AtomicU8 = AtomicU8::new(UNREAD);
+/// Who hears about that.
+static LISTENER: OnceLock<UnboundedSender<()>> = OnceLock::new();
 
 /// Makes the fonts available. Call it before any text is shown.
 pub(crate) fn install() {
-    with_fonts(|fonts| {
+    static ONCE: Once = Once::new();
+
+    let work = |fonts: &mut FontSystem| {
         let nothing = FontSystem::new_with_locale_and_db(String::new(), Database::new());
         let (locale, mut known) = std::mem::replace(fonts, nothing).into_locale_and_db();
         for file in FILES {
@@ -51,7 +77,104 @@ pub(crate) fn install() {
         }
         let fallback = OwnFirst::new();
         *fonts = FontSystem::new_with_locale_and_db_and_fallback(locale, known, fallback);
-    });
+    };
+    ONCE.call_once(|| with_raw_fonts(work));
+}
+
+/// Hears whenever texts look different, because the fonts of the system are there or because
+/// they take too long.
+pub(crate) fn news() -> UnboundedReceiver<()> {
+    let (tell, list) = unbounded_channel();
+    drop(LISTENER.set(tell));
+    list
+}
+
+/// Whether the fonts of the system are there as well. Everything that was shaped before has
+/// to be shaped again.
+pub(super) fn are_complete() -> bool {
+    SYSTEM.load(Ordering::Acquire) == THERE
+}
+
+/// Whether a text has all of its letters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Coverage {
+    is_partial: bool,
+}
+
+impl Coverage {
+    /// Looks through a text that was just shaped. If it needs the fonts of the system, they
+    /// are read now.
+    pub(super) fn of(buffer: &Buffer) -> Self {
+        if are_complete() {
+            return Self::default();
+        }
+        let mut glyphs = buffer.layout_runs().flat_map(|run| run.glyphs);
+        let is_partial = glyphs.any(|glyph| glyph.glyph_id == 0 && glyph.w > 0.0);
+        if is_partial {
+            read();
+        }
+        Self { is_partial }
+    }
+
+    /// Whether the text can be shown, or whether its letters come in a moment.
+    pub(super) fn is_enough(self) -> bool {
+        !self.is_partial || SYSTEM.load(Ordering::Relaxed) >= LATE
+    }
+}
+
+/// Reads the fonts of the system in the background, unless somebody has done that already.
+fn read() {
+    let first = SYSTEM.compare_exchange(UNREAD, COMING, Ordering::Relaxed, Ordering::Relaxed);
+    if first.is_err() {
+        return;
+    }
+    if let Err(error) = thread::Builder::new().name("fonts".to_owned()).spawn(add) {
+        tracing::warn!(%error, "the fonts of the system cannot be read");
+        tell(THERE);
+    }
+}
+
+/// Adds the fonts of the system to ours, and says when that takes too long.
+fn add() {
+    let (send, receive) = mpsc::channel();
+    let read = move || {
+        let begin = Instant::now();
+        let mut system = Database::new();
+        system.load_system_fonts_now();
+        let (faces, took) = (system.len(), begin.elapsed());
+        tracing::info!(faces, ?took, "read the fonts of the system");
+        // The other side waits for nothing else.
+        let _ = send.send(system);
+    };
+    let reader = thread::Builder::new().name("font files".to_owned());
+    if let Err(error) = reader.spawn(read) {
+        tracing::warn!(%error, "the fonts of the system cannot be read");
+    }
+    let system = match receive.recv_timeout(PATIENCE) {
+        Err(RecvTimeoutError::Timeout) => {
+            tell(LATE);
+            receive.recv().ok()
+        }
+        system => system.ok(),
+    };
+    if let Some(system) = system {
+        with_fonts(|fonts| {
+            let known = fonts.db_mut();
+            for face in system.faces() {
+                known.push_face_info(face.clone());
+            }
+        });
+    }
+    tell(THERE);
+}
+
+/// Says how far the fonts of the system are now.
+fn tell(state: u8) {
+    SYSTEM.store(state, Ordering::Release);
+    if let Some(listener) = LISTENER.get() {
+        // Nobody looks at texts any more.
+        let _ = listener.send(());
+    }
 }
 
 /// Whether everything in a text has italic letters of its own. The other scripts have none,
@@ -166,6 +289,44 @@ mod tests {
                 })
                 .collect()
         })
+    }
+
+    /// How a text of these letters is covered.
+    fn coverage(text: &str) -> Coverage {
+        let buffer = with_fonts(|fonts| {
+            let mut buffer = Buffer::new(fonts, Metrics::new(14.0, 20.0));
+            let attrs = Attrs::new().family(Family::Name(SANS));
+            buffer.set_text(fonts, text, &attrs, Shaping::Advanced, None);
+            buffer.shape_until_scroll(fonts, false);
+            buffer
+        });
+        Coverage::of(&buffer)
+    }
+
+    #[test]
+    fn fonts_of_the_system_are_read_for_letters_that_are_missing() {
+        install();
+        let ours = coverage("Hello Мария, أهلًا يا سالم 👋🏽 → 12 %\u{2060}\u{200d}\n\tnew");
+        assert!(!ours.is_partial);
+        // Nobody else has needed them so far, unless another test was faster.
+        let ours = with_fonts(|fonts| fonts.db().len());
+        let chinese = "你好";
+        let begin = Instant::now();
+        if coverage(chinese).is_partial {
+            while !are_complete() {
+                assert!(begin.elapsed() < Duration::from_secs(60), "nothing comes");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        // Once everything is there, nothing is worth waiting for.
+        assert!(coverage(chinese).is_enough());
+        let everything = with_fonts(|fonts| fonts.db().len());
+        println!("{ours} of our own, {everything} together");
+        assert!(everything >= ours);
+        if cfg!(windows) {
+            let fonts = drawn_with(SANS, chinese);
+            assert!(fonts.iter().all(Option::is_some), "{fonts:?}");
+        }
     }
 
     #[test]

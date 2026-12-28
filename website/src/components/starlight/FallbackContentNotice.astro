@@ -1,0 +1,7 @@
+---
+/** Says why a page is in another language than the rest. */
+---
+
+<p class="notice" lang={Astro.locals.starlightRoute.lang} dir={Astro.locals.starlightRoute.dir}>
+    {Astro.locals.t('i18n.untranslatedContent')}
+</p>

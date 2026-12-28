@@ -1246,9 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "fontdb"
-version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905"
+version = "0.23.0+lanlah"
 dependencies = [
  "fontconfig-parser",
  "log",
@@ -2238,10 +2236,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-app"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "arboard",
+ "blake3",
  "emojis",
  "iced",
  "iced_wgpu",
@@ -2268,13 +2267,14 @@ dependencies = [
  "unicode-script",
  "unicode-segmentation",
  "ureq",
+ "windows 0.101.0",
  "windows-sys 0.101.0",
  "winresource",
 ]
 
 [[package]]
 name = "lanlah-audio"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2282,6 +2282,7 @@ dependencies = [
  "dispatch2",
  "lanlah-hush",
  "lanlah-keys",
+ "lanlah-punctual",
  "lanlah-shield",
  "libc",
  "neteq",
@@ -2301,12 +2302,11 @@ dependencies = [
  "tracing",
  "windows 0.101.0",
  "windows-core 0.101.0",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "lanlah-desktop"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -2334,7 +2334,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-engine"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "directories",
@@ -2344,6 +2344,7 @@ dependencies = [
  "lanlah-keys",
  "lanlah-net",
  "lanlah-pictures",
+ "lanlah-punctual",
  "lanlah-seal",
  "lanlah-store",
  "lanlah-video",
@@ -2364,9 +2365,10 @@ dependencies = [
 
 [[package]]
 name = "lanlah-files"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
+ "lanlah-punctual",
  "lanlah-wire",
  "libc",
  "postcard",
@@ -2380,14 +2382,14 @@ dependencies = [
 
 [[package]]
 name = "lanlah-hush"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "realfft",
 ]
 
 [[package]]
 name = "lanlah-keys"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "futures-util",
  "serde",
@@ -2402,11 +2404,13 @@ dependencies = [
 
 [[package]]
 name = "lanlah-net"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "bytes",
  "if-addrs",
+ "lanlah-punctual",
  "lanlah-wire",
+ "proptest",
  "quinn",
  "quinn-proto",
  "rustls",
@@ -2416,12 +2420,11 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "tracing",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
 name = "lanlah-pictures"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "avif-parse",
  "fast_image_resize",
@@ -2440,8 +2443,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lanlah-punctual"
+version = "0.7.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "tracing",
+ "windows-sys 0.101.0",
+ "zbus",
+]
+
+[[package]]
 name = "lanlah-seal"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "data-encoding",
@@ -2454,11 +2468,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-shield"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "lanlah-store"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "lanlah-wire",
  "postcard",
@@ -2473,12 +2487,13 @@ dependencies = [
 
 [[package]]
 name = "lanlah-video"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
  "dispatch2",
  "futures-util",
+ "lanlah-punctual",
  "lanlah-shield",
  "libaom-sys",
  "libc",
@@ -2504,7 +2519,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-wire"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "blake3",
@@ -5862,9 +5877,7 @@ dependencies = [
 
 [[package]]
 name = "wgpu-hal"
-version = "27.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b21cb61c57ee198bc4aff71aeadff4cbb80b927beb912506af9c780d64313ce"
+version = "27.0.4+lanlah"
 dependencies = [
  "android_system_properties",
  "arrayvec",

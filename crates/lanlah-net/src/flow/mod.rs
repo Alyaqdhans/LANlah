@@ -18,23 +18,33 @@ use quinn::{AckFrequencyConfig, IdleTimeout, TransportConfig, VarInt};
 
 mod conductor;
 mod courier;
+mod crew;
 mod director;
 mod meter;
+mod pacer;
 mod pilot;
+mod place;
+mod probe;
 #[cfg(test)]
 mod sim;
 mod steady;
 #[cfg(test)]
 mod tests;
+mod upload;
 
 pub use conductor::{Ear, Hearing, LOOK, STEPS, conduct};
 pub use courier::{Backlog, Parcel};
 pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Turn};
-pub use director::{Cut, Director, LAYERS, Place};
+pub use crew::{Deal, Reach, Stuck};
+pub use director::{Cut, Director, LAYERS, Part, Seat};
 pub(crate) use meter::Meter;
+pub(crate) use pacer::{LEAN, Pacer};
 pub(crate) use pilot::Pilot;
 pub use pilot::View;
+pub use place::{Fresh, Place, REMAINS, Waste};
+pub use probe::Probe;
 pub(crate) use steady::{Gauge, SteadyConfig, Urgency};
+pub use upload::Upload;
 
 /// Bytes around a packet of a sound: what IP, UDP, QUIC and LANlah need to place it.
 const AROUND: f64 = 68.0;

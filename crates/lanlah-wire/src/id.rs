@@ -91,7 +91,20 @@ identifier!(
     32
 );
 
+identifier!(
+    /// The beginning of a [`PeerId`]. That is enough to tell those apart who take part in the
+    /// same thing, and takes less room.
+    Stub,
+    8
+);
+
 impl PeerId {
+    /// The beginning of it.
+    #[must_use]
+    pub fn stub(&self) -> Stub {
+        Stub(std::array::from_fn(|place| self.0[place]))
+    }
+
     /// A short, human-comparable form such as `k3fa-9q2m`.
     ///
     /// It is meant for telling two people with the same name apart, not for

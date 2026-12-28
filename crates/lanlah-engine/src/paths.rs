@@ -85,6 +85,18 @@ impl Paths {
         self.data.join("running.lock")
     }
 
+    /// What is remembered about the window.
+    #[must_use]
+    pub fn window(&self) -> PathBuf {
+        self.data.join("window.toml")
+    }
+
+    /// The icon that notifications have.
+    #[must_use]
+    pub fn icon(&self) -> PathBuf {
+        self.data.join("icon.png")
+    }
+
     /// The folder for log files.
     #[must_use]
     pub fn logs(&self) -> PathBuf {

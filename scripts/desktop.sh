@@ -15,8 +15,11 @@ if [ -z "${LANLAH_DESKTOP:-}" ]; then
     export LANLAH_DESKTOP XDG_RUNTIME_DIR="$LANLAH_DESKTOP/run" XDG_STATE_HOME="$LANLAH_DESKTOP"
     mkdir -m 700 "$XDG_RUNTIME_DIR"
     unset WAYLAND_DISPLAY XDG_SESSION_TYPE PULSE_SERVER
-    dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1600x1000x24" \
-        "$0" "$@"
+    # The screen would start over whenever the last program leaves it, and turn away whoever
+    # comes in that moment. A driver of a graphics card is such a guest: it looks at the
+    # screen and leaves again, just before LANlah comes for its window.
+    screen="-screen 0 1600x1000x24 -noreset"
+    dbus-run-session -- xvfb-run --auto-servernum --server-args="$screen" "$0" "$@"
     exit
 fi
 

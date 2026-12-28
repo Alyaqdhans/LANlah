@@ -6,13 +6,15 @@
 
 A company of simulated people joins in, so there is somebody to talk to. The walk
 fails when the application does or warns about something, when it does not find
-everybody, when the window is drawn although nothing happens, and when a picture is
-empty or shows the same as an earlier one, which means that a click missed. It runs
-on every change, on Windows, macOS and Linux.
+everybody, when the window is drawn although nothing happens, when a letter is not in
+the fonts that come with LANlah, and when a picture is empty or shows the same as an
+earlier one, which means that a click missed. It runs on every change, on Windows,
+macOS and Linux.
 `pictures.py` uses it for the pictures of the documentation.
 """
 
 import argparse
+import os
 import re
 import shutil
 import struct
@@ -26,13 +28,17 @@ from pathlib import Path
 
 # Small enough for every screen the walk takes place on.
 WIDTH, HEIGHT = 1000, 640
-# Orders arrive faster than events of a real person, and the screen of a test
-# computer is not a real one.
+# Several orders are carried out for the same picture, which looks like a window that never
+# comes to rest. And the screen of a test computer is not a real one.
 EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
 # Orders have to be drawn as well.
 MOST_AT_REST = 8
 # Without a driver for a graphics adapter, there is only one window on Windows.
 MAKESHIFT = r"kind: Software, backends: \[Direct3D\]"
+# Nothing there encodes pictures either, so the processor does.
+HELPLESS = "the graphics adapter does not encode"
+# The computers of GitHub are shared. Now and then they are too busy to remove every noise.
+BUSY = "removing everything takes too long"
 # Seconds after which the application must be stuck.
 PATIENCE = 420
 # Something to send that is there everywhere.
@@ -228,6 +234,15 @@ def tour(walk, texts):
         # Looking for graphics adapters takes a while.
         walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
+        if page == "storage":
+            # Nobody says yes to that here.
+            walk.scroll(700, 400, -80)
+            walk.wait(700)
+            walk.click(-45, -203)
+            walk.wait()
+            walk.picture("leaving-for-good")
+            walk.key("Escape")
+            walk.wait()
     # Once the line has arrived, nothing happens here, so nothing may be drawn.
     walk.wait(1000)
     walk.say("count")
@@ -263,6 +278,7 @@ def tour(walk, texts):
     walk.scroll(700, 300, 11)
     walk.picture("plan-above")
     files(walk)
+    inside(walk)
     walk.type("📞")
     walk.key("Enter")
     walk.wait(2000)
@@ -326,6 +342,14 @@ def tour(walk, texts):
     walk.click(370, 190)
     walk.wait(1500)
     walk.picture("showing")
+    # By now, those who watch hand it to each other.
+    walk.wait(3000)
+    # It stands next to a few words that are longer in Arabic.
+    walk.click(928 if walk.is_mirrored else 868, 108)
+    walk.wait(1500)
+    walk.picture("handed-on")
+    walk.key("Escape")
+    walk.wait()
     walk.click(252, -102)
     walk.wait(700)
     walk.click(278, -42)
@@ -352,7 +376,9 @@ def files(walk):
     # The others send a few files, a folder and a film.
     walk.type("📎")
     walk.key("Enter")
-    walk.wait(5000)
+    # Some systems look into every new file, which can take a while for a film.
+    walk.say("file 60000 harbour trailer.mp4")
+    walk.wait(2500)
     walk.hover(-5, 200)
     walk.picture("files")
     # The film is only fetched if somebody wants it.
@@ -393,6 +419,42 @@ def files(walk):
     walk.picture("closer")
     walk.key("Escape")
     walk.wait(500)
+
+
+def inside(walk):
+    """Some files out of a folder."""
+    walk.type("📁")
+    walk.key("Enter")
+    walk.say("file 60000 summer festival")
+    walk.wait(1500)
+    walk.click(527, -118)
+    walk.wait(900)
+    walk.hover(-5, 200)
+    walk.picture("inside")
+    # A folder in another one, and a single file.
+    walk.click(480, 306)
+    walk.click(950, 340)
+    walk.click(500, 476)
+    walk.hover(-5, 200)
+    walk.picture("picked")
+    walk.type("fire")
+    walk.wait()
+    walk.picture("found-inside")
+    walk.click(930, -36)
+    walk.say("here 60000 summer festival")
+    walk.wait(900)
+    walk.hover(-5, 200)
+    walk.picture("some-of-it")
+    # What is here can be opened, and there is more to choose.
+    walk.click(450, -118)
+    walk.wait(900)
+    walk.click(480, 306)
+    walk.click(500, 340)
+    walk.menu(560, 374)
+    walk.picture("file-inside")
+    walk.key("Escape")
+    walk.key("Escape")
+    walk.wait()
 
 
 def read_ppm(path):
@@ -440,9 +502,10 @@ def arguments(description):
     return parser
 
 
-def go(walk, options, language, theme, has_name=True, leaves_after=None):
-    """Takes a walk. The others leave after a while if told to. Returns what the
-    application wrote, how it ended and how long it took."""
+def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=0):
+    """Takes a walk. The others leave after a while if told to, and only so many megabits
+    per second leave the application. Returns what it wrote, how it ended and how long it
+    took."""
     pictures = options.pictures.resolve()
     pictures.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="lanlah-tour-"))
@@ -455,7 +518,7 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None):
         (data / "settings.toml").write_text("\n".join([
             "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
             "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
-            "[network]", ignored, options.settings, ""]), "utf-8")
+            "[network]", ignored, f"upload = {upload}", options.settings, ""]), "utf-8")
         started = time.monotonic()
         command = [options.lanlah.resolve(), "--data", data]
         try:
@@ -483,7 +546,9 @@ def main():
     pictures = options.pictures.resolve()
     walk = Walk(options.language == "arabic", options.size)
     tour(walk, TEXTS[options.language])
-    log, application, took = go(walk, options, options.language, options.theme, has_name=False)
+    # That is not enough to send a show to four people, so they have to help.
+    log, application, took = go(walk, options, options.language, options.theme, has_name=False,
+                                upload=10)
 
     problems = []
     if application.returncode != 0:
@@ -491,8 +556,15 @@ def main():
     met = len(set(re.findall(r"connected peer=(\S+)", log)))
     if met < 4:
         problems.append(f"only {met} of 4 people were found")
+    expected = [EXPECTED]
+    if re.search(MAKESHIFT, log):
+        expected.append(HELPLESS)
+    if "CI" in os.environ:
+        expected.append(BUSY)
     problems += [line for line in log.splitlines() if re.search(r"^\S+ +(WARN|ERROR) ", line)
-                 and not re.search(EXPECTED, line)]
+                 and not re.search("|".join(expected), line)]
+    if "read the fonts of the system" in log:
+        problems.append("something has letters that are not in our own fonts")
     drawn = [int(count) for count in re.findall(r"drawn since the last time pictures=(\d+)", log)]
     if not drawn or drawn[-1] > MOST_AT_REST:
         problems.append(f"the window was drawn {drawn[-1:]} times while nothing happened")

@@ -161,6 +161,12 @@ pub(crate) fn unfinished(path: &Path) -> PathBuf {
     name.into()
 }
 
+/// Whether something looks like a file that has not arrived completely.
+pub(crate) fn is_unfinished(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ending| ending == &UNFINISHED[1..])
+}
+
 /// A path in `folder` where nothing is yet, with this name or one that is almost the same.
 #[must_use]
 pub fn free_path(folder: &Path, name: &str, is_folder: bool) -> PathBuf {
@@ -222,10 +228,25 @@ impl Names {
     }
 
     /// Where a file is.
-    pub(crate) fn file(&self, listing: &Listing, root: &Path, file: usize) -> PathBuf {
+    fn file(&self, listing: &Listing, root: &Path, file: usize) -> PathBuf {
         let known = &listing.files[file];
         let name = self.files.get(&file).unwrap_or(&known.name);
         self.folder(listing, root, known.folder).join(name)
+    }
+
+    /// The same for something that may be a single file, which is where `root` says.
+    pub(crate) fn path(
+        &self,
+        listing: &Listing,
+        root: &Path,
+        is_folder: bool,
+        file: usize,
+    ) -> PathBuf {
+        if is_folder {
+            self.file(listing, root, file)
+        } else {
+            root.to_owned()
+        }
     }
 }
 

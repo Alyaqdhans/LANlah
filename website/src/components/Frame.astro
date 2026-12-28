@@ -1,0 +1,69 @@
+---
+/**
+ * The window around a page: the list at the side, the line, and the next step at its end.
+ *
+ * Slots: `list` for what is in the list, `foot` for what stands on the end of the line, and the
+ * page itself.
+ */
+import Icon from './Icon.astro';
+import Line from './Line.astro';
+import Logo from './Logo.astro';
+import { address, words, type Language } from '../words';
+
+interface Props {
+    language: Language;
+    /** What the list is about, for whoever hears the page instead of seeing it. */
+    label: string;
+}
+
+const { language, label } = Astro.props;
+const say = words[language];
+---
+
+<header class="bar">
+    <a class="brand" href={address(language)} title={say.home}>
+        <Logo />
+        LANlah
+    </a>
+    <button type="button" popovertarget="menu" aria-label={say.menu}>
+        <Icon name="menu" />
+    </button>
+</header>
+<nav class="rail" id="menu" popover aria-label={label}>
+    <button
+        class="close"
+        type="button"
+        popovertarget="menu"
+        popovertargetaction="hide"
+        aria-label={say.close}
+    >
+        <Icon name="close" />
+    </button>
+    <slot name="list" />
+</nav>
+<div class="page">
+    <slot />
+</div>
+<section class="foot" aria-label={say.next}>
+    <slot name="foot" />
+</section>
+<Line />
+<script>
+    // Whatever is wider than the page can be moved with the keyboard as well.
+    const reach = () => {
+        for (const wide of document.querySelectorAll<HTMLElement>('.page :is(table, pre)')) {
+            if (wide.scrollWidth > wide.clientWidth) wide.tabIndex = 0;
+            else wide.removeAttribute('tabindex');
+        }
+    };
+    addEventListener('resize', reach);
+    reach();
+
+    // A press on something in the menu closes it.
+    const menu = document.getElementById('menu');
+    menu?.addEventListener('click', (event) => {
+        if (event.target instanceof Element && event.target.closest('a') && menu.matches(':popover-open')) {
+            menu.hidePopover();
+        }
+    });
+</script>

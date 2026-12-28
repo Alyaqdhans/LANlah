@@ -71,11 +71,17 @@
       </Directory>
     </Directory>
 
-    <!-- Takes back what LANlah has told Windows, for the user who removes it. -->
+    <!-- Takes back what LANlah has told Windows, for the user who removes it. With
+         `msiexec /x LANlah.msi REMOVEDATA=1`, everything that it has kept for them goes as
+         well. A package that nobody sees cannot ask. -->
+    <Property Id="REMOVEDATA" Secure="yes" />
     <CustomAction Id="Unregister" FileKey="Program" ExeCommand="--unregister"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="RemoveData" FileKey="Program" ExeCommand="--remove-data"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
-      <Custom Action="Unregister" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="Unregister" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT REMOVEDATA</Custom>
+      <Custom Action="RemoveData" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND REMOVEDATA</Custom>
     </InstallExecuteSequence>
 
     <Feature Id="Everything" Title="LANlah" Level="1">

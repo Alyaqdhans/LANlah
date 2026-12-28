@@ -75,6 +75,17 @@ impl Standing {
     }
 }
 
+/// What the user has picked out of a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picked {
+    /// Which files, in whatever way the owner of this database writes that down.
+    pub files: Vec<u8>,
+    /// How many bytes they have.
+    pub size: u64,
+    /// Whether all of them are here. The rest waits until the user wants more.
+    pub is_here: bool,
+}
+
 /// What is on this computer of a file or folder, or is going to be.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Holding {
@@ -91,6 +102,8 @@ pub struct Holding {
     /// What has arrived so far, in whatever way the owner of this database writes that down.
     /// Empty if that is nothing, and `None` once all of it is there.
     pub bookmark: Option<Vec<u8>>,
+    /// What the user wants to have of a folder, if that is not all of it.
+    pub picked: Option<Picked>,
     /// Whether the user wants the rest to wait.
     pub is_paused: bool,
     /// When anybody last looked at it.
@@ -98,7 +111,8 @@ pub struct Holding {
 }
 
 impl Holding {
-    const COLUMNS: &str = "content.hash, is_folder, size, place, path, bookmark, is_paused, used";
+    const COLUMNS: &str = "content.hash, is_folder, size, place, path, bookmark, is_paused, used,
+         picked, picked_size, is_settled";
 
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -110,6 +124,14 @@ impl Holding {
             bookmark: row.get(5)?,
             is_paused: row.get(6)?,
             used: Timestamp::from_raw(row.get::<_, i64>(7)? as u64),
+            picked: match row.get(8)? {
+                Some(files) => Some(Picked {
+                    files,
+                    size: row.get::<_, i64>(9)? as u64,
+                    is_here: row.get(10)?,
+                }),
+                None => None,
+            },
         })
     }
 
@@ -117,6 +139,19 @@ impl Holding {
     #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.bookmark.is_none()
+    }
+
+    /// Whether everything is there that the user wants to have of it.
+    #[must_use]
+    pub fn is_settled(&self) -> bool {
+        self.is_complete() || self.picked.as_ref().is_some_and(|picked| picked.is_here)
+    }
+
+    /// How many bytes it takes as soon as that is so.
+    #[must_use]
+    pub fn room(&self) -> u64 {
+        let picked = self.picked.as_ref();
+        picked.map_or(self.size, |picked| picked.size)
     }
 }
 
@@ -271,8 +306,9 @@ impl Store {
         self.db
             .prepare_cached(
                 "INSERT OR REPLACE INTO content
-                     (hash, is_folder, size, place, path, bookmark, is_paused, used)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                     (hash, is_folder, size, place, path, bookmark, is_paused, used,
+                      picked, picked_size, is_settled)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?
             .execute(params![
                 holding.hash.as_bytes(),
@@ -283,6 +319,9 @@ impl Store {
                 holding.bookmark,
                 holding.is_paused,
                 holding.used.as_raw() as i64,
+                holding.picked.as_ref().map(|picked| &picked.files),
+                holding.picked.as_ref().map(|picked| picked.size as i64),
+                holding.picked.as_ref().is_some_and(|picked| picked.is_here),
             ])?;
         Ok(())
     }
@@ -322,13 +361,13 @@ impl Store {
         )
     }
 
-    /// Files that have not arrived completely.
+    /// Files of which something is missing that the user wants to have.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be read.
     pub fn unfinished(&self) -> Result<Vec<Holding>> {
-        self.holdings_where("bookmark IS NOT NULL")
+        self.holdings_where("bookmark IS NOT NULL AND is_settled = 0")
     }
 
     /// Everything that is on this computer, or is going to be.
@@ -354,7 +393,7 @@ impl Store {
                 "SELECT attachment.hash, op.id, position, conversation.id, op.time
                  FROM content JOIN attachment USING (hash) JOIN op ON op.n = message
                  JOIN conversation ON conversation.n = op.conversation
-                 WHERE bookmark IS NOT NULL AND is_paused = 0 AND kind = 1
+                 WHERE bookmark IS NOT NULL AND is_paused = 0 AND is_settled = 0 AND kind = 1
                    AND (?1 IS NULL OR attachment.hash = ?1)
                  ORDER BY used DESC, attachment.hash, op.time DESC LIMIT ?2",
             )?
@@ -381,7 +420,10 @@ impl Store {
     pub fn size_of(&self, place: Whereabouts) -> Result<u64> {
         let size: i64 = self
             .db
-            .prepare_cached("SELECT COALESCE(SUM(size), 0) FROM content WHERE place = ?1")?
+            .prepare_cached(
+                "SELECT COALESCE(SUM(COALESCE(picked_size, size)), 0) FROM content
+                 WHERE place = ?1",
+            )?
             .query_row([place.code()], |row| row.get(0))?;
         Ok(size as u64)
     }
@@ -429,15 +471,15 @@ impl Store {
             let fits = |home: &i64| {
                 let taken = totals.get(home).copied().unwrap_or(0);
                 let most = groups.get(home).copied().unwrap_or(u64::MAX);
-                taken.saturating_add(holding.size) <= most
+                taken.saturating_add(holding.room()) <= most
             };
-            if total.saturating_add(holding.size) > most || !homes.iter().any(fits) {
+            if total.saturating_add(holding.room()) > most || !homes.iter().any(fits) {
                 excess.push(holding);
                 continue;
             }
-            total += holding.size;
+            total += holding.room();
             for home in homes {
-                *totals.entry(*home).or_default() += holding.size;
+                *totals.entry(*home).or_default() += holding.room();
             }
         }
         excess.reverse();

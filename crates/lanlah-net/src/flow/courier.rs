@@ -6,15 +6,16 @@
 //! are worth nothing without it. Pieces of files leave when no picture waits.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
+use lanlah_punctual::Precision;
 use quinn::{Connection, SendStream, VarInt, WriteError};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{Gauge, Meter, Urgency};
-use crate::precision::Precision;
+use crate::line::Line;
 use crate::record::{self, Way};
 
 /// First byte of a stream that carries a parcel.
@@ -31,11 +32,13 @@ const PIECE: usize = 64 * 1024;
 const PRIORITY: i32 = 1_000_000_000;
 /// How long timers stay exact after the last parcel.
 const EXACT: Duration = Duration::from_secs(2);
+/// When files go to several people over the same line, everybody has a turn of this length.
+const SHIFT: Duration = Duration::from_millis(20);
 
 /// Something large.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Parcel {
-    /// Says what is in it. At most 255 bytes.
+    /// Says what is in it. At most 255 bytes. A single zero means that nobody looks at it.
     pub label: Bytes,
     /// What is in it.
     pub content: Bytes,
@@ -46,22 +49,43 @@ pub struct Parcel {
 pub struct Backlog {
     /// Number of bytes.
     pub bytes: usize,
+    /// Those of them that belong to the oldest parcel, with everything that was sent at the same
+    /// time.
+    pub first: usize,
     /// How long the oldest parcel has been waiting.
     pub age: Duration,
+}
+
+/// When something has been waiting for longer than this, there is no room for anything that
+/// nobody needs. Whoever hands pieces on uses all of their line, so there is nearly always
+/// something that waits for a moment.
+const ROOM: Duration = Duration::from_millis(40);
+const ROOM_FOR_PIECES: Duration = Duration::from_millis(150);
+
+impl Backlog {
+    /// Whether there is room for a spare picture, or for a piece of one.
+    #[must_use]
+    pub fn has_room(&self, is_piece: bool) -> bool {
+        self.age <= if is_piece { ROOM_FOR_PIECES } else { ROOM }
+    }
 }
 
 /// What a courier is asked to do.
 #[derive(Debug)]
 pub(crate) enum Order {
-    /// Carry a picture of a lane. A fresh start makes everything in the lane
-    /// that has not left yet pointless.
+    /// Carry a picture of a lane. If it `clears` that, nothing in the lane that has not left yet
+    /// is of any use.
     Carry {
-        lane: u32,
+        lane: u64,
         parcel: Parcel,
-        is_start: bool,
+        /// When that was asked for. Everything that belongs together has the same time.
+        since: Instant,
+        clears: bool,
     },
     /// Forget what waits in a lane.
-    Clear(u32),
+    Clear(u64),
+    /// Forget what waits in a lane, apart from the oldest.
+    Trim(u64),
     /// Carry a piece of a file.
     Load(Turn, Load),
 }
@@ -86,34 +110,55 @@ pub(crate) struct Load {
 
 /// What waits, for whoever wants to know.
 #[derive(Debug, Default)]
-pub(crate) struct Counter(Mutex<(usize, Option<Instant>)>);
+pub(crate) struct Counter(Mutex<Count>);
+
+#[derive(Debug, Default)]
+struct Count {
+    bytes: usize,
+    oldest: Option<Oldest>,
+}
+
+/// When the oldest parcel was sent, and how many bytes are left that were sent at that time.
+#[derive(Clone, Copy, Debug)]
+struct Oldest {
+    since: Instant,
+    bytes: usize,
+}
 
 impl Counter {
+    fn count(&self) -> MutexGuard<'_, Count> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(crate) fn read(&self) -> Backlog {
-        let (bytes, since) = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Count { bytes, oldest } = *self.count();
         Backlog {
             bytes,
-            age: since.map_or(Duration::ZERO, |since| since.elapsed()),
+            first: oldest.map_or(0, |oldest| oldest.bytes),
+            age: oldest.map_or(Duration::ZERO, |oldest| oldest.since.elapsed()),
         }
     }
 
     /// Adds what is on its way to the courier.
-    pub(crate) fn add(&self, bytes: usize) {
-        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        now.0 += bytes;
-        now.1.get_or_insert_with(Instant::now);
+    pub(crate) fn add(&self, bytes: usize, since: Instant) {
+        let mut count = self.count();
+        count.bytes += bytes;
+        let oldest = count.oldest.get_or_insert(Oldest { since, bytes: 0 });
+        if oldest.since == since {
+            oldest.bytes += bytes;
+        }
     }
 
-    fn take(&self, bytes: usize, oldest: Option<Instant>) {
-        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        now.0 = now.0.saturating_sub(bytes);
-        now.1 = oldest;
+    fn take(&self, bytes: usize, oldest: Option<Oldest>) {
+        let mut count = self.count();
+        count.bytes = count.bytes.saturating_sub(bytes);
+        count.oldest = oldest;
     }
 }
 
 /// A parcel that has not been handed over completely.
 struct Shipment {
-    lane: u32,
+    lane: u64,
     /// Open once the first piece was handed over.
     stream: Option<SendStream>,
     left: Bytes,
@@ -131,10 +176,16 @@ impl Shipment {
 pub(crate) struct Courier {
     connection: Connection,
     gauge: Arc<Gauge>,
+    /// What all couriers share, unless the way is a short one.
+    line: Arc<Line>,
+    is_local: bool,
     counter: Arc<Counter>,
     waiting: VecDeque<Shipment>,
     /// Pieces of files, at most one of each.
     loads: BTreeMap<Turn, Load>,
+    /// Since when they have been waiting for their turn on the line, and since when they have it.
+    since: Option<Instant>,
+    begun: Option<Instant>,
     /// Parcels that were carried since the beginning.
     number: i32,
 }
@@ -152,14 +203,20 @@ impl Courier {
     pub(crate) const fn new(
         connection: Connection,
         gauge: Arc<Gauge>,
+        line: Arc<Line>,
+        is_local: bool,
         counter: Arc<Counter>,
     ) -> Self {
         Self {
             connection,
             gauge,
+            line,
+            is_local,
             counter,
             waiting: VecDeque::new(),
             loads: BTreeMap::new(),
+            since: None,
+            begun: None,
             number: 0,
         }
     }
@@ -167,12 +224,14 @@ impl Courier {
     /// Works until the connection ends or nobody has orders any more.
     pub(crate) async fn run(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
         let mut meter = Meter::new(Arc::clone(&self.gauge), Instant::now());
+        let who = self.connection.stable_id();
         let mut exact: Option<Precision> = None;
         loop {
             while let Ok(order) = orders.try_recv() {
                 self.take(order);
             }
             if self.waiting.is_empty() && self.loads.is_empty() {
+                self.line.leave(who);
                 let order = tokio::select! {
                     order = orders.recv() => order,
                     () = tokio::time::sleep(EXACT), if exact.is_some() => {
@@ -194,8 +253,11 @@ impl Courier {
             } else {
                 Urgency::Urgent
             };
-            let packets = meter.packets(Instant::now(), packet, urgency);
+            let now = Instant::now();
+            let packets = meter.packets(now, packet, urgency);
             if packets == 0 {
+                // The others do not have to wait for that.
+                self.line.leave(who);
                 let pause = meter.wait(packet, urgency);
                 let news = self.gauge.news();
                 tokio::select! {
@@ -208,11 +270,31 @@ impl Courier {
                 }
                 continue;
             }
-            let most = (packets * packet).min(PIECE);
+            // Whoever begins to wait again every time never has a turn.
+            let since = self.waiting.front().map(|shipment| shipment.since);
+            let since = since.unwrap_or_else(|| *self.since.get_or_insert(now));
+            let is_near = self.gauge.is_near(self.is_local);
+            let turn = self.line.turn(now, who, is_near, since, packet, urgency);
+            let packets = match turn {
+                Ok(turn) => packets.min(turn),
+                Err(pause) => {
+                    let order = tokio::select! {
+                        () = tokio::time::sleep(pause) => continue,
+                        order = orders.recv() => order,
+                    };
+                    match order {
+                        Some(order) => self.take(order),
+                        None => return,
+                    }
+                    continue;
+                }
+            };
+            let most = packets.saturating_mul(packet).min(PIECE);
             if urgency == Urgency::Urgent {
                 match self.hand_over(most).await {
                     Ok(size) => {
                         meter.spend(size, urgency);
+                        self.line.spend(is_near, size, size.div_ceil(packet));
                         self.gauge.record.pass(Way::Up, record::pictures(size));
                     }
                     Err(error) => {
@@ -226,7 +308,12 @@ impl Courier {
             let order = tokio::select! {
                 biased;
                 size = self.load(most) => {
+                    let begun = *self.begun.get_or_insert(now);
+                    if now.saturating_duration_since(begun) >= SHIFT {
+                        (self.since, self.begun) = (None, None);
+                    }
                     meter.spend(size, urgency);
+                    self.line.spend(is_near, size, size.div_ceil(packet));
                     self.gauge.record.pass(Way::Up, record::files(size));
                     continue;
                 }
@@ -240,21 +327,26 @@ impl Courier {
     }
 
     fn take(&mut self, order: Order) {
-        let (lane, new) = match order {
-            Order::Clear(lane) => (Some(lane), None),
+        let (lane, stays, new) = match order {
+            Order::Clear(lane) => (Some(lane), None, None),
+            Order::Trim(lane) => {
+                let oldest = self.waiting.iter().find(|shipment| shipment.lane == lane);
+                (Some(lane), oldest.map(|shipment| shipment.since), None)
+            }
             Order::Carry {
                 lane,
                 parcel,
-                is_start,
+                since,
+                clears,
             } => {
                 let shipment = Shipment {
                     lane,
                     stream: None,
                     left: parcel.content,
                     label: label(&parcel.label),
-                    since: Instant::now(),
+                    since,
                 };
-                (is_start.then_some(lane), Some(shipment))
+                (clears.then_some(lane), None, Some(shipment))
             }
             Order::Load(turn, load) => {
                 self.loads.insert(turn, load);
@@ -264,7 +356,7 @@ impl Courier {
         let mut dropped = 0;
         if let Some(lane) = lane {
             self.waiting.retain_mut(|shipment| {
-                if shipment.lane != lane {
+                if shipment.lane != lane || Some(shipment.since) == stays {
                     return true;
                 }
                 dropped += shipment.size();
@@ -279,8 +371,11 @@ impl Courier {
         self.counter.take(dropped, self.oldest());
     }
 
-    fn oldest(&self) -> Option<Instant> {
-        self.waiting.front().map(|shipment| shipment.since)
+    fn oldest(&self) -> Option<Oldest> {
+        let since = self.waiting.front()?.since;
+        let together = self.waiting.iter().take_while(|other| other.since == since);
+        let bytes = together.map(Shipment::size).sum();
+        Some(Oldest { since, bytes })
     }
 
     /// Hands over some of the file whose turn it is and returns how much that was. May be

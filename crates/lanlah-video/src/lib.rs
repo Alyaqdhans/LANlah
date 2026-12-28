@@ -16,9 +16,12 @@ mod making;
 mod mood;
 mod pace;
 mod picture;
+mod purse;
+#[cfg(any(windows, test))]
+mod ration;
 mod scenery;
 mod studio;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(windows, target_os = "macos", test))]
 mod units;
 mod viewer;
 #[cfg(windows)]
@@ -27,10 +30,10 @@ mod windows;
 pub use capture::{Choice, Target, can_show, choose, has_dialog};
 pub use catalogue::{Catalogue, Offer, Source};
 pub use codec::{VideoError, known_formats};
-pub use fidelity::{Fidelity, Focus};
+pub use fidelity::{EncodedBy, Fidelity, Focus};
 pub use format::{Format, Formats};
 pub use making::{Maker, Making, Makings};
 pub use picture::{Colours, Pixels, Planes, Size};
 pub use scenery::{Label, Scene, Scenery};
 pub use studio::{LAYERS, Order, Shot, Studio, StudioEvent};
-pub use viewer::{Arrival, Figures, Viewer, ViewerEvent};
+pub use viewer::{Arrival, Figures, Remains, Viewer, ViewerEvent};

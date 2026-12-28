@@ -12,6 +12,7 @@ pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
 use lanlah_store::Keep;
 use lanlah_video::Fidelity;
+pub use lanlah_wire::control::Style;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -613,6 +614,19 @@ pub enum Focus {
     Motion,
 }
 
+/// Who encodes a show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EncodedBy {
+    /// The processor for text, and the graphics adapter for whatever moves.
+    #[default]
+    Automatic,
+    /// The processor.
+    Processor,
+    /// The graphics adapter if it can.
+    Adapter,
+}
+
 /// How good it is what others see of the own screen, and how the user sees theirs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -629,6 +643,10 @@ pub struct Show {
     pub rate: u16,
     /// Megabits per second at most. Zero finds a good value.
     pub bitrate: u16,
+    /// Who encodes it.
+    pub encoded_by: EncodedBy,
+    /// How soon others see it, as long as they do not choose anything themselves.
+    pub style: Style,
     /// Whether others see the mouse pointer.
     pub pointer: bool,
     /// Whether others hear it as well.
@@ -639,6 +657,9 @@ pub struct Show {
     pub on_top: bool,
     /// Whether the pictures of others stay away while nobody can see them.
     pub pause_unseen: bool,
+    /// Whether the user hands on what they watch to others who watch the same, when the
+    /// connection of whoever shows it is not enough for everybody.
+    pub hand_on: bool,
 }
 
 impl Show {
@@ -671,6 +692,11 @@ impl Show {
                 Focus::Text => lanlah_video::Focus::Sharpness,
                 Focus::Motion => lanlah_video::Focus::Motion,
             },
+            encoded_by: match self.encoded_by {
+                EncodedBy::Automatic => lanlah_video::EncodedBy::Automatic,
+                EncodedBy::Processor => lanlah_video::EncodedBy::Processor,
+                EncodedBy::Adapter => lanlah_video::EncodedBy::Adapter,
+            },
             has_pointer: self.pointer,
         }
     }
@@ -688,11 +714,14 @@ impl Default for Show {
             height: 1080,
             rate: 60,
             bitrate: 0,
+            encoded_by: EncodedBy::default(),
+            style: Style::default(),
             pointer: true,
             sound: true,
             sound_bitrate: 128,
             on_top: false,
             pause_unseen: true,
+            hand_on: true,
         }
     }
 }
@@ -763,6 +792,19 @@ pub struct Network {
     pub manual: Vec<String>,
     /// Go by the clocks of the others if that of this computer is wrong.
     pub common_time: bool,
+    /// Megabits per second that pictures and files may take at most when they leave this
+    /// computer. Zero finds a good value.
+    pub upload: u16,
+}
+
+impl Network {
+    /// Limits that are offered, in megabits per second.
+    pub const UPLOADS: [u16; 7] = [0, 2, 5, 10, 20, 50, 100];
+
+    /// The same in bytes per second, if there should be a limit.
+    pub(crate) fn to_limit(&self) -> Option<f64> {
+        (self.upload != 0).then(|| f64::from(self.upload) * 1e6 / 8.0)
+    }
 }
 
 impl Default for Network {
@@ -774,6 +816,7 @@ impl Default for Network {
             ignored: BTreeSet::new(),
             manual: Vec::new(),
             common_time: true,
+            upload: 0,
         }
     }
 }

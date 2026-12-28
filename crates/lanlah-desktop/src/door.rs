@@ -2,6 +2,7 @@
 //!
 //! Only one client can use a data folder at a time. Whoever starts another one wants to see
 //! the window of the one that is running, so the second one knocks at its door and leaves.
+//! It can also ask the first one to quit.
 //! The door is a named pipe on Windows and a socket everywhere else, and its name depends on
 //! the data folder.
 
@@ -20,12 +21,16 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const LONGEST: u64 = 4096;
 /// What the one inside answers.
 const HEARD: u8 = 1;
+/// Asks the one inside to quit. No desktop gives away a token like that.
+const QUIT: &str = "\u{1}quit";
 
-/// Somebody wants to see the window.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Knock {
-    /// Allows LANlah to show its window.
-    pub token: Token,
+/// Somebody is at the door.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Knock {
+    /// They want to see the window. The token allows LANlah to show it.
+    Show(Token),
+    /// LANlah should quit, because somebody needs its data.
+    Quit,
 }
 
 /// The same for the same folder, no matter which version of LANlah asks.
@@ -47,8 +52,9 @@ async fn listen(mut stream: impl AsyncReadExt + AsyncWriteExt + Unpin) -> io::Re
     stream.write_u8(HEARD).await?;
     stream.flush().await?;
     let token = String::from_utf8(token).ok();
-    Ok(Knock {
-        token: token.filter(|token| !token.is_empty()),
+    Ok(match token.filter(|token| !token.is_empty()) {
+        Some(token) if token == QUIT => Knock::Quit,
+        token => Knock::Show(token),
     })
 }
 
@@ -105,7 +111,21 @@ pub fn knock(folder: &Path) -> io::Result<()> {
     // Desktops give this to whatever the user starts.
     let token =
         std::env::var("XDG_ACTIVATION_TOKEN").or_else(|_| std::env::var("DESKTOP_STARTUP_ID"));
-    let token = token.unwrap_or_default();
+    say(folder, token.unwrap_or_default())
+}
+
+/// Asks the client that keeps everything in this folder to quit. That takes a moment after it
+/// has heard that.
+///
+/// # Errors
+///
+/// Fails when nobody opens.
+pub fn ask_to_quit(folder: &Path) -> io::Result<()> {
+    say(folder, QUIT.to_owned())
+}
+
+/// Says something at the door, and waits until somebody has heard that.
+fn say(folder: &Path, token: String) -> io::Result<()> {
     let number = number(folder);
     let (done, wait) = mpsc::channel();
     std::thread::spawn(move || {
@@ -258,9 +278,13 @@ mod tests {
         for _ in 0..3 {
             let folder = one.path().to_owned();
             let knocking = tokio::task::spawn_blocking(move || knock(&folder));
-            door.knocked().await.unwrap();
+            assert_ne!(door.knocked().await.unwrap(), Knock::Quit);
             knocking.await.unwrap().unwrap();
         }
+        let folder = one.path().to_owned();
+        let asking = tokio::task::spawn_blocking(move || ask_to_quit(&folder));
+        assert_eq!(door.knocked().await.unwrap(), Knock::Quit);
+        asking.await.unwrap().unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -286,7 +310,8 @@ mod tests {
             speak(tokio_util_sync(outside), "gnome-shell/LANlah/1234")
         });
         let knock = listen(inside).await.unwrap();
-        assert_eq!(knock.token.as_deref(), Some("gnome-shell/LANlah/1234"));
+        let token = Some("gnome-shell/LANlah/1234".to_owned());
+        assert_eq!(knock, Knock::Show(token));
         speaking.await.unwrap().unwrap();
     }
 

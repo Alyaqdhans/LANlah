@@ -32,6 +32,7 @@ fn kept(hash: BlobHash, used: u64) -> Holding {
         place: Whereabouts::Kept,
         path: "files/a".to_owned(),
         bookmark: None,
+        picked: None,
         is_paused: false,
         used: Timestamp::from_millis(used),
     }
@@ -156,6 +157,46 @@ fn receiving_goes_on_where_it_stopped() {
     assert_eq!(alice.store.holding(hash).unwrap(), Some(holding));
     // What the user wanted to have does not go away by itself.
     assert_eq!(alice.excess(0), []);
+}
+
+#[test]
+fn a_part_of_a_folder_can_be_enough() {
+    let (mut alice, bob) = (Person::new(), Person::new());
+    let chat = alice.store.open_direct(bob.id()).unwrap();
+    let game = file("game");
+    alice.write(chat, with_files("", vec![game.clone()]));
+    let mut holding = Holding {
+        is_folder: true,
+        size: 3 << 30,
+        bookmark: Some(vec![1]),
+        picked: Some(Picked {
+            files: vec![7, 8],
+            size: 5000,
+            is_here: false,
+        }),
+        ..kept(game.hash, 5)
+    };
+    alice.store.hold(&holding).unwrap();
+    assert_eq!(
+        alice.store.holding(game.hash).unwrap().as_ref(),
+        Some(&holding)
+    );
+    assert!(!holding.is_settled());
+    assert_eq!(alice.store.sought(None, 9).unwrap().len(), 1);
+    let files = |alice: &Person| alice.store.usage_of(chat).unwrap().unwrap().files;
+    assert_eq!(files(&alice), 0);
+
+    // Once that is here, nobody looks for the rest, and only that takes room.
+    holding.picked.as_mut().unwrap().is_here = true;
+    alice.store.hold(&holding).unwrap();
+    let found = alice.store.holding(game.hash).unwrap().unwrap();
+    assert!(found.is_settled() && !found.is_complete());
+    assert_eq!(alice.store.sought(None, 9).unwrap(), []);
+    assert_eq!(alice.store.unfinished().unwrap(), []);
+    assert_eq!(alice.store.size_of(Whereabouts::Kept).unwrap(), 5000);
+    assert_eq!(files(&alice), 5000);
+    assert_eq!(alice.excess(5000), []);
+    assert_eq!(alice.excess(4999), [game.hash]);
 }
 
 #[test]

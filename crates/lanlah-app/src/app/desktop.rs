@@ -250,7 +250,7 @@ impl State {
 
 /// The file with what is remembered about the window.
 fn memory(paths: &Paths) -> PathBuf {
-    paths.data().join("window.toml")
+    paths.window()
 }
 
 /// The newest version that the user has heard about.
@@ -584,6 +584,7 @@ impl App {
         self.is_focused = false;
         self.show.filled = None;
         self.files.viewed = None;
+        self.leave_inside();
         self.dialog = None;
         self.menu = None;
         self.form = None;

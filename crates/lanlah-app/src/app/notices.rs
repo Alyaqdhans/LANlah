@@ -458,7 +458,7 @@ impl App {
     /// The file with the icon of LANlah, which has to exist as long as notices do.
     fn sign_file(&self) -> std::io::Result<PathBuf> {
         let icon = include_bytes!("../../../../assets/icon/lanlah-256.png");
-        let file = self.paths.data().join("icon.png");
+        let file = self.paths.icon();
         if std::fs::read(&file).is_ok_and(|known| known == icon) {
             return Ok(file);
         }

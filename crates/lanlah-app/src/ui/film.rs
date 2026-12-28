@@ -340,6 +340,7 @@ mod tests {
     fn show(colours: &[[u8; 3]]) -> Vec<[u8; 4]> {
         const WIDTH: u32 = 64;
 
+        let _turn = crate::render::my_turn();
         let instance = wgpu::Instance::default();
         let adapters = instance.enumerate_adapters(wgpu::Backends::all());
         let is_software =

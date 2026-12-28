@@ -14,6 +14,12 @@ const LONGEST: Duration = Duration::from_millis(50);
 const FASTER: f32 = 0.3;
 const SLOWER: f32 = 0.12;
 
+/// How many times fewer pictures there seem to be at most, if so many could come in a second.
+#[cfg(windows)]
+pub(crate) fn scarcity(most: u32) -> u32 {
+    (most as f32 * LONGEST.as_secs_f32()).ceil().max(1.0) as u32
+}
+
 /// Measures how often there really is a new picture.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Pace {

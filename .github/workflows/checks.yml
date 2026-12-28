@@ -36,6 +36,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      # The copies of two crates are what was published, plus our patches.
+      - run: python3 scripts/vendor.py check
 
   lint:
     name: Lints on ${{ matrix.name }}
@@ -95,7 +97,7 @@ jobs:
         shell: bash
       - name: See what this Mac can do
         if: runner.os == 'macOS' && !cancelled()
-        run: cargo test --package lanlah-video --all-features --locked -- --nocapture --test-threads 1 macos ways pictures_come_out
+        run: cargo test --package lanlah-video --all-features --locked -- --nocapture --test-threads 1 macos ways pictures_come_out nothing_is_spent
       - name: Receive pictures like those of a Wayland desktop
         if: runner.os == 'Linux'
         run: ${{ matrix.desktop }} cargo test --package lanlah-video --all-features --locked -- --ignored another_program

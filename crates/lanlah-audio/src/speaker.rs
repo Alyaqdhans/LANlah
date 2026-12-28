@@ -1,6 +1,6 @@
 //! The voice of somebody else, or the sound of what they show.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ use neteq::{
 
 use crate::decoder::Decoders;
 use crate::meter::{Level, Meter};
+use crate::rests::{Next, Rests};
 use crate::{BLOCK, Mix, Packet, RATE};
 
 /// What packets call Opus. Any number does.
@@ -53,7 +54,7 @@ pub struct Reception {
 /// Packets arrive too early, too late, in the wrong order or not at all. The
 /// jitter buffer of `WebRTC` makes a steady voice out of that: it holds packets back
 /// just as long as necessary, speaks a little faster or slower to change that
-/// time, and fills gaps.
+/// time, and fills gaps. When they have to wait for pictures, [`Rests`] help it.
 pub(crate) struct Speaker {
     jitter: NetEq,
     channels: usize,
@@ -61,12 +62,20 @@ pub(crate) struct Speaker {
     session: Option<u32>,
     /// How long packets are held back at least, in milliseconds.
     least: i32,
+    rests: Rests,
+    /// The last packets, as long as it waits. If it has to catch up at once, only some of them
+    /// are played.
+    last: VecDeque<Packet>,
     frame: AudioFrame,
     volume: f32,
     meter: Meter,
     /// Samples that were played and made up when the reception was asked for last.
     before: (u64, u64),
 }
+
+/// Packets that can be held back. Some are only 10 ms long, and a quarter of the room has to stay
+/// free, so this is enough for three seconds.
+const SHELF: usize = 400;
 
 fn milliseconds(buffer: Option<Duration>) -> i32 {
     buffer.unwrap_or_default().as_millis() as i32
@@ -76,6 +85,7 @@ fn milliseconds(buffer: Option<Duration>) -> i32 {
 fn jitter(channels: usize, least: i32) -> NetEq {
     let config = Config {
         sample_rate_hz: RATE as i32,
+        max_packets_in_buffer: SHELF,
         enable_muted_state: true,
         ..Config::default()
     };
@@ -100,6 +110,8 @@ impl Speaker {
             channels,
             session: None,
             least,
+            rests: Rests::default(),
+            last: VecDeque::new(),
             frame: AudioFrame::new(),
             volume,
             meter: Meter::default(),
@@ -127,13 +139,27 @@ impl Speaker {
             .is_some_and(|before| before != session)
         {
             self.begin_again();
+            self.last.clear();
         }
+        if self.rests.is_held() {
+            self.last.push_back(packet.clone());
+            if self.last.len() > SHELF {
+                self.last.pop_front();
+            }
+        } else {
+            self.last.clear();
+        }
+        self.insert(packet);
+    }
+
+    /// Puts a packet into the buffer.
+    fn insert(&mut self, packet: &Packet) {
         let header = RtpHeader {
             marker_bit: false,
             payload_type: OPUS,
             sequence_number: packet.number,
             timestamp: packet.time,
-            ssrc: session,
+            ssrc: self.session.unwrap_or_default(),
         };
         let info = RtpPacketInfo::new(&header, None);
         match shielded(|| self.jitter.insert_packet(&header, &packet.data, info)) {
@@ -151,17 +177,66 @@ impl Speaker {
         self.before = (0, 0);
     }
 
+    /// Forgets everything apart from so many of the last milliseconds.
+    fn skip(&mut self, stays: i32) {
+        self.begin_again();
+        let last = std::mem::take(&mut self.last);
+        let newest = last.back().map_or(0, |packet| packet.time);
+        let stays = stays.unsigned_abs() * (RATE / 1000);
+        let is_wanted = |packet: &&Packet| newest.wrapping_sub(packet.time) <= stays;
+        for packet in last.iter().filter(is_wanted) {
+            self.insert(packet);
+        }
+        self.last = last;
+    }
+
+    /// Gets the next block out of the buffer. Returns whether that was possible.
+    fn draw(&mut self) -> bool {
+        let played = shielded(|| self.jitter.get_audio(&mut self.frame, None));
+        if matches!(played, Some(Ok(_))) {
+            return true;
+        }
+        tracing::debug!("a sound could not be played");
+        if played.is_none() {
+            self.begin_again();
+        }
+        false
+    }
+
+    /// The highest level of the block that was drawn last.
+    fn peak(&self) -> f32 {
+        let samples = self.frame.data().iter();
+        let peak = samples.map(|sample| sample.unsigned_abs()).max();
+        f32::from(peak.unwrap_or_default()) / 32768.0
+    }
+
     /// Adds the next block to a mix.
     pub(crate) fn play(&mut self, mix: &mut Mix) {
-        let played = shielded(|| self.jitter.get_audio(&mut self.frame, None));
-        if !matches!(played, Some(Ok(_))) {
-            tracing::debug!("a sound could not be played");
-            self.meter.add(&[0.0; BLOCK], false);
-            if played.is_none() {
-                self.begin_again();
+        let buffer = self.jitter.current_network_statistics();
+        let next = self.rests.next(
+            buffer.current_buffer_size_ms.into(),
+            self.least,
+            buffer.preferred_buffer_size_ms.into(),
+        );
+        let is_heard = match next {
+            Next::Rest => false,
+            Next::Skip(stays) => {
+                self.skip(stays);
+                false
             }
+            Next::Play | Next::Begin | Next::End => self.draw(),
+        };
+        if !is_heard {
+            self.meter.add(&[0.0; BLOCK], false);
             return;
         }
+        self.rests.hear(self.peak());
+        let (mut gain, end) = match next {
+            Next::Begin => (0.0, 1.0),
+            Next::End => (1.0, 0.0),
+            _ => (1.0, 1.0),
+        };
+        let step = (end - gain) / BLOCK as f32;
         // One channel is in the middle. The first one also stands for how loud
         // it is.
         let channels = self.frame.num_channels.max(1);
@@ -170,8 +245,9 @@ impl Speaker {
         let moments = self.frame.data().chunks_exact(channels);
         for ((sum, first), moment) in mix.iter_mut().zip(&mut first).zip(moments) {
             *first = sample(moment[0]);
-            sum[0] += *first * self.volume;
-            sum[1] += sample(moment[channels - 1]) * self.volume;
+            sum[0] += *first * self.volume * gain;
+            sum[1] += sample(moment[channels - 1]) * self.volume * gain;
+            gain += step;
         }
         let is_speech = matches!(
             self.frame.speech_type,
@@ -277,6 +353,48 @@ mod tests {
                 assert!((0.2..0.7).contains(&loudest), "{session}: {loudest}");
             }
         }
+    }
+
+    #[test]
+    fn a_voice_waits_for_the_pictures_that_belong_to_it() {
+        let mut encoder = Encoder::new(RATE, Channels::Mono, Application::Voip).unwrap();
+        let mut speaker = Speaker::new(Track::Voice(1), 1.0, None);
+        let mut step = 0_u32;
+        let mut talk = |speaker: &mut Speaker, seconds: u32| {
+            speaker.reception();
+            for _ in 0..seconds * 100 {
+                let sound: Vec<f32> = (0..480)
+                    .map(|sample| ((step * 480 + sample) as f32 * 0.05).sin() * 0.4)
+                    .collect();
+                let packet = Packet {
+                    number: step as u16,
+                    time: step * 480,
+                    data: encoder.encode_vec_float(&sound, 1000).unwrap().into(),
+                };
+                speaker.receive(1, &packet);
+                speaker.play(&mut SILENCE.clone());
+                step += 1;
+            }
+            speaker.reception()
+        };
+        assert!(talk(&mut speaker, 3).buffer < Duration::from_millis(100));
+        // That is the longest that a show is ever held back.
+        speaker.set_buffer(Some(Duration::from_millis(2400)));
+        talk(&mut speaker, 10);
+        let reception = talk(&mut speaker, 5);
+        assert!(
+            (2300..2600).contains(&reception.buffer.as_millis()),
+            "{reception:?}"
+        );
+        assert!(reception.invented < 0.01, "{reception:?}");
+        speaker.set_buffer(None);
+        talk(&mut speaker, 15);
+        let reception = talk(&mut speaker, 5);
+        assert!(
+            reception.buffer < Duration::from_millis(200),
+            "{reception:?}"
+        );
+        assert!(reception.invented < 0.01, "{reception:?}");
     }
 
     #[test]

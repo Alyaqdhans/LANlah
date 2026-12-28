@@ -67,6 +67,7 @@ struct Row {
 /// What is still missing of a file, and who was asked for it.
 #[derive(Debug)]
 pub(super) struct Plan {
+    /// What is here, and what nobody wants.
     have: PartSet,
     /// Parts that somebody was asked for and that are not here yet.
     asked: PartSet,

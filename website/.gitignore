@@ -1,0 +1,5 @@
+/node_modules
+/dist
+/.astro
+# Made from the documents of the repository before every build.
+/src/content/docs

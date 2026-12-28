@@ -7,6 +7,7 @@ pub(crate) mod chat;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
+pub(crate) mod inside;
 pub(crate) mod keeping;
 pub(crate) mod keys;
 pub(crate) mod load;
@@ -55,7 +56,7 @@ use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::Colors;
-use crate::ui::{Ui, emoji};
+use crate::ui::{Ui, emoji, fonts};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
 use preferences::{Change, Form, Page};
@@ -82,6 +83,8 @@ pub(crate) enum FieldName {
     Search,
     /// The one field a dialog can have.
     Dialog,
+    /// Above what is in a folder.
+    Inside,
     /// Above the emoji.
     Emoji,
     Name,
@@ -98,6 +101,7 @@ impl FieldName {
             Self::Composer => "composer",
             Self::Search => "search",
             Self::Dialog => "dialog",
+            Self::Inside => "inside",
             Self::Emoji => "emoji",
             Self::Name => "name",
             Self::About => "about",
@@ -126,6 +130,8 @@ pub(crate) enum Menu {
     Attach,
     /// Something that was sent.
     File(AttachmentId),
+    /// A file in the folder that the user looks into, by its place.
+    Inside(u32),
     Pinned,
     /// What a message has said until now.
     Versions(OpId),
@@ -266,6 +272,8 @@ pub(crate) enum Message {
     Edited(FieldName),
     /// The caret is somewhere else.
     Moved,
+    /// Texts look different, because of the fonts of the system.
+    Lettered,
     Submitted(FieldName),
     Editing(FieldName, Editing),
     Pasted(FieldName, Option<String>),
@@ -283,6 +291,7 @@ pub(crate) enum Message {
     Show(show::Action),
     Keeping(keeping::Action),
     Files(files::Action),
+    Inside(inside::Action),
     Moving(moving::Action),
     /// Looks for a place for a conversation as a file, and writes it there.
     WriteDown(ConversationId, Option<PathBuf>),
@@ -337,9 +346,21 @@ pub(crate) struct Picker {
     pub(crate) group: usize,
 }
 
+impl Picker {
+    fn new() -> Self {
+        Self {
+            query: Draft::new(MAX_QUERY),
+            found: Vec::new(),
+            group: 0,
+        }
+    }
+}
+
 /// Everything the application needs to begin.
 pub(crate) struct Start {
     pub(crate) options: Options,
+    /// Whether there is no window at first.
+    pub(crate) is_hidden: bool,
     pub(crate) paths: Paths,
     pub(crate) lock: Lock,
     pub(crate) settings: Settings,
@@ -348,8 +369,6 @@ pub(crate) struct Start {
     /// Hears when it is time to go, and says so with the next one.
     pub(crate) curfew: Option<Curfew>,
     pub(crate) farewells: UnboundedReceiver<()>,
-    /// When it was started.
-    pub(crate) begun: std::time::Instant,
     pub(crate) ready: Ready,
 }
 
@@ -390,6 +409,8 @@ pub(crate) struct App {
     /// Messages that match the search.
     pub(crate) found: Vec<Entry>,
     pub(crate) form: Option<Form>,
+    /// The folder that the user looks into.
+    pub(crate) inside: Option<inside::Inside>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) menu: Option<(Menu, Place)>,
     pub(crate) picker: Picker,
@@ -440,6 +461,7 @@ impl App {
     pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
         let Start {
             options,
+            is_hidden,
             paths,
             lock,
             settings,
@@ -448,14 +470,11 @@ impl App {
             ready,
             curfew,
             farewells,
-            begun,
         } = start;
         let ears = Arc::<voice::Ears>::default();
         let arrivals = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system_theme();
         let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
-        // Whoever has never been here has to see something.
-        let is_hidden = options.is_hidden && !settings.profile.name.is_empty();
         let (window, open) = if is_hidden {
             (window::Id::unique(), Task::none())
         } else {
@@ -468,6 +487,7 @@ impl App {
         });
         let (notices, list) = notices::State::new();
         let answers = Task::run(desktop::arrivals(list), Message::Answered);
+        let letters = Task::run(desktop::arrivals(fonts::news()), |()| Message::Lettered);
         let (keys, list) = keys::State::new();
         let presses = Task::run(desktop::arrivals(list), Message::Keys);
         let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
@@ -516,13 +536,10 @@ impl App {
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
             form: None,
+            inside: None,
             dialog: None,
             menu: None,
-            picker: Picker {
-                query: Draft::new(MAX_QUERY),
-                found: Vec::new(),
-                group: 0,
-            },
+            picker: Picker::new(),
             toasts: Vec::new(),
             next_toast: 0,
             introduction: Draft::with(MAX_NAME, &user_name()),
@@ -536,9 +553,10 @@ impl App {
         app.follow_autostart();
         let release = app.ask_for_release();
         let tasks = [
-            open, arrivals, theme, knocks, touches, farewells, answers, presses, picture, release,
+            open, arrivals, theme, knocks, touches, farewells, answers, letters, presses, picture,
+            release,
         ];
-        tracing::info!(after = ?begun.elapsed(), "everything is open");
+        tracing::info!(after = ?crate::logging::uptime(), "everything is open");
         (app, Task::batch(tasks))
     }
 
@@ -656,6 +674,7 @@ impl App {
             FieldName::Composer => self.current().map(|chat| &chat.draft),
             FieldName::Search => Some(&self.search),
             FieldName::Dialog => self.dialog.as_ref().and_then(Dialog::draft),
+            FieldName::Inside => self.inside.as_ref().map(|inside| &inside.query),
             FieldName::Emoji => Some(&self.picker.query),
             FieldName::Name if self.is_new() => Some(&self.introduction),
             FieldName::Name => self.form.as_ref().map(|form| &form.name),
@@ -718,6 +737,7 @@ impl App {
         #[cfg(feature = "remote")]
         {
             crate::remote::count_pictures(self.pictures().len());
+            crate::remote::note_files(self.sent_files());
             crate::remote::catch_keys(self.keys.catching.is_some());
         }
         Task::batch([task, dyed])
@@ -744,7 +764,11 @@ impl App {
                 };
                 Task::batch([self.handle_window(id, event), dyed])
             }
-            Message::Knocked(knock) => self.raise(knock.token),
+            Message::Knocked(Knock::Show(token)) => self.raise(token),
+            Message::Knocked(Knock::Quit) => {
+                tracing::info!("somebody needs the data");
+                self.make_way()
+            }
             Message::Touched(touch) => self.handle_touch(touch),
             Message::Announce(conversation) => {
                 self.announce_news(conversation);
@@ -823,7 +847,7 @@ impl App {
             // There is nothing to write in the others.
             Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
-            Message::Moved => Task::none(),
+            Message::Moved | Message::Lettered => Task::none(),
             Message::Submitted(field) => self.submitted(field),
             Message::Editing(field, editing) => self.edit(field, editing),
             Message::Pasted(field, text) => {
@@ -862,6 +886,7 @@ impl App {
             Message::Show(action) => self.handle_show(action),
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
+            Message::Inside(action) => self.handle_inside(action),
             Message::Opened(true) => Task::none(),
             Message::Opened(false) => self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen)),
             Message::Offers(list) => {
@@ -994,6 +1019,8 @@ impl App {
             .is_some_and(|dialog| dialog.draft().is_some())
         {
             operation::focus(FieldName::Dialog.id())
+        } else if self.dialog.is_none() && self.searches_inside() {
+            operation::focus(FieldName::Inside.id())
         } else if self.is_talking() {
             operation::focus(FieldName::Composer.id())
         } else {
@@ -1005,6 +1032,7 @@ impl App {
     pub(crate) fn is_talking(&self) -> bool {
         self.open.is_some()
             && self.dialog.is_none()
+            && self.inside.is_none()
             && self.form.is_none()
             && self.menu.is_none()
             && self.files.viewed.is_none()
@@ -1014,6 +1042,7 @@ impl App {
         self.menu = None;
         self.end_trial();
         self.form = None;
+        self.leave_inside();
         self.files.viewed = None;
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
             if let Some(previous) = self.current_mut() {
@@ -1158,7 +1187,7 @@ impl App {
                 self.refocus()
             }
             Shortcut::Search | Shortcut::Settings | Shortcut::Neighbour { .. }
-                if self.is_new() || self.dialog.is_some() =>
+                if self.is_new() || self.dialog.is_some() || self.inside.is_some() =>
             {
                 Task::none()
             }
@@ -1217,6 +1246,30 @@ impl App {
         }
         self.lock = None;
         self.remember_window().chain(iced::exit())
+    }
+
+    /// Quits because somebody else is waiting for the data. Nothing is written any more, and the
+    /// lock is only given up at the very end.
+    fn make_way(&mut self) -> Task<Message> {
+        if let Some(engine) = self.engine.take() {
+            engine.quit();
+        }
+        iced::exit()
+    }
+
+    /// The user leaves for good. Another copy of this program removes everything, because this
+    /// one still uses it.
+    fn leave_for_good(&mut self) -> Task<Message> {
+        let started = std::env::current_exe().and_then(|program| {
+            std::process::Command::new(program)
+                .args(self.options.afterwards())
+                .spawn()
+        });
+        if let Err(error) = started {
+            tracing::error!(%error, "nobody is there to remove everything");
+            return self.toast(Tone::Bad, self.ui.say(Phrase::NotAllRemoved));
+        }
+        self.make_way()
     }
 
     fn restart(&mut self) -> Task<Message> {
@@ -1526,6 +1579,13 @@ impl App {
 
     /// Starts a message without having to click into the field first.
     fn type_anywhere(&mut self, text: &str) -> Task<Message> {
+        if let Some(inside) = &self.inside
+            && self.dialog.is_none()
+            && self.searches_inside()
+        {
+            inside.query.insert(text);
+            return Task::batch([self.edited(FieldName::Inside), self.refocus()]);
+        }
         if !self.is_talking() || self.current().is_none_or(|chat| !chat.info.joined) {
             return Task::none();
         }
@@ -1562,6 +1622,7 @@ impl App {
                     self.send(Command::Search(query, None));
                 }
             }
+            FieldName::Inside => return self.search_inside(),
             FieldName::Emoji => self.picker.found = emoji::find(&self.picker.query.text()),
             FieldName::Dialog => {
                 if let Some(Dialog::MoveIn { step, .. }) = &mut self.dialog
@@ -1603,7 +1664,7 @@ impl App {
                     _ => Task::none(),
                 }
             }
-            FieldName::Search => Task::none(),
+            FieldName::Search | FieldName::Inside => Task::none(),
         }
     }
 
@@ -1819,6 +1880,11 @@ impl App {
                     Question::OpenProgram(of) => {
                         task = self.handle_files(files::Action::OpenProgram(of));
                     }
+                    Question::OpenProgramInside(place) => {
+                        task = self.handle_inside(inside::Action::OpenProgram(place));
+                    }
+                    Question::FetchAnyway { of, .. } => self.fetch_anyway(of),
+                    Question::RemoveEverything => return self.leave_for_good(),
                     Question::ForgetEverywhere(keep) => self.keep_all(keep),
                     Question::ClearEverything => {
                         for conversation in self.chats.keys() {
@@ -2018,7 +2084,7 @@ fn batches(
     })
 }
 
-/// Everybody who knocks because they want to see the window.
+/// Everybody who knocks, because they want to see the window or need the data.
 fn knocks(folder: PathBuf) -> impl stream::Stream<Item = Knock> {
     stream::unfold(None, move |door| {
         let folder = folder.clone();

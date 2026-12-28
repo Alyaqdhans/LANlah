@@ -1,0 +1,228 @@
+---
+/**
+ * The search. One writes where one writes in LANlah, on the line, and what was found unrolls
+ * above it. Pagefind has made the index while the site was built, so nobody else is asked.
+ */
+import Icon from './Icon.astro';
+import { words, type Language } from '../words';
+
+interface Props {
+    language: Language;
+}
+
+const { language } = Astro.props;
+const say = words[language];
+---
+
+<lan-search
+    data-nothing={say.nothing}
+    data-index={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/`}
+>
+    <div class="found" id="found" hidden>
+        <p role="status"></p>
+        <ol></ol>
+    </div>
+    <label>
+        <Icon name="search" />
+        <span class="hidden">{say.search}</span>
+        <input
+            type="search"
+            placeholder={say.search}
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="go"
+            aria-controls="found"
+            aria-expanded="false"
+            aria-keyshortcuts="Control+K"
+        />
+        <kbd aria-hidden="true">Ctrl+K</kbd>
+    </label>
+</lan-search>
+<script>
+    import '../scripts/search';
+</script>
+
+<style is:global>
+    lan-search {
+        display: block;
+        flex: 1;
+        min-width: 0;
+        align-self: flex-end;
+    }
+
+    /* Without scripts there is no search, but everything can still be read. */
+    lan-search:not(:defined) {
+        visibility: hidden;
+    }
+
+    lan-search label {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 0.7rem;
+        height: 3.4rem;
+        color: var(--muted);
+    }
+
+    lan-search input {
+        flex: 0 1 26rem;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        color: var(--ink);
+        caret-color: var(--line);
+        font: 400 1.0625rem/1.4 var(--sans);
+        appearance: none;
+    }
+
+    lan-search input::placeholder {
+        color: var(--muted);
+        opacity: 1;
+    }
+
+    lan-search input::-webkit-search-cancel-button {
+        display: none;
+    }
+
+    lan-search input:focus-visible {
+        outline: 0;
+    }
+
+    lan-search label:focus-within {
+        color: var(--line);
+    }
+
+    /* The line lights up where one writes. */
+    lan-search label::after {
+        content: '';
+        position: absolute;
+        inset-block-end: 0;
+        inset-inline: 0 auto;
+        width: min(30rem, 100%);
+        height: var(--wire);
+        background: var(--line);
+        transform: scaleX(0);
+        transform-origin: 0 50%;
+        transition: transform 220ms var(--settle);
+    }
+
+    [dir='rtl'] lan-search label::after {
+        transform-origin: 100% 50%;
+    }
+
+    lan-search label:focus-within::after {
+        transform: none;
+    }
+
+    lan-search kbd {
+        font-size: 0.8125rem;
+    }
+
+    lan-search label:focus-within kbd {
+        visibility: hidden;
+    }
+
+    /* The line curls under whatever belongs to it. */
+    .found {
+        position: absolute;
+        inset-block-end: calc(var(--foot) - 0.4rem);
+        inset-inline-start: clamp(0.5rem, 3.4vw, 3.8rem);
+        width: min(42rem, calc(100% - 1rem));
+        max-height: calc(100dvh - var(--foot) - var(--bar) - 1.5rem);
+        padding: 1.25rem 0;
+        overflow-y: auto;
+        border: solid var(--line);
+        border-width: 0 0 var(--wire) var(--wire);
+        border-end-start-radius: var(--bend);
+        background: var(--raised);
+    }
+
+    [dir='rtl'] .found {
+        border-width: 0 var(--wire) var(--wire) 0;
+    }
+
+    /* It is pulled up by its upper edge. */
+    .found:not([hidden]) {
+        animation: unroll 200ms var(--settle);
+    }
+
+    @keyframes unroll {
+        from {
+            clip-path: inset(100% 0 0);
+        }
+
+        to {
+            clip-path: inset(0);
+        }
+    }
+
+    .found p {
+        padding-inline: 1.5rem;
+        color: var(--muted);
+        font-size: 0.875rem;
+    }
+
+    .found p:empty {
+        display: none;
+    }
+
+    .found ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .found a {
+        display: block;
+        padding: 0.6rem 1.5rem 0.7rem;
+        color: var(--ink);
+        text-decoration: none;
+    }
+
+    .found a:is(:hover, :focus-visible) {
+        background: var(--hover);
+        outline: 0;
+    }
+
+    .found strong {
+        font: 500 1.125rem/1.35 var(--display);
+    }
+
+    .found small {
+        margin-inline-start: 0.6rem;
+        color: var(--muted);
+        font-size: 0.875rem;
+    }
+
+    .found a span {
+        display: block;
+        color: var(--muted);
+        font-size: 0.9375rem;
+        line-height: 1.5;
+    }
+
+    .found mark {
+        border-block-end: 2px solid var(--line);
+        background: none;
+        color: var(--ink);
+    }
+
+    @media (width < 60rem) {
+        lan-search kbd {
+            display: none;
+        }
+
+        lan-search label {
+            height: 2.9rem;
+        }
+
+        .found {
+            inset-inline-start: 0;
+            width: 100%;
+        }
+    }
+</style>

@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 use iced::advanced::graphics::compositor::{self, Display, Information, SurfaceError, Window};
@@ -17,12 +18,17 @@ use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformati
 use iced_wgpu::{primitive, wgpu};
 use lanlah_engine::settings::{Adapter, Backend, Graphics};
 
+#[cfg(windows)]
+mod direct3d;
 mod sight;
+mod stage;
 mod turns;
 
 pub(crate) use turns::{Calls, begin, next_picture};
 
 use self::sight::Sight;
+use self::stage::Stage;
+use crate::logging::uptime;
 
 /// iced's renderer on an adapter of our choice, for a single window.
 pub(crate) struct Renderer(iced_wgpu::Renderer, Sight);
@@ -40,6 +46,8 @@ static WISH: OnceLock<Graphics> = OnceLock::new();
 static CURRENT: RwLock<Option<Gpu>> = RwLock::new(None);
 /// Lets other threads ask for a new picture.
 static SHELL: OnceLock<Shell> = OnceLock::new();
+/// Whether the user has seen anything yet.
+static IS_SHOWN: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// Whether the window that is being drawn looks the same as before.
@@ -70,8 +78,14 @@ pub(crate) enum GpuKind {
     Software,
 }
 
-/// Remembers which adapter to use. Call this before opening a window.
-pub(crate) fn wish(graphics: Graphics) {
+/// Remembers which adapter to use. Call this before opening a window. If there will be one
+/// soon, the adapter is being opened already.
+pub(crate) fn wish(graphics: Graphics, is_soon: bool) {
+    #[cfg(windows)]
+    direct3d::help();
+    if is_soon {
+        stage::prepare(graphics.clone());
+    }
     drop(WISH.set(graphics));
 }
 
@@ -173,7 +187,7 @@ pub(crate) fn same_adapter(a: &Adapter, b: &Adapter) -> bool {
 }
 
 /// Backends to try for a setting, the preferred ones first.
-fn backends(wish: Backend) -> Vec<wgpu::Backends> {
+fn preferred(wish: Backend) -> Vec<wgpu::Backends> {
     let platform = if cfg!(windows) {
         // Direct3D presents windows with the least friction on Windows.
         wgpu::Backends::DX12
@@ -200,11 +214,7 @@ fn backends(wish: Backend) -> Vec<wgpu::Backends> {
 
 /// Everything needed to draw to windows.
 pub(crate) struct Compositor {
-    instance: wgpu::Instance,
-    adapter: wgpu::Adapter,
-    device: wgpu::Device,
-    engine: iced_wgpu::Engine,
-    format: wgpu::TextureFormat,
+    stage: Stage,
     alpha: wgpu::CompositeAlphaMode,
     settings: graphics::Settings,
     /// The window that was opened last. The next renderer is the one it is drawn with.
@@ -212,23 +222,38 @@ pub(crate) struct Compositor {
 }
 
 impl Compositor {
-    /// Opens the best match for the wish among the adapters of some backends.
+    /// Opens the best match for the wish among the adapters of some backends, unless there
+    /// is a stage already.
     async fn open(
         backends: wgpu::Backends,
         wish: &Graphics,
         settings: graphics::Settings,
         window: impl Window + Clone,
-        shell: Shell,
+        early: Option<Stage>,
     ) -> Result<Self, String> {
+        if let Some(stage) = early {
+            let surface = stage.instance.create_surface(window.clone());
+            let surface = surface.map_err(|error| error.to_string());
+            match surface.and_then(|surface| Self::on(stage, &surface, settings)) {
+                Ok(this) => return Ok(this),
+                Err(problem) => tracing::info!(problem, "the window needs another adapter"),
+            }
+        }
         let instance = instance(backends);
         let surface = instance
             .create_surface(window)
             .map_err(|error| error.to_string())?;
-        let adapter = Self::pick(&instance, backends, wish, &surface)
-            .await
-            .ok_or_else(|| format!("no adapter for {backends:?}"))?;
+        let stage = Stage::open(instance, backends, wish, Some(&surface)).await?;
+        Self::on(stage, &surface, settings)
+    }
 
-        let capabilities = surface.get_capabilities(&adapter);
+    /// Finds out how a window has to be drawn.
+    fn on(
+        mut stage: Stage,
+        surface: &wgpu::Surface<'static>,
+        settings: graphics::Settings,
+    ) -> Result<Self, String> {
+        let capabilities = surface.get_capabilities(&stage.adapter);
         let format = capabilities
             .formats
             .iter()
@@ -245,80 +270,13 @@ impl Compositor {
         .into_iter()
         .find(|mode| capabilities.alpha_modes.contains(mode))
         .unwrap_or(wgpu::CompositeAlphaMode::Auto);
-
-        let mut problem = String::new();
-        for limits in [wgpu::Limits::default(), wgpu::Limits::downlevel_defaults()] {
-            let descriptor = wgpu::DeviceDescriptor {
-                label: Some("LANlah"),
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits {
-                    max_bind_groups: 2,
-                    max_non_sampler_bindings: 2048,
-                    ..limits
-                },
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-                trace: wgpu::Trace::Off,
-                experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            };
-            match adapter.request_device(&descriptor).await {
-                Ok((device, queue)) => {
-                    let engine = iced_wgpu::Engine::new(
-                        &adapter,
-                        device.clone(),
-                        queue,
-                        format,
-                        settings.antialiasing,
-                        shell,
-                    );
-                    return Ok(Self {
-                        instance,
-                        adapter,
-                        device,
-                        engine,
-                        format,
-                        alpha,
-                        settings,
-                        window: Cell::new(None),
-                    });
-                }
-                Err(error) => problem = error.to_string(),
-            }
-        }
-        Err(problem)
-    }
-
-    async fn pick(
-        instance: &wgpu::Instance,
-        backends: wgpu::Backends,
-        wish: &Graphics,
-        surface: &wgpu::Surface<'static>,
-    ) -> Option<wgpu::Adapter> {
-        if let Some(wanted) = &wish.adapter {
-            let found = instance
-                .enumerate_adapters(backends)
-                .into_iter()
-                .find(|adapter| {
-                    same_adapter(wanted, &describe(&adapter.get_info()).adapter)
-                        && adapter.is_surface_supported(surface)
-                });
-            if found.is_some() {
-                return found;
-            }
-            tracing::warn!(
-                ?wanted,
-                ?backends,
-                "the chosen graphics adapter is not available"
-            );
-        }
-        // Drawing a chat needs little, so prefer the adapter that saves power.
-        instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::LowPower,
-                compatible_surface: Some(surface),
-                force_fallback_adapter: false,
-            })
-            .await
-            .ok()
+        stage.suit(format);
+        Ok(Self {
+            stage,
+            alpha,
+            settings,
+            window: Cell::new(None),
+        })
     }
 }
 
@@ -335,18 +293,19 @@ impl compositor::Compositor for Compositor {
     ) -> Result<Self, graphics::Error> {
         let wish = WISH.get().cloned().unwrap_or_default();
         let mut problems = Vec::new();
-        for backends in backends(wish.backend) {
-            let attempt = Self::open(
-                backends,
-                &wish,
-                settings,
-                compatible_window.clone(),
-                shell.clone(),
-            );
+        let mut early = stage::early();
+        for backends in preferred(wish.backend) {
+            let window = compatible_window.clone();
+            let attempt = Self::open(backends, &wish, settings, window, early.take());
             match attempt.await {
                 Ok(this) => {
-                    let gpu = describe(&this.adapter.get_info());
-                    tracing::info!(?gpu, format = ?this.format, "drawing the window");
+                    let gpu = describe(&this.stage.adapter.get_info());
+                    tracing::info!(
+                        ?gpu,
+                        format = ?this.stage.format,
+                        after = ?uptime(),
+                        "drawing the window"
+                    );
                     if let Ok(mut current) = CURRENT.write() {
                         *current = Some(gpu);
                     }
@@ -368,7 +327,7 @@ impl compositor::Compositor for Compositor {
 
     fn create_renderer(&self) -> Renderer {
         let inner = iced_wgpu::Renderer::new(
-            self.engine.clone(),
+            self.stage.engine.clone(),
             self.settings.default_font,
             self.settings.default_text_size,
         );
@@ -384,6 +343,7 @@ impl compositor::Compositor for Compositor {
         self.window
             .set(window.window_handle().ok().map(|window| window.as_raw()));
         let mut surface = self
+            .stage
             .instance
             .create_surface(window)
             .expect("a window that is open can be drawn to");
@@ -395,10 +355,10 @@ impl compositor::Compositor for Compositor {
 
     fn configure_surface(&mut self, surface: &mut Self::Surface, width: u32, height: u32) {
         surface.configure(
-            &self.device,
+            &self.stage.device,
             &wgpu::SurfaceConfiguration {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                format: self.format,
+                format: self.stage.format,
                 present_mode: if self.settings.vsync {
                     wgpu::PresentMode::AutoVsync
                 } else {
@@ -414,7 +374,7 @@ impl compositor::Compositor for Compositor {
     }
 
     fn information(&self) -> Information {
-        let info = self.adapter.get_info();
+        let info = self.stage.adapter.get_info();
         Information {
             adapter: info.name,
             backend: format!("{:?}", info.backend),
@@ -447,6 +407,9 @@ impl compositor::Compositor for Compositor {
             )
         };
         turns::end();
+        if !IS_SHOWN.swap(true, Ordering::Relaxed) {
+            tracing::info!(after = ?uptime(), "the first picture is there");
+        }
         result
     }
 
@@ -600,6 +563,19 @@ impl renderer::Headless for Renderer {
     }
 }
 
+/// Lets tests use the graphics adapter one after the other.
+///
+/// Direct3D has a single device for each adapter in a program. Where the processor is the
+/// adapter, that one is lost when several tests use it at once.
+#[cfg(test)]
+pub(crate) fn my_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    // A test that has failed does not keep the others from trying.
+    TURN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -633,7 +609,7 @@ mod tests {
             Backend::OpenGl,
             Backend::Metal,
         ] {
-            let order = backends(wish);
+            let order = preferred(wish);
             assert!(order.len() >= 2, "{wish:?}: {order:?}");
             let mut unique = order.clone();
             unique.dedup();

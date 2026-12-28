@@ -594,6 +594,13 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
             ui.row([texts, clear.into()]).spacing(24.0),
         ));
     }
+    let ask = dialog::Action::Ask(Question::RemoveEverything);
+    let remove = word(ui, ui.say(Phrase::Remove), Some(Message::Dialog(ask)));
+    let hint = Some(ui.say(Phrase::RemoveAllHint));
+    let texts = settings::texts(ui, ui.say(Phrase::RemoveAll), hint);
+    sections.push(settings::spaced(
+        ui.row([texts, remove.into()]).spacing(24.0),
+    ));
     sections
 }
 

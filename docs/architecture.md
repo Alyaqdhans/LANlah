@@ -8,15 +8,16 @@ LANlah is one program without a server. This page explains how it is put togethe
 |---|---|---|
 | [`lanlah-wire`](../crates/lanlah-wire) | Identifiers, keys, signed operations, control messages. No input or output at all | nothing |
 | [`lanlah-store`](../crates/lanlah-store) | History, contacts and search in SQLite | wire |
-| [`lanlah-net`](../crates/lanlah-net) | Finding people and one encrypted connection to each of them | wire |
+| [`lanlah-net`](../crates/lanlah-net) | Finding people and one encrypted connection to each of them | wire, punctual |
 | [`lanlah-hush`](../crates/lanlah-hush) | Removes everything from a recording that is not a voice | nothing |
 | [`lanlah-keys`](../crates/lanlah-keys) | Keys that work whatever is in front | nothing |
-| [`lanlah-audio`](../crates/lanlah-audio) | Records, cleans, encodes, repairs and plays voices, and the sound of what people show | shield, hush, keys |
-| [`lanlah-video`](../crates/lanlah-video) | Captures, encodes and decodes what people show | shield |
-| [`lanlah-files`](../crates/lanlah-files) | Cuts files into parts, checks them, and puts them together again | wire |
+| [`lanlah-audio`](../crates/lanlah-audio) | Records, cleans, encodes, repairs and plays voices, and the sound of what people show | shield, hush, keys, punctual |
+| [`lanlah-video`](../crates/lanlah-video) | Captures, encodes and decodes what people show | shield, punctual |
+| [`lanlah-files`](../crates/lanlah-files) | Cuts files into parts, checks them, and puts them together again | wire, punctual |
 | [`lanlah-pictures`](../crates/lanlah-pictures) | Opens pictures of all kinds, and writes those that are pasted | shield |
 | [`lanlah-seal`](../crates/lanlah-seal) | Files that only open with a password | nothing |
 | [`lanlah-shield`](../crates/lanlah-shield) | Ends the program when something is wrong with it, except where a decoder stumbles over what somebody else has sent | nothing |
+| [`lanlah-punctual`](../crates/lanlah-punctual) | Threads that have their turn in time, and timers that go off when they should | nothing |
 | [`lanlah-engine`](../crates/lanlah-engine) | Everything LANlah does, without a window | all of the above |
 | [`lanlah-desktop`](../crates/lanlah-desktop) | What a desktop offers besides a window: the icon next to the clock, notifications, starting with the computer | nothing |
 | [`lanlah-app`](../crates/lanlah-app) | The window | engine, desktop, keys |
@@ -37,6 +38,23 @@ The arrows only point one way. The engine can run without a window, which is wha
 The window sends commands and shows what the events say. Neither side ever waits for the other, so a slow network or a slow disk cannot make the window stutter.
 
 All state of the engine belongs to a single actor that handles one thing after the other. There are no locks, and every change can be followed in one place: [`actor.rs`](../crates/lanlah-engine/src/actor.rs).
+
+**Who goes first.** A game or a compiler can keep every core busy, and then everybody has to wait for a turn. But whatever has to be on time takes next to no time, so nobody notices when it goes first. [`lanlah-punctual`](../crates/lanlah-punctual) asks the system for that:
+
+| Turn | Who |
+|---|---|
+| First | Sound, which is needed every 10 ms: the devices, and the thread that cleans, encodes and plays it |
+| Early | The network and the actor, while somebody talks, shows or watches something. Capturing and encoding with a graphics adapter, and watching |
+| Usual | Everything else, for instance the window, large files, and encoding with the processor |
+| Late | Reading a large file before it is sent |
+
+Nobody needs special rights for that. On Linux, [RealtimeKit](https://github.com/heftig/rtkit) hands it out, which nearly every desktop has. This is what a meeting of three people with a show is like on a computer with 12 threads:
+
+| Busy threads | Voices before | Voices now | Pictures before | Pictures now |
+|---|---|---|---|---|
+| none | 59 ms late | 59 ms | 30 a second | 30 |
+| 12 | 0.2 to 0.3 s late, 90 % of them heard | 61 ms, all of them | 28 | 30 |
+| 24 | 0.3 s late, 5 to 10 % heard | 57 ms, all of them | 9 | 30 |
 
 ## History that can come from anybody
 
@@ -91,7 +109,7 @@ The sounds of LANlah are computed, not recorded: a plucked string, tuned to the 
 
 ## Showing something
 
-Whoever shows a screen or a window sends its pictures straight to everybody who watches:
+Whoever shows a screen or a window sends its pictures straight to everybody who watches, as long as their line [is enough for that](#when-one-line-is-not-enough):
 
 ```
 screen ─► capture ─► shrink ─► encoder ─┬─► viewer ─► order ─► decoder ─► window
@@ -109,24 +127,133 @@ Every system has its own way to do this:
 |---|---|---|---|
 | Choosing | A list with small pictures | The window of the system, since macOS 14 | The dialog of the desktop on Wayland, a list on X11 |
 | Capturing | Desktop Duplication for screens, Windows Graphics Capture for windows | ScreenCaptureKit | PipeWire on Wayland, memory shared with the server on X11 |
-| Encoding games and films | Media Foundation, on the adapter that has the pictures | VideoToolbox | The processor |
+| Encoding games and films | Media Foundation, on the adapter that has the pictures if that can do it | VideoToolbox | The processor |
 | Sound | The loopback of WASAPI, for some processes | ScreenCaptureKit | The protocol of PulseAudio, which PipeWire knows as well |
 
-On Windows and macOS, a picture stays on the graphics adapter from the screen to the encoder.
+On Windows and macOS, a picture stays on the graphics adapter from the screen to the encoder. Some laptops have a second adapter whose encoder refuses to work, although a screen is connected to it. Then the pictures go to the other adapter, already in the size in which they are shown. That takes 3 to 5 ms, a lot less than the processor would need to encode them.
 
-**Two kinds of pictures.** Letters and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics adapter does it, in the newest format that everybody who watches can show: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) notices what is shown and changes over.
+**Two kinds of pictures.** Letters and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics adapter does it, in the newest format that everybody who watches can show: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) notices what is shown and changes over. Whoever knows better decides in the settings that only one of both encodes.
 
-**Who gets what.** Everybody gets the same pictures, because encoding is expensive. Ten times a second, [`director.rs`](../crates/lanlah-net/src/flow/director.rs) looks at what every connection has room for and tells the encoder how many bits there are. If somebody has far less room than the others, there is a second, lighter version, so that they do not spoil it for everybody. With few bits, letters stay sharp but move less often, and games stay fluent but get smaller ([`fidelity.rs`](../crates/lanlah-video/src/fidelity.rs)).
+**Who gets what.** Everybody gets the same pictures, because encoding is expensive. Ten times a second, [`director.rs`](../crates/lanlah-net/src/flow/director.rs) looks at what every connection has room for and tells the encoder how many bits there are. Whoever has a little less room than the others does without some pictures, and if somebody has far less, there is a second, lighter version, so that they do not spoil it for everybody. With few bits, letters stay sharp but move less often, and games stay fluent but get smaller ([`fidelity.rs`](../crates/lanlah-video/src/fidelity.rs)).
 
-**Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over.
+**How few is too few** depends on what is shown. In a storm of sand, the size makes no difference at all: 720 lines at 1 Mbit/s are within 0.1 dB of 360. But a film loses 1.7 dB when it gets a quarter smaller for no reason, and a calm scene needs a fraction of all that. So whoever encodes says how many bits a pixel needs before movement falls apart, and a show only gets smaller when there are fewer than that.
 
-**As early as possible.** Pictures can overtake each other and get lost. The viewer puts them in order and shows the newest one at once, without holding anything back. When one is missing for more than a moment, it asks for a picture that does not build on it.
+**Spare pictures.** Nothing builds on every second picture, so anybody can do without it. The encoders of graphics adapters always work like that, which costs them less than 0.2 dB, and AV1 on the processor does as soon as somebody needs it. If a spare picture would have to wait for somebody, they do not get it. The others neither wait nor get less because of that, and what they get themselves stays just as sharp. This is what two viewers get when one of them has a slow way down, in the simulated network:
+
+| Line of the second viewer | Before, both | With spare pictures, the first | The second |
+|---|---|---|---|
+| 6 Mbit/s | 4.7 Mbit/s | 6.1 Mbit/s | 5.3 Mbit/s, 47 of 60 pictures |
+| 10 Mbit/s | 7.2 Mbit/s | 9.8 Mbit/s | 8.8 Mbit/s, 50 of 60 pictures |
+| 13 Mbit/s | 8.8 Mbit/s | 12.3 Mbit/s | 11.0 Mbit/s, 50 of 60 pictures |
+
+Whoever hands a show on does the same for the next one, and a computer that does not decode fast enough leaves out spare ones as well.
+
+**A slow line needs its time.** A page of text has 60 kB, which takes a second at 0.5 Mbit/s. So a show for somebody far away begins with few bits, until it is known how many there are. What somebody needs before anything else is never given up because it is late: whatever took its place would be late as well, and nothing would ever arrive. If too much piles up behind it, they do not get anything else until it is there ([`place.rs`](../crates/lanlah-net/src/flow/place.rs)). Only what was made for a much better line is made once more, because it is a lot smaller then. So there is a picture every three seconds even at 0.15 Mbit/s next to a voice, and nearly six a second at 0.4. As long as somebody is stuck, the others do not wait for them.
+
+**Nobody goes back and forth.** Every large picture leaves less room for the ones after it, so a shortage of half a second means nothing. Only when there is too little on average for a while, or far too little for a moment, do pictures get smaller. What did not last is tried again later and later. AV1 on the processor can build on pictures of another size, so it does not even begin anew for that: the first picture in another size takes 0.3 to 4 kB.
+
+**Nothing stands still while it changes.** Another size or another kind of picture needs another encoder. On a graphics adapter, that takes a fifth of a second to get ready, and seconds while other programs use the whole computer. So a thread of its own makes it and shows it a first picture, and the last one goes on until then ([`studio.rs`](../crates/lanlah-video/src/studio.rs)). The very first one also has to load a driver, which begins as soon as somebody opens the list of what can be shown. A change takes 70 ms now, where a show stood still for 260. With all 12 threads of a computer busy, that used to be 1.5 to 1.9 seconds, and now nobody notices anything.
+
+**A new page is sharp at once.** When something entirely new is shown, an encoder has nothing to build on and far too few bits. It makes a very coarse picture and improves it bit by bit, which takes a while and more bits altogether. So [`novelty.rs`](../crates/lanlah-video/src/av1/novelty.rs) looks whether something new comes after a calm moment, and limits how coarse that may be. While somebody scrolls or plays, there is something new all the time, and nothing changes. This is what new slides, pages of text and code look like over a line with 1 Mbit/s:
+
+| | The first picture | After 0.7 seconds |
+|---|---|---|
+| Before | 33 dB after 0.20 s, 25 kB | 39 dB |
+| Now | 43 dB after 0.32 s, 41 kB | 45 dB |
+
+At 33 dB, small letters can hardly be read, and from 45 dB on, nobody sees a difference. In films, the first picture after a cut is 2 dB better, or 6 dB if there is time for it.
+
+**Good enough is enough.** When little happens, an encoder spends all bits it may have to come closer and closer to the original, far beyond what anybody can see. So there is a finest step it may use. A landscape that moves takes a tenth of the bits then, somebody who types a third, and nobody can tell the difference. What is saved is there for more people, for files, and for weak connections. Scenes that need more than there is stay as they are.
+
+**Every picture is as large as it may be.** The encoder of a graphics adapter can take care of that itself, as long as it hears how many bits there are per second. That is fine for a line that stays the way it is. But the network says something else ten times a second, and an encoder needs seconds to get used to that. So on Windows, LANlah decides for every single picture how coarse it is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where nobody sees a difference any more, to 49. How large the last ones were says how large the next one will be:
+
+- The coarser a picture is already, the more every further step takes away. That is the same for letters, films and sand in a storm, only more or less so, which is learned from what comes out
+- Whatever was too much is made up for within a quarter of a second
+- Spare pictures are a little coarser, because nothing builds on them. What does not move gets finer for as long as there is room
+- When everything changes at once, a picture can be ten times as large as expected. Nobody gets that one. The same picture is made again at once, as a new start that fits
+
+This is what two real clients see of a wild scene with 720 lines, on lines that take 15 ms in each direction:
+
+| Line | The encoder decides | LANlah decides |
+|---|---|---|
+| 1 Mbit/s | 23 pictures a second with 212 lines, 8 starts in 20 seconds | 27 with 360 lines, 1 start |
+| 3 Mbit/s | 26 with 275 lines, 10 starts | 30 with 720 lines, 2 starts |
+| 5 Mbit/s | 27 with 299 lines, up to 680 ms late | 30 with 720 lines, up to 40 ms late |
+
+With the same bits, the pictures are as good as before, and a calm scene needs a fifth to a twentieth of them.
+
+**Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over. Two pictures that nobody sees show whether an encoder does what it is told. If not, it decides itself how large pictures are, and so does every one for AV1, which nobody could try yet. Such encoders use two or three times as much as they have when they hear something else too often. So they only hear of what there usually is, and seldom ([`purse.rs`](../crates/lanlah-video/src/purse.rs)). Some begin anew when there are more bits than in the beginning, so they first hear of the most that there can ever be. And some begin anew one picture too late if that one would be spare. Then there is another one before it, which nobody sees.
+
+**A picture is there soon.** Windows only looks at its timers every 16 ms unless somebody asks for more, and there are encoders that look at them all the time. So LANlah asks for exact ones while something is shown or watched ([`timers.rs`](../crates/lanlah-punctual/src/timers.rs)), and lets encoders work as fast as they can, which costs 0.1 to 0.3 dB. An Intel adapter needs 13 ms for a picture with 1080 lines in HEVC since then, instead of 25 to 44, and 8 for one with 720 lines, instead of 18 to 43.
+
+**Quick or clear.** Pictures can overtake each other and get lost, and what got lost is sent again by itself. While people talk to each other, the viewer puts them in order and shows the newest one at once, even if that is not quite even on a bad line. If nobody says anything, nobody notices when everything comes a moment later. Then it is held back for as long as some of the last pictures were late, up to two seconds ([`calm.rs`](../crates/lanlah-engine/src/shows/calm.rs)). Whoever shows something hears of that, so large pictures may take their time and less of the line has to stay free. This is what becomes of a minute in the simulated network:
+
+| Line | At once | A second later |
+|---|---|---|
+| 2 Mbit/s, 2 % get lost | 1.5 Mbit/s, stands still 166 times for 12.8 s | 1.6 Mbit/s, never |
+| 5 Mbit/s, 2 % get lost | 3.8 Mbit/s, stands still 213 times for 15.5 s | 4.2 Mbit/s, never |
+| 5 Mbit/s, a restless wireless network | 2.7 Mbit/s, stands still 100 times for 10.0 s | 3.6 Mbit/s, once for 0.1 s |
+
+A good line does not wait at all. The time changes by a tenth of a second in every second, so nobody notices, and twice as fast as soon as somebody has something to say. The sound of the show and the voice of whoever shows it wait as well. The jitter buffer makes them a little slower or faster for that. Rain and applause cannot be stretched, so pauses get longer, and if that is not enough, there is one soft gap ([`rests.rs`](../crates/lanlah-audio/src/rests.rs)). Whoever shows something can recommend that it is quick or clear, and everybody who watches decides.
+
+An encoder could use that time to look ahead. With 16 pictures, that brings about half a decibel, but the mode for it takes five to eight times as long: up to 180 ms for a picture with 720 lines, where there are 33. So LANlah does not do that.
+
+When a picture is missing for longer than sending it again takes, the viewer asks for one that does not build on it.
+
+**Missing something costs little.** A picture that stands alone is large, and everybody gets it, even if only one of them has missed something. So the encoder remembers some pictures of the last three seconds ([`references.rs`](../crates/lanlah-video/src/av1/references.rs)). Whoever has missed something says which of them they still have, and [`director.rs`](../crates/lanlah-net/src/flow/director.rs) picks one that everybody has who needs something. The next picture builds on that one:
+
+| | A picture that stands alone | One that builds on an older one |
+|---|---|---|
+| Somebody types | 67 kB | 0.2 kB |
+| A landscape that moves | 10 kB | 0.3 to 0.7 kB |
+| A storm with 1 Mbit/s | 12 kB | 4 kB |
+| A storm with 8 Mbit/s | 137 kB | 24 kB |
+
+Only letters that have moved in the meantime begin anew, because that is just as small then, and sharper. As long as nothing gets to somebody at all, nothing is made for them. So a laptop that falls asleep in the middle of a show does not cost the others anything.
+
+The processor does all of that. Graphics adapters still begin anew: on Windows, few of their encoders can go back to an older picture, and on a Mac, only a mode can that leaves out pictures as soon as there are few bits.
 
 **Sound** is recorded while somebody hears it. For a window, that is the sound of its program. For a screen, it is everything except LANlah, so nobody hears their own voice come back.
 
 **Mistakes of others.** Decoders work on data from other people. A panic in there ends the picture and not the program ([`lanlah-shield`](../crates/lanlah-shield)); everywhere else it does end the program, because nobody knows what is still true after one. The AV1 decoder is [rav1d](https://github.com/memorysafety/rav1d), dav1d in Rust.
 
 **Several windows.** When a show has a new picture, only the windows in which something has changed are drawn ([`easel.rs`](../crates/lanlah-app/src/ui/easel.rs)), and all of them have their turn even if drawing one takes long ([`turns.rs`](../crates/lanlah-app/src/render/turns.rs)).
+
+### When one line is not enough
+
+The connection of a home can send good pictures to two or three people. If there are more, those who watch help, and it works like a torrent: every picture is cut into pieces, everybody gets another one and hands it to all others.
+
+```
+             ┌─► piece 1 ─► Bob ───► Carol, Dan
+Anna ─► cut ─┼─► piece 2 ─► Carol ─► Bob, Dan
+             └─► piece 3 ─► Dan ───► Bob, Carol
+```
+
+So a picture leaves the home of whoever shows it about once, no matter how many people watch, and nothing ever has more than one person in between. As long as what people can send is the narrow place, [no other way is faster](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/tr-2008-47.pdf).
+
+A torrent can wait, and a show cannot. So nothing is tried out with pictures:
+
+1. **Measure first.** A small block of data goes to several people at the same moment ([`probe.rs`](../crates/lanlah-net/src/flow/probe.rs)). How much longer than a single packet all of it takes says what the line can carry. That is known after a sixth of a second, and voices next to it hardly notice. It is done again now and then, and soon when things begin to wait although they should fit ([`upload.rs`](../crates/lanlah-net/src/flow/upload.rs)). If the result is suddenly a lot smaller, something may have been in the way, so nobody believes it before it was measured twice.
+2. **One pace.** Every connection finds out on its own how much it may send. If several of them have something large in the same moment, they make a queue together anyway. Once it is known what the line can carry, all of them share a pace that is a little slower, and whatever has waited longest goes first ([`pacer.rs`](../crates/lanlah-net/src/flow/pacer.rs)). Then there is no queue, and voices need the same 20 ms no matter what else is sent.
+3. **Everybody does what they can.** A piece is as large as somebody's line allows, so all of them are done at the same time ([`crew.rs`](../crates/lanlah-net/src/flow/crew.rs)). Whoever can do a lot less than the others is left alone. If all together cannot hand on everything, the rest goes straight to everybody.
+4. **One piece too many.** A spare piece goes around among the strongest: all others laid over each other. It can take the place of any of them, so nobody notices when somebody leaves in the middle of it.
+5. **Whoever cannot keep up rests**, and what got stuck there takes another way.
+
+People in the same building always get whole pictures, because they do not need the line. So does whoever has a version before 0.7.0, or no connection to somebody else who watches. Nobody can change what they hand on, because every piece [is signed](protocol.md#pieces). What the user shows goes before what they hand on, and whoever does not want to help switches it off and still gets everything.
+
+In the simulated network, this is what a show gets that could use 12.5 Mbit/s, in homes that can send 20 Mbit/s and receive 50:
+
+| Who watches | Straight to everybody | Handed on |
+|---|---|---|
+| 2 people | 7.2 Mbit/s | 12.5 Mbit/s |
+| 4 people | 3.9 Mbit/s | 10.7 Mbit/s |
+| 6 people | 3.1 Mbit/s | 9.9 Mbit/s |
+| 10 people | 1.6 Mbit/s | 11.0 Mbit/s |
+| 20 people | 0.8 Mbit/s | 10.3 Mbit/s |
+
+Half of the pictures are at most 50 to 100 ms late then, instead of 30 to 70. `cargo test -p lanlah-net flow::tests::crew -- --show-output` prints this, and what happens with weak, distant and wireless lines, or when somebody is switched off.
+
+Real clients prove it as well. In [a meeting](../scripts/meeting.py) with six viewers in such homes, everybody gets 2.0 Mbit/s when they are on their own, and 8.4 when they help each other. Voices arrive just as early in both cases, and when the computer of one of them is switched off in the middle, the pictures of the others never stand still for more than 170 ms.
 
 ## Files
 
@@ -140,6 +267,8 @@ A file is known by its content, not by its name. [`pack.rs`](../crates/lanlah-fi
 
 - **Who is asked for what** is decided by [`plan.rs`](../crates/lanlah-engine/src/depot/plan.rs). Whoever has all of it is asked for what nobody else has yet, everybody begins somewhere else, and when an answer takes too long, somebody else helps out.
 - **What moves between whom** is noted in a [ledger](../crates/lanlah-engine/src/depot/ledger.rs) for every file. As long as somebody looks at its details, the engine reads it four times a second and asks the others how much they have.
+- **Some files of a folder** are enough. To look inside, only the listing is fetched ([`actor/inside.rs`](../crates/lanlah-engine/src/actor/inside.rs)). Whatever is not wanted counts like something that is here already, so nobody is ever asked for it. The choice can change while everything is on its way: all that is being written comes to its end, whatever nobody wants any more is removed, and it goes on. Others see parts like any others and can fetch them, so this works with older versions as well.
+- **Nothing of the user gets lost.** When a file is complete and something else has its name, that gets another one, unless the new file has everything that is in it. After a power cut, there can be files that are too short or full of zeros, and nobody needs those.
 - **Going on after a restart** needs a note about which parts have arrived. It is written every 15 seconds, after making sure that they really are on the disk.
 - **Who may have what** is decided anew for every single question, by the one that knows the history: only members, only what was sent while they were there, and large files only if their sender allows it ([`actor/files.rs`](../crates/lanlah-engine/src/actor/files.rs)).
 - **What LANlah keeps by itself** lies in numbered folders under its real name, so it can be found without LANlah as well ([`rack.rs`](../crates/lanlah-engine/src/depot/rack.rs)). What a user has saved somewhere stays there until they remove it themselves.
@@ -149,6 +278,33 @@ A file is known by its content, not by its name. [`pack.rs`](../crates/lanlah-fi
 Files never get in the way of voices, because they go through the same [queue](#voices-that-arrive-on-time) and come last there.
 
 **Pictures** are opened by a thread of their own, no larger than they are shown and with the right side up ([`open.rs`](../crates/lanlah-pictures/src/open.rs)). They come from other people, so none of the decoders is written in C, the memory they may use is limited, and one that stumbles does not take LANlah along. JPEG, PNG, GIF, WebP, BMP, TIFF, ICO and QOI come from [image](https://github.com/image-rs/image), AVIF from [rav1d](https://github.com/memorysafety/rav1d) and JPEG XL from [jxl-rs](https://github.com/libjxl/jxl-rs), the decoder that browsers use as well.
+
+## The start
+
+Many people let LANlah start together with their computer, when nothing of it is in memory yet. So whatever takes time happens next to everything else, or later, or not at all:
+
+- **The graphics adapter** is opened in the background as soon as the settings are known, while the engine starts and the window is being made ([`stage.rs`](../crates/lanlah-app/src/render/stage.rs)). If the window does not suit it, it is opened once more.
+- **Other adapters sleep on.** With Direct3D, wgpu opens all of them to choose one. In a laptop that wakes the large card, only for LANlah to draw with the small one, and takes between 0.3 and 0.9 seconds. LANlah asks Windows which one saves power, which works without opening any, and lets wgpu see only that one ([`direct3d.rs`](../crates/lanlah-app/src/render/direct3d.rs)).
+- **Shaders are compiled before a release.** The compiler that comes with Windows took 0.2 seconds for them at every start. [`direct3d.bin`](../assets/shaders/direct3d.bin) has all results, by the hash of what they were made from. If one is missing, it is compiled as before, but a test and the walk through all screens notice it.
+- **The fonts of the system** are read when a text has a letter that none of LANlah's own fonts has, in the background ([`fonts.rs`](../crates/lanlah-app/src/ui/fonts.rs)). Such a text is not shown for up to half a second, because its letters are about to come. After that, it is shown without them. When the fonts are there, everything is shaped once more. The interface itself never needs them, and the walk notices if it does.
+
+There is no switch in iced or wgpu for the last three, so two of the crates below them are copies with a small change. [`vendor`](../vendor/README.md) says what they are, and GitHub compares them with the originals.
+
+All of that also holds when the last window was closed and is opened again with the icon next to the clock, because iced lets go of the adapter with it.
+
+| Seconds until the first picture | 0.6.0 | 0.7.0 |
+|---|---|---|
+| Laptop with an Intel and an NVIDIA adapter, everything in memory | 0.69 | 0.10 |
+| The same, a program that has never run there before | 1.2 to 1.5 | 0.14 to 0.29 |
+| The same, only the window, with the icon next to the clock | 0.89 | 0.03 |
+| Windows on GitHub, everything in memory | 0.19 to 0.32 | 0.09 to 0.11 |
+| Windows on GitHub, nothing in memory | 2.6 to 4.4 | 2.1 to 3.8 |
+| macOS on GitHub, nothing in memory | 3.3 to 3.9 | 2.7 |
+| Linux on GitHub, nothing in memory | 0.57 to 0.65 | 0.46 to 0.51 |
+
+When nothing is in memory, the disk decides, and the disks of these computers are somewhere else in their network. What is left then is the system that reads its own libraries, and our program. Two more things were tried and left out, because they were as often slower as faster: reading the whole program ahead, and loading libraries only when they are needed.
+
+The record says how long each step took, counted from the first line of `main`: `the engine runs`, `everything is open`, `drawing the window`, and `the first picture is there`.
 
 ## The window
 
@@ -171,6 +327,8 @@ LANlah asks nobody on the internet for anything by itself. Which version is the 
 
 Every phrase is declared once with its English and Arabic text in [`i18n.rs`](../crates/lanlah-app/src/ui/i18n.rs), so a missing translation does not compile.
 
+**A list of a million files** is ordered once in the background, which takes about a second, and searched there as well in 0.2 seconds. A choice is one bit for each file, so choosing all of them takes a tenth of a millisecond. The window only makes the rows in sight ([`rows.rs`](../crates/lanlah-app/src/ui/rows.rs)).
+
 ## The desktop
 
 The window can be closed while everything else goes on, so the application does not depend on it: iced runs as a daemon, and [`desktop.rs`](../crates/lanlah-app/src/app/desktop.rs) opens and closes windows as they are needed. Everything a desktop offers besides is in [`lanlah-desktop`](../crates/lanlah-desktop), which knows nothing about conversations or voices:
@@ -184,7 +342,9 @@ The window can be closed while everything else goes on, so the application does 
 | Light or dark | The window knows | The window knows | The portal for settings |
 | When it is time to go | `WM_ENDSESSION` | The question of the Dock, or a signal | A signal |
 
-**Time to go.** The user signs out, or an installer needs the files. Windows gives a program a few seconds then, and LANlah uses them to say goodbye to everybody and to write everything down ([`curfew.rs`](../crates/lanlah-desktop/src/curfew.rs)). It also says how it wants to be started again. So the setup and the MSI package can replace a LANlah that runs, and it comes back as it was, without anybody having to restart the computer. That is what the [Restart Manager](https://learn.microsoft.com/windows/win32/rstmgr/guidelines-for-applications) of Windows is for. An uninstaller lets `lanlah --unregister` take back what the system was told.
+**Time to go.** The user signs out, or an installer needs the files. Windows gives a program a few seconds then, and LANlah uses them to say goodbye to everybody and to write everything down ([`curfew.rs`](../crates/lanlah-desktop/src/curfew.rs)). It also says how it wants to be started again. So the setup and the MSI package can replace a LANlah that runs, and it comes back as it was, without anybody having to restart the computer. That is what the [Restart Manager](https://learn.microsoft.com/windows/win32/rstmgr/guidelines-for-applications) of Windows is for. An uninstaller lets `lanlah --unregister` take back what the system was told, or `lanlah --remove-data` if everything should go.
+
+**Leaving for good.** Nothing can remove files that it still uses, so LANlah starts itself once more for that, and the second one waits until the first one is gone ([`farewell.rs`](../crates/lanlah-engine/src/farewell.rs)). Everything goes by its name, because the data can lie in a folder that somebody has chosen, with other things in it. Who the user is goes last. If something gets in the way, they are still themselves, and can try again.
 
 **Keys.** A key has to work while a game is in front, and the game has to notice it as well. So LANlah does not ask for messages about pressed keys, but asks the system every 15 ms whether those that the user has chosen are held ([`watch.rs`](../crates/lanlah-keys/src/watch.rs)). No other key is ever looked at. On Wayland nobody may do that. There, the desktop listens to them after the user has agreed ([`portal.rs`](../crates/lanlah-keys/src/portal.rs)).
 

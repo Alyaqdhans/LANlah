@@ -114,10 +114,13 @@ pub(crate) struct Figures {
     pub(super) patient: f64,
     /// Bytes that were on their way at the time of the last news.
     pub(super) in_flight: u64,
-    /// Counts the news from the network.
-    pub(super) news: u64,
+    /// Counts the news from the network. There are only any when something has arrived.
+    pub(crate) news: u64,
     /// How long packets wait in queues.
     pub(crate) queue: Duration,
+    /// How long they take there and back without any queue, and the shortest time ever.
+    pub(crate) shortest: Duration,
+    closest: Option<Duration>,
     /// The most that was on its way since the window was reviewed.
     peak: u64,
     /// Bytes that were handed over since then.
@@ -137,6 +140,10 @@ impl Figures {
     }
 }
 
+/// Whoever answers within this time is in the same building, or as good as that. If the network
+/// looks like one inside of a building, even a slow wireless one takes no longer than the second.
+const NEAR: Duration = Duration::from_millis(3);
+const NEAR_LOCAL: Duration = Duration::from_millis(8);
 /// For so long, a network that was full shows how much it can take.
 const FRESH: Duration = Duration::from_secs(2);
 
@@ -192,6 +199,13 @@ impl Gauge {
         let is_fresh = |full| now.saturating_duration_since(full) < FRESH;
         figures.full.filter(|full| is_fresh(*full))?;
         Some(figures.average)
+    }
+
+    /// Whether the other side is so close that nothing has to leave through a line that others
+    /// share. A network that `is_local` looks like that, but it may still lead far away.
+    pub(crate) fn is_near(&self, is_local: bool) -> bool {
+        let limit = if is_local { NEAR_LOCAL } else { NEAR };
+        self.with(|figures| figures.closest.is_none_or(|closest| closest < limit))
     }
 
     pub(super) fn want(&self, urgency: Urgency) {
@@ -400,12 +414,16 @@ impl Steady {
         let window = self.window.min(LEAP * self.peak.max(INITIAL * self.mtu));
         let patient = self.patient;
         let (lowest, target) = (self.lowest(), self.target());
+        let closest = self.lowest.get();
         let queue = self.queue;
         self.gauge.with(|figures| {
             figures.window = window;
             figures.rate = rate;
             figures.real = self.window / (lowest + target.max(queue));
             figures.patient = patient;
+            figures.shortest = Duration::from_secs_f64(lowest);
+            // A queue in front of them does not make anybody move away.
+            figures.closest = figures.closest.into_iter().chain(closest).min();
         });
     }
 

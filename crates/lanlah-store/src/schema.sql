@@ -216,7 +216,14 @@ CREATE TABLE content (
     is_paused    INTEGER NOT NULL,
     -- When anybody last looked at it. Whatever was not needed for the longest time goes
     -- first.
-    used         INTEGER NOT NULL
+    used         INTEGER NOT NULL,
+    -- Which files of a folder the user wants to have, and how many bytes those have. NULL if
+    -- that is all of them.
+    picked       BLOB,
+    picked_size  INTEGER,
+    -- Whether all of those are here. The rest is paused then, so that versions before 0.7.0
+    -- do not fetch it.
+    is_settled   INTEGER NOT NULL DEFAULT 0
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX content_wanted ON content (used) WHERE bookmark IS NOT NULL;

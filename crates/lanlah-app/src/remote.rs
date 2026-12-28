@@ -15,6 +15,8 @@
 //! behind            behave as if another window had it
 //! wait MS           do nothing for a while
 //! pictures N MS     wait until the open conversation has so many pictures, but no longer
+//! file MS NAME      wait until somebody has sent a file with this name there, but no longer
+//! here MS NAME      the same until everything of it has arrived that the user wants to have
 //! size W H          resize the window
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
@@ -60,6 +62,8 @@ static STEPS: Mutex<VecDeque<Step>> = Mutex::new(VecDeque::new());
 static DRAWN: AtomicU32 = AtomicU32::new(0);
 /// Pictures of the open conversation that are here.
 static PICTURES: AtomicUsize = AtomicUsize::new(0);
+/// The names of all files that were sent there, and whether they are here.
+static FILES: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 /// How often somebody looks whether they are.
 const GLANCE: Duration = Duration::from_millis(100);
 /// Whether the orders are for the window that is not the main one.
@@ -76,14 +80,36 @@ enum Step {
     Move(Point),
     Input(Event),
     Wait(Duration),
-    /// So many pictures have to be here, or so much time has to pass.
-    Pictures(usize, Duration),
+    /// Something has to be here, or so much time has to pass.
+    Await(Thing, Duration),
     Pretend(Pretence),
     Switch,
     /// What comes now needs more than one window.
     Windows,
     End,
     Order(Order),
+}
+
+/// Something that others send to the open conversation.
+#[derive(Clone, Debug)]
+enum Thing {
+    /// So many pictures.
+    Pictures(usize),
+    /// A file with this name, or all of it.
+    File(String, bool),
+}
+
+impl Thing {
+    fn is_here(&self) -> bool {
+        match self {
+            Self::Pictures(count) => PICTURES.load(Ordering::Relaxed) >= *count,
+            Self::File(name, all) => {
+                let files = FILES.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut files = files.iter();
+                files.any(|(known, is_here)| known == name && (*is_here || !all))
+            }
+        }
+    }
 }
 
 /// Something that is different for everybody from then on.
@@ -174,6 +200,11 @@ pub(crate) fn next_order() -> Option<Order> {
 /// So many pictures of the open conversation are here.
 pub(crate) fn count_pictures(count: usize) {
     PICTURES.store(count, Ordering::Relaxed);
+}
+
+/// Files with these names were sent to the open conversation, and some of them are here.
+pub(crate) fn note_files(files: Vec<(String, bool)>) {
+    *FILES.lock().unwrap_or_else(PoisonError::into_inner) = files;
 }
 
 /// What somebody has chosen in a dialog for files, if they were told to.
@@ -272,6 +303,21 @@ fn steps_mut<T>(work: impl FnOnce(&mut VecDeque<Step>) -> T) -> T {
     work(&mut STEPS.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
+fn millis(text: &str) -> Option<Duration> {
+    text.parse().ok().map(Duration::from_millis)
+}
+
+/// Waits for something: `pictures N MS`, `file MS NAME` or `here MS NAME`.
+fn awaited(name: &str, rest: &str) -> Option<Step> {
+    let (first, second) = rest.split_once(' ')?;
+    Some(if name == "pictures" {
+        Step::Await(Thing::Pictures(first.parse().ok()?), millis(second)?)
+    } else {
+        let file = Thing::File(second.to_owned(), name == "here");
+        Step::Await(file, millis(first)?)
+    })
+}
+
 fn parse(line: &str) -> Option<Vec<Step>> {
     let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
     let numbers: Vec<f32> = rest
@@ -329,12 +375,8 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         )))],
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
         "behind" => vec![Step::Input(Event::Window(window::Event::Unfocused))],
-        "wait" => vec![Step::Wait(Duration::from_millis(rest.parse().ok()?))],
-        "pictures" => {
-            let (count, patience) = (*numbers.first()?, *numbers.get(1)?);
-            let patience = Duration::from_millis(patience as u64);
-            vec![Step::Pictures(count as usize, patience)]
-        }
+        "wait" => vec![Step::Wait(millis(rest)?)],
+        "pictures" | "file" | "here" => vec![awaited(name, rest)?],
         "slow" => vec![Step::Pretend(Pretence::Slow(rest.parse().ok()?))],
         "count" => vec![Step::Pretend(Pretence::Count)],
         "cover" => vec![Step::Pretend(Pretence::Cover(rest == "on"))],
@@ -577,12 +619,12 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
                 shell.request_redraw();
                 return;
             }
-            Some(Step::Pictures(count, patience)) => {
-                let here = PICTURES.load(Ordering::Relaxed);
-                if here < count && patience.is_zero() {
-                    tracing::error!(here, count, "the pictures have not come");
-                } else if here < count {
-                    let rest = Step::Pictures(count, patience.saturating_sub(GLANCE));
+            Some(Step::Await(thing, patience)) => {
+                if thing.is_here() {
+                } else if patience.is_zero() {
+                    tracing::error!(?thing, "it has not come");
+                } else {
+                    let rest = Step::Await(thing, patience.saturating_sub(GLANCE));
                     steps_mut(|steps| steps.push_front(rest));
                     state.waits_until = Some(*now + GLANCE);
                 }

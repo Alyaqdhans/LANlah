@@ -18,6 +18,8 @@ use cpal::{
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
+use lanlah_punctual::Turn;
+
 use crate::{BLOCK, RATE};
 
 /// How often everything is looked at while a device is open.
@@ -420,6 +422,7 @@ impl Attendant {
         let result = thread::Builder::new()
             .name("imagined device".to_owned())
             .spawn(move || {
+                Turn::First.take();
                 let mut next = Instant::now();
                 while running.load(Ordering::Relaxed) {
                     next += Duration::from_millis(10);
@@ -540,6 +543,18 @@ macro_rules! with_format {
     };
 }
 
+/// The threads of devices come from somewhere else, and most of them wait for their turn like
+/// everybody. So this is called from in there every time, and asks for more once. On a Mac, the
+/// system takes care of them.
+fn hurry() -> impl FnMut() + Send + 'static {
+    let mut is_done = cfg!(target_os = "macos");
+    move || {
+        if !std::mem::replace(&mut is_done, true) {
+            Turn::First.take();
+        }
+    }
+}
+
 fn record(
     device: &cpal::Device,
     desk: Thread,
@@ -566,7 +581,9 @@ where
     f32: FromSample<T>,
 {
     let channels = usize::from(config.channels).max(1);
+    let mut hurry = hurry();
     let copy = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        hurry();
         for frame in data.chunks_exact(channels) {
             let sum: f32 = frame.iter().map(|s| f32::from_sample_(*s)).sum();
             // When nobody takes the samples, the newest ones are lost.
@@ -609,7 +626,9 @@ fn play_as<T: SizedSample + FromSample<f32>>(
     let channels = usize::from(config.channels).max(1);
     let (period, shortages) = (Arc::clone(&sink.period), Arc::clone(&sink.shortages));
     let mut is_running = false;
+    let mut hurry = hurry();
     let copy = move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+        hurry();
         period.store(data.len() / channels, Ordering::Relaxed);
         let mut is_short = false;
         for frame in data.chunks_exact_mut(channels) {

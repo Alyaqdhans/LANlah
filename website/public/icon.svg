@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The line comes from somebody, curls under what is written and goes on:
+       an L, and mirrored a ل. Whoever is there stands on it. -->
+  <clipPath id="plate">
+    <rect x="40" y="40" width="944" height="944" rx="212"/>
+  </clipPath>
+  <g clip-path="url(#plate)">
+    <path fill="#182120" d="M0 0h1024v1024H0z"/>
+    <path fill="none" stroke="#e98b55" stroke-width="66" d="M346 0v598a150 150 0 0 0 150 150h528"/>
+    <circle cx="664" cy="609" r="106" fill="#e8e9e9"/>
+  </g>
+</svg>

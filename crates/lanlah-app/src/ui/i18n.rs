@@ -270,6 +270,19 @@ phrases! {
     RemoveFile: "Remove from the disk", "إزالته من القرص";
     Pause: "Pause", "إيقاف مؤقت";
     GoOn: "Go on", "متابعة";
+    LookInside: "Look inside", "تصفح المحتوى";
+    PickMore: "Choose more", "اختيار المزيد";
+    RestNotPicked: "you did not choose the rest", "لم تختر الباقي";
+    SearchInside: "Search in it", "ابحث فيه";
+    AllInside: "Everything", "الكل";
+    AllFound: "Everything that was found", "كل ما عُثر عليه";
+    AreHere: "{a} of them here", "{a} منها هنا";
+    PickHint: "Nothing chosen yet", "لم تختر شيئًا بعد";
+    NothingInside: "There is nothing in it", "لا شيء بداخله";
+    AskingInside: "Finding out what is in it", "جارٍ معرفة محتواه";
+    NobodyKnowsInside: "Nobody who has it is on the line. As soon as somebody is, you see here what is in it.",
+        "لا أحد ممن لديهم هذا المجلد على الخط. سترى محتواه هنا حالما يكون أحدهم على الخط.";
+    CopyFingerprint: "Copy the fingerprint", "نسخ البصمة";
     TryAgain: "Try again", "إعادة المحاولة";
     AskForIt: "Ask {a} for it", "اطلبه من {a}";
     AskAgain: "Ask again", "اطلبه مجددًا";
@@ -516,9 +529,27 @@ phrases! {
     DecodingTime: "Decoding a picture takes", "فك ترميز الصورة يستغرق";
     OnTheWay: "On the way", "في الطريق";
     LateBy: "Later than the fastest one", "التأخر عن أسرع صورة";
+    PicturesHeld: "Held back, so that nothing stands still", "مؤجل كي لا يتوقف شيء";
+    StyleWish: "{a} recommends: {b}", "اقتراح {a}: {b}";
+    SoundWaits: "The sound waits for the pictures", "انتظار الصوت للصور";
     Behind: "Behind altogether", "التأخر الإجمالي";
+    LeftOut: "Left out, because there is no room for all", "صور متروكة لضيق السعة";
+    NewStarts: "New starts", "بدايات جديدة";
+    Repairs: "Repairs with an older picture", "إصلاحات بصورة أقدم";
     LayerGood: "For everybody with enough room", "لمن لديه سعة كافية";
     LayerLight: "For everybody else", "لمن عداهم";
+    PassingOn: "How it gets to everybody", "كيف يصل إلى الجميع";
+    PassingToHint: "The share of what you send that goes to them", "حصته مما ترسله";
+    PassingOnHint: "The share of the pictures that goes through their hands", "حصة الصور التي تمر عبره";
+    PassingFrom: "Where it comes from", "من أين يصل";
+    PassingFromHint: "The share of the pictures that comes from them", "حصة الصور التي تصل منه";
+    HandsOn: "Hands on {a}", "يمرّر {a}";
+    GetsFromOthers: "gets it from the others", "يصله من الآخرين";
+    DoesWithout: "Has no room for {a} of the pictures", "لا يتسع اتصاله لـ {a} من الصور";
+    SeesLater: "Sees everything {a} later", "يصله كل شيء متأخرًا {a}";
+    OthersSend: "The others send", "يرسل الآخرون";
+    YouHandOn: "You hand on", "تمرّر أنت";
+    YourLine: "Your connection can send", "يستطيع اتصالك إرسال";
     VotesTitle: "Who has voted, and when", "من صوّت، ومتى";
     VoteAgrees: "agrees", "موافق";
     VoteDisagrees: "disagrees", "غير موافق";
@@ -748,6 +779,14 @@ phrases! {
     ShowBitrate: "Megabits per second at most", "أقصى ميغابت في الثانية";
     ShowBitrateHint: "For each viewer. Less is used where the network has no room for more",
         "لكل مشاهد، ويُستخدم أقل من ذلك عندما لا تتسع الشبكة لأكثر";
+    ShowEncodedBy: "Encoded by", "الترميز بواسطة";
+    ShowEncodedByHint: "The processor makes smaller and sharper pictures. The graphics adapter leaves it free for everything else, such as games. Automatic uses the first for text and the second for movement",
+        "يصنع المعالج صورًا أصغر حجمًا وأوضح، أما بطاقة الرسومات فتتركه متفرغًا لما عدا ذلك كالألعاب. الوضع التلقائي يختار الأول للنصوص والثانية للحركة";
+    ShowStyle: "Quick or clear", "سريع أم واضح";
+    ShowStyleHint: "While people talk, quick is best. Clear comes about a second later, but it is sharp and never stands still, even on a bad connection. Automatic notices whether anybody talks, and whoever watches can choose something else",
+        "السريع أفضل أثناء الحديث. أما الواضح فيصل متأخرًا نحو ثانية، لكنه حاد ولا يتوقف حتى مع اتصال ضعيف. الوضع التلقائي ينتبه إلى وجود حديث، ويمكن لكل مشاهد أن يختار غيره";
+    StyleQuick: "Quick", "سريع";
+    StyleClear: "Clear", "واضح";
     ShowPointer: "Show the mouse pointer", "إظهار مؤشر الفأرة";
     ShowSound: "Let others hear it as well", "إسماع الآخرين صوته أيضًا";
     ShowSoundHint: "The whole computer, or only the window you show. Never the voices of others",
@@ -756,6 +795,9 @@ phrases! {
     PauseUnseen: "Pause what you cannot see", "إيقاف ما لا تراه مؤقتًا";
     PauseUnseenHint: "While LANlah is minimised or behind another window, only the sound of what others show arrives. Switch it off if another program records this window",
         "عندما تكون نافذة LANlah مصغّرة أو خلف نافذة أخرى، لا يصلك مما يعرضه الآخرون سوى الصوت. أوقف هذا الخيار إذا كان برنامج آخر يسجّل هذه النافذة";
+    HandOn: "Hand on what you watch", "تمرير ما تشاهده";
+    HandOnHint: "When too many people watch the same show for one connection, everybody passes a part of it on to the others. Voices and your own show always go first",
+        "عندما يشاهد العرض نفسه عدد أكبر مما يتحمله اتصال واحد، يمرّر كل مشاهد جزءًا منه إلى الآخرين. الأصوات وما تعرضه أنت لهما الأولوية دائمًا";
     WithSound: "With its sound", "مع الصوت";
     MicrophoneTitle: "Microphone", "الميكروفون";
     SpeakersTitle: "Speakers", "السماعات";
@@ -904,6 +946,9 @@ phrases! {
     DiscoveryPort: "Discovery port", "منفذ الاكتشاف";
     DiscoveryPortHint: "Must be the same for everybody", "يجب أن يكون نفسه لدى الجميع";
     ListeningOn: "Listening on port", "يستمع على المنفذ";
+    SendLimit: "Send at most, in megabits per second", "أقصى سرعة إرسال بالميغابت في الثانية";
+    SendLimitHint: "For everything that you show, hand on and send, in every network. Voices are never held back",
+        "لكل ما تعرضه وتمرّره وترسله، وفي كل شبكة. ولا يُبطَّأ الصوت أبدًا";
     Time: "Time", "الوقت";
     CommonTime: "Go by the clocks of the others", "اعتماد ساعات الآخرين";
     CommonTimeHint: "If the clock of this computer is wrong, LANlah uses the time that most of the others have. It never changes the clock itself.",
@@ -927,6 +972,14 @@ phrases! {
         "تقرر كل مجموعة ذلك معًا، وإلى أن تفعل فالمدة سنة.";
     EveryConversation: "Every conversation", "كل محادثة";
     KeptFor: "{a}, kept {b}", "{a}، تُحفظ {b}";
+    RemoveAll: "Remove everything", "إزالة كل شيء";
+    RemoveAllHint: "Do this before you uninstall LANlah for good. Your ID, messages, settings and small files disappear from this computer. What you have downloaded stays.",
+        "افعل ذلك قبل إزالة LANlah نهائيًا. يختفي من هذا الجهاز معرّفك ورسائلك وإعداداتك والملفات الصغيرة، ويبقى ما نزّلته.";
+    RemoveAllTitle: "Remove everything from this computer?", "إزالة كل شيء من هذا الجهاز؟";
+    RemoveAllText: "Nobody can bring it back, and to others you will be somebody new. If you may come back one day, save all of it as a file first. LANlah closes after that. Your downloads stay in {a}.",
+        "لا يستطيع أحد استعادته، وستكون للآخرين شخصًا جديدًا. إن كنت قد تعود يومًا فاحفظ كل ذلك في ملف أولًا. بعد ذلك يُغلق LANlah، وتبقى تنزيلاتك في {a}.";
+    AllRemoved: "Everything is removed. You can uninstall LANlah now.", "أُزيل كل شيء. يمكنك الآن إزالة برنامج LANlah.";
+    NotAllRemoved: "Not everything could be removed", "لم يُزَل كل شيء";
     ClearEverything: "Clear everything", "مسح كل شيء";
     ClearEverythingHint: "All messages disappear from this computer. Others keep theirs.",
         "تختفي كل الرسائل من هذا الجهاز وتبقى لدى الآخرين.";

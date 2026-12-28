@@ -240,6 +240,97 @@ fn the_newest_message_goes_as_soon_as_another_one_proves_it() {
     assert_eq!((content(&alice), content(&bob)), (0, 0));
 }
 
+/// How many operations on the disk of somebody still have that word in them.
+pub(super) fn traces(person: &Person, word: &str) -> i64 {
+    let sql = "SELECT COUNT(*) FROM op WHERE instr(tail, ?1) > 0";
+    let db = &person.store.db;
+    db.query_row(sql, [word.as_bytes()], |row| row.get(0))
+        .unwrap()
+}
+
+/// A group in which Bob has written something, and Alice has deleted it while he was still
+/// changing it. Carol has not heard of any of that.
+pub(super) fn deleted_too_early() -> ([Person; 3], ConversationId) {
+    let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
+    let chat = group(&mut alice, &[bob.id(), carol.id()]);
+    bob.pull(&alice, chat);
+    carol.pull(&alice, chat);
+    let target = bob.say(chat, "my password is swordfish");
+    alice.pull(&bob, chat);
+    alice.write(chat, Body::Deleted { target });
+    let text = "forget what I said about swordfish".to_owned();
+    bob.write(chat, Body::Edited { target, text });
+    alice.pull(&bob, chat);
+    ([alice, bob, carol], chat)
+}
+
+#[test]
+fn nothing_is_left_of_a_deleted_message_that_never_arrived() {
+    let ([mut alice, mut bob, mut carol], chat) = deleted_too_early();
+    // Nothing else proves yet how much Bob has written.
+    carol.pull(&alice, chat);
+    assert_eq!(
+        (traces(&alice, "swordfish"), traces(&carol, "swordfish")),
+        (1, 1)
+    );
+    bob.pull(&alice, chat);
+    bob.say(chat, "fine");
+    alice.pull(&bob, chat);
+    carol.pull(&alice, chat);
+    for person in [&alice, &bob, &carol] {
+        assert_eq!(traces(person, "swordfish"), 0);
+        assert_eq!(person.chain(chat).kept, 3);
+        assert!(person.store.audit(chat).unwrap().is_whole());
+    }
+}
+
+#[test]
+fn it_does_not_matter_when_somebody_hears_of_the_deletion() {
+    let ([alice, mut bob, mut carol], chat) = deleted_too_early();
+    let theirs = alice.store.state(chat, Access::Full).unwrap();
+    let mut lacking = carol.store.lacking(&theirs).unwrap();
+    lacking.retain(|stretch| stretch.author == bob.id());
+    let pieces = alice.store.collect(chat, &lacking, Access::Full, 100);
+    carol.take(&pieces.unwrap());
+    // Bob does not know it yet either.
+    bob.say(chat, "is anybody there?");
+    carol.pull(&bob, chat);
+    assert_eq!(traces(&carol, "swordfish"), 1);
+    carol.pull(&alice, chat);
+    assert_eq!(traces(&carol, "swordfish"), 0);
+    // The message itself may still come from somebody who has not heard of it.
+    let holes = carol.store.holes(chat).unwrap();
+    let pieces = bob.store.collect(chat, &holes, Access::Full, 100);
+    assert_eq!(carol.take(&pieces.unwrap()).len(), 1);
+    assert_eq!(traces(&carol, "swordfish"), 0);
+    assert_eq!(carol.texts(chat), ["<deleted>", "is anybody there?"]);
+    assert_eq!(carol.chain(chat).kept, 3);
+}
+
+#[test]
+fn what_fills_a_hole_may_have_been_deleted() {
+    let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
+    let mut dana = Person::new();
+    let chat = group(&mut alice, &[bob.id(), carol.id(), dana.id()]);
+    bob.pull(&alice, chat);
+    let target = bob.say(chat, "my password is swordfish");
+    let text = "forget what I said about swordfish".to_owned();
+    bob.write(chat, Body::Edited { target, text });
+    bob.say(chat, "fine");
+    for person in [&mut alice, &mut carol] {
+        person.pull(&bob, chat);
+    }
+    alice.write(chat, Body::Deleted { target });
+    dana.pull(&alice, chat);
+    let holes = dana.store.holes(chat).unwrap();
+    // Carol was away and still has everything.
+    let pieces = carol.store.collect(chat, &holes, Access::Full, 100);
+    assert_eq!(dana.take(&pieces.unwrap()).len(), 2);
+    assert_eq!(dana.texts(chat), ["<deleted>", "fine"]);
+    assert_eq!(traces(&dana, "swordfish"), 0);
+    assert_eq!(dana.chain(chat).kept, alice.chain(chat).kept);
+}
+
 #[test]
 fn whoever_was_removed_is_not_heard_no_matter_what_arrives_first() {
     let (mut alice, mut bob, mut carol) = (Person::new(), Person::new(), Person::new());
@@ -267,7 +358,10 @@ fn whoever_was_removed_is_not_heard_no_matter_what_arrives_first() {
 #[derive(Debug, Clone)]
 enum Deed {
     Say(usize),
+    /// Changes one of their own messages.
     Edit(usize, usize),
+    /// Changes any message, which only its author may do. LANlah would never write that.
+    Meddle(usize, usize),
     Delete(usize, usize),
     React(usize, usize, bool),
     Pin(usize, usize, bool),
@@ -276,16 +370,21 @@ enum Deed {
     Vote(usize, usize, bool),
     /// Fetches from somebody else.
     Pull(usize, usize),
+    /// The same for what a third person did not have any more.
+    Fill(usize, usize),
     /// Forgets everything that is older than the last few messages.
     Forget(usize, usize),
 }
 
-fn deeds() -> impl Strategy<Value = Vec<Deed>> {
+fn deeds(has_meddlers: bool) -> impl Strategy<Value = Vec<Deed>> {
     let who = || 0..4_usize;
     let what = || 0..12_usize;
     let deed = prop_oneof![
         5 => who().prop_map(Deed::Say),
         1 => (who(), what()).prop_map(|(a, b)| Deed::Edit(a, b)),
+        1 => (who(), what()).prop_map(move |(a, b)| {
+            if has_meddlers { Deed::Meddle(a, b) } else { Deed::Edit(a, b) }
+        }),
         1 => (who(), what()).prop_map(|(a, b)| Deed::Delete(a, b)),
         1 => (who(), what(), any::<bool>()).prop_map(|(a, b, on)| Deed::React(a, b, on)),
         1 => (who(), what(), any::<bool>()).prop_map(|(a, b, on)| Deed::Pin(a, b, on)),
@@ -293,9 +392,95 @@ fn deeds() -> impl Strategy<Value = Vec<Deed>> {
         1 => (who(), 1..99_u32).prop_map(|(a, days)| Deed::Propose(a, days)),
         2 => (who(), what(), any::<bool>()).prop_map(|(a, b, on)| Deed::Vote(a, b, on)),
         6 => (who(), who()).prop_map(|(a, b)| Deed::Pull(a, b)),
+        1 => (who(), who()).prop_map(|(a, b)| Deed::Fill(a, b)),
         1 => (who(), what()).prop_map(|(a, b)| Deed::Forget(a, b)),
     ];
     prop::collection::vec(deed, 0..60)
+}
+
+/// Fetches what `to` lacks from somebody else.
+fn sync(people: &mut [Person], chat: ConversationId, to: usize, from: usize) {
+    // Nobody has to fetch anything from themselves.
+    if let Ok([to, from]) = people.get_disjoint_mut([to, from]) {
+        to.pull(from, chat);
+    }
+}
+
+/// Fetches what a third person did not have any more.
+fn fill(people: &mut [Person], chat: ConversationId, to: usize, from: usize) {
+    let holes = people[to].store.holes(chat).unwrap();
+    let pieces = people[from].store.collect(chat, &holes, Access::Full, 100);
+    people[to].take(&pieces.unwrap());
+}
+
+/// Lets somebody forget everything but the last few entries.
+fn forget(person: &Person, chat: ConversationId, count: usize) {
+    let store = &person.store;
+    let entries = store.timeline(chat, None, count + 1).unwrap();
+    let row = log::conversation_row(&store.db, chat).unwrap().unwrap();
+    let time = entries
+        .first()
+        .map_or(Timestamp::default(), |entry| entry.place);
+    let old = Old {
+        before: time,
+        up_to: Timestamp::default(),
+    };
+    crate::keep::forget(&store.db, row, old, 1000).unwrap();
+}
+
+/// What somebody writes for a deed, if there is anything to do it with. `number` makes it
+/// different from all others.
+fn body(person: &Person, chat: ConversationId, deed: &Deed, number: usize) -> Option<Body> {
+    let entries = || person.store.timeline(chat, None, 12).unwrap().into_iter();
+    let messages = || {
+        entries()
+            .filter(|entry| matches!(entry.content, Content::Message { .. } | Content::Deleted))
+    };
+    let message = |which: usize| messages().map(|entry| entry.id).nth(which);
+    let own = |which: usize| {
+        let mut own = messages().filter(|entry| entry.author == person.id());
+        own.nth(which % 3).map(|entry| entry.id)
+    };
+    let text = format!("changed {number}");
+    Some(match deed {
+        Deed::Say(_) => posted(&format!("number {number}")),
+        Deed::Edit(_, which) => {
+            let target = own(*which)?;
+            Body::Edited { target, text }
+        }
+        Deed::Meddle(_, which) => {
+            let target = message(*which)?;
+            Body::Edited { target, text }
+        }
+        Deed::Delete(_, which) => {
+            let target = message(*which)?;
+            Body::Deleted { target }
+        }
+        Deed::React(_, which, on) => Body::Reacted {
+            target: message(*which)?,
+            emoji: "👍".to_owned(),
+            on: *on,
+        },
+        Deed::Pin(_, which, on) => {
+            let target = message(*which)?;
+            Body::Pinned { target, on: *on }
+        }
+        Deed::Rename(_) => Body::GroupChanged {
+            name: Some(format!("name {number}")),
+            emblem: None,
+        },
+        Deed::Propose(_, days) => {
+            let rule = lanlah_wire::op::Rule::Keep(Some(*days));
+            Body::Proposed { rule }
+        }
+        Deed::Vote(_, which, agrees) => {
+            let all = person.store.proposals(chat).unwrap();
+            let target = all.get(*which % all.len().max(1))?.id;
+            let agrees = *agrees;
+            Body::Voted { target, agrees }
+        }
+        Deed::Pull(..) | Deed::Fill(..) | Deed::Forget(..) => return None,
+    })
 }
 
 /// Lets four people do things. Returns them, and the group.
@@ -303,103 +488,50 @@ fn live(deeds: &[Deed], may_forget: bool) -> (Vec<Person>, ConversationId) {
     let mut people: Vec<Person> = (0..4).map(|_| Person::new()).collect();
     let members: Vec<PeerId> = people.iter().map(Person::id).collect();
     let chat = group(&mut people[0], &members[1..]);
-    let sync = |people: &mut Vec<Person>, to: usize, from: usize| {
-        if to != from {
-            let mut somebody = std::mem::replace(&mut people[to], Person::new());
-            somebody.pull(&people[from], chat);
-            people[to] = somebody;
-        }
-    };
     for person in 1..4 {
-        sync(&mut people, person, 0);
+        sync(&mut people, chat, person, 0);
     }
     for (number, deed) in deeds.iter().enumerate() {
-        let entries = |who: &Person| who.store.timeline(chat, None, 12).unwrap();
-        let message = |who: &Person, which: usize| {
-            let all = entries(who).into_iter().filter(|entry| {
-                matches!(entry.content, Content::Message { .. } | Content::Deleted)
-            });
-            all.map(|entry| entry.id).nth(which)
-        };
-        let (who, body) = match deed {
-            Deed::Say(who) => (*who, Some(posted(&format!("number {number}")))),
-            Deed::Edit(who, which) => {
-                let text = format!("changed {number}");
-                let target = message(&people[*who], *which);
-                (*who, target.map(|target| Body::Edited { target, text }))
-            }
-            Deed::Delete(who, which) => {
-                let target = message(&people[*who], *which);
-                (*who, target.map(|target| Body::Deleted { target }))
-            }
-            Deed::React(who, which, on) => {
-                let (emoji, on) = ("👍".to_owned(), *on);
-                let target = message(&people[*who], *which);
-                (
-                    *who,
-                    target.map(|target| Body::Reacted { target, emoji, on }),
-                )
-            }
-            Deed::Pin(who, which, on) => {
-                let target = message(&people[*who], *which);
-                (*who, target.map(|target| Body::Pinned { target, on: *on }))
-            }
-            Deed::Rename(who) => {
-                let name = Some(format!("name {number}"));
-                let emblem = None;
-                (*who, Some(Body::GroupChanged { name, emblem }))
-            }
-            Deed::Propose(who, days) => {
-                let rule = lanlah_wire::op::Rule::Keep(Some(*days));
-                (*who, Some(Body::Proposed { rule }))
-            }
-            Deed::Vote(who, which, agrees) => {
-                let all = people[*who].store.proposals(chat).unwrap();
-                let target = all.get(*which % all.len().max(1)).map(|own| own.id);
-                let agrees = *agrees;
-                (*who, target.map(|target| Body::Voted { target, agrees }))
-            }
-            Deed::Pull(to, from) => {
-                sync(&mut people, *to, *from);
-                (0, None)
-            }
-            Deed::Forget(who, count) => {
-                if may_forget {
-                    let store = &mut people[*who].store;
-                    let entries = store.timeline(chat, None, *count + 1).unwrap();
-                    let row = log::conversation_row(&store.db, chat).unwrap().unwrap();
-                    let time = entries
-                        .first()
-                        .map_or(Timestamp::default(), |entry| entry.place);
-                    let old = Old {
-                        before: time,
-                        up_to: Timestamp::default(),
-                    };
-                    crate::keep::forget(&store.db, row, old, 1000).unwrap();
+        match deed {
+            Deed::Pull(to, from) => sync(&mut people, chat, *to, *from),
+            Deed::Fill(to, from) => fill(&mut people, chat, *to, *from),
+            Deed::Forget(who, count) if may_forget => forget(&people[*who], chat, *count),
+            Deed::Forget(..) => {}
+            Deed::Say(who)
+            | Deed::Edit(who, _)
+            | Deed::Meddle(who, _)
+            | Deed::Delete(who, _)
+            | Deed::React(who, ..)
+            | Deed::Pin(who, ..)
+            | Deed::Rename(who)
+            | Deed::Propose(who, _)
+            | Deed::Vote(who, ..) => {
+                if let Some(body) = body(&people[*who], chat, deed, number) {
+                    people[*who].write(chat, body);
                 }
-                (0, None)
             }
-        };
-        if let Some(body) = body {
-            people[who].write(chat, body);
         }
     }
-    // In the end, everybody meets everybody.
-    for _ in 0..2 {
+    // In the end, everybody meets everybody, and has something to say about it.
+    for is_over in [false, true] {
         for to in 0..4 {
             for from in 0..4 {
-                sync(&mut people, to, from);
+                sync(&mut people, chat, to, from);
+                fill(&mut people, chat, to, from);
             }
+        }
+        for person in people.iter_mut().filter(|_| !is_over) {
+            person.say(chat, "goodbye");
         }
     }
     (people, chat)
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(24))]
+    #![proptest_config(ProptestConfig::with_cases(100))]
 
     #[test]
-    fn everybody_ends_up_with_the_same(deeds in deeds()) {
+    fn everybody_ends_up_with_the_same(deeds in deeds(false)) {
         let (people, chat) = live(&deeds, false);
         let [first, others @ ..] = people.as_slice() else { unreachable!() };
         // Whoever was not there does not have to know that something was deleted.
@@ -422,7 +554,35 @@ proptest! {
     }
 
     #[test]
-    fn forgetting_breaks_nothing(deeds in deeds()) {
+    fn nothing_is_left_of_what_was_deleted(deeds in deeds(true)) {
+        let (people, chat) = live(&deeds, false);
+        let mut deleted: Vec<([u8; 16], [u8; 32])> = Vec::new();
+        for person in &people {
+            let sql = "SELECT op.id, peer.id FROM op JOIN state ON message = op.n
+                JOIN peer ON peer.n = author WHERE deleted = 1 AND kind = 1";
+            let mut found = person.store.db.prepare(sql).unwrap();
+            let found = found.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+            deleted.extend(found.unwrap().map(Result::unwrap));
+        }
+        for person in &people {
+            let count = |sql: &str, params: &[&[u8]]| -> i64 {
+                let params = rusqlite::params_from_iter(params);
+                person.store.db.query_row(sql, params, |row| row.get(0)).unwrap()
+            };
+            for (id, author) in &deleted {
+                let sql = "SELECT COUNT(*) FROM op JOIN peer ON peer.n = author
+                    WHERE (op.id = ?1 OR target = ?1 AND kind = -4) AND peer.id = ?2
+                        AND tail <> x''";
+                prop_assert_eq!(count(sql, &[&id[..], &author[..]]), 0);
+            }
+            // They are not only gone, but it is known how many are.
+            let kept = count("SELECT COUNT(*) FROM op WHERE signature <> x''", &[]);
+            prop_assert_eq!(person.chain(chat).kept as i64, kept);
+        }
+    }
+
+    #[test]
+    fn forgetting_breaks_nothing(deeds in deeds(true)) {
         let (people, chat) = live(&deeds, true);
         let code = people[0].chain(chat).code;
         for person in &people {

@@ -1,10 +1,12 @@
 //! Complete clients talking to each other over the loopback interface.
 
+mod calm;
 mod clocks;
 mod files;
 mod keeping;
 mod moving;
 mod narrow;
+mod passing;
 
 use std::collections::HashSet;
 use std::f32::consts::TAU;
@@ -16,15 +18,66 @@ use lanlah_wire::clock::Clock;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{Body, Timestamp};
 use tempfile::TempDir;
+use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::settings::{Activation, Noise};
-use crate::{Command, Content, Conversation, Engine, Entry, Event, Kind, Part, Paths, Person};
-use crate::{Hardware, Label, Notice, PeerPreferences, Scene, Scenery, Settings, Shows, Size};
-use crate::{Surroundings, Target, Viewer, Voices};
+use crate::{Command, Content, Conversation, Engine, Entry, Event, FileDetails, Hardware, Inside};
+use crate::{Kind, Label, Notice, Part, Paths, PeerPreferences, Person, Scene, Scenery, Settings};
+use crate::{Shows, Size, Surroundings, Target, Viewer, Voices};
 
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// How long somebody waits. A slow computer gets more time for as long as anything happens, but
+/// not more than five times as much.
+struct Wait {
+    patience: Duration,
+    start: Instant,
+    /// When something has happened at last.
+    last: Instant,
+}
+
+impl Wait {
+    fn new(patience: Duration) -> Self {
+        let start = Instant::now();
+        Self {
+            patience,
+            start,
+            last: start,
+        }
+    }
+
+    /// Something has happened.
+    fn go_on(&mut self) {
+        self.last = Instant::now();
+    }
+
+    fn is_over(&self) -> bool {
+        self.last.elapsed() > self.patience || self.start.elapsed() > 5 * self.patience
+    }
+}
+
+/// Hands everything on, but later.
+pub(super) fn later<T: Send + 'static>(
+    mut news: mpsc::UnboundedReceiver<T>,
+    lag: Duration,
+    runtime: &Runtime,
+) -> mpsc::UnboundedReceiver<T> {
+    if lag.is_zero() {
+        return news;
+    }
+    let (sender, receiver) = mpsc::unbounded_channel();
+    runtime.spawn(async move {
+        while let Some(one) = news.recv().await {
+            tokio::time::sleep(lag).await;
+            if sender.send(one).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
 
 struct Client {
     home: TempDir,
@@ -37,6 +90,11 @@ struct Client {
     ears: Arc<Mutex<Vec<f32>>>,
     /// The clock of its computer.
     clock: Clock,
+    /// The folder that it looks into. Nobody hears the same twice, so whoever has not listened
+    /// has to remember it.
+    inside: Option<Inside>,
+    /// The same for how a file gets around.
+    details: Option<FileDetails>,
 }
 
 /// The tone in which somebody speaks.
@@ -101,13 +159,40 @@ impl Client {
     }
 
     fn open_at(home: TempDir, settings: Settings, clock: Clock) -> Self {
-        let paths = Paths::within(home.path());
-        let ears = Arc::<Mutex<Vec<f32>>>::default();
         let surroundings = Surroundings {
-            hardware: hardware(&settings.profile.name, &ears),
-            clock: clock.clone(),
+            clock,
             ..Surroundings::default()
         };
+        Self::open_in(home, settings, surroundings)
+    }
+
+    /// Starts a client that tells others it is another version.
+    fn saying(name: &str, version: &'static str, change: impl FnOnce(&mut Settings)) -> Self {
+        let mut settings = Self::settings(name);
+        change(&mut settings);
+        let surroundings = Surroundings {
+            version: Some(version),
+            ..Surroundings::default()
+        };
+        Self::open_in(tempfile::tempdir().unwrap(), settings, surroundings)
+    }
+
+    /// Starts a client on a slow computer.
+    fn slow(name: &str, lag: Duration, change: impl FnOnce(&mut Settings)) -> Self {
+        let mut settings = Self::settings(name);
+        change(&mut settings);
+        let surroundings = Surroundings {
+            lag,
+            ..Surroundings::default()
+        };
+        Self::open_in(tempfile::tempdir().unwrap(), settings, surroundings)
+    }
+
+    fn open_in(home: TempDir, settings: Settings, mut surroundings: Surroundings) -> Self {
+        let paths = Paths::within(home.path());
+        let ears = Arc::<Mutex<Vec<f32>>>::default();
+        surroundings.hardware = hardware(&settings.profile.name, &ears);
+        let clock = surroundings.clock.clone();
         let (engine, mut events) = Engine::start_in(paths, settings.clone(), surroundings).unwrap();
         let Some(Event::Ready(ready)) = events.blocking_recv() else {
             panic!("the first event has to be `Ready`");
@@ -121,6 +206,8 @@ impl Client {
             port: ready.port,
             ears,
             clock,
+            inside: None,
+            details: None,
         }
     }
 
@@ -152,27 +239,42 @@ impl Client {
         self.send(Command::Introduce(other.me, address));
     }
 
+    /// The next event, if there is one already.
+    fn event(&mut self) -> Result<Event, TryRecvError> {
+        let event = self.events.try_recv()?;
+        match &event {
+            Event::Inside(inside) => self.inside = Some(Inside::clone(inside)),
+            Event::Details(news) => {
+                self.details = news.last().map(|(_, details)| details.clone());
+            }
+            _ => {}
+        }
+        Ok(event)
+    }
+
     /// Waits for an event that `pick` is interested in.
     fn wait<T>(&mut self, what: &str, pick: impl FnMut(Event) -> Option<T>) -> T {
         self.wait_for(what, PATIENCE.as_secs(), pick)
     }
 
-    /// The same for something that takes up to so many seconds.
+    /// The same for something that takes up to so many seconds, or longer as long as there are
+    /// other events.
     fn wait_for<T>(
         &mut self,
         what: &str,
         seconds: u64,
         mut pick: impl FnMut(Event) -> Option<T>,
     ) -> T {
-        let start = Instant::now();
+        let mut wait = Wait::new(Duration::from_secs(seconds));
         loop {
-            match self.events.try_recv() {
+            match self.event() {
                 Ok(event) => {
                     if let Some(found) = pick(event) {
                         return found;
                     }
+                    wait.go_on();
                 }
-                Err(TryRecvError::Empty) if start.elapsed().as_secs() < seconds => {
+                Err(TryRecvError::Empty) if !wait.is_over() => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("{what} never happened: {error}"),
@@ -752,33 +854,60 @@ fn next_picture(viewer: &Viewer, height: u32, after: u32) -> u32 {
 
 /// Three people who take part in the voice of a group.
 fn meeting() -> (Client, Client, Client, ConversationId) {
-    let (mut anna, mut bob, mut carol) = (
-        Client::new("Anna"),
-        Client::new("Bob"),
-        Client::new("Carol"),
-    );
-    anna.meet(&bob);
-    anna.meet(&carol);
-    bob.meet(&carol);
-    for client in [&mut anna, &mut bob, &mut carol] {
-        client.everybody_online(2);
+    let mut people = ["Anna", "Bob", "Carol"].map(Client::new);
+    let group = gather(&mut people);
+    let [anna, bob, carol] = people;
+    (anna, bob, carol, group)
+}
+
+/// Lets everybody take part in the voice of a new group.
+fn gather(people: &mut [Client]) -> ConversationId {
+    gather_by(people, |_one, _other| None)
+}
+
+/// The same, where the first of two may reach the other one at another port.
+fn gather_by(
+    people: &mut [Client],
+    port: impl Fn(&Client, &Client) -> Option<u16>,
+) -> ConversationId {
+    let others = people.len() - 1;
+    let pairs = (0..=others).flat_map(|one| (one + 1..=others).map(move |other| (one, other)));
+    let (special, usual): (Vec<_>, Vec<_>) =
+        pairs.partition(|(one, other)| port(&people[*one], &people[*other]).is_some());
+    // Everybody tells everybody else where people are. Whoever hears of the usual way before
+    // they are connected takes that one.
+    let mut known = vec![0; people.len()];
+    for (one, other) in special {
+        let port = port(&people[one], &people[other]).unwrap();
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let peer = people[other].me;
+        people[one].send(Command::Introduce(peer, address));
+        people[one].online(peer);
+        known[one] += 1;
     }
-    anna.send(Command::CreateGroup {
+    for (one, other) in usual {
+        people[one].meet(&people[other]);
+    }
+    let waiting = people.iter_mut().zip(known);
+    for (one, known) in waiting.filter(|(_, known)| *known < others) {
+        one.everybody_online(others - known);
+    }
+    people[0].send(Command::CreateGroup {
         name: "Band".to_owned(),
         emblem: String::new(),
-        members: vec![bob.me, carol.me],
+        members: people[1..].iter().map(|one| one.me).collect(),
     });
-    let group = anna.opened();
-    for client in [&mut bob, &mut carol] {
-        client.conversation(|conversation| conversation.id == group);
+    let group = people[0].opened();
+    for one in &mut people[1..] {
+        one.conversation(|conversation| conversation.id == group);
     }
-    for client in [&mut anna, &mut bob, &mut carol] {
-        client.send(Command::JoinVoice(group));
+    for one in &*people {
+        one.send(Command::JoinVoice(group));
     }
-    for client in [&mut anna, &mut bob, &mut carol] {
-        client.voices(|voices| voices.own.is_some() && voices.others.len() == 2);
+    for one in people {
+        one.voices(|voices| voices.own.is_some() && voices.others.len() == others);
     }
-    (anna, bob, carol, group)
+    group
 }
 
 #[test]
@@ -863,7 +992,16 @@ fn what_nobody_can_see_is_only_heard() {
     assert!(start.elapsed() > Duration::from_secs(2), "that was hasty");
     bob.hears_dunes(1.0);
     let number = |viewer: &Viewer| Scenery::read(&viewer.picture().unwrap()).unwrap();
-    let last = number(&on_bobs_screen);
+    // On a slow computer, the last ones may still be on their way.
+    let mut last = number(&on_bobs_screen);
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        match number(&on_bobs_screen) {
+            now if now == last => break,
+            now => last = now,
+        }
+        assert!(start.elapsed() < 2 * PATIENCE, "pictures come all the time");
+    }
 
     // Somebody else who looks gets pictures, but he does not.
     let on_carols_screen = carol.watch(anna.me, 180);
@@ -979,4 +1117,31 @@ fn a_show_survives_a_new_connection() {
     again.voices(|voices| voices.own.is_some());
     let viewer = again.watch(anna.me, 180);
     next_picture(&viewer, 180, 0);
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn packets_go_before_other_programs() {
+    use lanlah_punctual::{Rush, Turn};
+
+    let runtime = crate::runtime().unwrap();
+    let _rush = Rush::begin();
+    // Both threads hear of it when they wake up, and all of these need both of them.
+    let look = || async {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        std::thread::sleep(Duration::from_millis(20));
+        Turn::current()
+    };
+    let couriers: Vec<_> = (0..20).map(|_| runtime.spawn(look())).collect();
+    let others: Vec<_> = (0..20)
+        .map(|_| runtime.spawn_blocking(Turn::current))
+        .collect();
+    runtime.block_on(async {
+        for courier in couriers {
+            assert_eq!(courier.await.unwrap(), Some(Turn::Early));
+        }
+        for other in others {
+            assert_eq!(other.await.unwrap(), Some(Turn::Usual));
+        }
+    });
 }

@@ -1,0 +1,42 @@
+---
+/** The list of all pages. As in LANlah, the one that is open is the largest. */
+import type { StarlightRouteData } from '@astrojs/starlight/route-data';
+import Logo from '../Logo.astro';
+import { address, words, type Language } from '../../words';
+
+type Entry = StarlightRouteData['sidebar'][number];
+
+const { sidebar, locale } = Astro.locals.starlightRoute;
+const language: Language = locale === 'ar' ? 'ar' : 'en';
+const isOpen = (entry: Entry): boolean =>
+    entry.type === 'link' ? entry.isCurrent : entry.entries.some(isOpen);
+---
+
+<a class="brand" href={address(language)} title={words[language].home}>
+    <Logo />
+    LANlah
+</a>
+<div class="groups">
+    {sidebar.map((group) =>
+        group.type === 'group' ? (
+            <details open={isOpen(group)}>
+                <summary>{group.label}</summary>
+                <ul>
+                    {group.entries.map((page) =>
+                        page.type === 'link' ? (
+                            <li>
+                                <a href={page.href} aria-current={page.isCurrent ? 'page' : undefined}>
+                                    {page.label}
+                                </a>
+                            </li>
+                        ) : null,
+                    )}
+                </ul>
+            </details>
+        ) : null,
+    )}
+</div>
+<script>
+    // Whatever is open should be in sight.
+    document.querySelector('.rail [aria-current]')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+</script>

@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use lanlah_files::{Bookmark, clean_name, free_path};
+use lanlah_files::{PartSet, Stock, clean_name, free_path};
 use lanlah_net::Link;
 use lanlah_pictures::Raw;
-use lanlah_store::Whereabouts;
-use lanlah_store::{Access, Attached, Content, Entry, Holding, Sought, Standing, StoreError};
+use lanlah_store::{Access, Attached, Content, Entry, Holding, Picked, Sought, Standing};
+use lanlah_store::{StoreError, Whereabouts};
 use lanlah_wire::control::Control;
 use lanlah_wire::file::{AttachmentId, Cut, Held, Request};
 use lanlah_wire::id::{BlobHash, ConversationId, OpId, PeerId};
@@ -17,13 +17,13 @@ use lanlah_wire::op::{Attachment, Body, MAX_MEMBERS, Media, Message, Timestamp};
 use tokio::task::spawn_blocking;
 use tokio::time::Instant;
 
+use super::inside::{Look, bookmark, has_parts};
 use super::{Actor, Session};
-use crate::depot::{
-    Course, End, FileTrouble, Goods, Inquiry, ROWS, Ready, Report, TELL, Way, text_of,
-};
-use crate::event::{Draft, FileDetails, FileInfo, FileNote, FileState, Partner};
+use crate::depot::{ALL_ROWS, ROWS, TELL, picked, text_of};
+use crate::depot::{Course, End, FileTrouble, Goods, Inquiry, Ready, Report, Settled, Way};
+use crate::event::{Draft, FileDetails, FileInfo, FileNote, FileState, Partner, Portion};
 use crate::settings::Fetch;
-use crate::{Event, Notice};
+use crate::{Event, Notice, Pick};
 
 /// Files somebody can look for at once.
 const SOUGHT: usize = 1000;
@@ -58,6 +58,8 @@ pub(super) struct Memory {
     known: HashMap<BlobHash, HashMap<PeerId, Held>>,
     /// When the details were told last.
     detailed: Option<Instant>,
+    /// The folder that the user looks into.
+    pub(super) look: Option<Look>,
 }
 
 impl Memory {
@@ -73,6 +75,21 @@ impl Memory {
 
 const fn bytes(mebibytes: u32) -> u64 {
     (mebibytes as u64) << 20
+}
+
+/// Writes down what the user has picked out of a folder. Nothing if that is all of it.
+fn write_picked(files: &PartSet, size: u64, is_here: bool) -> Option<Picked> {
+    (!files.is_complete()).then(|| Picked {
+        files: postcard::to_stdvec(files).unwrap_or_default(),
+        size,
+        is_here,
+    })
+}
+
+/// Whether the user does not want to have the rest of a folder any more, but nobody has tidied
+/// up yet.
+fn is_called_off(holding: &Holding) -> bool {
+    !holding.is_settled() && picked(holding).is_some_and(|files| files.count() == 0)
 }
 
 /// Whether something is a picture.
@@ -296,17 +313,18 @@ impl Actor {
             && self.store.holding(file.hash)?.is_none()
         {
             // What is old goes first, no matter when it arrives.
-            self.want(attached, None, attached.time)?;
+            self.want(attached, None, attached.time, None)?;
         }
         Ok(())
     }
 
-    /// Something should be here as soon as possible.
+    /// Something should be here as soon as possible, or some files of it.
     fn want(
         &mut self,
         attached: &Attached,
         to: Option<PathBuf>,
         used: Timestamp,
+        pick: Option<&Pick>,
     ) -> Result<(), StoreError> {
         let file = &attached.file;
         let is_large = file.is_once || file.size >= self.large_in(attached.conversation)?;
@@ -333,6 +351,7 @@ impl Actor {
             place,
             path,
             bookmark: Some(Vec::new()),
+            picked: pick.and_then(|pick| write_picked(&pick.files, pick.size, false)),
             is_paused: false,
             used,
         };
@@ -414,12 +433,19 @@ impl Actor {
         if self.depot.trouble(hash).is_some() {
             return Ok(Held::Nothing);
         }
-        let holding = self.store.holding(hash)?;
-        if holding.as_ref().is_some_and(Holding::is_complete) {
+        let Some(holding) = self.store.holding(hash)? else {
+            return Ok(Held::Nothing);
+        };
+        if holding.is_complete() {
             return Ok(Held::Everything);
         }
-        let stock = holding.and_then(|_| self.depot.stock(hash));
-        Ok(stock.map_or(Held::Nothing, |stock| stock.have().held(ROWS)))
+        let stock = self.depot.stock(hash).map(|stock| stock.have());
+        if self.depot.is_running(hash) {
+            return Ok(stock.map_or(Held::Nothing, |have| have.held(ROWS)));
+        }
+        // What was picked out of a folder, or has to wait, is of use to others as well.
+        let have = stock.or_else(|| Some(bookmark(&holding)?.have().clone()));
+        Ok(have.map_or(Held::Nothing, |have| have.held(ALL_ROWS)))
     }
 
     /// Somebody looks for something.
@@ -476,6 +502,9 @@ impl Actor {
             known.insert(peer, parts.clone());
             self.depot.hurry();
         }
+        if parts != Held::Nothing {
+            self.note_source(hash, link, of);
+        }
         if self.depot.is_wanted(hash) {
             self.depot.hear(hash, link, of, parts);
         }
@@ -519,6 +548,7 @@ impl Actor {
         }
         let followed = self.memory.followed.iter().map(|(of, ..)| *of);
         self.look_around(&followed.collect::<Vec<_>>(), Some(peer))?;
+        self.ask_newcomer(peer)?;
         self.seek(None, Some(peer))
     }
 
@@ -642,9 +672,9 @@ impl Actor {
             Ok(settings.fetch_large && taken <= bytes(settings.large_room))
         };
         if holding.is_none() && (has_asked || fits()?) {
-            return self.want(attached, None, self.clock.now());
+            return self.want(attached, None, self.clock.now(), None);
         }
-        if holding.is_some_and(|holding| !holding.is_complete()) {
+        if holding.is_some_and(|holding| !holding.is_settled()) {
             self.seek(Some(attached.file.hash), None)?;
         }
         Ok(())
@@ -657,37 +687,55 @@ impl Actor {
         of: AttachmentId,
         to: Option<PathBuf>,
         anyway: bool,
+        pick: Option<Pick>,
     ) -> Result<(), StoreError> {
         let Some(attached) = self.store.attached(of)? else {
             return Ok(());
         };
         let hash = attached.file.hash;
-        if let Some(mut holding) = self.store.holding(hash)? {
-            if holding.is_complete() {
-                if self.depot.trouble(hash).is_some() {
-                    // Perhaps it is back.
-                    self.look_after(vec![holding]);
-                }
-                return Ok(());
+        let pick = pick.filter(|pick| {
+            matches!(attached.file.media, Media::Folder { .. }) && pick.files.count() > 0
+        });
+        let known = self.store.holding(hash)?;
+        if let Some(holding) = &known
+            && (holding.is_complete() || (holding.is_settled() && pick.is_none()))
+        {
+            if self.depot.trouble(hash).is_some() {
+                // Perhaps it is back.
+                self.look_after(vec![holding.clone()]);
             }
-            holding.is_paused = false;
-            self.store.hold(&holding)?;
-            self.depot.wish(&holding);
-            self.depot.pause(hash, false);
-            self.seek(Some(hash), None)?;
-            return self.show_content(hash);
+            return Ok(());
         }
+        // Nobody has to be asked again before it goes on as it was.
+        let room = known.as_ref().map_or(0, Holding::room);
+        let size = match &pick {
+            Some(pick) if !pick.files.is_complete() => pick.size,
+            None if known.is_some() => room,
+            _ => attached.file.size,
+        };
         let is_large =
             attached.file.is_once || attached.file.size >= self.large_in(attached.conversation)?;
-        if is_large && !anyway {
+        if is_large && !anyway && size > room {
             let taken = self.store.size_of(Whereabouts::Saved)?;
             let most = bytes(self.settings.files.large_room);
-            if taken.saturating_add(attached.file.size) > most {
+            if taken.saturating_sub(room).saturating_add(size) > most {
                 self.emit(Event::TooMuch { of, taken, most });
                 return Ok(());
             }
         }
-        self.want(&attached, to, self.clock.now())
+        let Some(mut holding) = known else {
+            return self.want(&attached, to, self.clock.now(), pick.as_ref());
+        };
+        if let Some(pick) = pick {
+            holding.picked = write_picked(&pick.files, pick.size, false);
+        }
+        holding.is_paused = false;
+        self.store.hold(&holding)?;
+        self.depot.wish(&holding);
+        self.depot.pause(hash, false);
+        self.depot.pick(&holding);
+        self.seek(Some(hash), None)?;
+        self.show_content(hash)
     }
 
     pub(super) fn pause_file(&mut self, of: AttachmentId) -> Result<(), StoreError> {
@@ -701,10 +749,21 @@ impl Actor {
     }
 
     pub(super) fn cancel_file(&mut self, of: AttachmentId) -> Result<(), StoreError> {
-        if let Some(holding) = self.unfinished(of)? {
-            let hash = holding.hash;
+        let Some(mut holding) = self.unfinished(of)? else {
+            return Ok(());
+        };
+        let hash = holding.hash;
+        let Some(files) = picked(&holding) else {
             self.give_up(holding)?;
-            self.show_content(hash)?;
+            return self.show_content(hash);
+        };
+        // Whoever has picked something keeps what is here already.
+        holding.picked = write_picked(&PartSet::none(files.size()), 0, false);
+        holding.is_paused = true;
+        self.store.hold(&holding)?;
+        self.depot.pause(hash, true);
+        if !self.depot.is_running(hash) {
+            self.depot.trim(holding);
         }
         Ok(())
     }
@@ -714,16 +773,15 @@ impl Actor {
             return Ok(None);
         };
         let holding = self.store.holding(attached.file.hash)?;
-        Ok(holding.filter(|holding| !holding.is_complete()))
+        Ok(holding.filter(|holding| !holding.is_settled()))
     }
 
     /// Removes something from this computer, whether or not it has arrived completely. The
     /// original of the user stays where it is.
     fn give_up(&mut self, holding: Holding) -> Result<(), StoreError> {
         self.store.release(holding.hash)?;
-        if holding.is_complete() {
-            self.depot.close(holding.hash);
-        } else {
+        self.depot.close(holding.hash);
+        if !holding.is_complete() {
             self.depot.drop_wish(holding.hash);
         }
         self.depot.remove(holding);
@@ -760,8 +818,24 @@ impl Actor {
             return Ok(());
         };
         let holding = self.store.holding(attached.file.hash)?;
-        if let Some(holding) = holding.filter(Holding::is_complete) {
+        if let Some(holding) = holding.filter(Holding::is_settled) {
             self.depot.copy(holding, to);
+        }
+        Ok(())
+    }
+
+    /// The same for a single file of a folder.
+    pub(super) fn save_one(
+        &mut self,
+        of: AttachmentId,
+        file: usize,
+        to: PathBuf,
+    ) -> Result<(), StoreError> {
+        let Some(attached) = self.store.attached(of)? else {
+            return Ok(());
+        };
+        if let Some(holding) = self.store.holding(attached.file.hash)? {
+            self.depot.copy_one(holding, file, to);
         }
         Ok(())
     }
@@ -783,11 +857,22 @@ impl Actor {
                 }
             }
             Report::Inquiry(inquiry) => self.answer_inquiry(inquiry)?,
-            Report::Opened(hash, stock) => self.depot.opened(hash, stock),
-            Report::Unreadable(hash) => self.miss(hash)?,
-            Report::Found(hash) => {
-                if self.depot.clear_trouble(hash) {
-                    self.tell_seekers(hash, &Held::Everything);
+            Report::Opened(hash, stock) => {
+                self.depot.opened(hash, stock);
+                self.note_opened(hash);
+            }
+            Report::Listed(hash, listing) => self.hear_listed(hash, listing)?,
+            Report::Unreadable(hash, time) => {
+                if self.depot.is_latest(hash, time) {
+                    self.miss(hash)?;
+                }
+                self.look_up_inside(hash);
+            }
+            Report::Found(hash, time) => {
+                if self.depot.trouble(hash).is_some() && self.depot.is_latest(hash, time) {
+                    self.depot.clear_trouble(hash);
+                    let held = self.held(hash)?;
+                    self.tell_seekers(hash, &held);
                     self.show_content(hash)?;
                 }
             }
@@ -803,8 +888,19 @@ impl Actor {
                 self.depot.receiving(hash, stock);
             }
             Report::Bookmark(hash, bookmark) => self.write_bookmark(hash, bookmark)?,
-            Report::Lost(hash, peer) => self.depot.lose_source(hash, peer),
+            Report::Lost(hash, peer, news) => self.depot.doubt_source(hash, peer, news),
             Report::Ended(hash, end) => self.finish(hash, end)?,
+            Report::Trimmed(hash, end) => {
+                self.depot.trimmed(hash);
+                let holding = self.store.holding(hash)?;
+                // Otherwise, the user has picked something again in the meantime.
+                if holding.is_some_and(|holding| is_called_off(&holding)) {
+                    if matches!(end, End::Dropped) {
+                        self.store.release(hash)?;
+                    }
+                    self.finish(hash, end)?;
+                }
+            }
             Report::Copied(path, result) => self.tell_saved(path, result),
             Report::TakenAlong(path, result) => {
                 if result.is_ok() {
@@ -844,13 +940,21 @@ impl Actor {
             if self.memory.is_followed(hash) {
                 self.depot.hurry();
             }
-            if self.depot.trouble(hash).is_some() {
-                // It may come back, and then they are told.
+            let is_fine = self.depot.trouble(hash).is_none();
+            let holding = self.store.holding(hash)?;
+            let own = holding.as_ref();
+            if !is_fine || own.is_some_and(|holding| holding.place == Whereabouts::Own) {
+                // An original can be gone at any time, and come back. Then they are told.
                 self.depot.seek(hash, peer, of);
-            } else if let Some(holding) = self.store.holding(hash)? {
+            }
+            if let Some(holding) = holding.filter(|_| is_fine) {
                 goods = match self.depot.stock(hash) {
                     Some(stock) => Some(Goods::Open(hash, stock)),
-                    None if holding.is_complete() => Some(Goods::Closed(Box::new(holding))),
+                    // Whoever writes it is about to open it as well.
+                    None if self.depot.is_running(hash) => None,
+                    None if has_parts(&holding) => {
+                        Some(Goods::Closed(Box::new(holding), self.depot.door(hash)))
+                    }
                     None => None,
                 };
             }
@@ -858,7 +962,7 @@ impl Actor {
         let goods = goods.map(|goods| {
             let hash = match &goods {
                 Goods::Open(hash, _) => *hash,
-                Goods::Closed(holding) => holding.hash,
+                Goods::Closed(holding, _) => holding.hash,
             };
             (goods, self.depot.ledger(hash))
         });
@@ -879,7 +983,7 @@ impl Actor {
 
     /// Nothing more arrives of something, for whatever reason.
     fn finish(&mut self, hash: BlobHash, end: End) -> Result<(), StoreError> {
-        let stock = self.depot.ended(hash);
+        let (stock, end) = self.depot.ended(hash, end);
         match end {
             End::Done(path) => {
                 let Some(mut holding) = self.store.holding(hash)? else {
@@ -888,6 +992,8 @@ impl Actor {
                 };
                 holding.path = text_of(&path).unwrap_or(holding.path);
                 holding.bookmark = None;
+                holding.picked = None;
+                holding.is_paused = false;
                 self.store.hold(&holding)?;
                 self.depot.fulfilled(hash);
                 if let Some(stock) = stock {
@@ -897,7 +1003,14 @@ impl Actor {
                 self.thank(hash)?;
                 self.tidy_soon();
             }
-            End::Stopped(bookmark) => self.write_bookmark(hash, bookmark)?,
+            End::Settled(settled) => self.note_settled(hash, *settled, stock)?,
+            End::Stopped(bookmark) => {
+                self.write_bookmark(hash, bookmark)?;
+                if let Some(stock) = stock {
+                    // What has come until now can still be handed out.
+                    self.depot.opened(hash, stock);
+                }
+            }
             End::Dropped => {}
             End::Failed(trouble, bookmark) => {
                 tracing::warn!(?trouble, "a file could not be received");
@@ -905,7 +1018,39 @@ impl Actor {
                 self.depot.note_trouble(hash, trouble);
             }
         }
+        if let Some(holding) = self.store.holding(hash)?.filter(is_called_off) {
+            self.depot.clear_trouble(hash);
+            self.depot.trim(holding);
+        }
         self.show_content(hash)
+    }
+
+    /// Everything that was wanted of a folder is here.
+    fn note_settled(
+        &mut self,
+        hash: BlobHash,
+        settled: Settled,
+        stock: Option<Arc<Stock>>,
+    ) -> Result<(), StoreError> {
+        let Some(mut holding) = self.store.holding(hash)? else {
+            return Ok(());
+        };
+        holding.path = text_of(&settled.path).unwrap_or(holding.path);
+        holding.bookmark = Some(settled.bookmark);
+        // The user may have picked something else in the last moment. Then it goes on.
+        if picked(&holding) == settled.wanted {
+            holding.picked = write_picked(&settled.files, settled.size, true);
+            holding.is_paused = true;
+            self.depot.fulfilled(hash);
+        }
+        self.store.hold(&holding)?;
+        if let Some(stock) = stock {
+            self.depot.opened(hash, stock);
+        }
+        let held = self.held(hash)?;
+        self.tell_seekers(hash, &held);
+        self.tidy_soon();
+        Ok(())
     }
 
     /// Tells those who have sent something only once that it is here.
@@ -931,10 +1076,14 @@ impl Actor {
     /// Something that should be here is not.
     fn miss(&mut self, hash: BlobHash) -> Result<(), StoreError> {
         self.depot.close(hash);
-        let holding = self.store.holding(hash)?.filter(Holding::is_complete);
+        let holding = self.store.holding(hash)?.filter(Holding::is_settled);
         let Some(holding) = holding else {
             return Ok(());
         };
+        if !holding.is_complete() && Path::new(&holding.path).exists() {
+            // Only something in it is gone, and whoever has asked for that hears about it.
+            return Ok(());
+        }
         if holding.place == Whereabouts::Own {
             // It may be on a disk that comes back.
             self.depot.note_trouble(hash, FileTrouble::Gone);
@@ -976,8 +1125,10 @@ impl Actor {
         if is_due {
             self.memory.detailed = Some(now);
             self.show_details()?;
+            self.show_inside()?;
         }
         let watched = self.memory.followed.iter().map(|(_, hash, _)| *hash);
+        let watched = watched.chain(self.memory.look.as_ref().map(Look::hash));
         let watched: Vec<BlobHash> = watched.collect();
         self.depot.go_on(&watched, !is_due);
         Ok(())
@@ -991,7 +1142,7 @@ impl Actor {
         };
         let holding = self.store.holding(hash)?;
         match (attached, holding) {
-            (Some(attached), Some(holding)) if !holding.is_complete() => {
+            (Some(attached), Some(holding)) if !holding.is_settled() => {
                 // Everybody gets something else first, so that they can hand it to each other.
                 let mut members = self.members(attached.conversation)?;
                 members.retain(|peer| *peer != attached.author);
@@ -1010,8 +1161,12 @@ impl Actor {
     /// and removes what was left behind.
     pub(super) fn resume_files(&mut self) -> Result<(), StoreError> {
         let holdings = self.store.all_holdings()?;
-        for holding in holdings.iter().filter(|holding| !holding.is_complete()) {
-            self.depot.wish(holding);
+        for holding in holdings.iter().filter(|holding| !holding.is_settled()) {
+            if is_called_off(holding) {
+                self.depot.trim(holding.clone());
+            } else {
+                self.depot.wish(holding);
+            }
         }
         let paths = holdings.iter().map(|holding| PathBuf::from(&holding.path));
         let hashes = holdings.iter().map(|holding| holding.hash);
@@ -1050,7 +1205,7 @@ impl Actor {
     /// Removes files that no message needs any more. What belongs to the user stays.
     pub(super) fn drop_orphans(&mut self) -> Result<(), StoreError> {
         for holding in self.store.orphans()? {
-            if holding.is_complete() && holding.place == Whereabouts::Saved {
+            if holding.is_settled() && holding.place == Whereabouts::Saved {
                 self.store.release(holding.hash)?;
                 self.depot.close(holding.hash);
             } else {
@@ -1079,7 +1234,7 @@ impl Actor {
                 };
                 news.push((of, self.info(of, file, entry.author)?));
                 if let Some(holding) = self.store.holding(file.hash)?
-                    && holding.is_complete()
+                    && holding.is_settled()
                 {
                     if holding.used < long_ago {
                         self.store.mark_used(file.hash, now)?;
@@ -1103,10 +1258,11 @@ impl Actor {
         let reports = self.depot.reports();
         spawn_blocking(move || {
             for holding in holdings {
+                let time = Instant::now();
                 let report = if Path::new(&holding.path).exists() {
-                    Report::Found(holding.hash)
+                    Report::Found(holding.hash, time)
                 } else {
-                    Report::Unreadable(holding.hash)
+                    Report::Unreadable(holding.hash, time)
                 };
                 drop(reports.send(report));
             }
@@ -1151,7 +1307,11 @@ impl Actor {
 
     /// Asks everybody whom it concerns how much they have of some files. `only` asks a single
     /// person.
-    fn look_around(&self, files: &[AttachmentId], only: Option<PeerId>) -> Result<(), StoreError> {
+    pub(super) fn look_around(
+        &self,
+        files: &[AttachmentId],
+        only: Option<PeerId>,
+    ) -> Result<(), StoreError> {
         let mut lists: HashMap<PeerId, Vec<AttachmentId>> = HashMap::new();
         for of in files {
             let Some(attached) = self.store.attached(*of)? else {
@@ -1227,10 +1387,7 @@ impl Actor {
         let holding = self.store.holding(hash)?;
         let is_fine = self.depot.trouble(hash).is_none();
         let stock = self.depot.stock(hash);
-        let bookmark = holding.as_ref().and_then(|holding| {
-            let bookmark = holding.bookmark.as_deref()?;
-            postcard::from_bytes::<Bookmark>(bookmark).ok()
-        });
+        let bookmark = holding.as_ref().and_then(bookmark);
         let parts = match (&stock, &bookmark) {
             (Some(stock), _) => Some(stock.parts()),
             (None, Some(bookmark)) if bookmark.have().size() > 0 => Some(bookmark.have().size()),
@@ -1290,19 +1447,24 @@ impl Actor {
         let own = standings.iter().find(|(peer, _)| *peer == self.me);
         let own = own.map(|(_, standing)| *standing);
         let hash = file.hash;
-        let state = match (self.store.holding(hash)?, self.depot.trouble(hash)) {
+        let holding = self.store.holding(hash)?;
+        let picked = holding.as_ref().and_then(|holding| {
+            Some(Portion {
+                files: picked(holding)?.count(),
+                size: holding.room(),
+            })
+        });
+        let state = match (holding, self.depot.trouble(hash)) {
             (Some(_), Some(trouble)) => FileState::Failed(trouble.clone()),
-            (Some(holding), None) if holding.is_complete() => FileState::Here {
+            (Some(holding), None) if holding.is_settled() => FileState::Here {
                 path: PathBuf::from(holding.path),
                 place: holding.place,
             },
             (Some(holding), None) => {
-                let bookmark = holding.bookmark.as_deref().unwrap_or_default();
-                let bookmark = postcard::from_bytes::<Bookmark>(bookmark);
-                let share = bookmark.map_or(0.0, |bookmark| bookmark.share());
+                let total = holding.room();
                 let before = Way {
-                    done: (file.size as f64 * share) as u64,
-                    total: file.size,
+                    done: bookmark(&holding).map_or(0, |known| known.size(file.size).min(total)),
+                    total,
                     ..Way::default()
                 };
                 match self.depot.way(hash) {
@@ -1324,7 +1486,11 @@ impl Actor {
             },
             (None, _) => FileState::Away,
         };
-        Ok(FileInfo { state, standings })
+        Ok(FileInfo {
+            state,
+            picked,
+            standings,
+        })
     }
 }
 

@@ -1,6 +1,6 @@
 //! Brings pictures from a graphics adapter to memory, in the size they are wanted.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, ID3D11Texture2D, ID3D11VideoProcessorOutputView,
@@ -14,7 +14,7 @@ use crate::picture::{Pixels, Size};
 
 /// Works for one pair of sizes.
 pub(crate) struct Press {
-    gpu: Rc<Gpu>,
+    gpu: Arc<Gpu>,
     from: Size,
     to: Size,
     /// The adapter makes pictures smaller in no time.
@@ -30,7 +30,7 @@ struct Small {
 
 impl Press {
     pub(crate) fn new(like: &Texture, to: Size) -> Result<Self, VideoError> {
-        let (gpu, from) = (Rc::clone(&like.gpu), like.size);
+        let (gpu, from) = (Arc::clone(&like.gpu), like.size);
         let small = || -> Result<Small, VideoError> {
             let format = DXGI_FORMAT_B8G8R8A8_UNORM;
             let texture = gpu.texture(to, format, D3D11_BIND_RENDER_TARGET.0)?;
@@ -55,7 +55,7 @@ impl Press {
 
     /// Whether it can be used for this picture and this size.
     pub(crate) fn fits(&self, picture: &Texture, to: Size) -> bool {
-        Rc::ptr_eq(&self.gpu, &picture.gpu) && (self.from, self.to) == (picture.size, to)
+        Arc::ptr_eq(&self.gpu, &picture.gpu) && (self.from, self.to) == (picture.size, to)
     }
 
     /// Lets `read` have a look at the picture. It has the right size unless the

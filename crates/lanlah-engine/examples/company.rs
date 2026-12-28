@@ -12,14 +12,15 @@
 //! it. After a 📚 or "Keep writing!", they write a lot as soon as whoever asked for it is
 //! gone, so that there is something to catch up with; every further 📚 means as much again.
 //! One of them also sends a large file then, and sends it again to whoever asks for it. With
-//! a 📎 or "Send me something!", they send files and a folder at once, and with a 🎨 or "Show me
-//! pictures!", pictures.
-//! Everything they know is kept in the
-//! folder. With the name of a network, they stay away from all others; the first line they
-//! print does the same for the settings of the application. With `LANLAH_VERSION` they say that
-//! they are another version than they are.
+//! a 📎 or "Send me something!", they send files and a folder at once, with a 🎨 or "Show me
+//! pictures!", pictures, and with a 📁 or "How was the festival?", a folder with more in it than
+//! most people want to have. They understand the same in Arabic, see [`Wish`]. Everything they
+//! know is kept in the folder. With the name of a
+//! network, they stay away from all others; the first line they print does the same for the
+//! settings of the application. With `LANLAH_VERSION` they say that they are another version
+//! than they are.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -163,6 +164,16 @@ struct Actor {
     engine: Engine,
     me: PeerId,
     events: UnboundedReceiver<Event>,
+    /// What has happened while they were waiting for something else.
+    missed: VecDeque<Event>,
+}
+
+impl Actor {
+    /// What has happened next, if anything has.
+    fn hear(&mut self) -> Option<Event> {
+        let missed = self.missed.pop_front();
+        missed.or_else(|| self.events.try_recv().ok())
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -197,6 +208,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         settings.files.fetch_large = true;
         settings.files.large = 20;
         settings.files.upload = 12;
+        // Nobody can send as much as a cable could, so they hand a show to each other.
+        settings.network.upload = if is_curious() {
+            10
+        } else {
+            [50, 20, 20, 10][index % 4]
+        };
         // They babble and hear nothing, whatever this computer has.
         let version = std::env::var("LANLAH_VERSION").ok();
         let surroundings = Surroundings {
@@ -218,6 +235,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             engine,
             me: ready.me,
             events,
+            missed: VecDeque::new(),
         });
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -240,24 +258,29 @@ enum Wish {
     Miss(usize),
     /// Files.
     Get,
+    /// A folder to pick something out of.
+    Browse,
     /// Pictures.
     See,
 }
 
 impl Wish {
     fn of(text: &str) -> Self {
-        let says = |emoji: char, sentence: &str| text.contains(emoji) || text == sentence;
-        if says('📚', "Keep writing!") {
+        let says =
+            |emoji: char, sentences: [&str; 2]| text.contains(emoji) || sentences.contains(&text);
+        if says('📚', ["Keep writing!", "واصلوا الكتابة!"]) {
             Self::Miss(text.matches('📚').count().max(1) * MEANWHILE)
-        } else if says('📎', "Send me something!") {
+        } else if says('📎', ["Send me something!", "أرسلوا لي شيئًا!"]) {
             Self::Get
-        } else if says('🎨', "Show me pictures!") {
+        } else if says('📁', ["How was the festival?", "كيف كان المهرجان؟"]) {
+            Self::Browse
+        } else if says('🎨', ["Show me pictures!", "أروني صورًا!"]) {
             Self::See
-        } else if says('📞', "Shall we talk?") {
+        } else if says('📞', ["Shall we talk?", "هل نتحدث؟"]) {
             Self::Talk
-        } else if says('📺', "Show us!") {
+        } else if says('📺', ["Show us!", "اعرضوا لنا!"]) {
             Self::Watch
-        } else if says('📝', "What is the plan?") {
+        } else if says('📝', ["What is the plan?", "ما الخطة؟"]) {
             Self::Know
         } else {
             Self::Hear
@@ -273,7 +296,7 @@ async fn perform(mut company: Vec<Actor>) {
     let mut meanwhile: Option<(ConversationId, usize, PeerId)> = None;
     loop {
         for index in 0..company.len() {
-            while let Ok(event) = company[index].events.try_recv() {
+            while let Some(event) = company[index].hear() {
                 match event {
                     Event::Person(person)
                         if person.connection.is_some()
@@ -312,12 +335,7 @@ async fn perform(mut company: Vec<Actor>) {
                         if let Wish::Miss(count) = wish {
                             meanwhile = Some((conversation, count, reader));
                         }
-                        if let Wish::See = wish {
-                            give_pictures(&mut company[index], index, conversation).await;
-                            continue;
-                        }
-                        if let Wish::Get = wish {
-                            give_files(&mut company[index], index, conversation).await;
+                        if give(&mut company[index], index, conversation, wish).await {
                             continue;
                         }
                         let actor = &company[index];
@@ -358,8 +376,8 @@ async fn perform(mut company: Vec<Actor>) {
                             company[index].engine.send(answer);
                         }
                     }
-                    // One of them wants to see whatever somebody else shows.
-                    Event::Shows(shows) if index == 2 => {
+                    // Whoever is not shy wants to see what somebody else shows.
+                    Event::Shows(shows) if index < 3 => {
                         watch(&company[index], &everybody, &shows);
                     }
                     _ => {}
@@ -368,6 +386,19 @@ async fn perform(mut company: Vec<Actor>) {
         }
         sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// Sends files, if that is what somebody wants. Otherwise returns `false`.
+async fn give(actor: &mut Actor, index: usize, conversation: ConversationId, wish: Wish) -> bool {
+    match wish {
+        Wish::Get => give_files(actor, index, conversation).await,
+        Wish::See => give_pictures(actor, index, conversation).await,
+        // One folder like that is enough.
+        Wish::Browse if index == 2 => give_folder(actor, conversation).await,
+        Wish::Browse => {}
+        _ => return false,
+    }
+    true
 }
 
 /// Everybody has something else to send.
@@ -393,6 +424,44 @@ async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationI
         }
         _ => {}
     }
+}
+
+/// Everything that is left of a weekend, of which most people only want some.
+async fn give_folder(actor: &mut Actor, conversation: ConversationId) {
+    const FOLDER: &str = "summer festival";
+    let songs = [
+        "First light",
+        "Salt and cedar",
+        "على الخط",
+        "Low tide",
+        "Nine lanterns",
+        "ليلة صيف",
+        "Harbour street",
+    ];
+    let songs = songs.iter().zip(1..);
+    let songs = songs.map(|(name, number)| (format!("Music/{number} {name}.ogg"), 900_000));
+    let photos = |day: &'static str, first: usize, count: usize| {
+        let numbers = first..first + count;
+        let size = |number: usize| 240_000 + number * 7919 % 260_000;
+        numbers.map(move |number| (format!("Photos/{day}/IMG_{number:04}.jpg"), size(number)))
+    };
+    let others = [
+        ("Videos/fireworks.mp4", 8_400_000),
+        ("Videos/opening.mp4", 5_100_000),
+        ("programme.pdf", 640_000),
+        ("قائمة الضيوف.xlsx", 48_000),
+    ];
+    let others = others.map(|(name, size)| (name.to_owned(), size));
+    let photos = photos("Friday", 8, 14).chain(photos("Saturday", 22, 19));
+    let all = songs.chain(photos).chain(others);
+    let all: Vec<_> = all
+        .map(|(name, size)| (format!("{FOLDER}/{name}"), size))
+        .collect();
+    let all: Vec<_> = all
+        .iter()
+        .map(|(name, size)| (name.as_str(), *size))
+        .collect();
+    send_files(actor, conversation, "Take what you like", &all).await;
 }
 
 /// Makes files that nobody can make smaller, and sends them. Those in a folder are sent as
@@ -431,7 +500,16 @@ async fn send_files(
     while left > 0
         && let Some(event) = actor.events.recv().await
     {
-        left -= usize::from(matches!(event, Event::Draft(_, Draft::Ready(..))));
+        match event {
+            Event::Draft(_, Draft::Ready(..)) => left -= 1,
+            Event::Draft(_, Draft::Failed(trouble)) => {
+                println!("a file could not be sent: {trouble:?}");
+                left -= 1;
+            }
+            Event::Draft(..) => {}
+            // That can take a while, and somebody may want something else by then.
+            event => actor.missed.push_back(event),
+        }
     }
     actor.engine.send(Command::Post {
         conversation,
@@ -601,11 +679,16 @@ fn show(actor: &Actor, seed: u32) {
     actor.engine.send(Command::StartShow(target));
 }
 
+/// Whether they also watch what one of them shows, which keeps the computer a lot busier.
+fn is_curious() -> bool {
+    std::env::var_os("LANLAH_WATCHES").is_some()
+}
+
 /// Watches whatever somebody else shows.
 fn watch(actor: &Actor, friends: &HashSet<PeerId>, shows: &Shows) {
     let is_watched = |peer: &PeerId| shows.watched.iter().any(|(who, _)| who == peer);
     for (peer, _) in &shows.others {
-        if !friends.contains(peer) && !is_watched(peer) {
+        if (is_curious() || !friends.contains(peer)) && !is_watched(peer) {
             let watch = Command::WatchShow(*peer, Size::new(960, 540));
             actor.engine.send(watch);
         }

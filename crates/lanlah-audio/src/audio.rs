@@ -8,6 +8,7 @@ use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 use lanlah_keys::Reach;
+use lanlah_punctual::{Rush, Turn};
 
 use crate::cleaner::Effort;
 use crate::desk::{Desk, Settings};
@@ -16,7 +17,7 @@ use crate::devices::{
 };
 use crate::resample::Resampler;
 use crate::weight::{Weight, Weights};
-use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who, priority};
+use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who};
 
 /// Time between two reports about how loud everybody is.
 const LEVELS: Duration = Duration::from_millis(50);
@@ -68,6 +69,7 @@ enum Message {
     Receive(Track, u32, Packet),
     Remove(Track),
     Volume(Track, f32),
+    Hold(Track, Duration),
     Start(Sound),
     Stop(Sound),
     Source(Option<Source>),
@@ -214,6 +216,11 @@ impl Audio {
         self.tell(Message::Volume(track, volume));
     }
 
+    /// Holds something back for at least this long, so that it fits to what is seen.
+    pub fn hold(&self, track: Track, least: Duration) {
+        self.tell(Message::Hold(track, least));
+    }
+
     /// Plays a sound.
     pub fn play(&self, sound: Sound) {
         self.tell(Message::Start(sound));
@@ -288,7 +295,8 @@ impl Worker {
     }
 
     fn run(mut self) {
-        priority::raise();
+        Turn::First.take();
+        let mut rush = None;
         loop {
             loop {
                 match self.inbox.try_recv() {
@@ -302,8 +310,10 @@ impl Worker {
             self.play();
             self.look_around();
             if self.wish == Wish::default() {
+                rush = None;
                 thread::park();
             } else {
+                rush.get_or_insert_with(Rush::begin);
                 // The devices wake this thread when they need something.
                 thread::park_timeout(Duration::from_millis(20));
             }
@@ -338,6 +348,7 @@ impl Worker {
             Message::Receive(track, session, packet) => desk.receive(track, session, &packet),
             Message::Remove(track) => desk.remove(track),
             Message::Volume(track, volume) => desk.set_volume(track, volume),
+            Message::Hold(track, least) => desk.hold(track, least),
             Message::Start(sound) => desk.start(sound),
             Message::Stop(sound) => desk.stop(sound),
             Message::Source(source) => {

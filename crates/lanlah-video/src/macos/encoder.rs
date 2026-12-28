@@ -22,20 +22,21 @@ use objc2_core_video::{
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
     kVTCompressionPropertyKey_AllowFrameReordering, kVTCompressionPropertyKey_AverageBitRate,
-    kVTCompressionPropertyKey_ColorPrimaries, kVTCompressionPropertyKey_DataRateLimits,
-    kVTCompressionPropertyKey_ExpectedFrameRate, kVTCompressionPropertyKey_MaxKeyFrameInterval,
-    kVTCompressionPropertyKey_ProfileLevel, kVTCompressionPropertyKey_RealTime,
-    kVTCompressionPropertyKey_TransferFunction, kVTCompressionPropertyKey_YCbCrMatrix,
-    kVTEncodeFrameOptionKey_ForceKeyFrame, kVTProfileLevel_H264_High_AutoLevel,
-    kVTProfileLevel_HEVC_Main_AutoLevel,
+    kVTCompressionPropertyKey_BaseLayerFrameRate, kVTCompressionPropertyKey_ColorPrimaries,
+    kVTCompressionPropertyKey_DataRateLimits, kVTCompressionPropertyKey_ExpectedFrameRate,
+    kVTCompressionPropertyKey_MaxKeyFrameInterval, kVTCompressionPropertyKey_ProfileLevel,
+    kVTCompressionPropertyKey_RealTime, kVTCompressionPropertyKey_TransferFunction,
+    kVTCompressionPropertyKey_YCbCrMatrix, kVTEncodeFrameOptionKey_ForceKeyFrame,
+    kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
     kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
 
 use super::surface::Surface;
-use crate::codec::{Encode, Encoded, Image, Outlet, Recipe, VideoError};
+use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 use crate::making::Maker;
-use crate::units::{add_marked, measured_units};
+use crate::picture::Size;
+use crate::units::{add_marked, is_spare, measured_units};
 
 /// Pictures that can be with the encoder at the same time.
 const PICTURES: u32 = 4;
@@ -89,7 +90,8 @@ impl Encode for Encoder {
         Some(Maker::Adapter("VideoToolbox".into()))
     }
 
-    fn encode(&mut self, image: Image<'_>, time: u64, is_start: bool) -> Result<bool, VideoError> {
+    fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
+        let is_start = wish != Base::Last;
         let inner = match self.inner.take() {
             Some(inner) => inner,
             None => self.start()?,
@@ -108,6 +110,11 @@ impl Encode for Encoder {
         result
     }
 
+    fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
+        // The number of pictures is only what it expects.
+        Ok(recipe.size == self.recipe.size)
+    }
+
     fn set_budget(&mut self, bits: u32, _rate: f32) -> Result<(), VideoError> {
         // The system finds out from the times of the pictures how many there are.
         self.recipe.bits = bits;
@@ -121,6 +128,7 @@ impl Encode for Encoder {
 /// What becomes of encoded pictures.
 struct Exit {
     format: Format,
+    size: Size,
     outlet: Outlet,
     /// Pictures that are with the encoder.
     waiting: AtomicU32,
@@ -159,6 +167,7 @@ impl Inner {
         };
         let exit = Box::new(Exit {
             format,
+            size: recipe.size,
             outlet,
             waiting: AtomicU32::new(0),
             status: AtomicI32::new(0),
@@ -193,10 +202,22 @@ impl Inner {
                     kVTCompressionPropertyKey_YCbCrMatrix,
                     kCVImageBufferYCbCrMatrix_ITU_R_709_2.as_ref(),
                 ),
+                // Then nothing builds on every second picture, and whoever has less room than
+                // others can do without those.
+                (
+                    kVTCompressionPropertyKey_BaseLayerFrameRate,
+                    CFNumber::new_f64(f64::from(recipe.rate.max(2)) / 2.0).as_ref(),
+                ),
             ] {
                 if let Err(error) = inner.set(name, value) {
                     tracing::debug!(%error, "an encoder does not know this");
                 }
+            }
+            // Older systems do not know this name, not even as a symbol.
+            let finest = CFNumber::new_i32(FINEST.cast_signed());
+            let name = CFString::from_static_str("MinAllowedFrameQP");
+            if let Err(error) = inner.set(&name, finest.as_ref()) {
+                tracing::debug!(%error, "an encoder does not know this");
             }
             let _ = inner.session.prepare_to_encode_frames();
         }
@@ -343,14 +364,14 @@ unsafe extern "C-unwind" fn finished(
         tracing::debug!("the encoder has left out a picture");
         return;
     };
-    match unpack(sample, exit.format) {
+    match unpack(sample, exit.format, exit.size) {
         Ok(encoded) => (exit.outlet)(encoded),
         Err(error) => tracing::warn!(%error, "an encoded picture is unusable"),
     }
 }
 
 /// Brings a picture into the form in which others expect it.
-fn unpack(sample: &CMSampleBuffer, format: Format) -> Result<Encoded, VideoError> {
+fn unpack(sample: &CMSampleBuffer, format: Format, size: Size) -> Result<Encoded, VideoError> {
     let missing = || VideoError::Broken("there is no picture".to_owned());
     // SAFETY: Plain calls about a sample that exists. The memory that is filled is as
     // long as it was said to be.
@@ -371,14 +392,18 @@ fn unpack(sample: &CMSampleBuffer, format: Format) -> Result<Encoded, VideoError
             add_marked(&mut data, set);
         }
     }
-    for unit in measured_units(&measured, head) {
+    let units = measured_units(&measured, head);
+    for unit in &units {
         add_marked(&mut data, unit);
     }
     Ok(Encoded {
         format,
         data: data.into(),
-        is_start,
+        base: if is_start { Base::Nothing } else { Base::Last },
+        is_spare: !is_start && is_spare(format, units),
+        kept: [None; KEPT],
         time: time.value.max(0).cast_unsigned(),
+        size,
     })
 }
 

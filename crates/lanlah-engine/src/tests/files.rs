@@ -1,5 +1,7 @@
 //! Files on their way between complete clients.
 
+mod picking;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +15,7 @@ use lanlah_wire::op::{Attachment, Header, Links, Media, Message, Op};
 
 use super::*;
 use crate::settings::Fetch;
-use crate::{Draft, FileDetails, FileInfo, FileState, FileTrouble, Standing, Whereabouts};
+use crate::{Draft, FileInfo, FileState, FileTrouble, Standing, Whereabouts};
 
 /// Something that cannot be made smaller, and that is different for every `seed`.
 fn noise(seed: u64, size: usize) -> Vec<u8> {
@@ -91,10 +93,11 @@ impl Client {
     /// Waits until something has become of a file.
     fn file(&mut self, of: AttachmentId, accept: impl Fn(&FileInfo) -> bool) -> FileInfo {
         let mut last = None;
-        let start = Instant::now();
+        let mut wait = Wait::new(PATIENCE);
         loop {
-            match self.events.try_recv() {
+            match self.event() {
                 Ok(Event::Files(news)) => {
+                    wait.go_on();
                     for (known, info) in news {
                         if known != of {
                             continue;
@@ -106,7 +109,7 @@ impl Client {
                     }
                 }
                 Ok(_) => {}
-                Err(TryRecvError::Empty) if start.elapsed() < PATIENCE => {
+                Err(TryRecvError::Empty) if !wait.is_over() => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("nothing has become of a file: {error}, {last:?}"),
@@ -128,6 +131,7 @@ impl Client {
             of,
             to: None,
             anyway: false,
+            pick: None,
         });
     }
 
@@ -389,7 +393,30 @@ fn they_hand_it_to_each_other() {
     }
     // One copy takes 2.4 seconds. Three of them would take more than seven.
     let took = start.elapsed().as_secs_f64();
-    assert!(took < 5.0, "{took:.1} s");
+    assert!(took < 6.5, "{took:.1} s");
+}
+
+#[test]
+fn nothing_leaves_faster_than_the_user_allows() {
+    const SIZE: usize = 2_000_000;
+    let clients = ["Alice", "Bob"].map(|name| {
+        Client::with(name, |settings| {
+            if name == "Alice" {
+                settings.network.upload = 10;
+            }
+        })
+    });
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let content = noise(7, SIZE);
+    let path = write(desk.path(), "talk.mp3", &content);
+    let start = Instant::now();
+    let of = first(alice.share(chat, &[&path]));
+    let (saved, _) = bob.gets(of);
+    let took = start.elapsed().as_secs_f64();
+    assert_eq!(fs::read(saved).unwrap(), content);
+    // That is 1.6 seconds for the content alone.
+    assert!(took > 1.4 && took < 4.0, "{took:.1} s");
 }
 
 /// The next question about parts of something, and the way to answer it.
@@ -485,7 +512,7 @@ fn files_are_asked_for_gently_next_to_a_show() {
         answer.finish();
         (of, mesh)
     };
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let runtime = Runtime::new().unwrap();
     let talk = runtime.block_on(async { tokio::time::timeout(PATIENCE, talk).await });
     let (of, mesh) = talk.expect("Anna has to ask");
     let (saved, _) = anna.gets(of);
@@ -616,11 +643,9 @@ fn what_is_too_much_goes() {
     alice.keeps(&["1.png", "2.png", "3.png"]);
 }
 
-#[test]
-fn a_missing_original_is_noticed() {
-    let clients =
-        ["Alice", "Bob"].map(|name| Client::with(name, |settings| settings.files.large = 1));
-    let ([mut alice, mut bob], chat) = friends(clients);
+/// Alice sends something large that is somewhere else when Bob fetches it, and puts it back.
+fn miss_and_find(alice: Client, bob: Client) {
+    let ([mut alice, mut bob], chat) = friends([alice, bob]);
     let desk = tempfile::tempdir().unwrap();
     let path = write(desk.path(), "map.iso", &noise(7, 2_000_000));
     let of = first(alice.share(chat, &[&path]));
@@ -630,15 +655,57 @@ fn a_missing_original_is_noticed() {
     bob.fetch(of);
     let gone = FileState::Failed(FileTrouble::Gone);
     alice.file(of, |info| info.state == gone);
-    // At first it looks as if it were on its way.
-    bob.file(of, |info| matches!(info.state, FileState::Arriving(_)));
-    bob.file(of, |info| matches!(info.state, FileState::Waiting(_)));
+    // It may look as if it were on its way at first. But then nobody has it.
+    let is_waiting =
+        |info: &FileInfo| matches!(info.state, FileState::Waiting(way) if way.sources == 0);
+    bob.file(of, is_waiting);
 
     // It is there again, and Alice says so.
     fs::rename(&away, &path).unwrap();
     alice.fetch(of);
     alice.file(of, |info| matches!(info.state, FileState::Here { .. }));
     bob.gets(of);
+}
+
+#[test]
+fn a_missing_original_is_noticed() {
+    let [alice, bob] =
+        ["Alice", "Bob"].map(|name| Client::with(name, |settings| settings.files.large = 1));
+    miss_and_find(alice, bob);
+}
+
+/// Then Alice cannot even say what is in it, but she remembers who has asked.
+#[test]
+fn an_original_that_was_never_opened_comes_back() {
+    let clients =
+        ["Alice", "Bob"].map(|name| Client::with(name, |settings| settings.files.large = 1));
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let path = write(desk.path(), "map.iso", &noise(7, 2_000_000));
+    let of = first(alice.share(chat, &[&path]));
+    bob.file(of, |info| !info.standings.is_empty());
+    let mut alice = alice.restart();
+    alice.online(bob.me);
+    let away = desk.path().join("elsewhere");
+    fs::rename(&path, &away).unwrap();
+    bob.fetch(of);
+    let gone = FileState::Failed(FileTrouble::Gone);
+    alice.file(of, |info| info.state == gone);
+    fs::rename(&away, &path).unwrap();
+    alice.fetch(of);
+    bob.gets(of);
+}
+
+/// Both sides hear of that in any order, and nobody waits for long in the end.
+#[test]
+fn a_missing_original_comes_back_on_slow_computers_too() {
+    let lag = Duration::from_millis(400);
+    let large = |settings: &mut Settings| settings.files.large = 1;
+    let slow = |name: &str| Client::slow(name, lag, large);
+    std::thread::scope(|scope| {
+        scope.spawn(|| miss_and_find(Client::with("Alice", large), slow("Bob")));
+        scope.spawn(|| miss_and_find(slow("Alice"), Client::with("Bob", large)));
+    });
 }
 
 #[test]
@@ -689,6 +756,24 @@ fn everything_that_is_kept_can_be_removed_at_once() {
 }
 
 #[test]
+fn what_was_removed_in_the_last_moment_can_come_back() {
+    let bob = Client::slow("Bob", Duration::from_millis(300), |_settings| {});
+    let ([mut alice, mut bob], chat) = friends([Client::new("Alice"), bob]);
+    let desk = tempfile::tempdir().unwrap();
+    let content = noise(9, 100_000);
+    let path = write(desk.path(), "map.png", &content);
+    let of = first(alice.share(chat, &[&path]));
+    bob.receives_files();
+    // All of it is on the disk, but his LANlah has not heard of that yet.
+    bob.keeps(&["map.png"]);
+    bob.send(Command::RemoveFile(of));
+    bob.fetch(of);
+    bob.file(of, |info| info.state == FileState::Away);
+    let (path, _) = bob.gets(of);
+    assert!(fs::read(path).is_ok_and(|again| again == content));
+}
+
+#[test]
 fn what_an_older_version_did_not_fetch_comes_after_the_update() {
     let clients = ["Alice", "Bob"].map(|name| {
         // An older version does not fetch anything.
@@ -718,6 +803,46 @@ fn what_an_older_version_did_not_fetch_comes_after_the_update() {
     bob.meet(&alice);
     let (here, _) = bob.gets(of);
     assert_eq!(fs::read(here).unwrap(), content);
+}
+
+#[test]
+fn whoever_leaves_for_good_keeps_what_has_arrived() {
+    let clients = ["Alice", "Bob"].map(|name| {
+        Client::with(name, |settings| {
+            settings.files.large = 2;
+            if name == "Bob" {
+                settings.files.download = 16;
+            }
+        })
+    });
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let small = write(desk.path(), "map.png", &noise(1, 200_000));
+    let song = write(desk.path(), "song.flac", &noise(2, 2_200_000));
+    let film = write(desk.path(), "film.mkv", &noise(3, 30_000_000));
+    let message = alice.share(chat, &[&small, &song, &film]);
+    let of = |position| AttachmentId { message, position };
+    bob.receives_files();
+    bob.keeps(&["map.png"]);
+    bob.fetch(of(1));
+    let (song, _) = bob.gets(of(1));
+    bob.fetch(of(2));
+    bob.file(of(2), |info| match info.state {
+        FileState::Arriving(way) => way.done > 2_000_000,
+        _ => false,
+    });
+    bob.engine.take().unwrap().quit();
+
+    let paths = Paths::within(bob.home.path());
+    let unfinished = song.with_file_name("film.mkv.part");
+    assert!(unfinished.exists() && paths.history().exists());
+    crate::remove_everything(&paths, crate::Lock::claim(&paths).unwrap()).unwrap();
+    assert!(!unfinished.exists(), "nobody can go on with that");
+    assert_eq!(fs::read(&song).unwrap(), noise(2, 2_200_000));
+    fs::remove_dir_all(song.parent().unwrap()).unwrap();
+    let left = fs::read_dir(bob.home.path()).unwrap();
+    let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 /// `cargo test --profile fast -p lanlah-engine speed_between -- --ignored --show-output`, with

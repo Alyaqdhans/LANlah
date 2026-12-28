@@ -38,13 +38,15 @@ If you changed something on screen, look at it in English and Arabic, light and 
 
 If you changed something about the network, voices or shows, [`scripts/meeting.py`](scripts/meeting.py) holds meetings of real clients in slow networks and says who would complain. It needs Linux and the rights of an administrator, so a virtual machine is a good place for it.
 
+The [website](website) takes the documentation from [`docs`](docs) and the readme, so nothing has to be written twice. [Its own readme](website/README.md) says how to look at it before it is published.
+
 GitHub runs everything except for the meetings again on Windows, macOS and Linux. You can also use its machines for anything else you want to know about a system you do not have: [Trying things on GitHub's machines](docs/testing-on-github.md) shows how.
 
 ## Conventions
 
 - One pull request does one thing. Its title is a plain sentence that says what changes for whoever uses or reads the code, for example "Keep the place in a conversation while older messages load".
 - Comments explain why, not what. Names and comments are in English.
-- Every phrase on screen exists in English and Arabic. If you do not speak one of them, say so and somebody will help.
+- Every phrase on screen exists in English and Arabic. If you do not speak one of them, say so and somebody will help. The guide and the readme exist in both languages as well, with the same parts in the same order.
 - New dependencies need a reason and a license that [`deny.toml`](deny.toml) allows.
 - Errors in libraries have types, and nothing outside of tests calls `unwrap`.
 

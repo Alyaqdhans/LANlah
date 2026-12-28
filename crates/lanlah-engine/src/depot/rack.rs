@@ -7,19 +7,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fs, io};
 
-use lanlah_files::{Bookmark, Origin, Progress, Stock, StockError, short_name};
+use lanlah_files::{Bookmark, Origin, PartSet, Progress, Stock, StockError, short_name};
 use lanlah_store::{Holding, Whereabouts};
 use lanlah_wire::file::{Cut, Listing, MAX_LISTING, hash_of};
 use lanlah_wire::id::{BlobHash, PartHash};
 use lanlah_wire::op::Timestamp;
 
+use crate::farewell::leave;
 use crate::files::write_atomically;
+use crate::luggage::insist;
 
 /// The longest name of a file that is kept here. Together with the folder, it is short
 /// enough for programs that cannot open long paths.
 const NAME: usize = 120;
 /// Folder with what is in all files that are cut into parts.
 const LISTINGS: &str = "listings";
+/// The least number of a folder. The data can lie where somebody has folders of their own, and
+/// those may be called `2024` or `cafe`.
+const LEAST: u64 = 1 << 44;
 
 /// What has to be known about a file to make sense of its listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +106,7 @@ impl Rack {
         // A clock that was turned back must not lead to a folder that exists.
         let folders = fs::read_dir(&root).into_iter().flatten().flatten();
         let numbers = folders.filter_map(|entry| number_of(&entry.file_name()));
-        let last = numbers.fold(Timestamp::now().as_raw(), u64::max);
+        let last = numbers.fold(Timestamp::now().as_raw().max(LEAST), u64::max);
         Self {
             root,
             last: Arc::new(AtomicU64::new(last)),
@@ -161,30 +166,28 @@ impl Rack {
         write_atomically(&path, &written(listing, kind.is_folder))
     }
 
-    /// Opens something that is complete, so that it can be handed out.
+    /// Opens something, so that whatever is there of it can be handed out. Nothing changes on
+    /// the disk.
     pub(super) fn open(&self, holding: &Holding) -> Result<Stock, StockError> {
         let listing = self.load(holding.into()).ok_or(StockError::Missing)?;
+        let (listing, path) = (Arc::new(listing), PathBuf::from(&holding.path));
+        if let Some(bookmark) = &holding.bookmark {
+            let bookmark = Bookmark::decode(bookmark).ok_or(StockError::Missing)?;
+            let picked = picked(holding);
+            let picked = picked.as_ref();
+            return Ok(Stock::recall(
+                listing,
+                path,
+                holding.is_folder,
+                &bookmark,
+                picked,
+            ));
+        }
         let origin = match holding.place {
             Whereabouts::Own => Origin::Own,
             Whereabouts::Kept | Whereabouts::Saved => Origin::Others,
         };
-        Ok(Stock::complete(
-            Arc::new(listing),
-            PathBuf::from(&holding.path),
-            holding.is_folder,
-            origin,
-        ))
-    }
-
-    /// Opens something that may not be complete, in order to remove it.
-    pub(super) fn reopen(&self, holding: &Holding) -> Option<Stock> {
-        let Some(bookmark) = &holding.bookmark else {
-            return self.open(holding).ok();
-        };
-        let bookmark: Bookmark = postcard::from_bytes(bookmark).ok()?;
-        let listing = Arc::new(self.load(holding.into())?);
-        let path = PathBuf::from(&holding.path);
-        Stock::resume(listing, path, holding.is_folder, &bookmark).ok()
+        Ok(Stock::complete(listing, path, holding.is_folder, origin))
     }
 
     /// Removes whatever nobody knows any more. Something may be left if there was no time to
@@ -209,19 +212,59 @@ impl Rack {
     }
 }
 
-/// The number of a folder, unless it is called something else.
-fn number_of(name: &OsStr) -> Option<u64> {
-    u64::from_str_radix(name.to_str()?, 16).ok()
+/// Which files of a folder the user wants to have, if that is not all of them.
+pub(crate) fn picked(holding: &Holding) -> Option<PartSet> {
+    let picked = holding.picked.as_ref()?;
+    // Whoever has picked something does not want to have everything instead.
+    Some(postcard::from_bytes(&picked.files).unwrap_or_else(|_| PartSet::none(0)))
 }
 
-/// Copies something to another place, and makes sure that every part of it is right.
+/// Removes everything that LANlah has kept in a folder, but nothing else that may be there.
+pub(crate) fn clear(root: &Path) -> io::Result<()> {
+    let list = |folder: &Path| match fs::read_dir(folder) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        entries => entries?.collect::<io::Result<Vec<_>>>(),
+    };
+    for entry in list(root)? {
+        let path = entry.path();
+        if number_of(&entry.file_name()).is_some() && path.is_dir() {
+            insist(|| fs::remove_dir_all(&path))?;
+        }
+    }
+    let listings = root.join(LISTINGS);
+    for entry in list(&listings)? {
+        // Those that were not written completely have an ending.
+        let path = entry.path();
+        let hash = path
+            .file_stem()
+            .and_then(OsStr::to_str)
+            .map(str::parse::<BlobHash>);
+        if matches!(hash, Some(Ok(_))) {
+            insist(|| fs::remove_file(&path))?;
+        }
+    }
+    leave(&listings)?;
+    leave(root)
+}
+
+/// The number of a folder, unless it is called something else.
+fn number_of(name: &OsStr) -> Option<u64> {
+    let name = name.to_str()?;
+    let number = u64::from_str_radix(name, 16).ok()?;
+    (number >= LEAST && name == format!("{number:x}")).then_some(number)
+}
+
+/// Copies whatever is there of something to another place, and makes sure that every part of
+/// it is right.
 pub(super) fn copy(
     from: &Stock,
     to: PathBuf,
     progress: &Progress,
 ) -> Result<Option<Stock>, StockError> {
-    let copy = Stock::begin(Arc::clone(from.listing()), to, from.is_folder())?;
-    for part in 0..from.parts() {
+    let listing = Arc::clone(from.listing());
+    let copy = Stock::begin(listing, to, from.is_folder(), from.choice().as_ref())?;
+    let have = from.have();
+    for part in have.rows().flat_map(|(first, count)| first..first + count) {
         if progress.is_cancelled() {
             copy.discard();
             return Ok(None);
@@ -256,6 +299,11 @@ mod tests {
         }
         let own = home.path().join("mine.txt");
         fs::write(&own, "x").unwrap();
+        let folders = ["2024", "cafe", "00001a2b3c4d5e6f", "1A2B3C4D5E6F7"];
+        let folders = folders.map(|name| home.path().join("files").join(name));
+        for folder in &folders {
+            fs::create_dir(folder).unwrap();
+        }
         for path in [
             own.clone(),
             home.path().join("files/mine.txt"),
@@ -277,6 +325,7 @@ mod tests {
         assert!(new.parent().unwrap().exists());
         let is_there: Vec<bool> = kept.iter().map(|path| path.exists()).collect();
         assert_eq!(is_there, [false, false, true]);
+        assert!(folders.iter().all(|folder| folder.exists()));
     }
 
     #[test]

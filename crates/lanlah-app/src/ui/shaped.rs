@@ -21,6 +21,14 @@ use super::{format, markup};
 
 /// Borrows the fonts, which all text in the application shares.
 pub(super) fn with_fonts<T>(work: impl FnOnce(&mut FontSystem) -> T) -> T {
+    // Tests begin somewhere in the middle.
+    #[cfg(test)]
+    super::fonts::install();
+    with_raw_fonts(work)
+}
+
+/// The same before our own fonts are there.
+pub(super) fn with_raw_fonts<T>(work: impl FnOnce(&mut FontSystem) -> T) -> T {
     let mut fonts = font_system()
         .write()
         .expect("no thread panics while shaping text");

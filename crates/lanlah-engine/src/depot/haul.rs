@@ -15,7 +15,7 @@ use bytes::{Bytes, BytesMut};
 use lanlah_files::{Bookmark, PartSet, Stock, StockError, free_path};
 use lanlah_net::{Hangup, Link, Reply};
 use lanlah_store::Whereabouts;
-use lanlah_wire::file::{AttachmentId, COMING, Held, Listing, Request};
+use lanlah_wire::file::{AttachmentId, COMING, Listing, Request};
 use lanlah_wire::id::PeerId;
 use tokio::sync::{Semaphore, mpsc};
 use tokio::task::{JoinHandle, JoinSet, spawn_blocking};
@@ -25,7 +25,7 @@ use super::brake::Brake;
 use super::ledger::{Course, Ledger, Passage};
 use super::plan::Plan;
 use super::rack::{Kind, Rack};
-use super::{FileTrouble, Report};
+use super::{FileTrouble, Report, Source};
 
 /// Bytes that are taken from the network at once.
 const PIECE: usize = 64 * 1024;
@@ -50,6 +50,8 @@ pub(super) struct Job {
     pub(super) path: PathBuf,
     /// What has arrived before.
     pub(super) bookmark: Vec<u8>,
+    /// Which files of a folder are wanted, if that is not all of them.
+    pub(super) picked: Option<PartSet>,
     /// Where to begin, from 0 to 1. That should be somewhere else for everybody.
     pub(super) start: f64,
 }
@@ -58,9 +60,11 @@ pub(super) struct Job {
 #[derive(Debug)]
 pub(super) enum Order {
     /// Somebody has some of it.
-    Source(Link, AttachmentId, Held),
+    Source(Source),
     /// Somebody is gone or has nothing any more.
     Lose(PeerId),
+    /// Other files of the folder are wanted from now on.
+    Pick(Option<PartSet>),
     /// Stop. What has arrived stays, unless it is `true` that nobody wants it any more.
     Stop(bool),
 }
@@ -70,12 +74,40 @@ pub(super) enum Order {
 pub(crate) enum End {
     /// Everything is there, under this path.
     Done(PathBuf),
+    /// The same for whatever was wanted of a folder.
+    Settled(Box<Settled>),
     /// It was told to stop, and what has arrived can be used later.
     Stopped(Vec<u8>),
     /// It was told to stop, and nothing of it is left.
     Dropped,
     /// It cannot go on.
     Failed(FileTrouble, Vec<u8>),
+}
+
+/// Everything is there that was wanted of a folder.
+#[derive(Debug)]
+pub(crate) struct Settled {
+    pub(crate) path: PathBuf,
+    pub(crate) bookmark: Vec<u8>,
+    /// What was wanted.
+    pub(crate) wanted: Option<PartSet>,
+    /// The files that are there, and how many bytes they have.
+    pub(crate) files: PartSet,
+    pub(crate) size: u64,
+}
+
+impl Settled {
+    /// Finds out what is there. Whoever asks has made sure that nothing else is wanted.
+    /// Returns nothing if the folder is complete.
+    pub(super) fn of(stock: &Stock, wanted: Option<PartSet>) -> Option<Self> {
+        Some(Self {
+            files: stock.choice()?,
+            path: stock.root(),
+            bookmark: written(stock.bookmark(true)),
+            wanted,
+            size: stock.size(),
+        })
+    }
 }
 
 /// How far a haul has come, for whoever wants to know.
@@ -113,7 +145,7 @@ impl Drop for Pending<'_> {
 
 /// Why a question was not answered.
 #[derive(Debug)]
-enum Failure {
+pub(super) enum Failure {
     /// Somebody has hung up.
     Gone,
     /// They do not have it, or this user may not have it.
@@ -203,7 +235,7 @@ impl<'a> Incoming<'a> {
 }
 
 /// Asks somebody what is in it.
-async fn ask_for_listing(
+pub(super) async fn ask_for_listing(
     link: Link,
     of: AttachmentId,
     kind: Kind,
@@ -297,6 +329,8 @@ struct Tools {
 /// Why a haul does not go on.
 enum Stop {
     Told(bool),
+    /// Something else is wanted, so it begins anew with that.
+    Picked,
     Failed(StockError),
 }
 
@@ -311,8 +345,17 @@ pub(super) struct Haul {
     /// Whether others are asked to hold back.
     pub(super) gently: Arc<AtomicBool>,
     pub(super) ledger: Arc<Ledger>,
-    /// Everybody who has some of it, and how much.
-    pub(super) sources: HashMap<PeerId, (Link, AttachmentId, Held)>,
+    /// Everybody who has some of it.
+    pub(super) sources: HashMap<PeerId, Source>,
+}
+
+/// What has come of a question for some parts.
+struct Outcome {
+    row: u64,
+    peer: PeerId,
+    /// The number of the news because of which they were asked.
+    news: u64,
+    result: Result<(), Failure>,
 }
 
 impl Haul {
@@ -325,42 +368,58 @@ impl Haul {
                     self.reports
                         .send(Report::Receiving(hash, Arc::clone(&stock))),
                 );
-                let writing = Arc::new(Semaphore::new(WRITING as usize));
-                let stop = self.work(&stock, &writing).await;
-                // Whatever is being written comes to its end first.
-                drop(writing.acquire_many(WRITING).await);
-                writing.close();
-                Self::finish(stock, stop).await
+                let stop = loop {
+                    let writing = Arc::new(Semaphore::new(WRITING as usize));
+                    let stop = self.work(&stock, &writing).await;
+                    // Whatever is being written comes to its end first, and nothing else begins.
+                    let all = writing.acquire_many(WRITING).await;
+                    writing.close();
+                    drop(all);
+                    if !matches!(stop, Err(Stop::Picked)) {
+                        break stop;
+                    }
+                    if let Err(stop) = self.pick(&stock).await {
+                        break Err(stop);
+                    }
+                };
+                Self::finish(stock, stop, self.job.picked.take()).await
             }
             Err(Stop::Told(true)) => End::Dropped,
-            Err(Stop::Told(false)) => End::Stopped(self.job.bookmark),
+            Err(Stop::Told(false) | Stop::Picked) => End::Stopped(self.job.bookmark),
             Err(Stop::Failed(error)) => End::Failed(error.into(), self.job.bookmark),
         };
         drop(self.reports.send(Report::Ended(hash, end)));
     }
 
+    /// Gets ready for something else that is wanted. What is there of it stays.
+    async fn pick(&self, stock: &Arc<Stock>) -> Result<(), Stop> {
+        let (stock, picked) = (Arc::clone(stock), self.job.picked.clone());
+        let picked = spawn_blocking(move || stock.choose(picked.as_ref())).await;
+        let picked = picked.map_err(|_stopped| Stop::Told(false))?;
+        picked.map_err(Stop::Failed)
+    }
+
     /// Puts everything away.
-    async fn finish(stock: Arc<Stock>, stop: Result<(), Stop>) -> End {
-        let last = {
-            let stock = Arc::clone(&stock);
-            let is_wanted = !matches!(stop, Err(Stop::Told(true)));
-            spawn_blocking(move || {
-                if !is_wanted {
-                    stock.discard();
-                    return Vec::new();
-                }
+    async fn finish(stock: Arc<Stock>, stop: Result<(), Stop>, picked: Option<PartSet>) -> End {
+        let last = spawn_blocking(move || {
+            let bookmark = || {
                 let bookmark = (!stock.is_complete()).then(|| stock.bookmark(true));
-                stock.rest();
                 bookmark.map_or_else(Vec::new, written)
-            })
-        };
-        let bookmark = last.await.unwrap_or_default();
-        match stop {
-            Ok(()) => End::Done(stock.root()),
-            Err(Stop::Told(true)) => End::Dropped,
-            Err(Stop::Told(false)) => End::Stopped(bookmark),
-            Err(Stop::Failed(error)) => End::Failed(error.into(), bookmark),
-        }
+            };
+            let end = match stop {
+                Ok(()) => Settled::of(&stock, picked)
+                    .map_or_else(|| End::Done(stock.root()), |end| End::Settled(end.into())),
+                Err(Stop::Told(true)) => {
+                    stock.discard();
+                    return End::Dropped;
+                }
+                Err(Stop::Told(false) | Stop::Picked) => End::Stopped(bookmark()),
+                Err(Stop::Failed(error)) => End::Failed(error.into(), bookmark()),
+            };
+            stock.rest();
+            end
+        });
+        last.await.unwrap_or(End::Stopped(Vec::new()))
     }
 
     // --- Getting ready ------------------------------------------------------------------
@@ -382,19 +441,20 @@ impl Haul {
             saved.await.map_err(gone)?.map_err(Stop::Failed)?
         };
 
-        let bookmark = postcard::from_bytes::<Bookmark>(&self.job.bookmark).ok();
+        let bookmark = Bookmark::decode(&self.job.bookmark);
         let (path, name, place) = (self.job.path.clone(), self.job.name.clone(), self.job.place);
+        let picked = self.job.picked.clone();
         let open = move || {
-            let listing = Arc::new(listing);
+            let (listing, picked) = (Arc::new(listing), picked.as_ref());
             if let Some(bookmark) = bookmark {
-                return Stock::resume(listing, path, kind.is_folder, &bookmark);
+                return Stock::resume(listing, path, kind.is_folder, &bookmark, picked);
             }
             let path = match (place, path.parent()) {
                 // Something else may have taken the name in the meantime.
                 (Whereabouts::Saved, Some(folder)) => free_path(folder, &name, kind.is_folder),
                 _ => path,
             };
-            Stock::begin(listing, path, kind.is_folder)
+            Stock::begin(listing, path, kind.is_folder, picked)
         };
         let gone = |_stopped| Stop::Told(false);
         let stock = spawn_blocking(open).await.map_err(gone)?;
@@ -407,35 +467,37 @@ impl Haul {
         loop {
             let mut sources = self.sources.iter();
             let source = sources.find(|(peer, _)| !failed.contains(*peer));
-            let Some((peer, (link, of, _))) = source else {
+            let Some((peer, source)) = source else {
                 // Somebody else may come, or one of them may come back.
                 match self.orders.recv().await {
-                    Some(Order::Source(link, of, held)) => {
-                        failed.remove(&link.peer());
-                        self.sources.insert(link.peer(), (link, of, held));
+                    Some(Order::Source(source)) => {
+                        failed.remove(&source.link.peer());
+                        self.sources.insert(source.link.peer(), source);
                     }
                     Some(Order::Lose(peer)) => {
                         self.sources.remove(&peer);
                     }
+                    Some(Order::Pick(picked)) => self.job.picked = picked,
                     Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
                     None => return Err(Stop::Told(false)),
                 }
                 continue;
             };
-            let peer = *peer;
-            let brake = Arc::clone(&self.brake);
-            let ask = ask_for_listing(link.clone(), *of, self.job.kind, brake);
+            let (peer, news) = (*peer, source.news);
+            let (link, brake) = (source.link.clone(), Arc::clone(&self.brake));
+            let ask = ask_for_listing(link, source.of, self.job.kind, brake);
             tokio::pin!(ask);
             let answer = loop {
                 tokio::select! {
                     answer = &mut ask => break answer,
                     order = self.orders.recv() => match order {
-                        Some(Order::Source(link, of, held)) => {
-                            self.sources.insert(link.peer(), (link, of, held));
+                        Some(Order::Source(source)) => {
+                            self.sources.insert(source.link.peer(), source);
                         }
                         Some(Order::Lose(peer)) => {
                             self.sources.remove(&peer);
                         }
+                        Some(Order::Pick(picked)) => self.job.picked = picked,
                         Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
                         None => return Err(Stop::Told(false)),
                     }
@@ -445,8 +507,11 @@ impl Haul {
                 Ok(listing) => return Ok(listing),
                 Err(failure) => {
                     tracing::debug!(?peer, ?failure, "nobody knows yet what is in a file");
-                    failed.insert(peer);
-                    drop(self.reports.send(Report::Lost(self.job.kind.hash, peer)));
+                    if self.is_up_to_date(peer, news) {
+                        failed.insert(peer);
+                        let hash = self.job.kind.hash;
+                        drop(self.reports.send(Report::Lost(hash, peer, news)));
+                    }
                 }
             }
         }
@@ -455,23 +520,18 @@ impl Haul {
     // --- Fetching -----------------------------------------------------------------------
 
     async fn work(&mut self, stock: &Arc<Stock>, writing: &Arc<Semaphore>) -> Result<(), Stop> {
-        if stock.is_complete() {
+        if stock.is_settled() {
             return Ok(());
         }
         let hash = self.job.kind.hash;
         let part = stock.listing().cut().part();
         let start = (stock.parts() as f64 * self.job.start) as u64;
         let chance = RandomState::new().build_hasher().finish();
-        let mut plan = Plan::new(stock.have(), part, start, chance);
-        let here = |have: &PartSet| {
-            let parts = have.rows().flat_map(|(first, count)| first..first + count);
-            parts.map(|part| stock.part_size(part) as u64).sum()
-        };
-        self.meter
-            .done
-            .store(here(&stock.have()), Ordering::Relaxed);
-        for (peer, (_, _, held)) in &self.sources {
-            plan.hear(*peer, PartSet::of(held, stock.parts()), Instant::now());
+        let mut plan = Plan::new(stock.unneeded(), part, start, chance);
+        self.meter.done.store(stock.size(), Ordering::Relaxed);
+        for (peer, source) in &self.sources {
+            let has = PartSet::of(&source.held, stock.parts());
+            plan.hear(*peer, has, Instant::now());
         }
 
         let (arrived, mut arrivals) = mpsc::unbounded_channel();
@@ -484,7 +544,7 @@ impl Haul {
             writing: Arc::clone(writing),
             arrived,
         };
-        let mut tasks: JoinSet<(u64, PeerId, Result<(), Failure>)> = JoinSet::new();
+        let mut tasks: JoinSet<Outcome> = JoinSet::new();
         let mut look = tokio::time::interval(LOOK);
         look.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last = Instant::now();
@@ -493,14 +553,19 @@ impl Haul {
             self.ask(&mut plan, &mut tasks, &tools);
             tokio::select! {
                 order = self.orders.recv() => match order {
-                    Some(Order::Source(link, of, held)) => {
-                        let peer = link.peer();
-                        plan.hear(peer, PartSet::of(&held, stock.parts()), Instant::now());
-                        self.sources.insert(peer, (link, of, held));
+                    Some(Order::Source(source)) => {
+                        let peer = source.link.peer();
+                        let has = PartSet::of(&source.held, stock.parts());
+                        plan.hear(peer, has, Instant::now());
+                        self.sources.insert(peer, source);
                     }
                     Some(Order::Lose(peer)) => {
                         plan.lose(peer);
                         self.sources.remove(&peer);
+                    }
+                    Some(Order::Pick(picked)) => {
+                        self.job.picked = picked;
+                        return Err(Stop::Picked);
                     }
                     Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
                     None => return Err(Stop::Told(false)),
@@ -518,21 +583,19 @@ impl Haul {
                 }
                 Some(ended) = tasks.join_next(), if !tasks.is_empty() => {
                     // Nothing in there panics, and nobody calls it off.
-                    let Ok((row, peer, outcome)) = ended else { continue };
-                    self.judge(&mut plan, row, peer, outcome)?;
+                    let Ok(outcome) = ended else { continue };
+                    self.judge(&mut plan, outcome)?;
                 }
                 _ = look.tick() => {}
             }
             if plan.is_complete() && arrivals.is_empty() && !plan.is_waiting() {
-                if stock.is_complete() {
+                if stock.is_settled() {
                     return Ok(());
                 }
                 if !stock.is_finishing() {
                     // Something had changed on the disk since the last start.
-                    plan.correct(stock.have());
-                    self.meter
-                        .done
-                        .store(here(&stock.have()), Ordering::Relaxed);
+                    plan.correct(stock.unneeded());
+                    self.meter.done.store(stock.size(), Ordering::Relaxed);
                 }
             }
             if is_changed && last.elapsed() > BOOKMARK {
@@ -549,50 +612,63 @@ impl Haul {
     }
 
     /// Asks everybody for as much as they can answer.
-    fn ask(
-        &self,
-        plan: &mut Plan,
-        tasks: &mut JoinSet<(u64, PeerId, Result<(), Failure>)>,
-        tools: &Tools,
-    ) {
+    fn ask(&self, plan: &mut Plan, tasks: &mut JoinSet<Outcome>, tools: &Tools) {
         let now = Instant::now();
         // One question after the other, so that nobody gets more to do than the others.
         let mut idle = plan.idle(now);
         while !idle.is_empty() {
             idle.retain(|peer| {
-                let Some((link, of, _)) = self.sources.get(peer) else {
+                let Some(source) = self.sources.get(peer) else {
                     return false;
                 };
                 let Some((row, parts)) = plan.next(*peer, now) else {
                     return false;
                 };
-                let ask = ask_for_parts(link.clone(), *of, parts, tools.clone());
-                let peer = *peer;
-                tasks.spawn(async move { (row, peer, ask.await) });
+                let ask = ask_for_parts(source.link.clone(), source.of, parts, tools.clone());
+                let (peer, news) = (*peer, source.news);
+                tasks.spawn(async move {
+                    Outcome {
+                        row,
+                        peer,
+                        news,
+                        result: ask.await,
+                    }
+                });
                 plan.has_time(peer, now)
             });
         }
     }
 
+    /// Whether somebody has not said anything about what they have since the news with this number.
+    fn is_up_to_date(&self, peer: PeerId, news: u64) -> bool {
+        let source = self.sources.get(&peer);
+        source.is_none_or(|source| source.news == news)
+    }
+
     /// Draws conclusions from how a question was answered.
-    fn judge(
-        &mut self,
-        plan: &mut Plan,
-        row: u64,
-        peer: PeerId,
-        outcome: Result<(), Failure>,
-    ) -> Result<(), Stop> {
-        let failures = plan.ended(row, matches!(outcome, Err(Failure::Gone)), Instant::now());
-        match outcome {
+    fn judge(&mut self, plan: &mut Plan, outcome: Outcome) -> Result<(), Stop> {
+        let Outcome {
+            row,
+            peer,
+            news,
+            result,
+        } = outcome;
+        let failures = plan.ended(row, matches!(result, Err(Failure::Gone)), Instant::now());
+        match result {
             Ok(()) => return Ok(()),
             Err(Failure::Own(error)) => return Err(Stop::Failed(error)),
             Err(Failure::Gone) if failures < FAILURES => return Ok(()),
             Err(Failure::Damaged) => tracing::warn!(?peer, "somebody has sent a damaged part"),
             Err(Failure::Gone | Failure::Missing) => {}
         }
+        if !self.is_up_to_date(peer, news) {
+            // They may just have got it back.
+            return Ok(());
+        }
         plan.lose(peer);
         self.sources.remove(&peer);
-        drop(self.reports.send(Report::Lost(self.job.kind.hash, peer)));
+        let hash = self.job.kind.hash;
+        drop(self.reports.send(Report::Lost(hash, peer, news)));
         Ok(())
     }
 }
@@ -600,8 +676,5 @@ impl Haul {
 /// How far something has come, as it is stored. Empty if that cannot be said.
 fn written(bookmark: std::io::Result<Bookmark>) -> Vec<u8> {
     let bookmark = bookmark.map_err(|error| tracing::warn!(%error, "a file could not be stored"));
-    let bookmark = bookmark.ok();
-    bookmark.map_or_else(Vec::new, |bookmark| {
-        postcard::to_stdvec(&bookmark).unwrap_or_default()
-    })
+    bookmark.map_or_else(|()| Vec::new(), |bookmark| bookmark.encode())
 }

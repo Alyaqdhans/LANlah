@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use lanlah_files::PartSet;
 use lanlah_pictures::Raw;
 use lanlah_seal::Password;
 use lanlah_store::{Interest, Keep, PeerPreferences};
@@ -29,6 +30,15 @@ pub enum Part {
     /// Everything between two points in time, which belong to it. If that is too much, only
     /// the beginning of it.
     Between(Timestamp, Timestamp),
+}
+
+/// Files that were picked out of a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pick {
+    /// Which ones, by their position in the listing.
+    pub files: PartSet,
+    /// How many bytes they have.
+    pub size: u64,
 }
 
 /// Something the user wants to happen.
@@ -109,10 +119,14 @@ pub enum Command {
         to: Option<PathBuf>,
         /// Whether that is all right even if it takes more room than large files may.
         anyway: bool,
+        /// Which files of a folder. From now on, these are wanted and no others, but those that
+        /// are here stay. Without it, it goes on with what was picked before, or all of it.
+        pick: Option<Pick>,
     },
     /// Let something wait that is on its way.
     Pause(AttachmentId),
-    /// Do not fetch something after all, and remove what has arrived of it.
+    /// Do not fetch something after all, and remove what has arrived of it. If files were
+    /// picked out of a folder, those that are here completely stay.
     Cancel(AttachmentId),
     /// Ask the sender of a large file for it.
     AskFor(AttachmentId),
@@ -128,9 +142,21 @@ pub enum Command {
     /// Tell everything there is to know about how these files get around, and from now on
     /// about no others.
     ShowDetails(Vec<AttachmentId>),
+    /// Tell what is in this folder and what is here of it, and from now on about no other one.
+    /// Nothing of it is fetched for that.
+    LookInside(Option<AttachmentId>),
     /// Copy something that is here to another place. A JPEG XL that is going to be called PNG
     /// becomes one.
     SaveAs(AttachmentId, PathBuf),
+    /// The same for a single file of a folder.
+    SaveOne {
+        /// The folder.
+        of: AttachmentId,
+        /// The position of the file in the listing.
+        file: usize,
+        /// Where to, with its name.
+        to: PathBuf,
+    },
     /// Remove a file from this computer. The message stays.
     RemoveFile(AttachmentId),
     /// Removes everything that LANlah keeps by itself from this computer.

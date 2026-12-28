@@ -14,7 +14,7 @@ use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Renderer as _, Shell, mouse, renderer};
 use iced::{Color, Element, Event, Font, Length, Point, Rectangle, Size, Theme, border, keyboard};
 
-use super::fonts::{EMOJI, slanted};
+use super::fonts::{self, Coverage, EMOJI, slanted};
 use super::markup::{self, LEFT_TO_RIGHT, Span};
 use super::shaped::{self, Pointing, align, highlight, with_fonts};
 use super::steer::{self, Kind};
@@ -98,6 +98,7 @@ impl<'a, Message> Prose<'a, Message> {
         self.text_size.to_bits().hash(&mut hasher);
         self.font.hash(&mut hasher);
         self.colors.line.into_rgba8().hash(&mut hasher);
+        fonts::are_complete().hash(&mut hasher);
         hasher.finish()
     }
 
@@ -247,6 +248,7 @@ fn is_one_word(before: &Span, span: &Span) -> bool {
 struct State {
     key: u64,
     editor: Option<Editor<'static>>,
+    coverage: Coverage,
     /// The width the text was last wrapped at.
     wrapped_at: f32,
     size: Size,
@@ -309,6 +311,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
                         rtl |= run.rtl;
                     }
                     let widest = widest.ceil().min(width);
+                    state.coverage = Coverage::of(buffer);
                     // Right-to-left lines hug the right edge. Wrapping again at
                     // the natural width brings that edge next to the text.
                     if rtl {
@@ -466,6 +469,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Prose<'_, Message> {
         else {
             return;
         };
+        if !state.coverage.is_enough() {
+            return;
+        }
         let origin = bounds.position() - Point::ORIGIN;
         let mut paint = |area: Rectangle, color: Color, radius: f32| {
             renderer.fill_quad(
@@ -545,7 +551,6 @@ mod tests {
     use lanlah_engine::settings::{Sheet, Wire};
 
     use super::*;
-    use crate::ui::fonts;
 
     /// Works with a single paragraph as it is drawn.
     fn with(text: &str, work: impl FnOnce(&Prose<'_, ()>, &mut Editor<'static>)) {

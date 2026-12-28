@@ -2,6 +2,41 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.7.0
+
+More people at once.
+
+- **Everybody who watches helps.** When too many people watch a show for one connection, they pass it on to each other in pieces, like a torrent, but within a tenth of a second. Whoever shows it only sends it about once. With 10 people who can send 20 Mbit/s each, everybody gets 11 Mbit/s instead of 1.6, and with 20 people 10 instead of 0.8. It happens by itself when it is needed, never in the same building, and a switch keeps your connection out of it
+- **Calm scenes take a tenth.** LANlah stops where nobody can tell the difference any more. Somebody who types takes about 0.1 Mbit/s and a landscape that moves 0.3, where it was up to 3 before
+- **Nobody spoils a show for the others.** When something does not arrive at somebody, the show goes on from an older picture that they still have. That takes 24 kB instead of 137 in a wild scene, and next to nothing while somebody types. Before, everybody had to get a complete new picture then, and when a laptop fell asleep, they got one twice a second
+- **Somebody with a slower connection does not slow the others down.** They get a little fewer pictures, which are just as sharp, instead of everybody getting less. With 10 Mbit/s next to a fast connection, one gets 9.8 Mbit/s and the other 8.8, where both had 7.2 before. The details of a show say how many pictures are left out, and for whom
+- **Quick or clear.** While people talk, a show is seen at once. If nobody says anything and the connection is bad, it comes up to two seconds later, but nothing stands still any more: with 5 Mbit/s in a restless wireless network, a show used to stop 100 times a minute, and now it does once. That happens by itself, sound and voice stay with the pictures, and everybody who watches can choose something else. Whoever shows something can recommend what fits
+- **A new page is sharp at once.** The next slide used to be blurred for more than half a second. Now it can be read as soon as it is there, and in films, the first picture after a cut is sharper as well
+- **Slow connections get a show that flows.** On a line with 0.3 Mbit/s, a full page of text used to begin again and again, for up to 6 seconds before anything could be seen. Now, something is there after 1 to 2 seconds, and then it moves 20 to 30 times a second. Even with 0.1 Mbit/s, where nothing at all arrived before, there is a new picture nearly every second. Files use more of such a line as well: with 1 Mbit/s, one gets 0.8 where it got 0.6, and a voice next to it is there after 55 ms instead of 96
+- **Games and films flow on weak connections.** LANlah decides for every single picture how large it may be, where the graphics adapter used to do that. So a wild scene has 30 pictures a second with 720 lines at 3 Mbit/s, and comes at most a tenth of a second late. Nothing begins anew any more whenever the connection gets better or worse
+- **Games do not get in the way any more.** While something else kept the whole processor busy, voices came a third of a second late and in pieces, and a show dropped to nine pictures a second. Now both are as good as on a computer that has nothing else to do
+- **A show goes on while it changes.** When it got smaller or larger, it used to stand still for a quarter of a second, and for up to two seconds next to a game that needs the whole computer. Now the old size goes on until the new one is ready
+- **Films and calm games stay large on weak connections.** A show gets smaller only when what it shows really needs more than there is. Before, everything was treated like the wildest game
+- A file next to a show that people hand to each other does not stand still for seconds any more
+- **Take only what you need from a folder.** Look inside before anything is downloaded, search in it, choose single files or whole folders, and see how large they are altogether. More can come later. The list stays quick, also with a million files in it
+- **Leave without a trace.** **Settings, Storage** can remove everything that LANlah has kept on your computer, and the setup for Windows asks whether it should. Your downloads stay, and nobody has to restart anything. `lanlah --remove-data` does the same for scripts
+- **Files that you put into a folder stay yours.** When one with the same name arrives, yours gets a number
+- **Open at once.** The window is there after a tenth of a second, where it took two thirds of one. On a laptop with two graphics cards it is as quick when you bring it back with the icon next to the clock, which took almost a second. LANlah does not wake the large card any more only to leave it alone, and that saves battery as well
+- **[A website](https://alyaqdhans.github.io/LANlah/)** that says what LANlah is, has the right download for your computer, and the whole guide with a search. In English and Arabic, and so is the guide itself now
+- **Shows are quicker.** The graphics adapter of a laptop encodes a picture in 8 to 13 ms, where it took 20 to 40
+- A screen that is connected to a second graphics card is encoded by the first one if that card refuses to do it. That used to be left to the processor
+- **Voices stay quicker** next to everything else. LANlah measures how much your connection can send, and shows and files share it at one pace
+- See who passes on how much of a show, and from whom your pictures come
+- The sound of a show waits for its pictures, so that you hear what you see
+- On a connection that is just between two sizes, a show does not go back and forth between them every few seconds any more, and it finds the right size sooner when it begins
+- **Deleted is deleted.** When a message was changed and then deleted, somebody who was away in the meantime could end up with the changed text on their disk. Nobody was able to see it, but it stayed there. Now it goes there as well, and so does whatever older versions have left behind
+- Nothing of a message gets lost any more when a row of a table has a cell too many, or when some code begins right behind its first signs
+- When a file is gone for a moment, for instance because its disk was unplugged, everybody who waits for it gets it as soon as it is back. That used to take up to half a minute, and in rare cases it never came
+- If another program already uses the port of LANlah, it takes the next one. On Windows and macOS, it did not always notice that, and then nobody was able to reach you
+- A limit for everything that leaves your computer, except for voices, in **Settings, Network**
+- Decide who encodes what you show, the processor or the graphics adapter, in **Settings, Showing**
+- Versions before 0.7 still take part. They get their pictures straight from whoever shows them
+
 ## 0.6.0
 
 At home on every desktop, quieter, and open about everything it does.

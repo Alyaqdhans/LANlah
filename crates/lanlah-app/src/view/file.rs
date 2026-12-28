@@ -11,12 +11,12 @@ use iced::{Center, Color, Fill, Size};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Media, Timestamp};
-use lanlah_engine::{Draft, FileInfo, FileState, Kind, Standing, Way};
+use lanlah_engine::{Draft, FileInfo, FileState, Kind, Portion, Standing, Way};
 
 use super::{Deed, picture, spread};
 use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
-use crate::app::{App, Menu, Message};
+use crate::app::{App, Menu, Message, inside};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
@@ -41,7 +41,7 @@ const NEW: Duration = Duration::from_secs(10);
 type Items<'a> = Vec<Element<'a, Message>>;
 
 /// The picture for a kind of file.
-fn icon(file: &str, media: Option<&Media>) -> Icon {
+pub(super) fn icon(file: &str, media: Option<&Media>) -> Icon {
     if let Some(Media::Folder { .. }) = media {
         return icons::FOLDER;
     }
@@ -67,7 +67,7 @@ fn icon(file: &str, media: Option<&Media>) -> Icon {
 }
 
 /// How much something is: its size, and for a folder how many files that are.
-fn amount(ui: &Ui, file: &Attachment) -> String {
+pub(super) fn amount(ui: &Ui, file: &Attachment) -> String {
     let bytes = i18n::bytes(file.size);
     match file.media {
         Media::Folder { files } => {
@@ -232,7 +232,8 @@ fn remarks<'a>(
     let info = app.files.info(of);
     let state = info.map_or(&FileState::Away, |info| &info.state);
     let mut content = Column::new().align_x(side);
-    let (text, color) = about(app, of, file, state, author);
+    let picked = info.and_then(|info| info.picked);
+    let (text, color) = about(app, of, file, state, picked, author);
     if !text.is_empty() {
         let text = ui.paragraph(text, size::SMALL, color);
         content = content.push(container(text).padding(iced::Padding::ZERO.top(5.0)));
@@ -242,7 +243,7 @@ fn remarks<'a>(
     {
         content = content.extend(audience(app, of, info, side));
     }
-    let words = words(app, of, state, author);
+    let words = words(app, of, file, info, author);
     if !words.is_empty() {
         content = content.push(ui.row(words).spacing(20.0));
     }
@@ -286,12 +287,22 @@ fn progress(app: &App, of: AttachmentId, way: &Way) -> String {
     i18n::in_order(ui.lang, &parts.join(" · "))
 }
 
+/// How many files the user has picked out of a folder.
+fn portion(ui: &Ui, file: &Attachment, picked: Portion) -> String {
+    let Media::Folder { files } = file.media else {
+        return String::new();
+    };
+    let all = Counted::Files.say(ui.lang, files as usize);
+    i18n::tell(ui.lang, Phrase::Of, &i18n::number(picked.files), &all)
+}
+
 /// What has to be said about a file besides its name, and in which colour.
 fn about(
     app: &App,
     of: AttachmentId,
     file: &Attachment,
     state: &FileState,
+    picked: Option<Portion>,
     author: PeerId,
 ) -> (String, Color) {
     let ui = &app.ui;
@@ -299,6 +310,11 @@ fn about(
     let is_own = author == app.me;
     let tell = |phrase| i18n::tell(ui.lang, phrase, &app.name(author), "");
     let text = match state {
+        FileState::Here { .. } if picked.is_some() => {
+            // Nobody should think that the rest is still to come.
+            let size = picked.map_or(0, |picked| picked.size);
+            format!("{} · {}", i18n::bytes(size), ui.say(Phrase::RestNotPicked))
+        }
         FileState::Here { .. } | FileState::Away => String::new(),
         FileState::Missed => ui.say(Phrase::FileMissed).to_owned(),
         FileState::Asked => tell(Phrase::FileAsked),
@@ -315,7 +331,11 @@ fn about(
             return (text.to_owned(), ui.colors.bad);
         }
     };
-    (text, muted)
+    let Some(picked) = picked else {
+        return (text, muted);
+    };
+    let text = format!("{} · {text}", portion(ui, file, picked));
+    (i18n::in_order(ui.lang, &text), muted)
 }
 
 /// Who has got something of the user that is only sent once, who still can, and who asks.
@@ -368,13 +388,33 @@ fn word<'a>(ui: &Ui, phrase: Phrase, message: Message) -> Element<'a, Message> {
         .into()
 }
 
-/// What can be done about a file as long as it is not here.
-fn words<'a>(app: &'a App, of: AttachmentId, state: &FileState, author: PeerId) -> Items<'a> {
+/// Looks into a folder.
+const fn look(of: AttachmentId) -> Message {
+    Message::Inside(inside::Action::Look(of))
+}
+
+/// What can be done about a file as long as it is not here, or not all of it.
+fn words<'a>(
+    app: &'a App,
+    of: AttachmentId,
+    file: &Attachment,
+    info: Option<&FileInfo>,
+    author: PeerId,
+) -> Items<'a> {
     let ui = &app.ui;
     let is_own = author == app.me;
-    let fetch = Message::Files(Action::Fetch(of));
+    let state = info.map_or(&FileState::Away, |info| &info.state);
     match state {
-        FileState::Away if !is_own => vec![word(ui, Phrase::Download, fetch)],
+        FileState::Away if !is_own => {
+            let fetch = Message::Files(Action::Fetch(of));
+            let is_folder = matches!(file.media, Media::Folder { .. });
+            let look = is_folder.then(|| word(ui, Phrase::LookInside, look(of)));
+            let fetch = word(ui, Phrase::Download, fetch);
+            [fetch].into_iter().chain(look).collect()
+        }
+        FileState::Here { .. } if info.is_some_and(|info| info.picked.is_some()) => {
+            vec![word(ui, Phrase::PickMore, look(of))]
+        }
         FileState::Missed => {
             let text = i18n::tell(ui.lang, Phrase::AskForIt, &app.name(author), "");
             let text = Line::new(text).size(size::SMALL + 0.5).font(MEDIUM);
@@ -451,9 +491,16 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
         }
         FileState::Asked => Vec::new(),
     };
-    let is_picture = app
-        .attachment(of)
-        .is_some_and(|(file, _)| matches!(file.media, Media::Image { .. }));
+    let media = app.attachment(of).map(|(file, _)| &file.media);
+    let is_secret = matches!(
+        info.state,
+        FileState::Missed | FileState::Asked | FileState::Refused
+    );
+    if matches!(media, Some(Media::Folder { .. })) && !is_secret {
+        let look = Deed::new(icons::LIST, Phrase::LookInside, look(of));
+        items.push(look.in_menu(ui));
+    }
+    let is_picture = matches!(media, Some(Media::Image { .. }));
     let phrase = if app.shows_details(of, is_picture) {
         Phrase::HideDetails
     } else {

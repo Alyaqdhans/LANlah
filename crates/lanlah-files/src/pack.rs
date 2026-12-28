@@ -10,10 +10,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 
+use lanlah_punctual::Turn;
 use lanlah_wire::file::{self, Cut, Folder, Listing, MAX_DEPTH, MAX_FILES};
 use lanlah_wire::id::{BlobHash, PartHash};
 
-use crate::system::{is_program, read_at, step_back};
+use crate::system::{is_program, read_at};
 use crate::{Progress, names};
 
 /// Bytes that are read at once, unless a part is larger.
@@ -219,7 +220,8 @@ fn calculate(
     let threads = threads.min(THREADS).min(rows.len());
     let (done, results) = mpsc::channel();
     let work = || {
-        step_back();
+        // Reading a large file should not disturb a voice or a game.
+        Turn::Late.take();
         let mut buffer = Vec::new();
         let mut open: Option<(usize, File)> = None;
         while let Some(row) = rows.get(next.fetch_add(1, Ordering::Relaxed)) {
