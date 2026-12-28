@@ -44,6 +44,8 @@ It is the window of LANlah, with a page in it. The [rules for that](../docs/desi
 
 There is only one, and nothing ever lies on top of it. What needs a line gets this one: it bends, rises or moves there.
 
+A look never replaces order. What belongs to something begins further in, is written a little softer, and is closer to it than to whatever comes next: answers to their questions, pages to their group.
+
 ## What moves
 
 Every movement says something, takes less than half a second, and can be interrupted. Whatever does not is not built. What is on a page is there at once and does not move while it is read.

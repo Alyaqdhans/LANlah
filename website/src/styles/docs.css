@@ -61,7 +61,11 @@
 }
 
 .groups ul {
-    padding-block: 0.1rem 0.75rem;
+    padding-inline-start: 1rem;
+}
+
+.groups li:last-child {
+    padding-block-end: 0.75rem;
 }
 
 .groups a {
@@ -333,6 +337,19 @@
 .sl-markdown-content details:not(:where(.not-content *)) {
     padding: 0;
     border: 0;
+}
+
+/* An answer is closer to its own question than to the next one. */
+.sl-markdown-content details > div:not(:where(.not-content *)) {
+    margin: 0;
+}
+
+.sl-markdown-content details > div > :first-child {
+    margin-block-start: 0.15rem;
+}
+
+.sl-markdown-content details > div > :last-child {
+    margin-block-end: 1.1rem;
 }
 
 .sl-markdown-content summary:not(:where(.not-content *)) {
