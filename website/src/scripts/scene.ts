@@ -365,8 +365,8 @@ class Scene extends HTMLElement {
         const screen = this.querySelector<SVGGElement>('.screen');
         put(screen, 'visibility', shown > 0.01 ? 'visible' : 'hidden');
         const hangs = Number(screen?.dataset['height']) * (shown - 1);
-        put(this.querySelector('.cloth'), 'transform', `translate(0 ${hangs})`);
-        put(this.querySelector('.rod'), 'transform', `translate(0 ${hangs})`);
+        put(this.querySelector('.unrolled'), 'transform', `translate(0 ${hangs})`);
+        put(this.querySelector('.pole'), 'transform', `translate(0 ${hangs})`);
         if (shown === 0) return;
         // It is a film, so it moves on.
         const pan = Math.sin(this.#time / 3) * 46;

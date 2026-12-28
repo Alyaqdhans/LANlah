@@ -101,6 +101,8 @@ export class Line extends HTMLElement {
             if (element) sizes.observe(element);
         }
         if (list) changes.observe(list, { subtree: true, attributeFilter: ['aria-current', 'open'] });
+        // An entry that has become larger is only there when that is over.
+        list?.addEventListener('transitionend', ask);
         if (search) changes.observe(search, { attributeFilter: ['data-open', 'data-found'] });
 
         // It comes from where it was on the page before. The first time, it is written.

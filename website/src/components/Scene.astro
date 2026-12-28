@@ -72,7 +72,7 @@ const stand = people.map((name, index) => {
     <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={label}>
         <defs>
             <clipPath id="screen">
-                <rect class="cloth" x={left} y={top} {width} height={SCREEN.height} />
+                <rect class="unrolled" x={left} y={top} {width} height={SCREEN.height} />
             </clipPath>
             {stand.map(({ x, y }, index) => (
                 <>
@@ -95,7 +95,7 @@ const stand = people.map((name, index) => {
                     <path class="near" d="M-80 82Q-8 54 56 78T190 66T300 78V97H-80Z"></path>
                 </g>
             </g>
-            <path class="rod" d={`M${left - 6} ${top + SCREEN.height}h${width + 12}`}></path>
+            <path class="pole" d={`M${left - 6} ${top + SCREEN.height}h${width + 12}`}></path>
         </g>
         <path class="line" d={line.path}></path>
         {stand.map(({ name, letter, x, y, base, place }, index) => (
@@ -183,7 +183,7 @@ const stand = people.map((name, index) => {
         stroke: var(--sheet);
     }
 
-    lan-scene .rod {
+    lan-scene .pole {
         stroke: var(--line);
         stroke-width: 5;
     }

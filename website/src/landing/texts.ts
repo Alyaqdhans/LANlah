@@ -169,7 +169,7 @@ const en: Texts = {
         {
             value: '68',
             unit: 'ms',
-            text: 'from one microphone to the other speaker, with four people and two screens in the same network. Removing every noise adds 50.',
+            text: 'from one microphone to the other speaker, with four people and two screens in the same network. Removing every noise adds 50 ms.',
         },
         {
             value: '21',
@@ -220,7 +220,7 @@ const en: Texts = {
             text: 'TLS 1.3, with a key exchange that is meant to resist quantum computers.',
         },
     ],
-    compare: 'Next to other ways to talk',
+    compare: 'Compared with other ways to talk',
     download: {
         systems: {
             windows: { name: 'Windows', needs: '10 and 11' },
@@ -355,7 +355,7 @@ const ar: Texts = {
         {
             value: '68',
             unit: 'مللي ثانية',
-            text: 'من الميكروفون إلى السماعة، مع أربعة أشخاص وشاشتين في الشبكة نفسها. وتضيف إزالة كل ضجيج 50.',
+            text: 'من الميكروفون إلى السماعة، مع أربعة أشخاص وشاشتين في الشبكة نفسها. وتضيف إزالة كل ضجيج 50 مللي ثانية.',
         },
         {
             value: '21',
