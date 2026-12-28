@@ -169,9 +169,10 @@ impl<'a> Painter<'a> {
 
     /// Paints what stands on its own, and says how many lines that was.
     fn block(&mut self, line: &'a str, following: &[&'a str], open: &mut Vec<&'a str>) -> usize {
-        if let Some((_, count, after)) = fence(line, following) {
+        if let Some((code, count, after)) = fence(line, following) {
             self.close(open);
-            self.code(line, &following[..count], after.unwrap_or_default());
+            let after = after.unwrap_or_default();
+            self.code(line, &code.language, &following[..count], after);
             return count + 1;
         }
         if heading(line).is_some() {
@@ -243,25 +244,31 @@ impl<'a> Painter<'a> {
     }
 
     /// Code between two fences, and what follows in the last line.
-    fn code(&mut self, line: &'a str, following: &[&'a str], after: &'a str) {
+    fn code(&mut self, line: &'a str, language: &str, following: &[&'a str], after: &'a str) {
         let fence = Ink {
             code: true,
             role: Role::Mark,
             ..Ink::default()
         };
+        let inside = Ink {
+            role: Role::Code(Shade::Plain),
+            ..fence
+        };
         let start = line.trim_start();
         let width = start.len() - start.trim_start_matches(['`', '~']).len();
-        let from = self.offset(line);
-        self.put(from..from + line.len(), fence);
+        // Without a language, the code may begin in the first line.
+        let code = if language.is_empty() {
+            start[width..].trim_start()
+        } else {
+            ""
+        };
+        let (from, end) = (self.offset(line), self.offset(line) + line.len());
+        self.put(from..end - code.len(), fence);
+        self.put(end - code.len()..end, inside);
         let Some((last, lines)) = following.split_last() else {
             return;
         };
         let end = last.find(&start[..width]).unwrap_or(last.len());
-        let inside = Ink {
-            code: true,
-            role: Role::Code(Shade::Plain),
-            ..Ink::default()
-        };
         let from = lines
             .first()
             .map_or_else(|| self.offset(last), |line| self.offset(line));
@@ -270,7 +277,7 @@ impl<'a> Painter<'a> {
         let is_whole = lines.iter().map(|line| line.len() + 1).sum::<usize>() + end == text.len();
         if is_whole {
             let mut at = from;
-            for span in code::highlight(text, start[width..].trim()) {
+            for span in code::highlight(text, language) {
                 let ink = Ink {
                     role: Role::Code(span.shade),
                     ..inside
@@ -439,6 +446,10 @@ mod tests {
                 "i:b",
                 "imark:*"
             ]
+        );
+        assert_eq!(
+            spell("``` hello\na\n```"),
+            ["cmark:``` ", "c:hello", "c:a\n", "cmark:```"]
         );
         // It has not been closed yet.
         assert_eq!(spell("```\na"), [""; 0]);

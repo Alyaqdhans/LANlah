@@ -5,12 +5,13 @@
 //! somebody who just writes a message: every line stays a line, a sign that means nothing
 //! stays where it is, and nothing disappears.
 
+use super::code::is_language;
 use super::inline::inline;
 use super::{Align, Block, Code, Digits, Item, List, Span, Table, Task};
 
 /// How deep quotes and lists can be inside of each other.
 pub(super) const DEEPEST: usize = 6;
-/// Columns of a table. Others are left out of the layout, not of the text.
+/// Columns of a table. Whatever would be in others is in the last one.
 const COLUMNS: usize = 16;
 /// Rows of a table.
 const ROWS: usize = 200;
@@ -212,10 +213,10 @@ pub(super) fn fence<'a>(
         // It ends in the same line, which is a matter of the text around it.
         return None;
     }
-    // A word right after the fence names the language.
+    // A word right after the fence can name the language. Anything else is code already.
     let info = info.trim();
-    let is_language = !info.contains(char::is_whitespace);
-    let mut lines = if is_language { Vec::new() } else { vec![info] };
+    let is_code = !info.is_empty() && !is_language(info);
+    let mut lines = if is_code { vec![info] } else { Vec::new() };
     let end = following.iter().position(|line| line.contains(mark))?;
     lines.extend(&following[..end]);
     let last = following[end];
@@ -227,7 +228,7 @@ pub(super) fn fence<'a>(
     let after = (!after.trim().is_empty()).then(|| after.trim_start());
     let code = lines.join("\n");
     let code = code.trim_matches('\n');
-    let language = if is_language { info } else { "" };
+    let language = if is_code { "" } else { info };
     // An empty pair of fences is nothing anybody wants to see.
     (!code.trim().is_empty()).then(|| (Code::new(code, language), end + 1, after))
 }
@@ -329,61 +330,69 @@ impl<'a> Marker<'a> {
 /// A table, and how many lines it has.
 pub(super) fn table(line: &str, following: &[&str]) -> Option<(Block, usize)> {
     let below = following.first().filter(|_| line.contains('|'))?;
-    let head = cells(line);
-    let aligns: Vec<Align> = cells(below)
+    let aligns: Vec<Align> = cells(below, usize::MAX)
         .iter()
         .map(|cell| align(cell))
         .collect::<Option<_>>()?;
-    if head.len() != aligns.len() || !below.contains(['|', ':']) {
+    if cells(line, usize::MAX).len() != aligns.len() || !below.contains(['|', ':']) {
         return None;
     }
-    let row = |cells: Vec<String>| -> Vec<Vec<Span>> {
+    let columns = aligns.len().min(COLUMNS);
+    let row = |line: &str| -> Vec<Vec<Span>> {
+        let cells = cells(line, columns);
         let texts = cells.iter().map(String::as_str);
         // Every row has the same number of cells, whatever somebody wrote.
         let texts = texts.chain(std::iter::repeat(""));
-        texts.take(aligns.len().min(COLUMNS)).map(inline).collect()
+        texts.take(columns).map(inline).collect()
     };
     let rows = following[1..].iter();
     let rows = rows.take_while(|line| line.contains('|') && !line.trim().is_empty());
-    let rows: Vec<_> = rows.take(ROWS).map(|line| row(cells(line))).collect();
+    let rows: Vec<_> = rows.take(ROWS).map(|line| row(line)).collect();
     let count = 2 + rows.len();
     let table = Table {
-        head: row(head),
+        head: row(line),
         rows,
         aligns: aligns.into_iter().take(COLUMNS).collect(),
     };
     Some((Block::Table(table), count))
 }
 
-/// Splits a row of a table.
-fn cells(line: &str) -> Vec<String> {
+/// Splits a row of a table into so many cells `at_most`. The last one gets everything that is
+/// left, just as it was typed, so a border too many takes nothing away.
+fn cells(line: &str, at_most: usize) -> Vec<String> {
     let line = line.trim();
     let line = line.strip_prefix('|').unwrap_or(line);
-    let mut cells = vec![String::new()];
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    // How much of the cell there is without the borders and spaces at its end.
+    let mut end = 0;
     let mut is_code = false;
     let mut signs = line.chars().peekable();
     while let Some(sign) = signs.next() {
-        let Some(cell) = cells.last_mut() else {
-            return cells;
-        };
         match sign {
             '\\' if signs.peek() == Some(&'|') => {
                 signs.next();
                 cell.push('|');
+                end = cell.len();
             }
-            '|' if !is_code => cells.push(String::new()),
+            '|' if !is_code && cells.len() + 1 < at_most => {
+                cells.push(cell[..end].trim_start().to_owned());
+                cell.clear();
+                end = 0;
+            }
+            '|' if !is_code => cell.push(sign),
             _ => {
                 is_code ^= sign == '`';
                 cell.push(sign);
+                if !sign.is_whitespace() {
+                    end = cell.len();
+                }
             }
         }
     }
-    // The last border does not begin another cell.
-    if cells.len() > 1 && cells.last().is_some_and(|cell| cell.trim().is_empty()) {
-        cells.pop();
-    }
-    for cell in &mut cells {
-        *cell = cell.trim().to_owned();
+    // The border at the end of a row does not begin another cell.
+    if end > 0 || cells.is_empty() {
+        cells.push(cell[..end].trim_start().to_owned());
     }
     cells
 }

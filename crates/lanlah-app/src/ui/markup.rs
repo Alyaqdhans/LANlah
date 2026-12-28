@@ -477,6 +477,10 @@ mod tests {
             [code("first\nlast", ""), text("and more")]
         );
         assert_eq!(parse("~~~\n```\n~~~"), [code("```", "")]);
+        // Whatever is not a language belongs to the code.
+        assert_eq!(parse("```C++\nint a;\n```"), [code("int a;", "C++")]);
+        assert_eq!(parse("```hello\nthere```"), [code("hello\nthere", "")]);
+        assert_eq!(parse("```hello\n```"), [code("hello", "")]);
     }
 
     #[test]
@@ -551,7 +555,7 @@ mod tests {
             "| Game | Players |  |\n|:--|--:|:-:|\n| `a|b` | 4 | x | y |\n| c \\| d |\nafter";
         assert_eq!(
             outline(source),
-            "| Game | Players |  |\n| a|b | 4 | x |\n| c | d |  |  |\nafter"
+            "| Game | Players |  |\n| a|b | 4 | x | y |\n| c | d |  |  |\nafter"
         );
         let Some(Block::Table(table)) = parse(source).into_iter().next() else {
             panic!("there is a table");
@@ -562,6 +566,29 @@ mod tests {
         for text in ["a | b", "a | b\nc | d", "a | b\n---", "| a |\n|---|---|"] {
             assert_eq!(outline(text).replace("---", ""), text.replace("---", ""));
         }
+    }
+
+    #[test]
+    fn a_border_too_many_takes_nothing_away() {
+        let rows = |source: &str| -> Vec<Vec<String>> {
+            let Some(Block::Table(table)) = parse(source).into_iter().next() else {
+                panic!("there is a table");
+            };
+            let text = |cell: &Vec<Span>| cell.iter().map(|span| span.text.as_str()).collect();
+            let rows = std::iter::once(&table.head).chain(&table.rows);
+            rows.map(|row| row.iter().map(text).collect()).collect()
+        };
+        assert_eq!(
+            rows("|a|b|\n|-|-|\n| 1 | 2 | 3 ||\n|1||\n|| x || y"),
+            [["a", "b"], ["1", "2 | 3"], ["1", ""], ["", "x || y"]]
+        );
+        assert_eq!(
+            rows("|a|\n|-|\n x || y \n| `x | y` \\| | |\n||"),
+            [["a"], ["x || y"], ["x | y |"], [""]]
+        );
+        // There are more columns than anybody can read.
+        let wide = format!("|{}\n|{}", "a|".repeat(18), "-|".repeat(18));
+        assert_eq!(rows(&wide)[0][14..], ["a", "a|a|a"]);
     }
 
     #[test]
@@ -779,9 +806,11 @@ mod tests {
         }
 
         #[test]
-        fn letters_and_numbers_never_disappear(text in r"([ \n*_~`#>|\[\]().-]|[a-dأبت0-9]){0,60}") {
+        fn letters_and_numbers_never_disappear(
+            text in r"([ \n*_~`#>|\[\]().-]|[abأبت0-9]|```|\n\|?-\|-\|?\n|\| ?[abأ]){0,60}",
+        ) {
             // Everything with a meaning is a sign. The rest has to be there, in this order.
-            // Only the numbers of lists are written anew.
+            // Only the numbers of lists are written anew. No language is called `a` or `b`.
             let keep = |text: &str| text.chars().filter(|c| c.is_alphabetic()).collect::<String>();
             prop_assert_eq!(keep(&plain(&text)), keep(&text));
         }
