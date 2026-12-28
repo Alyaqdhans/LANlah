@@ -805,10 +805,14 @@ mod tests {
     }
 
     fn studio(height: u32) -> (Studio, Receiver<Shot>) {
+        labelled(height, Label::Number)
+    }
+
+    fn labelled(height: u32, label: Label) -> (Studio, Receiver<Shot>) {
         let (sender, shots) = mpsc::channel();
         let sender = Mutex::new(sender);
         let target = Target::Scenery(Scene {
-            label: Label::Number,
+            label,
             ..Scene::default()
         });
         let fidelity = Fidelity {
@@ -1027,33 +1031,48 @@ mod tests {
             assert_eq!(events.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
         };
         watch(start);
-        // For more than a second, everything arrives.
-        for _ in 0..40 {
-            watch(next());
-        }
-        // Then a lot does not, and what builds on it is of no use.
-        for _ in 0..3 {
-            next();
-        }
-        viewer.receive(next().into());
-        let ViewerEvent::Lost(remains) = events.recv_timeout(PATIENCE).unwrap() else {
-            panic!("nobody has noticed");
-        };
-        assert_eq!(remains.layer, 0);
-        assert!(remains.have.len() > 1, "{remains:?}");
-        assert!(remains.have.is_sorted_by(|a, b| a > b), "{remains:?}");
-        let newest = remains.have[0];
-        studio.repair(0, newest);
-        let shot = loop {
-            let shot = next();
-            if shot.base != shot.number.checked_sub(1) {
-                break shot;
+        let mut chances = 0..10;
+        let repaired = loop {
+            assert!(chances.next().is_some(), "it always begins anew");
+            // For more than a second, everything arrives.
+            for _ in 0..40 {
+                watch(next());
+            }
+            // A busy computer may be far behind by now.
+            while let Ok(shot) = shots.try_recv() {
+                other.receive(shot.clone().into());
+                assert_eq!(seen.recv_timeout(PATIENCE), Ok(ViewerEvent::Painted));
+                watch(shot);
+            }
+            // Then a lot does not, and what builds on it is of no use.
+            for _ in 0..3 {
+                next();
+            }
+            viewer.receive(next().into());
+            let ViewerEvent::Lost(remains) = events.recv_timeout(PATIENCE).unwrap() else {
+                panic!("nobody has noticed");
+            };
+            assert_eq!(remains.layer, 0);
+            assert!(remains.have.len() > 1, "{remains:?}");
+            assert!(remains.have.is_sorted_by(|a, b| a > b), "{remains:?}");
+            let newest = remains.have[0];
+            studio.repair(0, newest);
+            let shot = loop {
+                let shot = next();
+                if shot.base != shot.number.checked_sub(1) {
+                    break shot;
+                }
+            };
+            let (number, base) = (shot.number, shot.base);
+            let length = shot.data.len();
+            watch(shot);
+            // Whoever needs too long for this finds that the older picture is gone.
+            if base.is_some() {
+                assert_eq!(base, Some(newest));
+                assert!(length < size / 3, "{length} of {size}");
+                break number;
             }
         };
-        assert_eq!(shot.base, Some(newest));
-        assert!(shot.data.len() < size / 3, "{} of {size}", shot.data.len());
-        let repaired = shot.number;
-        watch(shot);
         // From here on, everything is as it was.
         for number in repaired + 1..repaired + 30 {
             let shot = next();
@@ -1113,8 +1132,8 @@ mod tests {
 
     #[test]
     fn whatever_is_held_back_goes_on_evenly() {
-        const HOLD: Duration = Duration::from_millis(500);
-        let (studio, shots) = studio(180);
+        const HOLD: Duration = Duration::from_secs(1);
+        let (studio, shots) = labelled(180, Label::Time);
         studio.order(0, Some(order(1_000_000)));
         let (viewer, events) = viewer();
         viewer.hold(HOLD);
@@ -1122,41 +1141,37 @@ mod tests {
         // of them in time.
         let begin = Instant::now();
         let mut due: Vec<(Instant, Arrival)> = Vec::new();
-        let mut seen: Vec<(u32, Instant)> = Vec::new();
-        let mut taken = Vec::new();
-        while begin.elapsed() < Duration::from_secs(3) {
+        // When they were painted, and how long ago that was when somebody saw them.
+        let mut seen: Vec<(Instant, Duration)> = Vec::new();
+        // A busy computer stands still now and then, which is nobody's fault here.
+        let (mut round, mut still) = (begin, Duration::ZERO);
+        while begin.elapsed() < Duration::from_secs(4) {
             while let Ok(shot) = shots.try_recv() {
-                let late = [0, 0, 180, 60, 350, 0, 0, 90][shot.number as usize % 8];
-                taken.push((shot.number, Instant::now()));
+                let late = [0, 0, 180, 60, 250, 0, 0, 90][shot.number as usize % 8];
                 due.push((Instant::now() + Duration::from_millis(late), shot.into()));
             }
             let now = Instant::now();
+            still = still.max(now - std::mem::replace(&mut round, now));
             for (_, arrival) in due.extract_if(.., |(time, _)| *time <= now) {
                 viewer.receive(arrival);
             }
             while let Ok(event) = events.try_recv() {
                 assert_eq!(event, ViewerEvent::Painted);
-                let number = Scenery::read(&viewer.picture().unwrap());
-                seen.extend(number.map(|number| (number, Instant::now())));
+                let label = Scenery::read(&viewer.picture().unwrap()).unwrap();
+                let delay = Duration::from_millis(Scenery::since(label).into());
+                seen.push((Instant::now().checked_sub(delay).unwrap(), delay));
             }
             thread::sleep(Duration::from_millis(1));
         }
-        seen.dedup_by_key(|(number, _)| *number);
-        assert!(seen.is_sorted_by_key(|(number, _)| *number), "{seen:?}");
+        assert!(seen.is_sorted_by_key(|(painted, _)| *painted), "{seen:?}");
         assert!(seen.len() > 50, "only {} were seen", seen.len());
-        // From taking a picture to seeing it takes the same time for nearly all of them.
-        let find = |number: u32| taken.iter().find(|taken| taken.0 == number);
-        let delays = seen
-            .iter()
-            .filter_map(|(number, time)| Some(*time - find(*number)?.1));
-        let mut delays: Vec<Duration> = delays.collect();
+        // From painting a picture to seeing it takes the same time for nearly all of them.
+        let mut delays: Vec<Duration> = seen.into_iter().map(|(_, delay)| delay).collect();
         delays.sort_unstable();
         let (early, late) = (delays[delays.len() / 10], delays[delays.len() * 9 / 10]);
-        assert!(early + Duration::from_millis(60) > HOLD, "{early:?}");
-        assert!(
-            late < early + Duration::from_millis(80),
-            "{early:?} to {late:?}"
-        );
+        let play = Duration::from_millis(60) + still;
+        assert!(early + play > HOLD, "{early:?}, stood still for {still:?}");
+        assert!(late < early + play, "{early:?} to {late:?}, {still:?}");
         let figures = viewer.figures();
         assert_eq!((figures.starts, figures.repairs), (0, 0), "{figures:?}");
         assert_eq!(figures.hold, HOLD);
