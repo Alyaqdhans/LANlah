@@ -550,6 +550,7 @@ impl App {
             system_is_dark: true,
             settings,
         };
+        app.enter();
         app.follow_autostart();
         let release = app.ask_for_release();
         let tasks = [
@@ -1645,6 +1646,8 @@ impl App {
                 let name = clean(&self.introduction.text(), MAX_NAME);
                 if !name.is_empty() {
                     self.configure(|settings| settings.profile.name = name);
+                    // Now they see for the first time what LANlah is.
+                    self.open_slowly();
                 }
                 Task::none()
             }

@@ -7,14 +7,14 @@ use lanlah_engine::settings::Language;
 use super::field;
 use crate::app::preferences::{Action, Change};
 use crate::app::{App, FieldName, Message, moving};
+use crate::ui::Element;
 use crate::ui::controls::{button, segmented, word};
 use crate::ui::field::Frame;
 use crate::ui::i18n::{Lang, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
+use crate::ui::opening::{Emerge, Thread, Way};
 use crate::ui::theme::{DISPLAY, size};
-use crate::ui::wire::WIDTH;
-use crate::ui::{Element, filled};
 
 /// Distance from the sides of the window.
 const SIDE: f32 = 72.0;
@@ -77,7 +77,7 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     let start = button(ui, ui.say(Phrase::GetStarted), submit);
     let on_the_line = ui
         .row(
-            [letter.into()]
+            [Emerge::new(Way::Steps, letter).into()]
                 .into_iter()
                 .chain(input.map(Into::into))
                 .chain([start.into()]),
@@ -86,20 +86,27 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         .align_y(Bottom)
         .padding(ui.pad(0.0, side, 0.0, side));
     // It comes from outside: everybody else is already on it.
-    let line = container(Space::new().width(Fill).height(WIDTH)).style(filled(colors.line));
+    let line = Thread::inlet(colors.line, ui.rtl());
     let line = container(line).padding(ui.pad(0.0, side, 0.0, 0.0));
 
+    // Whatever is above it comes out of it, when it is seen for the first time.
+    let inset = |part: Element<'static, Message>| rises(container(part).padding([0.0, side]));
     let everything = Column::new()
-        .push(container(top).padding(ui.pad(26.0, side, 0.0, side)))
+        .push(rises(container(top).padding(ui.pad(26.0, side, 0.0, side))))
         .push(Space::new().height(Fill))
-        .push(container(title).padding([0.0, side]))
+        .push(inset(title.into()))
         .push(Space::new().height(12.0))
-        .push(container(text).padding([0.0, side]))
+        .push(inset(text.into()))
         .push(Space::new().height(14.0))
-        .push(container(ui.row([elsewhere.into(), crate::ui::gap()])).padding([0.0, side]))
+        .push(inset(ui.row([elsewhere.into(), crate::ui::gap()]).into()))
         .push(Space::new().height(Fill))
-        .push(on_the_line)
+        .push(rises(on_the_line))
         .push(line)
         .push(Space::new().height(Fill));
     container(everything).width(Fill).height(Fill).into()
+}
+
+/// Lets something come out of the line below it.
+fn rises<'a>(part: impl Into<Element<'a, Message>>) -> Emerge<'a, Message> {
+    Emerge::new(Way::Rises, part)
 }

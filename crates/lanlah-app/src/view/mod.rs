@@ -49,6 +49,7 @@ use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list;
+use crate::ui::opening::{Emerge, Thread, Way};
 use crate::ui::steer::Steer;
 use crate::ui::switchboard::{Connection, Contact, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
@@ -81,7 +82,7 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
         window,
         window == app.window,
     ));
-    Easel::new(content).into()
+    Easel::new(content, window == app.window).into()
 }
 
 /// Everything in the main window.
@@ -139,10 +140,12 @@ fn main(app: &App) -> Element<'_, Message> {
     let socket = Socket::default();
     if is_narrow(app) {
         let Some(chat) = app.current() else {
-            return sidebar::view(app, socket);
+            let line = Thread::passing(ui.colors.line, ui.rtl());
+            return Stack::with_children([sidebar::view(app, socket), line.into()]).into();
         };
         socket.set(Contact::Title(HEAD));
         let page = conversation::with_title(app, chat, socket.clone());
+        let page = Emerge::new(Way::Stands, page).into();
         let switchboard = Switchboard::new(ui, None, page, socket);
         return switchboard.connection(connection(app, chat)).into();
     }
@@ -152,6 +155,7 @@ fn main(app: &App) -> Element<'_, Message> {
         return Switchboard::new(ui, Some(list), page, socket).into();
     };
     let page = conversation::page(app, chat, socket.clone());
+    let page = Emerge::new(Way::Stands, page).into();
     Switchboard::new(ui, Some(list), page, socket)
         .connection(connection(app, chat))
         .into()

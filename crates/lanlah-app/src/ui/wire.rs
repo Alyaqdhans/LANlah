@@ -208,6 +208,68 @@ impl Pen {
         }
     }
 
+    /// A line that is not equally thick everywhere: `width` says how thick it is at a distance
+    /// from its beginning.
+    pub(crate) fn stroke(&mut self, path: &Path, color: Color, width: impl Fn(f32) -> f32) {
+        let points = &path.points;
+        if points.len() < 2 {
+            return;
+        }
+        let first = self.vertices.len() as u32;
+        for (index, (point, distance)) in points.iter().zip(&path.distances).enumerate() {
+            let before = points[index.saturating_sub(1)];
+            let after = points[(index + 1).min(points.len() - 1)];
+            let along = unit(after - before);
+            let normal = Vector::new(-along.y, along.x);
+            let half = width(*distance) / 2.0;
+            for (offset, opacity) in [
+                (-half - RIM, 0.0),
+                (-half + RIM, 1.0),
+                (half - RIM, 1.0),
+                (half + RIM, 0.0),
+            ] {
+                self.vertex(*point + normal * offset, color.scale_alpha(opacity));
+            }
+        }
+        for segment in 0..points.len() as u32 - 1 {
+            for lane in 0..3 {
+                let near = first + segment * 4 + lane;
+                self.quad(near, near + 1, near + 4, near + 5);
+            }
+        }
+        for (end, distance) in [(points.first(), 0.0), (points.last(), path.length())] {
+            if let Some(end) = end {
+                self.dot(*end, width(distance) / 2.0, color);
+            }
+        }
+    }
+
+    /// What a reed pen leaves when it is put down: a dot with four corners.
+    pub(crate) fn nib(&mut self, middle: Point, size: f32, color: Color) {
+        let first = self.vertices.len() as u32;
+        let sides = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
+        self.vertex(middle, color);
+        for (reach, opacity) in [((size - RIM).max(0.0), 1.0), (size + RIM, 0.0)] {
+            for (x, y) in sides {
+                self.vertex(
+                    middle + Vector::new(x, y) * reach,
+                    color.scale_alpha(opacity),
+                );
+            }
+        }
+        for side in 0..4 {
+            let next = (side + 1) % 4;
+            self.indices
+                .extend([first, first + 1 + side, first + 1 + next]);
+            self.quad(
+                first + 1 + side,
+                first + 1 + next,
+                first + 5 + side,
+                first + 5 + next,
+            );
+        }
+    }
+
     /// A string that swings between two points, as the eye sees it: too fast to
     /// follow, so there are two of it, with a haze between them.
     pub(crate) fn swing(&mut self, from: Point, to: Point, sway: f32, width: f32, color: Color) {
@@ -387,6 +449,9 @@ mod tests {
         pen.haze(&[from, to], &[to, from], Color::WHITE);
         pen.haze(&[from], &[to], Color::WHITE);
         pen.haze(&[], &[], Color::WHITE);
+        pen.stroke(&corner(), Color::WHITE, |distance| 3.0 + distance / 20.0);
+        pen.stroke(&Path::default(), Color::WHITE, |_| 3.0);
+        pen.nib(from, 8.0, Color::WHITE);
         let count = pen.vertices.len() as u32;
         assert!(pen.indices.len().is_multiple_of(3));
         assert!(pen.indices.iter().all(|index| *index < count));

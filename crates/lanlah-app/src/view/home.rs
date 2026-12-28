@@ -3,6 +3,8 @@
 //! Everybody who is around stands on the line that begins with the user. Whoever
 //! has left is listed below it.
 
+use std::time::Duration;
+
 use iced::Fill;
 use iced::widget::{Column, Space, container};
 use lanlah_engine::Person;
@@ -15,7 +17,8 @@ use crate::ui::floating::Place;
 use crate::ui::i18n::Phrase;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::list::List;
+use crate::ui::list::{self, List};
+use crate::ui::opening::{Emerge, Way};
 use crate::ui::switchboard::{Contact, FOOT, LIST, Socket};
 use crate::ui::theme::{DISPLAY, NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -26,6 +29,8 @@ use crate::ui::{Element, Ui};
 const NUMBER: f32 = 148.0;
 /// People who are not there that are listed.
 const ABSENT: usize = 12;
+/// Whoever has come so recently steps onto the line while one watches.
+const RECENT: Duration = Duration::from_millis(1500);
 
 pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
     let ui = &app.ui;
@@ -34,19 +39,24 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
     let mut content = Column::new().width(Fill).align_x(ui.start());
     if around.is_empty() {
         // The line goes on, even if nobody stands there yet.
-        socket.set(Contact::Everybody(vec![150.0]));
+        let (rows, count) = (vec![150.0], 0);
+        socket.set(Contact::Everybody { rows, count });
         let title = Line::new(ui.say(Phrase::NobodyNearby))
             .size(size::LARGE)
             .font(DISPLAY)
             .fill(ui.start());
         let add = Message::Dialog(dialog::Action::AddAddress);
-        content = content
-            .push(Space::new().height(178.0))
+        let remark = Column::new()
+            .width(Fill)
+            .align_x(ui.start())
             .push(title)
             .push(Space::new().height(8.0))
             .push(ui.paragraph(ui.say(Phrase::NobodyNearbyHint), size::BODY, colors.muted))
             .push(Space::new().height(10.0))
             .push(word(ui, ui.say(Phrase::AddByAddress), Some(add)));
+        content = content
+            .push(Space::new().height(178.0))
+            .push(Emerge::new(Way::Hangs, remark));
     } else {
         let number = Letter::text(ui, around.len().to_string(), NUMBER).hug();
         let caption = Line::new(ui.say(Phrase::OnTheLineNow))
@@ -55,9 +65,9 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
             .color(colors.muted);
         content = content
             .push(Space::new().height(48.0))
-            .push(number)
+            .push(Emerge::new(Way::Stands, number))
             .push(Space::new().height(12.0))
-            .push(caption)
+            .push(Emerge::new(Way::Stands, caption))
             .push(Space::new().height(56.0))
             .push(crowd(app, &around, socket));
     }
@@ -75,9 +85,13 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
             .color(colors.muted);
         content = content
             .push(Space::new().height(48.0))
-            .push(title)
+            .push(Emerge::new(Way::Beside, title))
             .push(Space::new().height(8.0))
-            .extend(absent.into_iter().map(|person| missing(app, person)));
+            .extend(
+                absent
+                    .into_iter()
+                    .map(|person| Emerge::new(Way::Beside, missing(app, person)).into()),
+            );
     }
     // The first bend of the line lies between the list and the text.
     let page = container(content).padding(ui.pad(0.0, 28.0, FOOT + 20.0, INDENT + BEND));
@@ -95,11 +109,15 @@ fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Me
     };
     let cell = (width / columns as f32 - 0.5).clamp(96.0, 200.0);
     let letter = (cell / 1.45).min(128.0);
-    let tiles = people
-        .iter()
-        .map(|person| member(app, person, letter, cell));
+    let tiles = people.iter().map(|person| {
+        let now = std::time::Instant::now();
+        let link = person.connection.as_ref();
+        let is_new = link.is_some_and(|link| now.saturating_duration_since(link.since) < RECENT);
+        let key = list::key(person.id.as_bytes());
+        (key, is_new, member(app, person, letter, cell))
+    });
     let stand = Letter::person(&app.ui, "", letter).grounded().height();
-    Crowd::new(tiles.collect(), cell, stand, app.ui.rtl(), socket).into()
+    Crowd::new(tiles, cell, stand, app.ui.rtl(), socket).into()
 }
 
 /// Somebody on the line, with their name below it.

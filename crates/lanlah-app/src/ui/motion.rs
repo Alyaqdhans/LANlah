@@ -189,10 +189,9 @@ impl Pace {
         let since = before.map_or(FIRST_STEP, |before| {
             now.saturating_duration_since(before).as_secs_f32()
         });
-        let seconds = since.min(LONGEST_STEP);
         #[cfg(feature = "remote")]
-        let seconds = seconds / SLOWNESS.load(Ordering::Relaxed) as f32;
-        seconds
+        let since = since / SLOWNESS.load(Ordering::Relaxed) as f32;
+        since.min(LONGEST_STEP)
     }
 
     /// Nothing moves. The time until something does will not count.

@@ -418,6 +418,13 @@ fn appearance(app: &App) -> Sections<'_> {
         ),
         toggle(
             ui,
+            Phrase::Opening,
+            Some(Phrase::OpeningHint),
+            look.opening,
+            Change::Opening,
+        ),
+        toggle(
+            ui,
             Phrase::Everything,
             Some(Phrase::EverythingHint),
             look.details,

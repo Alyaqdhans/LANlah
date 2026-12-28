@@ -20,6 +20,7 @@ use super::preferences::{self, Page};
 use super::{App, Message, SIZE, Tone, scale, voice};
 use crate::releases::Version;
 use crate::ui::i18n::{Counted, Phrase};
+use crate::ui::opening;
 use crate::ui::sign::{self, Mood, Paint};
 use crate::ui::theme::Colors;
 
@@ -202,6 +203,8 @@ impl Memory {
 pub(crate) struct State {
     /// Whether the main window is open.
     pub(crate) has_window: bool,
+    /// Whether it has been open since LANlah was started.
+    was_open: bool,
     /// Whether there is a place for the icon, and it is there.
     pub(crate) has_place: bool,
     /// Whether LANlah starts together with the computer. The system is asked when somebody
@@ -232,6 +235,7 @@ impl State {
         let (touches, list) = mpsc::unbounded_channel();
         let this = Self {
             has_window,
+            was_open: false,
             has_place: false,
             starts: None,
             tray: None,
@@ -619,6 +623,22 @@ impl App {
         }
     }
 
+    /// The first window since the start has an entrance. Whoever comes back to it later has
+    /// something in mind.
+    pub(super) fn enter(&mut self) {
+        if self.desktop.has_window && !self.desktop.was_open {
+            self.desktop.was_open = true;
+            self.open_slowly();
+        }
+    }
+
+    /// Lets one line draw what comes next in the window, if the user likes that.
+    pub(super) fn open_slowly(&self) {
+        if self.settings.appearance.opening {
+            opening::announce();
+        }
+    }
+
     /// Brings the window to the front, and opens it if there is none. Some desktops only allow
     /// that with a token that they have given to somebody.
     pub(super) fn raise(&mut self, token: Token) -> Task<Message> {
@@ -636,6 +656,7 @@ impl App {
         let opened = opened.chain(show_token(id, token));
         self.window = id;
         self.desktop.has_window = true;
+        self.enter();
         self.is_focused = true;
         // It goes on where it was.
         let left = self.desktop.left.take();

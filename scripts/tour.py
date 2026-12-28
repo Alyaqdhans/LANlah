@@ -517,7 +517,7 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=
         data.mkdir()
         (data / "settings.toml").write_text("\n".join([
             "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
-            "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
+            "[appearance]", f'language = "{language}"', f'theme = "{theme}"', "opening = false",
             "[network]", ignored, f"upload = {upload}", options.settings, ""]), "utf-8")
         started = time.monotonic()
         command = [options.lanlah.resolve(), "--data", data]
