@@ -31,18 +31,20 @@ const themes = [
 ---
 
 <figure class="show">
-    {themes.map(({ source, when }) => (
-        <Picture
-            src={source}
-            alt={alt}
-            class={when}
-            formats={['avif', 'webp']}
-            widths={[560, 800, 1100]}
-            sizes="(width < 60rem) 92vw, 68rem"
-            loading={isFirst ? 'eager' : 'lazy'}
-            decoding="async"
-        />
-    ))}
-    <span class="rod"></span>
+    <div class:list={['blind', { comes: !isFirst }]}>
+        {themes.map(({ source, when }) => (
+            <Picture
+                src={source}
+                alt={alt}
+                class={when}
+                formats={['avif', 'webp']}
+                widths={[560, 800, 1100]}
+                sizes="(width < 60rem) 92vw, 68rem"
+                loading={isFirst ? 'eager' : 'lazy'}
+                decoding="async"
+            />
+        ))}
+        <span class="rod"></span>
+    </div>
     <slot />
 </figure>

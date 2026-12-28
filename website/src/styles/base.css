@@ -77,17 +77,19 @@ img {
     height: auto;
 }
 
-/* A link is a word that stands on a piece of the line. */
+/* A link is a word that stands on a piece of the line, and all of it when it is meant. */
 a {
     color: inherit;
     text-decoration: underline;
     text-decoration-color: var(--line);
     text-decoration-thickness: 2px;
     text-underline-offset: 0.28em;
+    transition: text-decoration-thickness 120ms;
 }
 
 a:hover {
     color: var(--line);
+    text-decoration-thickness: var(--wire);
 }
 
 code,
@@ -103,9 +105,17 @@ pre {
     background: var(--selection);
 }
 
+/* It closes in on what is meant now. */
 :focus-visible {
     outline: 3px solid color-mix(in srgb, var(--line) 60%, transparent);
     outline-offset: 3px;
+    animation: closes-in 160ms var(--settle);
+}
+
+@keyframes closes-in {
+    from {
+        outline-offset: 9px;
+    }
 }
 
 * {
@@ -150,6 +160,120 @@ button {
     :root:not([data-theme]) .by-night {
         display: none;
     }
+}
+
+/* --- What moves everywhere ---------------------------------------------------------------- */
+
+/*
+ * What unfolds is let down by its lower edge, and whatever is below makes room. The text in it
+ * does not move, so it can be read from the first moment. A grid can do that in every browser.
+ */
+details::details-content {
+    display: grid;
+    grid-template: 0fr / minmax(0, 1fr);
+    transition:
+        grid-template-rows 200ms var(--settle),
+        content-visibility 200ms allow-discrete;
+}
+
+details[open]::details-content {
+    grid-template-rows: 1fr;
+    transition-duration: 300ms;
+}
+
+details > :not(summary) {
+    min-height: 0;
+    /* Only from above and below, or it would cut what shows the focus at the sides. */
+    overflow-y: clip;
+    overflow-clip-margin: 7px;
+}
+
+/* Firefox forgets at once what is folded up. This keeps it in sight for as long as it moves. */
+@supports (-moz-orient: inline) {
+    details::details-content {
+        content-visibility: visible;
+        visibility: hidden;
+        transition:
+            grid-template-rows 200ms var(--settle),
+            visibility 200ms;
+    }
+
+    details[open]::details-content {
+        visibility: visible;
+    }
+}
+
+/* A small arrow: everything can be known, and nothing has to be. It turns with what it opens. */
+summary {
+    list-style: none;
+}
+
+summary::-webkit-details-marker {
+    display: none;
+}
+
+summary::after {
+    content: '';
+    display: inline-block;
+    width: 0.42em;
+    height: 0.42em;
+    margin-inline-start: 0.65em;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-0.2em) rotate(45deg);
+    transition: transform 200ms var(--settle);
+}
+
+[open] > summary::after {
+    transform: translateY(0) rotate(-135deg);
+    transition-duration: 300ms;
+}
+
+/* Something hangs from the line, down to a rod. The rod is as large as what hangs there. */
+.rod {
+    position: absolute;
+    inset: 0;
+    border-block-end: 5px solid var(--line);
+    pointer-events: none;
+}
+
+/* What is behind something that is open steps back, and a press there only closes it. */
+.veil::before {
+    content: '';
+    position: fixed;
+    z-index: -1;
+    inset: var(--bar) 0 0 var(--rail);
+    visibility: hidden;
+    background: var(--sheet);
+    opacity: 0;
+    transition:
+        opacity 160ms linear,
+        visibility 160ms;
+}
+
+.veil:dir(rtl)::before {
+    inset: var(--bar) var(--rail) 0 0;
+}
+
+.veil:is(:popover-open, [data-found])::before {
+    visibility: visible;
+    opacity: 0.75;
+}
+
+/*
+ * Day and night fade into each other: the browser keeps the last picture of the page, and the new
+ * page comes over it, see `theme.ts`. On a computer that is very busy, that picture can be
+ * missing. The colour of its sheet is there in any case, or the night would begin with a flash.
+ */
+::view-transition {
+    background: var(--former-sheet);
+    pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {

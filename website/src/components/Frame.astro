@@ -14,14 +14,18 @@ interface Props {
     language: Language;
     /** What the list is about, for whoever hears the page instead of seeing it. */
     label: string;
+    /** Where the name leads. */
+    home?: string;
 }
 
-const { language, label } = Astro.props;
+const { language, label, home = address(Astro.props.language) } = Astro.props;
 const say = words[language];
 ---
 
+{/* It comes first, so that no page is ever seen without it. */}
+<Line />
 <header class="bar">
-    <a class="brand" href={address(language)} title={say.home}>
+    <a class="brand" href={home} title={say.home}>
         <Logo />
         LANlah
     </a>
@@ -29,25 +33,20 @@ const say = words[language];
         <Icon name="menu" />
     </button>
 </header>
-<nav class="rail" id="menu" popover aria-label={label}>
-    <button
-        class="close"
-        type="button"
-        popovertarget="menu"
-        popovertargetaction="hide"
-        aria-label={say.close}
-    >
-        <Icon name="close" />
-    </button>
-    <slot name="list" />
+<nav class="rail veil" id="menu" popover aria-label={label}>
+    <div class="cloth">
+        <slot name="list" />
+    </div>
+    <span class="rod">
+        <span class="grip"></span>
+    </span>
 </nav>
 <div class="page">
     <slot />
 </div>
-<section class="foot" aria-label={say.next}>
+<section class="foot" id="foot" aria-label={say.next}>
     <slot name="foot" />
 </section>
-<Line />
 <script>
     // Whatever is wider than the page can be moved with the keyboard as well.
     const reach = () => {
@@ -58,12 +57,7 @@ const say = words[language];
     };
     addEventListener('resize', reach);
     reach();
-
-    // A press on something in the menu closes it.
-    const menu = document.getElementById('menu');
-    menu?.addEventListener('click', (event) => {
-        if (event.target instanceof Element && event.target.closest('a') && menu.matches(':popover-open')) {
-            menu.hidePopover();
-        }
-    });
+</script>
+<script>
+    import '../scripts/menu';
 </script>

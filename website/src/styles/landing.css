@@ -120,10 +120,14 @@ h2 {
 
 /* A picture hangs from the line, down to a rod. It reaches out of the page. */
 .show {
-    position: relative;
     width: min(100%, 68rem);
     margin: clamp(2.5rem, 6vh, 4rem) 0 0;
     border-block-start: var(--wire) solid var(--line);
+}
+
+.blind {
+    position: relative;
+    padding-block-end: 5px;
 }
 
 .show picture,
@@ -142,22 +146,65 @@ h2 {
     display: none;
 }
 
-.rod {
-    position: relative;
-    display: block;
-    height: 5px;
-    margin-inline: -0.5rem;
-    background: var(--line);
+.blind .rod {
+    inset-inline: -0.5rem;
 }
 
-.rod::after {
+.blind .rod::after {
     content: '';
     position: absolute;
-    inset-block-start: 5px;
+    inset-block-start: calc(100% + 5px);
     inset-inline-start: 50%;
     width: 3px;
     height: 0.8rem;
     background: var(--line);
+}
+
+/*
+ * The hand that lets it down is the one that scrolls. It is all there as soon as there is room
+ * for all of it, and nobody has to wait.
+ */
+@media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+        .comes {
+            view-timeline: --blind;
+            /* The next step covers the lower end of the window. */
+            view-timeline-inset: auto calc(var(--foot) + 1rem);
+        }
+
+        .comes :is(picture, .rod) {
+            /* One by one, because the build would make one rule of them that no browser knows. */
+            animation-name: cloth-falls;
+            animation-timing-function: cubic-bezier(0.6, 0.12, 0.9, 0.78);
+            animation-fill-mode: both;
+            animation-timeline: --blind;
+            animation-range: entry 0% entry 100%;
+        }
+
+        .comes .rod {
+            animation-name: rod-falls;
+        }
+    }
+}
+
+@keyframes cloth-falls {
+    from {
+        clip-path: inset(0 0 100%);
+    }
+
+    to {
+        clip-path: inset(0);
+    }
+}
+
+@keyframes rod-falls {
+    from {
+        translate: 0 -100%;
+    }
+
+    to {
+        translate: 0;
+    }
 }
 
 figcaption {
@@ -260,28 +307,6 @@ summary {
     width: fit-content;
     padding-block: 0.4rem;
     font-weight: 500;
-    list-style: none;
-}
-
-summary::-webkit-details-marker {
-    display: none;
-}
-
-/* The small arrow of LANlah: everything can be known, and nothing has to be. */
-summary::after {
-    content: '';
-    display: inline-block;
-    width: 0.42em;
-    height: 0.42em;
-    margin-inline-start: 0.65em;
-    border: solid currentColor;
-    border-width: 0 2px 2px 0;
-    transform: translateY(-0.2em) rotate(45deg);
-    transition: transform 160ms var(--settle);
-}
-
-[open] > summary::after {
-    transform: translateY(0) rotate(-135deg);
 }
 
 summary:hover {
@@ -378,8 +403,12 @@ summary:hover {
     font-weight: inherit;
 }
 
-.asked details p {
-    padding-block: 0.35rem 0.6rem;
+.asked details p:first-child {
+    padding-block-start: 0.35rem;
+}
+
+.asked details p:last-child {
+    padding-block-end: 0.6rem;
 }
 
 .borrowed :is(p, table, ul):not(:first-child) {
@@ -419,12 +448,57 @@ footer {
     font-size: 0.875rem;
 }
 
-/* Where one would write in LANlah, it says what one gets. */
+/* Where one would write in LANlah, it says what one gets, and then that it is coming. */
 .hope {
+    display: grid;
     align-self: flex-end;
-    padding-block-end: 0.95rem;
+    overflow: clip;
     color: var(--muted);
     font-size: 1.0625rem;
+}
+
+.hope p {
+    grid-area: 1 / 1;
+    padding-block-end: 0.95rem;
+    transition:
+        translate 300ms var(--settle),
+        visibility 300ms;
+}
+
+.hope a {
+    color: var(--ink);
+}
+
+/* It rises out of the line, and the other one makes room. */
+.hope:not([data-goes]) p:last-child {
+    visibility: hidden;
+    translate: 0 100%;
+}
+
+.hope[data-goes] p:first-child {
+    visibility: hidden;
+    translate: 0 -100%;
+}
+
+/* The arrow falls through the line, and the next one comes. */
+[data-get][data-goes] .icon path {
+    animation: falls 440ms;
+}
+
+@keyframes falls {
+    0% {
+        translate: 0;
+        animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5);
+    }
+
+    45% {
+        translate: 0 24px;
+    }
+
+    45.01% {
+        translate: 0 -24px;
+        animation-timing-function: var(--settle);
+    }
 }
 
 @media (width < 60rem) {
@@ -432,8 +506,8 @@ footer {
         width: calc(100% + var(--edge));
     }
 
-    .rod {
-        margin-inline-end: 0;
+    .blind .rod {
+        inset-inline-end: 0;
     }
 
     .none > div {
