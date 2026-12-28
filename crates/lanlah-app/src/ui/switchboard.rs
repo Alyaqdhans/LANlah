@@ -141,6 +141,18 @@ impl Socket {
         self.0.borrow().lifts.get(row).copied().unwrap_or_default()
     }
 
+    /// Where the line passes above or below everybody right now, if it is on its way to another
+    /// place.
+    pub(crate) fn passes(&self, above: bool) -> Option<f32> {
+        let plug = self.0.borrow();
+        let Contact::Everybody { rows, .. } = &plug.contact else {
+            return None;
+        };
+        let mut all = rows.iter().zip(&plug.lifts);
+        let (y, lift) = if above { all.next() } else { all.next_back() }?;
+        (lift.abs() > 0.5).then_some(y + lift)
+    }
+
     fn contact(&self) -> Contact {
         self.0.borrow().contact.clone()
     }

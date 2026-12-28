@@ -151,7 +151,7 @@ fn main(app: &App) -> Element<'_, Message> {
     }
     let list = sidebar::view(app, socket.clone());
     let Some(chat) = app.current() else {
-        let page = home::view(app, socket.clone());
+        let page = home::view(app, &socket);
         return Switchboard::new(ui, Some(list), page, socket).into();
     };
     let page = conversation::page(app, chat, socket.clone());

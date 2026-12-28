@@ -18,7 +18,7 @@ use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, keyboard
 
 use super::Element;
 use super::motion::{self, Pace};
-use super::switchboard::beginning;
+use super::switchboard::{Socket, beginning};
 use super::wire::{BEND, Path, Pen, WIDTH};
 use crate::render::Renderer;
 
@@ -491,6 +491,8 @@ pub(crate) struct Emerge<'a, Message> {
     way: Way,
     /// Whether it is only seen where it belongs, like a list whose end is above something else.
     is_kept: bool,
+    /// Tells where the line is while it goes somewhere else.
+    socket: Option<Socket>,
 }
 
 impl<'a, Message> Emerge<'a, Message> {
@@ -499,7 +501,44 @@ impl<'a, Message> Emerge<'a, Message> {
             content: content.into(),
             way,
             is_kept: false,
+            socket: None,
         }
+    }
+
+    /// Lets the line uncover it like a blind when it goes somewhere else, instead of passing
+    /// through it.
+    pub(crate) fn uncovered(mut self, socket: &Socket) -> Self {
+        self.socket = Some(socket.clone());
+        self
+    }
+
+    /// Where it is drawn, if that is not where it belongs, or not all of it can be seen.
+    fn place(&self, area: Rectangle, viewport: &Rectangle) -> Option<Place> {
+        if is_on() {
+            return place(area, self.way).map(|place| Place {
+                clip: if self.is_kept {
+                    place.clip.intersection(&area).unwrap_or_default()
+                } else {
+                    place.clip
+                },
+                ..place
+            });
+        }
+        let stands = self.way == Way::Stands;
+        let y = self.socket.as_ref()?.passes(stands)?;
+        let bottom = viewport.y + viewport.height;
+        let (from, to) = if stands {
+            (viewport.y, y - WIDTH / 2.0)
+        } else {
+            (y + WIDTH / 2.0, bottom)
+        };
+        let clip = Rectangle {
+            y: from,
+            height: (to - from).max(0.0),
+            ..*viewport
+        };
+        let shift = Vector::ZERO;
+        Some(Place { shift, clip })
     }
 
     /// Lets it only be seen within its own edges.
@@ -590,15 +629,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Emerge<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let bounds = layout.bounds();
-        let place = place(bounds, self.way).map(|place| Place {
-            clip: if self.is_kept {
-                place.clip.intersection(&bounds).unwrap_or_default()
-            } else {
-                place.clip
-            },
-            ..place
-        });
+        let place = self.place(layout.bounds(), viewport);
         draw_at(place, renderer, viewport, |renderer, viewport| {
             self.content.as_widget().draw(
                 &tree.children[0],

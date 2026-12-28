@@ -32,7 +32,7 @@ const ABSENT: usize = 12;
 /// Whoever has come so recently steps onto the line while one watches.
 const RECENT: Duration = Duration::from_millis(1500);
 
-pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
+pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let around = app.nearby();
@@ -56,7 +56,7 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
             .push(word(ui, ui.say(Phrase::AddByAddress), Some(add)));
         content = content
             .push(Space::new().height(178.0))
-            .push(Emerge::new(Way::Hangs, remark));
+            .push(Emerge::new(Way::Hangs, remark).uncovered(socket));
     } else {
         let number = Letter::text(ui, around.len().to_string(), NUMBER).hug();
         let caption = Line::new(ui.say(Phrase::OnTheLineNow))
@@ -65,11 +65,11 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
             .color(colors.muted);
         content = content
             .push(Space::new().height(48.0))
-            .push(Emerge::new(Way::Stands, number))
+            .push(Emerge::new(Way::Stands, number).uncovered(socket))
             .push(Space::new().height(12.0))
-            .push(Emerge::new(Way::Stands, caption))
+            .push(Emerge::new(Way::Stands, caption).uncovered(socket))
             .push(Space::new().height(56.0))
-            .push(crowd(app, &around, socket));
+            .push(crowd(app, &around, socket.clone()));
     }
 
     let absent: Vec<&Person> = app
@@ -85,12 +85,13 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
             .color(colors.muted);
         content = content
             .push(Space::new().height(48.0))
-            .push(Emerge::new(Way::Beside, title))
+            .push(Emerge::new(Way::Beside, title).uncovered(socket))
             .push(Space::new().height(8.0))
             .extend(
                 absent
                     .into_iter()
-                    .map(|person| Emerge::new(Way::Beside, missing(app, person)).into()),
+                    .map(|person| Emerge::new(Way::Beside, missing(app, person)))
+                    .map(|person| person.uncovered(socket).into()),
             );
     }
     // The first bend of the line lies between the list and the text.
