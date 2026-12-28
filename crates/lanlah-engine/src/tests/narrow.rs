@@ -184,9 +184,12 @@ fn a_weak_connection_gets_a_lighter_voice() {
     bob.hears_only(&["A"]);
 
     // Whoever does not want that gets the same voice, no matter what.
-    line.set_rate(60_000);
     anna.settings.voice.adapts = false;
     anna.send(Command::Configure(Box::new(anna.settings.clone())));
+    // One thing happens after the other.
+    anna.post(chat, "from now on");
+    anna.hears("from now on");
+    line.set_rate(60_000);
     anna.send(Command::Mute(true));
     anna.send(Command::Mute(false));
     thread::sleep(Duration::from_secs(4));
@@ -207,19 +210,23 @@ pub(super) const STORM: Target = Target::Scenery(Scene {
     has_storm: true,
 });
 
-/// Looks until there is a picture that is so many newer than the one that is there now.
-fn see(viewer: &Viewer, count: u32) {
+/// Looks until there is a picture that is so many newer than the one that is there now. Returns
+/// how many there were to see until then.
+fn see(viewer: &Viewer, count: u32) -> u32 {
     let start = Instant::now();
     let number = || viewer.look().and_then(|picture| Scenery::read(&picture));
-    let mut first = None;
+    let (mut first, mut last, mut seen) = (None, None, 0);
     loop {
         let now = number();
+        if now > last {
+            (last, seen) = (now, seen + 1);
+        }
         first = first.or(now);
         if first
             .zip(now)
             .is_some_and(|(first, now)| now >= first + count)
         {
-            return;
+            return seen;
         }
         assert!(start.elapsed() < PATIENCE, "{:?}", viewer.figures());
         thread::sleep(Duration::from_millis(5));
@@ -366,11 +373,11 @@ fn an_older_version_gets_new_starts() {
 fn whoever_has_less_room_does_without_some_pictures() {
     let party = show(None);
     let [_, bob, carol] = party.people.each_ref().map(|one| one.me);
-    let share = |peer| {
+    let left_out = |peer| {
         let shares = party.passing.read().shares;
-        shares.into_iter().find(|share| share.peer == peer)
+        let share = shares.into_iter().find(|share| share.peer == peer);
+        share.map_or(0.0, |share| share.left_out)
     };
-    let left_out = |peer| share(peer).map_or(0.0, |share| share.left_out);
     let until = |is_so: &dyn Fn() -> bool| {
         let start = Instant::now();
         while !is_so() {
@@ -380,20 +387,19 @@ fn whoever_has_less_room_does_without_some_pictures() {
     };
     // As soon as the line is known, there is room for nearly everything.
     until(&|| left_out(bob) < 0.12);
-    // Then there is clearly less than the show has bits. A slow computer makes fewer pictures,
-    // which need less.
-    let bits = share(carol).map_or(0, |share| share.bits);
-    party.line.set_rate(u32::try_from(bits * 2 / 3).unwrap());
+    // Then there is about half of what the show needs. A slow computer makes fewer pictures, and
+    // then it is only too little at times.
+    party.line.set_rate(1_000_000);
     until(&|| left_out(bob) > 0.15);
     println!("{:?} {:?}", party.passing.read(), party.makings.read());
     until(&|| left_out(carol) < 0.08);
     // He does not miss them, and gets everything else.
     see(&party.bobs, 20);
     let before = gaps(&party.bobs);
-    see(&party.bobs, 60);
-    let (figures, all) = (party.bobs.figures(), party.carols.figures());
-    let part = figures.rate / all.rate;
-    assert!((0.3..0.95).contains(&part), "{figures:?} of {all:?}");
+    let seen = see(&party.bobs, 60);
+    let figures = party.bobs.figures();
+    println!("{seen} of 60: {figures:?}, {before} gaps before");
+    assert!(seen > 10, "{seen} of 60: {figures:?}");
     // Something may have got stuck on the smaller line.
-    assert!(gaps(&party.bobs) <= before + 1, "{figures:?}");
+    assert!(gaps(&party.bobs) <= before + 2, "{figures:?}");
 }

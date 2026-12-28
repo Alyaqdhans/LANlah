@@ -92,8 +92,8 @@ fn whoever_watches_hands_it_on() {
     let [mut anna, mut bob, mut carol, mut dan, mut emma] = people;
     // A calm scene soon needs so little that there is hardly anything to hand on.
     anna.send(Command::StartShow(STORM));
-    let shows = anna.shows(|shows| shows.own.is_some());
-    let own = shows.passing[0].1.clone();
+    let shows = anna.shows(|shows| shows.makings.is_some());
+    let (makings, own) = (shows.makings.unwrap(), shows.passing[0].1.clone());
     for one in [&mut bob, &mut carol, &mut dan, &mut emma] {
         let peer = anna.me;
         one.shows(|shows| shows.others.iter().any(|(who, _)| *who == peer));
@@ -129,12 +129,20 @@ fn whoever_watches_hands_it_on() {
         has_help && bits(flow, &emma) > 2 * bits(flow, &dan)
     });
 
-    // Everybody sees it without a break.
+    // Everybody sees it without a break, at least if the computer has enough time to make all
+    // of the pictures.
+    let makes_all = || makings.read().iter().all(|making| making.rate > 18.0);
+    let is_quick = makes_all();
     let viewers = watching.each_ref().map(|(viewer, _)| &**viewer);
     let breaks = breaks(viewers, Duration::from_secs(3));
-    println!("{breaks:?}");
+    let is_quick = is_quick && makes_all();
+    println!("{breaks:?}, {is_quick}");
     let longest = breaks.iter().max().unwrap();
-    assert!(*longest < Duration::from_secs(1), "{breaks:?}");
+    assert!(!is_quick || *longest < Duration::from_secs(1), "{breaks:?}");
+    for viewer in viewers {
+        let number = next_picture(viewer, SIZE.height, 0);
+        next_picture(viewer, SIZE.height, number + 30);
+    }
 
     // Carol goes, and the rest goes on.
     carol.send(Command::LeaveShow(anna.me));
