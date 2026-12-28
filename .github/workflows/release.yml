@@ -145,11 +145,17 @@ jobs:
           test "$("$RUNNER_TEMP"/LANlah-*/bin/lanlah --version)" = "lanlah $VERSION"
       - name: Try the RPM package where it belongs
         run: |
+          # Mirrors are now and then in the middle of an update, and lack what their own list names.
           try() {
-            echo "::group::$1"
-            docker run --rm --volume "$PWD/dist:/dist:ro" "$1" sh -c "$2 /dist/*.rpm && lanlah --version" | tee said
-            echo "::endgroup::"
-            test "$(tail -1 said)" = "lanlah $VERSION"
+            for pause in 0 60 240 600; do
+              sleep "$pause"
+              echo "::group::$1"
+              docker run --rm --pull always --volume "$PWD/dist:/dist:ro" "$1" sh -c "$2 /dist/*.rpm && lanlah --version" | tee said
+              echo "::endgroup::"
+              if [ "$(tail -1 said)" = "lanlah $VERSION" ]; then return; fi
+              echo "::warning::The package could not be installed on $1"
+            done
+            return 1
           }
           try fedora:latest "dnf --assumeyes install"
           try almalinux:10 "dnf --assumeyes install"
