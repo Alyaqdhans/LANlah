@@ -718,6 +718,7 @@ impl App {
         #[cfg(feature = "remote")]
         {
             crate::remote::count_pictures(self.pictures().len());
+            crate::remote::note_files(self.sent_files());
             crate::remote::catch_keys(self.keys.catching.is_some());
         }
         Task::batch([task, dyed])

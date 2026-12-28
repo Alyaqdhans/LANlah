@@ -30,13 +30,18 @@ impl Client {
 
     /// Waits until both have the same history.
     fn agrees_with(&mut self, other: &mut Self, conversation: ConversationId) -> Insight {
-        let start = Instant::now();
+        let mut wait = Wait::new(PATIENCE);
+        let mut lengths = (0, 0);
         loop {
             let (own, theirs) = (self.inspect(conversation), other.inspect(conversation));
             if own.chain.code == theirs.chain.code {
                 return own;
             }
-            assert!(start.elapsed() < PATIENCE, "{own:?}\n{theirs:?}");
+            let now = (own.chain.length, theirs.chain.length);
+            if std::mem::replace(&mut lengths, now) != now {
+                wait.go_on();
+            }
+            assert!(!wait.is_over(), "{own:?}\n{theirs:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }

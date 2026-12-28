@@ -562,6 +562,14 @@ impl App {
         shown.collect()
     }
 
+    /// The names of all files in the open conversation.
+    #[cfg(feature = "remote")]
+    pub(crate) fn sent_files(&self) -> Vec<String> {
+        let posts = self.current().map_or(&[][..], |chat| &chat.posts);
+        let files = posts.iter().flat_map(super::chat::Post::attachments);
+        files.map(|file| file.name.clone()).collect()
+    }
+
     /// The picture that has all the room there is.
     pub(crate) fn viewed(&self) -> Option<Shown> {
         let of = self.files.viewed?;

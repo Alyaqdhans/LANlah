@@ -19,7 +19,7 @@
 //! print does the same for the settings of the application. With `LANLAH_VERSION` they say that
 //! they are another version than they are.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -163,6 +163,16 @@ struct Actor {
     engine: Engine,
     me: PeerId,
     events: UnboundedReceiver<Event>,
+    /// What has happened while they were waiting for something else.
+    missed: VecDeque<Event>,
+}
+
+impl Actor {
+    /// What has happened next, if anything has.
+    fn hear(&mut self) -> Option<Event> {
+        let missed = self.missed.pop_front();
+        missed.or_else(|| self.events.try_recv().ok())
+    }
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -224,6 +234,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             engine,
             me: ready.me,
             events,
+            missed: VecDeque::new(),
         });
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -279,7 +290,7 @@ async fn perform(mut company: Vec<Actor>) {
     let mut meanwhile: Option<(ConversationId, usize, PeerId)> = None;
     loop {
         for index in 0..company.len() {
-            while let Ok(event) = company[index].events.try_recv() {
+            while let Some(event) = company[index].hear() {
                 match event {
                     Event::Person(person)
                         if person.connection.is_some()
@@ -437,7 +448,16 @@ async fn send_files(
     while left > 0
         && let Some(event) = actor.events.recv().await
     {
-        left -= usize::from(matches!(event, Event::Draft(_, Draft::Ready(..))));
+        match event {
+            Event::Draft(_, Draft::Ready(..)) => left -= 1,
+            Event::Draft(_, Draft::Failed(trouble)) => {
+                println!("a file could not be sent: {trouble:?}");
+                left -= 1;
+            }
+            Event::Draft(..) => {}
+            // That can take a while, and somebody may want something else by then.
+            event => actor.missed.push_back(event),
+        }
     }
     actor.engine.send(Command::Post {
         conversation,

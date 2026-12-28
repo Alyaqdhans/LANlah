@@ -28,6 +28,35 @@ use crate::{Surroundings, Target, Viewer, Voices};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// How long somebody waits. A slow computer gets more time for as long as anything happens, but
+/// not more than five times as much.
+struct Wait {
+    patience: Duration,
+    start: Instant,
+    /// When something has happened at last.
+    last: Instant,
+}
+
+impl Wait {
+    fn new(patience: Duration) -> Self {
+        let start = Instant::now();
+        Self {
+            patience,
+            start,
+            last: start,
+        }
+    }
+
+    /// Something has happened.
+    fn go_on(&mut self) {
+        self.last = Instant::now();
+    }
+
+    fn is_over(&self) -> bool {
+        self.last.elapsed() > self.patience || self.start.elapsed() > 5 * self.patience
+    }
+}
+
 struct Client {
     home: TempDir,
     settings: Settings,
@@ -177,22 +206,24 @@ impl Client {
         self.wait_for(what, PATIENCE.as_secs(), pick)
     }
 
-    /// The same for something that takes up to so many seconds.
+    /// The same for something that takes up to so many seconds, or longer as long as there are
+    /// other events.
     fn wait_for<T>(
         &mut self,
         what: &str,
         seconds: u64,
         mut pick: impl FnMut(Event) -> Option<T>,
     ) -> T {
-        let start = Instant::now();
+        let mut wait = Wait::new(Duration::from_secs(seconds));
         loop {
             match self.events.try_recv() {
                 Ok(event) => {
                     if let Some(found) = pick(event) {
                         return found;
                     }
+                    wait.go_on();
                 }
-                Err(TryRecvError::Empty) if start.elapsed().as_secs() < seconds => {
+                Err(TryRecvError::Empty) if !wait.is_over() => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("{what} never happened: {error}"),

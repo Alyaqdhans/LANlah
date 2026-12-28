@@ -1133,6 +1133,7 @@ mod tests {
     #[test]
     fn whatever_is_held_back_goes_on_evenly() {
         const HOLD: Duration = Duration::from_secs(1);
+        const TIME: Duration = Duration::from_secs(4);
         let (studio, shots) = labelled(180, Label::Time);
         studio.order(0, Some(order(1_000_000)));
         let (viewer, events) = viewer();
@@ -1143,10 +1144,12 @@ mod tests {
         let mut due: Vec<(Instant, Arrival)> = Vec::new();
         // When they were painted, and how long ago that was when somebody saw them.
         let mut seen: Vec<(Instant, Duration)> = Vec::new();
-        // A busy computer stands still now and then, which is nobody's fault here.
-        let (mut round, mut still) = (begin, Duration::ZERO);
-        while begin.elapsed() < Duration::from_secs(4) {
+        // A busy computer makes fewer pictures and stands still now and then, which is nobody's
+        // fault here. So many of them had their turn.
+        let (mut round, mut still, mut count) = (begin, Duration::ZERO, 0);
+        while begin.elapsed() < TIME {
             while let Ok(shot) = shots.try_recv() {
+                count += usize::from(begin.elapsed() + HOLD < TIME);
                 let late = [0, 0, 180, 60, 250, 0, 0, 90][shot.number as usize % 8];
                 due.push((Instant::now() + Duration::from_millis(late), shot.into()));
             }
@@ -1164,7 +1167,8 @@ mod tests {
             thread::sleep(Duration::from_millis(1));
         }
         assert!(seen.is_sorted_by_key(|(painted, _)| *painted), "{seen:?}");
-        assert!(seen.len() > 50, "only {} were seen", seen.len());
+        assert!(count > 10, "there were only {count}");
+        assert!(2 * seen.len() > count, "{} of {count}", seen.len());
         // From painting a picture to seeing it takes the same time for nearly all of them.
         let mut delays: Vec<Duration> = seen.into_iter().map(|(_, delay)| delay).collect();
         delays.sort_unstable();

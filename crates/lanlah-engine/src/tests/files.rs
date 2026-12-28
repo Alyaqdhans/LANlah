@@ -91,10 +91,11 @@ impl Client {
     /// Waits until something has become of a file.
     fn file(&mut self, of: AttachmentId, accept: impl Fn(&FileInfo) -> bool) -> FileInfo {
         let mut last = None;
-        let start = Instant::now();
+        let mut wait = Wait::new(PATIENCE);
         loop {
             match self.events.try_recv() {
                 Ok(Event::Files(news)) => {
+                    wait.go_on();
                     for (known, info) in news {
                         if known != of {
                             continue;
@@ -106,7 +107,7 @@ impl Client {
                     }
                 }
                 Ok(_) => {}
-                Err(TryRecvError::Empty) if start.elapsed() < PATIENCE => {
+                Err(TryRecvError::Empty) if !wait.is_over() => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 Err(error) => panic!("nothing has become of a file: {error}, {last:?}"),

@@ -362,7 +362,9 @@ def files(walk):
     # The others send a few files, a folder and a film.
     walk.type("📎")
     walk.key("Enter")
-    walk.wait(5000)
+    # Some systems look into every new file, which can take a while for a film.
+    walk.say("file 60000 harbour trailer.mp4")
+    walk.wait(2500)
     walk.hover(-5, 200)
     walk.picture("files")
     # The film is only fetched if somebody wants it.
