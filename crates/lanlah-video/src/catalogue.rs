@@ -63,6 +63,11 @@ impl Catalogue {
         report: impl Fn(Vec<Offer>) + Send + 'static,
     ) -> std::io::Result<Self> {
         let (quit, end) = mpsc::channel::<()>();
+        // Whoever looks at the list shows something soon.
+        #[cfg(windows)]
+        if source == Source::System {
+            crate::windows::warm_up();
+        }
         let thread = thread::Builder::new()
             .name("catalogue".to_owned())
             .spawn(move || {

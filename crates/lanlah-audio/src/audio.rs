@@ -8,6 +8,7 @@ use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 use lanlah_keys::Reach;
+use lanlah_punctual::{Rush, Turn};
 
 use crate::cleaner::Effort;
 use crate::desk::{Desk, Settings};
@@ -16,7 +17,7 @@ use crate::devices::{
 };
 use crate::resample::Resampler;
 use crate::weight::{Weight, Weights};
-use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who, priority};
+use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who};
 
 /// Time between two reports about how loud everybody is.
 const LEVELS: Duration = Duration::from_millis(50);
@@ -294,7 +295,8 @@ impl Worker {
     }
 
     fn run(mut self) {
-        priority::raise();
+        Turn::First.take();
+        let mut rush = None;
         loop {
             loop {
                 match self.inbox.try_recv() {
@@ -308,8 +310,10 @@ impl Worker {
             self.play();
             self.look_around();
             if self.wish == Wish::default() {
+                rush = None;
                 thread::park();
             } else {
+                rush.get_or_insert_with(Rush::begin);
                 // The devices wake this thread when they need something.
                 thread::park_timeout(Duration::from_millis(20));
             }

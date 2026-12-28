@@ -29,6 +29,7 @@ use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{Command, Draft, Engine, Event, FileState, Format};
 use lanlah_engine::{Hardware, Kind, Label, Passing, Paths, Planes};
 use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
+use lanlah_punctual::Turn;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 /// Samples per second.
@@ -236,6 +237,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let file = meeting.sends;
     let file = file.map(|size| something(Path::new(folder), size, meeting.number));
     let (engine, events) = Engine::start_in(paths, settings, surroundings)?;
+    // This thread should not measure how long it has to wait itself.
+    Turn::Early.take();
     let mut participant = Participant {
         meeting,
         engine,

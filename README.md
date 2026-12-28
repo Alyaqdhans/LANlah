@@ -645,7 +645,7 @@ cargo run --package lanlah-engine --example company friends
 
 ## Where things are
 
-LANlah is a workspace of 14 crates. The arrows between them only point one way, so each can be read and tested on its own.
+LANlah is a workspace of 15 crates. The arrows between them only point one way, so each can be read and tested on its own.
 
 | Crate | What it does |
 |---|---|
@@ -662,6 +662,7 @@ LANlah is a workspace of 14 crates. The arrows between them only point one way, 
 | [`lanlah-keys`](crates/lanlah-keys) | Keys that work whatever is in front |
 | [`lanlah-seal`](crates/lanlah-seal) | Files that only open with a password |
 | [`lanlah-shield`](crates/lanlah-shield) | Keeps the program alive when a decoder stumbles over what others send |
+| [`lanlah-punctual`](crates/lanlah-punctual) | Keeps voices and pictures on time while other programs need the whole processor |
 | [`lanlah-wire`](crates/lanlah-wire) | Identifiers, keys, signed operations and messages. No input or output at all |
 
 | Folder | What is in it |

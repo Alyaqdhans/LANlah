@@ -5,10 +5,11 @@
 //! moment it is done, no matter when the next one is taken.
 
 use std::mem::ManuallyDrop;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use lanlah_punctual::Turn;
 use windows::Win32::Foundation::LUID;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_VIDEO_ENCODER, ID3D11Texture2D,
@@ -32,7 +33,9 @@ use super::header::Header;
 use super::press::Press;
 use super::scaler::Scaler;
 use super::{Free, foundation, number, tuning};
-use crate::codec::{Base, Encode, Encoded, Image, KEPT, Outlet, Recipe, VideoError};
+use crate::codec::VideoError;
+use crate::codec::{self, Base, Content, Encode, Encoded, Image, KEPT, Outlet, Recipe};
+use crate::fidelity::EncodedBy;
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 use crate::picture::{Pixels, Size};
@@ -206,6 +209,40 @@ impl Plan {
     }
 }
 
+/// Loads whatever the first encoder needs, elsewhere and only once. That takes half a second, and
+/// three seconds next to a game that keeps the whole processor busy.
+pub(crate) fn warm_up() {
+    static ONCE: Once = Once::new();
+    let work = || {
+        let size = Size::new(640, 360);
+        let mut plan = Plan {
+            recipe: Recipe {
+                size,
+                full: size,
+                rate: 30,
+                bits: 1_000_000,
+                most: 1_000_000,
+                content: Content::Lively,
+                by: EncodedBy::Adapter,
+                has_spares: false,
+                patience: Duration::ZERO,
+            },
+            formats: codec::known_formats(),
+            outlet: Arc::new(drop),
+            home: Gpu::usual().ok(),
+            is_deaf: false,
+        };
+        if let Err(error) = plan.prepare(None, 0) {
+            tracing::debug!(%error, "no adapter will encode");
+        }
+    };
+    ONCE.call_once(|| {
+        let thread = thread::Builder::new().name("warm-up".to_owned());
+        // Otherwise, whoever shows something waits for it.
+        drop(thread.spawn(work));
+    });
+}
+
 impl Encoder {
     pub(crate) fn new(recipe: Recipe, formats: Formats, outlet: Outlet) -> Self {
         Self {
@@ -308,6 +345,7 @@ impl Encode for Encoder {
         };
         let work = Free((plan, model));
         let make = move || {
+            Turn::Early.take();
             let work = work;
             let Free((mut plan, model)) = work;
             let inner = plan.prepare(model.as_ref(), time);
@@ -668,6 +706,7 @@ impl Inner {
         let listener = thread::Builder::new()
             .name("encoder".to_owned())
             .spawn(move || {
+                Turn::Early.take();
                 let ear = ear;
                 let Free((events, mut exit)) = ear;
                 let result = listen(&events, &mut exit);

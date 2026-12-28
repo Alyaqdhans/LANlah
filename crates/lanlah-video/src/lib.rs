@@ -16,7 +16,6 @@ mod making;
 mod mood;
 mod pace;
 mod picture;
-mod precision;
 mod purse;
 #[cfg(any(windows, test))]
 mod ration;

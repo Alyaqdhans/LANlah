@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
+use lanlah_punctual::Turn;
 use lanlah_seal::Password;
 use lanlah_store::{Access, Change, Entry, Interest, Kind, PeerPreferences, PeerRecord};
 use lanlah_store::{Store, StoreError};
@@ -293,6 +294,7 @@ impl Actor {
     ) {
         self.open_up();
         loop {
+            Turn::follow();
             let wake = self
                 .gossip
                 .values()

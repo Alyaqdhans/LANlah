@@ -14,7 +14,6 @@ mod line;
 mod link;
 mod mesh;
 mod networks;
-mod precision;
 mod question;
 mod record;
 mod tailscale;

@@ -12,17 +12,17 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use lanlah_punctual::{Rush, Turn};
 
 use crate::audit::Audit;
 use crate::capture::{self, Capture, Target};
 use crate::codec::{self, Base, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::fidelity::{EncodedBy, Fidelity, Tailor};
 use crate::format::{Format, Formats};
-use crate::making::Makings;
+use crate::making::{Maker, Makings};
 use crate::mood::Mood;
 use crate::pace::Pace;
 use crate::picture::Size;
-use crate::precision::Precision;
 use crate::purse::Purse;
 
 /// How many layers there can be.
@@ -150,6 +150,7 @@ impl Studio {
                     start: Instant::now(),
                     changed: None,
                     touches: 0,
+                    turn: Turn::Usual,
                 };
                 worker.run();
             })?;
@@ -299,6 +300,8 @@ struct Worker {
     changed: Option<Instant>,
     /// How often the last picture was sent again.
     touches: u32,
+    /// When this thread has its turn.
+    turn: Turn,
 }
 
 impl Worker {
@@ -310,20 +313,20 @@ impl Worker {
     }
 
     fn work(&mut self) -> Result<(), VideoError> {
-        let mut exact = None;
+        let mut rush = None;
         loop {
             // Until the next picture is due, there is time for messages.
             let due = self.layers.iter().flatten().map(|layer| layer.due).min();
             let message = match due {
                 None => {
                     self.capture = None;
-                    exact = None;
+                    rush = None;
                     self.inbox
                         .recv()
                         .map_err(|_gone| RecvTimeoutError::Disconnected)
                 }
                 Some(due) => {
-                    exact.get_or_insert_with(Precision::new);
+                    rush.get_or_insert_with(Rush::begin);
                     let wait = due.saturating_duration_since(Instant::now());
                     self.inbox.recv_timeout(wait)
                 }
@@ -467,7 +470,23 @@ impl Worker {
         }
         let spent = is_new.then_some(spent);
         self.mood.learn(now, spent, self.fidelity.rate);
+        self.line_up();
         Ok(())
+    }
+
+    /// With the graphics adapter, a show takes next to no time, so it goes before other programs. If
+    /// the processor encodes, a game should not have to wait for that.
+    fn line_up(&mut self) {
+        let encoders = self.layers.iter().flatten();
+        let mut makers = encoders.filter_map(|layer| layer.encoder.as_ref()?.maker());
+        let turn = if makers.any(|maker| matches!(maker, Maker::Processor(_))) {
+            Turn::Usual
+        } else {
+            Turn::Early
+        };
+        if std::mem::replace(&mut self.turn, turn) != turn {
+            turn.take();
+        }
     }
 }
 
@@ -771,7 +790,7 @@ mod tests {
             Ok(())
         }
 
-        fn maker(&self) -> Option<crate::making::Maker> {
+        fn maker(&self) -> Option<Maker> {
             None
         }
     }

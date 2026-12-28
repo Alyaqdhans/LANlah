@@ -655,7 +655,7 @@ cargo run --package lanlah-engine --example company friends
 
 ## أين تجد الأشياء
 
-يتكون LANlah من 14 حزمة، لا يعرف كل منها إلا ما تحته، فيمكن قراءة كل حزمة واختبارها وحدها.
+يتكون LANlah من 15 حزمة، لا يعرف كل منها إلا ما تحته، فيمكن قراءة كل حزمة واختبارها وحدها.
 
 | الحزمة | ما تفعله |
 |---|---|
@@ -672,6 +672,7 @@ cargo run --package lanlah-engine --example company friends
 | [`lanlah-keys`](crates/lanlah-keys) | مفاتيح تعمل أيًّا كان ما في المقدمة |
 | [`lanlah-seal`](crates/lanlah-seal) | ملفات لا تُفتح إلا بكلمة مرور |
 | [`lanlah-shield`](crates/lanlah-shield) | يُبقي البرنامج يعمل إذا تعثّر مفكك الترميز بما أرسله غيرك |
+| [`lanlah-punctual`](crates/lanlah-punctual) | يُبقي الأصوات والصور في موعدها حين تشغل برامج أخرى المعالج كله |
 | [`lanlah-wire`](crates/lanlah-wire) | المعرّفات والمفاتيح والعمليات الموقّعة والرسائل |
 
 | المجلد | ما فيه |

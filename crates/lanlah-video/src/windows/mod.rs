@@ -36,7 +36,7 @@ use windows::Win32::UI::HiDpi::{
 };
 
 pub(crate) use decoder::Decoder;
-pub(crate) use encoder::Encoder;
+pub(crate) use encoder::{Encoder, warm_up};
 pub(crate) use gpu::Texture;
 pub(crate) use listing::{list, preview, process};
 pub(crate) use press::Press;

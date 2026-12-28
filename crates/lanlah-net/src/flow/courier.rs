@@ -10,12 +10,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
+use lanlah_punctual::Precision;
 use quinn::{Connection, SendStream, VarInt, WriteError};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{Gauge, Meter, Urgency};
 use crate::line::Line;
-use crate::precision::Precision;
 use crate::record::{self, Way};
 
 /// First byte of a stream that carries a parcel.

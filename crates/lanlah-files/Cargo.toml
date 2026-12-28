@@ -14,6 +14,7 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
+lanlah-punctual.workspace = true
 lanlah-wire.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -28,7 +29,6 @@ windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Ioctl",
-    "Win32_System_Threading",
 ] }
 
 [dev-dependencies]

@@ -31,9 +31,11 @@ use std::time::Duration;
 
 use lanlah_audio::AudioError;
 use lanlah_net::{Mesh, NetError};
+use lanlah_punctual::Turn;
 use lanlah_store::Store;
 use lanlah_wire::clock::Clock;
 use lanlah_wire::identity::IdentityError;
+use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc;
 
 pub use lanlah_audio::{
@@ -116,6 +118,19 @@ pub struct Surroundings {
     pub version: Option<&'static str>,
 }
 
+/// Everything that waits for the network happens in here. While somebody talks, shows or watches
+/// something, it goes before other programs, or voices would be late next to a game that needs the
+/// whole processor.
+fn runtime() -> io::Result<Runtime> {
+    Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_name("lanlah-net")
+        // Only those that send and receive hear of that. Others do work that takes a while.
+        .on_thread_unpark(Turn::follow)
+        .enable_all()
+        .build()
+}
+
 /// A running client.
 #[derive(Debug)]
 pub struct Engine {
@@ -161,11 +176,7 @@ impl Engine {
         let people = store.peers()?;
         let config = actor::mesh_config(&settings, &store, &people)?;
 
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("lanlah-net")
-            .enable_all()
-            .build()?;
+        let runtime = runtime()?;
         let (mesh, arrivals) = {
             let _entered = runtime.enter();
             Mesh::start(&identity, config)?

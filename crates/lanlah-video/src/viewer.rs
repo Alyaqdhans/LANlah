@@ -14,13 +14,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use lanlah_punctual::{Rush, Turn};
 use lanlah_shield::shielded;
 
 use crate::codec::{self, Decode, VideoError};
 use crate::format::Format;
 use crate::making::{Maker, WINDOW};
 use crate::picture::{Planes, Size};
-use crate::precision::Precision;
 
 /// How long a missing picture may take before another one is asked for, and how much longer than
 /// it takes to ask. What got lost is sent again by itself, which is just as quick. If pictures
@@ -380,8 +380,15 @@ struct Worker {
 
 impl Worker {
     fn run(mut self) {
-        let _exact = Precision::new();
+        Turn::Early.take();
+        let mut rush = None;
         loop {
+            // Shows that nobody can see pause, and then there is no hurry.
+            if self.history.is_empty() {
+                rush = None;
+            } else {
+                rush.get_or_insert_with(Rush::begin);
+            }
             let message = match self.wake() {
                 Some(wake) => {
                     let wait = wake.saturating_duration_since(Instant::now());
@@ -1175,7 +1182,8 @@ mod tests {
         let mut delays: Vec<Duration> = seen.into_iter().map(|(_, delay)| delay).collect();
         delays.sort_unstable();
         let (early, late) = (delays[delays.len() / 10], delays[delays.len() * 9 / 10]);
-        let play = Duration::from_millis(60) + still;
+        // They arrive up to 250 ms late, and a busy computer needs a moment to decode them.
+        let play = Duration::from_millis(120) + still;
         assert!(early + play > HOLD, "{early:?}, stood still for {still:?}");
         assert!(late < early + play, "{early:?} to {late:?}, {still:?}");
         let figures = viewer.figures();

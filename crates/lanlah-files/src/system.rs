@@ -184,33 +184,6 @@ pub fn free_space(folder: &Path) -> Option<u64> {
     }
 }
 
-/// Asks the system to let other threads go first, so that reading a large file does not
-/// disturb a voice or a game.
-pub fn step_back() {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-        };
-        // SAFETY: the handle of the current thread is always valid.
-        let is_done =
-            unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
-        if is_done == 0 {
-            tracing::debug!("a thread for files keeps its priority");
-        }
-    }
-    #[cfg(target_os = "macos")]
-    // SAFETY: only changes a property of the current thread.
-    unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
-    }
-    #[cfg(target_os = "linux")]
-    // SAFETY: only changes a property of the current thread, which is what 0 stands for.
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

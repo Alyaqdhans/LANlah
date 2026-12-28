@@ -1058,3 +1058,30 @@ fn a_show_survives_a_new_connection() {
     let viewer = again.watch(anna.me, 180);
     next_picture(&viewer, 180, 0);
 }
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn packets_go_before_other_programs() {
+    use lanlah_punctual::{Rush, Turn};
+
+    let runtime = crate::runtime().unwrap();
+    let _rush = Rush::begin();
+    // Both threads hear of it when they wake up, and all of these need both of them.
+    let look = || async {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        std::thread::sleep(Duration::from_millis(20));
+        Turn::current()
+    };
+    let couriers: Vec<_> = (0..20).map(|_| runtime.spawn(look())).collect();
+    let others: Vec<_> = (0..20)
+        .map(|_| runtime.spawn_blocking(Turn::current))
+        .collect();
+    runtime.block_on(async {
+        for courier in couriers {
+            assert_eq!(courier.await.unwrap(), Some(Turn::Early));
+        }
+        for other in others {
+            assert_eq!(other.await.unwrap(), Some(Turn::Usual));
+        }
+    });
+}
