@@ -11,6 +11,9 @@
     --ink: light-dark(#121918, #e8e9e9);
     --muted: light-dark(#505654, #a1a5a5);
     --faint: light-dark(#919794, #676d6c);
+    /* What belongs to something else is written in this, and begins further in. */
+    --soft: color-mix(in srgb, var(--ink) 76%, var(--sheet));
+    --inset: 1.5rem;
     --line: light-dark(#9f4417, #e98b55);
     --on-line: var(--sheet);
     --hover: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -181,11 +184,23 @@ details[open]::details-content {
     transition-duration: 300ms;
 }
 
+/*
+ * One sees at first sight what is a question, and what is its answer. Distances above and below
+ * belong to what is in there, because this has to become as low as nothing.
+ */
 details > :not(summary) {
     min-height: 0;
+    margin: 0;
+    padding-block: 0;
+    padding-inline-start: var(--inset);
+    color: var(--soft);
     /* Only from above and below, or it would cut what shows the focus at the sides. */
     overflow-y: clip;
     overflow-clip-margin: 7px;
+}
+
+details strong {
+    color: var(--ink);
 }
 
 /* Firefox forgets at once what is folded up. This keeps it in sight for as long as it moves. */
@@ -274,6 +289,12 @@ summary::after {
 ::view-transition-new(root) {
     animation: none;
     mix-blend-mode: normal;
+}
+
+@media (width < 40rem) {
+    :root {
+        --inset: 1rem;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
