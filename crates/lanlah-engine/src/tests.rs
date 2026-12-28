@@ -941,7 +941,16 @@ fn what_nobody_can_see_is_only_heard() {
     assert!(start.elapsed() > Duration::from_secs(2), "that was hasty");
     bob.hears_dunes(1.0);
     let number = |viewer: &Viewer| Scenery::read(&viewer.picture().unwrap()).unwrap();
-    let last = number(&on_bobs_screen);
+    // On a slow computer, the last ones may still be on their way.
+    let mut last = number(&on_bobs_screen);
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        match number(&on_bobs_screen) {
+            now if now == last => break,
+            now => last = now,
+        }
+        assert!(start.elapsed() < 2 * PATIENCE, "pictures come all the time");
+    }
 
     // Somebody else who looks gets pictures, but he does not.
     let on_carols_screen = carol.watch(anna.me, 180);
