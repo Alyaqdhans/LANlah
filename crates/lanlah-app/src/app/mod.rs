@@ -1627,6 +1627,12 @@ impl App {
 
     /// Starts a message without having to click into the field first.
     fn type_anywhere(&mut self, text: &str) -> Task<Message> {
+        if self.is_new() && self.dialog.is_none() {
+            // There is only one field.
+            self.introduction.insert(text);
+            let focus = operation::focus(FieldName::Name.id());
+            return Task::batch([self.edited(FieldName::Name), focus]);
+        }
         if let Some(inside) = &self.inside
             && self.dialog.is_none()
             && self.searches_inside()

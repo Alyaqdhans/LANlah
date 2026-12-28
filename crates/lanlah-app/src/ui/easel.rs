@@ -124,6 +124,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Easel<'_, Message> {
             state, children, ..
         } = tree;
         let state = state.downcast_mut::<State>();
+        if self.is_main && opening::heed(event, shell) {
+            state.has_changed.set(true);
+            return;
+        }
         let redraw = match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
                 render::begin();

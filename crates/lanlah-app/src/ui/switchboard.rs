@@ -829,7 +829,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        opening::heed(event, shell);
         for ((side, tree), layout) in self
             .sides
             .iter_mut()

@@ -8,7 +8,7 @@
 //! Nothing waits for any of that. Everything has its place from the first moment and works
 //! there, it is only drawn somewhere else. A key or a press ends it at once.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget};
@@ -61,6 +61,8 @@ const LAG: f32 = 0.07;
 
 thread_local! {
     static ENTRANCE: RefCell<Entrance> = RefCell::new(Entrance::default());
+    /// Whether there has been a window since the start.
+    static WAS_OPEN: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -148,6 +150,11 @@ impl Place {
     }
 }
 
+/// Whether this is the first window since the start. Only the first one who asks hears that.
+pub(crate) fn is_first() -> bool {
+    !WAS_OPEN.replace(true)
+}
+
 /// Lets the window that comes next open like that.
 pub(crate) fn announce() {
     if motion::is_allowed() {
@@ -160,18 +167,31 @@ pub(crate) fn is_on() -> bool {
     ENTRANCE.with_borrow(|entrance| entrance.phase != Phase::Over)
 }
 
-/// Whoever has something to do does not have to wait for anything: a key or a press ends it.
-pub(crate) fn heed<Message>(event: &Event, shell: &mut Shell<'_, Message>) {
+/// Whoever has something to do does not have to wait for anything: a key or a press ends it, and
+/// does what it always does. Only Escape does nothing else, and then this returns true.
+pub(crate) fn heed<Message>(event: &Event, shell: &mut Shell<'_, Message>) -> bool {
+    let is_escape = matches!(
+        event,
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        })
+    );
     let is_busy = matches!(
         event,
         Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. })
             | Event::Keyboard(keyboard::Event::KeyPressed { .. })
             | Event::Touch(touch::Event::FingerPressed { .. })
     );
-    if is_busy && is_on() {
-        ENTRANCE.with_borrow_mut(|entrance| *entrance = Entrance::default());
-        shell.request_redraw();
+    if !is_busy || !is_on() {
+        return false;
     }
+    ENTRANCE.with_borrow_mut(|entrance| *entrance = Entrance::default());
+    shell.request_redraw();
+    if is_escape {
+        shell.capture_event();
+    }
+    is_escape
 }
 
 /// Goes on along these corners. Returns whether there is more to come.
@@ -744,7 +764,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Thread {
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
-        heed(event, shell);
         if let Event::Window(window::Event::RedrawRequested(now)) = event
             && is_on()
             && go_on(*now, self.course, self.corners(layout.bounds()))

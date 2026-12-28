@@ -203,8 +203,6 @@ impl Memory {
 pub(crate) struct State {
     /// Whether the main window is open.
     pub(crate) has_window: bool,
-    /// Whether it has been open since LANlah was started.
-    was_open: bool,
     /// Whether there is a place for the icon, and it is there.
     pub(crate) has_place: bool,
     /// Whether LANlah starts together with the computer. The system is asked when somebody
@@ -235,7 +233,6 @@ impl State {
         let (touches, list) = mpsc::unbounded_channel();
         let this = Self {
             has_window,
-            was_open: false,
             has_place: false,
             starts: None,
             tray: None,
@@ -626,8 +623,7 @@ impl App {
     /// The first window since the start has an entrance. Whoever comes back to it later has
     /// something in mind.
     pub(super) fn enter(&mut self) {
-        if self.desktop.has_window && !self.desktop.was_open {
-            self.desktop.was_open = true;
+        if self.desktop.has_window && opening::is_first() {
             self.open_slowly();
         }
     }
