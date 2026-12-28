@@ -25,6 +25,7 @@ It needs Node 22 or later, and is made with [Astro](https://astro.build) and [St
 | [`src/components`](src/components) | The parts of the pages. [`Frame.astro`](src/components/Frame.astro) is what is around all of them |
 | [`src/components/starlight`](src/components/starlight) | What replaces the look of Starlight |
 | [`src/scripts/line.ts`](src/scripts/line.ts) | The line |
+| [`src/scripts/scene.ts`](src/scripts/scene.ts) | The film next to the headline |
 | [`src/styles`](src/styles) | Colours, letters and distances, the same as in the application |
 
 **Nothing is written twice.** The guide, the architecture and so on are taken from [`docs`](../docs) and the readme. Change them there, and the site changes. If a part gets another title, change it in `pages.mjs` as well, or the build says that it is missing. The Arabic documents have the same parts in the same order as the English ones, and the build says so if they do not.
@@ -42,7 +43,9 @@ It is the window of LANlah, with a page in it. The [rules for that](../docs/desi
 - Pictures hang from it, like everything that is shown.
 - On a page that does not exist, it is cut.
 
-There is only one, and nothing ever lies on top of it. What needs a line gets this one: it bends, rises or moves there.
+There is only one, and nothing ever lies on top of it. What needs a line gets this one: it bends, rises or moves there. Only in the film next to the headline do people stand on a line of their own.
+
+A look never replaces order. What belongs to something begins further in, is written a little softer, and is closer to it than to whatever comes next: answers to their questions, pages to their group.
 
 ## What moves
 
@@ -59,7 +62,9 @@ Every movement says something, takes less than half a second, and can be interru
 | Day and night fade into each other, and then the new colour runs up the line | that it is the same page |
 | The arrow of a download falls through the line, and a remark takes its place | that something is on its way, and what comes next |
 
-The springs are in [`spring.ts`](src/scripts/spring.ts), with the numbers of the application. Everything else is done by style sheets. Whoever has switched off movement in their system gets all of it without any, and nothing is drawn while nothing moves.
+One thing moves by itself: the film next to the headline. It shows what the four words below it mean, which are voices, screens, files and chat. Each of them can be pressed, and so can the people. A voice is a wave that everybody on the line rides on, and a dot that comes to somebody goes through the line instead of over their feet. While it runs, a dot falls out of the logo now and then, and leads along the line to the next step. All of it can be stopped, and stands still while nobody sees it.
+
+The springs are in [`spring.ts`](src/scripts/spring.ts), with the numbers of the application. Everything else is done by style sheets. Whoever has switched off movement in their system gets all of it without any, with a picture instead of the film, and nothing is drawn while nothing moves.
 
 Before a change of any of this, look at it ten times slower, in three browsers: Chrome or Edge, Firefox and Safari. Each of them has something of its own.
 

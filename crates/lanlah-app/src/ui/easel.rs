@@ -18,7 +18,7 @@ use iced::window::{self, RedrawRequest};
 use iced::{Event, Length, Rectangle, Size, Theme, Vector};
 use lanlah_engine::Planes;
 
-use super::{Element, film};
+use super::{Element, film, opening};
 use crate::render::{self, Renderer};
 
 /// A window is drawn after this time in any case. Not every system remembers what a
@@ -28,11 +28,13 @@ const REST: Duration = Duration::from_millis(200);
 /// The outermost widget of a window.
 pub(crate) struct Easel<'a, Message> {
     content: Element<'a, Message>,
+    /// Whether a line can draw the window when it opens.
+    is_main: bool,
 }
 
 impl<'a, Message> Easel<'a, Message> {
-    pub(crate) const fn new(content: Element<'a, Message>) -> Self {
-        Self { content }
+    pub(crate) const fn new(content: Element<'a, Message>, is_main: bool) -> Self {
+        Self { content, is_main }
     }
 }
 
@@ -122,6 +124,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Easel<'_, Message> {
             state, children, ..
         } = tree;
         let state = state.downcast_mut::<State>();
+        if self.is_main && opening::heed(event, shell) {
+            state.has_changed.set(true);
+            return;
+        }
         let redraw = match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
                 render::begin();
@@ -147,6 +153,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Easel<'_, Message> {
             shell,
             viewport,
         );
+        if self.is_main && redraw.is_some() {
+            opening::check(shell);
+        }
         if !shell.is_empty() || shell.is_layout_invalid() || shell.are_widgets_invalid() {
             state.has_changed.set(true);
         }

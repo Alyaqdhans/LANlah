@@ -32,12 +32,13 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{Key, List};
 use crate::ui::logo::Logo;
+use crate::ui::sample::Sample;
 use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
-use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size, wire_color};
+use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::toggle::Toggle;
 use crate::ui::wire::WIDTH;
-use crate::ui::{Element, Ui, filled, gap, icons};
+use crate::ui::{Element, Ui, gap, icons};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
@@ -404,7 +405,12 @@ fn appearance(app: &App) -> Sections<'_> {
         setting(app, Phrase::Language, None, segmented(ui, languages)),
         setting(app, Phrase::Theme, None, segmented(ui, themes)),
         setting(app, Phrase::SheetColor, None, sheets(app)),
-        setting(app, Phrase::WireColor, None, wires(app)),
+        setting(
+            app,
+            Phrase::WireColor,
+            Some(wire_name(look.wire)),
+            wires(app),
+        ),
         Space::new().height(18.0).into(),
         setting(app, Phrase::Size, Some(Phrase::SizeHint), stepper(app)),
         setting(app, Phrase::Density, None, segmented(ui, densities)),
@@ -418,6 +424,13 @@ fn appearance(app: &App) -> Sections<'_> {
         ),
         toggle(
             ui,
+            Phrase::Opening,
+            Some(Phrase::OpeningHint),
+            look.opening,
+            Change::Opening,
+        ),
+        toggle(
+            ui,
             Phrase::Everything,
             Some(Phrase::EverythingHint),
             look.details,
@@ -426,36 +439,26 @@ fn appearance(app: &App) -> Sections<'_> {
     ]
 }
 
-/// A piece of a colour. The chosen one is thicker.
-fn sample<'a>(
-    app: &App,
-    name: Phrase,
-    color: iced::Color,
-    is_chosen: bool,
-    message: Message,
-) -> Element<'a, Message> {
-    let ui = &app.ui;
-    let height = if is_chosen { 12.0 } else { 4.0 };
-    let piece = container(Space::new().width(34.0).height(height)).style(filled(color));
-    let piece = container(piece).center_y(36.0);
-    let tile = Tile::new(piece, Look::default()).on_press(message);
-    tip(ui, tile, ui.say(name), Side::Top)
+const fn wire_name(wire: Wire) -> Phrase {
+    match wire {
+        Wire::Copper => Phrase::WireCopper,
+        Wire::Silver => Phrase::WireSilver,
+        Wire::Brass => Phrase::WireBrass,
+        Wire::Cobalt => Phrase::WireCobalt,
+        Wire::Jade => Phrase::WireJade,
+        Wire::Rose => Phrase::WireRose,
+    }
 }
 
+/// A piece of every colour the line can have.
 fn wires(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let pieces = Wire::ALL.map(|wire| {
-        let name = match wire {
-            Wire::Copper => Phrase::WireCopper,
-            Wire::Silver => Phrase::WireSilver,
-            Wire::Brass => Phrase::WireBrass,
-            Wire::Cobalt => Phrase::WireCobalt,
-            Wire::Jade => Phrase::WireJade,
-            Wire::Rose => Phrase::WireRose,
-        };
-        let color = wire_color(wire, ui.colors.dark);
         let is_chosen = app.settings.appearance.wire == wire;
-        sample(app, name, color, is_chosen, change(Change::Wire(wire)))
+        let piece = Sample::new(ui.colors.wire(wire), is_chosen);
+        let tile = Tile::new(piece, Look::default()).on_press(change(Change::Wire(wire)));
+        // Below them there is nothing that could be covered.
+        tip(ui, tile, ui.say(wire_name(wire)), Side::Bottom)
     });
     ui.row(pieces).spacing(10.0).into()
 }

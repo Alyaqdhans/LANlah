@@ -185,14 +185,19 @@ impl Pace {
     /// Seconds since the previous picture. A picture can be prepared several
     /// times; only the first time counts.
     pub(crate) fn tick(&mut self, now: Instant) -> f32 {
+        self.tick_within(now, LONGEST_STEP)
+    }
+
+    /// The same for something that has to be over in time, even if a slow computer has to leave
+    /// pictures out: a step can take up to `longest`.
+    pub(crate) fn tick_within(&mut self, now: Instant, longest: f32) -> f32 {
         let before = self.0.replace(now);
         let since = before.map_or(FIRST_STEP, |before| {
             now.saturating_duration_since(before).as_secs_f32()
         });
-        let seconds = since.min(LONGEST_STEP);
         #[cfg(feature = "remote")]
-        let seconds = seconds / SLOWNESS.load(Ordering::Relaxed) as f32;
-        seconds
+        let since = since / SLOWNESS.load(Ordering::Relaxed) as f32;
+        since.min(longest)
     }
 
     /// Nothing moves. The time until something does will not count.
@@ -266,5 +271,7 @@ mod tests {
         let later = now + Duration::from_millis(10);
         assert!((pace.tick(later) - 0.01).abs() < 1e-6);
         assert_eq!(pace.tick(later + Duration::from_secs(9)), LONGEST_STEP);
+        let slow = later + Duration::from_secs(9) + Duration::from_millis(150);
+        assert!((pace.tick_within(slow, 0.2) - 0.15).abs() < 1e-6);
     }
 }

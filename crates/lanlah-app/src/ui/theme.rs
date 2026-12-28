@@ -11,10 +11,12 @@
 
 use iced::font::{Family, Weight};
 use iced::theme::Palette;
+use iced::time::Instant;
 use iced::{Color, Font, Theme, color};
 use lanlah_engine::settings::{Sheet, Wire};
 
 use super::markup::Shade;
+use super::motion::{self, Pace};
 
 /// Regular text.
 pub(crate) const SANS: Font = font("LANlah Sans", Weight::Normal);
@@ -62,8 +64,8 @@ pub(crate) mod size {
 /// Every colour of the interface.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Colors {
-    /// Whether this is a dark theme.
-    pub(crate) dark: bool,
+    /// How dark it is: 0 by day, 1 by night, and in between while one becomes the other.
+    night: f32,
     /// What everything is written on.
     pub(crate) sheet: Color,
     /// Menus and dialogs, which lie on the sheet.
@@ -109,7 +111,7 @@ impl Colors {
             wire_color(wire, dark)
         };
         Self {
-            dark,
+            night: if dark { 1.0 } else { 0.0 },
             sheet,
             raised: if dark {
                 mix(sheet, Color::WHITE, 0.065)
@@ -138,6 +140,44 @@ impl Colors {
         }
     }
 
+    /// What is on the way from these colours to others, at a share from 0 to 1.
+    #[must_use]
+    fn toward(&self, other: &Self, share: f32) -> Self {
+        let mix = |from: Color, to: Color| {
+            let a = from.a + (to.a - from.a) * share;
+            Color {
+                a,
+                ..mix(from, to, share)
+            }
+        };
+        Self {
+            night: self.night + (other.night - self.night) * share,
+            sheet: mix(self.sheet, other.sheet),
+            raised: mix(self.raised, other.raised),
+            hover: mix(self.hover, other.hover),
+            pressed: mix(self.pressed, other.pressed),
+            veil: mix(self.veil, other.veil),
+            ink: mix(self.ink, other.ink),
+            muted: mix(self.muted, other.muted),
+            faint: mix(self.faint, other.faint),
+            line: mix(self.line, other.line),
+            on_line: mix(self.on_line, other.on_line),
+            selection: mix(self.selection, other.selection),
+            good: mix(self.good, other.good),
+            bad: mix(self.bad, other.bad),
+        }
+    }
+
+    /// Whether this is a dark theme.
+    pub(crate) fn is_dark(&self) -> bool {
+        self.night >= 0.5
+    }
+
+    /// What the line would look like with another colour.
+    pub(crate) fn wire(&self, wire: Wire) -> Color {
+        mix(wire_color(wire, false), wire_color(wire, true), self.night)
+    }
+
     /// The colour of a piece of code, if it differs from that of the text.
     pub(crate) fn shade(&self, shade: Shade) -> Option<Color> {
         match shade {
@@ -153,7 +193,7 @@ impl Colors {
     /// iced's own theme, for the few widgets that are used as they come.
     pub(crate) fn theme(&self) -> Theme {
         Theme::custom(
-            if self.dark {
+            if self.is_dark() {
                 "LANlah dark"
             } else {
                 "LANlah light"
@@ -170,6 +210,74 @@ impl Colors {
     }
 }
 
+/// How long one set of colours takes to become another, in seconds.
+const FADE: f32 = 0.36;
+
+/// The colours of the interface, which change while one watches.
+#[derive(Clone, Debug)]
+pub(crate) struct Fade {
+    from: Colors,
+    to: Colors,
+    /// How far they have come, from 0 to 1.
+    share: f32,
+    pace: Pace,
+}
+
+impl Fade {
+    /// They are what they are.
+    pub(crate) const fn at(colors: Colors) -> Self {
+        Self {
+            from: colors,
+            to: colors,
+            share: 1.0,
+            pace: Pace::resting(),
+        }
+    }
+
+    /// Goes to other colours, from wherever it is by now.
+    pub(crate) fn aim(&mut self, colors: Colors) {
+        if colors == self.to {
+            return;
+        }
+        if !motion::is_allowed() {
+            *self = Self::at(colors);
+            return;
+        }
+        *self = Self {
+            from: self.colors(),
+            to: colors,
+            share: 0.0,
+            pace: Pace::resting(),
+        };
+    }
+
+    /// Goes on to the next picture.
+    pub(crate) fn go_on(&mut self, now: Instant) {
+        self.share = (self.share + self.pace.tick(now) / FADE).min(1.0);
+    }
+
+    /// Whether another picture is needed.
+    pub(crate) fn is_moving(&self) -> bool {
+        self.share < 1.0
+    }
+
+    /// What everything looks like right now.
+    pub(crate) fn colors(&self) -> Colors {
+        if !self.is_moving() {
+            return self.to;
+        }
+        // It begins and ends slowly.
+        let share = self.share * self.share * (3.0 - 2.0 * self.share);
+        self.from.toward(&self.to, share)
+    }
+
+    /// The colour of the line in the end. It takes its own time, see
+    /// [`super::switchboard::Switchboard`].
+    pub(crate) const fn line(&self) -> Color {
+        self.to.line
+    }
+}
+
 /// A sheet by day and by night.
 fn sheet_colors(sheet: Sheet) -> (Color, Color) {
     match sheet {
@@ -181,7 +289,7 @@ fn sheet_colors(sheet: Sheet) -> (Color, Color) {
 }
 
 /// A line on a dark or a light sheet.
-pub(crate) fn wire_color(wire: Wire, dark: bool) -> Color {
+fn wire_color(wire: Wire, dark: bool) -> Color {
     let (by_day, by_night) = match wire {
         Wire::Copper => (color!(0x9f4417), color!(0xe98b55)),
         Wire::Silver => (color!(0x1c2121), color!(0xe8e9e9)),
@@ -206,6 +314,8 @@ pub(crate) fn mix(base: Color, other: Color, amount: f32) -> Color {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     /// The contrast ratio of two opaque colours as defined by WCAG.
@@ -250,6 +360,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn colours_change_without_a_jump_whenever_somebody_changes_their_mind() {
+        let day = Colors::new(false, Sheet::Umber, Wire::Brass);
+        let night = Colors::new(true, Sheet::Verdigris, Wire::Copper);
+        let mut fade = Fade::at(day);
+        assert_eq!(fade.colors(), day);
+        let mut now = Instant::now();
+        let mut before = fade.colors();
+        fade.aim(night);
+        assert_eq!(fade.line(), night.line);
+        for picture in 0..60 {
+            if picture == 9 {
+                // Half way there, they want it to be day again.
+                fade.aim(day);
+            }
+            fade.go_on(now);
+            now += Duration::from_millis(16);
+            let after = fade.colors();
+            let step = (after.sheet.g - before.sheet.g).abs();
+            assert!(step < 0.08, "{picture}: {step}");
+            before = after;
+        }
+        assert!(!fade.is_moving());
+        assert_eq!(fade.colors(), day);
     }
 
     #[test]

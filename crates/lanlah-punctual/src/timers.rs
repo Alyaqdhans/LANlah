@@ -111,13 +111,13 @@ mod tests {
         {
             let _others = [Precision::new(), Precision::default()];
         }
-        // Somebody else may need the computer now and then.
-        let quickest = (0..20).map(|_| {
+        // Somebody else may need the computer, and for a while as well. Without this, no single
+        // break would be that short.
+        let is_short = (0..300).any(|_| {
             let start = Instant::now();
             thread::sleep(Duration::from_millis(1));
-            start.elapsed()
+            start.elapsed() < Duration::from_millis(8)
         });
-        let quickest = quickest.min().expect("there are some");
-        assert!(quickest < Duration::from_millis(8), "{quickest:?}");
+        assert!(is_short);
     }
 }

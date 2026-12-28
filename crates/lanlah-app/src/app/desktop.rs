@@ -20,6 +20,7 @@ use super::preferences::{self, Page};
 use super::{App, Message, SIZE, Tone, scale, voice};
 use crate::releases::Version;
 use crate::ui::i18n::{Counted, Phrase};
+use crate::ui::opening;
 use crate::ui::sign::{self, Mood, Paint};
 use crate::ui::theme::Colors;
 
@@ -323,7 +324,7 @@ impl App {
     /// What everything should look like that the system draws.
     fn shade(&self) -> Shade {
         Shade {
-            is_dark: self.ui.colors.dark,
+            is_dark: self.ui.colors.is_dark(),
             is_usual: self.settings.appearance.theme == Theme::System,
         }
     }
@@ -619,6 +620,21 @@ impl App {
         }
     }
 
+    /// The first window since the start has an entrance. Whoever comes back to it later has
+    /// something in mind.
+    pub(super) fn enter(&mut self) {
+        if self.desktop.has_window && opening::is_first() {
+            self.open_slowly();
+        }
+    }
+
+    /// Lets one line draw what comes next in the window, if the user likes that.
+    pub(super) fn open_slowly(&self) {
+        if self.settings.appearance.opening {
+            opening::announce();
+        }
+    }
+
     /// Brings the window to the front, and opens it if there is none. Some desktops only allow
     /// that with a token that they have given to somebody.
     pub(super) fn raise(&mut self, token: Token) -> Task<Message> {
@@ -636,6 +652,7 @@ impl App {
         let opened = opened.chain(show_token(id, token));
         self.window = id;
         self.desktop.has_window = true;
+        self.enter();
         self.is_focused = true;
         // It goes on where it was.
         let left = self.desktop.left.take();

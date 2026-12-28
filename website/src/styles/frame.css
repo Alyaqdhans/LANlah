@@ -128,6 +128,12 @@ lan-line path {
     stroke-width: var(--wire);
 }
 
+/* A dot does not lie on it, the line makes room for it. */
+lan-line circle {
+    fill: var(--ink);
+    stroke: var(--sheet);
+}
+
 /* This far it goes on, once somebody has read so far. */
 lan-line .rest {
     stroke: color-mix(in srgb, var(--ink) 24%, var(--sheet));

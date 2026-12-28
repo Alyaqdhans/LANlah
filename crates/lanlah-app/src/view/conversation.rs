@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use iced::widget::{Column, Space, Stack, container};
-use iced::{Bottom, Center, Color, Fill};
+use iced::{Bottom, Center, Color, Fill, Padding, Top};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Kind, Progress};
@@ -14,7 +14,7 @@ use super::{
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files};
 use crate::ui::block::Block;
-use crate::ui::controls::{Side, icon_button, raised, tip, word};
+use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::desk::Desk;
 use crate::ui::field::{Enter, Frame};
 use crate::ui::floating::Place;
@@ -23,6 +23,7 @@ use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
+use crate::ui::note::Note;
 use crate::ui::switchboard::{EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -74,8 +75,10 @@ pub(super) fn with_title<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> El
     let content = if app.shows_details {
         let details = details::view(app, chat);
         let scope = list::key(chat.info.id.as_bytes());
-        let page = container(details).padding(app.ui.pad(12.0, 0.0, FOOT + 8.0, 10.0));
-        List::page(&app.ui, scope, page).into()
+        let page = container(details).padding(app.ui.pad(12.0, 0.0, 12.0, 10.0));
+        // It ends above the line, instead of going on below it.
+        let list = List::page(&app.ui, scope, page);
+        container(list).padding(Padding::ZERO.bottom(FOOT)).into()
     } else {
         page(app, chat, socket)
     };
@@ -161,14 +164,6 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     if is_target(app, chat) {
         let veil = container(Space::new().width(Fill).height(Fill));
         layers.push(veil.style(filled(ui.colors.veil)).into());
-        return Stack::with_children(layers).width(Fill).height(Fill).into();
-    }
-    if chat.is_loaded
-        && chat.preview.is_none()
-        && chat.sight.is_some()
-        && (chat.has_newer || !chat.sees_end())
-    {
-        layers.push(way_down(app, chat));
     }
     Stack::with_children(layers).width(Fill).height(Fill).into()
 }
@@ -266,10 +261,15 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         .into()
 }
 
-/// Leads back to the newest message.
-fn way_down<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
+/// Leads back to the newest message, unless it is in sight. It hangs below the end of the line,
+/// where it covers nothing.
+fn way_down<'a>(app: &'a App, chat: &Chat) -> Option<Element<'a, Message>> {
     let ui = &app.ui;
     let colors = &ui.colors;
+    let is_somewhere = chat.is_loaded && chat.preview.is_none() && chat.sight.is_some();
+    if !is_somewhere || (!chat.has_newer && chat.sees_end()) {
+        return None;
+    }
     // Until the user has reached the end, everything since they left off counts.
     let missed = if chat.info.unread > 0 {
         chat.missed.max(chat.news(app.me))
@@ -284,26 +284,20 @@ fn way_down<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     };
     let content = ui
         .row([
-            Line::new(label).font(MEDIUM).into(),
-            icons::ARROW_DOWN.inherit(17.0).into(),
+            Line::new(label).size(size::SMALL).font(MEDIUM).into(),
+            icons::ARROW_DOWN.inherit(15.0).into(),
         ])
-        .spacing(9.0);
+        .spacing(7.0);
     let look = Look {
         text: Some(if has_news { colors.line } else { colors.ink }),
         ..Look::row(colors)
     };
     let tile = Tile::new(content, look)
-        .height(40.0)
-        .padding([0.0, 16.0])
+        .height(BELOW)
+        .padding([0.0, 12.0])
         .centered()
         .on_press(Message::Talk(Talk::GoToNewest));
-    container(raised(ui, tile))
-        .width(Fill)
-        .height(Fill)
-        .align_x(ui.end())
-        .align_y(Bottom)
-        .padding(ui.pad(0.0, EDGE, 10.0, 0.0))
-        .into()
+    Some(Note::hanging(tile).into())
 }
 
 // --- What comes next ----------------------------------------------------------
@@ -353,7 +347,8 @@ fn progress(app: &App, progress: &Progress) -> String {
     format!("{count}{} {from}", ui.lang.pick(",", "،"))
 }
 
-/// Who is writing, or why nobody answers. Below the line.
+/// Who is writing, or why nobody answers, and the way back to the newest message. Below the
+/// line.
 fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
     let writers = chat.writers();
@@ -390,11 +385,14 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     } else {
         line.into()
     };
-    container(line)
-        .align_x(ui.start())
+    let line = container(line).align_x(ui.start()).width(Fill);
+    let line = line.padding(ui.pad(8.0, 12.0, 0.0, INDENT));
+    let way_down = way_down(app, chat).unwrap_or_else(|| Space::new().into());
+    let row = ui.row([line.into(), way_down]).align_y(Top);
+    container(row)
         .width(Fill)
         .height(BELOW)
-        .padding(ui.pad(8.0, EDGE, 0.0, INDENT))
+        .padding(ui.pad(0.0, EDGE - 12.0, 0.0, 0.0))
         .into()
 }
 
@@ -443,6 +441,7 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         ui.rtl(),
         &ui.colors,
     )
+    .key(list::key(id.as_bytes()))
     .note(notes(app, chat))
     .controls(controls(app, chat, has_controls || is_large), has_controls)
     .large(preview.map(|preview| result(ui, preview)), BELOW)

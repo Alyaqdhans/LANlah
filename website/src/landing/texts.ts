@@ -18,6 +18,8 @@ interface Texts {
     headline: string;
     lead: string;
     facts: string[];
+    /** The film next to the headline. The first of these people is whoever looks at it. */
+    scene: { label: string; people: string[]; parts: [string, string, string, string] };
     parts: Record<Part, { name: string; hint: string; headline: string; text: string[] }>;
     pictures: Record<'chat' | 'show' | 'writing' | 'file-details' | 'chain', string>;
     captions: Record<'show' | 'file-details' | 'chain', string>;
@@ -71,6 +73,11 @@ const en: Texts = {
     headline: 'One line between you and everyone on your network.',
     lead: 'Voices, screens, files and chat go straight from one computer to the other. No server, no account, no internet needed.',
     facts: ['Free and open source', 'Windows, macOS and Linux', 'English and Arabic'],
+    scene: {
+        label: 'Five people stand on one line. Whatever they say, show, send and write runs along it, from one to the other.',
+        people: ['You', 'Maya', 'Salim', 'Omar', 'Noura'],
+        parts: ['Voices', 'Screens', 'Files', 'Chat'],
+    },
     parts: {
         talk: {
             name: 'Talk',
@@ -162,7 +169,7 @@ const en: Texts = {
         {
             value: '68',
             unit: 'ms',
-            text: 'from one microphone to the other speaker, with four people and two screens in the same network. Removing every noise adds 50.',
+            text: 'from one microphone to the other speaker, with four people and two screens in the same network. Removing every noise adds 50 ms.',
         },
         {
             value: '21',
@@ -213,7 +220,7 @@ const en: Texts = {
             text: 'TLS 1.3, with a key exchange that is meant to resist quantum computers.',
         },
     ],
-    compare: 'Next to other ways to talk',
+    compare: 'Compared with other ways to talk',
     download: {
         systems: {
             windows: { name: 'Windows', needs: '10 and 11' },
@@ -258,6 +265,11 @@ const ar: Texts = {
     headline: 'خط واحد بينك وبين كل من على شبكتك.',
     lead: 'تنتقل الأصوات والشاشات والملفات والرسائل مباشرة من جهاز إلى جهاز. بلا خادم ولا حساب، ولا حاجة إلى الإنترنت.',
     facts: ['مجاني ومفتوح المصدر', 'Windows وmacOS وLinux', 'بالعربية والإنجليزية'],
+    scene: {
+        label: 'خمسة أشخاص يقفون على خط واحد، وعليه يسير كل ما يقولونه ويعرضونه ويرسلونه ويكتبونه من واحد إلى الآخر.',
+        people: ['أنت', 'مايا', 'سالم', 'عمر', 'نورة'],
+        parts: ['أصوات', 'شاشات', 'ملفات', 'رسائل'],
+    },
     parts: {
         talk: {
             name: 'تحدّثوا',
@@ -343,7 +355,7 @@ const ar: Texts = {
         {
             value: '68',
             unit: 'مللي ثانية',
-            text: 'من الميكروفون إلى السماعة، مع أربعة أشخاص وشاشتين في الشبكة نفسها. وتضيف إزالة كل ضجيج 50.',
+            text: 'من الميكروفون إلى السماعة، مع أربعة أشخاص وشاشتين في الشبكة نفسها. وتضيف إزالة كل ضجيج 50 مللي ثانية.',
         },
         {
             value: '21',

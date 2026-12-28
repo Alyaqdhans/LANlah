@@ -1964,7 +1964,7 @@ dependencies = [
  "color_quant",
  "gif",
  "image-webp",
- "moxcms",
+ "moxcms 0.8.2",
  "num-traits",
  "png",
  "qoi",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-app"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2274,7 +2274,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-audio"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-desktop"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -2334,7 +2334,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-engine"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "bytes",
  "directories",
@@ -2365,7 +2365,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-files"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "bytes",
  "lanlah-punctual",
@@ -2382,14 +2382,14 @@ dependencies = [
 
 [[package]]
 name = "lanlah-hush"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "realfft",
 ]
 
 [[package]]
 name = "lanlah-keys"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "futures-util",
  "serde",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-net"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "bytes",
  "if-addrs",
@@ -2424,14 +2424,14 @@ dependencies = [
 
 [[package]]
 name = "lanlah-pictures"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "avif-parse",
  "fast_image_resize",
  "image",
  "jxl-image-rs-integration",
  "lanlah-shield",
- "moxcms",
+ "moxcms 0.9.3",
  "proptest",
  "rav1d",
  "tempfile",
@@ -2444,7 +2444,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-punctual"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "libc",
  "tokio",
@@ -2455,11 +2455,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-seal"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aws-lc-rs",
  "data-encoding",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "proptest",
  "scrypt",
  "thiserror 2.0.24",
@@ -2468,11 +2468,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-shield"
-version = "0.7.0"
+version = "0.7.1"
 
 [[package]]
 name = "lanlah-store"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "lanlah-wire",
  "postcard",
@@ -2487,7 +2487,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-video"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2519,7 +2519,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-wire"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aws-lc-rs",
  "blake3",
@@ -2791,6 +2791,16 @@ name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
+dependencies = [
+ "num-traits",
+ "pxfm",
+]
+
+[[package]]
+name = "moxcms"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f3bde630df94effd8757e7c27b9d9871141a5f79f1b39727c7ace2e47c5a0bf"
 dependencies = [
  "num-traits",
  "pxfm",
@@ -4234,9 +4244,9 @@ dependencies = [
 
 [[package]]
 name = "rtrb"
-version = "0.3.6"
+version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "342e1478a6e1c839e7405033eabfdc954d4d5dabd39f34e83420a43a95acfb04"
+checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
 
 [[package]]
 name = "rusqlite"

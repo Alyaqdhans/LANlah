@@ -1,0 +1,295 @@
+//! Short notes, which come out of a line and go back into it.
+//!
+//! What has happened stands on a line of its own, which is good or bad news. A word about
+//! what can be done hangs below the large one.
+
+use std::cell::RefCell;
+
+use iced::advanced::layout::{Layout, Limits, Node};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
+
+use super::Element;
+use super::ghosts;
+use super::motion::{GLIDE, Pace, Spring, UNROLL};
+use super::wire::WIDTH;
+use crate::render::{Afterimage, Renderer};
+
+/// How much of the time belongs to the line, before the note comes out of it.
+const FIRST: f32 = 0.3;
+
+/// Content on a line of its own, or below another one.
+pub(crate) struct Note<'a, Message> {
+    content: Element<'a, Message>,
+    /// What is behind it, and its line.
+    own: Option<(Color, Color)>,
+    rtl: bool,
+}
+
+impl<'a, Message> Note<'a, Message> {
+    /// `rtl` is the direction of the interface.
+    pub(crate) fn new(
+        content: impl Into<Element<'a, Message>>,
+        fill: Color,
+        line: Color,
+        rtl: bool,
+    ) -> Self {
+        Self {
+            content: content.into(),
+            own: Some((fill, line)),
+            rtl,
+        }
+    }
+
+    /// Hangs below a line that is there already.
+    pub(crate) fn hanging(content: impl Into<Element<'a, Message>>) -> Self {
+        Self {
+            content: content.into(),
+            own: None,
+            rtl: false,
+        }
+    }
+
+    /// How high its own line is.
+    const fn line_height(&self) -> f32 {
+        if self.own.is_some() { WIDTH } else { 0.0 }
+    }
+}
+
+struct State {
+    /// How much of it is there.
+    share: Spring,
+    /// Where it was the last time, and how far it still is from where it belongs.
+    y: Option<f32>,
+    lift: Spring,
+    pace: Pace,
+    /// What it looked like the last time.
+    seen: RefCell<Option<(Sheet, Afterimage)>>,
+}
+
+impl Drop for State {
+    fn drop(&mut self) {
+        if let Some((sheet, image)) = self.seen.take() {
+            ghosts::leave(self.share.value(), move |renderer, viewport, share| {
+                sheet.draw(renderer, viewport, share, |renderer, clip| {
+                    renderer.recall(&image, clip);
+                });
+            });
+        }
+    }
+}
+
+/// The note without what it says.
+#[derive(Clone, Copy, Debug)]
+struct Sheet {
+    area: Rectangle,
+    own: Option<(Color, Color)>,
+    rtl: bool,
+}
+
+impl Sheet {
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        viewport: &Rectangle,
+        share: f32,
+        content: impl FnOnce(&mut Renderer, &Rectangle),
+    ) {
+        let Some((fill, line_color)) = self.own else {
+            // It comes down from above.
+            let shift = Vector::new(0.0, (self.area.height * (share - 1.0)).round());
+            if let Some(clip) = self.area.intersection(viewport) {
+                renderer.with_layer(clip, |renderer| {
+                    renderer.with_translation(shift, |renderer| {
+                        content(renderer, &(clip - shift));
+                    });
+                });
+            }
+            return;
+        };
+        // First there is a line, and then something comes out of it.
+        let width = self.area.width * (share / FIRST).clamp(0.0, 1.0);
+        let out = ((share - FIRST) / (1.0 - FIRST)).clamp(0.0, 1.0);
+        let bottom = self.area.y + self.area.height;
+        let line = renderer::Quad {
+            bounds: Rectangle {
+                x: if self.rtl {
+                    self.area.x
+                } else {
+                    self.area.x + self.area.width - width
+                },
+                y: bottom - WIDTH,
+                width,
+                height: WIDTH,
+            },
+            ..renderer::Quad::default()
+        };
+        renderer.fill_quad(line, line_color);
+        let above = Rectangle {
+            height: self.area.height - WIDTH,
+            ..self.area
+        };
+        let shift = Vector::new(0.0, (above.height * (1.0 - out)).round());
+        let Some(clip) = above.intersection(viewport).filter(|_| out > 0.0) else {
+            return;
+        };
+        renderer.with_layer(clip, |renderer| {
+            renderer.with_translation(shift, |renderer| {
+                let sheet = renderer::Quad {
+                    bounds: above,
+                    ..renderer::Quad::default()
+                };
+                renderer.fill_quad(sheet, fill);
+                content(renderer, &(clip - shift));
+            });
+        });
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        let mut share = Spring::at(0.0, UNROLL);
+        share.aim(1.0);
+        tree::State::new(State {
+            share,
+            y: None,
+            lift: Spring::at(0.0, GLIDE),
+            pace: Pace::default(),
+            seen: RefCell::default(),
+        })
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+        let content = self.content.as_widget_mut();
+        let node = content.layout(&mut tree.children[0], renderer, &limits.loose());
+        let size = node.size() + Size::new(0.0, self.line_height());
+        Node::with_children(size, vec![node.move_to(Point::ORIGIN)])
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        let content = self.content.as_widget_mut();
+        content.operate(&mut tree.children[0], layout.child(0), renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout.child(0),
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return;
+        };
+        let state = tree.state.downcast_mut::<State>();
+        // When another one comes or goes, it makes room.
+        let y = layout.bounds().y;
+        if let Some(before) = state.y.replace(y)
+            && (before - y).abs() > 0.5
+        {
+            state.lift.displace(before - y);
+        }
+        if state.share.is_moving() || state.lift.is_moving() {
+            let seconds = state.pace.tick(*now);
+            state.share.step(seconds);
+            state.lift.step(seconds);
+            shell.request_redraw();
+        } else {
+            state.pace.rest();
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let content = self.content.as_widget();
+        let layout = layout.child(0);
+        content.mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_ref::<State>();
+        let sheet = Sheet {
+            area: layout.bounds(),
+            own: self.own,
+            rtl: self.rtl,
+        };
+        let lift = Vector::new(0.0, state.lift.value().round());
+        let viewport = *viewport - lift;
+        let mut image = Afterimage::default();
+        renderer.with_translation(lift, |renderer| {
+            let share = state.share.value();
+            sheet.draw(renderer, &viewport, share, |renderer, clip| {
+                image = renderer.remember(|renderer| {
+                    self.content.as_widget().draw(
+                        &tree.children[0],
+                        renderer,
+                        theme,
+                        style,
+                        layout.child(0),
+                        cursor,
+                        clip,
+                    );
+                });
+            });
+        });
+        state.seen.replace(Some((sheet, image)));
+    }
+}
+
+impl<'a, Message: 'a> From<Note<'a, Message>> for Element<'a, Message> {
+    fn from(note: Note<'a, Message>) -> Self {
+        Self::new(note)
+    }
+}

@@ -889,6 +889,9 @@ phrases! {
     WireRose: "Rose", "ورد";
     Motion: "Movement", "الحركة";
     MotionHint: "When off, everything arrives at once", "عند الإيقاف يصل كل شيء فورًا";
+    Opening: "Opening", "الافتتاح";
+    OpeningHint: "When LANlah starts, one line draws the window",
+        "حين يبدأ LANlah يرسم خط واحد النافذة كلها";
     Language: "Language", "اللغة";
     LanguageSystem: "System", "النظام";
     Size: "Size", "الحجم";

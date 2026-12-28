@@ -22,6 +22,8 @@ const en = {
     results: 'Results:',
     copy: 'Copy',
     copied: 'Copied',
+    stop: 'Stop the movement',
+    film: 'What happens on the line',
 };
 
 const ar: typeof en = {
@@ -39,6 +41,8 @@ const ar: typeof en = {
     results: 'عدد النتائج:',
     copy: 'نسخ',
     copied: 'نُسخ',
+    stop: 'أوقف الحركة',
+    film: 'ما يحدث على الخط',
 };
 
 export const words = { en, ar };

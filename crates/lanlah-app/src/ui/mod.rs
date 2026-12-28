@@ -15,6 +15,7 @@ pub(crate) mod crowd;
 pub(crate) mod desk;
 pub(crate) mod easel;
 pub(crate) mod emoji;
+pub(crate) mod farewell;
 pub(crate) mod field;
 pub(crate) mod film;
 pub(crate) mod floating;
@@ -22,6 +23,7 @@ pub(crate) mod flow;
 pub(crate) mod fonts;
 pub(crate) mod format;
 pub(crate) mod gallery;
+pub(crate) mod ghosts;
 pub(crate) mod grid;
 pub(crate) mod hook;
 pub(crate) mod i18n;
@@ -35,6 +37,8 @@ pub(crate) mod logo;
 pub(crate) mod loudness;
 pub(crate) mod markup;
 pub(crate) mod motion;
+pub(crate) mod note;
+pub(crate) mod opening;
 pub(crate) mod pair;
 pub(crate) mod parts;
 pub(crate) mod passage;
@@ -44,6 +48,7 @@ pub(crate) mod prose;
 pub(crate) mod rack;
 pub(crate) mod row;
 pub(crate) mod rows;
+pub(crate) mod sample;
 pub(crate) mod screens;
 pub(crate) mod shaped;
 pub(crate) mod showcase;
@@ -81,6 +86,8 @@ pub(crate) type Element<'a, Message> = iced::Element<'a, Message, iced::Theme, R
 #[derive(Clone, Debug)]
 pub(crate) struct Ui {
     pub(crate) colors: Colors,
+    /// The colour of the line itself. It changes later than everything else, from below.
+    pub(crate) wire: Color,
     pub(crate) lang: Lang,
     /// How times are written.
     pub(crate) clock: Clock,

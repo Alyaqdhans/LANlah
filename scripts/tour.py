@@ -115,12 +115,17 @@ def tour(walk, texts):
     """Every screen once."""
     walk.wait(1200)
     walk.size(walk.width, walk.height)
+    # The line draws the window now. A slow computer takes its time for that, but a key ends it.
+    walk.key("Escape")
+    walk.wait()
     walk.picture("welcome")
     # The suggested name is selected, so typing replaces it.
     walk.type(texts["name"])
     walk.key("Enter")
     # Until everybody has been found.
     walk.wait(4500)
+    walk.key("Escape")
+    walk.wait(700)
     walk.picture("home")
 
     walk.click(140, 110)
@@ -502,10 +507,11 @@ def arguments(description):
     return parser
 
 
-def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=0):
+def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=0, scale=100,
+       opening=False):
     """Takes a walk. The others leave after a while if told to, and only so many megabits
-    per second leave the application. Returns what it wrote, how it ended and how long it
-    took."""
+    per second leave the application. Everything can be larger, in percent, and the line can
+    draw the window at the start. Returns what it wrote, how it ended and how long it took."""
     pictures = options.pictures.resolve()
     pictures.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="lanlah-tour-"))
@@ -518,6 +524,7 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=
         (data / "settings.toml").write_text("\n".join([
             "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
             "[appearance]", f'language = "{language}"', f'theme = "{theme}"',
+            f"opening = {str(opening).lower()}", f"scale = {scale}",
             "[network]", ignored, f"upload = {upload}", options.settings, ""]), "utf-8")
         started = time.monotonic()
         command = [options.lanlah.resolve(), "--data", data]
@@ -548,7 +555,7 @@ def main():
     tour(walk, TEXTS[options.language])
     # That is not enough to send a show to four people, so they have to help.
     log, application, took = go(walk, options, options.language, options.theme, has_name=False,
-                                upload=10)
+                                upload=10, opening=True)
 
     problems = []
     if application.returncode != 0:

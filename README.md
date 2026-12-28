@@ -180,7 +180,7 @@ Next come [plugins, roles in groups, and a place to share what you have made](ht
 
 ## What it looks like
 
-In Arabic, خط (*khatt*) means both line and lettering. The window is made of those two and nothing else: letters, and one line that runs from the person you talk to down to where you write. The line is whole while you are connected, it is cut when somebody leaves, and it swings below whoever is heard. [Why it looks like this](docs/design.md).
+In Arabic, خط (*khatt*) means both line and lettering. The window is made of those two and nothing else: letters, and one line that runs from the person you talk to down to where you write. The line is whole while you are connected, it is cut when somebody leaves, and it swings below whoever is heard. When LANlah starts, it draws the window. [Why it looks like this](docs/design.md).
 
 ![Four people talk to each other, and the line swings below the one who is heard](docs/pictures/voice.png)
 
@@ -584,7 +584,7 @@ Files pay little for that: in the third situation, they arrive with 67 Mbit/s in
 | Page | What is there |
 |---|---|
 | **You** | Name, a line about you, your ID, the way to another computer |
-| **Look** | Language, light or dark, paper, colour of the line, size, space between messages, clock, movement |
+| **Look** | Language, light or dark, paper, colour of the line, size, space between messages, clock, movement, and whether the line draws the window at the start |
 | **Chat** | What Enter does, read receipts, whether others see that you write, the controls for formatting |
 | **Notifications** | What you are told about, how much they show, sound |
 | **Files** | What comes without asking, room for small and for large files, from which size on a file is large, folder for downloads, limits for the speed, whether details are open |
@@ -708,7 +708,8 @@ Before a version is published, every package is built, installed, started and re
 | [0.4.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.4.0) | Groups whose messages form a chain that nobody can change. Catching up with progress, a history that does not grow for ever, votes on the rules of a group | Released |
 | [0.5.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.5.0) | Files and folders of any size, from several people at once, with all details for whoever wants them. Pictures in the chat. Limits, so that no disk is ever full. Clocks that are wrong are noticed | Released |
 | [0.6.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.6.0) | Everything goes on without the window, with notifications, an icon and keys that work everywhere. Every noise around a voice is gone, and weak connections get a lighter one. The details of everything for whoever wants them. Taking everything along to another computer | Released |
-| [0.7.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.0) | More people at once: viewers pass a show on to each other, calm scenes take a tenth, and weak connections get a show that flows. Single files of a folder, a website, and removing LANlah with everything it keeps. It opens at once | **Released, the latest** |
+| [0.7.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.0) | More people at once: viewers pass a show on to each other, calm scenes take a tenth, and weak connections get a show that flows. Single files of a folder, a website, and removing LANlah with everything it keeps. It opens at once | Released |
+| [0.7.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.1) | Movement: one line draws the window when LANlah starts, colours change while one watches, and whatever closes goes somewhere. Nothing covers what one reads | **Released, the latest** |
 | [0.8.0](https://github.com/Alyaqdhans/LANlah/milestone/10) | Your own: plugins that add or change what you want, roles that say who may do what in a group, and a place to share plugins | Planned |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) tracks every single step, and [the changes](CHANGELOG.md) list what is new in each version.

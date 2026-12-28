@@ -14,10 +14,14 @@ use crate::render::Renderer;
 
 /// How much wider than a letter the part of the line is that swings below it.
 const ROOM: f32 = 9.0;
-/// The narrowest place for a person.
-const NARROWEST: f32 = 58.0;
+/// The narrowest place for a person next to whatever stands at the end.
+const NARROW: f32 = 58.0;
+/// The narrowest one of all, for a crowd.
+const NARROWEST: f32 = 30.0;
 /// The widest one.
 const WIDEST: f32 = 150.0;
+/// Room between two rows.
+const APART: f32 = 4.0;
 
 /// Somebody on the line.
 pub(crate) struct Speaker<'a, Message> {
@@ -32,7 +36,17 @@ pub(crate) struct Speaker<'a, Message> {
     pub(crate) tune: Option<Tune>,
 }
 
-/// A row of people, and something at the end of it.
+/// How much room everybody has, and whether there is any left next to them for something of
+/// this width.
+fn share(count: usize, end: f32, width: f32) -> (f32, bool) {
+    let count = count.max(1) as f32;
+    let is_beside = count * NARROW + end <= width;
+    let room = if is_beside { width - end } else { width };
+    ((room / count).clamp(NARROWEST, WIDEST), is_beside)
+}
+
+/// A row of people, and something at the end of it. If there is no room for that next to
+/// them, it gets a row of its own.
 pub(crate) struct Stage<'a, Message> {
     /// Everybody, and last what stands at the end.
     items: Vec<Element<'a, Message>>,
@@ -104,8 +118,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
         let loose = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         let end = end.as_widget_mut().layout(end_tree, renderer, &loose);
         let end_size = end.size();
-        let room = (width - end_size.width) / people.len().max(1) as f32;
-        let cell = room.clamp(NARROWEST, WIDEST);
+        let (cell, is_beside) = share(people.len(), end_size.width, width);
         let mut height = self.stand + WIDTH;
         let mut nodes = Vec::with_capacity(people.len() + 1);
         for (position, (person, tree)) in people.iter_mut().zip(trees).enumerate() {
@@ -115,9 +128,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
             let x = place(position as f32 * cell, node.size().width, width, self.rtl);
             nodes.push(node.move_to(Point::new(x, 0.0)));
         }
-        // What stands at the end stands on the line as well.
+        // What stands at the end stands on the line as well, if it can.
         let x = place(width - end_size.width, end_size.width, width, self.rtl);
-        let y = self.stand + WIDTH / 2.0 - end_size.height;
+        let y = if is_beside {
+            self.stand + WIDTH / 2.0 - end_size.height
+        } else {
+            height + APART
+        };
+        if !is_beside {
+            height = y + end_size.height;
+        }
         nodes.push(end.move_to(Point::new(x, y)));
         layout::Node::with_children(Size::new(width, height), nodes)
     }
@@ -254,6 +274,25 @@ impl<'a, Message: 'a> From<Stage<'a, Message>> for Element<'a, Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_covers_anybody() {
+        for width in [330.0, 460.0, 700.0] {
+            for end in [0.0, 90.0, 190.0] {
+                for count in 1..=11 {
+                    let (cell, is_beside) = share(count, end, width);
+                    let all = cell * count as f32 + if is_beside { end } else { 0.0 };
+                    assert!(
+                        all <= width + 0.01,
+                        "{count} in {width} next to {end}: {all}"
+                    );
+                }
+            }
+        }
+        // There is no need for a second row if everybody has room in the first one.
+        assert_eq!(share(3, 90.0, 700.0), (150.0, true));
+        assert!(!share(4, 190.0, 330.0).1);
+    }
 
     #[test]
     fn people_stand_equally_far_apart_in_both_directions() {

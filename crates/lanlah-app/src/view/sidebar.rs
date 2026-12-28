@@ -23,6 +23,7 @@ use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
+use crate::ui::opening::{Emerge, Way};
 use crate::ui::switchboard::{Contact, Socket};
 use crate::ui::theme::{DISPLAY, LOUD, NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -61,11 +62,15 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
         .glides()
         .keep(head)
         .plug(plug, socket);
-    Column::new()
+    let others = Column::new()
         .push(top(app))
         .push(list)
+        .width(Fill)
+        .height(Fill);
+    Column::new()
+        .push(Emerge::new(Way::Near, others).kept())
         .push(voice::live(app))
-        .push(own_card(app))
+        .push(Emerge::new(Way::Begins, own_card(app)))
         .width(Fill)
         .height(Fill)
         .into()

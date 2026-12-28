@@ -18,25 +18,70 @@ use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformati
 use iced_wgpu::{primitive, wgpu};
 use lanlah_engine::settings::{Adapter, Backend, Graphics};
 
+mod afterimage;
 #[cfg(windows)]
 mod direct3d;
 mod sight;
 mod stage;
 mod turns;
 
+pub(crate) use afterimage::Afterimage;
 pub(crate) use turns::{Calls, begin, next_picture};
 
+use self::afterimage::Stroke;
 use self::sight::Sight;
 use self::stage::Stage;
 use crate::logging::uptime;
 
 /// iced's renderer on an adapter of our choice, for a single window.
-pub(crate) struct Renderer(iced_wgpu::Renderer, Sight);
+pub(crate) struct Renderer {
+    inner: iced_wgpu::Renderer,
+    sight: Sight,
+    /// What has been drawn, while somebody wants to remember it.
+    strokes: Option<Vec<Stroke>>,
+    /// What has been opened, and has nothing in it so far.
+    ///
+    /// iced 0.14 puts layers together that are cut off at the same edges. It can put one into
+    /// an empty layer below it that has other edges, and then half of it is missing. So it does
+    /// not hear of any layer before there is something to draw in it.
+    opened: Vec<Opened>,
+}
+
+/// Something that everything drawn in it depends on.
+#[derive(Clone, Copy)]
+enum Opened {
+    Layer(Rectangle),
+    Transformation(Transformation),
+}
 
 impl Renderer {
+    const fn of(inner: iced_wgpu::Renderer, sight: Sight) -> Self {
+        Self {
+            inner,
+            sight,
+            strokes: None,
+            opened: Vec::new(),
+        }
+    }
+
+    /// iced's renderer, for something that is drawn now.
+    fn pen(&mut self) -> &mut iced_wgpu::Renderer {
+        use renderer::Renderer as _;
+
+        for opened in self.opened.drain(..) {
+            match opened {
+                Opened::Layer(bounds) => self.inner.start_layer(bounds),
+                Opened::Transformation(transformation) => {
+                    self.inner.start_transformation(transformation);
+                }
+            }
+        }
+        &mut self.inner
+    }
+
     /// Whether nobody can see the window that is drawn with this.
     pub(crate) fn is_hidden(&self) -> bool {
-        self.1.is_hidden()
+        self.sight.is_hidden()
     }
 }
 
@@ -331,7 +376,7 @@ impl compositor::Compositor for Compositor {
             self.settings.default_font,
             self.settings.default_text_size,
         );
-        Renderer(inner, Sight::of(self.window.take()))
+        Renderer::of(inner, Sight::of(self.window.take()))
     }
 
     fn create_surface<W: Window + Clone>(
@@ -399,7 +444,7 @@ impl compositor::Compositor for Compositor {
             Ok(())
         } else {
             iced_wgpu::window::compositor::present(
-                &mut renderer.0,
+                &mut renderer.inner,
                 surface,
                 viewport,
                 background_color,
@@ -419,7 +464,7 @@ impl compositor::Compositor for Compositor {
         viewport: &Viewport,
         background_color: Color,
     ) -> Vec<u8> {
-        renderer.0.screenshot(viewport, background_color)
+        renderer.inner.screenshot(viewport, background_color)
     }
 }
 
@@ -431,27 +476,39 @@ impl compositor::Default for Renderer {
 
 impl renderer::Renderer for Renderer {
     fn start_layer(&mut self, bounds: Rectangle) {
-        self.0.start_layer(bounds);
+        self.note(|| Some(Stroke::Layer(bounds)));
+        self.opened.push(Opened::Layer(bounds));
     }
 
     fn end_layer(&mut self) {
-        self.0.end_layer();
+        self.note(|| Some(Stroke::LayerEnd));
+        // Whatever is opened last is closed first, and nothing was drawn in it.
+        if self.opened.pop().is_none() {
+            self.inner.end_layer();
+        }
     }
 
     fn start_transformation(&mut self, transformation: Transformation) {
-        self.0.start_transformation(transformation);
+        self.note(|| Some(Stroke::Transformation(transformation)));
+        self.opened.push(Opened::Transformation(transformation));
     }
 
     fn end_transformation(&mut self) {
-        self.0.end_transformation();
+        self.note(|| Some(Stroke::TransformationEnd));
+        if self.opened.pop().is_none() {
+            self.inner.end_transformation();
+        }
     }
 
     fn fill_quad(&mut self, quad: renderer::Quad, background: impl Into<Background>) {
-        self.0.fill_quad(quad, background);
+        let background = background.into();
+        self.note(|| Some(Stroke::Quad(quad, background)));
+        self.pen().fill_quad(quad, background);
     }
 
     fn reset(&mut self, new_bounds: Rectangle) {
-        self.0.reset(new_bounds);
+        self.opened.clear();
+        self.inner.reset(new_bounds);
     }
 
     fn allocate_image(
@@ -459,7 +516,7 @@ impl renderer::Renderer for Renderer {
         handle: &image::Handle,
         callback: impl FnOnce(Result<image::Allocation, image::Error>) + Send + 'static,
     ) {
-        self.0.allocate_image(handle, callback);
+        self.inner.allocate_image(handle, callback);
     }
 }
 
@@ -478,11 +535,11 @@ impl text::Renderer for Renderer {
     const SCROLL_RIGHT_ICON: char = <iced_wgpu::Renderer as text::Renderer>::SCROLL_RIGHT_ICON;
 
     fn default_font(&self) -> Font {
-        self.0.default_font()
+        self.inner.default_font()
     }
 
     fn default_size(&self) -> Pixels {
-        self.0.default_size()
+        self.inner.default_size()
     }
 
     fn fill_paragraph(
@@ -492,7 +549,16 @@ impl text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
-        self.0.fill_paragraph(text, position, color, clip_bounds);
+        self.note(|| {
+            Some(Stroke::Paragraph(
+                text.clone(),
+                position,
+                color,
+                clip_bounds,
+            ))
+        });
+        self.pen()
+            .fill_paragraph(text, position, color, clip_bounds);
     }
 
     fn fill_editor(
@@ -502,7 +568,7 @@ impl text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
-        self.0.fill_editor(editor, position, color, clip_bounds);
+        self.pen().fill_editor(editor, position, color, clip_bounds);
     }
 
     fn fill_text(
@@ -512,29 +578,40 @@ impl text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
-        self.0.fill_text(text, position, color, clip_bounds);
+        self.note(|| {
+            Some(Stroke::Text(
+                Box::new(text.clone()),
+                position,
+                color,
+                clip_bounds,
+            ))
+        });
+        self.pen().fill_text(text, position, color, clip_bounds);
     }
 }
 
 impl raw::Renderer for Renderer {
     fn fill_raw(&mut self, raw: raw::Raw) {
-        self.0.fill_raw(raw);
+        self.note(|| Stroke::raw(&raw));
+        self.pen().fill_raw(raw);
     }
 }
 
 impl mesh::Renderer for Renderer {
     fn draw_mesh(&mut self, mesh: Mesh) {
-        self.0.draw_mesh(mesh);
+        self.note(|| Some(Stroke::Mesh(mesh.clone())));
+        self.pen().draw_mesh(mesh);
     }
 
     fn draw_mesh_cache(&mut self, cache: mesh::Cache) {
-        self.0.draw_mesh_cache(cache);
+        self.note(|| Some(Stroke::Meshes(cache.clone())));
+        self.pen().draw_mesh_cache(cache);
     }
 }
 
 impl primitive::Renderer for Renderer {
     fn draw_primitive(&mut self, bounds: Rectangle, primitive: impl primitive::Primitive) {
-        self.0.draw_primitive(bounds, primitive);
+        self.pen().draw_primitive(bounds, primitive);
     }
 }
 
@@ -546,11 +623,11 @@ impl renderer::Headless for Renderer {
     ) -> Option<Self> {
         type Inner = iced_wgpu::Renderer;
         let inner = <Inner as renderer::Headless>::new(default_font, default_text_size, backend);
-        inner.await.map(|inner| Self(inner, Sight::default()))
+        inner.await.map(|inner| Self::of(inner, Sight::default()))
     }
 
     fn name(&self) -> String {
-        renderer::Headless::name(&self.0)
+        renderer::Headless::name(&self.inner)
     }
 
     fn screenshot(
@@ -559,7 +636,7 @@ impl renderer::Headless for Renderer {
         scale_factor: f32,
         background_color: Color,
     ) -> Vec<u8> {
-        renderer::Headless::screenshot(&mut self.0, size, scale_factor, background_color)
+        renderer::Headless::screenshot(&mut self.inner, size, scale_factor, background_color)
     }
 }
 
@@ -576,9 +653,71 @@ pub(crate) fn my_turn() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Draws a small picture without a window, and returns the red, green and blue of its middle in
+/// every row. Nothing, if there is nothing here that can draw.
+#[cfg(test)]
+pub(crate) fn rows_of(size: u32, draw: impl FnOnce(&mut Renderer, Rectangle)) -> Vec<[u8; 3]> {
+    use iced::advanced::Renderer as _;
+    use iced::advanced::renderer::Headless;
+
+    let _turn = my_turn();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let opened = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), None);
+    let Some(mut renderer) = runtime.block_on(opened) else {
+        println!("nothing here can draw");
+        return Vec::new();
+    };
+    let all = Rectangle::with_size(Size::new(size as f32, size as f32));
+    renderer.reset(all);
+    draw(&mut renderer, all);
+    let picture = Size::new(size, size);
+    let pixels = Headless::screenshot(&mut renderer, picture, 1.0, Color::BLACK);
+    let (pixels, _) = pixels.as_chunks::<4>();
+    let rows = pixels.chunks_exact(size as usize);
+    rows.map(|row| row[size as usize / 2])
+        .map(|[red, green, blue, _]| [red, green, blue])
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use iced::advanced::Renderer as _;
+    use iced::advanced::renderer::Quad;
+
     use super::*;
+
+    #[test]
+    fn an_empty_layer_cuts_nothing_off() {
+        let rows = rows_of(8, |renderer, all| {
+            let row = |y: f32| Quad {
+                bounds: Rectangle {
+                    y,
+                    height: 1.0,
+                    ..all
+                },
+                ..Quad::default()
+            };
+            renderer.fill_quad(row(0.0), Color::WHITE);
+            let upper = Rectangle { height: 4.0, ..all };
+            renderer.with_layer(upper, |_| {});
+            renderer.with_layer(all, |renderer| {
+                renderer.with_translation([0.0, 1.0].into(), |_| {});
+                renderer.with_layer(upper, |renderer| {
+                    renderer.fill_quad(row(2.0), Color::WHITE);
+                    renderer.fill_quad(row(5.0), Color::WHITE);
+                });
+                renderer.fill_quad(row(6.0), Color::WHITE);
+            });
+        });
+        if rows.is_empty() {
+            return;
+        }
+        let is_white: Vec<bool> = rows.iter().map(|color| color[0] > 200).collect();
+        let expected: Vec<bool> = (0..8).map(|y| [0, 2, 6].contains(&y)).collect();
+        assert_eq!(is_white, expected);
+    }
 
     fn adapter(name: &str, vendor: u32, device: u32) -> Adapter {
         Adapter {

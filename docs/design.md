@@ -101,9 +101,16 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 
 | Moves | Tells |
 |---|---|
+| When LANlah starts, one line draws the window, and everything comes out of it | what all of it hangs on, and that it begins with you |
+| The first page sinks into its line once it has a name, and the line runs off | that you are on the line now |
 | The line glides to the new row | whom you talk to now |
+| Whoever comes steps onto the line, and the others make room | who is there now |
+| Colours fade into other ones, and a moment later the new one climbs up the line | that it is still the same window |
 | Rows glide to their new places | where something went |
-| A block is unrolled by the line, like a blind | what it belongs to |
+| A menu or dialog is unrolled by the line, like a blind, and rolled up again | what it belongs to, and where it has gone |
+| A short note comes out of a line of its own, and goes back into it. Others make room | that something has happened, and that it is over |
+| The place to write at grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
+| The way back to the newest message comes down from the end of the line | that there is something further below |
 | The send button swells out of the line and sinks back | whether there is something to send |
 | The conversation moves up | something new has arrived below |
 | The wheel pushes the list, and its end gives way | there is more, or there is not |
@@ -114,7 +121,11 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | A picture comes out of its colours | that all of it is here now |
 | A screen is let down, follows the hand on its rod, and is rolled up | that somebody shows something, and who decides how large it is |
 
-What never moves: anything when a screen opens, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.
+The window is only drawn like that when LANlah starts, takes a second and a half for it, and never makes anybody wait: everything has its place from the first picture and works there, and a key or a press ends it. It has a switch of its own.
+
+What never moves: anything when a screen opens later on, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.
+
+**Nothing appears or vanishes out of nowhere,** and nothing lies on top of something that somebody reads. What closes is gone at once for the application, so nobody waits for it. Only its last picture is still there for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
 
 ## Rules for new screens
 

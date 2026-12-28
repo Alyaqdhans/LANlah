@@ -32,29 +32,30 @@ mod welcome;
 
 pub(crate) use post::describe;
 
-use iced::widget::{Column, Space, Stack, container, opaque};
-use iced::{Color, Fill, Shrink, window};
+use iced::widget::{Column, Space, Stack, container, keyed, opaque};
+use iced::{Color, Fill, window};
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
 use crate::app::chat::Chat;
 use crate::app::{App, FieldName, Menu, Message, Tone};
-use crate::ui::controls::raised;
 use crate::ui::easel::Easel;
 use crate::ui::field::Field;
 use crate::ui::floating::Place;
+use crate::ui::ghosts::Ghosts;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list;
+use crate::ui::note::Note;
+use crate::ui::opening::{Emerge, Thread, Way};
 use crate::ui::steer::Steer;
 use crate::ui::switchboard::{Connection, Contact, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::wire::WIDTH;
-use crate::ui::{Element, Ui, filled, icons};
+use crate::ui::{Element, Ui, icons};
 
 /// Below this width, the list and the page take turns.
 const NARROW: f32 = 680.0;
@@ -81,7 +82,7 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
         window,
         window == app.window,
     ));
-    Easel::new(content).into()
+    Easel::new(content, window == app.window).into()
 }
 
 /// Everything in the main window.
@@ -92,31 +93,31 @@ fn everything(app: &App) -> Element<'_, Message> {
     } else {
         main(app)
     };
-    let mut layers = vec![main];
-    if let Some(shown) = app.viewed() {
-        layers.push(opaque(picture::viewer(app, &shown)));
-    }
-    if let Some(form) = &app.form {
-        layers.push(settings::view(app, form));
-    }
-    if let Some(inside) = &app.inside {
-        layers.extend(inside::view(app, inside));
-    }
-    if !app.voice.voices.calls.is_empty() {
-        layers.push(voice::calls(app));
-    }
-    if let Some(dialog) = &app.dialog {
-        layers.push(dialogs::view(app, dialog));
-    }
-    if let Some((menu, place)) = &app.menu {
-        layers.push(menus::view(app, menu, *place));
-    }
-    if let Some(cinema) = show::filled_screen(app) {
-        layers = vec![cinema];
-    }
-    if !app.toasts.is_empty() {
-        layers.push(toasts(app));
-    }
+    // Each of them has its own place, also while it is not there. So none of them begins anew
+    // when another one comes or goes.
+    let viewed = app.viewed();
+    let calls = (!app.voice.voices.calls.is_empty()).then(|| voice::calls(app));
+    let inside = app.inside.as_ref();
+    let menu = app.menu.as_ref();
+    let layers = if let Some(cinema) = show::filled_screen(app) {
+        vec![Some(cinema), Some(toasts(app))]
+    } else {
+        vec![
+            Some(main),
+            viewed.map(|shown| opaque(picture::viewer(app, &shown))),
+            app.form.as_ref().map(|form| settings::view(app, form)),
+            inside.and_then(|inside| inside::view(app, inside)),
+            calls,
+            // Whatever has just gone lies below what has come instead.
+            Some(Ghosts.into()),
+            app.dialog.as_ref().map(|dialog| dialogs::view(app, dialog)),
+            menu.map(|(menu, place)| menus::view(app, menu, *place)),
+            Some(toasts(app)),
+        ]
+    };
+    let layers = layers
+        .into_iter()
+        .map(|layer| layer.unwrap_or_else(|| Space::new().into()));
 
     let colors = ui.colors;
     container(Stack::with_children(layers))
@@ -139,19 +140,22 @@ fn main(app: &App) -> Element<'_, Message> {
     let socket = Socket::default();
     if is_narrow(app) {
         let Some(chat) = app.current() else {
-            return sidebar::view(app, socket);
+            let line = Thread::passing(ui.colors.line, ui.rtl());
+            return Stack::with_children([sidebar::view(app, socket), line.into()]).into();
         };
         socket.set(Contact::Title(HEAD));
         let page = conversation::with_title(app, chat, socket.clone());
+        let page = Emerge::new(Way::Stands, page).into();
         let switchboard = Switchboard::new(ui, None, page, socket);
         return switchboard.connection(connection(app, chat)).into();
     }
     let list = sidebar::view(app, socket.clone());
     let Some(chat) = app.current() else {
-        let page = home::view(app, socket.clone());
+        let page = home::view(app, &socket);
         return Switchboard::new(ui, Some(list), page, socket).into();
     };
     let page = conversation::page(app, chat, socket.clone());
+    let page = Emerge::new(Way::Stands, page).into();
     Switchboard::new(ui, Some(list), page, socket)
         .connection(connection(app, chat))
         .into()
@@ -211,10 +215,13 @@ fn toasts(app: &App) -> Element<'_, Message> {
         let tile = Tile::new(content, Look::row(colors))
             .padding([12.0, 18.0])
             .on_press(press);
-        let line = container(Space::new().width(Fill).height(WIDTH)).style(filled(color));
-        raised(ui, Column::new().push(tile).push(line).width(Shrink)).into()
+        let note = Note::new(tile, colors.raised, color, ui.rtl());
+        (toast.id, note.into())
     });
-    container(Column::with_children(toasts).spacing(8.0).align_x(ui.end()))
+    let toasts = keyed::Column::with_children(toasts)
+        .spacing(8.0)
+        .align_items(ui.end().into());
+    container(toasts)
         .width(Fill)
         .height(Fill)
         .align_x(ui.end())

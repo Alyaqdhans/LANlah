@@ -2,7 +2,8 @@
 //!
 //! Controls unfold above the text for whoever wants them. For something long, the whole
 //! desk grows and pushes the conversation out of sight. What has been written is shown there
-//! the way others are going to see it.
+//! the way others are going to see it. Every other line makes it a little higher, and the
+//! conversation glides out of its way.
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -27,6 +28,8 @@ const APART: f32 = 28.0;
 const HEAD: f32 = 10.0;
 /// How much of the desk the text gets if the result is above it.
 const SHARE: f32 = 0.48;
+/// How long it takes to become one line higher, in seconds.
+const RISE: f32 = 0.16;
 
 /// The parts of a desk, in the order in which they are drawn.
 #[derive(Clone, Copy)]
@@ -48,6 +51,7 @@ pub(crate) struct Desk<'a, Message> {
     rtl: bool,
     sheet: Color,
     faint: Color,
+    key: u64,
 }
 
 impl<'a, Message: 'a> Desk<'a, Message> {
@@ -66,7 +70,14 @@ impl<'a, Message: 'a> Desk<'a, Message> {
             rtl,
             sheet: colors.sheet,
             faint: colors.faint,
+            key: 0,
         }
+    }
+
+    /// Says what it belongs to. It has its height at once when that is something else.
+    pub(crate) const fn key(mut self, key: u64) -> Self {
+        self.key = key;
+        self
     }
 
     /// Says something above everything else.
@@ -104,6 +115,10 @@ struct State {
     unfolded: Spring,
     /// How large it is, from its usual size to all the room there is.
     grown: Spring,
+    /// How high it is, for a width and whatever it belongs to.
+    height: Spring,
+    width: f32,
+    key: u64,
     pace: Pace,
     /// The usual height of the text, while it is larger.
     usual: f32,
@@ -126,6 +141,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
         tree::State::new(State {
             unfolded: at(self.is_unfolded),
             grown: at(self.is_large),
+            height: Spring::at(0.0, RISE),
+            width: 0.0,
+            key: self.key,
             pace: Pace::default(),
             usual: 0.0,
             border: None,
@@ -190,6 +208,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
         let field = arrange(Part::Field, size, size);
 
         let height = above + whole;
+        let is_same = state.key == self.key && (state.width - width).abs() < 0.5;
+        // What unfolds has a movement of its own.
+        if is_same && !state.unfolded.is_moving() && !state.grown.is_moving() {
+            state.height.aim(height);
+        } else {
+            state.height.jump(height);
+        }
+        (state.key, state.width) = (self.key, width);
+        // Everything stands on its lower end, so its upper one is covered for a moment.
+        let shown = state.height.value().round();
+        let lift = shown - height;
         // Whatever is not taken by the text is there for the result.
         let result_size = if is_beside {
             Size::new(half, height - buttons.size().height)
@@ -205,16 +234,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
             } else {
                 start
             };
-            node.move_to(Point::new(x, y))
+            node.move_to(Point::new(x, y + lift))
         };
         let field_top = height - field_height;
         let rule = if is_beside {
             Rectangle::new(
-                Point::new((width / 2.0).round(), 0.0),
+                Point::new((width / 2.0).round(), lift),
                 Size::new(1.0, height - buttons.size().height),
             )
         } else {
-            Rectangle::new(Point::new(0.0, top.round()), Size::new(width, 1.0))
+            Rectangle::new(Point::new(0.0, top.round() + lift), Size::new(width, 1.0))
         };
         state.border = (grown > 0.0).then_some(rule);
         let end = width - buttons.size().width;
@@ -228,7 +257,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
             place(buttons.clone(), end, height - buttons.size().height),
             place(result, result_start, 0.0),
         ];
-        Node::with_children(Size::new(width, height), nodes)
+        Node::with_children(Size::new(width, shown), nodes)
     }
 
     fn operate(
@@ -275,12 +304,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
             }
         }
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
-            if state.unfolded.is_moving() || state.grown.is_moving() {
+            let all = [&mut state.unfolded, &mut state.grown, &mut state.height];
+            if all.iter().any(|spring| spring.is_moving()) {
                 let seconds = state.pace.tick(*now);
                 // The same picture is prepared once more after that, and has nothing new then.
                 if seconds > 0.0 {
-                    state.unfolded.step(seconds);
-                    state.grown.step(seconds);
+                    for spring in all {
+                        spring.step(seconds);
+                    }
                     shell.invalidate_layout();
                 }
                 shell.request_redraw();
@@ -376,7 +407,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
             renderer.fill_quad(quad, color);
         };
         let Some(border) = state.border else {
-            return draw(renderer);
+            if !state.height.is_moving() {
+                return draw(renderer);
+            }
+            // Only what is above it can be covered. What sends the text reaches out of it.
+            let clip = Rectangle {
+                y: bounds.y,
+                height: (viewport.y + viewport.height - bounds.y).max(0.0),
+                ..*viewport
+            };
+            return renderer.with_layer(clip, draw);
         };
         // Whatever is above gets out of the way, but not at once.
         renderer.with_layer(bounds, |renderer| {

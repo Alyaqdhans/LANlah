@@ -55,7 +55,7 @@ use crate::ui::format::Format;
 use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
-use crate::ui::theme::Colors;
+use crate::ui::theme::{Colors, Fade};
 use crate::ui::{Ui, emoji, fonts};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
@@ -252,6 +252,8 @@ pub(crate) enum Message {
     /// They have done something with a notice.
     Answered(Answer),
     SystemTheme(Mode),
+    /// Another picture of colours that change.
+    Faded(time::Instant),
     Tick,
     Shortcut(window::Id, Shortcut),
 
@@ -426,7 +428,10 @@ pub(crate) struct App {
     /// Pixels per unit, if the size of everything were 100%.
     full_density: f32,
     is_focused: bool,
-    system_is_dark: bool,
+    /// Whether the system is dark, as soon as it has said so.
+    system_is_dark: Option<bool>,
+    /// Colours that change while one watches.
+    fade: Fade,
 }
 
 /// The size of everything as a factor.
@@ -434,21 +439,35 @@ fn scale(settings: &Settings) -> f32 {
     f32::from(settings.appearance.scale) / 100.0
 }
 
-fn style(settings: &Settings, system_is_dark: bool, time: &Clock) -> Ui {
+/// What the user has chosen for the colours.
+fn colors(settings: &Settings, system_is_dark: Option<bool>) -> Colors {
     let look = &settings.appearance;
-    motion::allow(look.motion);
     let is_dark = match look.theme {
-        Theme::System => system_is_dark,
+        Theme::System => system_is_dark.unwrap_or(true),
         Theme::Light => false,
         Theme::Dark => true,
     };
+    Colors::new(is_dark, look.sheet, look.wire)
+}
+
+fn style(settings: &Settings, fade: &Fade, time: &Clock) -> Ui {
+    let look = &settings.appearance;
     Ui {
-        colors: Colors::new(is_dark, look.sheet, look.wire),
+        colors: fade.colors(),
+        wire: fade.line(),
         lang: Lang::resolve(look.language),
         clock: look.clock,
         time: time.clone(),
         compact: look.density == Density::Compact,
     }
+}
+
+/// Takes a picture of a window as soon as there is something in it, and then it is over.
+fn picture_of(window: window::Id, path: Option<PathBuf>) -> Task<Message> {
+    path.map_or_else(Task::none, |path| {
+        let pause = tokio::time::sleep(PICTURE_AFTER);
+        Task::perform(pause, move |()| Message::TakePicture(window, path.clone()))
+    })
 }
 
 /// Leads to what the user can decide about clocks.
@@ -490,18 +509,17 @@ impl App {
         let letters = Task::run(desktop::arrivals(fonts::news()), |()| Message::Lettered);
         let (keys, list) = keys::State::new();
         let presses = Task::run(desktop::arrivals(list), Message::Keys);
-        let picture = options.screenshot.clone().map_or_else(Task::none, |path| {
-            let pause = tokio::time::sleep(PICTURE_AFTER);
-            Task::perform(pause, move |()| Message::TakePicture(window, path.clone()))
-        });
+        let picture = picture_of(window, options.screenshot.clone());
         let chats = ready
             .conversations
             .into_iter()
             .map(|info| (info.id, Chat::new(info)));
         let news = news::State::new(desktop::told_version(&paths));
+        motion::allow(settings.appearance.motion);
+        // The answer to what the system prefers arrives a moment later.
+        let fade = Fade::at(colors(&settings, None));
         let mut app = Self {
-            // The answer to what the system prefers arrives a moment later.
-            ui: style(&settings, true, &ready.clock),
+            ui: style(&settings, &fade, &ready.clock),
             drawn_with: settings.graphics.clone(),
             options,
             paths,
@@ -547,9 +565,11 @@ impl App {
             full_size: SIZE,
             full_density: 1.0,
             is_focused: !is_hidden,
-            system_is_dark: true,
+            system_is_dark: None,
+            fade,
             settings,
         };
+        app.enter();
         app.follow_autostart();
         let release = app.ask_for_release();
         let tasks = [
@@ -715,7 +735,13 @@ impl App {
         } else {
             time::every(Duration::from_millis(20)).map(|_| Message::RemoteOutside)
         };
+        let fades = if self.fade.is_moving() {
+            window::frames().map(Message::Faded)
+        } else {
+            Subscription::none()
+        };
         Subscription::batch([
+            fades,
             system::theme_changes().map(Message::SystemTheme),
             event::listen_with(listen),
             self.key_subscription(),
@@ -776,8 +802,13 @@ impl App {
             }
             Message::Answered(answer) => self.handle_answer(answer),
             Message::SystemTheme(mode) => {
-                self.system_is_dark = mode != Mode::Light;
-                self.ui = style(&self.settings, self.system_is_dark, &self.ui.time);
+                let is_news = self.system_is_dark.replace(mode != Mode::Light).is_some();
+                self.dress(is_news);
+                Task::none()
+            }
+            Message::Faded(now) => {
+                self.fade.go_on(now);
+                self.ui.colors = self.fade.colors();
                 Task::none()
             }
             Message::Tick => {
@@ -943,6 +974,10 @@ impl App {
             #[cfg(feature = "remote")]
             Message::Remote(id, order) => match order {
                 crate::remote::Order::Touch(choice) => self.choose_outside(choice, None),
+                crate::remote::Order::Night(is_dark) => {
+                    let mode = if is_dark { Mode::Dark } else { Mode::Light };
+                    self.handle(Message::SystemTheme(mode))
+                }
                 crate::remote::Order::Notice(what) => self.answer_latest(&what),
                 crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
                 crate::remote::Order::Resize(size) => window::resize(id, size),
@@ -1082,8 +1117,21 @@ impl App {
 
     fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings);
-        self.ui = style(&self.settings, self.system_is_dark, &self.ui.time);
+        motion::allow(self.settings.appearance.motion);
+        self.dress(true);
         self.send(Command::Configure(Box::new(self.settings.clone())));
+    }
+
+    /// Lets everything look as the user has chosen. If somebody can see it, colours change from
+    /// one picture to the next.
+    fn dress(&mut self, slowly: bool) {
+        let colors = colors(&self.settings, self.system_is_dark);
+        if slowly && self.desktop.has_window {
+            self.fade.aim(colors);
+        } else {
+            self.fade = Fade::at(colors);
+        }
+        self.ui = style(&self.settings, &self.fade, &self.ui.time);
     }
 
     fn toast(&mut self, tone: Tone, text: impl Into<String>) -> Task<Message> {
@@ -1579,6 +1627,12 @@ impl App {
 
     /// Starts a message without having to click into the field first.
     fn type_anywhere(&mut self, text: &str) -> Task<Message> {
+        if self.is_new() && self.dialog.is_none() {
+            // There is only one field.
+            self.introduction.insert(text);
+            let focus = operation::focus(FieldName::Name.id());
+            return Task::batch([self.edited(FieldName::Name), focus]);
+        }
         if let Some(inside) = &self.inside
             && self.dialog.is_none()
             && self.searches_inside()
@@ -1645,6 +1699,8 @@ impl App {
                 let name = clean(&self.introduction.text(), MAX_NAME);
                 if !name.is_empty() {
                     self.configure(|settings| settings.profile.name = name);
+                    // Now they see for the first time what LANlah is.
+                    self.open_slowly();
                 }
                 Task::none()
             }

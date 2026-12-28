@@ -177,6 +177,8 @@ pub struct Appearance {
     pub clock: Clock,
     /// Let things glide instead of arriving at once.
     pub motion: bool,
+    /// Let one line draw the window when LANlah starts. That needs `motion` as well.
+    pub opening: bool,
     /// Show everything that is technical from the start, and not only when somebody asks.
     pub details: bool,
 }
@@ -197,6 +199,7 @@ impl Default for Appearance {
             density: Density::default(),
             clock: Clock::default(),
             motion: true,
+            opening: true,
             details: false,
         }
     }
