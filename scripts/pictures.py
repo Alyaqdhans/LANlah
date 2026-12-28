@@ -13,6 +13,9 @@ Needs a screen that is larger than the window. Look at the result before you com
 import tour
 
 SIZE = 1100, 720
+# A window for phones. Everything in it is larger, so that it is sharp on their screens.
+SMALL = 400, 600
+SCALE = 175
 TEXTS = {
     "english": {
         "chat": ["Count me in", "I can host this time, no lag I promise 😄"],
@@ -135,7 +138,7 @@ def inside(walk):
     walk.wait(700)
 
 
-def write(walk, lines):
+def write(walk, lines, name="writing"):
     """Writes something long. Lists go on by themselves, so only what is new is typed."""
     walk.key("ctrl+shift+e")
     walk.wait(700)
@@ -144,8 +147,8 @@ def write(walk, lines):
         walk.say(f"type {line}")
         walk.key("shift+Enter")
     walk.wait(700)
-    walk.hover(-300, -10)
-    walk.picture("writing")
+    walk.hover(20, -10)
+    walk.picture(name)
     walk.key("Escape")
     walk.key("ctrl+a")
     walk.key("Backspace")
@@ -189,6 +192,62 @@ def voices(walk, texts):
     walk.picture("choose")
     walk.key("Escape")
     walk.click(278, -100)
+
+
+def take_small(options, language, theme):
+    """Those that are shown on phones, from a narrow window."""
+    texts = TEXTS[language]
+    walk = tour.Walk(language == "arabic", SMALL)
+    walk.wait(5000)
+    walk.size(*SMALL)
+    walk.say("focus")
+    walk.click(140, 110)
+    walk.wait(700)
+    walk.scroll(200, 300, -80)
+    walk.wait(600)
+    for message in texts["chat"]:
+        walk.type(message)
+        walk.key("Enter")
+        walk.wait(900)
+    walk.hover(20, -10)
+    walk.picture("chat-small")
+    walk.click(200, 40)
+    walk.wait(900)
+    walk.click(200, 493)
+    walk.wait(1200)
+    walk.hover(-20, -10)
+    walk.picture("chain-small")
+    walk.key("Escape")
+    walk.click(200, 40)
+    walk.wait(700)
+    write(walk, texts["writing"], "writing-small")
+    walk.type(texts["send"])
+    walk.key("Enter")
+    walk.wait(5000)
+    walk.click(110, 481)
+    walk.wait(3600)
+    walk.click(353, 403)
+    walk.wait(1500)
+    walk.hover(20, -10)
+    walk.picture("file-details-small")
+    walk.type(texts["talk"])
+    walk.key("Enter")
+    walk.wait(2200)
+    walk.click(317, 135)
+    walk.wait(2600)
+    walk.type(texts["show"])
+    walk.key("Enter")
+    walk.wait(2600)
+    walk.click(58, 206)
+    walk.wait(3000)
+    # Larger, by its rod.
+    walk.say(f"drag {walk.place(168, 385)} {walk.place(168, 470)}")
+    walk.wait(900)
+    walk.hover(20, -10)
+    walk.picture("show-small")
+    walk.say("quit")
+    tour.go(walk, options, language, theme, scale=SCALE)
+    save(walk, options.pictures, "")
 
 
 def take(options, language, theme, before=""):
@@ -241,8 +300,11 @@ def main():
     parser = tour.arguments(__doc__.splitlines()[0])
     parser.add_argument("--language", choices=TEXTS)
     parser.add_argument("--theme", choices=["dark", "light"], default="dark")
+    parser.add_argument("--small", action="store_true", help="those for phones instead")
     options = parser.parse_args()
-    if options.language:
+    if options.small:
+        take_small(options, options.language or "english", options.theme)
+    elif options.language:
         take(options, options.language, options.theme)
     else:
         take(options, "english", "dark")

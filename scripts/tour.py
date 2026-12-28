@@ -502,10 +502,10 @@ def arguments(description):
     return parser
 
 
-def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=0):
+def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=0, scale=100):
     """Takes a walk. The others leave after a while if told to, and only so many megabits
-    per second leave the application. Returns what it wrote, how it ended and how long it
-    took."""
+    per second leave the application. Everything can be larger, in percent. Returns what it
+    wrote, how it ended and how long it took."""
     pictures = options.pictures.resolve()
     pictures.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="lanlah-tour-"))
@@ -518,6 +518,7 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=
         (data / "settings.toml").write_text("\n".join([
             "[profile]", f'name = "{TEXTS[language]["name"] if has_name else ""}"',
             "[appearance]", f'language = "{language}"', f'theme = "{theme}"', "opening = false",
+            f"scale = {scale}",
             "[network]", ignored, f"upload = {upload}", options.settings, ""]), "utf-8")
         started = time.monotonic()
         command = [options.lanlah.resolve(), "--data", data]
