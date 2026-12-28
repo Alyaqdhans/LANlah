@@ -643,11 +643,9 @@ fn what_is_too_much_goes() {
     alice.keeps(&["1.png", "2.png", "3.png"]);
 }
 
-#[test]
-fn a_missing_original_is_noticed() {
-    let clients =
-        ["Alice", "Bob"].map(|name| Client::with(name, |settings| settings.files.large = 1));
-    let ([mut alice, mut bob], chat) = friends(clients);
+/// Alice sends something large that is somewhere else when Bob fetches it, and puts it back.
+fn miss_and_find(alice: Client, bob: Client) {
+    let ([mut alice, mut bob], chat) = friends([alice, bob]);
     let desk = tempfile::tempdir().unwrap();
     let path = write(desk.path(), "map.iso", &noise(7, 2_000_000));
     let of = first(alice.share(chat, &[&path]));
@@ -657,15 +655,57 @@ fn a_missing_original_is_noticed() {
     bob.fetch(of);
     let gone = FileState::Failed(FileTrouble::Gone);
     alice.file(of, |info| info.state == gone);
-    // At first it looks as if it were on its way.
-    bob.file(of, |info| matches!(info.state, FileState::Arriving(_)));
-    bob.file(of, |info| matches!(info.state, FileState::Waiting(_)));
+    // It may look as if it were on its way at first. But then nobody has it.
+    let is_waiting =
+        |info: &FileInfo| matches!(info.state, FileState::Waiting(way) if way.sources == 0);
+    bob.file(of, is_waiting);
 
     // It is there again, and Alice says so.
     fs::rename(&away, &path).unwrap();
     alice.fetch(of);
     alice.file(of, |info| matches!(info.state, FileState::Here { .. }));
     bob.gets(of);
+}
+
+#[test]
+fn a_missing_original_is_noticed() {
+    let [alice, bob] =
+        ["Alice", "Bob"].map(|name| Client::with(name, |settings| settings.files.large = 1));
+    miss_and_find(alice, bob);
+}
+
+/// Then Alice cannot even say what is in it, but she remembers who has asked.
+#[test]
+fn an_original_that_was_never_opened_comes_back() {
+    let clients =
+        ["Alice", "Bob"].map(|name| Client::with(name, |settings| settings.files.large = 1));
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let path = write(desk.path(), "map.iso", &noise(7, 2_000_000));
+    let of = first(alice.share(chat, &[&path]));
+    bob.file(of, |info| !info.standings.is_empty());
+    let mut alice = alice.restart();
+    alice.online(bob.me);
+    let away = desk.path().join("elsewhere");
+    fs::rename(&path, &away).unwrap();
+    bob.fetch(of);
+    let gone = FileState::Failed(FileTrouble::Gone);
+    alice.file(of, |info| info.state == gone);
+    fs::rename(&away, &path).unwrap();
+    alice.fetch(of);
+    bob.gets(of);
+}
+
+/// Both sides hear of that in any order, and nobody waits for long in the end.
+#[test]
+fn a_missing_original_comes_back_on_slow_computers_too() {
+    let lag = Duration::from_millis(400);
+    let large = |settings: &mut Settings| settings.files.large = 1;
+    let slow = |name: &str| Client::slow(name, lag, large);
+    std::thread::scope(|scope| {
+        scope.spawn(|| miss_and_find(Client::with("Alice", large), slow("Bob")));
+        scope.spawn(|| miss_and_find(slow("Alice"), Client::with("Bob", large)));
+    });
 }
 
 #[test]
@@ -717,7 +757,7 @@ fn everything_that_is_kept_can_be_removed_at_once() {
 
 #[test]
 fn what_was_removed_in_the_last_moment_can_come_back() {
-    let bob = Client::slow("Bob", Duration::from_millis(300));
+    let bob = Client::slow("Bob", Duration::from_millis(300), |_settings| {});
     let ([mut alice, mut bob], chat) = friends([Client::new("Alice"), bob]);
     let desk = tempfile::tempdir().unwrap();
     let content = noise(9, 100_000);

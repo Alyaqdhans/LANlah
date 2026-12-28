@@ -178,13 +178,14 @@ impl Client {
     }
 
     /// Starts a client on a slow computer.
-    fn slow(name: &str, lag: Duration) -> Self {
+    fn slow(name: &str, lag: Duration, change: impl FnOnce(&mut Settings)) -> Self {
+        let mut settings = Self::settings(name);
+        change(&mut settings);
         let surroundings = Surroundings {
             lag,
             ..Surroundings::default()
         };
-        let home = tempfile::tempdir().unwrap();
-        Self::open_in(home, Self::settings(name), surroundings)
+        Self::open_in(tempfile::tempdir().unwrap(), settings, surroundings)
     }
 
     fn open_in(home: TempDir, settings: Settings, mut surroundings: Surroundings) -> Self {

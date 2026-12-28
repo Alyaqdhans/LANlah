@@ -15,6 +15,7 @@ use lanlah_wire::file::{COMING, MISSING, Request};
 use lanlah_wire::id::{BlobHash, PeerId};
 use tokio::sync::{OnceCell, Semaphore, mpsc, oneshot};
 use tokio::task::spawn_blocking;
+use tokio::time::Instant;
 
 use super::Report;
 use super::brake::Brake;
@@ -124,6 +125,7 @@ impl Clerk {
         };
         let hash = holding.hash;
         let open = async || {
+            let time = Instant::now();
             let rack = self.rack.clone();
             let opened = spawn_blocking(move || rack.open(&holding)).await;
             match opened.ok()? {
@@ -133,7 +135,7 @@ impl Clerk {
                     Some(stock)
                 }
                 Err(error) => {
-                    self.report(hash, &error);
+                    self.report(hash, time, &error);
                     None
                 }
             }
@@ -142,10 +144,10 @@ impl Clerk {
         Some((hash, Arc::clone(stock.await.ok()?)))
     }
 
-    /// Something is not here any more, although it should be.
-    fn report(&self, hash: BlobHash, error: &StockError) {
+    /// Something was not here any more when somebody looked for it, although it should be.
+    fn report(&self, hash: BlobHash, time: Instant, error: &StockError) {
         tracing::warn!(%error, "a file cannot be handed out");
-        drop(self.reports.send(Report::Unreadable(hash)));
+        drop(self.reports.send(Report::Unreadable(hash, time)));
     }
 
     async fn hand_listing(&self, mut answer: Answer, stock: Arc<Stock>) -> Result<(), Hangup> {
@@ -168,6 +170,7 @@ impl Clerk {
         parts: Range<u64>,
         passage: &Passage,
     ) -> Result<(), Hangup> {
+        let time = Instant::now();
         answer.send(Bytes::from_static(&[COMING])).await?;
         let read = |part| {
             let stock = Arc::clone(&stock);
@@ -187,7 +190,7 @@ impl Clerk {
                 // Whoever has asked gets the rest from somebody else.
                 Err(StockError::Missing) if !stock.is_complete() => return Err(Hangup),
                 Err(error) => {
-                    self.report(hash, &error);
+                    self.report(hash, time, &error);
                     return Err(Hangup);
                 }
             }

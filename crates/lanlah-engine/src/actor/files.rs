@@ -862,12 +862,15 @@ impl Actor {
                 self.note_opened(hash);
             }
             Report::Listed(hash, listing) => self.hear_listed(hash, listing)?,
-            Report::Unreadable(hash) => {
-                self.miss(hash)?;
+            Report::Unreadable(hash, time) => {
+                if self.depot.is_latest(hash, time) {
+                    self.miss(hash)?;
+                }
                 self.look_up_inside(hash);
             }
-            Report::Found(hash) => {
-                if self.depot.clear_trouble(hash) {
+            Report::Found(hash, time) => {
+                if self.depot.trouble(hash).is_some() && self.depot.is_latest(hash, time) {
+                    self.depot.clear_trouble(hash);
                     let held = self.held(hash)?;
                     self.tell_seekers(hash, &held);
                     self.show_content(hash)?;
@@ -885,7 +888,7 @@ impl Actor {
                 self.depot.receiving(hash, stock);
             }
             Report::Bookmark(hash, bookmark) => self.write_bookmark(hash, bookmark)?,
-            Report::Lost(hash, peer) => self.depot.lose_source(hash, peer),
+            Report::Lost(hash, peer, news) => self.depot.doubt_source(hash, peer, news),
             Report::Ended(hash, end) => self.finish(hash, end)?,
             Report::Trimmed(hash, end) => {
                 self.depot.trimmed(hash);
@@ -937,10 +940,14 @@ impl Actor {
             if self.memory.is_followed(hash) {
                 self.depot.hurry();
             }
-            if self.depot.trouble(hash).is_some() {
-                // It may come back, and then they are told.
+            let is_fine = self.depot.trouble(hash).is_none();
+            let holding = self.store.holding(hash)?;
+            let own = holding.as_ref();
+            if !is_fine || own.is_some_and(|holding| holding.place == Whereabouts::Own) {
+                // An original can be gone at any time, and come back. Then they are told.
                 self.depot.seek(hash, peer, of);
-            } else if let Some(holding) = self.store.holding(hash)? {
+            }
+            if let Some(holding) = holding.filter(|_| is_fine) {
                 goods = match self.depot.stock(hash) {
                     Some(stock) => Some(Goods::Open(hash, stock)),
                     // Whoever writes it is about to open it as well.
@@ -1251,10 +1258,11 @@ impl Actor {
         let reports = self.depot.reports();
         spawn_blocking(move || {
             for holding in holdings {
+                let time = Instant::now();
                 let report = if Path::new(&holding.path).exists() {
-                    Report::Found(holding.hash)
+                    Report::Found(holding.hash, time)
                 } else {
-                    Report::Unreadable(holding.hash)
+                    Report::Unreadable(holding.hash, time)
                 };
                 drop(reports.send(report));
             }

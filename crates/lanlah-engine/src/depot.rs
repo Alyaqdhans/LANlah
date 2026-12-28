@@ -136,20 +136,21 @@ pub(crate) enum Report {
     Opened(BlobHash, Arc<Stock>),
     /// What is in a folder, or nothing if somebody does not know.
     Listed(BlobHash, Option<Arc<Listing>>),
-    /// Something that should be here is not, or not any more what it was.
-    Unreadable(BlobHash),
+    /// Something that should be here is not, or not any more what it was. Somebody has begun to
+    /// look for it at this time.
+    Unreadable(BlobHash, Instant),
     /// Something begins to arrive.
     Receiving(BlobHash, Arc<Stock>),
     /// What has arrived so far was written down.
     Bookmark(BlobHash, Vec<u8>),
-    /// Somebody does not have something after all.
-    Lost(BlobHash, PeerId),
+    /// Somebody does not have something after all, although the news with this number said so.
+    Lost(BlobHash, PeerId, u64),
     /// Nothing more arrives of something.
     Ended(BlobHash, End),
     /// Only what is complete is left of a folder, or nothing at all.
     Trimmed(BlobHash, End),
     /// Something is where it should be.
-    Found(BlobHash),
+    Found(BlobHash, Instant),
     /// Something was copied for the user, or could not be.
     Copied(PathBuf, Result<(), FileTrouble>),
     /// Everything was packed for another computer, or could not be.
@@ -191,8 +192,20 @@ struct Running {
     told: u64,
 }
 
-/// Who has something, and how much of it.
-type Sources = HashMap<PeerId, (Link, AttachmentId, Held)>;
+/// Somebody who has something, or a part of it.
+#[derive(Clone, Debug)]
+pub(crate) struct Source {
+    link: Link,
+    /// What they know it as.
+    of: AttachmentId,
+    held: Held,
+    /// The number of the news that say so. When something goes wrong with them, that only counts
+    /// if they have not said anything newer since they were asked.
+    news: u64,
+}
+
+/// Everybody who has something of a file.
+type Sources = HashMap<PeerId, Source>;
 
 /// Something that the user wants to have.
 #[derive(Clone, Copy, Debug)]
@@ -217,10 +230,14 @@ pub(crate) struct Depot {
     trimming: HashSet<BlobHash>,
     /// Who has something of what is wanted here.
     sources: HashMap<BlobHash, Sources>,
+    /// How often anybody has said that they have something.
+    news: u64,
     /// Who wants to know what is here.
     seekers: HashMap<BlobHash, HashMap<PeerId, AttachmentId>>,
     /// What cannot go on until the user has done something about it.
     troubles: HashMap<BlobHash, FileTrouble>,
+    /// When somebody last looked for something that was not there at least once.
+    looked: HashMap<BlobHash, Instant>,
     /// What others have asked for recently, what was used last at the end.
     open: Vec<(BlobHash, Arc<Stock>)>,
     /// What is being opened for them.
@@ -255,8 +272,10 @@ impl Depot {
             running: HashMap::new(),
             trimming: HashSet::new(),
             sources: HashMap::new(),
+            news: 0,
             seekers: HashMap::new(),
             troubles: HashMap::new(),
+            looked: HashMap::new(),
             open: Vec::new(),
             doors: HashMap::new(),
             ledgers: HashMap::new(),
@@ -506,11 +525,12 @@ impl Depot {
     pub(crate) fn open(&self, holding: Holding) {
         let (rack, reports) = (self.rack.clone(), self.reports.clone());
         spawn_blocking(move || {
+            let time = Instant::now();
             let report = match rack.open(&holding) {
                 Ok(stock) => Report::Opened(holding.hash, Arc::new(stock)),
                 Err(error) => {
                     tracing::warn!(%error, "a file cannot be opened");
-                    Report::Unreadable(holding.hash)
+                    Report::Unreadable(holding.hash, time)
                 }
             };
             drop(reports.send(report));
@@ -600,15 +620,31 @@ impl Depot {
         self.hurry();
     }
 
+    /// Somebody could not hand over what they have according to the news with this number. If
+    /// they have said something newer since, they may just have got it back.
+    pub(crate) fn doubt_source(&mut self, hash: BlobHash, peer: PeerId, news: u64) {
+        let source = self.sources.get(&hash).and_then(|all| all.get(&peer));
+        if source.is_some_and(|source| source.news == news) {
+            self.lose_source(hash, peer);
+        }
+    }
+
     /// Somebody has something of what is wanted here.
     pub(crate) fn hear(&mut self, hash: BlobHash, link: &Link, of: AttachmentId, held: Held) {
         if held == Held::Nothing {
             self.lose_source(hash, link.peer());
             return;
         }
+        self.news += 1;
+        let source = Source {
+            link: link.clone(),
+            of,
+            held,
+            news: self.news,
+        };
         let sources = self.sources.entry(hash).or_default();
-        sources.insert(link.peer(), (link.clone(), of, held.clone()));
-        self.order(hash, Order::Source(link.clone(), of, held));
+        sources.insert(link.peer(), source.clone());
+        self.order(hash, Order::Source(source));
         self.hurry();
     }
 
@@ -666,6 +702,10 @@ impl Depot {
         self.wishes.remove(&hash);
         self.sources.remove(&hash);
         self.troubles.remove(&hash);
+        // Whoever has missed it before that does not know.
+        if let Some(last) = self.looked.get_mut(&hash) {
+            *last = Instant::now();
+        }
     }
 
     /// The user wants something to wait, or to go on.
@@ -741,6 +781,14 @@ impl Depot {
     /// What is wrong with something that cannot go on.
     pub(crate) fn trouble(&self, hash: BlobHash) -> Option<&FileTrouble> {
         self.troubles.get(&hash)
+    }
+
+    /// Whether nobody has looked for something since this time. Several look at once, some of
+    /// them take long, and what was seen last counts, not what is reported last.
+    pub(crate) fn is_latest(&mut self, hash: BlobHash, time: Instant) -> bool {
+        let last = self.looked.entry(hash).or_insert(time);
+        *last = time.max(*last);
+        *last == time
     }
 
     /// Something cannot go on until the user does something about it.
