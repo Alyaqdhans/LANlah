@@ -7,6 +7,7 @@ import Frame from './Frame.astro';
 import Icon from './Icon.astro';
 import Links from './Links.astro';
 import Logo from './Logo.astro';
+import Scene from './Scene.astro';
 import Show from './Show.astro';
 import Strings from './Strings.astro';
 import ThemeScript from './ThemeScript.astro';
@@ -106,13 +107,16 @@ const setup = release?.files.find((file) => file.kind === 'setup');
             <Links language={language} />
             <main id="content">
                 <section id="top" class="first">
-                    <h1>{t.headline}</h1>
-                    <p class="lead">{t.lead}</p>
-                    <ul class="facts">
-                        {t.facts.map((fact) => (
-                            <li>{fact}</li>
-                        ))}
-                    </ul>
+                    <div>
+                        <h1>{t.headline}</h1>
+                        <p class="lead">{t.lead}</p>
+                        <ul class="facts">
+                            {t.facts.map((fact) => (
+                                <li>{fact}</li>
+                            ))}
+                        </ul>
+                    </div>
+                    <Scene language={language} {...t.scene} />
                     <Show name="chat" language={language} alt={t.pictures.chat} isFirst />
                 </section>
 

@@ -54,6 +54,17 @@ export class Spring {
     }
 }
 
+/**
+ * How far something has come that runs along a line, after a share of its time. It sets off and
+ * stops softly, and is equally quick in between.
+ */
+export function ride(share: number, soft = 0.16): number {
+    const t = Math.min(Math.max(share, 0), 1);
+    if (t < soft) return t ** 2 / (2 * soft * (1 - soft));
+    if (t > 1 - soft) return 1 - (1 - t) ** 2 / (2 * soft * (1 - soft));
+    return (t - soft / 2) / (1 - soft);
+}
+
 /** Measures the time between pictures. After a pause, movement goes on instead of skipping ahead. */
 export class Clock {
     #before: number | undefined;

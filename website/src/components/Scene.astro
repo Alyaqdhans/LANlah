@@ -1,0 +1,273 @@
+---
+/**
+ * What LANlah is about, to look at: people stand on one line, and whatever they say, show, send
+ * and write happens on it. It is a film of four parts. Each of them can be called by its name,
+ * and all of it can be stopped. Whoever does not want movement gets a picture.
+ */
+import Icon from './Icon.astro';
+import { letterOf } from '../letters';
+import { through, type Point } from '../way';
+import { words, type Language } from '../words';
+
+interface Props {
+    language: Language;
+    /** Says what can be seen, for whoever cannot. */
+    label: string;
+    /** Five names. The first one is whoever looks at it. */
+    people: readonly string[];
+    /** What the parts of the film are called: voices, screens, files and messages. */
+    parts: readonly string[];
+}
+
+const { language, label, people, parts } = Astro.props;
+const say = words[language];
+
+const WIDTH = 440;
+const HEIGHT = 472;
+/** In Arabic, all of it is mirrored but the letters. */
+const at = (x: number) => (language === 'ar' ? WIDTH - x : x);
+
+/** The line begins at the user, goes up at the sides, and past everybody else. */
+const CORNERS: readonly Point[] = [
+    [18, 440],
+    [416, 440],
+    [416, 308],
+    [24, 308],
+    [24, 112],
+    [440, 112],
+];
+/** Where people stand on it, and after how many of its corners. */
+const PLACES: readonly { x: number; after: number }[] = [
+    { x: 72, after: 1 },
+    { x: 322, after: 3 },
+    { x: 126, after: 3 },
+    { x: 84, after: 5 },
+    { x: 372, after: 5 },
+];
+const mirrored = (points: readonly Point[]) => points.map(([x, y]): Point => [at(x), y]);
+const line = through(mirrored(CORNERS));
+/** How large the letters are, and what is shown between the two at the top. */
+const SIZE = 80;
+const SCREEN = { from: 142, to: 314, height: 97 };
+const left = Math.min(at(SCREEN.from), at(SCREEN.to));
+const width = SCREEN.to - SCREEN.from;
+const top = CORNERS[4]?.[1] ?? 0;
+const stand = people.map((name, index) => {
+    const { x, after } = PLACES[index] ?? { x: 0, after: 1 };
+    const before = CORNERS.slice(0, after);
+    const y = before.at(-1)?.[1] ?? 0;
+    const { letter, depth } = letterOf(name);
+    return {
+        name,
+        letter,
+        x: at(x),
+        y,
+        base: y - 1.5 - depth * SIZE,
+        place: through([...before, [x, y]]).length,
+    };
+});
+---
+
+<lan-scene data-length={line.length}>
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={label}>
+        <defs>
+            <clipPath id="screen">
+                <rect class="unrolled" x={left} y={top} {width} height={SCREEN.height} />
+            </clipPath>
+            {stand.map(({ x, y }, index) => (
+                <>
+                    <clipPath id={`above-${index}`}>
+                        <rect x={x - 60} y={y - 110} width="120" height="110" />
+                    </clipPath>
+                    <clipPath id={`below-${index}`}>
+                        <rect x={x - 60} y={y} width="120" height="34" />
+                    </clipPath>
+                </>
+            ))}
+        </defs>
+        {/* What somebody shows hangs from the line. */}
+        <g class="screen" data-height={SCREEN.height}>
+            <g clip-path="url(#screen)">
+                <rect class="sky" x={left} y={top} {width} height={SCREEN.height}></rect>
+                <g transform={`translate(${left} ${top})`}>
+                    <circle class="sun" cx="112" cy="40" r="12"></circle>
+                    <path class="far" d="M-60 62Q-14 40 34 60T128 54T232 58V97H-60Z"></path>
+                    <path class="near" d="M-80 82Q-8 54 56 78T190 66T300 78V97H-80Z"></path>
+                </g>
+            </g>
+            <path class="pole" d={`M${left - 6} ${top + SCREEN.height}h${width + 12}`}></path>
+        </g>
+        <path class="line" d={line.path}></path>
+        {stand.map(({ name, letter, x, y, base, place }, index) => (
+            <g class="person" data-place={place}>
+                <rect x={x - 44} y={y - 74} width="88" height="104" />
+                <g clip-path={`url(#above-${index})`}>
+                    <text class="letter" {x} y={base}>
+                        {letter}
+                    </text>
+                </g>
+                <g clip-path={`url(#below-${index})`}>
+                    <text class="name" {x} y={y + 24}>
+                        {name}
+                    </text>
+                </g>
+            </g>
+        ))}
+        <g class="beads"></g>
+    </svg>
+    <div class="acts" role="group" aria-label={say.film}>
+        {parts.map((part) => (
+            <button type="button" data-act>
+                {part}
+            </button>
+        ))}
+        <button type="button" data-stop aria-pressed="false" aria-label={say.stop} title={say.stop}>
+            <Icon name="pause" />
+            <Icon name="play" />
+        </button>
+    </div>
+</lan-scene>
+<script>
+    import '../scripts/scene';
+</script>
+
+<style is:global>
+    lan-scene {
+        display: block;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    lan-scene > svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+    }
+
+    lan-scene .line {
+        fill: none;
+        stroke: var(--line);
+        stroke-width: 3;
+    }
+
+    lan-scene .person {
+        cursor: pointer;
+    }
+
+    lan-scene .person rect {
+        fill: transparent;
+    }
+
+    lan-scene text {
+        fill: var(--muted);
+        text-anchor: middle;
+        transition: fill 160ms;
+    }
+
+    lan-scene .letter {
+        font: 400 80px var(--display);
+    }
+
+    lan-scene .name {
+        font: 400 17.5px var(--sans);
+    }
+
+    lan-scene :is(.person:hover, .is-heard) text {
+        fill: var(--ink);
+    }
+
+    /* A dot does not lie on the line, the line makes room for it. */
+    lan-scene .beads {
+        fill: var(--ink);
+        stroke: var(--sheet);
+    }
+
+    lan-scene .pole {
+        stroke: var(--line);
+        stroke-width: 5;
+    }
+
+    lan-scene .sky {
+        fill: color-mix(in srgb, var(--line) 16%, var(--raised));
+    }
+
+    lan-scene .sun {
+        fill: var(--line);
+    }
+
+    lan-scene .far {
+        fill: color-mix(in srgb, var(--line) 38%, var(--sheet));
+    }
+
+    lan-scene .near {
+        fill: color-mix(in srgb, var(--ink) 34%, var(--sheet));
+    }
+
+    .acts {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem 1.1rem;
+        margin-block-start: 0.5rem;
+        padding-inline-start: 4%;
+    }
+
+    .acts button {
+        min-height: 2.5rem;
+        padding: 0;
+        color: var(--muted);
+        font: 500 0.9375rem/1.4 var(--sans);
+        text-decoration: underline transparent 2px;
+        text-underline-offset: 0.35em;
+        transition:
+            color 160ms,
+            text-decoration-color 160ms;
+    }
+
+    .acts button:hover {
+        color: var(--ink);
+    }
+
+    /* What can be seen right now stands on a piece of the line, as every word that leads on. */
+    .acts [aria-current] {
+        color: var(--ink);
+        text-decoration-color: var(--line);
+    }
+
+    .acts [data-stop] {
+        display: grid;
+        place-items: center;
+        width: 2.5rem;
+        margin-inline-start: auto;
+    }
+
+    .acts [data-stop] .icon {
+        grid-area: 1 / 1;
+        transition: scale 140ms var(--settle);
+    }
+
+    .acts [data-stop]:active .icon {
+        scale: 0.82;
+    }
+
+    [data-stop][aria-pressed='false'] .icon:last-child,
+    [data-stop][aria-pressed='true'] .icon:first-child {
+        scale: 0;
+    }
+
+    /* Until its script is there, nothing can be seen that would have to go again. */
+    [data-theme] lan-scene:not(:defined) {
+        visibility: hidden;
+    }
+
+    /* Without scripts, there is nothing to choose and nothing to stop. */
+    :root:not([data-theme]) .acts {
+        display: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .acts {
+            display: none;
+        }
+    }
+</style>
