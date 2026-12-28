@@ -31,6 +31,7 @@ More people at once.
 - On a connection that is just between two sizes, a show does not go back and forth between them every few seconds any more, and it finds the right size sooner when it begins
 - **Deleted is deleted.** When a message was changed and then deleted, somebody who was away in the meantime could end up with the changed text on their disk. Nobody was able to see it, but it stayed there. Now it goes there as well, and so does whatever older versions have left behind
 - Nothing of a message gets lost any more when a row of a table has a cell too many, or when some code begins right behind its first signs
+- If another program already uses the port of LANlah, it takes the next one. On Windows and macOS, it did not always notice that, and then nobody was able to reach you
 - A limit for everything that leaves your computer, except for voices, in **Settings, Network**
 - Decide who encodes what you show, the processor or the graphics adapter, in **Settings, Showing**
 - Versions before 0.7 still take part. They get their pictures straight from whoever shows them

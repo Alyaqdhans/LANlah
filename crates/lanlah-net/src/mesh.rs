@@ -197,6 +197,16 @@ fn bind(first: u16) -> io::Result<std::net::UdpSocket> {
 }
 
 fn bind_both(port: u16) -> io::Result<Socket> {
+    // Windows and macOS do not mind if somebody else has the port for IPv4 already, and then
+    // everything that is meant for us goes to them. Whoever asks for that alone finds out, and
+    // nobody else gets it in the meantime. Linux looks at both by itself.
+    let guard = cfg!(any(windows, target_os = "macos"))
+        .then(|| bind_v4(port))
+        .transpose()?;
+    let port = match &guard {
+        Some(guard) => guard.local_addr()?.as_socket().map_or(port, |a| a.port()),
+        None => port,
+    };
     let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
     socket.set_only_v6(false)?;
     socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
@@ -598,5 +608,38 @@ async fn sleep_until(wake: Option<Instant>) {
     match wake {
         Some(wake) => tokio::time::sleep_until(wake).await,
         None => std::future::pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::net::UdpSocket;
+
+    use super::*;
+
+    /// Otherwise, somebody else would get what is meant for us, and nobody would notice.
+    #[test]
+    fn nobody_else_has_the_same_port() {
+        let port = |socket: &UdpSocket| socket.local_addr().unwrap().port();
+        let open = |_| UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        let others: Vec<UdpSocket> = (0..60).map(open).collect();
+        let taken: HashSet<u16> = others.iter().map(port).collect();
+        // By chance, that used to happen to one of 300 on macOS.
+        for _ in 0..3000 {
+            assert!(!taken.contains(&port(&bind(0).unwrap())));
+        }
+        // Whoever wants a certain one gets another one.
+        let ours = bind(port(&others[0])).unwrap();
+        assert!(!taken.contains(&port(&ours)));
+        // Everything that is sent there arrives.
+        let there = (Ipv4Addr::LOCALHOST, port(&ours));
+        others[1].send_to(b"hello", there).unwrap();
+        ours.set_read_timeout(Some(DIAL_PATIENCE)).unwrap();
+        let mut buffer = [0; 8];
+        let (size, _) = ours.recv_from(&mut buffer).unwrap();
+        assert_eq!(&buffer[..size], b"hello");
+        // Neither can two of us have the same one.
+        assert_ne!(port(&bind(port(&ours)).unwrap()), port(&ours));
     }
 }
