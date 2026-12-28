@@ -12,7 +12,7 @@ use quinn_proto::{ConnectionHandle, Dir, StreamId};
 
 use super::super::pacer::{LEAN, Pacer};
 use super::super::probe::Probe;
-use super::super::{Backlog, Cut, Director, Fresh, LAYERS, Part, Place, Reach, Seat, View};
+use super::super::{Backlog, Cut, Director, Fresh, LAYERS, Part, Place, Reach, Seat, View, Waste};
 use super::{Flow, HEAD, Load, Net, PICTURE, What};
 
 /// How often the director of a stream looks at everybody who watches, and how often if they hand
@@ -121,6 +121,8 @@ struct Screen {
     made: Option<Instant>,
     seen: Instant,
     lates: Vec<Duration>,
+    /// When pictures were made, and when they could be seen.
+    times: Vec<(Instant, Instant)>,
     still: Duration,
 }
 
@@ -133,6 +135,7 @@ impl Screen {
             made: None,
             seen: now,
             lates: Vec::new(),
+            times: Vec::new(),
             still: Duration::ZERO,
         }
     }
@@ -171,6 +174,7 @@ impl Screen {
             self.seen = now;
             if made >= since {
                 self.lates.push(now - made);
+                self.times.push((made, now));
             }
         }
     }
@@ -185,6 +189,8 @@ struct Viewer {
     flow: usize,
     place: Place,
     screen: Screen,
+    /// For how long they hold everything back.
+    wait: Duration,
     /// What they said last about their ways to the others, and when.
     report: Option<(Instant, Reach<usize>)>,
 }
@@ -222,6 +228,7 @@ impl Show {
         (self.bits, self.repaired, self.restarts) = ((0.0, 0), 0, 0);
         for viewer in &mut self.viewers {
             viewer.screen.lates.clear();
+            viewer.screen.times.clear();
             viewer.screen.still = Duration::ZERO;
             viewer.screen.seen = now;
         }
@@ -229,6 +236,41 @@ impl Show {
 
     fn viewer(&mut self, host: usize) -> Option<&mut Viewer> {
         self.viewers.iter_mut().find(|viewer| viewer.host == host)
+    }
+
+    /// How many times larger a picture is that shows something new. Whoever waits lets it take
+    /// its time.
+    fn growth(&self) -> f64 {
+        let waits = self.viewers.iter().map(|viewer| viewer.wait);
+        let wait = waits.min().unwrap_or_default().as_secs_f64();
+        6.0_f64.max(0.6 * wait / PICTURE.as_secs_f64())
+    }
+
+    /// Everybody who gets a picture of a layer. Returns the way to them, whether what still
+    /// waits for them is of no use then, whether they can do without it, and whether they get it
+    /// in pieces.
+    fn takers(
+        &mut self,
+        now: Instant,
+        (layer, base): (usize, Option<u32>),
+        size: usize,
+        circle: &[usize],
+        is_spare: bool,
+    ) -> Vec<(usize, Option<bool>, bool, bool)> {
+        let bits = self.cuts[layer].map_or(0.0, |cut| cut.bits);
+        let viewers = self.viewers.iter_mut();
+        let viewers = viewers.filter(|viewer| viewer.place.layer() == layer);
+        let takers = viewers.map(|viewer| {
+            let takes = viewer.place.takes(now, layer, base);
+            let can_skip = is_spare && viewer.kind > Kind::Old;
+            let has_pieces = circle.contains(&viewer.host);
+            if takes == Some(true) {
+                let parts = if has_pieces { circle.len() } else { 1 };
+                viewer.place.weigh(size / parts, bits / parts as f64);
+            }
+            (viewer.flow, takes, can_skip, has_pieces)
+        });
+        takers.collect()
     }
 }
 
@@ -346,6 +388,7 @@ impl Net {
             flow,
             place: Place::new(self.now),
             screen: Screen::new(self.now),
+            wait: Duration::ZERO,
             report: None,
         });
         flow
@@ -399,6 +442,36 @@ impl Net {
         seen.collect()
     }
 
+    /// Everybody who watches a stream holds it back for so long.
+    pub(in super::super) fn hold(&mut self, show: usize, wait: Duration) {
+        for viewer in &mut self.shows[show].viewers {
+            viewer.wait = wait;
+        }
+    }
+
+    /// How many seconds a stream has stood still, and how often, for the first one who watches.
+    pub(in super::super) fn stalls(&self, show: usize) -> (f64, usize) {
+        let Viewer { screen, wait, .. } = &self.shows[show].viewers[0];
+        let least = screen
+            .times
+            .iter()
+            .map(|(made, seen)| *seen - *made)
+            .min()
+            .unwrap_or_default();
+        let shown = screen
+            .times
+            .iter()
+            .map(|(made, seen)| (*made, (*made + least + *wait).max(*seen)));
+        let shown: Vec<_> = shown.collect();
+        let gaps = shown
+            .windows(2)
+            .map(|pair| (pair[1].1 - pair[0].1).saturating_sub(pair[1].0 - pair[0].0));
+        let gaps = gaps.filter(|gap| *gap > Duration::from_millis(60));
+        gaps.fold((0.0, 0), |(sum, count), gap| {
+            (sum + gap.as_secs_f64(), count + 1)
+        })
+    }
+
     /// Megabits per second that a stream had on average.
     pub(in super::super) fn bits(&self, show: usize) -> f64 {
         let (bits, looks) = self.shows[show].bits;
@@ -429,15 +502,16 @@ impl Net {
         let meter = self.hosts[from].peers[&handle].meter.as_ref();
         let figures = meter.expect("streams only know this style").gauge().read();
         let waiting = &self.flows[flow].waiting;
-        let age = waiting
-            .front()
-            .map_or(Duration::ZERO, |first| self.now - first.2);
+        let since = waiting.front().map_or(self.now, |first| first.2);
+        let first = waiting.iter().take_while(|other| other.2 == since);
         View {
             rate: figures.average_rate(),
             backlog: Backlog {
                 bytes: waiting.iter().map(|(_, left, _)| left).sum(),
-                age,
+                first: first.map(|(_, left, _)| left).sum(),
+                age: self.now - since,
             },
+            wait: Duration::ZERO,
         }
     }
 
@@ -447,17 +521,17 @@ impl Net {
         self.view(from, to, flow).backlog.has_room(is_piece)
     }
 
-    /// Forgets everything that has waited for too long, if a start with so many bytes is there
-    /// sooner. Returns whether that is so.
-    fn clear(&mut self, flow: usize, view: &View, fresh: usize) -> bool {
-        let is_hopeless = view.is_hopeless(fresh);
-        if is_hopeless {
-            let Flow { from, to, .. } = self.flows[flow];
-            let handle = self.handle(from, to).expect("they are connected");
-            let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
-            self.flows[flow].drop_waiting(&mut peer.connection);
-        }
-        is_hopeless
+    /// Forgets what waits on a way and is of no use any more.
+    fn throw_away(&mut self, flow: usize, waste: Waste) {
+        let stays = match waste {
+            Waste::Nothing => return,
+            Waste::Rest(sent) => Some(sent),
+            Waste::Everything(_) => None,
+        };
+        let Flow { from, to, .. } = self.flows[flow];
+        let handle = self.handle(from, to).expect("they are connected");
+        let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
+        self.flows[flow].drop_waiting(&mut peer.connection, stays);
     }
 
     /// How large a start is for somebody who watches, or their share of it if they hand it on.
@@ -494,7 +568,12 @@ impl Net {
             let mut views = Vec::with_capacity(ways.len());
             for (to, way) in ways {
                 let mut view = self.view(*from, to, way);
-                self.clear(way, &view, self.fresh(number, *from));
+                if view.is_hopeless(self.fresh(number, *from)) {
+                    // Whatever has begun to leave gets there.
+                    let first = self.flows[way].waiting.front();
+                    let first = first.map_or(self.now, |first| first.2);
+                    self.throw_away(way, Waste::Rest(first));
+                }
                 // What waits in the network counts as well.
                 view.backlog.age += self.queue(*from, to);
                 views.push((to, view));
@@ -522,26 +601,27 @@ impl Net {
         let from = self.shows[number].from;
         let viewers = self.shows[number].viewers.iter();
         let ways: Vec<_> = viewers.map(|viewer| (viewer.host, viewer.flow)).collect();
-        let views = ways.into_iter().map(|(host, flow)| {
-            let view = self.view(from, host, flow);
-            let is_hopeless = self.clear(flow, &view, self.fresh(number, host));
-            (view, is_hopeless)
+        let views = ways.into_iter().enumerate().map(|(place, (host, flow))| {
+            let mut view = self.view(from, host, flow);
+            let fresh = self.fresh(number, host);
+            let viewer = &mut self.shows[number].viewers[place];
+            view.wait = viewer.wait;
+            let waste = viewer.place.look(now, &view, fresh);
+            if waste != Waste::Nothing {
+                viewer.place.lose([]);
+                self.throw_away(flow, waste);
+            }
+            view
         });
         let views: Vec<_> = views.collect();
         let show = &mut self.shows[number];
-        for (viewer, (_, is_hopeless)) in show.viewers.iter_mut().zip(&views) {
-            if *is_hopeless {
-                viewer.place.restart();
-            }
-        }
         let seats = show
             .viewers
             .iter_mut()
             .zip(views)
-            .map(|(viewer, (view, _))| Seat {
+            .map(|(viewer, view)| Seat {
                 who: viewer.host,
                 is_modest: viewer.kind > Kind::Old,
-                is_there: true,
                 place: &mut viewer.place,
                 view,
                 part: match viewer.kind {
@@ -612,9 +692,10 @@ impl Net {
             let is_new = count % 300 == 299;
             let was_spare = show.anchors[layer] != count.checked_sub(1);
             let is_spare = cut.has_spares && !is_start && !is_new && !was_spare;
-            let mut size = cut.bits / 8.0 * PICTURE.as_secs_f64() * (0.5 + self.random.share());
+            let share = 0.5 + self.random.share();
+            let mut size = cut.bits / 8.0 * PICTURE.as_secs_f64() * share;
             if is_start || is_new {
-                size *= 6.0;
+                size *= show.growth();
             } else if cut.has_spares {
                 // Those on which others build are larger.
                 size *= if is_spare { 0.7 } else { 1.3 };
@@ -639,14 +720,7 @@ impl Net {
             } else {
                 Vec::new()
             };
-            let viewers = show.viewers.iter_mut();
-            let viewers = viewers.filter(|viewer| viewer.place.layer() == layer);
-            let takers = viewers.map(|viewer| {
-                let takes = viewer.place.takes(layer, base);
-                let can_skip = is_spare && viewer.kind > Kind::Old;
-                (viewer.flow, takes, can_skip, circle.contains(&viewer.host))
-            });
-            let takers: Vec<_> = takers.collect();
+            let takers = show.takers(now, (layer, base), size, &circle, is_spare);
             let deal = (!circle.is_empty()).then(|| show.director.deal(now, count, size));
             let deal = deal.filter(|deal| deal.pieces > 0);
             let picture = Picture {
@@ -663,14 +737,16 @@ impl Net {
             show.past.insert((layer, count), picture);
             show.past
                 .retain(|(other, old), _| *other != layer || *old + PAST > count);
+            // Those who get nothing of it but the piece that they hand on, and need it.
+            let mut clears_with_piece = Vec::new();
             for (flow, takes, can_skip, has_pieces) in takers {
                 if can_skip && !self.has_room(flow, has_pieces) {
                     continue;
                 }
                 self.flows[flow].sent += 1;
-                if !takes {
+                let Some(clears) = takes else {
                     continue;
-                }
+                };
                 match &deal {
                     Some(deal) if has_pieces => {
                         if deal.straight > 0 {
@@ -679,10 +755,12 @@ impl Net {
                                 size: deal.straight,
                                 goes_on: false,
                             };
-                            self.deliver(flow, number, picture, what, is_start);
+                            self.deliver(flow, number, picture, what, clears);
+                        } else if clears {
+                            clears_with_piece.push(flow);
                         }
                     }
-                    _ => self.deliver(flow, number, picture, Piece::Whole, is_start),
+                    _ => self.deliver(flow, number, picture, Piece::Whole, clears),
                 }
             }
             let Some(deal) = deal else { continue };
@@ -692,9 +770,10 @@ impl Net {
                     size,
                     goes_on: true,
                 };
-                let is_first = is_start && deal.straight == 0;
                 if let Some(flow) = self.shows[number].viewer(hand).map(|viewer| viewer.flow) {
-                    self.deliver(flow, number, picture, what, is_first);
+                    let first = clears_with_piece.iter().position(|other| *other == flow);
+                    let clears = first.map(|place| clears_with_piece.swap_remove(place));
+                    self.deliver(flow, number, picture, what, clears.is_some());
                 }
             }
         }
@@ -718,7 +797,7 @@ impl Net {
         let peer = self.hosts[from].peers.get_mut(&handle).expect("it exists");
         let flow = &mut self.flows[way];
         if clears {
-            flow.drop_waiting(&mut peer.connection);
+            flow.drop_waiting(&mut peer.connection, None);
         }
         let role = (self.shows[show].from != from).then_some(show);
         let size = match what {
@@ -827,7 +906,7 @@ impl Net {
             screen.puzzles.clear();
             screen.next = None;
             screen.seen = now;
-            viewer.place.restart();
+            viewer.place.miss(viewer.place.layer(), []);
             self.shows[show].restarts += 1;
             return;
         }

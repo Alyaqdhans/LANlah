@@ -126,6 +126,7 @@ Your own place on the line says how many people watch. Press that to show someth
 - In a window of its own, it can stay in front of everything else, for instance next to a game. Close that window to bring it back.
 - When several people show something, press a small picture to make it the large one.
 - Press a letter on the line to change how loud somebody's show is for you, next to how loud they are themselves.
+- **Quick or clear?** While people talk, you see everything at once. If nobody says anything and the connection is bad, a show comes up to two seconds later, but nothing stands still and everything is sharper. That happens by itself. If you would rather decide, press the numbers next to the name while they are shown, and choose **Quick** or **Clear** at the top. Whoever shows something can recommend one of them in **Settings, Showing**, for instance for a lecture.
 - While you cannot see a show, because LANlah is minimised, closed, or completely behind another window, you only get its sound. The pictures are there again as soon as you are. If another program records LANlah while it is behind something else, switch that off in **Settings, Showing**.
 
 **When many people watch.** The connection of a home can send a good picture to two or three people. When there are more, everybody who watches passes a part of it on to the others, so whoever shows it only has to send it about once. With 10 people who can send 20 Mbit/s each, everybody gets about seven times as much as before. You do not have to do anything for that:
@@ -370,7 +371,7 @@ If you want to see all of that right away, switch on **Show everything technical
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what is removed from your voice, and how much of the network it takes, by itself or as you like. New devices are used at once, and when one is unplugged, the usual one takes over.
 
-**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, and whether others see your mouse pointer and hear the sound. On Windows and macOS, also who encodes them: the processor makes smaller and sharper pictures, and the graphics adapter leaves it free for a game. Also whether pictures that you cannot see are paused, and whether you pass on what you watch when [many people](#showing-something) do.
+**Showing.** How good the things are that you show at most, how much of the network they take for each viewer, whether others should see them at once or rather clearly, and whether they see your mouse pointer and hear the sound. On Windows and macOS, also who encodes them: the processor makes smaller and sharper pictures, and the graphics adapter leaves it free for a game. Also whether pictures that you cannot see are paused, and whether you pass on what you watch when [many people](#showing-something) do.
 
 **Keys.** Those that work whatever is in front, and a list of all others. [More above](#keys).
 

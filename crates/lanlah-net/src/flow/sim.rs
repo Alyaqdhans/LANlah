@@ -169,13 +169,17 @@ impl Flow {
         (1.0 - self.delays.len() as f64 / self.sent.max(1) as f64).max(0.0)
     }
 
-    /// Drops everything that waits.
-    fn drop_waiting(&mut self, connection: &mut Connection) {
-        self.skipped += self.waiting.len() as u64;
-        for (id, ..) in self.waiting.drain(..) {
-            let mut stream = connection.send_stream(id);
-            stream.reset(0_u32.into()).expect("it is open");
-        }
+    /// Drops everything that waits, unless it was given to it at a certain time.
+    fn drop_waiting(&mut self, connection: &mut Connection, stays: Option<Instant>) {
+        self.waiting.retain(|(id, _, sent)| {
+            let stays = Some(*sent) == stays;
+            if !stays {
+                self.skipped += 1;
+                let mut stream = connection.send_stream(*id);
+                stream.reset(0_u32.into()).expect("it is open");
+            }
+            stays
+        });
     }
 }
 

@@ -10,6 +10,7 @@
 //! watches, those hand the pictures to each other in pieces.
 
 mod audience;
+mod calm;
 mod gallery;
 mod lag;
 mod passing;
@@ -27,7 +28,7 @@ use lanlah_video::{
     Fidelity, Format, Formats, Makings, Size, Studio, StudioEvent, Target, VideoError, Viewer,
     ViewerEvent, known_formats,
 };
-use lanlah_wire::control::{Circle, Control, Help, Show, Watching};
+use lanlah_wire::control::{Circle, Control, Help, Show, Style, Watching};
 use lanlah_wire::id::{PeerId, Stub};
 use lanlah_wire::identity::Identity;
 use lanlah_wire::show::{Codec, Codecs};
@@ -69,6 +70,8 @@ pub struct Shows {
     /// How the pictures of all these shows get around, by whoever shows them. That can be looked
     /// at without asking the engine as well.
     pub passing: Vec<(PeerId, Passing)>,
+    /// How others would like their shows to be seen, if they have said anything about it.
+    pub styles: Vec<(PeerId, Style)>,
 }
 
 /// Something that the engine has to take care of.
@@ -184,7 +187,14 @@ pub(crate) struct Theatre {
     supply: Supply,
     gallery: Arc<Gallery>,
     others: HashMap<PeerId, Show>,
+    /// How others would like one of their shows to be seen, and what the user has chosen for
+    /// everything that somebody shows.
+    wishes: HashMap<PeerId, (u32, Style)>,
+    choices: HashMap<PeerId, Style>,
 }
+
+/// After such a time without a word, nobody talks to each other any more.
+pub(crate) const SILENCE: Duration = Duration::from_secs(20);
 
 impl Theatre {
     pub(crate) fn new(
@@ -211,7 +221,59 @@ impl Theatre {
             own: None,
             gallery: Arc::new(gallery),
             others: HashMap::new(),
+            wishes: HashMap::new(),
+            choices: HashMap::new(),
         }
+    }
+
+    /// How soon the user sees what somebody shows.
+    fn style(&self, peer: PeerId) -> Style {
+        let choice = self.choices.get(&peer).copied();
+        let show = self.others.get(&peer).map(|show| show.id);
+        let wish = self.wishes.get(&peer);
+        let wish = wish
+            .filter(|(id, _)| Some(*id) == show)
+            .map(|(_, style)| *style);
+        choice.or(wish).unwrap_or_default()
+    }
+
+    /// Somebody would like others to see what they show in a certain way.
+    pub(crate) fn wish(&mut self, peer: PeerId, show: u32, style: Style) {
+        let is_known = self.others.get(&peer).is_some_and(|known| known.id == show);
+        if is_known && self.wishes.insert(peer, (show, style)) != Some((show, style)) {
+            self.restyle(peer);
+            self.announce();
+        }
+    }
+
+    /// The user decides how soon they see what somebody shows, or leaves that to them.
+    pub(crate) fn choose(&mut self, peer: PeerId, style: Option<Style>) {
+        match style {
+            Some(style) => self.choices.insert(peer, style),
+            None => self.choices.remove(&peer),
+        };
+        self.restyle(peer);
+    }
+
+    fn restyle(&self, peer: PeerId) {
+        let style = self.style(peer);
+        if let Some(exhibit) = self.gallery.exhibits().get_mut(&peer) {
+            exhibit.style = style;
+        }
+    }
+
+    /// Somebody holds back what the user shows for so many milliseconds.
+    pub(crate) fn set_patience(&self, peer: PeerId, show: u32, wait: u16) {
+        if let Some(audience) = self.audience(show) {
+            audience.set_patience(peer, Duration::from_millis(wait.into()));
+        }
+    }
+
+    /// Nothing more of a show is heard, and the voice of whoever has shown it does not wait for
+    /// pictures any more.
+    fn fall_silent(&self, peer: PeerId) {
+        self.audio.remove(Track::Show(who(peer)));
+        self.audio.hold(Track::Voice(who(peer)), Duration::ZERO);
     }
 
     /// What the user shows.
@@ -242,13 +304,13 @@ impl Theatre {
     }
 
     /// Starts to show something. Whether there is something to hear as well is found
-    /// out here. Returns what others have to know.
+    /// out here.
     pub(crate) fn start(
         &mut self,
         mut show: Show,
         target: Target,
         fidelity: Fidelity,
-    ) -> std::io::Result<Show> {
+    ) -> std::io::Result<()> {
         let origin = origin(&target);
         show.has_sound = origin.is_some() && self.sound.is_some();
         let audience = Arc::new(Audience::new(show, Arc::clone(&self.identity)));
@@ -268,7 +330,7 @@ impl Theatre {
             audience,
         });
         self.announce();
-        Ok(show)
+        Ok(())
     }
 
     /// Shows nothing any more. Returns whether something was shown.
@@ -467,7 +529,8 @@ impl Theatre {
         let is_shared = own.is_some_and(|own| own.needs_help())
             || self.gallery.exhibits().values().any(Exhibit::has_ring);
         let is_seen = own.is_some_and(|own| own.is_seen());
-        match (is_shared, is_seen) {
+        let is_watched = !self.gallery.exhibits().is_empty();
+        match (is_shared, is_seen || is_watched) {
             (true, _) => Some(REHEARSAL_SHARED),
             (false, true) => Some(REHEARSAL),
             (false, false) => None,
@@ -475,8 +538,9 @@ impl Theatre {
     }
 
     /// Looks at everybody who watches the show of the user, and helps with those that the user
-    /// watches. `companions` are the connections to everybody in the same voice.
-    pub(crate) fn rehearse(&mut self, companions: &[Link]) {
+    /// watches. `companions` are the connections to everybody in the same voice, and `is_talked`
+    /// says whether anybody but a certain person has said something lately.
+    pub(crate) fn rehearse(&mut self, companions: &[Link], is_talked: impl Fn(PeerId) -> bool) {
         let me = self.identity.peer().stub();
         let mut needs = Vec::new();
         if let Some(own) = &self.own {
@@ -494,6 +558,7 @@ impl Theatre {
             needs.extend(exhibit.need(me).filter(|_| self.helps));
             let free = self.helps.then(|| self.supply.free(*owner));
             exhibit.help(companions, is_limited, free);
+            exhibit.relax(&self.audio, is_talked(*owner));
         }
         self.supply.look(needs);
         self.direct();
@@ -536,9 +601,11 @@ impl Theatre {
     /// Somebody shows something, or nothing any more.
     pub(crate) fn hear(&mut self, link: &Link, show: Option<Show>) {
         let peer = link.peer();
-        let before = match show {
-            Some(show) => self.others.insert(peer, show),
-            None => self.others.remove(&peer),
+        let before = if let Some(show) = show {
+            self.others.insert(peer, show)
+        } else {
+            self.wishes.remove(&peer);
+            self.others.remove(&peer)
         };
         let mut exhibits = self.gallery.exhibits();
         if let Some(exhibit) = exhibits.get_mut(&peer) {
@@ -549,9 +616,10 @@ impl Theatre {
                 exhibit.link = link.clone();
                 exhibit.told = None;
                 exhibit.tell(self.pauses);
+                exhibit.tell_patience();
             } else {
                 exhibits.remove(&peer);
-                self.audio.remove(Track::Show(who(peer)));
+                self.fall_silent(peer);
             }
         }
         drop(exhibits);
@@ -562,7 +630,8 @@ impl Theatre {
 
     /// Starts to watch what somebody shows, or says how large it is shown now, and
     /// whether the user wants to hear it. Not everybody `is_understood` who says that they
-    /// cannot see it, and not everybody `repairs` a show with an older picture.
+    /// cannot see it, and not everybody `repairs` a show with an older picture and wants to know
+    /// for how long it is held back.
     pub(crate) fn watch(
         &self,
         link: &Link,
@@ -609,9 +678,12 @@ impl Theatre {
         });
         match viewer {
             Ok(viewer) => {
-                let mut exhibit = Exhibit::new(*show, link.clone(), watching, viewer);
+                let style = self.style(peer);
+                let mut exhibit =
+                    Exhibit::new(*show, link.clone(), watching, viewer, style, repairs);
                 exhibit.is_understood = is_understood;
                 exhibit.tell(self.pauses);
+                exhibit.relax(&self.audio, false);
                 exhibits.insert(peer, exhibit);
                 drop(exhibits);
                 self.announce();
@@ -671,7 +743,7 @@ impl Theatre {
     /// Does not watch what somebody shows any more.
     pub(crate) fn look_away(&self, peer: PeerId, link: Option<&Link>) {
         if self.gallery.exhibits().remove(&peer).is_some() {
-            self.audio.remove(Track::Show(who(peer)));
+            self.fall_silent(peer);
             if let Some(link) = link {
                 link.send(&Control::Watch(None));
             }
@@ -686,10 +758,11 @@ impl Theatre {
 
     /// The connection to somebody is gone.
     pub(crate) fn lose(&mut self, peer: PeerId) {
+        self.wishes.remove(&peer);
         let was_showing = self.others.remove(&peer).is_some();
         let was_watched = self.gallery.exhibits().remove(&peer).is_some();
         if was_watched {
-            self.audio.remove(Track::Show(who(peer)));
+            self.fall_silent(peer);
         }
         let was_watching = self
             .own
@@ -721,6 +794,8 @@ impl Theatre {
         let own = own.map(|own| (self.identity.peer(), own.audience.passing.clone()));
         let passing = passing.chain(own).collect();
         drop(exhibits);
+        let styles = self.wishes.iter();
+        let styles = styles.map(|(peer, (_, style))| (*peer, *style));
         let shows = Shows {
             own: self.own(),
             audience,
@@ -728,6 +803,7 @@ impl Theatre {
             others,
             watched,
             passing,
+            styles: styles.collect(),
         };
         // The interface may already be gone while quitting.
         drop(self.events.send(Event::Shows(Box::new(shows))));

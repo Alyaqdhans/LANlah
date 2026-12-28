@@ -44,6 +44,7 @@ use super::{Free, flag, foundation, number, pack};
 use crate::codec::{Base, Encode, Encoded, FINEST, Image, KEPT, Outlet, Recipe, VideoError};
 use crate::format::{Format, Formats};
 use crate::making::Maker;
+use crate::pace::scarcity;
 use crate::picture::Size;
 use crate::units;
 
@@ -53,8 +54,21 @@ const PICTURES: usize = 4;
 const PATIENCE: Duration = Duration::from_millis(30);
 /// How long an encoder may take to hand over what it still has.
 const FAREWELL: Duration = Duration::from_millis(300);
+/// How long an encoder needs to get used to another budget. If it changes more often than that,
+/// some of them use a lot more.
+const SETTLES: Duration = Duration::from_millis(1500);
+/// How long an encoder may take to begin.
+const WARM_UP: Duration = Duration::from_millis(250);
 /// Pictures between two starts that nobody has asked for: practically never.
 const NEVER: u32 = 1 << 20;
+/// All times are so many microseconds later for the encoder, so that there can be something
+/// before the first picture.
+const SHIFT: u64 = 1_000_000;
+
+/// How the system counts time: in units of 100 nanoseconds.
+const fn ticks(time: u64) -> i64 {
+    ((time + SHIFT) * 10) as i64
+}
 
 /// Encodes with the graphics adapter that the pictures are on.
 pub(crate) struct Encoder {
@@ -77,11 +91,12 @@ impl Encoder {
         }
     }
 
-    /// The encoder for pictures of an adapter, in the newest format that works.
-    fn start(&self, gpu: &Rc<Gpu>) -> Result<Inner, VideoError> {
+    /// The encoder for pictures of an adapter, in the newest format that works. The first one is
+    /// taken at this time.
+    fn start(&self, gpu: &Rc<Gpu>, time: u64) -> Result<Inner, VideoError> {
         let mut problem = VideoError::Unsupported("there is no encoder".to_owned());
         for format in self.formats.iter() {
-            match Inner::new(gpu, self.recipe, format, Arc::clone(&self.outlet)) {
+            match Inner::new(gpu, self.recipe, format, time, Arc::clone(&self.outlet)) {
                 Ok(inner) => {
                     let (name, recipe) = (format.name(), self.recipe);
                     tracing::debug!(name, ?recipe, "the graphics adapter encodes");
@@ -124,7 +139,7 @@ impl Encode for Encoder {
             Some(inner) if Rc::ptr_eq(&inner.gpu, &texture.gpu) => inner,
             other => {
                 drop(other);
-                self.start(&texture.gpu)?
+                self.start(&texture.gpu, time)?
             }
         };
         let result = inner.encode(texture, time, wish != Base::Last);
@@ -145,26 +160,38 @@ impl Encode for Encoder {
         let share = self.recipe.rate as f32 / rate.max(1.0);
         let bits = (f64::from(bits) * f64::from(share.max(1.0))) as u32;
         self.recipe.bits = bits;
-        let Some(inner) = &self.inner else {
-            return Ok(());
-        };
-        // SAFETY: Both values outlive the calls.
-        unsafe {
-            // Not every encoder knows a maximum.
-            let _ = inner
-                .api
-                .SetValue(&CODECAPI_AVEncCommonMaxBitRate, &number(peak(bits)));
-            inner
-                .api
-                .SetValue(&CODECAPI_AVEncCommonMeanBitRate, &number(bits))?;
+        if let Some(inner) = &self.inner {
+            budget(&inner.api, bits)?;
         }
         Ok(())
+    }
+
+    fn settles(&self) -> Duration {
+        SETTLES
     }
 }
 
 /// What may be needed for a moment.
 const fn peak(bits: u32) -> u32 {
     bits.saturating_add(bits / 2)
+}
+
+/// Bits per second that an encoder may ever hear of. Some of them begin anew every time that they
+/// get more than in the beginning. Slow lines begin with few bits, and pictures share all of them
+/// when there are fewer than expected, so that would happen again and again.
+fn ceiling(recipe: Recipe) -> u32 {
+    let most = recipe.most.max(recipe.bits);
+    most.saturating_mul(scarcity(recipe.rate))
+}
+
+/// Tells an encoder how many bits per second there are.
+fn budget(api: &ICodecAPI, bits: u32) -> windows::core::Result<()> {
+    // SAFETY: Both values outlive the calls.
+    unsafe {
+        // Not every encoder knows a maximum.
+        let _ = api.SetValue(&CODECAPI_AVEncCommonMaxBitRate, &number(peak(bits)));
+        api.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &number(bits))
+    }
 }
 
 /// Tells an encoder how to work. Whatever it does not know, it does its own way.
@@ -283,6 +310,10 @@ struct Exit {
     size: Size,
     header: Header,
     outlet: Outlet,
+    /// Whatever is older than this is an empty picture that nobody should see.
+    first: i64,
+    /// Whether there was a start since then. Nobody can do anything with what comes before it.
+    has_begun: bool,
 }
 
 impl Exit {
@@ -341,6 +372,10 @@ impl Exit {
                 data.to_vec()
             }
         })?;
+        self.has_begun |= is_start && time >= self.first;
+        if !self.has_begun {
+            return Ok(());
+        }
         let is_spare = !is_start && units::is_spare(self.format, units::units(&data));
         (self.outlet)(Encoded {
             format: self.format,
@@ -348,7 +383,7 @@ impl Exit {
             base: if is_start { Base::Nothing } else { Base::Last },
             is_spare,
             kept: [None; KEPT],
-            time: (time / 10) as u64,
+            time: (time / 10) as u64 - SHIFT,
             size: self.size,
         });
         Ok(())
@@ -358,8 +393,9 @@ impl Exit {
 /// What the thread that listens to an encoder knows.
 #[derive(Default)]
 struct News {
-    /// Pictures the encoder wants to have.
+    /// Pictures the encoder wants to have, and how many it has made.
     wanted: u32,
+    made: u32,
     /// Set when it has nothing more to say.
     is_over: bool,
     error: Option<VideoError>,
@@ -385,6 +421,8 @@ struct Inner {
     pictures: Vec<(ID3D11Texture2D, Option<ID3D11VideoProcessorOutputView>)>,
     /// Which of them is next.
     next: usize,
+    /// Whether nothing was encoded yet that anybody sees.
+    is_fresh: bool,
     transform: IMFTransform,
     api: ICodecAPI,
     input: u32,
@@ -411,6 +449,7 @@ impl Inner {
         gpu: &Rc<Gpu>,
         recipe: Recipe,
         format: Format,
+        time: u64,
         outlet: Outlet,
     ) -> Result<Self, VideoError> {
         let transform = find(gpu, format)?;
@@ -424,9 +463,13 @@ impl Inner {
             transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager)?;
         }
         let api: ICodecAPI = transform.cast()?;
-        tune(&api, recipe);
+        let first = Recipe {
+            bits: ceiling(recipe),
+            ..recipe
+        };
+        tune(&api, first);
         let (input, output) = streams(&transform);
-        agree(&transform, recipe, format, (input, output))?;
+        agree(&transform, first, format, (input, output))?;
         let room = recipe.size.in_blocks();
         let pictures = (0..PICTURES)
             .map(|_| {
@@ -457,6 +500,8 @@ impl Inner {
                 },
             ),
             outlet,
+            first: ticks(time),
+            has_begun: false,
         };
         let shared = Arc::<Shared>::default();
         let events: IMFMediaEventGenerator = transform.cast()?;
@@ -478,26 +523,65 @@ impl Inner {
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
         }
-        Ok(Self {
+        let inner = Self {
             gpu: Rc::clone(gpu),
             recipe,
             scaler: None,
             pictures,
             next: 0,
+            is_fresh: true,
             transform,
             api,
             input,
             shared,
             listener: Some(listener),
-        })
+        };
+        inner.warm_up(time)?;
+        Ok(inner)
     }
 
-    /// Waits until the encoder wants a picture. Returns whether it does.
-    fn is_wanted(&self) -> Result<bool, VideoError> {
+    /// Lets the encoder begin with more bits than it will ever get, and then hear the real
+    /// number, by giving it two empty pictures before the first one that is taken at this time.
+    fn warm_up(&self, time: u64) -> Result<(), VideoError> {
+        for number in 0..2 {
+            if self.is_wanted(WARM_UP)? {
+                let time = ticks(time) - i64::from(2 - number) * self.length();
+                self.give(&self.pictures[0].0, time)?;
+                let news = self.shared.news();
+                let is_busy = |news: &mut News| news.made <= number && !news.is_over;
+                let bell = &self.shared.bell;
+                drop(bell.wait_timeout_while(news, WARM_UP, is_busy));
+            }
+            if number == 0 {
+                budget(&self.api, self.recipe.bits)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// How long a picture is shown, in units of the system.
+    fn length(&self) -> i64 {
+        10_000_000 / i64::from(self.recipe.rate.max(1))
+    }
+
+    /// Hands a picture over that was taken at this time.
+    fn give(&self, texture: &ID3D11Texture2D, time: i64) -> Result<(), VideoError> {
+        let sample = foundation::sample(&foundation::surface(texture)?)?;
+        // SAFETY: Everything that is lent to the encoder keeps itself alive.
+        unsafe {
+            sample.SetSampleTime(time)?;
+            sample.SetSampleDuration(self.length())?;
+            self.transform.ProcessInput(self.input, &sample, 0)?;
+        }
+        Ok(())
+    }
+
+    /// Waits for so long until the encoder wants a picture. Returns whether it does.
+    fn is_wanted(&self, patience: Duration) -> Result<bool, VideoError> {
         let news = self.shared.news();
         let is_waiting = |news: &mut News| news.wanted == 0 && !news.is_over;
         let bell = &self.shared.bell;
-        let waited = bell.wait_timeout_while(news, PATIENCE, is_waiting);
+        let waited = bell.wait_timeout_while(news, patience, is_waiting);
         let (mut news, _) = waited.unwrap_or_else(PoisonError::into_inner);
         if let Some(error) = &news.error {
             return Err(error.clone());
@@ -511,7 +595,7 @@ impl Inner {
     }
 
     fn encode(&mut self, source: &Texture, time: u64, is_start: bool) -> Result<bool, VideoError> {
-        if !self.is_wanted()? {
+        if !self.is_wanted(PATIENCE)? {
             return Ok(false);
         }
         let size = self.recipe.size;
@@ -532,19 +616,16 @@ impl Inner {
         scaler.run(source, view)?;
         self.scaler = Some(scaler);
         self.gpu.frame(texture, size, room);
-
-        let sample = foundation::sample(&foundation::surface(texture)?)?;
-        // SAFETY: Everything that is lent to the encoder keeps itself alive.
-        unsafe {
-            // The system counts in units of 100 nanoseconds.
-            sample.SetSampleTime((time * 10) as i64)?;
-            sample.SetSampleDuration(10_000_000 / i64::from(self.recipe.rate.max(1)))?;
-            if is_start {
+        let is_fresh = std::mem::take(&mut self.is_fresh);
+        if is_start || is_fresh {
+            // SAFETY: The value outlives the call.
+            unsafe {
                 self.api
                     .SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &number(1))?;
             }
-            self.transform.ProcessInput(self.input, &sample, 0)?;
         }
+        let texture = texture.clone();
+        self.give(&texture, ticks(time))?;
         Ok(true)
     }
 }
@@ -593,7 +674,11 @@ fn listen(
                 shared.news().wanted += 1;
                 shared.bell.notify_all();
             }
-            METransformHaveOutput => exit.take()?,
+            METransformHaveOutput => {
+                exit.take()?;
+                shared.news().made += 1;
+                shared.bell.notify_all();
+            }
             METransformDrainComplete => return Ok(()),
             MEError => {
                 status.ok()?;

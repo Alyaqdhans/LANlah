@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use lanlah_audio::{Packet, Weight};
 use lanlah_net::{
-    Backlog, Director, Fresh, LAYERS, Link, Parcel, Part, Place, REMAINS, Reach, Seat, View,
+    Backlog, Director, Fresh, LAYERS, Link, Parcel, Part, Place, REMAINS, Reach, Seat, View, Waste,
 };
 use lanlah_video::{Formats, Order, Shot, Size};
 use lanlah_wire::control::{Circle, Control, Help, MAX_CIRCLE, Show, Watching};
@@ -37,11 +37,11 @@ const STALE: Duration = Duration::from_secs(2);
 const CALM: Duration = Duration::from_secs(2);
 /// Lists of people that answers can still belong to.
 const LISTS: usize = 8;
-/// What has left so much earlier than something that got stuck has left completely.
-const MARGIN: Duration = Duration::from_millis(50);
 /// A picture that builds on an older one is so many times smaller than one that builds on
 /// nothing, or even smaller than that.
 const REPAIR: usize = 4;
+/// Nobody holds anything back for longer than this, no matter what they say.
+const LONGEST_WAIT: Duration = Duration::from_secs(2);
 
 /// Somebody who watches what the user shows.
 pub(super) struct Guest {
@@ -53,10 +53,11 @@ pub(super) struct Guest {
     knows_pieces: bool,
     /// Whether what is sent to them needs the line that everybody shares.
     is_far: bool,
-    /// [How often they had answered](Link::answers) when something got stuck last, and whether
-    /// that was still so when the next thing did. Then nothing gets to them at all.
-    stuck: Option<u64>,
-    is_gone: bool,
+    /// Whether the piece that they get has to take the place of everything that still waits,
+    /// because nothing goes straight to them.
+    clears: bool,
+    /// For how long they hold everything back.
+    wait: Duration,
     /// What they can do for the others, and when they said so.
     help: Option<(Instant, Reach<PeerId>)>,
     /// When they got the first piece since then.
@@ -73,24 +74,23 @@ impl Guest {
             place: Place::new(Instant::now()),
             knows_pieces,
             is_far: false,
-            stuck: None,
-            is_gone: false,
+            clears: false,
+            wait: Duration::ZERO,
             help: None,
             given: None,
             told: 0,
         }
     }
 
-    /// The pictures among those that are `kept` which they will have, no matter what becomes of
-    /// everything that has been waiting for so long. The newest one comes first.
-    fn have(&self, now: Instant, age: Duration, kept: &[(u32, Instant)]) -> Vec<u32> {
+    /// The pictures among those that are `kept` which they will have when something else is
+    /// forgotten. The newest one comes first.
+    fn have(&self, waste: Waste, kept: &[(u32, Instant)]) -> Vec<u32> {
         if !self.knows_pieces {
             return Vec::new();
         }
         let since = self.place.since();
-        let has_left =
-            |sent: Instant| sent >= since && now.saturating_duration_since(sent) > age + MARGIN;
-        let kept = kept.iter().rev().filter(|(_, sent)| has_left(*sent));
+        let kept = kept.iter().rev();
+        let kept = kept.filter(|(_, sent)| *sent >= since && waste.leaves(*sent));
         kept.map(|(number, _)| *number).collect()
     }
 
@@ -186,6 +186,40 @@ impl Portions {
     }
 }
 
+/// How large pictures of a layer are with which somebody can go on who has missed something.
+#[derive(Clone, Copy, Default)]
+struct Cures {
+    /// The last one that builds on nothing.
+    fresh: usize,
+    /// The last one that was made for somebody who still had an older one, and whether another
+    /// one has been asked for.
+    repair: Option<usize>,
+    is_asked: bool,
+}
+
+impl Cures {
+    fn note(&mut self, picture: &Shot, last: Option<u32>) {
+        let size = picture.data.len();
+        let is_fresh = picture.base.is_none();
+        if is_fresh {
+            self.fresh = size;
+        }
+        // When too much has moved, the encoder begins anew instead.
+        if self.is_asked && (is_fresh || picture.base != last) {
+            (self.repair, self.is_asked) = (Some(size), false);
+        }
+    }
+
+    /// The size of the next one.
+    fn size(&self, can_repair: bool) -> usize {
+        if can_repair {
+            self.repair.unwrap_or(self.fresh / REPAIR)
+        } else {
+            self.fresh
+        }
+    }
+}
+
 /// What the thread that encodes and the engine both need.
 #[derive(Default)]
 struct Hall {
@@ -196,8 +230,12 @@ struct Hall {
     /// The pictures of every layer on which another one can still build, and when they were
     /// sent.
     kept: [Vec<(u32, Instant)>; LAYERS],
-    /// How large the last one was that builds on nothing.
-    fresh: [usize; LAYERS],
+    /// The last one of every layer that was not spare.
+    lasts: [Option<u32>; LAYERS],
+    /// How large what somebody needs who has missed something was at last.
+    cures: [Cures; LAYERS],
+    /// Bits per second of every layer.
+    bits: [f64; LAYERS],
     portions: [Portions; LAYERS],
     lists: Lists,
 }
@@ -206,8 +244,10 @@ impl Hall {
     /// Notes which pictures the encoder keeps from now on, and how large they are.
     fn keep(&mut self, now: Instant, picture: &Shot) {
         self.portions[picture.layer].note(picture);
-        if picture.base.is_none() {
-            self.fresh[picture.layer] = picture.data.len();
+        let last = &mut self.lasts[picture.layer];
+        self.cures[picture.layer].note(picture, *last);
+        if !picture.is_spare {
+            *last = Some(picture.number);
         }
         let kept = &mut self.kept[picture.layer];
         kept.retain(|(number, _)| picture.kept.contains(number));
@@ -234,6 +274,12 @@ struct Way<'a> {
     link: &'a Link,
     is_far: bool,
     /// Whether nothing that is still waiting there is of any use.
+    clears: bool,
+}
+
+/// Somebody who hands a piece on.
+struct Hand {
+    link: Link,
     clears: bool,
 }
 
@@ -273,27 +319,27 @@ impl Audience {
     }
 
     /// Sends something to somebody, who hands it on to so many others if it is a piece.
-    fn send(&self, way: Way<'_>, parcel: Parcel, others: Option<usize>) {
+    fn send(&self, now: Instant, way: Way<'_>, parcel: Parcel, others: Option<usize>) {
         let size = parcel.label.len() + parcel.content.len();
         if way.is_far {
             self.spent.fetch_add(on_the_line(size), Ordering::Relaxed);
         }
         let handed = others.map(|others| others * size);
         self.passing.note(way.link.peer(), size, handed);
-        way.link.send_picture(self.lane, parcel, way.clears);
+        way.link.send_picture(self.lane, parcel, now, way.clears);
     }
 
     /// Sends a piece to whoever hands it on to so many others. That takes a moment, so nobody
     /// should have to wait for it.
-    fn hand(&self, link: &Link, cut: &Cut, place: usize, others: usize, clears: bool) {
+    fn hand(&self, now: Instant, hand: &Hand, cut: &Cut, place: usize, others: usize) {
         if let Some((slip, content)) = cut.piece(place) {
             let label = slip.sign(&self.identity, &self.show, &content).encode();
             let way = Way {
-                link,
+                link: &hand.link,
                 is_far: true,
-                clears,
+                clears: hand.clears,
             };
-            self.send(way, Parcel { label, content }, Some(others));
+            self.send(now, way, Parcel { label, content }, Some(others));
         }
     }
 
@@ -322,9 +368,9 @@ impl Audience {
             guests,
             director,
             past,
+            bits,
             ..
         } = &mut *hall;
-        let is_start = picture.base.is_none();
         let mut hands = Vec::new();
         let cut = (picture.layer == 0 && director.is_sharing()).then(|| {
             let deal = director.deal(now, picture.number, picture.data.len());
@@ -341,17 +387,28 @@ impl Audience {
         });
         let has_pieces = |peer: &PeerId| cut.is_some() && director.circle().contains(peer);
         for (peer, guest) in guests.iter_mut().filter(|(_, guest)| guest.watching.sees()) {
-            let is_waiting = guest.place.is_waiting();
-            if !guest.place.takes(picture.layer, picture.base) {
+            let clears = guest.place.takes(now, picture.layer, picture.base);
+            let Some(clears) = clears else {
                 continue;
-            }
+            };
             let has_pieces = has_pieces(peer);
+            if clears {
+                let parts = if has_pieces {
+                    director.circle().len()
+                } else {
+                    1
+                };
+                let size = picture.data.len() / parts;
+                let rate = bits[picture.layer] / parts as f64;
+                guest.place.weigh(size, rate);
+            }
             let parcel = if has_pieces {
                 straight.clone()
             } else {
                 Some(whole.clone())
             };
             let Some(parcel) = parcel else {
+                guest.clears = clears;
                 continue;
             };
             let backlog = guest.route.link.backlog();
@@ -362,9 +419,9 @@ impl Audience {
             let way = Way {
                 link: &guest.route.link,
                 is_far: guest.is_far,
-                clears: is_start || is_waiting,
+                clears,
             };
-            self.send(way, parcel, None);
+            self.send(now, way, parcel, None);
         }
         let Some(cut) = cut else {
             return;
@@ -376,16 +433,16 @@ impl Audience {
         let ways = hands.iter().map(|who| {
             let guest = guests.get_mut(who)?;
             guest.given.get_or_insert(now);
-            Some(guest.route.link.clone())
+            let clears = std::mem::take(&mut guest.clears);
+            let link = guest.route.link.clone();
+            Some(Hand { link, clears })
         });
         let ways: Vec<_> = ways.collect();
         let others = director.circle().len().saturating_sub(1);
         drop(hall);
-        // Only the first thing that somebody gets of a picture can take the place of others.
-        let clears = is_start && straight.is_none();
-        for (place, link) in ways.iter().enumerate() {
-            if let Some(link) = link {
-                self.hand(link, &cut, place, others, clears);
+        for (place, hand) in ways.iter().enumerate() {
+            if let Some(hand) = hand {
+                self.hand(now, hand, &cut, place, others);
             }
         }
     }
@@ -449,7 +506,7 @@ impl Audience {
     /// Somebody has missed pictures.
     pub(super) fn refresh(&self, peer: PeerId) {
         if let Some(guest) = self.hall().guests.get_mut(&peer) {
-            guest.place.restart();
+            guest.place.miss(guest.place.layer(), []);
         }
     }
 
@@ -457,7 +514,15 @@ impl Audience {
     pub(super) fn repair_for(&self, peer: PeerId, layer: usize, have: &[u32]) {
         if let Some(guest) = self.hall().guests.get_mut(&peer) {
             let have = have.iter().copied().take(REMAINS);
-            guest.place.repair(layer, have);
+            guest.place.miss(layer, have);
+        }
+    }
+
+    /// Somebody says for how long they hold everything back.
+    pub(super) fn set_patience(&self, peer: PeerId, wait: Duration) {
+        if let Some(guest) = self.hall().guests.get_mut(&peer) {
+            guest.wait = wait.min(LONGEST_WAIT);
+            self.passing.note_hold(peer, guest.wait);
         }
     }
 
@@ -473,9 +538,18 @@ impl Audience {
             let backlog = Backlog {
                 bytes: way.waiting as usize,
                 age: Duration::from_millis(way.age.into()),
+                ..Backlog::default()
             };
             let rate = way.rate as f64;
-            Some((*who, View { rate, backlog }))
+            let wait = Duration::ZERO;
+            Some((
+                *who,
+                View {
+                    rate,
+                    backlog,
+                    wait,
+                },
+            ))
         });
         let reach = Reach {
             free: help.free as f64,
@@ -508,7 +582,8 @@ impl Audience {
             guests,
             director,
             kept,
-            fresh,
+            cures,
+            bits,
             portions,
             ..
         } = &mut *hall;
@@ -516,28 +591,26 @@ impl Audience {
         let mut everybody = Vec::with_capacity(count);
         for (peer, guest) in guests.iter_mut().filter(|(_, guest)| guest.watching.sees()) {
             let link = &guest.route.link;
-            let (view, answers) = (link.view(), link.answers());
-            if guest.stuck != Some(answers) {
-                guest.is_gone = false;
+            let mut view = link.view();
+            view.wait = guest.wait;
+            let layer = guest.place.layer();
+            let has_pieces = director.is_sharing() && director.circle().contains(peer);
+            let parts = if has_pieces {
+                director.circle().len()
+            } else {
+                1
+            };
+            let can_repair = guest.knows_pieces && !kept[layer].is_empty();
+            let needed = cures[layer].size(can_repair) / parts;
+            let waste = guest.place.look(now, &view, needed);
+            match waste {
+                Waste::Nothing => {}
+                Waste::Rest(_) => link.trim_pictures(self.lane),
+                Waste::Everything(_) => self.clear(link),
             }
-            if view.is_late() {
-                let layer = guest.place.layer();
-                let has_pieces = director.is_sharing() && director.circle().contains(peer);
-                let parts = if has_pieces {
-                    director.circle().len()
-                } else {
-                    1
-                };
-                let have = guest.have(now, view.backlog.age, &kept[layer]);
-                let share = if have.is_empty() { 1 } else { REPAIR };
-                if view.is_hopeless(fresh[layer] / parts / share) {
-                    self.clear(link);
-                    guest.is_gone = guest.stuck.replace(answers) == Some(answers);
-                    // Whoever waits already knows better what they have.
-                    if !guest.place.is_waiting() {
-                        guest.place.repair(layer, have);
-                    }
-                }
+            if waste != Waste::Nothing {
+                let have = guest.have(waste, &kept[layer]);
+                guest.place.lose(have);
             }
             guest.is_far = is_limited || !link.is_near();
             let part = if !guest.is_far {
@@ -551,7 +624,6 @@ impl Audience {
             everybody.push(Seat {
                 who: *peer,
                 is_modest: guest.knows_pieces,
-                is_there: !guest.is_gone,
                 place: &mut guest.place,
                 view,
                 part,
@@ -564,11 +636,12 @@ impl Audience {
         }
         let orders = std::array::from_fn(|layer| {
             let cut = cuts[layer]?;
-            let watching = guests.values().filter(|guest| guest.place.layer() == layer);
-            let watching: Vec<_> = watching
-                .map(|guest| guest.watching)
-                .filter(Watching::sees)
-                .collect();
+            bits[layer] = cut.bits;
+            let watching = guests
+                .values()
+                .filter(|guest| guest.place.layer() == layer && guest.watching.sees());
+            let patience = watching.clone().map(|guest| guest.wait).min();
+            let watching: Vec<_> = watching.map(|guest| guest.watching).collect();
             let side = |side: fn(&Watching) -> u16| {
                 let sides = watching.iter().map(side);
                 sides.max().map_or(0, u32::from)
@@ -579,6 +652,7 @@ impl Audience {
                 room: Size::new(side(|w| w.width), side(|w| w.height)),
                 formats: known.reduce(Formats::shared).unwrap_or_default(),
                 has_spares: cut.has_spares,
+                patience: patience.unwrap_or_default(),
             };
             let fresh = match cut.fresh {
                 Fresh::Older(have) => {
@@ -587,6 +661,7 @@ impl Audience {
                 }
                 fresh => fresh,
             };
+            cures[layer].is_asked |= matches!(fresh, Fresh::Older(_));
             Some((order, fresh))
         });
         self.introduce(now, &mut hall);
@@ -649,13 +724,15 @@ impl Audience {
                 && let Some(guest) = guests.get_mut(&stuck.hand)
             {
                 guest.given.get_or_insert(now);
-                pieces.push((guest.route.link.clone(), cut.clone(), stuck.place));
+                let link = guest.route.link.clone();
+                let clears = false;
+                pieces.push((Hand { link, clears }, cut.clone(), stuck.place));
             }
         }
         let others = director.circle().len().saturating_sub(1);
         drop(hall);
-        for (link, cut, place) in pieces {
-            self.hand(&link, &cut, place, others, false);
+        for (hand, cut, place) in pieces {
+            self.hand(now, &hand, &cut, place, others);
         }
     }
 

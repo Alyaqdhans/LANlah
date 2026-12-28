@@ -1,5 +1,6 @@
 //! Complete clients talking to each other over the loopback interface.
 
+mod calm;
 mod clocks;
 mod files;
 mod keeping;

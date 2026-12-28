@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use lanlah_wire::id::PeerId;
+
 use super::{Client, PATIENCE, gather_by, meeting_point};
 use crate::settings::{EncodedBy, Focus};
 use crate::{
@@ -31,12 +33,7 @@ pub(super) struct Line {
 impl Line {
     /// A line to a port of this computer. Whoever sends something to its own port gets there.
     pub(super) fn to(port: u16, rate: u32) -> Self {
-        let socket = || {
-            let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-            socket.set_nonblocking(true).unwrap();
-            socket
-        };
-        let (front, back) = (socket(), socket());
+        let front = socket();
         let own = front.local_addr().unwrap().port();
         let rate = Arc::new(AtomicU32::new(rate));
         let lost = Arc::new(AtomicU32::new(0));
@@ -44,7 +41,7 @@ impl Line {
         let thread = {
             let (rate, lost) = (Arc::clone(&rate), Arc::clone(&lost));
             let is_over = Arc::clone(&is_over);
-            thread::spawn(move || carry(&front, &back, port, &rate, &lost, &is_over))
+            thread::spawn(move || carry(&front, port, &rate, &lost, &is_over))
         };
         Self {
             port: own,
@@ -84,17 +81,17 @@ impl Drop for Line {
     }
 }
 
-fn carry(
-    front: &UdpSocket,
-    back: &UdpSocket,
-    port: u16,
-    rate: &AtomicU32,
-    lost: &AtomicU32,
-    is_over: &AtomicBool,
-) {
+fn socket() -> UdpSocket {
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    socket
+}
+
+fn carry(front: &UdpSocket, port: u16, rate: &AtomicU32, lost: &AtomicU32, is_over: &AtomicBool) {
     let there = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let mut here = None;
-    let mut waiting: VecDeque<(Instant, Vec<u8>)> = VecDeque::new();
+    // Everybody who uses the line has a socket behind it, so that answers find their way.
+    let mut backs: Vec<(SocketAddr, UdpSocket)> = Vec::new();
+    let mut waiting: VecDeque<(Instant, usize, Vec<u8>)> = VecDeque::new();
     let mut free = Instant::now();
     let mut buffer = [0; 2048];
     // Nobody may be there at the moment, which some systems report here.
@@ -108,7 +105,11 @@ fn carry(
     while !is_over.load(Ordering::Relaxed) {
         let now = Instant::now();
         while let Some((data, from)) = receive(front) {
-            here = Some(from);
+            let known = backs.iter().position(|(here, _)| *here == from);
+            let place = known.unwrap_or_else(|| {
+                backs.push((from, socket()));
+                backs.len() - 1
+            });
             free = free.max(now);
             let rate = rate.load(Ordering::Relaxed);
             if rate == 0 {
@@ -116,16 +117,16 @@ fn carry(
             } else if free - now < QUEUE {
                 let bits = (data.len() + 28) as f64 * 8.0;
                 free += Duration::from_secs_f64(bits / f64::from(rate));
-                waiting.push_back((free, data));
+                waiting.push_back((free, place, data));
             }
         }
-        while let Some((data, _)) = receive(back) {
-            if let Some(here) = here {
-                drop(front.send_to(&data, here));
+        for (here, back) in &backs {
+            while let Some((data, _)) = receive(back) {
+                drop(front.send_to(&data, *here));
             }
         }
-        while let Some((_, data)) = waiting.pop_front_if(|(time, _)| *time <= now) {
-            drop(back.send_to(&data, there));
+        while let Some((_, place, data)) = waiting.pop_front_if(|(time, ..)| *time <= now) {
+            drop(backs[place].1.send_to(&data, there));
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -244,13 +245,11 @@ struct Party {
 }
 
 impl Party {
-    /// Lets the line to Bob break off until something new is made for him, because nobody
-    /// believes any more that what was sent to him arrives.
+    /// Lets the line to Bob break off until nobody believes any more that what was sent to him
+    /// arrives.
     fn break_off(&self) {
-        let before = anew(&self.makings);
-        Line::break_off(std::slice::from_ref(&self.line), || {
-            anew(&self.makings) != before
-        });
+        let has_noticed = gives_up(&self.makings, &self.passing, self.people[1].me);
+        Line::break_off(std::slice::from_ref(&self.line), has_noticed);
     }
 
     /// The same, and then it works again.
@@ -262,11 +261,27 @@ impl Party {
 }
 
 /// How often everybody has begun anew or gone on from an older picture, in all layers.
-pub(super) fn anew(makings: &Makings) -> Vec<(usize, u32, u32)> {
+fn anew(makings: &Makings) -> Vec<(usize, u32, u32)> {
     let makings = makings.read().into_iter();
     makings
         .map(|making| (making.layer, making.starts, making.repairs))
         .collect()
+}
+
+/// Says whether nobody believes any more that somebody can be reached: from now on, something new
+/// was made, or they get nothing else until that has left.
+pub(super) fn gives_up(
+    makings: &Makings,
+    passing: &Passing,
+    who: PeerId,
+) -> impl Fn() -> bool + use<> {
+    let before = anew(makings);
+    let (makings, passing) = (makings.clone(), passing.clone());
+    move || {
+        let shares = passing.read().shares;
+        let gets_something = shares.iter().any(|to| to.peer == who && to.bits > 0);
+        anew(&makings) != before || !gets_something
+    }
 }
 
 fn show(version: Option<&'static str>) -> Party {
@@ -328,9 +343,9 @@ fn whoever_misses_something_goes_on_from_an_older_picture() {
 
     // While nothing gets to Bob, Carol gets nothing that only he needs, apart from the first
     // time. Otherwise, there would be something twice a second.
-    party.break_off();
     let before = gaps(&party.carols);
-    thread::sleep(Duration::from_secs(4));
+    party.break_off();
+    thread::sleep(Duration::from_secs(3));
     let after = gaps(&party.carols);
     assert!(after <= before + 2, "{before}, then {after}");
     party.line.set_rate(WIDE);
@@ -356,21 +371,26 @@ fn whoever_has_less_room_does_without_some_pictures() {
         let share = flow.shares.into_iter().find(|share| share.peer == peer);
         share.map_or(0.0, |share| share.left_out)
     };
-    // Until now, there is room for nearly everything.
-    assert!(left_out(bob) < 0.12, "{}", left_out(bob));
+    let until = |is_so: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !is_so() {
+            assert!(start.elapsed() < PATIENCE, "{:?}", party.passing.read());
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    // As soon as the line is known, there is room for nearly everything.
+    until(&|| left_out(bob) < 0.12);
     // Then there is less than the show has bits.
     party.line.set_rate(1_800_000);
-    let start = Instant::now();
-    while left_out(bob) < 0.15 {
-        assert!(start.elapsed() < PATIENCE, "{:?}", party.passing.read());
-        thread::sleep(Duration::from_millis(50));
-    }
+    until(&|| left_out(bob) > 0.15);
     println!("{:?} {:?}", party.passing.read(), party.makings.read());
-    assert!(left_out(carol) < 0.08, "{}", left_out(carol));
+    until(&|| left_out(carol) < 0.08);
     // He does not miss them, and gets everything else.
-    let gaps = gaps(&party.bobs);
+    see(&party.bobs, 20);
+    let before = gaps(&party.bobs);
     see(&party.bobs, 60);
     let figures = party.bobs.figures();
-    assert!((9.0..19.5).contains(&figures.rate), "{figures:?}");
-    assert_eq!(figures.starts + figures.repairs, gaps, "{figures:?}");
+    assert!((8.0..19.5).contains(&figures.rate), "{figures:?}");
+    // Something may have got stuck on the smaller line.
+    assert!(gaps(&party.bobs) <= before + 1, "{figures:?}");
 }

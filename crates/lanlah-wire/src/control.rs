@@ -198,6 +198,20 @@ pub enum Subject {
     Window,
 }
 
+/// How soon something is seen that somebody shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Style {
+    /// At once as long as people talk to each other. Otherwise it is held back for as long as
+    /// that helps on an uneven connection.
+    #[default]
+    Automatic,
+    /// Always at once.
+    Quick,
+    /// About a second later, so that nothing stands still and large pictures have their time.
+    Clear,
+}
+
 /// Something that somebody shows to everybody in the same voice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Show {
@@ -421,6 +435,22 @@ pub enum Control {
         layer: u8,
         /// Their numbers, at most eight, the newest one first.
         have: Vec<u32>,
+    },
+    /// How the sender would like others to see what they show, if those do not choose anything
+    /// themselves. Without this message, it is up to them. Since 0.7.0.
+    Style {
+        /// Which show.
+        show: u32,
+        /// What they would like.
+        style: Style,
+    },
+    /// For how long the sender holds back what the receiver shows. So much later may something
+    /// arrive without anybody noticing. Since 0.7.0.
+    Patience {
+        /// Which show.
+        show: u32,
+        /// Milliseconds. Zero as soon as everything is seen at once again.
+        wait: u16,
     },
 }
 

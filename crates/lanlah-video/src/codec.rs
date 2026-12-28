@@ -6,6 +6,7 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use bytes::Bytes;
 
@@ -56,13 +57,16 @@ pub(crate) struct Recipe {
     pub(crate) full: Size,
     /// Pictures per second.
     pub(crate) rate: u32,
-    /// Bits per second.
+    /// Bits per second, and how many there may ever be.
     pub(crate) bits: u32,
+    pub(crate) most: u32,
     pub(crate) content: Content,
     pub(crate) by: EncodedBy,
     /// Whether every second picture should be one on which no other builds. Graphics adapters
     /// always do that if they can.
     pub(crate) has_spares: bool,
+    /// So much later may a picture arrive without anybody noticing.
+    pub(crate) patience: Duration,
 }
 
 /// What a picture builds on.
@@ -127,6 +131,11 @@ pub(crate) trait Encode {
     /// Changes how many bits per second there are, and how many pictures per second
     /// really share them.
     fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError>;
+
+    /// How long it takes until it is used to another budget.
+    fn settles(&self) -> Duration {
+        Duration::ZERO
+    }
 
     /// Who does it. For some, that is only known after the first picture.
     fn maker(&self) -> Option<Maker>;
@@ -252,7 +261,7 @@ fn system_encoder(
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use super::*;
     use crate::convert::{Converter, Tables};
@@ -292,9 +301,11 @@ mod tests {
             full: size,
             rate: 30,
             bits,
+            most: 6_000_000,
             content,
             by: EncodedBy::default(),
             has_spares: false,
+            patience: Duration::ZERO,
         };
         encoder(recipe, Formats::default().with(format), has_help, outlet)
     }
@@ -476,9 +487,11 @@ mod tests {
                 full: size,
                 rate: 60,
                 bits: 3_000_000,
+                most: 3_000_000,
                 content,
                 by: EncodedBy::default(),
                 has_spares: true,
+                patience: Duration::ZERO,
             };
             let formats = Formats::default().with(format);
             let mut encoder = encoder(recipe, formats, has_help, outlet).unwrap();
@@ -514,9 +527,11 @@ mod tests {
             full,
             rate,
             bits: 2_000_000,
+            most: 2_000_000,
             content: Content::Lively,
             by: EncodedBy::Processor,
             has_spares: false,
+            patience: Duration::ZERO,
         };
         let (outlet, shelf) = outlet();
         let mut encoder = encoder(recipe(1280, 30), known_formats(), false, outlet).unwrap();
@@ -563,6 +578,99 @@ mod tests {
             ..recipe(1280, 30)
         };
         assert!(!encoder.adapt(larger).unwrap());
+    }
+
+    /// A page of letters in a language that nobody knows.
+    fn page(seed: u32) -> Vec<u8> {
+        let size = Scenery::size();
+        let (width, height) = (size.width as usize, size.height as usize);
+        let mut pixels = vec![250; size.pixels() as usize * 4];
+        let mut dice = seed;
+        let mut roll = || {
+            dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            dice >> 16
+        };
+        // Every letter has 5 x 7 dots with grey edges, and there are spaces between words.
+        for top in (40..height - 60).step_by(36) {
+            for left in (60..width - 80).step_by(18) {
+                let is_space = roll() % 6 == 0;
+                for dot in 0..35 {
+                    if roll() % 5 >= 2 || is_space {
+                        continue;
+                    }
+                    for pixel in 0..9 {
+                        let row = top + dot / 5 * 3 + pixel / 3;
+                        let place = row * width + left + dot % 5 * 3 + pixel % 3;
+                        let shade = if pixel == 4 { 20 } else { 20 + roll() % 160 };
+                        pixels[4 * place..][..4].fill(shade as u8);
+                    }
+                }
+            }
+        }
+        pixels
+    }
+
+    #[test]
+    fn a_new_page_can_be_read_at_once() {
+        let size = Size::new(1280, 720);
+        let way = (Content::Still, Format::Av1, false);
+        let (outlet, shelf) = outlet();
+        let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
+        let mut decoder = decoder(Format::Av1).unwrap();
+        for number in 0..4 {
+            let page = page(number);
+            for touch in 0..5 {
+                let time = u64::from(1000 * number + 120 * touch) * 1000;
+                encoder.encode(image(&page), time, Base::Last).unwrap();
+                let data = next(&shelf).data;
+                let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
+                let mut tables = Tables::new(size, shown.colours());
+                let mut converter = Converter::default();
+                converter.take(image(&page), &mut tables).unwrap();
+                let quality = quality(&shown, &tables);
+                println!("{number}, {touch}: {} bytes, {quality:.1} dB", data.len());
+                // Only the very first picture has to be there at once.
+                assert!(quality > 33.0 || number + touch == 0, "{quality:.1} dB");
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_begins_anew_without_being_asked() {
+        let size = Size::new(960, 540);
+        for way in ways() {
+            let (outlet, shelf) = outlet();
+            // On a line that nobody knows yet, there are few bits at first.
+            let mut encoder = start(way, size, 400_000, outlet).unwrap();
+            let mut scenery = Scenery::of(Scene {
+                has_storm: true,
+                ..Scene::default()
+            });
+            let mut starts = Vec::new();
+            for number in 0..100 {
+                let picture = scenery.paint(number, number as f32 / 30.0);
+                let time = u64::from(number) * 33_333;
+                if number % 10 == 9 {
+                    let megabits = [1, 2, 3, 2, 5, 1, 4, 6, 6, 1][number as usize / 10];
+                    encoder.set_budget(megabits * 1_000_000, 30.0).unwrap();
+                }
+                let wish = if number == 0 {
+                    Base::Nothing
+                } else {
+                    Base::Last
+                };
+                encoder.encode(image(picture), time, wish).unwrap();
+                let result = next(&shelf);
+                assert_eq!(result.time, time, "{way:?}");
+                if result.base == Base::Nothing {
+                    starts.push((number, result.data.len()));
+                }
+            }
+            println!("{way:?}: {starts:?}");
+            // The Macs that test this have no hardware for it.
+            let is_deaf = cfg!(target_os = "macos") && way.2;
+            assert!(starts.len() == 1 || is_deaf, "{way:?}: {starts:?}");
+        }
     }
 
     #[test]

@@ -2,8 +2,9 @@
 //!
 //! Pictures can overtake each other on the way, and some may never arrive. A
 //! thread puts them into order, decodes them, and always has the newest one
-//! ready. Nothing is held back to make up for an uneven network: whoever watches
-//! a game wants to see it as early as possible.
+//! ready. Whoever watches a game wants to see it as early as possible, so that is the usual
+//! way. If somebody [holds a show back](Viewer::hold), every picture waits until it is its turn,
+//! and nobody notices that the network is uneven.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -30,8 +31,8 @@ const PATIENCE_PIECES: Duration = Duration::from_millis(700);
 const PIECED: Duration = Duration::from_secs(2);
 /// Time between two times of asking.
 const AGAIN: Duration = Duration::from_millis(400);
-/// Pictures that may wait for a missing one, and their size in bytes.
-const SHELF: usize = 240;
+/// Pictures that may wait for a missing one or for their turn, and their size in bytes.
+const SHELF: usize = 600;
 const WEIGHT: usize = 64 * 1024 * 1024;
 /// How old pictures may become, and how long it may take to catch up again. A computer
 /// that does not decode fast enough for that skips to a fresh start.
@@ -131,10 +132,13 @@ pub struct Figures {
     /// Which part of the pictures never came, because there was no room for them and nothing
     /// builds on them.
     pub left_out: f32,
+    /// For how long everything is held back.
+    pub hold: Duration,
 }
 
 enum Message {
     Arrival(Arrival),
+    Hold(Duration),
     /// Somebody looks at the pictures again.
     Look,
     Quit,
@@ -203,7 +207,8 @@ impl Viewer {
                     trip: Duration::ZERO,
                     effort: Duration::ZERO,
                     history: VecDeque::new(),
-                    quickest: None,
+                    quickest: Quickest::default(),
+                    hold: Duration::ZERO,
                     patience,
                     knock: Instant::now(),
                 };
@@ -224,6 +229,13 @@ impl Viewer {
 
     fn shared<T>(&self, look: impl FnOnce(&Shared) -> T) -> T {
         look(&self.shared.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// From now on, everything is seen so much later than the quickest picture could be. While
+    /// that is nothing, everything is seen as early as possible.
+    pub fn hold(&self, time: Duration) {
+        // The thread only ends together with this value.
+        drop(self.inbox.send(Message::Hold(time)));
     }
 
     /// The newest picture. Whoever shows it to somebody should [look](Self::look) instead.
@@ -267,6 +279,54 @@ impl Drop for Viewer {
     }
 }
 
+/// The smallest difference between our clock and theirs.
+#[derive(Debug, Default)]
+struct Quickest {
+    /// When the first picture arrived.
+    start: Option<Instant>,
+    /// The smallest one of this stretch of time and of the one before, and when it has begun.
+    /// No two clocks go equally fast, so it is not the same for ever.
+    halves: [Option<Duration>; 2],
+    since: Option<Instant>,
+}
+
+impl Quickest {
+    /// How long a stretch of time is.
+    const STRETCH: Duration = Duration::from_secs(20);
+    /// Our clock and theirs begin at different times. With this in between, nothing is negative.
+    const SHIFT: Duration = Duration::from_secs(3600);
+
+    /// A picture has arrived that was taken at this time. Returns how much later than the
+    /// quickest one that is.
+    fn see(&mut self, now: Instant, time: Duration) -> Duration {
+        let start = *self.start.get_or_insert(now);
+        let since = *self.since.get_or_insert(now);
+        if now.saturating_duration_since(since) > Self::STRETCH {
+            self.halves = [None, self.halves[0]];
+            self.since = Some(now);
+        }
+        let ours = now.saturating_duration_since(start) + Self::SHIFT;
+        let distance = ours.saturating_sub(time);
+        let half = self.halves[0].get_or_insert(distance);
+        *half = distance.min(*half);
+        distance.saturating_sub(self.get())
+    }
+
+    fn get(&self) -> Duration {
+        self.halves
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(Self::SHIFT)
+    }
+
+    /// When a picture that was taken at this time would have arrived if it was as quick as the
+    /// quickest one.
+    fn due(&self, time: Duration) -> Option<Instant> {
+        Some(self.start? + (self.get() + time).saturating_sub(Self::SHIFT))
+    }
+}
+
 /// What is remembered about a picture for the figures.
 struct Mark {
     arrived: Instant,
@@ -297,8 +357,8 @@ struct Worker {
     /// Pictures so far that build on nothing, and those that build on an older one.
     starts: u32,
     repairs: u32,
-    /// Since when something is missing.
-    missing: Option<Instant>,
+    /// The number of the first picture that something is missing for, and since when.
+    missing: Option<(u32, Instant)>,
     /// When a fresh start was asked for.
     asked: Option<Instant>,
     /// When the last picture came in pieces.
@@ -308,8 +368,9 @@ struct Worker {
     /// How long decoding a picture usually takes.
     effort: Duration,
     history: VecDeque<Mark>,
-    /// The smallest difference between our clock and theirs.
-    quickest: Option<(Instant, Duration)>,
+    quickest: Quickest,
+    /// For how long everything is held back.
+    hold: Duration,
     /// How long a picture may wait for somebody to look at it.
     patience: Duration,
     /// When everybody is asked again, if nobody looks.
@@ -331,6 +392,7 @@ impl Worker {
             };
             match message {
                 Ok(Message::Arrival(arrival)) => self.shelve(arrival),
+                Ok(Message::Hold(time)) => self.hold = time,
                 Ok(Message::Look) => (self.report)(ViewerEvent::Seen),
                 Err(RecvTimeoutError::Timeout) => {}
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return,
@@ -348,10 +410,12 @@ impl Worker {
 
     /// When there is something to do, even if nothing arrives until then.
     fn wake(&self) -> Option<Instant> {
-        let missing = self.missing.map(|since| {
+        let missing = self.missing.map(|(_, since)| {
             let asked = self.asked.map_or(since, |asked| asked + AGAIN);
             asked.max(since + self.patience_for_missing())
         });
+        let next = self.next();
+        let turn = next.and_then(|place| self.turn(self.shelf[place].time));
         // The figures have to say so when nothing comes any more.
         let still = self.history.back().map(|mark| mark.arrived + WINDOW);
         let shared = self.shared();
@@ -360,7 +424,23 @@ impl Worker {
         } else {
             shared.waiting.map(|since| since + self.patience)
         };
-        [missing, still, unseen].into_iter().flatten().min()
+        let times = [missing, turn, still, unseen];
+        times.into_iter().flatten().min()
+    }
+
+    /// When it is the turn of a picture that was taken at this time. If nothing is held back, it
+    /// always is. The first one is seen at once, so that nobody looks at nothing.
+    fn turn(&self, time: Duration) -> Option<Instant> {
+        self.last?;
+        // It has to be decoded by then.
+        let hold = self.hold.checked_sub(self.effort)?;
+        (!hold.is_zero()).then_some(self.quickest.due(time)? + hold)
+    }
+
+    /// Whether it is the turn of a picture on the shelf, or was already.
+    fn is_due(&self, arrival: &Arrival) -> bool {
+        self.turn(arrival.time)
+            .is_none_or(|turn| turn <= Instant::now())
     }
 
     /// How long a missing picture may take.
@@ -371,7 +451,8 @@ impl Worker {
         } else {
             PATIENCE
         };
-        usual.max(self.trip + MARGIN)
+        // As long as it is not its turn, there is time to wait.
+        usual.max(self.trip + MARGIN).max(self.hold / 2)
     }
 
     /// Notices when nobody looks at the pictures. From then on, everybody is asked to look
@@ -402,6 +483,7 @@ impl Worker {
         loop {
             match self.inbox.try_recv() {
                 Ok(Message::Arrival(arrival)) => self.shelve(arrival),
+                Ok(Message::Hold(time)) => self.hold = time,
                 Ok(Message::Look) => (self.report)(ViewerEvent::Seen),
                 Ok(Message::Quit) => return false,
                 Err(_) => return true,
@@ -411,7 +493,7 @@ impl Worker {
 
     fn shelve(&mut self, arrival: Arrival) {
         let now = Instant::now();
-        let delay = self.delay(now, arrival.time);
+        let delay = self.quickest.see(now, arrival.time);
         self.history.push_back(Mark {
             arrived: now,
             bytes: arrival.data.len(),
@@ -429,29 +511,30 @@ impl Worker {
         }
     }
 
-    /// How much later than the quickest picture this one has arrived.
-    fn delay(&mut self, now: Instant, time: Duration) -> Duration {
-        let start = self.quickest.map_or(now, |(start, _)| start);
-        // Our clock and theirs begin at different times, which cancels out.
-        let ours = now.saturating_duration_since(start) + Duration::from_secs(3600);
-        let distance = ours.saturating_sub(time);
-        let quickest = self
-            .quickest
-            .map_or(distance, |(_, best)| best.min(distance));
-        self.quickest = Some((start, quickest));
-        distance.saturating_sub(quickest)
-    }
-
     /// The place of the picture on the shelf that comes next.
     fn next(&self) -> Option<usize> {
         let waiting = self.shelf.iter().enumerate();
-        // A fresh start makes everything before it pointless.
+        // A fresh start makes everything before it pointless, as soon as it is its turn.
         let starts = waiting
             .clone()
             .filter(|(_, arrival)| arrival.base.is_none());
-        if let Some((place, _)) = starts.max_by_key(|(_, arrival)| arrival.time) {
+        let start = if self.hold.is_zero() {
+            starts.max_by_key(|(_, arrival)| arrival.time)
+        } else {
+            starts.min_by_key(|(_, arrival)| arrival.time)
+        };
+        if let Some((place, arrival)) = start
+            && self.is_due(arrival)
+        {
             return Some(place);
         }
+        self.next_in_line()
+            .or_else(|| start.map(|(place, _)| place))
+    }
+
+    /// The same if there is no fresh start.
+    fn next_in_line(&self) -> Option<usize> {
+        let waiting = self.shelf.iter().enumerate();
         let (layer, last, _) = self.last?;
         let is_there = |base: u32| self.anchor == Some(base) || self.kept.contains(&base);
         let ready = waiting.filter(|(_, arrival)| {
@@ -469,12 +552,48 @@ impl Worker {
         self.shelf.clear();
     }
 
-    /// Whether there are pictures that are a lot newer than this one, and too many to
-    /// decode all of them in a moment.
+    /// How many pictures are waiting although it is their turn, and how much newer than a certain
+    /// one they are.
+    fn overdue(&self, time: Duration) -> (u32, Duration) {
+        let due = self.shelf.iter().filter(|other| self.is_due(other));
+        due.fold((0, Duration::ZERO), |(count, age), other| {
+            (count + 1, age.max(other.time.saturating_sub(time)))
+        })
+    }
+
+    /// Whether there are pictures that are a lot newer than this one, and too many to decode all
+    /// of them in a moment.
     fn is_behind(&self, arrival: &Arrival) -> bool {
-        let newest = self.shelf.iter().map(|other| other.time).max();
-        let age = newest.map_or(Duration::ZERO, |time| time.saturating_sub(arrival.time));
-        age > BEHIND && self.effort * self.shelf.len() as u32 > EFFORT
+        let (count, age) = self.overdue(arrival.time);
+        age > BEHIND && self.effort * count > EFFORT
+    }
+
+    /// The number of the first picture on the shelf that cannot be decoded, not even when all
+    /// others before it were.
+    fn gap(&self) -> Option<u32> {
+        let mut waiting: Vec<&Arrival> = self.shelf.iter().collect();
+        waiting.sort_unstable_by_key(|arrival| arrival.time);
+        let mut layer = self.last.map(|(layer, ..)| layer);
+        let mut anchor = self.anchor;
+        let mut kept: Vec<u32> = self.kept.iter().copied().collect();
+        for arrival in waiting {
+            let is_there = arrival.base.is_none_or(|base| {
+                let is_there = anchor == Some(base) || kept.contains(&base);
+                is_there && layer == Some(arrival.layer)
+            });
+            if !is_there {
+                return Some(arrival.number);
+            }
+            if arrival.base.is_none() {
+                layer = Some(arrival.layer);
+                kept.clear();
+            }
+            if !arrival.is_spare {
+                anchor = Some(arrival.number);
+            }
+            kept.extend(arrival.is_kept.then_some(arrival.number));
+        }
+        None
     }
 
     /// Decodes everything that can be decoded, and paints the last of it. Returns
@@ -482,6 +601,9 @@ impl Worker {
     fn catch_up(&mut self) -> bool {
         let mut painted = Instant::now();
         while let Some(place) = self.next() {
+            if !self.is_due(&self.shelf[place]) {
+                break;
+            }
             let arrival = self.shelf.swap_remove(place);
             if arrival.base.is_some() && self.is_behind(&arrival) {
                 tracing::debug!("this computer cannot keep up with a show");
@@ -513,11 +635,12 @@ impl Worker {
                     self.kept.pop_front();
                 }
             }
-            self.missing = None;
-            if arrival.is_spare && self.effort * self.shelf.len() as u32 > BUSY {
+            let (waiting, _) = self.overdue(arrival.time);
+            if arrival.is_spare && self.effort * waiting > BUSY {
                 continue;
             }
-            let is_wanted = self.next().is_none() || painted.elapsed() >= PAUSE;
+            let next = self.next().filter(|place| self.is_due(&self.shelf[*place]));
+            let is_wanted = next.is_none() || painted.elapsed() >= PAUSE;
             if self.decode(&arrival, is_wanted) {
                 painted = Instant::now();
                 (self.report)(ViewerEvent::Painted);
@@ -529,11 +652,16 @@ impl Worker {
         }
         self.count();
 
-        if self.shelf.is_empty() {
+        let Some(gap) = self.gap() else {
+            self.missing = None;
             return true;
-        }
+        };
         let now = Instant::now();
-        let since = *self.missing.get_or_insert(now);
+        let (_, since) = *self
+            .missing
+            .take_if(|(number, _)| *number == gap)
+            .get_or_insert((gap, now));
+        self.missing = Some((gap, since));
         let weight: usize = self.shelf.iter().map(|arrival| arrival.data.len()).sum();
         let is_full = self.shelf.len() > SHELF || weight > WEIGHT;
         let is_overdue = now - since >= self.patience_for_missing() || is_full;
@@ -636,10 +764,12 @@ impl Worker {
         let left_out: u32 = self.history.iter().map(|mark| mark.left_out).sum();
         // The first one was no surprise.
         let (starts, repairs) = (self.starts.saturating_sub(1), self.repairs);
+        let hold = self.hold;
         let mut shared = self.shared();
         let figures = &mut shared.figures;
         (figures.starts, figures.repairs) = (starts, repairs);
         figures.left_out = left_out as f32 / (left_out + count) as f32;
+        figures.hold = hold;
         figures.rate = self.history.len() as f32 / WINDOW.as_secs_f32();
         figures.bits = (bytes * 8) as u32;
         (figures.delay, figures.decoding) = (delay, decoding);
@@ -699,6 +829,7 @@ mod tests {
             formats: codec::known_formats(),
             room: Size::new(9999, 9999),
             has_spares: false,
+            patience: Duration::ZERO,
         }
     }
 
@@ -953,6 +1084,7 @@ mod tests {
         });
         let order = Order {
             has_spares: true,
+            patience: Duration::ZERO,
             ..order(2_000_000)
         };
         studio.order(0, Some(order));
@@ -979,6 +1111,84 @@ mod tests {
         assert_eq!(events.try_recv().ok(), None);
     }
 
+    #[test]
+    fn whatever_is_held_back_goes_on_evenly() {
+        const HOLD: Duration = Duration::from_millis(500);
+        let (studio, shots) = studio(180);
+        studio.order(0, Some(order(1_000_000)));
+        let (viewer, events) = viewer();
+        viewer.hold(HOLD);
+        // Many of them arrive a lot later than others, some of them after the next ones, and all
+        // of them in time.
+        let begin = Instant::now();
+        let mut due: Vec<(Instant, Arrival)> = Vec::new();
+        let mut seen: Vec<(u32, Instant)> = Vec::new();
+        let mut taken = Vec::new();
+        while begin.elapsed() < Duration::from_secs(3) {
+            while let Ok(shot) = shots.try_recv() {
+                let late = [0, 0, 180, 60, 350, 0, 0, 90][shot.number as usize % 8];
+                taken.push((shot.number, Instant::now()));
+                due.push((Instant::now() + Duration::from_millis(late), shot.into()));
+            }
+            let now = Instant::now();
+            for (_, arrival) in due.extract_if(.., |(time, _)| *time <= now) {
+                viewer.receive(arrival);
+            }
+            while let Ok(event) = events.try_recv() {
+                assert_eq!(event, ViewerEvent::Painted);
+                let number = Scenery::read(&viewer.picture().unwrap());
+                seen.extend(number.map(|number| (number, Instant::now())));
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        seen.dedup_by_key(|(number, _)| *number);
+        assert!(seen.is_sorted_by_key(|(number, _)| *number), "{seen:?}");
+        assert!(seen.len() > 50, "only {} were seen", seen.len());
+        // From taking a picture to seeing it takes the same time for nearly all of them.
+        let find = |number: u32| taken.iter().find(|taken| taken.0 == number);
+        let delays = seen
+            .iter()
+            .filter_map(|(number, time)| Some(*time - find(*number)?.1));
+        let mut delays: Vec<Duration> = delays.collect();
+        delays.sort_unstable();
+        let (early, late) = (delays[delays.len() / 10], delays[delays.len() * 9 / 10]);
+        assert!(early + Duration::from_millis(60) > HOLD, "{early:?}");
+        assert!(
+            late < early + Duration::from_millis(80),
+            "{early:?} to {late:?}"
+        );
+        let figures = viewer.figures();
+        assert_eq!((figures.starts, figures.repairs), (0, 0), "{figures:?}");
+        assert_eq!(figures.hold, HOLD);
+    }
+
+    #[test]
+    fn what_is_missing_is_noticed_before_its_turn() {
+        let (report, events) = mpsc::channel();
+        let mut worker = worker(move |event| drop(report.send(event)));
+        worker.hold = Duration::from_secs(1);
+        worker.last = Some((0, 0, Duration::ZERO));
+        worker.anchor = Some(0);
+        worker.shelve(arrival(1));
+        assert_eq!(worker.gap(), None);
+        worker.shelve(arrival(4));
+        worker.shelve(arrival(3));
+        assert_eq!(worker.gap(), Some(3));
+        // It is not the turn of any of them, and what is missing may still come.
+        assert!(worker.catch_up());
+        assert_eq!(worker.shelf.len(), 3);
+        assert_eq!(worker.missing.map(|(number, _)| number), Some(3));
+        worker.shelve(arrival(2));
+        assert!(worker.catch_up());
+        assert_eq!((worker.gap(), worker.missing), (None, None));
+        // If it does not, somebody hears of it.
+        worker.shelve(arrival(6));
+        let since = Instant::now().checked_sub(Duration::from_millis(600));
+        worker.missing = since.map(|since| (6, since));
+        assert!(worker.catch_up());
+        assert!(is_lost(&events), "nobody has noticed");
+    }
+
     /// The thread of a viewer that nobody has started.
     fn worker(report: impl Fn(ViewerEvent) + Send + 'static) -> Worker {
         let (_inbox, messages) = mpsc::channel();
@@ -1000,7 +1210,8 @@ mod tests {
             trip: Duration::ZERO,
             effort: Duration::ZERO,
             history: VecDeque::new(),
-            quickest: None,
+            quickest: Quickest::default(),
+            hold: Duration::ZERO,
             patience: UNSEEN,
             knock: Instant::now(),
         }
@@ -1032,13 +1243,13 @@ mod tests {
         assert!(worker.catch_up());
         // Something is missing for longer than usual.
         let since = Instant::now().checked_sub(2 * super::PATIENCE).unwrap();
-        worker.missing = Some(since);
+        worker.missing = Some((9, since));
         let mut pieced = arrival(10);
         pieced.is_pieced = true;
         worker.shelve(pieced);
         assert!(worker.catch_up());
         events.try_recv().unwrap_err();
-        worker.missing = since.checked_sub(PATIENCE_PIECES);
+        worker.missing = since.checked_sub(PATIENCE_PIECES).map(|since| (9, since));
         assert!(worker.catch_up());
         assert!(is_lost(&events), "nobody has noticed");
     }

@@ -7,9 +7,10 @@ use std::time::Duration;
 
 use iced::widget::{Column, container};
 use iced::{Fill, window};
+use lanlah_engine::settings::Style;
 use lanlah_engine::wire::control::Subject;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Format, Maker, Makings, Size, Viewer};
+use lanlah_engine::{Figures, Format, Maker, Makings, Size, Viewer};
 
 use super::INDENT;
 use super::connections::fact;
@@ -132,7 +133,7 @@ pub(super) fn megabits(bits: u32) -> String {
     i18n::isolate(&format!("{:.1} Mbit/s", f64::from(bits) / 1e6))
 }
 
-fn time(time: Duration) -> String {
+pub(super) fn time(time: Duration) -> String {
     i18n::isolate(&super::details::milliseconds(time))
 }
 
@@ -140,10 +141,16 @@ fn rate(app: &App, rate: f32) -> String {
     i18n::tell(app.ui.lang, Phrase::PerSecond, &format!("{rate:.0}"), "")
 }
 
+/// How far a show is behind.
+fn behind(app: &App, peer: PeerId, figures: &Figures) -> Duration {
+    // Whatever is held back is decoded in the meantime.
+    way(app, peer) + (figures.delay + figures.decoding).max(figures.hold)
+}
+
 /// Size, pictures and bits per second, the format, and how far behind it is.
 fn numbers(app: &App, peer: PeerId, viewer: &Viewer) -> String {
     let figures = viewer.figures();
-    let behind = way(app, peer) + figures.delay + figures.decoding;
+    let behind = behind(app, peer, &figures);
     [
         dimensions(figures.size),
         rate(app, figures.rate),
@@ -169,6 +176,7 @@ pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
     let facts = if peer == app.me {
         making(app)
     } else {
+        content = content.push(style(app, peer));
         vec![(None, arriving(app, peer))]
     };
     for (title, facts) in facts {
@@ -187,6 +195,33 @@ pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
         .push(container(page).max_height(room))
         .width(WIDTH)
         .into()
+}
+
+/// Lets the user choose how soon they see what somebody shows, and says what those recommend.
+fn style(app: &App, peer: PeerId) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let person = app.people.get(&peer);
+    let choice = person.and_then(|person| person.preferences.show_style);
+    let name = Line::new(ui.say(Phrase::ShowStyle)).size(size::SMALL + 0.5);
+    let styles = super::showing::styles(ui, choice.unwrap_or_default(), |style| {
+        // Whoever does not want anything special goes by what is recommended.
+        let choice = (style != Style::Automatic).then_some(style);
+        act(Action::Style(peer, choice))
+    });
+    let row = ui.row([name.font(NAME).fill(ui.start()).into(), styles]);
+    let wish = app.show.wish(peer).map(|wish| {
+        let wish = ui.say(super::showing::style_name(wish));
+        let text = i18n::tell(
+            ui.lang,
+            Phrase::StyleWish,
+            &i18n::embed(&app.name(peer)),
+            wish,
+        );
+        Line::new(text).size(size::TINY).color(ui.colors.muted)
+    });
+    let content = Column::new().push(row).push(wish);
+    let content = content.align_x(ui.start());
+    content.padding(ui.pad(2.0, 20.0, 8.0, 20.0)).into()
 }
 
 type Facts = Vec<(Phrase, String)>;
@@ -215,8 +250,11 @@ fn arriving(app: &App, peer: PeerId) -> Facts {
         (Phrase::OnTheWay, time(way)),
         (Phrase::LateBy, time(figures.delay)),
         (Phrase::DecodingTime, time(figures.decoding)),
-        (Phrase::Behind, time(way + figures.delay + figures.decoding)),
     ]);
+    if !figures.hold.is_zero() {
+        facts.push((Phrase::PicturesHeld, time(figures.hold)));
+    }
+    facts.push((Phrase::Behind, time(behind(app, peer, &figures))));
     let wait = app.show.passing(peer).map(|passing| passing.read().wait);
     if let Some(wait) = wait.filter(|wait| !wait.is_zero()) {
         facts.push((Phrase::SoundWaits, time(wait)));

@@ -303,16 +303,17 @@ impl Link {
     /// Sends a picture. It leaves as soon as the network can take it without
     /// making a voice wait, after all other pictures that were sent before.
     ///
-    /// Pictures of a `lane` build on each other. One that `is_start` does not
-    /// need any other, so what is still waiting in its lane is dropped.
-    pub fn send_picture(&self, lane: u64, parcel: Parcel, is_start: bool) {
-        self.0
-            .backlog
-            .add(parcel.label.len() + 2 + parcel.content.len());
+    /// Pictures of a `lane` build on each other. If one of them `clears` it, it does not need any
+    /// other, so what is still waiting there is dropped. All parts of a picture are sent at the
+    /// same time, which is `now`.
+    pub fn send_picture(&self, lane: u64, parcel: Parcel, now: std::time::Instant, clears: bool) {
+        let size = parcel.label.len() + 2 + parcel.content.len();
+        self.0.backlog.add(size, now);
         let order = Order::Carry {
             lane,
             parcel,
-            is_start,
+            since: now,
+            clears,
         };
         // Nobody works any more once the connection has ended.
         drop(self.0.courier.send(order));
@@ -323,20 +324,20 @@ impl Link {
         drop(self.0.courier.send(Order::Clear(lane)));
     }
 
+    /// The same, but the oldest one goes on its way. Whoever gets nothing finished never gets
+    /// anything.
+    pub fn trim_pictures(&self, lane: u64) {
+        drop(self.0.courier.send(Order::Trim(lane)));
+    }
+
     /// How the connection is doing for somebody who gets pictures.
     #[must_use]
     pub fn view(&self) -> View {
         View {
             rate: self.rate(),
             backlog: self.backlog(),
+            wait: Duration::ZERO,
         }
-    }
-
-    /// How often they have said that something new has arrived. As long as this does not
-    /// change, nothing gets to them.
-    #[must_use]
-    pub fn answers(&self) -> u64 {
-        self.0.gauge.read().news
     }
 
     /// What was sent with [`Link::send_picture`] and has not left yet.

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use lanlah_video::Viewer;
 use lanlah_wire::id::PeerId;
 
-use super::narrow::{Line, STORM, WIDE, anew};
+use super::narrow::{Line, STORM, WIDE, gives_up};
 use super::{Client, DUNES, PATIENCE, gather, gather_by, next_picture};
 use crate::settings::{EncodedBy, Focus};
 use crate::{Command, Flow, Passing, Settings, Size};
@@ -149,8 +149,8 @@ fn whoever_misses_pieces_goes_on_from_an_older_picture() {
     });
     let [mut anna, mut carol, mut dan, mut bob] = people;
     anna.send(Command::StartShow(STORM));
-    let makings = anna.shows(|shows| shows.makings.is_some()).makings;
-    let makings = makings.unwrap();
+    let own = anna.shows(|shows| shows.makings.is_some());
+    let (makings, given) = (own.makings.unwrap(), own.passing[0].1.clone());
     let watching = [&mut carol, &mut dan, &mut bob].map(|one| {
         one.shows(|shows| shows.others.len() == 1);
         one.look_at(anna.me)
@@ -164,9 +164,8 @@ fn whoever_misses_pieces_goes_on_from_an_older_picture() {
     while viewer.figures().repairs == 0 {
         breaks += 1;
         assert!(breaks < 16, "{:?}", viewer.figures());
-        // They break off until something is made for him.
-        let before = anew(&makings);
-        Line::break_off(&lines, || anew(&makings) != before);
+        // They break off until nobody believes any more that something gets to him.
+        Line::break_off(&lines, gives_up(&makings, &given, bob.me));
         for line in &lines {
             line.set_rate(WIDE);
         }

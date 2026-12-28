@@ -29,6 +29,8 @@ pub struct Share {
     pub free: Option<u64>,
     /// Which part of the pictures the user leaves out for them, because there is no room for all.
     pub left_out: f32,
+    /// For how long they hold the pictures of the user back.
+    pub hold: Duration,
 }
 
 impl Share {
@@ -41,6 +43,7 @@ impl Share {
             handed: 0,
             free: None,
             left_out: 0.0,
+            hold: Duration::ZERO,
         }
     }
 }
@@ -74,8 +77,9 @@ type Sums = BTreeMap<PeerId, Sum>;
 #[derive(Debug, Default)]
 struct Tally {
     steps: VecDeque<(Instant, Sums)>,
-    /// What people could hand on.
+    /// What people could hand on, and for how long they hold everything back.
     free: BTreeMap<PeerId, u64>,
+    holds: BTreeMap<PeerId, Duration>,
     /// When the last piece came by.
     shared: Option<Instant>,
     line: Option<u64>,
@@ -132,6 +136,11 @@ impl Passing {
         self.tally().free.insert(peer, bits(free));
     }
 
+    /// Notes for how long somebody holds everything back.
+    pub(super) fn note_hold(&self, peer: PeerId, hold: Duration) {
+        self.tally().holds.insert(peer, hold);
+    }
+
     /// Notes how many bytes per second can leave the computer of the user.
     pub(super) fn note_line(&self, line: Option<f64>) {
         self.tally().line = line.map(bits);
@@ -146,6 +155,7 @@ impl Passing {
     pub(super) fn forget(&self, peer: PeerId) {
         let mut tally = self.tally();
         tally.free.remove(&peer);
+        tally.holds.remove(&peer);
         tally.steps.iter_mut().for_each(|(_, sums)| {
             sums.remove(&peer);
         });
@@ -174,6 +184,7 @@ impl Passing {
             handed: bits(sum.handed as f64 / time),
             free: tally.free.get(&peer).copied(),
             left_out: sum.left_out as f32 / (sum.left_out + sum.pictures).max(1) as f32,
+            hold: tally.holds.get(&peer).copied().unwrap_or_default(),
         });
         Flow {
             is_shared: tally.shared.is_some_and(is_recent),
@@ -197,6 +208,7 @@ mod tests {
         assert!(!passing.read().is_shared);
         passing.note(bob, 5_000, Some(15_000));
         passing.note_free(bob, 1e6);
+        passing.note_hold(bob, STEP);
         let flow = passing.read();
         assert!(flow.is_shared && flow.line.is_none());
         let [first, second] = flow.shares[..] else {
@@ -204,6 +216,7 @@ mod tests {
         };
         assert_eq!((first.peer, first.handed, first.free), (anna, 0, None));
         assert_eq!((second.peer, second.free), (bob, Some(8_000_000)));
+        assert_eq!((first.hold, second.hold), (Duration::ZERO, STEP));
         // All of that was in the same moment, so only what they have compared to each other is
         // certain.
         assert!(first.bits.abs_diff(4 * second.bits) < 100, "{flow:?}");

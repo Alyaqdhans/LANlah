@@ -27,7 +27,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use lanlah_wire::clock::Clock;
-use lanlah_wire::control::{Holdings, Profile, Stretch};
+use lanlah_wire::control::{Holdings, Profile, Stretch, Style};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::{Identity, IdentityError, random_nonce};
 use lanlah_wire::op::{Body, Header, Op, OpError, SignedOp, Timestamp};
@@ -162,6 +162,8 @@ pub struct PeerPreferences {
     pub show_volume: f32,
     /// Do not play what they show.
     pub show_muted: bool,
+    /// How soon what they show is seen, if it is not up to them.
+    pub show_style: Option<Style>,
 }
 
 impl PeerPreferences {
@@ -196,6 +198,7 @@ impl Default for PeerPreferences {
             muted: false,
             show_volume: 1.0,
             show_muted: false,
+            show_style: None,
         }
     }
 }

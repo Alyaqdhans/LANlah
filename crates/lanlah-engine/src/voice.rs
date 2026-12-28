@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
 use lanlah_audio::{
@@ -85,6 +85,47 @@ impl Audience {
     }
 }
 
+/// When people have said something at last. The thread for sound notes that.
+#[derive(Default)]
+struct Talk(Mutex<HashMap<PeerId, Turn>>);
+
+/// When somebody has begun to talk, and when they really had something to say at last.
+#[derive(Clone, Copy, Default)]
+struct Turn {
+    since: Option<Instant>,
+    last: Option<Instant>,
+}
+
+/// Whoever talks for less than this has only cleared their throat.
+const WORD: Duration = Duration::from_millis(600);
+
+impl Talk {
+    fn turns(&self) -> MutexGuard<'_, HashMap<PeerId, Turn>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn note(&self, now: Instant, levels: impl Iterator<Item = (PeerId, bool)>) {
+        let mut turns = self.turns();
+        for (peer, is_talking) in levels {
+            let turn = turns.entry(peer).or_default();
+            if !is_talking {
+                turn.since = None;
+            } else if now - *turn.since.get_or_insert(now) >= WORD {
+                turn.last = Some(now);
+            }
+        }
+    }
+
+    /// Whether anybody apart from one person has said something within this time.
+    fn is_recent(&self, but: PeerId, within: Duration) -> bool {
+        let now = Instant::now();
+        let is_recent = |turn: &Turn| turn.last.is_some_and(|last| now - last < within);
+        let turns = self.turns();
+        let mut others = turns.iter().filter(|(peer, _)| **peer != but);
+        others.any(|(_, turn)| is_recent(turn))
+    }
+}
+
 /// Where the user takes part.
 struct Own {
     participation: Participation,
@@ -118,6 +159,7 @@ pub(crate) struct Switchboard {
     me: PeerId,
     audio: Arc<Audio>,
     audience: Arc<Audience>,
+    talk: Arc<Talk>,
     /// What the connections of everybody can take who hears the user.
     ears: HashMap<PeerId, Ear>,
     menu: Menu,
@@ -149,14 +191,18 @@ impl Switchboard {
         audience
             .session
             .store(Timestamp::now().as_millis() as u8, Ordering::Relaxed);
+        let talk = Arc::<Talk>::default();
         let report = {
             let (audience, events) = (Arc::clone(&audience), events.clone());
+            let talk = Arc::clone(&talk);
             let was_silent = AtomicBool::new(false);
             move |heard| {
                 let Some(event) = report(&audience, heard) else {
                     return;
                 };
                 if let Event::Levels { own, others } = &event {
+                    let all = others.iter().map(|(peer, level)| (*peer, level.is_talking));
+                    talk.note(Instant::now(), all.chain([(me, own.is_talking)]));
                     // Nobody has to hear again and again that nothing is heard.
                     let is_silent = std::iter::once(own)
                         .chain(others.iter().map(|(_, level)| level))
@@ -174,6 +220,7 @@ impl Switchboard {
             me,
             audio: Arc::new(audio),
             audience,
+            talk,
             ears: HashMap::new(),
             menu: menu(&settings.voice),
             weights: Weight::Full.into(),
@@ -216,6 +263,12 @@ impl Switchboard {
         let here = self.own.as_ref().map(|own| own.participation.conversation);
         let there = self.others.get(&peer).map(|o| o.participation.conversation);
         here.is_some() && here == there
+    }
+
+    /// Whether anybody in the same voice has said something within this time, apart from one
+    /// person. The user counts as well.
+    pub(crate) fn is_talked(&self, but: PeerId, within: Duration) -> bool {
+        self.talk.is_recent(but, within)
     }
 
     /// When something has to be looked at again.

@@ -16,6 +16,7 @@ mod making;
 mod mood;
 mod pace;
 mod picture;
+mod purse;
 mod scenery;
 mod studio;
 #[cfg(any(windows, target_os = "macos", test))]

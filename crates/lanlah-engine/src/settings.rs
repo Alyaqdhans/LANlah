@@ -12,6 +12,7 @@ pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
 use lanlah_store::Keep;
 use lanlah_video::Fidelity;
+pub use lanlah_wire::control::Style;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -644,6 +645,8 @@ pub struct Show {
     pub bitrate: u16,
     /// Who encodes it.
     pub encoded_by: EncodedBy,
+    /// How soon others see it, as long as they do not choose anything themselves.
+    pub style: Style,
     /// Whether others see the mouse pointer.
     pub pointer: bool,
     /// Whether others hear it as well.
@@ -712,6 +715,7 @@ impl Default for Show {
             rate: 60,
             bitrate: 0,
             encoded_by: EncodedBy::default(),
+            style: Style::default(),
             pointer: true,
             sound: true,
             sound_bitrate: 128,

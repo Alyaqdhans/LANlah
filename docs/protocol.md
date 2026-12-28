@@ -51,6 +51,8 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Watch` | The sender wants to watch what the receiver shows: how large, in which formats, and whether with the sound. A size of 0 × 0 while they cannot see it, and nothing when they do not watch any more |
 | `Refresh` | The sender has missed pictures and needs one that does not build on any other |
 | `Repair` | The sender has missed pictures, but still has some older ones that were kept. One that builds on any of those is enough. Since version 0.7.0 |
+| `Style` | How the sender would like others to see what they show: at once, about a second later so that it is clear, or whatever fits. Everybody who watches decides in the end. Without this message, it is up to them. Since version 0.7.0 |
+| `Patience` | For how many milliseconds the sender holds back what the receiver shows. So much later may something arrive without anybody noticing. Zero as soon as everything is seen at once again. Since version 0.7.0 |
 | `Seek` | The [files](#files) that the sender still needs something of |
 | `Holds` | What the sender has of a file that the receiver looks for |
 | `Ask` | The sender has missed a [large file](#large-files) of the receiver and would like to have it |

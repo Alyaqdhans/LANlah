@@ -11,18 +11,20 @@ use super::Backlog;
 /// How much of the room is used. The rest is for voices, for packets that have
 /// to be sent again, and for pictures that turn out larger than planned.
 const SHARE: f64 = 0.8;
+const SHARE_CALM: f64 = 0.95;
 /// What is waiting should have left after this many seconds.
 const CATCH_UP: f64 = 0.25;
 /// How much faster a stream may become in a second.
 const CLIMB: f64 = 3.0;
 /// How much slower it becomes at once at most.
 const FALL: f64 = 0.5;
-/// Bits per second below which nothing can be recognised any more.
-const LEAST: f64 = 200_000.0;
+/// Bits per second below which nothing can be recognised any more. On a line that carries less,
+/// there is a picture now and then.
+const LEAST: f64 = 60_000.0;
 /// Bits per second in the beginning, if nobody knows yet what the line can carry. The first
 /// picture is a large one. If it is good as well, a slow line needs seconds for it. A coarse one
 /// is there at once, and good after half a second.
-const FIRST: f64 = 1_000_000.0;
+const FIRST: f64 = 400_000.0;
 /// Nobody waits for somebody who is this far behind, and perhaps they have to skip something.
 const LATE: Duration = Duration::from_millis(500);
 
@@ -33,13 +35,15 @@ pub struct View {
     pub rate: f64,
     /// What has not left yet.
     pub backlog: Backlog,
+    /// For how long they hold everything back. So much later may something arrive.
+    pub wait: Duration,
 }
 
 impl View {
     /// Whether something has been waiting for a long time.
     #[must_use]
     pub fn is_late(&self) -> bool {
-        self.backlog.age > LATE
+        self.backlog.age > LATE + self.wait
     }
 
     /// Whether they will not catch up. Everything that waits should be dropped then, and they
@@ -51,9 +55,23 @@ impl View {
         self.is_late() && self.backlog.bytes > fresh + fresh / 4
     }
 
+    /// The same if the oldest one has to arrive in any case.
+    pub(super) fn is_hopeless_after(&self, fresh: usize) -> bool {
+        let rest = self.backlog.bytes.saturating_sub(self.backlog.first);
+        self.is_late() && rest > fresh + fresh / 4
+    }
+
+    /// How many bits per second a stream could have for them if nothing was waiting.
+    pub(super) fn capacity(&self) -> f64 {
+        // Whoever waits does not notice when something is late, so less has to be left free.
+        let wait = self.wait.as_secs_f64().min(1.0);
+        8.0 * (SHARE + (SHARE_CALM - SHARE) * wait) * self.rate
+    }
+
     /// How many bits per second a stream may have for them.
     pub(crate) fn room(&self) -> f64 {
-        8.0 * (SHARE * self.rate - self.backlog.bytes as f64 / CATCH_UP)
+        let catch_up = CATCH_UP + self.wait.as_secs_f64() / 2.0;
+        self.capacity() - 8.0 * self.backlog.bytes as f64 / catch_up
     }
 }
 
@@ -123,8 +141,9 @@ mod tests {
             rate: megabits * 1e6 / 8.0,
             backlog: Backlog {
                 bytes,
-                age: Duration::ZERO,
+                ..Backlog::default()
             },
+            wait: Duration::ZERO,
         }
     }
 
@@ -150,7 +169,7 @@ mod tests {
         let mut pilot = Pilot::default();
         let rate = pilot.steer(now, [(view(50.0, 0), 1.0)], true, 30e6);
         assert!((rate - FIRST).abs() < 1.0, "{rate}");
-        let later = (1..=10).map(|step| now + Duration::from_millis(100) * step);
+        let later = (1..=15).map(|step| now + Duration::from_millis(100) * step);
         let rates = later.map(|now| pilot.steer(now, [(view(50.0, 0), 1.0)], true, 30e6));
         assert!(rates.last().unwrap() > 10e6);
         // A wish of the user is never exceeded.
@@ -169,9 +188,9 @@ mod tests {
         let rate = pilot.steer(soon, [(view(100.0, 5_000_000), 1.0)], false, 30e6);
         assert!(rate < 2.7e6, "{rate}");
         for _ in 0..20 {
-            pilot.steer(soon, [(view(0.1, 0), 1.0)], false, 30e6);
+            pilot.steer(soon, [(view(0.05, 0), 1.0)], false, 30e6);
         }
-        let rate = pilot.steer(soon, [(view(0.1, 0), 1.0)], false, 30e6);
+        let rate = pilot.steer(soon, [(view(0.05, 0), 1.0)], false, 30e6);
         assert!((rate - LEAST).abs() < 1.0, "{rate}");
     }
 }

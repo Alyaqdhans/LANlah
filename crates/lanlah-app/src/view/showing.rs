@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use iced::widget::{Column, Space, container};
 use iced::{Fill, Shrink};
-use lanlah_engine::settings::{EncodedBy, Focus, Show};
+use lanlah_engine::settings::{EncodedBy, Focus, Show, Style};
 use lanlah_engine::{Offer, Target};
 
 use super::settings::{Sections, change, heading, setting, toggle};
@@ -175,6 +175,25 @@ fn encoded_by<'a>(ui: &Ui, show: &Show) -> Element<'a, Message> {
     segmented(ui, choices)
 }
 
+/// How soon a show is seen. There is nothing else to choose, no matter whose show it is.
+pub(super) fn styles<'a>(
+    ui: &Ui,
+    chosen: Style,
+    message: impl Fn(Style) -> Message,
+) -> Element<'a, Message> {
+    let choices = [Style::Automatic, Style::Quick, Style::Clear];
+    let choices = choices.map(|style| (ui.say(style_name(style)), chosen == style, message(style)));
+    segmented(ui, choices)
+}
+
+pub(super) const fn style_name(style: Style) -> Phrase {
+    match style {
+        Style::Automatic => Phrase::Automatic,
+        Style::Quick => Phrase::StyleQuick,
+        Style::Clear => Phrase::StyleClear,
+    }
+}
+
 /// The page of the settings.
 pub(super) fn page(app: &App) -> Sections<'_> {
     let ui = &app.ui;
@@ -217,6 +236,12 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             Phrase::ShowBitrate,
             Some(Phrase::ShowBitrateHint),
             segmented(ui, bitrates),
+        ),
+        setting(
+            app,
+            Phrase::ShowStyle,
+            Some(Phrase::ShowStyleHint),
+            styles(ui, show.style, |style| change(Change::ShowStyle(style))),
         ),
     ];
     sections.extend(encoded_by);

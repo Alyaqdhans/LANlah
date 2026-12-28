@@ -7,6 +7,7 @@ use std::thread;
 
 use libaom_sys as aom;
 
+use super::novelty::{Novelty, difference, glimpse};
 use super::references::{KEPT, Plan, References};
 use crate::codec::{Base, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
 use crate::convert::{Converter, Tables};
@@ -44,13 +45,11 @@ const LIVE: [(&CStr, &CStr); 19] = [
 const FINEST: u32 = 15;
 const FINEST_LETTERS: u32 = 10;
 
-/// One of so many pixels in both directions is enough to see whether everything has moved.
-const GLIMPSE: usize = 8;
-/// Values that are further apart than this belong to something else.
-const APART: u8 = 16;
-/// When more than one of so many pixels shows something else, a new start of letters is as small
-/// as a repair, and a lot sharper.
-const MOVED: usize = 20;
+/// The coarsest one.
+const COARSEST: u32 = 63;
+/// When more than this share shows something else, a new start of letters is as small as a
+/// repair, and a lot sharper.
+const MOVED: f64 = 0.05;
 
 /// Asks for a picture that does not build on others.
 const START: c_long = aom::AOM_EFLAG_FORCE_KF as c_long;
@@ -63,6 +62,7 @@ pub(crate) struct Encoder {
     references: References,
     /// What the pictures looked like that are kept, and when they were taken.
     glimpses: VecDeque<(u64, Vec<u8>)>,
+    novelty: Novelty,
     converter: Converter,
     tables: Tables,
     outlet: Outlet,
@@ -96,6 +96,17 @@ const fn speed(recipe: Recipe) -> u32 {
         Content::Lively if recipe.size.pixels() < 1_000_000 => 10,
         Content::Lively => 11,
     }
+}
+
+/// How coarse something may be that is entirely new. The finer it is, the longer it is on its way.
+fn coarsest(recipe: Recipe) -> u32 {
+    let (hurried, patient, patience) = match recipe.content {
+        // Letters that nobody can read are of no use to anybody.
+        Content::Still => (50.0, 40.0, 0.5),
+        Content::Lively => (55.0, 40.0, 1.0),
+    };
+    let share = (recipe.patience.as_secs_f32() / patience).min(1.0);
+    (hurried + (patient - hurried) * share) as u32
 }
 
 /// Threads and columns that are encoded at the same time (as a power of two).
@@ -152,7 +163,7 @@ impl Encoder {
             Content::Still => FINEST_LETTERS,
             Content::Lively => FINEST,
         };
-        settings.rc_max_quantizer = 63;
+        settings.rc_max_quantizer = COARSEST;
         settings.rc_undershoot_pct = 50;
         settings.rc_overshoot_pct = 50;
         // In milliseconds.
@@ -202,6 +213,7 @@ impl Encoder {
             recipe,
             references: References::new(recipe.size),
             glimpses: VecDeque::new(),
+            novelty: Novelty::default(),
             converter: Converter::default(),
             tables: Tables::new(recipe.size, colours),
             outlet,
@@ -210,23 +222,35 @@ impl Encoder {
         })
     }
 
-    /// What can be seen of the picture in the tables from far away.
-    fn glimpse(&self) -> impl Iterator<Item = u8> {
-        let width = self.tables.size.width as usize;
-        let rows = self.tables.brightness.chunks_exact(width.max(1));
-        let rows = rows.step_by(GLIMPSE);
-        rows.flat_map(|row| row.iter().copied().step_by(GLIMPSE))
-    }
-
     /// Whether so much has moved since a picture was taken that it is of no use.
     fn has_moved(&self, since: u64) -> bool {
         let mut glimpses = self.glimpses.iter();
-        let Some((_, before)) = glimpses.find(|(time, _)| *time == since) else {
-            return false;
+        let before = glimpses.find(|(time, _)| *time == since);
+        before.is_some_and(|(_, before)| difference(self.novelty.seen(), before) > MOVED)
+    }
+
+    /// Looks at the picture in the tables. If it shows something entirely new, it must not become
+    /// too coarse.
+    fn look(&mut self, time: u64) -> Result<(), VideoError> {
+        let picture = glimpse(&self.tables.brightness, self.tables.size.width as usize);
+        let coarsest = if self.novelty.look(time, self.recipe.content, picture) {
+            coarsest(self.recipe)
+        } else {
+            COARSEST
         };
-        let pixels = self.glimpse().zip(before);
-        let moved = pixels.filter(|(now, before)| now.abs_diff(**before) > APART);
-        moved.count() * MOVED > before.len()
+        if std::mem::replace(&mut self.settings.rc_max_quantizer, coarsest) == coarsest {
+            return Ok(());
+        }
+        self.configure()
+    }
+
+    /// Tells the library about other settings.
+    fn configure(&mut self) -> Result<(), VideoError> {
+        // SAFETY: The library copies the settings.
+        let code = unsafe {
+            aom::aom_codec_enc_config_set(&raw mut *self.context, &raw const *self.settings)
+        };
+        check(&self.context, code)
     }
 
     /// Decides what the picture in the tables builds on, and tells the library. Returns that, and
@@ -252,7 +276,7 @@ impl Encoder {
         self.glimpses
             .retain(|(time, _)| kept.contains(&Some(*time)));
         if is_text && kept.contains(&Some(time)) {
-            let glimpse = self.glimpse().collect();
+            let glimpse = self.novelty.seen().to_vec();
             self.glimpses.push_back((time, glimpse));
         }
         Ok((base, is_spare))
@@ -310,6 +334,7 @@ impl Encode for Encoder {
         self.converter.take(image, &mut self.tables)?;
         let time = self.time.map_or(time, |last| time.max(last + 1));
         self.time = Some(time);
+        self.look(time)?;
         let (base, is_spare) = self.plan(time, wish)?;
 
         let tables = &mut self.tables;
@@ -368,17 +393,14 @@ impl Encode for Encoder {
         self.recipe = Recipe { bits, ..recipe };
         if is_new {
             (self.settings.g_w, self.settings.g_h) = (recipe.size.width, recipe.size.height);
-            // SAFETY: The library copies the settings, and a speed is a number.
-            let (size, speed) = unsafe {
-                let context = &raw mut *self.context;
+            self.configure()?;
+            // SAFETY: A speed is a number.
+            let code = unsafe {
                 let name = aom::AOME_SET_CPUUSED as c_int;
-                (
-                    aom::aom_codec_enc_config_set(context, &raw const *self.settings),
-                    aom::aom_codec_control(context, name, speed(recipe).cast_signed()),
-                )
+                let speed = speed(recipe).cast_signed();
+                aom::aom_codec_control(&raw mut *self.context, name, speed)
             };
-            check(&self.context, size)?;
-            check(&self.context, speed)?;
+            check(&self.context, code)?;
             self.tables = Tables::new(recipe.size, self.tables.colours);
         }
         Ok(true)
@@ -391,11 +413,7 @@ impl Encode for Encoder {
         }
         self.recipe.bits = bits;
         self.settings.rc_target_bitrate = kilobits(bits);
-        // SAFETY: The library copies the settings.
-        let code = unsafe {
-            aom::aom_codec_enc_config_set(&raw mut *self.context, &raw const *self.settings)
-        };
-        check(&self.context, code)
+        self.configure()
     }
 }
 

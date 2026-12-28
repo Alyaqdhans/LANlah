@@ -516,6 +516,8 @@ phrases! {
     DecodingTime: "Decoding a picture takes", "فك ترميز الصورة يستغرق";
     OnTheWay: "On the way", "في الطريق";
     LateBy: "Later than the fastest one", "التأخر عن أسرع صورة";
+    PicturesHeld: "Held back, so that nothing stands still", "مؤجل كي لا يتوقف شيء";
+    StyleWish: "{a} recommends: {b}", "اقتراح {a}: {b}";
     SoundWaits: "The sound waits for the pictures", "انتظار الصوت للصور";
     Behind: "Behind altogether", "التأخر الإجمالي";
     LeftOut: "Left out, because there is no room for all", "صور متروكة لضيق السعة";
@@ -531,6 +533,7 @@ phrases! {
     HandsOn: "Hands on {a}", "يمرّر {a}";
     GetsFromOthers: "gets it from the others", "يصله من الآخرين";
     DoesWithout: "Has no room for {a} of the pictures", "لا يتسع اتصاله لـ {a} من الصور";
+    SeesLater: "Sees everything {a} later", "يصله كل شيء متأخرًا {a}";
     OthersSend: "The others send", "يرسل الآخرون";
     YouHandOn: "You hand on", "تمرّر أنت";
     YourLine: "Your connection can send", "يستطيع اتصالك إرسال";
@@ -766,6 +769,11 @@ phrases! {
     ShowEncodedBy: "Encoded by", "الترميز بواسطة";
     ShowEncodedByHint: "The processor makes smaller and sharper pictures. The graphics adapter leaves it free for everything else, such as games. Automatic uses the first for text and the second for movement",
         "يصنع المعالج صورًا أصغر حجمًا وأوضح، أما بطاقة الرسومات فتتركه متفرغًا لما عدا ذلك كالألعاب. الوضع التلقائي يختار الأول للنصوص والثانية للحركة";
+    ShowStyle: "Quick or clear", "سريع أم واضح";
+    ShowStyleHint: "While people talk, quick is best. Clear comes about a second later, but it is sharp and never stands still, even on a bad connection. Automatic notices whether anybody talks, and whoever watches can choose something else",
+        "السريع أفضل أثناء الحديث. أما الواضح فيصل متأخرًا نحو ثانية، لكنه حاد ولا يتوقف حتى مع اتصال ضعيف. الوضع التلقائي ينتبه إلى وجود حديث، ويمكن لكل مشاهد أن يختار غيره";
+    StyleQuick: "Quick", "سريع";
+    StyleClear: "Clear", "واضح";
     ShowPointer: "Show the mouse pointer", "إظهار مؤشر الفأرة";
     ShowSound: "Let others hear it as well", "إسماع الآخرين صوته أيضًا";
     ShowSoundHint: "The whole computer, or only the window you show. Never the voices of others",

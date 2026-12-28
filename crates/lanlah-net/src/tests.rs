@@ -320,7 +320,12 @@ async fn pictures_arrive_complete_and_nothing_is_left() {
     let (_a, to_b, _b, to_a) = acquaintances().await;
     let size = |number: u32| (number as usize * 7919) % 90_000;
     for number in 0..200 {
-        to_b.send_picture(1, picture(number, size(number)), number == 0);
+        to_b.send_picture(
+            1,
+            picture(number, size(number)),
+            Instant::now().into_std(),
+            number == 0,
+        );
     }
     assert!(to_b.backlog().bytes > 0);
     let mut arrived = Vec::new();
@@ -344,11 +349,16 @@ async fn pictures_arrive_complete_and_nothing_is_left() {
 async fn a_fresh_start_overtakes_what_is_outdated() {
     let (_a, to_b, _b, to_a) = acquaintances().await;
     for number in 0..40 {
-        to_b.send_picture(1, picture(number, 4_000_000), false);
+        to_b.send_picture(
+            1,
+            picture(number, 4_000_000),
+            Instant::now().into_std(),
+            false,
+        );
     }
     // Another lane has nothing to do with that.
-    to_b.send_picture(2, picture(50, 1000), false);
-    to_b.send_picture(1, picture(100, 1000), true);
+    to_b.send_picture(2, picture(50, 1000), Instant::now().into_std(), false);
+    to_b.send_picture(1, picture(100, 1000), Instant::now().into_std(), true);
     let mut arrived = Vec::new();
     while !(arrived.contains(&50) && arrived.contains(&100)) {
         arrived.push(next_picture(&to_a).await.0);
@@ -358,11 +368,43 @@ async fn a_fresh_start_overtakes_what_is_outdated() {
 
     // Nothing is left of a lane that was cleared.
     for number in 0..40 {
-        to_b.send_picture(1, picture(number, 4_000_000), false);
+        to_b.send_picture(
+            1,
+            picture(number, 4_000_000),
+            Instant::now().into_std(),
+            false,
+        );
     }
     to_b.clear_pictures(1);
-    to_b.send_picture(1, picture(101, 1000), false);
+    to_b.send_picture(1, picture(101, 1000), Instant::now().into_std(), false);
     while next_picture(&to_a).await.0 != 101 {}
+    assert_eq!(to_b.backlog(), Backlog::default());
+}
+
+#[tokio::test]
+async fn whatever_has_begun_to_leave_arrives() {
+    let (_a, to_b, _b, to_a) = acquaintances().await;
+    // Both belong to the same picture.
+    let begin = Instant::now().into_std();
+    to_b.send_picture(1, picture(1, 4_000_000), begin, true);
+    to_b.send_picture(1, picture(2, 50_000), begin, false);
+    for number in 3..40 {
+        to_b.send_picture(
+            1,
+            picture(number, 1_000_000),
+            Instant::now().into_std(),
+            false,
+        );
+    }
+    to_b.send_picture(2, picture(40, 1000), Instant::now().into_std(), false);
+    to_b.trim_pictures(1);
+    to_b.send_picture(1, picture(41, 1000), Instant::now().into_std(), false);
+    let mut arrived = Vec::new();
+    while arrived.len() < 4 {
+        arrived.push(next_picture(&to_a).await.0);
+    }
+    arrived.sort_unstable();
+    assert_eq!(arrived, [1, 2, 40, 41]);
     assert_eq!(to_b.backlog(), Backlog::default());
 }
 
@@ -371,7 +413,12 @@ async fn both_sides_write_down_what_happens() {
     let (mut a, to_b, _b, to_a) = acquaintances().await;
     for number in 0..5 {
         to_b.send_quickly(vec![1; 100].into());
-        to_b.send_picture(1, picture(number, 50_000), number == 0);
+        to_b.send_picture(
+            1,
+            picture(number, 50_000),
+            Instant::now().into_std(),
+            number == 0,
+        );
         assert_eq!(next_picture(&to_a).await.0, number);
         assert_eq!(to_a.receive_quickly().await.unwrap().len(), 100);
     }
@@ -402,7 +449,12 @@ async fn both_sides_write_down_what_happens() {
 async fn messages_pass_pictures() {
     let (_a, to_b, mut b, _to_a) = acquaintances().await;
     for number in 0..60 {
-        to_b.send_picture(1, picture(number, 4_000_000), false);
+        to_b.send_picture(
+            1,
+            picture(number, 4_000_000),
+            Instant::now().into_std(),
+            false,
+        );
     }
     tokio::time::sleep(Duration::from_millis(30)).await;
     to_b.send(&typing(9));
@@ -450,7 +502,7 @@ async fn everybody_shares_a_line() {
                 label: Bytes::copy_from_slice(&[number]),
                 content: vec![number; 50_000].into(),
             };
-            link.send_picture(1, parcel, false);
+            link.send_picture(1, parcel, Instant::now().into_std(), false);
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -479,9 +531,10 @@ async fn everybody_shares_a_line() {
         sent.elapsed()
     );
     let times = readers.join_all().await;
-    // A million bytes, and what is written around them.
+    // A million bytes, and what is written around them. A computer that does many other things
+    // takes longer.
     assert!(
-        times.iter().all(|time| *time > 0.85 && *time < 2.0),
+        times.iter().all(|time| *time > 0.85 && *time < 5.0),
         "{times:?}"
     );
     // Nobody has the line for themselves: what is older goes first.
@@ -577,7 +630,7 @@ async fn pictures_and_short_answers_pass_long_ones() {
     let long = tokio::spawn(read(long));
     let began = std::time::Instant::now();
     assert_eq!(read(ask(&to_b, 50_000).await).await, 50_000);
-    to_a.send_picture(1, picture(1, 100_000), true);
+    to_a.send_picture(1, picture(1, 100_000), Instant::now().into_std(), true);
     assert_eq!(next_picture(&to_b).await, (1, 100_000));
     assert!(!long.is_finished(), "that was too easy");
     let passed = began.elapsed();

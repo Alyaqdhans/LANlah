@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use super::{Gauge, Urgency};
 
-/// How much time is made up for when a timer was late.
+/// How much time is made up for when a timer was late. Two packets are always fine, or a slow
+/// line would never get what it can take.
 const PATIENCE: Duration = Duration::from_millis(4);
 
 /// Hands data to a connection at the pace the network can take.
@@ -57,7 +58,7 @@ impl Meter {
         let size = size as f64;
         let elapsed = now.saturating_duration_since(self.updated);
         self.updated = now;
-        let earned = figures.rate * elapsed.min(PATIENCE).as_secs_f64();
+        let earned = figures.rate * elapsed.as_secs_f64();
         let most = (figures.rate * PATIENCE.as_secs_f64()).max(2.0 * size);
         self.credit = (self.credit + earned).min(most);
         self.patient = (self.patient + figures.patient * earned).min(most);

@@ -19,6 +19,7 @@ mod limiter;
 mod meter;
 mod priority;
 mod resample;
+mod rests;
 mod sounds;
 mod soundtrack;
 mod speaker;

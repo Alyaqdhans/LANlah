@@ -128,15 +128,34 @@ On Windows and macOS, a picture stays on the graphics adapter from the screen to
 
 Whoever hands a show on does the same for the next one, and a computer that does not decode fast enough leaves out spare ones as well.
 
-**A slow line needs its time.** A page of text has 60 kB, which takes a second at 0.5 Mbit/s. So the first picture for somebody far away is a coarse one, and the next ones make it sharp. What waits is only dropped if there is more of it than a new beginning would need. Otherwise, the rest is there sooner, no matter how long it has waited. And as long as somebody is stuck, the others do not wait for them.
+**A slow line needs its time.** A page of text has 60 kB, which takes a second at 0.5 Mbit/s. So a show for somebody far away begins with few bits, until it is known how many there are. What somebody needs before anything else is never given up because it is late: whatever took its place would be late as well, and nothing would ever arrive. If too much piles up behind it, they do not get anything else until it is there ([`place.rs`](../crates/lanlah-net/src/flow/place.rs)). Only what was made for a much better line is made once more, because it is a lot smaller then. So there is a picture every three seconds even at 0.15 Mbit/s next to a voice, and nearly six a second at 0.4. As long as somebody is stuck, the others do not wait for them.
 
 **Nobody goes back and forth.** Every large picture leaves less room for the ones after it, so a shortage of half a second means nothing. Only when there is too little on average for a while, or far too little for a moment, do pictures get smaller. What did not last is tried again later and later. AV1 on the processor can build on pictures of another size, so it does not even begin anew for that: the first picture in another size takes 0.3 to 4 kB.
 
+**A new page is sharp at once.** When something entirely new is shown, an encoder has nothing to build on and far too few bits. It makes a very coarse picture and improves it bit by bit, which takes a while and more bits altogether. So [`novelty.rs`](../crates/lanlah-video/src/av1/novelty.rs) looks whether something new comes after a calm moment, and limits how coarse that may be. While somebody scrolls or plays, there is something new all the time, and nothing changes. This is what new slides, pages of text and code look like over a line with 1 Mbit/s:
+
+| | The first picture | After 0.7 seconds |
+|---|---|---|
+| Before | 33 dB after 0.20 s, 25 kB | 39 dB |
+| Now | 43 dB after 0.32 s, 41 kB | 45 dB |
+
+At 33 dB, small letters can hardly be read, and from 45 dB on, nobody sees a difference. In films, the first picture after a cut is 2 dB better, or 6 dB if there is time for it.
+
 **Good enough is enough.** When little happens, an encoder spends all bits it may have to come closer and closer to the original, far beyond what anybody can see. So there is a finest step it may use. A landscape that moves takes a tenth of the bits then, somebody who types a third, and nobody can tell the difference. What is saved is there for more people, for files, and for weak connections. Scenes that need more than there is stay as they are.
 
-**Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over.
+**Encoders are only trusted so far.** They get the bits for the time that has really passed ([`pace.rs`](../crates/lanlah-video/src/pace.rs)), because a film has fewer pictures than a game. One that sends more than it may for some seconds is replaced ([`audit.rs`](../crates/lanlah-video/src/audit.rs)), and when the graphics adapter fails, the processor takes over. The network says ten times a second how many bits there are. Encoders of graphics adapters forget every time how large their pictures are, and use two or three times as much as they have when that changes too often. So they only hear of what there usually is, and seldom ([`purse.rs`](../crates/lanlah-video/src/purse.rs)). Some even begin anew when there are more bits than in the beginning, so they first hear of the most that there can ever be, with a picture that nobody sees.
 
-**As early as possible.** Pictures can overtake each other and get lost. The viewer puts them in order and shows the newest one at once, without holding anything back. What got lost is sent again by itself. When a picture is missing for longer than that takes, the viewer asks for one that does not build on it.
+**Quick or clear.** Pictures can overtake each other and get lost, and what got lost is sent again by itself. While people talk to each other, the viewer puts them in order and shows the newest one at once, even if that is not quite even on a bad line. If nobody says anything, nobody notices when everything comes a moment later. Then it is held back for as long as some of the last pictures were late, up to two seconds ([`calm.rs`](../crates/lanlah-engine/src/shows/calm.rs)). Whoever shows something hears of that, so large pictures may take their time and less of the line has to stay free. This is what becomes of a minute in the simulated network:
+
+| Line | At once | A second later |
+|---|---|---|
+| 2 Mbit/s, 2 % get lost | 1.5 Mbit/s, stands still 166 times for 12.8 s | 1.6 Mbit/s, never |
+| 5 Mbit/s, 2 % get lost | 3.8 Mbit/s, stands still 213 times for 15.5 s | 4.2 Mbit/s, never |
+| 5 Mbit/s, a restless wireless network | 2.7 Mbit/s, stands still 100 times for 10.0 s | 3.6 Mbit/s, once for 0.1 s |
+
+A good line does not wait at all. The time changes by a tenth of a second in every second, so nobody notices, and twice as fast as soon as somebody has something to say. The sound of the show and the voice of whoever shows it wait as well. The jitter buffer makes them a little slower or faster for that. Rain and applause cannot be stretched, so pauses get longer, and if that is not enough, there is one soft gap ([`rests.rs`](../crates/lanlah-audio/src/rests.rs)). Whoever shows something can recommend that it is quick or clear, and everybody who watches decides.
+
+When a picture is missing for longer than sending it again takes, the viewer asks for one that does not build on it.
 
 **Missing something costs little.** A picture that stands alone is large, and everybody gets it, even if only one of them has missed something. So the encoder remembers some pictures of the last three seconds ([`references.rs`](../crates/lanlah-video/src/av1/references.rs)). Whoever has missed something says which of them they still have, and [`director.rs`](../crates/lanlah-net/src/flow/director.rs) picks one that everybody has who needs something. The next picture builds on that one:
 

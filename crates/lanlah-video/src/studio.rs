@@ -22,6 +22,7 @@ use crate::making::Makings;
 use crate::mood::Mood;
 use crate::pace::Pace;
 use crate::picture::Size;
+use crate::purse::Purse;
 
 /// How many layers there can be.
 pub const LAYERS: usize = 2;
@@ -34,8 +35,6 @@ const TOUCHES: u32 = 6;
 const TOUCH: Duration = Duration::from_millis(120);
 /// Bits per second until it is known what is shown.
 const ANYTHING: u32 = 20_000_000;
-/// An encoder is told when there are this much more or less bits for a picture.
-const NOTICEABLE: f32 = 0.06;
 /// How often the graphics adapter may fail before the processor does everything.
 const CHANCES: u32 = 3;
 /// With fewer pictures per second, nobody should do without any.
@@ -53,6 +52,9 @@ pub struct Order {
     /// Whether somebody would like to do without every second picture. Some encoders make such
     /// ones in any case.
     pub has_spares: bool,
+    /// So much later may a picture arrive without anybody noticing. Then large ones do not have
+    /// to be coarse.
+    pub patience: Duration,
 }
 
 /// An encoded picture on its way to those who watch.
@@ -222,8 +224,7 @@ struct Layer {
     trail: Arc<Mutex<Trail>>,
     audit: Audit,
     pace: Pace,
-    /// Bits for a single picture, as the encoder was told.
-    share: f32,
+    purse: Purse,
 }
 
 /// The numbers of the pictures of a layer. They go on with every encoder, and also when nobody
@@ -336,9 +337,11 @@ impl Worker {
                                 full: Size::default(),
                                 rate: 1,
                                 bits: order.bits,
+                                most: order.bits,
                                 content: Content::default(),
                                 by: self.fidelity.encoded_by,
                                 has_spares: false,
+                                patience: Duration::ZERO,
                             },
                             formats: order.formats,
                             encoder: None,
@@ -347,7 +350,7 @@ impl Worker {
                             trail: Arc::clone(&self.trails[*number]),
                             audit: Audit::new(Instant::now()),
                             pace: Pace::default(),
-                            share: 0.0,
+                            purse: Purse::new(Instant::now(), 0.0),
                         });
                     }
                     (_, None) => {
@@ -412,6 +415,8 @@ impl Worker {
             );
             let recipe = Recipe {
                 has_spares: layer.order.has_spares && recipe.rate >= FLUENT,
+                patience: layer.order.patience,
+                most,
                 ..recipe
             };
             let interval = Duration::from_secs(1) / recipe.rate.max(1);
@@ -492,7 +497,8 @@ impl Layer {
         let Desk { layer, start, .. } = desk;
         let rate = self.pace.step(Instant::now(), recipe.rate);
         let share = recipe.bits as f32 / rate;
-        let is_stubborn = self.audit.is_stubborn(Instant::now(), recipe.bits);
+        // Not every encoder hears of every change.
+        let is_stubborn = self.audit.is_stubborn(Instant::now(), self.recipe.bits);
         if is_stubborn {
             tracing::debug!(layer, "an encoder does not listen");
         }
@@ -504,13 +510,14 @@ impl Layer {
         {
             let bits = self.recipe.bits;
             self.recipe = Recipe { bits, ..recipe };
-            if (share / self.share - 1.0).abs() <= NOTICEABLE {
+            let share = self.purse.look(Instant::now(), share, encoder.settles());
+            let Some(share) = share else {
                 return Ok(());
-            }
-            match encoder.set_budget(recipe.bits, rate) {
+            };
+            let bits = (share * rate) as u32;
+            match encoder.set_budget(bits, rate) {
                 Ok(()) => {
-                    self.recipe.bits = recipe.bits;
-                    self.share = share;
+                    self.recipe.bits = bits;
                     return Ok(());
                 }
                 // A new encoder starts with the right number.
@@ -555,7 +562,8 @@ impl Layer {
             }));
         });
         self.recipe = recipe;
-        self.share = recipe.bits as f32 / recipe.rate.max(1) as f32;
+        let share = recipe.bits as f32 / recipe.rate.max(1) as f32;
+        self.purse = Purse::new(Instant::now(), share);
         self.wish = Base::Nothing;
         self.encoder = Some(codec::encoder(recipe, self.formats, has_help, outlet)?);
         Ok(())
@@ -599,9 +607,11 @@ mod tests {
                 codec::known_formats()
             },
             has_spares: false,
+            patience: Duration::ZERO,
         };
-        let begin = Instant::now();
         studio.order(0, Some(order(10_000_000)));
+        // Some encoders take a while to begin, and even longer if there is a lot to do.
+        let (begin, _) = shots.recv_timeout(Duration::from_secs(20)).unwrap();
         thread::sleep(Duration::from_millis(2500));
         studio.order(0, Some(order(1_000_000)));
         thread::sleep(Duration::from_millis(5500));
@@ -634,6 +644,7 @@ mod tests {
             room: Size::new(320, 180),
             formats: codec::known_formats(),
             has_spares: false,
+            patience: Duration::ZERO,
         };
         let mut number = 0;
         for _ in 0..3 {

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use iced::futures::stream;
 use iced::window::{self, Level, Mode};
 use iced::{Size as Room, Task};
-use lanlah_engine::wire::control::Show;
+use lanlah_engine::wire::control::{Show, Style};
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Catalogue, Command, Event, Passing, Shows, Size, Source, Target, Viewer};
 
@@ -54,6 +54,8 @@ pub(crate) enum Action {
     Volume(PeerId, u16),
     /// Does not play what somebody shows, or plays it again.
     Silence(PeerId, bool),
+    /// Changes how soon it is seen what somebody shows. Nothing leaves that to them.
+    Style(PeerId, Option<Style>),
     /// Shows nothing any more.
     End,
 }
@@ -97,6 +99,14 @@ impl State {
     pub(crate) fn passing(&self, owner: PeerId) -> Option<&Passing> {
         let mut passing = self.shows.passing.iter();
         passing.find(|(who, _)| *who == owner).map(|(_, how)| how)
+    }
+
+    /// How somebody would like others to see what they show, if they have said so.
+    pub(crate) fn wish(&self, owner: PeerId) -> Option<Style> {
+        let mut styles = self.shows.styles.iter();
+        let wish = styles.find(|(who, _)| *who == owner);
+        wish.map(|(_, style)| *style)
+            .filter(|style| *style != Style::Automatic)
     }
 
     /// Whether the user watches somebody.
@@ -193,6 +203,9 @@ impl App {
             }),
             Action::Silence(peer, is_silent) => {
                 self.adjust(peer, |preferences| preferences.show_muted = is_silent);
+            }
+            Action::Style(peer, style) => {
+                self.adjust(peer, |preferences| preferences.show_style = style);
             }
             Action::End => self.send(Command::EndShow),
         }

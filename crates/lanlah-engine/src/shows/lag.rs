@@ -1,7 +1,8 @@
 //! Keeps what is heard of a show together with what is seen.
 //!
 //! Pictures are a lot larger than pieces of sound, so they arrive later, and even more so when
-//! people hand them to each other. The sound waits for them.
+//! people hand them to each other. Sometimes, they are even [held back](super::calm). The sound
+//! waits for them.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -12,7 +13,8 @@ const WINDOW: Duration = Duration::from_secs(4);
 const PAUSE: Duration = Duration::from_millis(500);
 /// Nobody notices when something is heard so many seconds before it is seen.
 const UNNOTICED: f64 = 0.045;
-/// The sound waits for so many seconds at most.
+/// The sound waits for so many seconds at most, in addition to those for which the pictures are
+/// held back.
 const MOST: f64 = 0.4;
 /// It waits longer as soon as so many seconds are missing, and less if it is so many too long.
 const SHORT: f64 = 0.015;
@@ -32,6 +34,8 @@ pub(super) struct Lag {
     start: Instant,
     pictures: VecDeque<Late>,
     sounds: VecDeque<Late>,
+    /// For how many seconds the pictures are held back.
+    hold: f64,
     /// For how many seconds the sound waits, and when that was looked at last.
     wait: f64,
     looked: Instant,
@@ -61,6 +65,7 @@ impl Lag {
             start: now,
             pictures: VecDeque::new(),
             sounds: VecDeque::new(),
+            hold: 0.0,
             wait: 0.0,
             looked: now,
         }
@@ -77,6 +82,11 @@ impl Lag {
         note(&mut self.sounds, now, self.start, made);
     }
 
+    /// From now on, the pictures are held back for so long.
+    pub(super) fn set_hold(&mut self, hold: Duration) {
+        self.hold = hold.as_secs_f64();
+    }
+
     /// For how long the sound waits.
     pub(super) fn wait(&self) -> Duration {
         Duration::from_secs_f64(self.wait)
@@ -89,12 +99,14 @@ impl Lag {
         }
         self.looked = now;
         let (pictures, sounds) = (usual(&self.pictures, MOSTLY)?, usual(&self.sounds, 0.5)?);
-        let later = pictures - sounds;
+        // Whatever is held back is seen when the quickest one would be seen, and so much later.
+        let quickest = usual(&self.pictures, 0.0)?;
+        let later = pictures.max(quickest + self.hold) - sounds;
         let later = later - AGAIN * (later / AGAIN).round();
         let wait = if later < UNNOTICED {
             0.0
         } else {
-            later.min(MOST)
+            later.min(MOST + self.hold)
         };
         if wait > self.wait + SHORT || wait < self.wait - LONG || wait == 0.0 && self.wait > 0.0 {
             self.wait = wait;
@@ -144,5 +156,13 @@ mod tests {
         // It is not held back for ever.
         let changes = run(&mut lag, later(27), 6, |_| 5000);
         assert_eq!(changes.last(), Some(&400));
+        // When the pictures are held back, the sound is as well.
+        lag.set_hold(Duration::from_millis(900));
+        let changes = run(&mut lag, later(33), 12, |tick| {
+            u64::from(tick % 3) * 40 + 25
+        });
+        assert_eq!(changes.last(), Some(&910));
+        lag.set_hold(Duration::ZERO);
+        assert!(run(&mut lag, later(45), 6, |_| 25).contains(&0));
     }
 }

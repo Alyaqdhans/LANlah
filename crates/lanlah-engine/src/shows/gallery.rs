@@ -11,11 +11,12 @@ use bytes::Bytes;
 use lanlah_audio::{Audio, Track};
 use lanlah_net::{Link, Parcel};
 use lanlah_video::{Arrival, Format, Size, Viewer};
-use lanlah_wire::control::{Circle, Control, Help, MAX_CIRCLE, Show, Watching, Way};
+use lanlah_wire::control::{Circle, Control, Help, MAX_CIRCLE, Show, Style, Watching, Way};
 use lanlah_wire::id::{PeerId, Stub};
 use lanlah_wire::piece::Slip;
 use lanlah_wire::show::Caption;
 
+use super::calm::Calm;
 use super::lag::Lag;
 use super::passing::Passing;
 use super::supply::{Need, middle, on_the_line};
@@ -82,7 +83,8 @@ impl Ring {
 
     /// Hands a piece on to all others. Returns how many bytes that are.
     fn hand_on(&mut self, lane: u64, slip: Slip, content: &Bytes) -> usize {
-        self.used = Some(Instant::now());
+        let now = Instant::now();
+        self.used = Some(now);
         let Caption { base, is_spare, .. } = slip.cutting.caption;
         let label = slip.handed_on().encode();
         let size = label.len() + content.len();
@@ -102,7 +104,7 @@ impl Ring {
                 label: label.clone(),
                 content: content.clone(),
             };
-            link.send_picture(lane, parcel, false);
+            link.send_picture(lane, parcel, now, false);
         }
         sum
     }
@@ -147,15 +149,40 @@ pub(super) struct Exhibit {
     ring: Option<Ring>,
     /// How much later pictures arrive than sound.
     lag: Lag,
+    /// How soon the user wants to see it, and for how long it is held back because of that.
+    pub(super) style: Style,
+    calm: Calm,
+    /// Whether whoever shows it wants to know that, and how many milliseconds they know of.
+    knows_calm: bool,
+    patience: u16,
     pub(super) passing: Passing,
 }
 
+/// When something is held back for less than this, large pictures still have to hurry.
+const PATIENT: Duration = Duration::from_millis(300);
+/// How much that has to change before anybody hears of it, in milliseconds.
+const STEP: u16 = 200;
+/// Nobody notices when words are heard so much before their pictures are seen.
+const UNNOTICED: Duration = Duration::from_millis(50);
+
 impl Exhibit {
-    pub(super) fn new(show: Show, link: Link, watching: Watching, viewer: Viewer) -> Self {
+    /// Not everybody who shows something `knows_calm`.
+    pub(super) fn new(
+        show: Show,
+        link: Link,
+        watching: Watching,
+        viewer: Viewer,
+        style: Style,
+        knows_calm: bool,
+    ) -> Self {
         Self {
             show,
             link,
             watching,
+            style,
+            calm: Calm::new(Instant::now()),
+            knows_calm,
+            patience: 0,
             is_understood: false,
             told: None,
             viewer: Arc::new(viewer),
@@ -168,6 +195,36 @@ impl Exhibit {
 
     fn lane(&self) -> u64 {
         lane(self.link.peer().stub(), self.show.id)
+    }
+
+    /// Holds it back for as long as that is of use. `is_talked` says whether anybody has said
+    /// something lately, apart from whoever shows it. Their voice waits as well, so that words
+    /// and pictures belong together.
+    pub(super) fn relax(&mut self, audio: &Audio, is_talked: bool) {
+        let Some(hold) = self.calm.look(Instant::now(), self.style, is_talked) else {
+            return;
+        };
+        self.viewer.hold(hold);
+        self.lag.set_hold(hold);
+        let voice = Some(hold).filter(|hold| *hold >= UNNOTICED);
+        let track = Track::Voice(who(self.link.peer()));
+        audio.hold(track, voice.unwrap_or_default());
+        let patience = Some(hold).filter(|hold| *hold >= PATIENT);
+        let patience = patience.map_or(0, |hold| hold.as_millis() as u16);
+        let is_new =
+            patience.abs_diff(self.patience) >= STEP || (patience == 0) != (self.patience == 0);
+        if self.knows_calm && is_new {
+            self.patience = patience;
+            self.tell_patience();
+        }
+    }
+
+    /// Tells whoever shows it for how long it is held back.
+    pub(super) fn tell_patience(&self) {
+        if self.knows_calm {
+            let (show, wait) = (self.show.id, self.patience);
+            self.link.send(&Control::Patience { show, wait });
+        }
     }
 
     /// Tells whoever shows it what is needed of it now, unless they know. Nobody needs
@@ -216,14 +273,14 @@ impl Exhibit {
         self.ring = Some(ring);
     }
 
-    /// Forgets everything that waits for others, if it will never catch up.
+    /// Forgets what waits for others, if it will never catch up.
     fn drop_late(&self) {
         let Some(ring) = &self.ring else {
             return;
         };
         let ways = ring.ways.iter().flatten();
         for (link, _) in ways.filter(|(link, _)| link.view().is_hopeless(ring.fresh)) {
-            link.clear_pictures(self.lane());
+            link.trim_pictures(self.lane());
         }
     }
 
@@ -281,6 +338,7 @@ impl Exhibit {
     fn hang(&mut self, caption: Caption, data: Bytes, is_pieced: bool) {
         let time = Duration::from_micros(caption.time);
         self.lag.picture(Instant::now(), time);
+        self.calm.picture(Instant::now(), time);
         let known = |format: &Format| codec(*format) == caption.codec;
         let Some(format) = Format::ALL.into_iter().find(known) else {
             return;

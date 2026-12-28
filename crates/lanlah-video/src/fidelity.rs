@@ -207,9 +207,11 @@ impl Tailor {
             full,
             rate,
             bits,
+            most: bits,
             content,
             by: fidelity.encoded_by,
             has_spares: false,
+            patience: Duration::ZERO,
         }
     }
 

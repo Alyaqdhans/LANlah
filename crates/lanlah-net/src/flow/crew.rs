@@ -541,7 +541,9 @@ mod tests {
             backlog: Backlog {
                 bytes: 0,
                 age: Duration::from_millis(age),
+                ..Backlog::default()
             },
+            wait: Duration::ZERO,
         };
         let others = (0..count).filter(|other| *other != who);
         Watcher {
