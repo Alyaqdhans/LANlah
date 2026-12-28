@@ -56,6 +56,44 @@ impl Passage {
         self.leading = leading;
         self
     }
+
+    fn shape(&self, width: f32) -> Paragraph {
+        Paragraph::with_text(Text {
+            content: &self.content,
+            bounds: Size::new(width, f32::INFINITY),
+            size: Pixels(self.text_size),
+            line_height: LineHeight::Relative(self.leading),
+            font: self.font,
+            align_x: Alignment::Default,
+            align_y: Vertical::Top,
+            shaping: text::Shaping::Advanced,
+            wrapping: text::Wrapping::Word,
+        })
+    }
+
+    /// Lays the text out, so that no line is wider than it may be.
+    ///
+    /// Names and numbers are marked as parts of their own, because they can have another
+    /// direction than what is around them. cosmic-text does not see that a line can end
+    /// right before such a part, and lets it reach out of its block. If it hears of less room
+    /// than there is, the line ends one word earlier.
+    fn fit(&self, width: f32) -> Paragraph {
+        let mut best = self.shape(width);
+        let mut room = width;
+        loop {
+            let excess = best.min_width() - width;
+            room -= excess;
+            if excess <= 0.5 || room <= 0.0 {
+                return best;
+            }
+            let next = self.shape(room);
+            // A single word can be too long as well, and nothing helps against that.
+            if next.min_width() >= best.min_width() {
+                return best;
+            }
+            best = next;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -92,17 +130,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
         let is_complete = fonts::are_complete();
         let look = Some((self.font, self.text_size, self.leading, width, is_complete));
         if state.look != look || state.content != self.content {
-            state.paragraph = Paragraph::with_text(Text {
-                content: &self.content,
-                bounds: Size::new(width, f32::INFINITY),
-                size: Pixels(self.text_size),
-                line_height: LineHeight::Relative(self.leading),
-                font: self.font,
-                align_x: Alignment::Default,
-                align_y: Vertical::Top,
-                shaping: text::Shaping::Advanced,
-                wrapping: text::Wrapping::Word,
-            });
+            state.paragraph = self.fit(width);
             state.coverage = Coverage::of(state.paragraph.buffer());
             state.content.clone_from(&self.content);
             state.look = look;
@@ -146,24 +174,12 @@ impl<'a, Message: 'a> From<Passage> for Element<'a, Message> {
 
 #[cfg(test)]
 mod tests {
-    use iced::advanced::graphics::text::Paragraph;
-
     use super::*;
 
     /// Where the ink of a text begins and ends, relative to its block.
     fn extent(content: &str, width: f32) -> (f32, f32, f32) {
         fonts::install();
-        let paragraph = Paragraph::with_text(Text {
-            content,
-            bounds: Size::new(width, f32::INFINITY),
-            size: Pixels(13.0),
-            line_height: LineHeight::Relative(1.45),
-            font: SANS,
-            align_x: Alignment::Default,
-            align_y: Vertical::Top,
-            shaping: text::Shaping::Advanced,
-            wrapping: text::Wrapping::Word,
-        });
+        let paragraph = Passage::new(content, 13.0, Color::BLACK, false).fit(width);
         let glyphs = paragraph.buffer().layout_runs().flat_map(|run| run.glyphs);
         let (left, right) = glyphs.fold((f32::MAX, f32::MIN), |(left, right), glyph| {
             (left.min(glyph.x), right.max(glyph.x + glyph.w))
@@ -179,8 +195,12 @@ mod tests {
             "عند الإيقاف يصل كل شيء فورًا",
             "ترسم النافذة. في الحاسوب المحمول توفّر المدمجة طاقة البطارية وتبقى هادئة.",
             "A longer text that needs more than a single line to say what it has to say.",
+            "\u{2068}2\u{2069} of \u{2068}5\u{2069} agree, one more is enough, until Thursday, \
+             \u{2068}1:17 PM\u{2069}",
+            "وافق \u{2068}2\u{2069} من \u{2068}5\u{2069}، يكفي صوت واحد، حتى الخميس، \
+             \u{2068}1:17 م\u{2069}، كما اقترح \u{2068}Salim Al Harthy\u{2069} في المجموعة",
         ] {
-            for width in [180.0, 640.0] {
+            for width in [180.0, 230.0, 294.0, 640.0] {
                 let (left, right, block) = extent(content, width);
                 assert!(left >= -0.5 && right <= block + 0.5, "{content} at {width}");
                 assert!(block <= width, "{content} at {width}");
