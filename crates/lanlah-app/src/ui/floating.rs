@@ -3,6 +3,7 @@
 //! A menu or dialog hangs on the line. The line comes down from whatever was
 //! pressed, unrolls the block behind it like a blind and curls under it.
 
+use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use iced::advanced::layout::{self, Layout};
@@ -12,11 +13,12 @@ use iced::keyboard::{self, Key, key::Named};
 use iced::{Border, Color, Event, Length, Point, Rectangle, Size, Theme, Vector, border, window};
 
 use super::Element;
+use super::ghosts;
 use super::motion::{Pace, Spring, UNROLL};
 use super::steer;
 use super::theme::Colors;
 use super::wire::{BEND, Path, Pen, WIDTH};
-use crate::render::Renderer;
+use crate::render::{Afterimage, Renderer};
 
 /// Distance from the edges of the window.
 const MARGIN: f32 = 12.0;
@@ -186,19 +188,104 @@ struct State {
     pointer: Option<Point>,
     has_started: bool,
     hang: Hang,
+    /// What it looked like the last time.
+    seen: RefCell<Option<(Blind, Afterimage)>>,
 }
 
-/// The part of a block that has been unrolled.
-fn unrolled(block: Rectangle, hang: Hang, share: f32) -> Rectangle {
-    let height = block.height * share;
-    Rectangle {
-        y: if hang.is_up {
-            block.y + block.height - height
+impl Drop for State {
+    /// Nothing is there any more that could be drawn, so its last picture is rolled up.
+    fn drop(&mut self) {
+        if let Some((blind, image)) = self.seen.take() {
+            ghosts::leave(self.opening.value(), move |renderer, viewport, share| {
+                blind.draw(renderer, viewport, share, |renderer, clip| {
+                    renderer.recall(&image, clip);
+                });
+            });
+        }
+    }
+}
+
+/// A block that hangs from the line, and the line around it.
+#[derive(Clone, Copy, Debug)]
+struct Blind {
+    block: Rectangle,
+    hang: Hang,
+    fill: Color,
+    line: Color,
+    veil: Option<Color>,
+}
+
+impl Blind {
+    /// The part of it that has been unrolled.
+    fn unrolled(&self, share: f32) -> Rectangle {
+        let height = self.block.height * share;
+        Rectangle {
+            y: if self.hang.is_up {
+                self.block.y + self.block.height - height
+            } else {
+                self.block.y
+            },
+            height,
+            ..self.block
+        }
+    }
+
+    /// Draws as much of it as there is.
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        viewport: &Rectangle,
+        share: f32,
+        content: impl FnOnce(&mut Renderer, &Rectangle),
+    ) {
+        if let Some(veil) = self.veil {
+            let everything = renderer::Quad {
+                bounds: *viewport,
+                ..renderer::Quad::default()
+            };
+            renderer.fill_quad(everything, veil.scale_alpha(share.clamp(0.0, 1.0)));
+        }
+        let visible = self.unrolled(share);
+        if visible.height < 1.0 {
+            return;
+        }
+        let radius = border::Radius::default();
+        let radius = if self.hang.is_right {
+            radius.bottom_right(BEND)
         } else {
-            block.y
-        },
-        height,
-        ..block
+            radius.bottom_left(BEND)
+        };
+        let border = Border {
+            radius,
+            ..Border::default()
+        };
+        let block = renderer::Quad {
+            bounds: visible,
+            border,
+            ..renderer::Quad::default()
+        };
+        renderer.fill_quad(block, self.fill);
+        let Some(clip) = visible.intersection(viewport) else {
+            return;
+        };
+        renderer.with_layer(clip, |renderer| content(renderer, &clip));
+        renderer.with_layer(*viewport, |renderer| {
+            let half = WIDTH / 2.0;
+            let (near, far) = if self.hang.is_right {
+                (visible.x + visible.width - half, visible.x + half)
+            } else {
+                (visible.x + half, visible.x + visible.width - half)
+            };
+            let bottom = visible.y + visible.height - half;
+            let corners = [
+                Point::new(near, visible.y + half),
+                Point::new(near, bottom),
+                Point::new(far, bottom),
+            ];
+            let mut pen = Pen::new();
+            pen.line(&Path::through(&corners, BEND), WIDTH, self.line);
+            pen.finish(renderer, *viewport);
+        });
     }
 }
 
@@ -221,6 +308,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
                 is_right: self.rtl,
                 is_up: false,
             },
+            seen: RefCell::default(),
         })
     }
 
@@ -382,46 +470,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
-        if let Some(veil) = self.veil {
-            let everything = renderer::Quad {
-                bounds: layout.bounds(),
-                ..renderer::Quad::default()
-            };
-            renderer.fill_quad(everything, veil);
-        }
         let block = layout.child(0).bounds();
-        let is_block = self.place != Place::Cover;
-        let hang = state.hang;
-        let visible = if is_block {
-            unrolled(block, hang, state.opening.value())
-        } else {
-            block
-        };
-        if visible.height < 1.0 {
-            return;
-        }
-        let radius = if !is_block {
-            border::Radius::default()
-        } else if hang.is_right {
-            border::Radius::default().bottom_right(BEND)
-        } else {
-            border::Radius::default().bottom_left(BEND)
-        };
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds: visible,
-                border: Border {
-                    radius,
-                    ..Border::default()
-                },
-                ..renderer::Quad::default()
-            },
-            self.fill,
-        );
-        let Some(clip) = visible.intersection(viewport) else {
-            return;
-        };
-        renderer.with_layer(clip, |renderer| {
+        let content = |renderer: &mut Renderer, clip: &Rectangle| {
             self.content.as_widget().draw(
                 &tree.children[0],
                 renderer,
@@ -429,28 +479,35 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
                 style,
                 layout.child(0),
                 cursor,
-                &clip,
+                clip,
             );
-        });
-        if is_block {
-            renderer.with_layer(*viewport, |renderer| {
-                let half = WIDTH / 2.0;
-                let (near, far) = if hang.is_right {
-                    (visible.x + visible.width - half, visible.x + half)
-                } else {
-                    (visible.x + half, visible.x + visible.width - half)
-                };
-                let bottom = visible.y + visible.height - half;
-                let corners = [
-                    Point::new(near, visible.y + half),
-                    Point::new(near, bottom),
-                    Point::new(far, bottom),
-                ];
-                let mut pen = Pen::new();
-                pen.line(&Path::through(&corners, BEND), WIDTH, self.line);
-                pen.finish(renderer, *viewport);
-            });
+        };
+        if self.place == Place::Cover {
+            let all = renderer::Quad {
+                bounds: block,
+                ..renderer::Quad::default()
+            };
+            renderer.fill_quad(all, self.fill);
+            renderer.with_layer(*viewport, |renderer| content(renderer, viewport));
+            return;
         }
+        let blind = Blind {
+            block,
+            hang: state.hang,
+            fill: self.fill,
+            line: self.line,
+            veil: self.veil,
+        };
+        let mut image = Afterimage::default();
+        blind.draw(
+            renderer,
+            viewport,
+            state.opening.value(),
+            |renderer, clip| {
+                image = renderer.remember(|renderer| content(renderer, clip));
+            },
+        );
+        state.seen.replace(Some((blind, image)));
     }
 
     fn overlay<'b>(
@@ -530,14 +587,21 @@ mod tests {
     #[test]
     fn a_block_unrolls_from_its_source() {
         let block = Rectangle::new(Point::new(10.0, 100.0), Size::new(50.0, 200.0));
-        let mut hang = Hang {
+        let hang = Hang {
             corner: block.position(),
             is_right: false,
             is_up: false,
         };
-        assert_eq!(unrolled(block, hang, 0.25).y, 100.0);
-        hang.is_up = true;
-        let part = unrolled(block, hang, 0.25);
+        let mut blind = Blind {
+            block,
+            hang,
+            fill: Color::WHITE,
+            line: Color::BLACK,
+            veil: None,
+        };
+        assert_eq!(blind.unrolled(0.25).y, 100.0);
+        blind.hang.is_up = true;
+        let part = blind.unrolled(0.25);
         assert_eq!((part.y, part.height), (250.0, 50.0));
     }
 }

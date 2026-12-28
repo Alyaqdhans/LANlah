@@ -443,6 +443,7 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         ui.rtl(),
         &ui.colors,
     )
+    .key(list::key(id.as_bytes()))
     .note(notes(app, chat))
     .controls(controls(app, chat, has_controls || is_large), has_controls)
     .large(preview.map(|preview| result(ui, preview)), BELOW)
