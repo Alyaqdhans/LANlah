@@ -270,11 +270,15 @@ fn enact(
             change.has_files = !message.attachments.is_empty();
         }
         Body::Edited { .. } | Body::Deleted { .. } | Body::Reacted { .. } | Body::Pinned { .. } => {
-            if let Some(target) = body.target()
-                && modify(db, place, header, row, target, body)?
-            {
+            let Some(target) = body.target() else {
+                return Ok(change);
+            };
+            let is_deletion = matches!(body, Body::Deleted { .. });
+            if modify(db, place, header, row, target, body)? {
                 change.entry = Some(target);
-                change.has_files = matches!(body, Body::Deleted { .. });
+                change.has_files = is_deletion;
+            } else if is_deletion {
+                forget_versions(db, conversation, target)?;
             }
             return Ok(change);
         }
@@ -531,5 +535,66 @@ pub(crate) fn forget_content(db: &Connection, message: OpId) -> Result<()> {
                            AND log.conversation = op.conversation AND log.author = op.author)",
     )?
     .execute([message.as_bytes()])?;
+    // From now on, the message stands for them.
+    db.prepare_cached(
+        "DELETE FROM state WHERE message IN (SELECT n FROM op WHERE target = ?1 AND kind = -4)",
+    )?
+    .execute([message.as_bytes()])?;
+    Ok(())
+}
+
+/// Removes everything that a message said before, if it has been deleted. The message itself
+/// may never have come here, because nobody had it any more. Then only the deletion and what
+/// was changed about it at the same time are known.
+pub(crate) fn forget_versions(db: &Connection, conversation: i64, message: OpId) -> Result<()> {
+    let is_deleted: Option<bool> = db
+        .prepare_cached(
+            "SELECT COALESCE(deleted, 0) FROM op LEFT JOIN state ON state.message = op.n
+             WHERE op.id = ?1 AND conversation = ?2",
+        )?
+        .query_row(params![message.as_bytes(), conversation], |row| row.get(0))
+        .optional()?;
+    match is_deleted {
+        Some(true) => return forget_content(db, message),
+        Some(false) => return Ok(()),
+        None => {}
+    }
+    let changes: Vec<(i64, Vec<u8>)> = db
+        .prepare_cached(
+            "SELECT author, tail FROM op WHERE target = ?1 AND +conversation = ?2 AND kind = 0",
+        )?
+        .query_map(params![message.as_bytes(), conversation], |row| {
+            row.try_into()
+        })?
+        .collect::<Result<_, _>>()?;
+    for (author, tail) in changes {
+        if !matches!(Body::read(&tail), Some(Body::Deleted { .. })) {
+            continue;
+        }
+        // Only its author can have changed it, and only they and the owner of the group can have
+        // deleted it. If somebody else says so, nothing happens.
+        let place = Place {
+            conversation,
+            author,
+        };
+        let may_be_by = if is_owner(db, place)? {
+            None
+        } else {
+            Some(author)
+        };
+        let versions = "target = ?1 AND +conversation = ?2 AND kind = -4 AND signature <> x''
+            AND (?3 IS NULL OR author = ?3)
+            AND NOT EXISTS (SELECT 1 FROM log WHERE log.id = op.id
+                            AND log.conversation = op.conversation AND log.author = op.author)";
+        let which = params![message.as_bytes(), conversation, may_be_by];
+        db.prepare_cached(&format!(
+            "INSERT OR REPLACE INTO state (message, deleted) SELECT n, 1 FROM op WHERE {versions}"
+        ))?
+        .execute(which)?;
+        db.prepare_cached(&format!(
+            "UPDATE op SET tail = x'', signature = x'' WHERE {versions}"
+        ))?
+        .execute(which)?;
+    }
     Ok(())
 }

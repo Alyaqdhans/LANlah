@@ -285,7 +285,7 @@ A rule says what members do unless they decide otherwise on their own computer. 
 
 ## What is forgotten
 
-Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its earlier versions. Others learn of both with `Gone`. A file goes together with the last message it belongs to.
+Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its other versions, whatever arrives first. Whoever never had the message itself, and only knows that it was deleted, removes what was changed about it just the same. Others learn of all of that with `Gone`. A file goes together with the last message it belongs to.
 
 ## Limits
 

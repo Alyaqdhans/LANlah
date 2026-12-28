@@ -29,6 +29,7 @@ More people at once.
 - See who passes on how much of a show, and from whom your pictures come
 - The sound of a show waits for its pictures, so that you hear what you see
 - On a connection that is just between two sizes, a show does not go back and forth between them every few seconds any more, and it finds the right size sooner when it begins
+- **Deleted is deleted.** When a message was changed and then deleted, somebody who was away in the meantime could end up with the changed text on their disk. Nobody was able to see it, but it stayed there. Now it goes there as well, and so does whatever older versions have left behind
 - Nothing of a message gets lost any more when a row of a table has a cell too many, or when some code begins right behind its first signs
 - A limit for everything that leaves your computer, except for voices, in **Settings, Network**
 - Decide who encodes what you show, the processor or the graphics adapter, in **Settings, Showing**

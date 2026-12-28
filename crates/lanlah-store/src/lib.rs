@@ -292,7 +292,7 @@ impl Store {
             SCHEMA_VERSION => {}
             _ => return Err(StoreError::TooNew),
         }
-        migrate::add_columns(&db)?;
+        migrate::add_columns(&mut db)?;
         log::peer_row(&db, me)?;
         let is_shared = copy::settle(&db, &mut taken_over)?;
         Ok(Self {
@@ -783,14 +783,15 @@ fn record(db: &Connection, scope: &Scope, op: &Op, before: Option<log::Tip>) -> 
         author: log::peer_row(db, header.author)?,
     };
     log::tie(db, place, op, before, scope.now)?;
-    if let Some(before) = before.filter(|before| before.seq < header.seq as i64) {
-        settle(db, place, before.seq)?;
+    if let Some(before) = before {
+        // In a hole, it is this one that has another one behind it.
+        settle(db, place, before.seq.min(header.seq as i64))?;
     }
     Ok(change)
 }
 
-/// An operation is not the newest of its author any more. If its content has been deleted or
-/// it is too old, it does not have to wait any longer.
+/// An operation is not the newest of its author, or not any more. If its content has been
+/// deleted or it is too old, it does not have to wait any longer.
 fn settle(db: &Connection, place: Place, seq: i64) -> Result<()> {
     type Fields = (i64, [u8; 16], i64, i64, bool, Option<[u8; 16]>);
     let found: Option<Fields> = db
@@ -820,15 +821,7 @@ fn settle(db: &Connection, place: Place, seq: i64) -> Result<()> {
         }
         (kind::MESSAGE, _) if is_deleted => apply::forget_content(db, OpId::from_bytes(id))?,
         (kind::EDIT, Some(target)) => {
-            let is_deleted = db
-                .prepare_cached(
-                    "SELECT 1 FROM op JOIN state ON state.message = op.n
-                     WHERE op.id = ?1 AND state.deleted = 1",
-                )?
-                .exists([target])?;
-            if is_deleted {
-                apply::forget_content(db, OpId::from_bytes(target))?;
-            }
+            apply::forget_versions(db, place.conversation, OpId::from_bytes(target))?;
         }
         _ => {}
     }

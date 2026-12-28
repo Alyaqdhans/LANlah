@@ -1,5 +1,6 @@
 //! Versions before 0.4.0, and what they have left behind.
 
+use super::chain::{deleted_too_early, traces};
 use super::keep::everything;
 use super::*;
 
@@ -62,6 +63,42 @@ fn older_versions_take_part() {
         .map(|(header, _)| (header.author, header.seq))
         .collect();
     assert_eq!(authors, [(alice.id(), 1)]);
+}
+
+#[test]
+fn what_older_versions_have_left_of_a_deleted_message_goes() {
+    let ([mut alice, mut bob, mut carol], chat) = deleted_too_early();
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("history.db");
+    carol.store = Store::open(&file, carol.id()).unwrap();
+    carol.pull(&alice, chat);
+    let sql = "SELECT n, tail, signature FROM op WHERE instr(tail, 'swordfish') > 0";
+    let (row, tail, signature): (i64, Vec<u8>, Vec<u8>) = carol
+        .store
+        .db
+        .query_row(sql, [], |row| row.try_into())
+        .unwrap();
+    bob.say(chat, "fine");
+    alice.pull(&bob, chat);
+    carol.pull(&alice, chat);
+    assert_eq!(traces(&carol, "swordfish"), 0);
+
+    // Before version 0.7.0, it would still be there.
+    let db = &carol.store.db;
+    let sql = "UPDATE op SET tail = ?2, signature = ?3 WHERE n = ?1";
+    db.execute(sql, params![row, tail, signature]).unwrap();
+    db.execute_batch(
+        "DELETE FROM state; ALTER TABLE content DROP COLUMN picked;
+         ALTER TABLE content DROP COLUMN picked_size; ALTER TABLE content DROP COLUMN is_settled;",
+    )
+    .unwrap();
+    assert_eq!(traces(&carol, "swordfish"), 1);
+    carol.store = Store::in_memory(carol.id()).unwrap();
+    carol.store = Store::open(&file, carol.id()).unwrap();
+    assert_eq!(traces(&carol, "swordfish"), 0);
+    assert_eq!(carol.texts(chat), ["fine"]);
+    assert_eq!(carol.chain(chat).kept, alice.chain(chat).kept);
+    assert!(carol.store.audit(chat).unwrap().is_whole());
 }
 
 #[test]
