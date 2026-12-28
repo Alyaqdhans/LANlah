@@ -376,7 +376,7 @@ If you want to see all of that right away, switch on **Show everything technical
 
 **You.** Your name, a line about you, and your ID, which is how others can be sure that it is you. Also the way to [another computer](#on-another-computer).
 
-**Look.** Language, light or dark, background, the colour of the line, the size of everything, time format, and whether things move.
+**Look.** Language, light or dark, background, the colour of the line, the size of everything, time format, whether things move, and whether one line draws the window when LANlah starts. A key or a press ends that at once.
 
 **Chat.** What Enter does, whether others see that you have read or are writing something, and whether the controls for formatting are there.
 

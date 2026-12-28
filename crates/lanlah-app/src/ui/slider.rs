@@ -324,6 +324,7 @@ mod tests {
     fn slider() -> Slider<'static, f32> {
         let ui = Ui {
             colors: Colors::new(true, <_>::default(), <_>::default()),
+            wire: Color::WHITE,
             lang: Lang::En,
             clock: <_>::default(),
             time: <_>::default(),

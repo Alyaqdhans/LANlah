@@ -50,6 +50,10 @@ const WAITING: usize = 6;
 const APART: f32 = 17.0;
 /// How far the line swings to each side at most.
 const SWAY: f32 = 7.0;
+/// How long a new colour takes to climb the line, and how long it waits before that. By then,
+/// everything else has it already.
+const CLIMB: f32 = 0.8;
+const LATER: f32 = 0.26;
 
 /// What the line is plugged into.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -202,7 +206,7 @@ impl<'a, Message> Switchboard<'a, Message> {
             socket,
             connection: Connection::default(),
             rtl: ui.rtl(),
-            line: ui.colors.line,
+            line: ui.wire,
             faint: ui.colors.faint,
             ink: ui.colors.ink,
             sheet: ui.colors.sheet,
@@ -245,10 +249,78 @@ struct State {
     /// Messages on their way here, from 0 to 1, and when the last one set out.
     arriving: Vec<Spring>,
     set_out: Option<Instant>,
+    /// The colour of the line, and those it had before, for as long as they can be seen. The
+    /// oldest comes first.
+    color: Option<Color>,
+    former: Vec<Former>,
     pace: Pace,
 }
 
+/// A colour that the line had, until a new one has climbed it.
+#[derive(Clone, Copy, Debug)]
+struct Former {
+    color: Color,
+    /// How much of the line still has it, from 0 to 1.
+    left: Spring,
+    /// How long the new one waits, in seconds.
+    waits: f32,
+}
+
+/// The colours of the line, counted from where a new one sets off: how far each of them goes.
+#[derive(Clone, Debug, PartialEq)]
+struct Bands(Vec<(f32, Color)>);
+
+impl Bands {
+    /// The parts between two places with a colour of their own.
+    fn between(&self, from: f32, to: f32) -> impl Iterator<Item = (f32, f32, Color)> {
+        let mut start = from;
+        self.0.iter().filter_map(move |(until, color)| {
+            let end = until.min(to);
+            (end > start).then(|| (std::mem::replace(&mut start, end), end, *color))
+        })
+    }
+
+    /// The colour at a place.
+    fn at(&self, place: f32) -> Color {
+        let here = self.0.iter().find(|(until, _)| place < *until);
+        here.or(self.0.last())
+            .map_or(Color::TRANSPARENT, |(_, color)| *color)
+    }
+}
+
 impl State {
+    /// Lets a new colour climb the line. Whoever changes their mind sees one follow the other.
+    fn recolour(&mut self, color: Color) {
+        let Some(before) = self.color.replace(color).filter(|before| *before != color) else {
+            return;
+        };
+        if is_allowed() {
+            let mut left = Spring::at(1.0, CLIMB);
+            left.aim(0.0);
+            let waits = LATER;
+            self.former.push(Former {
+                color: before,
+                left,
+                waits,
+            });
+        }
+    }
+
+    /// Where the line has which colour, if it is so long.
+    fn bands(&self, length: f32, color: Color) -> Bands {
+        let mut bands = Vec::with_capacity(self.former.len() + 1);
+        let mut reached = 0.0_f32;
+        let mut color = color;
+        // The last one has come the least far.
+        for former in self.former.iter().rev() {
+            reached = reached.max(length * (1.0 - former.left.value()));
+            bands.push((reached, color));
+            color = former.color;
+        }
+        bands.push((f32::INFINITY, color));
+        Bands(bands)
+    }
+
     /// Lets the line glide to where people stand now, if somebody has come or gone.
     fn make_room(&mut self, contact: &mut Contact) {
         let (
@@ -325,11 +397,17 @@ impl State {
     }
 
     fn is_moving(&mut self) -> bool {
-        self.springs().any(|spring| spring.is_moving())
+        !self.former.is_empty() || self.springs().any(|spring| spring.is_moving())
     }
 
     fn step(&mut self, seconds: f32) {
         self.springs().for_each(|spring| spring.step(seconds));
+        for former in &mut self.former {
+            let waited = former.waits.min(seconds);
+            former.waits -= waited;
+            former.left.step(seconds - waited);
+        }
+        self.former.retain(|former| former.left.is_moving());
         for swing in self.swings.values_mut() {
             swing.step(seconds);
         }
@@ -471,6 +549,20 @@ impl<Message> Switchboard<'_, Message> {
         if length < 1.0 {
             return;
         }
+        // A new colour sets off at the lower end, which is where one writes, or the user.
+        let bands = state.bands(length + self.front(state, bounds).length(), self.line);
+        let is_forth = matches!(state.contact, Contact::Everybody { .. });
+        let draw = |pen: &mut Pen, path: &Path, start: f32| {
+            let end = start + path.length();
+            let turn = |place: f32| if is_forth { place } else { length - place };
+            let (low, high) = (turn(start).min(turn(end)), turn(start).max(turn(end)));
+            // The new one lies on the end of the old one.
+            let parts: Vec<_> = bands.between(low, high).collect();
+            for (from, to, color) in parts.into_iter().rev() {
+                let (from, to) = (turn(from) - start, turn(to) - start);
+                pen.line(&path.part(from.min(to), from.max(to)), WIDTH, color);
+            }
+        };
         let laid = length * state.laid.value();
         let cut = state.cut.value();
         // Below the page, it may still have to grow.
@@ -488,13 +580,13 @@ impl<Message> Switchboard<'_, Message> {
         if let Some((from, to)) = gap {
             let sideways = if self.rtl { -1.0 } else { 1.0 };
             let near_end = whole.part(0.0, (from + (1.0 - cut) * (to - from) / 2.0).min(laid));
-            pen.line(&near_end, WIDTH, self.line);
+            draw(pen, &near_end, 0.0);
             far = to - (1.0 - cut) * (to - from) / 2.0;
             let loose = whole.part(far, tip).fine(5.0);
             let push = Vector::new(sideways * 11.0 * cut, 0.0);
-            pen.line(&loose.slack(true, 34.0, push), WIDTH, self.line);
+            draw(pen, &loose.slack(true, 34.0, push), far);
         } else {
-            pen.line(&whole.part(0.0, tip), WIDTH, self.line);
+            draw(pen, &whole.part(0.0, tip), 0.0);
         }
         for message in &state.arriving {
             // They come from the others and stay where the line ends for now.
@@ -525,10 +617,10 @@ impl<Message> Switchboard<'_, Message> {
         }
     }
 
-    /// Draws the track above the page, which swings below whoever talks.
-    fn draw_track(&self, state: &State, bounds: Rectangle, pen: &mut Pen) {
+    /// The corners of the way to the track above the page, and along it.
+    fn track_corners(&self, state: &State, bounds: Rectangle) -> Vec<Point> {
         let Some(track) = &state.track else {
-            return;
+            return Vec::new();
         };
         let place = |point: Point| {
             let x = if self.rtl {
@@ -538,10 +630,21 @@ impl<Message> Switchboard<'_, Message> {
             };
             Point::new(bounds.x + x, bounds.y + point.y)
         };
-        let corners: Vec<Point> = branch(&state.contact, track.y, bounds.size())
-            .into_iter()
-            .map(place)
-            .collect();
+        let corners = branch(&state.contact, track.y, bounds.size());
+        corners.into_iter().map(place).collect()
+    }
+
+    /// The part of it that people stand on.
+    fn front(&self, state: &State, bounds: Rectangle) -> Path {
+        Path::through(&self.track_corners(state, bounds), BEND)
+    }
+
+    /// Draws the track above the page, which swings below whoever talks.
+    fn draw_track(&self, state: &State, bounds: Rectangle, pen: &mut Pen) {
+        let Some(track) = &state.track else {
+            return;
+        };
+        let corners = self.track_corners(state, bounds);
         // The part people stand on ends where the line turns back.
         let Some(&end) = corners.last() else {
             return;
@@ -550,6 +653,15 @@ impl<Message> Switchboard<'_, Message> {
         if front.length() < 1.0 {
             return;
         }
+        // A new colour comes here when it has climbed the line.
+        let below = Path::through(&self.corners(&state.contact, bounds), BEND).length();
+        let bands = state.bands(below + front.length(), self.line);
+        let draw = |pen: &mut Pen, path: &Path, from: f32, to: f32| {
+            let parts: Vec<_> = bands.between(below + from, below + to).collect();
+            for (from, to, color) in parts.into_iter().rev() {
+                pen.strip(&path.part(from - below, to - below), WIDTH, color);
+            }
+        };
         let mut whole = front.clone();
         let mut laid = front.length() * state.raised.value();
         if let Some(hang) = state.hang.filter(|_| state.back.value() > 0.001) {
@@ -575,11 +687,15 @@ impl<Message> Switchboard<'_, Message> {
             if to > laid || from < done {
                 continue;
             }
-            pen.strip(&whole.part(done, from), WIDTH, self.line);
-            pen.swing(whole.at(from), whole.at(to), sway, WIDTH, self.line);
+            draw(pen, &whole, done, from);
+            let color = bands.at(below + from.midpoint(to));
+            pen.swing(whole.at(from), whole.at(to), sway, WIDTH, color);
             done = to;
         }
-        pen.line(&whole.part(done, laid), WIDTH, self.line);
+        draw(pen, &whole, done, laid);
+        for end in [done, laid] {
+            pen.dot(whole.at(end), WIDTH / 2.0, bands.at(below + end));
+        }
     }
 
     fn draw_message(&self, pen: &mut Pen, at: Point, size: f32) {
@@ -614,6 +730,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             key: self.connection.key,
             arriving: Vec::new(),
             set_out: None,
+            color: None,
+            former: Vec::new(),
             pace: Pace::default(),
         })
     }
@@ -734,6 +852,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
                 shell.request_redraw();
             }
         }
+        state.recolour(self.line);
         state.catch_up(self.connection, *now);
         state
             .cut
@@ -888,6 +1007,77 @@ mod tests {
             }
         }
         assert_eq!(branch(&Contact::Nowhere, 150.0, WINDOW), []);
+    }
+
+    fn at_rest() -> State {
+        State {
+            contact: Contact::Nowhere,
+            lifts: Vec::new(),
+            track: None,
+            laid: Spring::at(1.0, GLIDE),
+            raised: Spring::at(0.0, GLIDE),
+            hang: None,
+            back: Spring::at(0.0, GLIDE),
+            swings: HashMap::new(),
+            tune: None,
+            cut: Spring::at(0.0, GLIDE),
+            running: Vec::new(),
+            sent: 0,
+            grown: Spring::at(1.0, GLIDE),
+            arrived: None,
+            key: 0,
+            arriving: Vec::new(),
+            set_out: None,
+            color: None,
+            former: Vec::new(),
+            pace: Pace::default(),
+        }
+    }
+
+    #[test]
+    fn a_new_colour_climbs_the_line_from_below() {
+        let (old, new) = (Color::BLACK, Color::WHITE);
+        let mut state = at_rest();
+        state.recolour(old);
+        assert!(state.former.is_empty(), "the first one is there at once");
+        state.recolour(new);
+        // It waits until everything else has changed.
+        state.step(LATER / 2.0);
+        assert_eq!(state.bands(100.0, new).at(1.0), old);
+        state.step(LATER / 2.0 + 0.2);
+        let bands = state.bands(100.0, new);
+        assert_eq!((bands.at(1.0), bands.at(99.0)), (new, old));
+        let parts: Vec<_> = bands.between(0.0, 100.0).collect();
+        assert_eq!(parts.len(), 2);
+        assert_eq!((parts[0].0, parts[1].1), (0.0, 100.0));
+        assert_eq!(parts[0].1, parts[1].0);
+        for _ in 0..60 {
+            state.step(0.05);
+        }
+        assert!(!state.is_moving());
+        assert_eq!(state.bands(100.0, new).at(99.0), new);
+    }
+
+    #[test]
+    fn colours_follow_each_other_when_somebody_changes_their_mind() {
+        let (a, b, c) = (Color::BLACK, Color::WHITE, Color::from_rgb(1.0, 0.0, 0.0));
+        let mut state = at_rest();
+        for color in [a, b] {
+            state.recolour(color);
+        }
+        state.step(LATER + 0.15);
+        let before = state.bands(100.0, b);
+        state.recolour(c);
+        // What can be seen already stays as it is.
+        let after = state.bands(100.0, c);
+        for place in 0..100 {
+            let place = place as f32 + 0.5;
+            assert_eq!(before.at(place), after.at(place), "{place}");
+        }
+        state.step(LATER + 0.05);
+        let all: Vec<_> = state.bands(100.0, c).between(0.0, 100.0).collect();
+        let colors: Vec<_> = all.iter().map(|(_, _, color)| *color).collect();
+        assert_eq!(colors, [c, b, a]);
     }
 
     #[test]

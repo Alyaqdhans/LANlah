@@ -327,7 +327,7 @@ impl App {
     /// What everything should look like that the system draws.
     fn shade(&self) -> Shade {
         Shade {
-            is_dark: self.ui.colors.dark,
+            is_dark: self.ui.colors.is_dark(),
             is_usual: self.settings.appearance.theme == Theme::System,
         }
     }

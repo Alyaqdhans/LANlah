@@ -24,6 +24,7 @@
 //! weather           pretend that the connections to others are better and worse ones
 //! away PERCENT      pretend that the open conversation has caught up that far
 //! cover on          pretend that something is in front of all windows, or `off` again
+//! night on          let the system say that it is dark now, or `off` for the opposite
 //! choose FILE       what somebody chooses the next time they are asked for a file
 //! hold FILE         hold a file or folder above the window
 //! drop FILE         let it go there
@@ -151,6 +152,8 @@ pub(crate) enum Order {
     Away(Option<u64>),
     /// Milliseconds that the clock of this computer is said to be ahead.
     Clock(i64),
+    /// Whether the system is said to be dark.
+    Night(bool),
     /// What somebody chooses in the menu of the icon.
     Touch(app::desktop::Choice),
     /// What they do with the latest notice.
@@ -403,6 +406,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             vec![Step::Order(Order::Away(percent))]
         }
         "clock" => vec![Step::Order(Order::Clock(rest.parse().ok()?))],
+        "night" => vec![Step::Order(Order::Night(rest == "on"))],
         "close" => vec![Step::Input(Event::Window(window::Event::CloseRequested))],
         "touch" => {
             let mut all = app::desktop::Choice::ALL.into_iter();

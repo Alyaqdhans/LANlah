@@ -33,7 +33,7 @@ use crate::ui::line::Line;
 use crate::ui::list::{Key, List};
 use crate::ui::logo::Logo;
 use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
-use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size, wire_color};
+use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::toggle::Toggle;
 use crate::ui::wire::WIDTH;
@@ -460,7 +460,7 @@ fn wires(app: &App) -> Element<'_, Message> {
             Wire::Jade => Phrase::WireJade,
             Wire::Rose => Phrase::WireRose,
         };
-        let color = wire_color(wire, ui.colors.dark);
+        let color = ui.colors.wire(wire);
         let is_chosen = app.settings.appearance.wire == wire;
         sample(app, name, color, is_chosen, change(Change::Wire(wire)))
     });

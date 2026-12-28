@@ -225,6 +225,7 @@ mod tests {
         for (lang, x) in [(Lang::En, 100.0 + 40.0), (Lang::Ar, 305.0 - 40.0)] {
             let ui = Ui {
                 colors: Colors::new(true, Sheet::default(), Wire::default()),
+                wire: Color::WHITE,
                 lang,
                 clock: Clock::default(),
                 time: <_>::default(),

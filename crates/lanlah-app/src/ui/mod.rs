@@ -82,6 +82,8 @@ pub(crate) type Element<'a, Message> = iced::Element<'a, Message, iced::Theme, R
 #[derive(Clone, Debug)]
 pub(crate) struct Ui {
     pub(crate) colors: Colors,
+    /// The colour of the line itself. It changes later than everything else, from below.
+    pub(crate) wire: Color,
     pub(crate) lang: Lang,
     /// How times are written.
     pub(crate) clock: Clock,

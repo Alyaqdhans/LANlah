@@ -319,6 +319,10 @@ LANlah uses [iced](https://iced.rs), which redraws on the graphics adapter and o
 
 How loud somebody is changes twenty times a second. That does not go through the application. The thread that receives it writes it down, and whatever swings with the voice reads it when the next picture is drawn ([`loudness.rs`](../crates/lanlah-app/src/ui/loudness.rs)).
 
+**When LANlah starts,** its window is empty, and one line draws everything else ([`opening.rs`](../crates/lanlah-app/src/ui/opening.rs)). Nothing waits for that. All of the window is laid out, can be pressed and hears the keyboard from the first picture on, it is only drawn somewhere else for a while. Where that is depends on how long ago the pen has passed it, so the state is a single number: the time. If there is no line in a window that could draw it, everything is there at once.
+
+**Colours** are mixed anew for every picture while they change ([`theme.rs`](../crates/lanlah-app/src/ui/theme.rs)). The line keeps its old colour for a moment and then remembers how far each new one has climbed, so whoever tries all of them sees one follow the other.
+
 [`app`](../crates/lanlah-app/src/app) holds the state and is the only place that changes it. [`view`](../crates/lanlah-app/src/view) turns it into widgets and changes nothing.
 
 A conversation can be saved as a web page, Markdown or JSON ([`transcript.rs`](../crates/lanlah-app/src/transcript.rs)). It is read in small pieces with a connection of its own to the database, so neither the window nor the engine waits, and the memory it takes does not depend on how long the conversation is. What is in it comes from other people. So the page has no scripts and forbids them as well, and links only lead to the web or to an e-mail. No web browser shows JPEG XL everywhere, so these pictures become PNG.
