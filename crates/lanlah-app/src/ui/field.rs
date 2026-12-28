@@ -1203,7 +1203,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
         let tallest = line_height * f32::from(self.max_lines);
         // Somebody else may have decided on a height already.
         let least = limits.min().height - padding.y();
-        let height = content.height.min(tallest).max(least);
+        // In a low window there is not even room for that.
+        let most = (limits.max().height - padding.y()).max(line_height);
+        let height = content.height.min(tallest).max(least).min(most);
         // With less room, the caret must not end up outside.
         state.reveal |= height < state.height;
         state.height = height;

@@ -30,8 +30,9 @@ use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::{THIN, WIDTH};
 use crate::ui::{Element, filled, icons};
 
-/// Size of the letters on the line.
+/// Size of the letters on the line, and the smallest one in a crowd.
 const LETTER: f32 = 62.0;
+const SMALLEST: f32 = 24.0;
 /// People who still have room next to each other in the list.
 const GATHERED: usize = 5;
 
@@ -55,6 +56,10 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     } else {
         LETTER
     };
+    // Nobody stands on anybody else.
+    let page = app.width() - if is_narrow(app) { 0.0 } else { LIST };
+    let room = (page - INDENT - EDGE) / participants.len() as f32;
+    let letter = letter.min(room * 0.8).max(SMALLEST);
     let mut people: Vec<Speaker<'a, Message>> = participants
         .iter()
         .map(|one| somebody(app, one, letter))
