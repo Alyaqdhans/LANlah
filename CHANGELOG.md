@@ -8,7 +8,7 @@ Movement that says something.
 
 - **One line draws the window.** When LANlah starts, there is nothing but you. Then one line is written from your name through the window, and everything comes out of it: whoever is there rises, and what hangs below it comes down. That takes a second and a half, but nobody has to wait for it. Everything works from the first moment, and a key or a press ends it. A switch in **Settings, Look** turns it off
 - **Colours change while you watch.** Another theme, background or line fades in, and a moment later the new colour climbs up the line. The same happens when your system changes between day and night
-- **Whatever closes goes somewhere.** Menus and dialogs are rolled up into the line they came from, and short notes go back into theirs. Before, they were gone at once. The place where you write grows with every line, and the conversation glides out of its way
+- **Whatever closes goes somewhere.** Menus and dialogs are rolled up into the line they came from, short notes go back into theirs, and the page that asks for your name sinks into its line once it has one. Before, they were gone at once. The place where you write grows with every line, and the conversation glides out of its way
 - **Nothing covers what you read.** The way back to the newest message hangs below the line now, instead of lying on the conversation. In a narrow window, the buttons of a call do not stand on the people in it any more, and the last rows of the details end above the line
 - Whoever comes steps onto the line, and the others move together to make room
 - The colour of the line has a name that one can read, and the one that is chosen swells

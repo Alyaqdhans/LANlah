@@ -19,7 +19,7 @@ use crate::render::Renderer;
 /// How long something takes to go. It leaves faster than it came.
 const LEAVE: f32 = 0.17;
 /// Nobody misses what is left then.
-const GONE: f32 = 0.015;
+pub(super) const GONE: f32 = 0.015;
 /// After this time, it has gone together with its window, and nobody wants to see it in the next.
 const FORGOTTEN: Duration = Duration::from_millis(300);
 
@@ -40,10 +40,19 @@ thread_local! {
 
 /// Lets something go that was there to this share. `paint` draws what is left of it.
 pub(crate) fn leave(share: f32, paint: impl Fn(&mut Renderer, &Rectangle, f32) + 'static) {
+    leave_within(LEAVE, share, paint);
+}
+
+/// The same for something large, which takes its time.
+pub(crate) fn leave_within(
+    seconds: f32,
+    share: f32,
+    paint: impl Fn(&mut Renderer, &Rectangle, f32) + 'static,
+) {
     if !motion::is_allowed() || share < 0.02 {
         return;
     }
-    let mut spring = Spring::at(share, LEAVE);
+    let mut spring = Spring::at(share, seconds);
     spring.aim(0.0);
     let ghost = Ghost {
         share: spring,

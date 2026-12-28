@@ -102,6 +102,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | Moves | Tells |
 |---|---|
 | When LANlah starts, one line draws the window, and everything comes out of it | what all of it hangs on, and that it begins with you |
+| The first page sinks into its line once it has a name, and the line runs off | that you are on the line now |
 | The line glides to the new row | whom you talk to now |
 | Whoever comes steps onto the line, and the others make room | who is there now |
 | Colours fade into other ones, and a moment later the new one climbs up the line | that it is still the same window |
@@ -120,7 +121,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | A picture comes out of its colours | that all of it is here now |
 | A screen is let down, follows the hand on its rod, and is rolled up | that somebody shows something, and who decides how large it is |
 
-The window is only drawn like that once, takes a second and a half for it, and never makes anybody wait: everything has its place from the first picture and works there, and a key or a press ends it. It has a switch of its own.
+The window is only drawn like that when LANlah starts, takes a second and a half for it, and never makes anybody wait: everything has its place from the first picture and works there, and a key or a press ends it. It has a switch of its own.
 
 What never moves: anything when a screen opens later on, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.
 

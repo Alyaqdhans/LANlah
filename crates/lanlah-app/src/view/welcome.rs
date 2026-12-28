@@ -9,6 +9,7 @@ use crate::app::preferences::{Action, Change};
 use crate::app::{App, FieldName, Message, moving};
 use crate::ui::Element;
 use crate::ui::controls::{button, segmented, word};
+use crate::ui::farewell::Farewell;
 use crate::ui::field::Frame;
 use crate::ui::i18n::{Lang, Phrase};
 use crate::ui::letter::Letter;
@@ -103,7 +104,8 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
         .push(rises(on_the_line))
         .push(line)
         .push(Space::new().height(Fill));
-    container(everything).width(Fill).height(Fill).into()
+    let everything = everything.width(Fill).height(Fill);
+    Farewell::new(everything, colors.line, ui.rtl()).into()
 }
 
 /// Lets something come out of the line below it.

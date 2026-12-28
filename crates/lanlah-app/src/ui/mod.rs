@@ -15,6 +15,7 @@ pub(crate) mod crowd;
 pub(crate) mod desk;
 pub(crate) mod easel;
 pub(crate) mod emoji;
+pub(crate) mod farewell;
 pub(crate) mod field;
 pub(crate) mod film;
 pub(crate) mod floating;
