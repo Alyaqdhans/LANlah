@@ -323,6 +323,8 @@ How loud somebody is changes twenty times a second. That does not go through the
 
 **Whatever closes** leaves its last picture behind. The renderer of LANlah wraps the one of iced, so it can remember how a menu was drawn and draw it once more after it is gone ([`afterimage.rs`](../crates/lanlah-app/src/render/afterimage.rs)). Nothing in the state of the application has to know about it.
 
+**Empty layers** never reach iced. Version 0.14 can put something into an empty layer below it that is cut off somewhere else, and then half of it is missing. It has been repaired there, but not released yet. So a layer only begins with the first thing that is drawn in it ([`render.rs`](../crates/lanlah-app/src/render.rs)).
+
 **Colours** are mixed anew for every picture while they change ([`theme.rs`](../crates/lanlah-app/src/ui/theme.rs)). The line keeps its old colour for a moment and then remembers how far each new one has climbed, so whoever tries all of them sees one follow the other.
 
 [`app`](../crates/lanlah-app/src/app) holds the state and is the only place that changes it. [`view`](../crates/lanlah-app/src/view) turns it into widgets and changes nothing.
