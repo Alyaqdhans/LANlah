@@ -2459,7 +2459,7 @@ version = "0.7.0"
 dependencies = [
  "aws-lc-rs",
  "data-encoding",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "proptest",
  "scrypt",
  "thiserror 2.0.24",
