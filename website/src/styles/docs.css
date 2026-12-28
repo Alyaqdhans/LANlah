@@ -352,8 +352,9 @@
     margin-block-end: 1.1rem;
 }
 
-.sl-markdown-content summary:not(:where(.not-content *)) {
+.sl-markdown-content :is(details, details[open]) > summary:not(:where(.not-content *)) {
     width: fit-content;
+    margin: 0;
     padding-block: 0.45rem;
     color: var(--ink);
     font: 500 1.1875rem/1.35 var(--display);
