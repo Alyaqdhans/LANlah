@@ -1,0 +1,22 @@
+---
+/** Copies a piece of code. There is one for each of them, but only with scripts. */
+import Icon from './Icon.astro';
+import { words, type Language } from '../words';
+
+interface Props {
+    language: Language;
+}
+
+const say = words[Astro.props.language];
+---
+
+<template id="copy">
+    <button type="button" class="copy" title={say.copy} aria-label={say.copy} data-done={say.copied}>
+        <Icon name="copy" />
+        <Icon name="check" />
+    </button>
+</template>
+<span class="hidden" role="status" id="copied"></span>
+<script>
+    import '../scripts/copy';
+</script>

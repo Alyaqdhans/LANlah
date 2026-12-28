@@ -47,6 +47,10 @@ const most = Math.max(...rows.flatMap((row) => row.values));
     </tbody>
 </table>
 
+<script>
+    import '../scripts/run';
+</script>
+
 <style>
     .compare {
         display: block;
@@ -142,6 +146,26 @@ const most = Math.max(...rows.flatMap((row) => row.values));
         background: var(--mark);
         border-start-end-radius: 3px;
         border-end-end-radius: 3px;
+    }
+
+    /* All of them are equally quick, so whatever takes longer arrives later. */
+    [data-waits] .mark {
+        scale: 0 1;
+    }
+
+    [data-runs] .mark {
+        animation: runs calc(var(--share) * 1100ms) linear;
+        transform-origin: 0 50%;
+    }
+
+    [data-runs] .mark:dir(rtl) {
+        transform-origin: 100% 50%;
+    }
+
+    @keyframes runs {
+        from {
+            scale: 0 1;
+        }
     }
 
     .value {

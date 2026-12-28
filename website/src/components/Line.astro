@@ -4,9 +4,27 @@
 
 <lan-line aria-hidden="true">
     <svg>
+        <path class="read"></path>
+        <path class="rest"></path>
+        {/* The same two in the colour they had, for as long as it changes. */}
+        <path></path>
         <path></path>
     </svg>
 </lan-line>
+<script is:inline>
+    // Until its script is there, it stays where it was on the page before.
+    try {
+        const before = JSON.parse(sessionStorage.getItem('lanlah-line') ?? 'null');
+        if (before?.width === innerWidth && before.height === innerHeight) {
+            document.querySelectorAll('lan-line path').forEach((path, index) => {
+                path.setAttribute('d', before.paths[index][0]);
+                path.setAttribute('stroke-dasharray', before.paths[index][1]);
+            });
+        }
+    } catch {
+        // This browser does not let a page remember anything.
+    }
+</script>
 <script>
     import '../scripts/line';
 </script>

@@ -59,7 +59,10 @@ const setup = release?.files.find((file) => file.kind === 'setup');
     <head>
         <meta charset="utf-8" />
         <meta http-equiv="Content-Security-Policy" content={POLICY} />
-        <meta name="viewport" content="width=device-width" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+        />
         <title>{t.title}</title>
         <meta name="description" content={t.description} />
         <link rel="canonical" href={here} />
@@ -74,15 +77,13 @@ const setup = release?.files.find((file) => file.kind === 'setup');
         <meta property="og:image" content={card} />
         <meta property="og:locale" content={language} />
         <meta name="twitter:card" content="summary_large_image" />
-        <meta name="theme-color" content="#dfe5e0" media="(prefers-color-scheme: light)" />
-        <meta name="theme-color" content="#182120" media="(prefers-color-scheme: dark)" />
         <ThemeScript />
     </head>
     <body>
         <a class="skip" href="#content">
             {words[language].skip}
         </a>
-        <Frame language={language} label={t.list}>
+        <Frame language={language} label={t.list} home="#top">
             <Fragment slot="list">
                 <ul class="parts">
                     <li>
@@ -291,15 +292,22 @@ const setup = release?.files.find((file) => file.kind === 'setup');
             </footer>
 
             <Fragment slot="foot">
-                <p class="hope">
-                    {release ? (
-                        <>
-                            <bdi>{release.version}</bdi> · <bdi data-size>{setup?.size}</bdi> · {t.hope}
-                        </>
-                    ) : (
-                        t.hope
-                    )}
-                </p>
+                <div class="hope">
+                    <p>
+                        {release ? (
+                            <>
+                                <bdi>{release.version}</bdi> · <bdi data-size>{setup?.size}</bdi> · {t.hope}
+                            </>
+                        ) : (
+                            t.hope
+                        )}
+                    </p>
+                    <p data-coming role="status">
+                        <span hidden>
+                            {t.coming} <a href={address(language, 'begin/install/')}>{t.download.how}</a>
+                        </span>
+                    </p>
+                </div>
                 <a
                     class="block"
                     href="#get"

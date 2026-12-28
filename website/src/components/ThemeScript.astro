@@ -1,11 +1,26 @@
 ---
-/** Puts on the theme before anything is drawn. Without a choice, it is that of the system. */
+/**
+ * Puts on the theme before anything is drawn. Without a choice, it is that of the system. The
+ * bar of the browser gets the colour of the sheet. Nothing is drawn before the frame is complete,
+ * or its lower end would come a moment later on every page.
+ */
 ---
 
+<link rel="expect" href="#foot" blocking="render" />
+<meta name="theme-color" content="#dfe5e0" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#182120" media="(prefers-color-scheme: dark)" />
 <script is:inline>
     (() => {
-        const choice = typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+        let choice;
+        try {
+            choice = localStorage.getItem('starlight-theme');
+        } catch {
+            // This browser does not let a page remember anything.
+        }
         const isLight = choice ? choice === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
         document.documentElement.dataset.theme = isLight ? 'light' : 'dark';
+        for (const colour of document.querySelectorAll('meta[name="theme-color"]')) {
+            colour.setAttribute('content', isLight ? '#dfe5e0' : '#182120');
+        }
     })();
 </script>

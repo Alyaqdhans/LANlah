@@ -37,7 +37,17 @@ export default defineConfig({
                 ThemeProvider: own('ThemeProvider'),
                 TwoColumnContent: own('TwoColumnContent'),
             },
-            head: [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: POLICY } }],
+            head: [
+                { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: POLICY } },
+                // A keyboard on the screen pushes up what one writes in.
+                {
+                    tag: 'meta',
+                    attrs: {
+                        name: 'viewport',
+                        content: 'width=device-width, initial-scale=1, interactive-widget=resizes-content',
+                    },
+                },
+            ],
             credits: false,
             disable404Route: true,
             expressiveCode: false,

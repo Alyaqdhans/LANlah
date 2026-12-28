@@ -23,6 +23,15 @@ if (block && !isPhone) {
         label.textContent = read('names') ?? label.textContent;
         if (size) size.textContent = read('sizes') ?? size.textContent;
         document.getElementById(`get-${kind}`)?.classList.add('is-yours');
+        // A browser says little about it, so the page says that something happens, and what is next.
+        if (!link.startsWith('#')) {
+            block.addEventListener('click', () => {
+                document.querySelector('[data-coming] span')?.removeAttribute('hidden');
+                document.querySelector('.hope')?.setAttribute('data-goes', '');
+                block.removeAttribute('data-goes');
+                requestAnimationFrame(() => block.setAttribute('data-goes', ''));
+            });
+        }
     }
 }
 

@@ -33,17 +33,24 @@ class Search extends HTMLElement {
         const found = this.querySelector<HTMLElement>('.found');
         if (!input || !found) return;
         const links = () => [...found.querySelectorAll('a')];
+        const hint = this.querySelector('kbd');
+        if (hint && /Mac/.test(navigator.userAgent)) hint.textContent = '⌘K';
+        // The line sees these and rises, see `line.ts`.
         const show = (isOpen: boolean) => {
-            found.hidden = !isOpen;
-            input.ariaExpanded = String(isOpen);
+            this.toggleAttribute('data-found', isOpen);
         };
 
         // The index is only loaded for somebody who is about to search.
         input.addEventListener('focus', () => void this.#load());
         input.addEventListener('input', () => void this.#look(input.value.trim(), found, show));
-        input.addEventListener('focus', () => show(input.value.trim() !== '' && links().length > 0));
+        input.addEventListener('focus', () => {
+            this.toggleAttribute('data-open', true);
+            show(input.value.trim() !== '' && links().length > 0);
+        });
         this.addEventListener('focusout', (event) => {
-            if (!(event.relatedTarget instanceof Node && this.contains(event.relatedTarget))) show(false);
+            if (event.relatedTarget instanceof Node && this.contains(event.relatedTarget)) return;
+            this.toggleAttribute('data-open', false);
+            show(false);
         });
         // Whatever is pressed in there does not take the focus away first.
         found.addEventListener('mousedown', (event) => event.preventDefault());
@@ -51,14 +58,15 @@ class Search extends HTMLElement {
         this.addEventListener('keydown', (event) => {
             const all = links();
             const place = all.indexOf(document.activeElement as HTMLAnchorElement);
-            if (event.key === 'ArrowDown' && !found.hidden) all[place + 1]?.focus();
+            if (event.key === 'ArrowDown' && 'found' in this.dataset) all[place + 1]?.focus();
             // The first one is above the field, and the way back leads there.
             else if (event.key === 'ArrowUp' && place >= 0) (all[place - 1] ?? input).focus();
             else if (event.key === 'Enter' && place < 0) all[0]?.click();
             else if (event.key === 'Escape') {
-                show(false);
+                // First what was found goes, and then the field.
                 if (place >= 0) input.focus();
-                else input.blur();
+                else if (!('found' in this.dataset)) input.blur();
+                show(false);
             } else return;
             event.preventDefault();
         });
@@ -84,8 +92,9 @@ class Search extends HTMLElement {
 
     async #look(text: string, found: HTMLElement, show: (isOpen: boolean) => void) {
         const list = found.querySelector('ol');
-        const status = found.querySelector('p');
-        if (!list || !status) return;
+        const remark = found.querySelector('p');
+        const status = this.querySelector('[role=status]');
+        if (!list || !remark || !status) return;
         if (text === '') return show(false);
         const index = await this.#load().catch(() => undefined);
         const answer = await index?.debouncedSearch(text, {}, 90);
@@ -93,9 +102,13 @@ class Search extends HTMLElement {
         if (!answer) return;
         const pages = await Promise.all(answer.results.slice(0, MOST).map((result) => result.data()));
         list.replaceChildren(...pages.map(row));
-        status.textContent = pages.length === 0 ? (this.dataset['nothing'] ?? '') : '';
-        show(true);
-        found.scrollTop = 0;
+        const { nothing = '', results = '' } = this.dataset;
+        remark.textContent = pages.length === 0 ? nothing : '';
+        status.textContent = pages.length === 0 ? nothing : `${results} ${pages.length}`;
+        const scroller = found.querySelector('.list');
+        if (scroller) scroller.scrollTop = 0;
+        // Somebody has left in the meantime.
+        if (this.contains(document.activeElement)) show(true);
     }
 }
 

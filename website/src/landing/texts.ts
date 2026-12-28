@@ -56,6 +56,8 @@ interface Texts {
     };
     /** Stands where one would write. */
     hope: string;
+    /** Takes its place once a file is on its way. */
+    coming: string;
     everything: string;
     end: string;
     license: string;
@@ -242,6 +244,7 @@ const en: Texts = {
         offline: 'The files are on the page of the newest release.',
     },
     hope: 'nothing else to install',
+    coming: 'It is on its way.',
     everything: 'Read the guide',
     end: 'This page sets no cookies, counts nobody, and loads nothing from anywhere else.',
     license: 'LANlah is free software under the GPL, version 3 or later.',
@@ -422,6 +425,7 @@ const ar: Texts = {
         offline: 'الملفات في صفحة أحدث إصدار.',
     },
     hope: 'ولا شيء آخر تثبّته',
+    coming: 'إنه في الطريق إليك.',
     everything: 'اقرأ الدليل',
     end: 'لا تستخدم هذه الصفحة ملفات تعريف الارتباط، ولا تحصي أحدًا، ولا تحمّل شيئًا من أي مكان آخر.',
     license: 'LANlah برنامج حر برخصة GPL، الإصدار 3 أو أحدث.',

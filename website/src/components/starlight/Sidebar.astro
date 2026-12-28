@@ -36,7 +36,38 @@ const isOpen = (entry: Entry): boolean =>
         ) : null,
     )}
 </div>
-<script>
-    // Whatever is open should be in sight.
-    document.querySelector('.rail [aria-current]')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+<script is:inline>
+    // The list stays as it was on the page before, and does so before anything is drawn.
+    (() => {
+        const rail = document.getElementById('menu');
+        if (!rail) return;
+        const groups = [...rail.querySelectorAll('details')];
+        const current = rail.querySelector('[aria-current]');
+        const key = 'lanlah-list';
+        try {
+            const before = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+            if (before?.groups.length === groups.length) {
+                groups.forEach((group, index) => (group.open ||= before.groups[index]));
+                rail.scrollTop = before.top;
+                // What was open there shrinks, while what is open here grows.
+                const last = [...rail.querySelectorAll('a')].find((link) => link.pathname === before.page);
+                if (last && current && last !== current) {
+                    last.setAttribute('data-last', '');
+                    current.setAttribute('data-next', '');
+                }
+            }
+            addEventListener('pagehide', () => {
+                const state = {
+                    groups: groups.map(({ open }) => open),
+                    top: rail.scrollTop,
+                    page: location.pathname,
+                };
+                sessionStorage.setItem(key, JSON.stringify(state));
+            });
+        } catch {
+            // This browser does not let a page remember anything.
+        }
+        // Whatever is open should be in sight.
+        current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    })();
 </script>

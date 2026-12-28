@@ -1,5 +1,6 @@
 ---
 /** The window of LANlah around a page of the documentation. */
+import Copy from '../Copy.astro';
 import Frame from '../Frame.astro';
 import Icon from '../Icon.astro';
 import Search from '../Search.astro';
@@ -14,6 +15,7 @@ const { next } = pagination;
     <slot name="sidebar" slot="list" />
     <slot name="header" />
     <slot />
+    <Copy language={language} />
     <Fragment slot="foot">
         <Search language={language} />
         {next && (

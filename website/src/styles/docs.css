@@ -54,11 +54,6 @@
 .groups summary {
     padding-block: 0.28rem;
     font: 500 1.0625rem/1.3 var(--display);
-    list-style: none;
-}
-
-.groups summary::-webkit-details-marker {
-    display: none;
 }
 
 .groups summary:hover {
@@ -81,6 +76,33 @@
     font: 400 1.5rem/1.2 var(--display);
     padding-block: 0.3rem 0.15rem;
     margin-block-end: 0.9rem;
+}
+
+/* Whoever goes to another page sees the one shrink and the other grow, as in LANlah. */
+.groups [data-last] {
+    animation: shrinks 240ms var(--settle);
+}
+
+.groups [data-next] {
+    animation: grows 240ms var(--settle);
+}
+
+@keyframes shrinks {
+    from {
+        padding-block: 0.3rem 0.15rem;
+        margin-block-end: 0.9rem;
+        font-size: 1.5rem;
+        line-height: 1.2;
+    }
+}
+
+@keyframes grows {
+    from {
+        padding-block: 0.22rem;
+        margin-block-end: 0;
+        font-size: 0.9375rem;
+        line-height: 1.4;
+    }
 }
 
 /* --- The page --------------------------------------------------------------------------- */
@@ -240,6 +262,74 @@
     --astro-code-token-link: var(--line);
 }
 
+/* What can be done with it appears when a pointer moves over it, and leaves again. */
+.sl-markdown-content .code {
+    position: relative;
+    margin-block: 1.4rem;
+}
+
+.sl-markdown-content .code pre:not(:where(.not-content *)) {
+    margin-block: 0;
+}
+
+.copy {
+    position: absolute;
+    inset: 0.35rem 0.35rem auto auto;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    color: var(--muted);
+}
+
+.copy:hover {
+    color: var(--line);
+}
+
+.copy .icon {
+    grid-area: 1 / 1;
+    font-size: 0.95rem;
+    transition: scale 140ms var(--settle);
+}
+
+.copy:active .icon {
+    scale: 0.82;
+}
+
+/* One sheet goes into the other, and the line ticks it off. */
+.copy .icon:first-child {
+    transition:
+        clip-path 160ms var(--settle),
+        scale 140ms var(--settle);
+}
+
+.copy[data-copied] .icon:first-child {
+    clip-path: inset(0 0 100%);
+}
+
+.copy .icon:last-child path {
+    stroke: var(--line);
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1.1;
+}
+
+.copy[data-copied] .icon:last-child path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 260ms var(--settle) 60ms;
+}
+
+@media (hover: hover) {
+    .copy:not(:focus-visible, [data-copied]) {
+        opacity: 0;
+        transition: opacity 100ms linear;
+    }
+
+    .code:hover .copy {
+        opacity: 1;
+    }
+}
+
 .sl-markdown-content details:not(:where(.not-content *)) {
     padding: 0;
     border: 0;
@@ -250,35 +340,14 @@
     padding-block: 0.45rem;
     color: var(--ink);
     font: 500 1.1875rem/1.35 var(--display);
-    list-style: none;
 }
 
 .sl-markdown-content summary b {
     font-weight: inherit;
 }
 
-.sl-markdown-content summary::-webkit-details-marker {
-    display: none;
-}
-
 :is(.groups, .sl-markdown-content) summary::before {
     display: none;
-}
-
-:is(.groups, .sl-markdown-content) summary::after {
-    content: '';
-    display: inline-block;
-    width: 0.4em;
-    height: 0.4em;
-    margin-inline-start: 0.6em;
-    border: solid currentColor;
-    border-width: 0 2px 2px 0;
-    transform: translateY(-0.2em) rotate(45deg);
-    transition: transform 160ms var(--settle);
-}
-
-:is(.groups, .sl-markdown-content) [open] > summary::after {
-    transform: translateY(0) rotate(-135deg);
 }
 
 .contents {
@@ -318,6 +387,60 @@
 .contents [data-open] {
     border-color: var(--line);
     color: var(--ink);
+}
+
+/*
+ * What is read stands on a piece of the line. There is only one, and it glides from part to
+ * part: the edge that goes ahead is quick, the other one follows.
+ */
+@supports (anchor-name: --a) {
+    .contents a {
+        transition: color 160ms;
+    }
+
+    .contents [data-open] {
+        border-color: transparent;
+        anchor-name: --read;
+    }
+
+    .contents:has([data-open])::after {
+        content: '';
+        position: absolute;
+        position-anchor: --read;
+        inset-block: calc(anchor(end) - 2px) auto;
+        inset-inline: anchor(start) anchor(end);
+        height: 2px;
+        background: var(--line);
+        transition:
+            inset-block-start 220ms var(--settle),
+            inset-inline-start 220ms var(--settle),
+            inset-inline-end 340ms var(--settle);
+    }
+}
+
+/* Whoever is sent to a part sees which one it is: a piece of the line runs along below it. */
+.sl-markdown-content :is(h2, h3, h4):target {
+    background: linear-gradient(var(--line), var(--line)) no-repeat 0 100% / 100% var(--wire);
+    animation: arrives 1.6s var(--settle) forwards;
+}
+
+[dir='rtl'] .sl-markdown-content :is(h2, h3, h4):target {
+    background-position-x: 100%;
+}
+
+@keyframes arrives {
+    0% {
+        background-size: 0 var(--wire);
+    }
+
+    45%,
+    60% {
+        background-size: 8rem var(--wire);
+    }
+
+    100% {
+        background-size: 0 var(--wire);
+    }
 }
 
 .back,
@@ -401,5 +524,42 @@
     .step {
         max-width: 58vw;
         padding-inline: 1rem;
+    }
+
+    /* Fingers need more room than a pointer. */
+    .groups summary {
+        padding-block: 0.6rem;
+    }
+
+    .groups a {
+        padding-block: 0.55rem;
+    }
+
+    .groups [aria-current] {
+        padding-block: 0.45rem;
+        margin-block-end: 0.3rem;
+    }
+
+    .groups {
+        gap: 0;
+        padding-block: 0;
+    }
+}
+
+/* Whoever searches gets all of the line. The next step sinks into it for as long. */
+@media (width < 40rem) {
+    .step {
+        transition:
+            clip-path 160ms var(--settle),
+            visibility 160ms,
+            background-color 100ms;
+    }
+
+    lan-search[data-open] ~ .step {
+        position: absolute;
+        inset-block-end: var(--below);
+        inset-inline-end: 0;
+        visibility: hidden;
+        clip-path: inset(100% 0 0);
     }
 }

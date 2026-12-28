@@ -161,6 +161,15 @@ function rewrite(
         }
         // The readme in Arabic has to say its direction, a page knows it.
         if (/^<\/?div( dir="(rtl|ltr)")?>$/.test(line) || /^<!--.*-->$/.test(line)) continue;
+        // What unfolds is one thing, so that it can be let down, see `base.css`.
+        if (/^<summary>.*<\/summary>$/.test(line)) {
+            text += `${line}\n<div>\n`;
+            continue;
+        }
+        if (line === '</details>') {
+            text += `</div>\n${line}\n`;
+            continue;
+        }
         text += `${line
             .replace(/(!\[[^\]]*\])\(([^)\s]+)\)/g, (_, alt, path) =>
                 /^https?:/.test(path) ? `${alt}(${path})` : `${alt}(${picture(path)})`,

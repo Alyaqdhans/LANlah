@@ -38,9 +38,30 @@ It is the window of LANlah, with a page in it. The [rules for that](../docs/desi
 - It begins below what is open in the list, which is the largest entry there.
 - Along the lower end it is copper as far as somebody has read, and grey from there on. In LANlah, that is how missed messages arrive.
 - At its end stands the next step. It becomes solid when the line has arrived.
-- It lights up below the field to search in, because one writes there.
+- Where somebody searches, it rises over the field, and higher over what was found.
 - Pictures hang from it, like everything that is shown.
 - On a page that does not exist, it is cut.
+
+There is only one, and nothing ever lies on top of it. What needs a line gets this one: it bends, rises or moves there.
+
+## What moves
+
+Every movement says something, takes less than half a second, and can be interrupted. Whatever does not is not built. What is on a page is there at once and does not move while it is read.
+
+| Moves | Tells |
+|---|---|
+| The line glides to what is open now, also from page to page | where one is, and where one came from |
+| It rises over the search and follows what was found | where one writes, and what belongs to it |
+| An answer is let down by its lower edge, and whatever is below makes room | what it belongs to |
+| The list on a small screen is a blind on a rod. It can be pulled, and its three strokes become a cross | where it comes from, and how it goes away |
+| Pictures are let down as far as somebody scrolls | that something is shown |
+| The lines of a comparison run to their numbers, all equally quick | who arrives first |
+| Day and night fade into each other, and then the new colour runs up the line | that it is the same page |
+| The arrow of a download falls through the line, and a remark takes its place | that something is on its way, and what comes next |
+
+The springs are in [`spring.ts`](src/scripts/spring.ts), with the numbers of the application. Everything else is done by style sheets. Whoever has switched off movement in their system gets all of it without any, and nothing is drawn while nothing moves.
+
+Before a change of any of this, look at it ten times slower, in three browsers: Chrome or Edge, Firefox and Safari. Each of them has something of its own.
 
 ## Pictures and fonts
 

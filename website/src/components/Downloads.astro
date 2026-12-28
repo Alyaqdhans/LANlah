@@ -60,20 +60,22 @@ const systems = Object.entries(t.systems) as [System, (typeof t.systems)[System]
 {release && (
     <details class="others">
         <summary>{t.sums}</summary>
-        <dl class="sums">
-            {release.files.map((file) => (
-                <div>
-                    <dt>
-                        <code>{file.name}</code>
-                    </dt>
-                    <dd>
-                        <code>{file.sum}</code>
-                    </dd>
-                </div>
-            ))}
-        </dl>
-        <p class="note">
-            <a href={`${GITHUB}/releases`}>{t.all}</a>
-        </p>
+        <div>
+            <dl class="sums">
+                {release.files.map((file) => (
+                    <div>
+                        <dt>
+                            <code>{file.name}</code>
+                        </dt>
+                        <dd>
+                            <code>{file.sum}</code>
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+            <p class="note">
+                <a href={`${GITHUB}/releases`}>{t.all}</a>
+            </p>
+        </div>
     </details>
 )}

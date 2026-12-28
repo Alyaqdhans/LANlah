@@ -10,9 +10,8 @@
     --below: 1.9rem;
     --foot: 5.6rem;
     --bar: 0rem;
-    /* Where the line runs on a small screen, and where it has turned. */
-    --side: 12;
-    --from: var(--bend);
+    /* Where a page begins, next to the line. */
+    --lead: clamp(1.75rem, 4.6vw, 5rem);
 }
 
 .skip {
@@ -38,8 +37,7 @@
     z-index: 3;
     inset-block: 0;
     inset-inline: 0 auto;
-    display: flex;
-    flex-direction: column;
+    display: block;
     width: var(--rail);
     height: auto;
     margin: 0;
@@ -51,6 +49,11 @@
     background: none;
     color: inherit;
     scrollbar-gutter: stable;
+}
+
+/* The list only hangs from something on a small screen. */
+.rail .rod {
+    display: none;
 }
 
 .rail ul {
@@ -125,8 +128,13 @@ lan-line path {
     stroke-width: var(--wire);
 }
 
+/* This far it goes on, once somebody has read so far. */
+lan-line .rest {
+    stroke: color-mix(in srgb, var(--ink) 24%, var(--sheet));
+}
+
 /* Without scripts, it is an L that does not move. Everything in here is mirrored in Arabic. */
-lan-line:not(:defined)::before {
+:root:not([data-theme]) lan-line::before {
     content: '';
     position: absolute;
     inset: 6rem 0 var(--below) calc(var(--rail) - var(--wire));
@@ -139,7 +147,7 @@ lan-line:not(:defined)::before {
 
 .page {
     margin-inline-start: var(--rail);
-    padding-inline: clamp(1.75rem, 4.6vw, 5rem) var(--edge);
+    padding-inline: var(--lead) var(--edge);
     padding-block: 0 calc(var(--foot) + 3rem);
 }
 
@@ -184,23 +192,8 @@ lan-line:not(:defined)::before {
     isolation: isolate;
     height: var(--foot);
     padding-block-end: var(--below);
-    padding-inline: clamp(1.75rem, 4.6vw, 5rem) var(--edge);
+    padding-inline: var(--lead) var(--edge);
     background: var(--sheet);
-}
-
-/* This far it goes on, once somebody has read so far. */
-.foot::after {
-    content: '';
-    position: absolute;
-    z-index: -1;
-    inset-block-end: var(--below);
-    inset-inline: var(--from) 0;
-    height: var(--wire);
-    background: color-mix(in srgb, var(--ink) 24%, var(--sheet));
-}
-
-[data-cut] .foot::after {
-    display: none;
 }
 
 /* Above it, the page disappears below the sheet. */
@@ -225,7 +218,10 @@ lan-line:not(:defined)::before {
     color: var(--on-line);
     font: 500 1.0625rem/1.25 var(--sans);
     text-decoration: none;
-    transition: background-color 100ms;
+    transform-origin: 50% 100%;
+    transition:
+        background-color 100ms,
+        scale 140ms var(--settle);
 }
 
 .block:hover {
@@ -233,8 +229,18 @@ lan-line:not(:defined)::before {
     color: var(--on-line);
 }
 
+/* It gives way towards the line it stands on. */
 .block:active {
     background: color-mix(in srgb, var(--line) 80%, var(--ink));
+    scale: 0.985 0.93;
+}
+
+:is(.bar, .links) button .icon {
+    transition: scale 140ms var(--settle);
+}
+
+:is(.bar, .links) button:active .icon {
+    scale: 0.82;
 }
 
 .block small {
@@ -246,7 +252,7 @@ lan-line:not(:defined)::before {
 .remark {
     position: absolute;
     inset-block-end: 0.45rem;
-    inset-inline-start: clamp(1.75rem, 4.6vw, 5rem);
+    inset-inline-start: var(--lead);
     margin: 0;
     color: var(--muted);
     font-size: 0.8125rem;
@@ -266,7 +272,9 @@ lan-line:not(:defined)::before {
         --foot: 4.9rem;
         --below: 1.6rem;
         --edge: 1rem;
-        --from: 30px;
+        --lead: 2.1rem;
+        /* The line runs down this far from the side. */
+        --side: 12;
     }
 
     .bar {
@@ -290,26 +298,141 @@ lan-line:not(:defined)::before {
         padding: 0;
     }
 
+    /*
+     * The three strokes come together before they become a cross, and it opens again before they
+     * go back.
+     */
+    .bar .icon path {
+        transform-origin: 12px 12px;
+        transition:
+            translate 150ms var(--settle) 60ms,
+            rotate 150ms var(--settle),
+            scale 100ms var(--settle) 80ms;
+    }
+
+    .bar .icon path:first-child {
+        transform-origin: 12px 6px;
+    }
+
+    .bar .icon path:last-child {
+        transform-origin: 12px 18px;
+    }
+
+    .bar:has(+ :popover-open) .icon path {
+        scale: 0 1;
+        transition-delay: 0ms, 80ms, 0ms;
+    }
+
+    .bar:has(+ :popover-open) .icon path:first-child {
+        translate: 0 6px;
+        rotate: 45deg;
+        scale: 1;
+    }
+
+    .bar:has(+ :popover-open) .icon path:last-child {
+        translate: 0 -6px;
+        rotate: -45deg;
+        scale: 1;
+    }
+
+    /*
+     * The list is a blind that hangs from the bar. It is let down by its rod, only as far as it
+     * has to, and rolled up again. What it covers steps back.
+     */
     .rail {
-        display: none;
         z-index: 7;
+        inset: var(--bar) 0 auto;
         width: auto;
-        inset: 0;
-        padding: 5rem 1.5rem 3rem;
-        background: var(--sheet);
+        padding: 0;
+        overflow: visible;
+        visibility: hidden;
+        transition: visibility 200ms;
     }
 
     .rail:popover-open {
-        display: flex;
+        visibility: visible;
+        transition-duration: 300ms;
+    }
+
+    .cloth {
+        max-height: calc(100dvh - var(--bar) - 5rem);
+        padding: 0.4rem 1.5rem 1.4rem 2.1rem;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        background: var(--sheet);
+        clip-path: inset(0 0 100%);
+        transition: clip-path 200ms var(--settle);
+    }
+
+    .rail .rod {
+        display: block;
+        translate: 0 -100%;
+        transition: translate 200ms var(--settle);
+    }
+
+    .rail:popover-open .cloth {
+        clip-path: inset(0 0 calc(-1 * var(--pull, 0px)));
+        transition-duration: 300ms;
+    }
+
+    .rail:popover-open .rod {
+        translate: 0 var(--pull, 0px);
+        transition-duration: 300ms;
+    }
+
+    /* Below the hand there is no time in between, and nothing is marked. */
+    .rail[data-held] {
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    .rail[data-held] :is(.cloth, .rod) {
+        transition: none;
+    }
+
+    /* When it is pulled too far, there is a little more of it. */
+    .rail .rod::before {
+        content: '';
+        position: absolute;
+        inset: auto 0 0;
+        height: max(var(--pull, 0px), 0px);
+        background: var(--sheet);
+    }
+
+    .grip {
+        position: absolute;
+        inset: auto 0 -1.6rem;
+        display: grid;
+        justify-items: center;
+        height: 2.6rem;
+        padding-block-start: calc(1rem + 5px);
+        pointer-events: auto;
+        touch-action: none;
+        cursor: grab;
+    }
+
+    .grip:active {
+        cursor: grabbing;
+    }
+
+    .grip::before {
+        content: '';
+        width: 3px;
+        height: 0.8rem;
+        background: var(--line);
+    }
+
+    /* The bar says it already. */
+    .rail .brand {
+        display: none;
     }
 
     .page {
-        padding-inline: 2.1rem var(--edge);
         padding-block-start: var(--bar);
     }
 
     .foot {
-        padding-inline: 2.1rem 0;
+        padding-inline-end: 0;
     }
 
     .block {
@@ -318,7 +441,6 @@ lan-line:not(:defined)::before {
 
     .remark {
         inset-block-end: 0.3rem;
-        inset-inline-start: 2.1rem;
         font-size: 0.75rem;
     }
 
@@ -327,37 +449,9 @@ lan-line:not(:defined)::before {
         justify-content: flex-start;
     }
 
-    lan-line:not(:defined)::before {
+    :root:not([data-theme]) lan-line::before {
         top: var(--bar);
         left: 10px;
-    }
-}
-
-@media (width >= 60rem) {
-    /* A menu on a small screen, and always there on a large one. */
-    .rail[popover]:not(:popover-open) {
-        display: flex;
-    }
-
-    .rail .close {
-        display: none;
-    }
-}
-
-.rail .close {
-    position: absolute;
-    inset-block-start: 0.5rem;
-    inset-inline-end: 0.5rem;
-    display: grid;
-    place-items: center;
-    width: 2.75rem;
-    height: 2.75rem;
-    padding: 0;
-}
-
-@media (width >= 60rem) {
-    .rail .close {
-        display: none;
     }
 }
 

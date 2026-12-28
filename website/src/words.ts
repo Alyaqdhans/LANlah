@@ -10,7 +10,6 @@ export const languages = {
 const en = {
     skip: 'Skip to the content',
     menu: 'Menu',
-    close: 'Close the menu',
     theme: 'Switch between light and dark',
     guide: 'Guide',
     inside: 'How it works',
@@ -20,12 +19,14 @@ const en = {
     next: 'The next step',
     search: 'Search the guide',
     nothing: 'Nothing was found.',
+    results: 'Results:',
+    copy: 'Copy',
+    copied: 'Copied',
 };
 
 const ar: typeof en = {
     skip: 'انتقل إلى المحتوى',
     menu: 'القائمة',
-    close: 'إغلاق القائمة',
     theme: 'التبديل بين الفاتح والداكن',
     guide: 'الدليل',
     inside: 'كيف يعمل',
@@ -35,6 +36,9 @@ const ar: typeof en = {
     next: 'الخطوة التالية',
     search: 'ابحث في الدليل',
     nothing: 'لم يُعثر على شيء.',
+    results: 'عدد النتائج:',
+    copy: 'نسخ',
+    copied: 'نُسخ',
 };
 
 export const words = { en, ar };

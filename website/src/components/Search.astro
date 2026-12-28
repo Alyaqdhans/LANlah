@@ -1,7 +1,8 @@
 ---
 /**
- * The search. One writes where one writes in LANlah, on the line, and what was found unrolls
- * above it. Pagefind has made the index while the site was built, so nobody else is asked.
+ * The search. One writes where one writes in LANlah, and the line rises over it. What was found
+ * comes out below the line, which goes as high as that needs. Pagefind has made the index while
+ * the site was built, so nobody else is asked.
  */
 import Icon from './Icon.astro';
 import { words, type Language } from '../words';
@@ -15,13 +16,18 @@ const say = words[language];
 ---
 
 <lan-search
+    class="veil"
     data-nothing={say.nothing}
+    data-results={say.results}
     data-index={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/`}
 >
     <div class="found" id="found" hidden>
-        <p role="status"></p>
-        <ol></ol>
+        <div class="list">
+            <p></p>
+            <ol></ol>
+        </div>
     </div>
+    <span class="hidden" role="status"></span>
     <label>
         <Icon name="search" />
         <span class="hidden">{say.search}</span>
@@ -33,7 +39,6 @@ const say = words[language];
             spellcheck="false"
             enterkeyhint="go"
             aria-controls="found"
-            aria-expanded="false"
             aria-keyshortcuts="Control+K"
         />
         <kbd aria-hidden="true">Ctrl+K</kbd>
@@ -45,6 +50,10 @@ const say = words[language];
 
 <style is:global>
     lan-search {
+        --field: 3.4rem;
+        --most: 42rem;
+
+        position: relative;
         display: block;
         flex: 1;
         min-width: 0;
@@ -61,7 +70,7 @@ const say = words[language];
         display: flex;
         align-items: center;
         gap: 0.7rem;
-        height: 3.4rem;
+        height: var(--field);
         color: var(--muted);
     }
 
@@ -96,28 +105,6 @@ const say = words[language];
         color: var(--line);
     }
 
-    /* The line lights up where one writes. */
-    lan-search label::after {
-        content: '';
-        position: absolute;
-        inset-block-end: 0;
-        inset-inline: 0 auto;
-        width: min(30rem, 100%);
-        height: var(--wire);
-        background: var(--line);
-        transform: scaleX(0);
-        transform-origin: 0 50%;
-        transition: transform 220ms var(--settle);
-    }
-
-    [dir='rtl'] lan-search label::after {
-        transform-origin: 100% 50%;
-    }
-
-    lan-search label:focus-within::after {
-        transform: none;
-    }
-
     lan-search kbd {
         font-size: 0.8125rem;
     }
@@ -126,42 +113,38 @@ const say = words[language];
         visibility: hidden;
     }
 
-    /* The line curls under whatever belongs to it. */
+    /*
+     * As high as it can get. The line is its upper edge, and says how much of it can be seen, so
+     * what is in there never moves while it is read.
+     */
     .found {
         position: absolute;
-        inset-block-end: calc(var(--foot) - 0.4rem);
-        inset-inline-start: clamp(0.5rem, 3.4vw, 3.8rem);
-        width: min(42rem, calc(100% - 1rem));
-        max-height: calc(100dvh - var(--foot) - var(--bar) - 1.5rem);
-        padding: 1.25rem 0;
+        inset-block-end: 100%;
+        inset-inline-start: -1.15rem;
+        display: block;
+        width: min(var(--most), calc(100% + 1.15rem));
+        height: calc(100dvh - var(--foot) - max(var(--bar), 1.5rem));
+        background: var(--sheet);
+        clip-path: inset(calc(100% - var(--rise, 0px)) 0 0 round var(--round, 0) var(--round, 0) 0 0);
+    }
+
+    .found[hidden] {
+        visibility: hidden;
+    }
+
+    .found .list {
+        position: absolute;
+        inset: auto 0 0;
+        max-height: 100%;
+        padding-block: 1.1rem;
         overflow-y: auto;
-        border: solid var(--line);
-        border-width: 0 0 var(--wire) var(--wire);
-        border-end-start-radius: var(--bend);
-        background: var(--raised);
-    }
-
-    [dir='rtl'] .found {
-        border-width: 0 var(--wire) var(--wire) 0;
-    }
-
-    /* It is pulled up by its upper edge. */
-    .found:not([hidden]) {
-        animation: unroll 200ms var(--settle);
-    }
-
-    @keyframes unroll {
-        from {
-            clip-path: inset(100% 0 0);
-        }
-
-        to {
-            clip-path: inset(0);
-        }
+        overscroll-behavior: contain;
+        /* Above the field, they disappear below the sheet, as the page does. */
+        mask-image: linear-gradient(to top, transparent, #000 1.4rem);
     }
 
     .found p {
-        padding-inline: 1.5rem;
+        padding-inline: 1.15rem;
         color: var(--muted);
         font-size: 0.875rem;
     }
@@ -178,7 +161,7 @@ const say = words[language];
 
     .found a {
         display: block;
-        padding: 0.6rem 1.5rem 0.7rem;
+        padding: 0.55rem 1.15rem 0.65rem;
         color: var(--ink);
         text-decoration: none;
     }
@@ -216,13 +199,17 @@ const say = words[language];
             display: none;
         }
 
-        lan-search label {
-            height: 2.9rem;
+        lan-search {
+            --field: 2.9rem;
         }
 
         .found {
-            inset-inline-start: 0;
-            width: 100%;
+            inset-inline-start: -2.1rem;
+            width: min(var(--most) + 2.1rem, calc(100% + 2.1rem));
+        }
+
+        .found :is(a, p) {
+            padding-inline-start: 2.1rem;
         }
     }
 </style>

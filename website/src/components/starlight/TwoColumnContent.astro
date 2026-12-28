@@ -36,7 +36,10 @@ const parts = flat(items);
         return title ? [{ link, title }] : [];
     });
     const mark = () => {
-        const open = parts.findLast(({ title }) => title.getBoundingClientRect().top < innerHeight * 0.3);
+        const isEnd = scrollY + innerHeight >= document.documentElement.scrollHeight - 4;
+        const open = isEnd
+            ? parts.at(-1)
+            : parts.findLast(({ title }) => title.getBoundingClientRect().top < innerHeight * 0.3);
         for (const { link } of parts) link.toggleAttribute('data-open', link === open?.link);
     };
     if (parts.length > 0) {
