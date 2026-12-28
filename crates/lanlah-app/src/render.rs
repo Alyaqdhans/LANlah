@@ -563,6 +563,19 @@ impl renderer::Headless for Renderer {
     }
 }
 
+/// Lets tests use the graphics adapter one after the other.
+///
+/// Direct3D has a single device for each adapter in a program. Where the processor is the
+/// adapter, that one is lost when several tests use it at once.
+#[cfg(test)]
+pub(crate) fn my_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    // A test that has failed does not keep the others from trying.
+    TURN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

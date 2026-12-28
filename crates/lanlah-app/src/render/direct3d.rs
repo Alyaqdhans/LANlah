@@ -126,8 +126,8 @@ mod tests {
     use iced_wgpu::wgpu;
 
     use super::*;
-    use crate::render::instance;
     use crate::render::stage::Stage;
+    use crate::render::{instance, my_turn};
     use crate::ui::film::Projector;
     use crate::ui::fonts;
     use crate::ui::press::Press;
@@ -155,6 +155,7 @@ mod tests {
     /// ```
     #[test]
     fn every_shader_is_compiled_before_a_release() {
+        let _turn = my_turn();
         help();
         fonts::install();
         let (backends, wish) = (wgpu::Backends::DX12, <_>::default());
@@ -198,6 +199,7 @@ mod tests {
 
     #[test]
     fn one_adapter_can_be_opened_alone() {
+        let _turn = my_turn();
         help();
         let instance = instance(wgpu::Backends::DX12);
         let count = || instance.enumerate_adapters(wgpu::Backends::DX12).len();
