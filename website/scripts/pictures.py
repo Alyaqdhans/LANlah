@@ -1,4 +1,5 @@
-"""Takes the pictures of the landing page: in both languages, and by day and by night.
+"""Takes the pictures of the landing page: in both languages, by day and by night, and of a
+narrow window for phones.
 
     cargo build -p lanlah-app --features remote
     cargo build -p lanlah-engine --example company
@@ -20,6 +21,7 @@ HERE = Path(__file__).resolve().parents[1]
 TARGET = HERE / "src/pictures"
 # Those of the documentation come from `docs/pictures`.
 NAMES = ["chat", "show", "writing", "file-details", "chain"]
+NAMES += [f"{name}-small" for name in NAMES]
 
 
 def main():
@@ -34,10 +36,10 @@ def main():
     for language, short in (("english", "en"), ("arabic", "ar")):
         for theme in ("dark", "light"):
             folder = source / f"{language}-{theme}"
-            if not options.source:
+            for kind in [] if options.source else [[], ["--small"]]:
                 subprocess.run([sys.executable, HERE.parent / "scripts/pictures.py", options.lanlah,
-                                options.company, folder, "--language", language, "--theme", theme],
-                               check=True)
+                                options.company, folder, "--language", language, "--theme", theme,
+                                *kind], check=True)
             for name in NAMES:
                 target = TARGET / f"{name}-{short}-{theme}.webp"
                 picture = Image.open(folder / f"{name}.png").convert("RGB")
