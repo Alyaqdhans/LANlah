@@ -20,11 +20,16 @@ const REVIEW: Duration = Duration::from_secs(3);
 const REVIEW_MOST: Duration = Duration::from_secs(60);
 /// Something else may be in the way when it is measured again, and then the line looks slower
 /// than it is. So at least this share of what was known before is believed, unless something
-/// has waited.
+/// has waited. After this time, it is measured once more, and if that is as little, it is true.
 const BELIEVED: f64 = 0.95;
+const DOUBT: Duration = Duration::from_secs(1);
 /// When things wait for so long that should fit, the line has become slower. It is measured again
 /// after this time, and every time it happens again doubles that.
 const LATE: Duration = Duration::from_millis(100);
+/// Others take over what somebody cannot hand on in time, often before that. So the line is
+/// already measured again when something waits for this long, but not more often than this.
+const SLOWER: Duration = Duration::from_millis(50);
+const RECENT: Duration = Duration::from_secs(3);
 const PATIENCE: Duration = Duration::from_secs(1);
 const PATIENCE_MOST: Duration = Duration::from_secs(60);
 /// Nothing is measured while something waits for longer than this, because it would be in the
@@ -61,6 +66,10 @@ pub struct Upload<K> {
     review: Duration,
     /// Whether something has waited since then that should fit.
     is_shaken: bool,
+    /// What was measured at last, if it was so little that nobody believes it yet.
+    doubted: Option<f64>,
+    /// When something has waited for a little too long at last.
+    sign: Option<Instant>,
     /// Since when that would be of use, since when it is due, and since when it is being
     /// measured.
     wanted: Option<Instant>,
@@ -80,6 +89,8 @@ impl<K> Default for Upload<K> {
             limit: None,
             review: REVIEW,
             is_shaken: false,
+            doubted: None,
+            sign: None,
             wanted: None,
             due: None,
             measuring: None,
@@ -147,6 +158,13 @@ impl<K: Copy + Ord> Upload<K> {
             self.wanted = None;
         }
         let is_first = self.known.is_none();
+        if let Some((_, until)) = &mut self.known
+            && age > SLOWER
+            && self.sign.is_none_or(|sign| passed(sign) > RECENT)
+        {
+            self.sign = Some(now);
+            *until = now.min(*until);
+        }
         if let Some((known, until)) = &mut self.known
             && age > LATE
             && self.late.is_none_or(|late| passed(late) > self.patience)
@@ -173,7 +191,14 @@ impl<K: Copy + Ord> Upload<K> {
             }
             Some((known, _)) if !self.is_shaken && known >= self.enough() => false,
             // Whoever does nothing for others anyway is not disturbed.
-            Some((_, until)) if self.is_shaken || !self.usage.is_empty() => now >= until,
+            Some((_, until))
+                if self.is_shaken
+                    || !self.usage.is_empty()
+                    || self.doubted.is_some()
+                    || self.sign.is_some_and(|sign| passed(sign) < RECENT) =>
+            {
+                now >= until
+            }
             Some((_, until)) => now >= until + REVIEW_MOST,
         };
         if !is_wanted || !is_due {
@@ -194,16 +219,26 @@ impl<K: Copy + Ord> Upload<K> {
         })
     }
 
-    /// Takes in how many bytes per second can leave.
-    pub fn found(&mut self, now: Instant, rate: f64) {
+    /// Takes in how many bytes per second can leave. Returns how many of them are believed.
+    /// Everything has to go by that: if less was planned than may leave, or the other way round,
+    /// things pile up although there is room.
+    pub fn found(&mut self, now: Instant, rate: f64) -> f64 {
         self.measuring = None;
         let is_shaken = std::mem::take(&mut self.is_shaken);
-        let before = self
-            .known
-            .filter(|_| !is_shaken)
-            .map_or(0.0, |known| known.0);
-        self.known = Some((rate.max(BELIEVED * before), now + self.review));
+        let before = self.known.filter(|_| !is_shaken);
+        let least = BELIEVED * before.map_or(0.0, |known| known.0);
+        let believed = match self.doubted.take() {
+            _ if rate >= least => rate,
+            Some(doubted) => rate.max(doubted),
+            None => {
+                self.doubted = Some(rate);
+                self.known = Some((least, now + DOUBT));
+                return least;
+            }
+        };
+        self.known = Some((believed, now + self.review));
         self.review = (2 * self.review).min(REVIEW_MOST);
+        believed
     }
 
     /// Notes that something is sent for a show.
@@ -284,8 +319,13 @@ mod tests {
         let (now, is_due) = review(&mut upload, TICK, true, Duration::ZERO);
         assert!(is_due);
         // Something was in the way.
-        upload.found(now, 1.5e6);
-        assert!(upload.known().is_some_and(|known| known > 1.8e6));
+        let believed = upload.found(now, 1.5e6);
+        assert_eq!(upload.known(), Some(believed));
+        assert!(believed > 1.8e6);
+        // So it is measured again soon, and this time it is fine.
+        let (now, is_due) = review(&mut upload, DOUBT, true, Duration::ZERO);
+        assert!(is_due);
+        assert!(upload.found(now, 1.95e6) > 1.9e6);
         assert!(!review(&mut upload, REVIEW, true, Duration::ZERO).1);
         // It has really become slower.
         assert!(!review(&mut upload, TICK, true, 2 * LATE).1);
@@ -294,6 +334,53 @@ mod tests {
         assert!(is_due);
         upload.found(now, 8e5);
         assert_eq!(upload.known(), Some(8e5));
+    }
+
+    #[test]
+    fn a_sign_of_trouble_is_enough_to_measure_again() {
+        let start = Instant::now();
+        let mut upload = Upload::<u8>::default();
+        upload.found(start, 2e6);
+        let is_due = |upload: &mut Upload<u8>, seconds, age| {
+            let now = start + Duration::from_millis(seconds);
+            let is_due = upload.review(now, true, 0, age).is_some();
+            (now, is_due)
+        };
+        // Nobody uses it, so it does not matter.
+        assert!(!is_due(&mut upload, 5000, Duration::ZERO).1);
+        // Somebody has tried, and gave it to somebody else at once.
+        assert!(!is_due(&mut upload, 5050, SLOWER + TICK / 2).1);
+        let (now, is_it) = is_due(&mut upload, 5100, Duration::ZERO);
+        assert!(is_it);
+        // That is a lot less than before, so it is measured once more.
+        upload.found(now, 5e5);
+        assert!(!is_due(&mut upload, 5600, Duration::ZERO).1);
+        let (now, is_it) = is_due(&mut upload, 6100, Duration::ZERO);
+        assert!(is_it);
+        upload.found(now, 5.2e5);
+        assert_eq!(upload.known(), Some(5.2e5));
+        assert!(!is_due(&mut upload, 8200, Duration::ZERO).1);
+    }
+
+    #[test]
+    fn what_was_measured_twice_is_true() {
+        let mut now = Instant::now();
+        let mut upload = Upload::<u8>::default();
+        assert!((upload.found(now, 2e6) - 2e6).abs() < 1.0);
+        for (rate, believed) in [
+            // Once may be a mistake.
+            (1e6, 1.9e6),
+            (1.1e6, 1.1e6),
+            (1.08e6, 1.08e6),
+            (0.5e6, 1.026e6),
+            (1.2e6, 1.2e6),
+            (0.6e6, 1.14e6),
+            (0.5e6, 0.6e6),
+        ] {
+            now += DOUBT;
+            let found = upload.found(now, rate);
+            assert!((found - believed).abs() < 1.0, "{rate}: {found}");
+        }
     }
 
     #[test]

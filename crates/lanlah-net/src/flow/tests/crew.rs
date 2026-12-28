@@ -309,14 +309,10 @@ fn a_file_on_the_side() {
     let file = party.net.send(2, 5, Load::File);
     let outcome = party.watch("one of them sends a file", 6);
     assert!(outcome.bits > 6.0 && outcome.seen.usual < 150.0 && outcome.voice < 60.0);
-    // It only gets what is left, and now and then that is nothing for a while.
-    let mut time = 0;
-    while party.net.rate(file) < 0.3 {
-        time += 2;
-        assert!(time < 30, "the file never gets anywhere");
-        party.look("the file waits", 2);
-    }
-    println!("  {:<42} {:5.1} Mbit/s", "the file", party.net.rate(file));
+    // It only gets what is left, but it never stands still.
+    let rate = party.net.rate(file);
+    println!("  {:<42} {rate:5.1} Mbit/s", "the file");
+    assert!(rate > 0.3, "{rate}");
 }
 
 /// What the first one of several people can send is known quickly, and nobody notices.

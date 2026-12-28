@@ -139,8 +139,8 @@ impl Supply {
             let now = Instant::now();
             tracing::debug!(megabits = rate * 8e-6, "measured the line");
             self.needed.get_or_insert(now);
-            self.upload.found(now, rate);
-            self.line.set_known(Some(rate));
+            let believed = self.upload.found(now, rate);
+            self.line.set_known(Some(believed));
         }
     }
 }

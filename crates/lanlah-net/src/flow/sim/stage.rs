@@ -1076,10 +1076,10 @@ impl Net {
         };
         trial.result = Some(rate);
         let host = &mut self.hosts[host];
-        host.upload.found(now, rate);
+        let believed = host.upload.found(now, rate);
         match &mut host.pacer {
-            Some(pacer) => pacer.set(LEAN * rate),
-            None => host.pacer = Some(Pacer::new(now, LEAN * rate)),
+            Some(pacer) => pacer.set(LEAN * believed),
+            None => host.pacer = Some(Pacer::new(now, LEAN * believed)),
         }
     }
 }
