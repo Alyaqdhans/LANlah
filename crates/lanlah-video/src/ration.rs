@@ -59,6 +59,9 @@ const SAME: u64 = 100;
 /// So many pictures can be inside an encoder. Whatever is older never comes out.
 const INSIDE: usize = 16;
 
+/// With a larger step than this, movement falls apart.
+const ROUGH: f32 = 42.0;
+
 /// What a picture is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -209,6 +212,14 @@ impl Ration {
                 none => *none = Some(Curve::new(step, bits)),
             }
         }
+    }
+
+    /// The bits that a picture of what is shown needs on average, or movement falls apart. That is
+    /// known as soon as there were some that build on others.
+    pub(crate) fn demand(&self) -> Option<f32> {
+        let usual = self.usual?.guess(ROUGH).exp2();
+        let spare = self.spare.map(|spare| spare.guess(ROUGH + SPARE as f32));
+        Some(spare.map_or(usual, |spare| f32::midpoint(usual, spare.exp2())))
     }
 
     fn curve(&mut self, kind: Kind) -> &mut Option<Curve> {
@@ -559,6 +570,22 @@ mod tests {
             let (least, most) = (steps.clone().min().unwrap(), steps.max().unwrap());
             assert!(most - least <= 4, "{bits}: {least} to {most}");
         }
+    }
+
+    #[test]
+    fn it_knows_what_a_scene_needs() {
+        let demand = |scene| {
+            let mut encoder = Encoder::new(3_000_000, scene);
+            encoder.run(scene, 1, 33);
+            assert_eq!(encoder.ration.demand(), None);
+            encoder.run(scene, 60, 33);
+            encoder.ration.demand().unwrap() / 1000.0
+        };
+        // Half of the pictures are spare ones, which are smaller.
+        let storm = demand(STORM);
+        assert!((20.0..50.0).contains(&storm), "{storm}");
+        let page = demand(PAGE);
+        assert!(page < 3.0, "{page}");
     }
 
     #[test]

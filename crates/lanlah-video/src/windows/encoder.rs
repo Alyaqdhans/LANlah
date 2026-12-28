@@ -411,6 +411,11 @@ impl Encode for Encoder {
         Ok(())
     }
 
+    fn demand(&self) -> Option<f64> {
+        let bits = self.ration()?.demand()?;
+        Some(f64::from(bits) / self.plan.recipe.size.pixels() as f64)
+    }
+
     fn is_owing(&self) -> bool {
         let inner = self.inner.as_ref();
         inner.is_some_and(|inner| inner.must_start || inner.shared.news().is_owing)

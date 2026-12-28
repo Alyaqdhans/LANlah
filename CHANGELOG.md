@@ -16,6 +16,8 @@ More people at once.
 - **Games and films flow on weak connections.** LANlah decides for every single picture how large it may be, where the graphics adapter used to do that. So a wild scene has 30 pictures a second with 720 lines at 3 Mbit/s, and comes at most a tenth of a second late. Nothing begins anew any more whenever the connection gets better or worse
 - **Games do not get in the way any more.** While something else kept the whole processor busy, voices came a third of a second late and in pieces, and a show dropped to nine pictures a second. Now both are as good as on a computer that has nothing else to do
 - **A show goes on while it changes.** When it got smaller or larger, it used to stand still for a quarter of a second, and for up to two seconds next to a game that needs the whole computer. Now the old size goes on until the new one is ready
+- **Films and calm games stay large on weak connections.** A show gets smaller only when what it shows really needs more than there is. Before, everything was treated like the wildest game
+- A file next to a show that people hand to each other does not stand still for seconds any more
 - **Shows are quicker.** The graphics adapter of a laptop encodes a picture in 8 to 13 ms, where it took 20 to 40
 - A screen that is connected to a second graphics card is encoded by the first one if that card refuses to do it. That used to be left to the processor
 - **Voices stay quicker** next to everything else. LANlah measures how much your connection can send, and shows and files share it at one pace

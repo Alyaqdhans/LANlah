@@ -65,8 +65,13 @@ impl Default for Fidelity {
 const PLENTY: f64 = 0.16;
 /// Bits per second that are never exceeded without a wish.
 const MOST: f64 = 60e6;
-/// Below this many bits for every pixel, movement falls apart.
+/// Below this many bits for every pixel, movement falls apart, if nobody knows better. That is so
+/// in a wild scene, where a smaller size looks as good as the full one. In a film it takes half of
+/// that, and less in a calm scene, and then a smaller size only makes everything worse. Some
+/// encoders know how much it is.
 const POOR: f64 = 0.035;
+const POOREST: f64 = 0.002;
+const RICHEST: f64 = 0.05;
 /// Letters do not move, so they need far fewer bits.
 const POOR_STILL: f64 = 0.006;
 /// How much better things must be before more is tried.
@@ -81,6 +86,9 @@ const BEGINNING: Duration = Duration::from_secs(5);
 const FIRST_TRIAL: Duration = Duration::from_secs(1);
 /// More was tried in vain if it did not last for this long.
 const PROOF: Duration = Duration::from_secs(10);
+/// Whoever was wild is not believed at once that they are calm now: after so many seconds, a third
+/// of it is left.
+const CALMING: f64 = 6.0;
 /// Seconds that the bits are averaged over. Every change begins with a large picture, and for a
 /// moment there is nearly no room for others. That does not mean anything.
 const LOOK_BACK: f64 = 1.5;
@@ -117,6 +125,8 @@ pub(crate) struct Tailor {
     step: usize,
     /// Bits per second that there usually are, and when they were looked at last.
     usual: Option<(Instant, f64)>,
+    /// Bits that every pixel needs, if that is known.
+    demand: Option<Demand>,
     /// Since when there is far less than needed.
     short: Option<Instant>,
     /// Since when more would be possible, and for how long it has to be.
@@ -128,11 +138,32 @@ pub(crate) struct Tailor {
     begun: Option<Instant>,
 }
 
+/// Bits that every pixel of what is shown needs.
+#[derive(Clone, Copy, Debug)]
+struct Demand {
+    /// When it was looked at last.
+    seen: Instant,
+    /// On average, and at worst lately.
+    usual: f64,
+    most: f64,
+}
+
+impl Demand {
+    /// It is that much now.
+    fn note(&mut self, now: Instant, demand: f64) {
+        let passed = now.saturating_duration_since(self.seen).as_secs_f64();
+        self.seen = now;
+        self.usual += (demand - self.usual) * (1.0 - (-passed / LOOK_BACK).exp());
+        self.most = self.usual.max(self.most * (-passed / CALMING).exp());
+    }
+}
+
 impl Default for Tailor {
     fn default() -> Self {
         Self {
             step: 0,
             usual: None,
+            demand: None,
             short: None,
             better: None,
             trial: TRIAL,
@@ -154,10 +185,13 @@ impl Tailor {
         bits: u32,
     ) -> Recipe {
         let full = fidelity.size(source, room);
-        let needs = |step: usize| {
+        let needs_with = |step: usize, demand: Option<f64>| {
             let (size, rate, poor) = Self::leave_out(step, full, fidelity, content);
-            size.pixels() as f64 * f64::from(rate) * poor
+            let known = demand.filter(|_| content == Content::Lively);
+            size.pixels() as f64 * f64::from(rate) * known.unwrap_or(poor)
         };
+        let demand = self.demand;
+        let needs = |step: usize| needs_with(step, demand.map(|demand| demand.usual));
         let bits_now = f64::from(bits);
         let usual = self.average(now, bits_now);
         let passed = |since: Instant| now.saturating_duration_since(since);
@@ -180,7 +214,10 @@ impl Tailor {
             return self.recipe(full, fidelity, content, bits);
         }
         // Every change needs a large picture, so it should be the only one.
-        let has_room = |step: &usize| needs(*step) * MARGIN < usual.min(bits_now);
+        let has_room = |step: &usize| {
+            let most = needs_with(*step, demand.map(|demand| demand.most));
+            most * MARGIN < usual.min(bits_now)
+        };
         let best = (0..self.step).find(has_room);
         let since = best.map(|_| self.better.unwrap_or(now));
         self.better = since;
@@ -197,6 +234,21 @@ impl Tailor {
             self.tried = Some(now);
         }
         self.recipe(full, fidelity, content, bits)
+    }
+
+    /// What is shown needs so many bits for every pixel, if the encoder knows that.
+    pub(crate) fn note_demand(&mut self, now: Instant, demand: Option<f64>) {
+        let Some(demand) = demand else {
+            return;
+        };
+        let demand = demand.clamp(POOREST, RICHEST);
+        let known = self.demand.get_or_insert(Demand {
+            seen: now,
+            usual: demand,
+            // Nobody knows yet whether it stays like that.
+            most: f64::midpoint(demand, POOR),
+        });
+        known.note(now, demand);
     }
 
     /// What is left of the full size and rate at the moment.
@@ -351,6 +403,38 @@ mod tests {
         let round = [(3.0, 6.0), (0.25, 3.0), (0.25, 1.6), (0.25, 3.3)];
         let line: Vec<_> = round.into_iter().cycle().take(40).collect();
         assert_eq!(follow(&line).len(), 1);
+    }
+
+    #[test]
+    fn calm_scenes_stay_large() {
+        let fidelity = Fidelity::default();
+        let mut tailor = Tailor::default();
+        let mut now = Instant::now();
+        // So many seconds with so many bits for every pixel that are needed, and one megabit per
+        // second. Returns the heights of all pictures.
+        let mut run = |seconds: u32, demand: Option<f64>| {
+            let mut heights = Vec::new();
+            for _ in 0..seconds * 50 {
+                now += Duration::from_millis(20);
+                tailor.note_demand(now, demand);
+                let lively = Content::Lively;
+                let recipe = tailor.fit(now, SCREEN, ANYWHERE, &fidelity, lively, 1_000_000);
+                if heights.last() != Some(&recipe.size.height) {
+                    heights.push(recipe.size.height);
+                }
+            }
+            heights
+        };
+        // As long as nobody knows what it is, it could be a wild one.
+        assert_eq!(run(3, None), [406]);
+        // This one does not need more.
+        assert_eq!(run(30, Some(0.003)).last(), Some(&1080));
+        // A moment of something else changes nothing, and it does not come back for a while if
+        // that lasts.
+        assert_eq!(run(30, Some(0.003)), [1080]);
+        assert_eq!(run(10, Some(0.035)).last(), Some(&406));
+        assert_eq!(run(2, Some(0.003)), [406]);
+        assert_eq!(run(60, Some(0.003)).last(), Some(&1080));
     }
 
     #[test]

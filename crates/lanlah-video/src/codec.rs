@@ -144,6 +144,12 @@ pub(crate) trait Encode {
         Duration::ZERO
     }
 
+    /// How many bits every pixel of what is shown needs on average, or movement falls apart. Not
+    /// every encoder knows that.
+    fn demand(&self) -> Option<f64> {
+        None
+    }
+
     /// Whether nobody got the last picture, because it was far too large for the line. Then it
     /// wants the same one again, or a newer one.
     fn is_owing(&self) -> bool {

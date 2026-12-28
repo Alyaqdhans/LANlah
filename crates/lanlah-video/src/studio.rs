@@ -409,6 +409,8 @@ impl Worker {
             let Some(layer) = layer.as_mut().filter(|layer| layer.due <= now) else {
                 continue;
             };
+            let demand = layer.encoder.as_deref().and_then(Encode::demand);
+            layer.tailor.note_demand(now, demand);
             let recipe = layer.tailor.fit(
                 now,
                 source,
