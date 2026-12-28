@@ -4,7 +4,6 @@
 //! offers nothing, the processor can still do H.264.
 
 use std::mem::ManuallyDrop;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use windows::Win32::Foundation::SIZE;
@@ -35,7 +34,7 @@ const ANSWERS: usize = 16;
 pub(crate) struct Decoder {
     transform: IMFTransform,
     /// The adapter that decodes, unless the processor does.
-    gpu: Option<Rc<Gpu>>,
+    gpu: Option<Arc<Gpu>>,
     /// Brings pictures from there to memory.
     desk: Option<Desk>,
     layout: Layout,

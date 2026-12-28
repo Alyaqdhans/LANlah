@@ -42,13 +42,12 @@ impl Audit {
         }
     }
 
-    /// Where the bytes of a new encoder are counted. Those of the one before do not
-    /// matter any more.
-    pub(crate) fn begin(&mut self) -> Arc<AtomicU64> {
-        self.bytes = Arc::default();
+    /// The bytes of a new encoder are counted here. Those of the one before do not matter any
+    /// more.
+    pub(crate) fn begin(&mut self, bytes: Arc<AtomicU64>) {
+        self.bytes = bytes;
         self.since = None;
         self.strikes = 0;
-        Arc::clone(&self.bytes)
     }
 
     /// Says how many bits per second are allowed, once for every picture. Returns
@@ -88,7 +87,8 @@ mod tests {
 
     /// Lets an encoder work for some seconds. Returns when it had to go.
     fn work(audit: &mut Audit, start: Instant, allowed: u32, used: u64) -> Option<u32> {
-        let bytes = audit.begin();
+        let bytes = Arc::default();
+        audit.begin(Arc::clone(&bytes));
         (0..30 * 20).find_map(|picture| {
             bytes.fetch_add(used / 8 / 30, Ordering::Relaxed);
             let now = start + Duration::from_secs(1) * picture / 30;

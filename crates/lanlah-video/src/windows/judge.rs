@@ -4,7 +4,7 @@
 //! even when nothing happens in it. The graphics adapter compares two of them in
 //! a fraction of a millisecond, and nothing has to be copied for that.
 
-use std::rc::Rc;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,7 @@ const PENDING: u64 = u64::MAX;
 
 /// Compares pictures of one size.
 pub(super) struct Judge {
-    gpu: Rc<Gpu>,
+    gpu: Arc<Gpu>,
     pub(super) size: Size,
     cover: ID3D11VertexShader,
     compare: ID3D11PixelShader,
@@ -69,7 +69,7 @@ fn missing() -> VideoError {
 }
 
 impl Judge {
-    pub(super) fn new(gpu: &Rc<Gpu>, size: Size) -> Result<Self, VideoError> {
+    pub(super) fn new(gpu: &Arc<Gpu>, size: Size) -> Result<Self, VideoError> {
         let (mut cover, mut compare, mut query, mut paper) = (None, None, None, None);
         let count = D3D11_QUERY_DESC {
             Query: D3D11_QUERY_OCCLUSION,
@@ -88,7 +88,7 @@ impl Judge {
             device.CreateRenderTargetView(&texture, None, Some(&raw mut paper))?;
         }
         Ok(Self {
-            gpu: Rc::clone(gpu),
+            gpu: Arc::clone(gpu),
             size,
             cover: cover.ok_or_else(missing)?,
             compare: compare.ok_or_else(missing)?,

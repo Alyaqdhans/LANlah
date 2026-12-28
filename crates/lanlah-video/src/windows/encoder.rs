@@ -5,7 +5,6 @@
 //! moment it is done, no matter when the next one is taken.
 
 use std::mem::ManuallyDrop;
-use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -79,32 +78,65 @@ const fn moment(ticks: i64) -> u64 {
 /// Encodes with the graphics adapter that the pictures are on, or with another one if that cannot
 /// do it.
 pub(crate) struct Encoder {
-    recipe: Recipe,
-    formats: Formats,
-    outlet: Outlet,
+    plan: Plan,
     inner: Option<Inner>,
-    /// The adapter that the pictures are on. They may also be in memory.
-    home: Option<Rc<Gpu>>,
-    /// Whether an encoder that hears how coarse every picture has to be did something else.
-    is_deaf: bool,
+    /// One that is not ready yet.
+    making: Option<Making>,
     /// Whatever is not on the adapter that encodes goes here first, and through this one if it is
     /// on another adapter.
     desk: Option<Texture>,
     press: Option<Press>,
 }
 
-impl Encoder {
-    pub(crate) fn new(recipe: Recipe, formats: Formats, outlet: Outlet) -> Self {
-        Self {
-            recipe,
-            formats,
-            outlet,
-            inner: None,
-            home: None,
-            is_deaf: false,
-            desk: None,
-            press: None,
+/// Makes an encoder, and returns how it went.
+type Making = JoinHandle<Free<(Plan, Result<Inner, VideoError>)>>;
+
+/// Everything that is needed to make an encoder.
+#[derive(Clone)]
+struct Plan {
+    recipe: Recipe,
+    formats: Formats,
+    outlet: Outlet,
+    /// The adapter that the pictures are on. They may also be in memory.
+    home: Option<Arc<Gpu>>,
+    /// Whether an encoder that hears how coarse every picture has to be did something else.
+    is_deaf: bool,
+}
+
+/// The adapter that a picture is on.
+const fn home<'a>(image: &Image<'a>) -> Option<&'a Arc<Gpu>> {
+    match image {
+        Image::Texture(texture) => Some(&texture.gpu),
+        Image::Memory(_) => None,
+    }
+}
+
+impl Plan {
+    /// Whether it is for pictures that are here.
+    fn is_for(&self, home: Option<&Arc<Gpu>>) -> bool {
+        match (&self.home, home) {
+            (Some(known), Some(home)) => Arc::ptr_eq(known, home),
+            (known, home) => known.is_none() && home.is_none(),
         }
+    }
+
+    /// Makes an encoder that knows already how large pictures like this one get.
+    fn prepare(&mut self, model: Option<&Texture>, time: u64) -> Result<Inner, VideoError> {
+        let mut inner = self.start(time)?;
+        if let Some(model) = model.filter(|model| Arc::ptr_eq(&model.gpu, &inner.gpu))
+            && !inner.prepare(model)?
+        {
+            drop(inner);
+            inner = self.give_up(time)?;
+        }
+        Ok(inner)
+    }
+
+    /// The last encoder did not do what it was told, so another one decides everything itself.
+    fn give_up(&mut self, time: u64) -> Result<Inner, VideoError> {
+        tracing::debug!("an encoder does not do what it is told");
+        self.is_deaf = true;
+        self.start(time)
     }
 
     /// The first encoder that works. The first picture is taken at this time.
@@ -119,7 +151,7 @@ impl Encoder {
         // Not every adapter can encode, and some only do if they are the first one of the
         // computer. To carry pictures to another one is a lot less work than to encode them.
         for adapter in Gpu::all()? {
-            let is_home = |home: &Rc<Gpu>| home.is_same(&adapter);
+            let is_home = |home: &Arc<Gpu>| home.is_same(&adapter);
             if self.home.as_ref().is_some_and(is_home) || !self.can_encode(&adapter) {
                 continue;
             }
@@ -146,7 +178,7 @@ impl Encoder {
     }
 
     /// The encoder of an adapter, in the newest format that works.
-    fn start_on(&self, gpu: &Rc<Gpu>, time: u64) -> Result<Inner, VideoError> {
+    fn start_on(&self, gpu: &Arc<Gpu>, time: u64) -> Result<Inner, VideoError> {
         let mut problem = VideoError::Unsupported("there is no encoder".to_owned());
         for (format, is_told) in self.formats.iter().flat_map(|format| {
             // Nobody has tried out yet which steps there are in the newest format.
@@ -172,6 +204,24 @@ impl Encoder {
         }
         Err(problem)
     }
+}
+
+impl Encoder {
+    pub(crate) fn new(recipe: Recipe, formats: Formats, outlet: Outlet) -> Self {
+        Self {
+            plan: Plan {
+                recipe,
+                formats,
+                outlet,
+                home: None,
+                is_deaf: false,
+            },
+            inner: None,
+            making: None,
+            desk: None,
+            press: None,
+        }
+    }
 
     /// Gives a picture to an encoder, no matter where it is.
     fn give(
@@ -182,12 +232,12 @@ impl Encoder {
         is_start: bool,
     ) -> Result<Answer, VideoError> {
         let desk = match image {
-            Image::Texture(texture) if Rc::ptr_eq(&texture.gpu, &inner.gpu) => {
+            Image::Texture(texture) if Arc::ptr_eq(&texture.gpu, &inner.gpu) => {
                 return inner.encode(texture, time, is_start);
             }
             Image::Texture(texture) => {
                 // There is less to carry if it has the right size already.
-                let size = self.recipe.size;
+                let size = self.plan.recipe.size;
                 let press = match self.press.take() {
                     Some(press) if press.fits(texture, size) => press,
                     _ => Press::new(texture, size)?,
@@ -204,11 +254,11 @@ impl Encoder {
     }
 
     /// Brings a picture from memory to an adapter.
-    fn put(&mut self, gpu: &Rc<Gpu>, pixels: &Pixels<'_>) -> Result<Texture, VideoError> {
-        let is_right = |desk: &Texture| desk.size == pixels.size && Rc::ptr_eq(&desk.gpu, gpu);
+    fn put(&mut self, gpu: &Arc<Gpu>, pixels: &Pixels<'_>) -> Result<Texture, VideoError> {
+        let is_right = |desk: &Texture| desk.size == pixels.size && Arc::ptr_eq(&desk.gpu, gpu);
         let desk = match self.desk.take().filter(is_right) {
             Some(desk) => desk,
-            None => Texture::new(Rc::clone(gpu), pixels.size)?,
+            None => Texture::new(Arc::clone(gpu), pixels.size)?,
         };
         desk.upload(pixels);
         Ok(desk)
@@ -226,30 +276,64 @@ impl Encode for Encoder {
         Some(Maker::Adapter(Arc::clone(&gpu.name)))
     }
 
-    fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
-        let home = match image {
-            Image::Texture(texture) => Some(&texture.gpu),
+    fn is_ready(&mut self, image: Image<'_>, time: u64) -> Result<bool, VideoError> {
+        let home = home(&image);
+        if self.inner.is_some() && self.plan.is_for(home) {
+            return Ok(true);
+        }
+        if let Some(making) = self.making.take() {
+            if !making.is_finished() {
+                self.making = Some(making);
+                return Ok(false);
+            }
+            let broken = |_| VideoError::Broken("nobody has made the encoder".to_owned());
+            let Free((plan, inner)) = making.join().map_err(broken)?;
+            // Otherwise, the pictures come from somewhere else by now.
+            if plan.is_for(home) {
+                self.plan.is_deaf = plan.is_deaf;
+                self.plan.home = plan.home;
+                let inner = inner?;
+                if let Some(mut ration) = inner.ration() {
+                    ration.set_patience(self.plan.recipe.patience);
+                }
+                self.inner = Some(inner);
+                return Ok(true);
+            }
+        }
+        let mut plan = self.plan.clone();
+        plan.home = home.cloned();
+        let model = match image {
+            Image::Texture(texture) => Some(texture.clone()),
             Image::Memory(_) => None,
         };
-        let is_same = match (&self.home, home) {
-            (Some(known), Some(home)) => Rc::ptr_eq(known, home),
-            (known, home) => known.is_none() && home.is_none(),
+        let work = Free((plan, model));
+        let make = move || {
+            let work = work;
+            let Free((mut plan, model)) = work;
+            let inner = plan.prepare(model.as_ref(), time);
+            Free((plan, inner))
         };
+        let thread = thread::Builder::new().name("maker".to_owned());
+        let making = thread.spawn(make);
+        self.making = Some(making.map_err(|error| VideoError::Broken(error.to_string()))?);
+        Ok(false)
+    }
+
+    fn encode(&mut self, image: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
+        let home = home(&image);
         let mut inner = match self.inner.take() {
-            Some(inner) if is_same => inner,
+            Some(inner) if self.plan.is_for(home) => inner,
             other => {
                 drop(other);
-                self.home = home.cloned();
-                self.start(time)?
+                self.plan.home = home.cloned();
+                self.plan.start(time)?
             }
         };
         let is_start = wish != Base::Last;
         let mut answer = self.give(&mut inner, image, time, is_start)?;
         if answer == Answer::Deaf {
-            tracing::debug!("an encoder does not do what it is told");
-            self.is_deaf = true;
             drop(inner);
-            inner = self.start(time)?;
+            inner = self.plan.give_up(time)?;
             answer = self.give(&mut inner, image, time, is_start)?;
         }
         self.inner = Some(inner);
@@ -258,10 +342,10 @@ impl Encode for Encoder {
 
     fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
         // With fewer pictures, every single one gets more bits, see below.
-        let known = self.recipe;
+        let known = self.plan.recipe;
         let is_possible = recipe.size == known.size && recipe.rate <= known.rate;
         if is_possible && recipe.patience != known.patience {
-            self.recipe.patience = recipe.patience;
+            self.plan.recipe.patience = recipe.patience;
             if let Some(mut ration) = self.ration() {
                 ration.set_patience(recipe.patience);
             }
@@ -275,14 +359,14 @@ impl Encode for Encoder {
             .map(|mut ration| ration.set_budget(bits, rate))
             .is_some()
         {
-            self.recipe.bits = bits;
+            self.plan.recipe.bits = bits;
             return Ok(());
         }
         // Encoders share the bits among all pictures there could be, and that number
         // cannot be changed any more.
-        let share = self.recipe.rate as f32 / rate.max(1.0);
+        let share = self.plan.recipe.rate as f32 / rate.max(1.0);
         let bits = (f64::from(bits) * f64::from(share.max(1.0))) as u32;
-        self.recipe.bits = bits;
+        self.plan.recipe.bits = bits;
         if let Some(inner) = &self.inner {
             tuning::budget(&inner.api, bits)?;
         }
@@ -457,7 +541,7 @@ enum Answer {
 
 /// An encoder for pictures of one adapter.
 struct Inner {
-    gpu: Rc<Gpu>,
+    gpu: Arc<Gpu>,
     recipe: Recipe,
     scaler: Option<Scaler>,
     pictures: Vec<(ID3D11Texture2D, Option<ID3D11VideoProcessorOutputView>)>,
@@ -514,7 +598,7 @@ fn find(gpu: &Gpu, format: Format) -> Result<IMFTransform, VideoError> {
 
 impl Inner {
     fn new(
-        gpu: &Rc<Gpu>,
+        gpu: &Arc<Gpu>,
         recipe: Recipe,
         format: Format,
         is_told: bool,
@@ -599,7 +683,7 @@ impl Inner {
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
         }
         let mut inner = Self {
-            gpu: Rc::clone(gpu),
+            gpu: Arc::clone(gpu),
             recipe,
             scaler: None,
             pictures,
@@ -777,15 +861,8 @@ impl Inner {
         Ok(is_wanted)
     }
 
-    fn encode(
-        &mut self,
-        source: &Texture,
-        time: u64,
-        is_start: bool,
-    ) -> Result<Answer, VideoError> {
-        if !self.is_wanted(PATIENCE)? {
-            return Ok(Answer::Busy);
-        }
+    /// Brings a picture to the size and the colours that the encoder needs.
+    fn scale(&mut self, source: &Texture) -> Result<ID3D11Texture2D, VideoError> {
         let size = self.recipe.size;
         let room = size.in_blocks();
         let scaler = match self.scaler.take() {
@@ -804,7 +881,33 @@ impl Inner {
         scaler.run(source, view)?;
         self.scaler = Some(scaler);
         self.gpu.frame(texture, size, room);
-        let texture = texture.clone();
+        Ok(texture.clone())
+    }
+
+    /// Finds out how large pictures like this one get, before anybody needs one. Returns whether
+    /// the encoder does what it is told.
+    fn prepare(&mut self, source: &Texture) -> Result<bool, VideoError> {
+        if !self.is_wanted(WARM_UP)? {
+            return Ok(true);
+        }
+        let texture = self.scale(source)?;
+        self.is_fresh = false;
+        let is_fine = self.weigh(&texture)?;
+        // The place that is left is for the first real one.
+        self.shared.news().wanted += 1;
+        Ok(is_fine)
+    }
+
+    fn encode(
+        &mut self,
+        source: &Texture,
+        time: u64,
+        is_start: bool,
+    ) -> Result<Answer, VideoError> {
+        if !self.is_wanted(PATIENCE)? {
+            return Ok(Answer::Busy);
+        }
+        let texture = self.scale(source)?;
         if std::mem::take(&mut self.is_fresh) && !self.weigh(&texture)? {
             return Ok(Answer::Deaf);
         }

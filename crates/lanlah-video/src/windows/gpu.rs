@@ -1,8 +1,6 @@
 //! A graphics adapter.
 
-use std::cell::OnceCell;
-use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use windows::Win32::Foundation::{HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
@@ -32,15 +30,22 @@ pub(crate) struct Gpu {
     pub(super) device: ID3D11Device,
     pub(super) context: ID3D11DeviceContext,
     /// Lets codecs use the adapter, once they have asked for it.
-    manager: OnceCell<IMFDXGIDeviceManager>,
+    manager: OnceLock<IMFDXGIDeviceManager>,
     /// Which adapter it is.
     pub(super) luid: LUID,
     pub(super) name: Arc<str>,
 }
 
+// SAFETY: Any thread may use the device at any time. The context locks itself, which is asked for
+// before anybody gets it, and so does the manager.
+unsafe impl Send for Gpu {}
+// SAFETY: See above.
+unsafe impl Sync for Gpu {}
+
 /// A picture on a graphics adapter: four bytes for every pixel, blue first.
+#[derive(Clone)]
 pub(crate) struct Texture {
-    pub(crate) gpu: Rc<Gpu>,
+    pub(crate) gpu: Arc<Gpu>,
     pub(super) inner: ID3D11Texture2D,
     pub(crate) size: Size,
 }
@@ -55,7 +60,7 @@ impl std::fmt::Debug for Texture {
 
 impl Gpu {
     /// Gets an adapter ready.
-    pub(super) fn open(adapter: &IDXGIAdapter1) -> Result<Rc<Self>, VideoError> {
+    pub(super) fn open(adapter: &IDXGIAdapter1) -> Result<Arc<Self>, VideoError> {
         super::get_ready()?;
         let create = |flags| {
             let (mut device, mut context) = (None, None);
@@ -92,10 +97,10 @@ impl Gpu {
             let description = adapter.GetDesc1()?;
             let name = description.Description.iter().copied();
             let name: Vec<u16> = name.take_while(|unit| *unit != 0).collect();
-            Ok(Rc::new(Self {
+            Ok(Arc::new(Self {
                 device,
                 context,
-                manager: OnceCell::new(),
+                manager: OnceLock::new(),
                 luid: description.AdapterLuid,
                 name: String::from_utf16_lossy(&name).trim().into(),
             }))
@@ -124,7 +129,7 @@ impl Gpu {
     }
 
     /// The adapter that the system uses first.
-    pub(crate) fn usual() -> Result<Rc<Self>, VideoError> {
+    pub(crate) fn usual() -> Result<Arc<Self>, VideoError> {
         let missing = || VideoError::Unsupported("there is no adapter".to_owned());
         Self::open(&Self::all()?.next().ok_or_else(missing)?)
     }
@@ -222,7 +227,7 @@ impl Gpu {
 
 impl Texture {
     /// Room for a picture.
-    pub(crate) fn new(gpu: Rc<Gpu>, size: Size) -> Result<Self, VideoError> {
+    pub(crate) fn new(gpu: Arc<Gpu>, size: Size) -> Result<Self, VideoError> {
         let binding = D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0;
         let texture = gpu.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, binding)?;
         Ok(Self {
@@ -261,7 +266,7 @@ impl Texture {
 /// The only kind of texture that the processor can read. Everything that has to
 /// go to memory is put here first.
 pub(super) struct Desk {
-    gpu: Rc<Gpu>,
+    gpu: Arc<Gpu>,
     texture: ID3D11Texture2D,
     /// Rows of pixels.
     pub(super) rows: usize,
@@ -271,7 +276,7 @@ pub(super) struct Desk {
 
 impl Desk {
     /// Room for a texture like this one.
-    pub(super) fn new(gpu: &Rc<Gpu>, like: &ID3D11Texture2D) -> Result<Self, VideoError> {
+    pub(super) fn new(gpu: &Arc<Gpu>, like: &ID3D11Texture2D) -> Result<Self, VideoError> {
         let mut description = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: The pointer leads to a variable that outlives the call.
         unsafe { like.GetDesc(&raw mut description) };
@@ -286,7 +291,7 @@ impl Desk {
         let rows = description.Height as usize;
         let has_colours_apart = description.Format == DXGI_FORMAT_NV12;
         Ok(Self {
-            gpu: Rc::clone(gpu),
+            gpu: Arc::clone(gpu),
             texture,
             rows,
             all_rows: if has_colours_apart {

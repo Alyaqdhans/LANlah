@@ -132,6 +132,13 @@ pub(crate) trait Encode {
     /// really share them.
     fn set_budget(&mut self, bits: u32, rate: f32) -> Result<(), VideoError>;
 
+    /// Gets ready for pictures like this one, which is taken at that time. That can take a while,
+    /// so it happens elsewhere. Returns whether it is done. Whoever does not ask waits for it with
+    /// the first picture.
+    fn is_ready(&mut self, _image: Image<'_>, _time: u64) -> Result<bool, VideoError> {
+        Ok(true)
+    }
+
     /// How long it takes until it is used to another budget.
     fn settles(&self) -> Duration {
         Duration::ZERO

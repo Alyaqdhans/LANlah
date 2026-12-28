@@ -3,7 +3,7 @@
 //! The system hands over what the screen shows and only wakes up when it changes.
 //! Unlike the other way, there is no frame around the screen while it is shown.
 
-use std::rc::Rc;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -46,7 +46,7 @@ pub(super) struct Screen {
     pointer: Pointer,
     /// Whether the picture is another one although the screen has not changed.
     is_retouched: bool,
-    gpu: Rc<Gpu>,
+    gpu: Arc<Gpu>,
     easel: Easel,
     failures: u32,
 }
@@ -249,8 +249,8 @@ impl Source {
 }
 
 impl Picture {
-    fn new(gpu: &Rc<Gpu>, easel: &Easel, source: &Source, size: Size) -> Result<Self, VideoError> {
-        let texture = Texture::new(Rc::clone(gpu), size)?;
+    fn new(gpu: &Arc<Gpu>, easel: &Easel, source: &Source, size: Size) -> Result<Self, VideoError> {
+        let texture = Texture::new(Arc::clone(gpu), size)?;
         let lying = turn(source.size, source.rotation)
             .map(|_| {
                 let (format, binding) = (DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_SHADER_RESOURCE.0);

@@ -3,7 +3,6 @@
 //! They show the window alone, even when others are in front of it. Windows 10
 //! draws a yellow frame around it meanwhile, and only Windows 11 lets us do without.
 
-use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -81,7 +80,7 @@ pub(super) struct Feed {
     picture: Option<Picture>,
     /// When something has changed last.
     changed: Instant,
-    gpu: Rc<Gpu>,
+    gpu: Arc<Gpu>,
     /// Says when the window is closed, as long as it is kept.
     _item: GraphicsCaptureItem,
 }
@@ -94,8 +93,8 @@ struct Picture {
 }
 
 impl Picture {
-    fn new(gpu: &Rc<Gpu>, size: Size) -> Result<Self, VideoError> {
-        let texture = Texture::new(Rc::clone(gpu), size)?;
+    fn new(gpu: &Arc<Gpu>, size: Size) -> Result<Self, VideoError> {
+        let texture = Texture::new(Arc::clone(gpu), size)?;
         let judge = Judge::new(gpu, size)?;
         Ok(Self {
             view: judge.view(&texture.inner)?,
@@ -154,7 +153,7 @@ impl Feed {
     }
 
     fn start(
-        gpu: Rc<Gpu>,
+        gpu: Arc<Gpu>,
         item: GraphicsCaptureItem,
         window: Option<HWND>,
     ) -> Result<Self, VideoError> {

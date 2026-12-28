@@ -132,6 +132,8 @@ Whoever hands a show on does the same for the next one, and a computer that does
 
 **Nobody goes back and forth.** Every large picture leaves less room for the ones after it, so a shortage of half a second means nothing. Only when there is too little on average for a while, or far too little for a moment, do pictures get smaller. What did not last is tried again later and later. AV1 on the processor can build on pictures of another size, so it does not even begin anew for that: the first picture in another size takes 0.3 to 4 kB.
 
+**Nothing stands still while it changes.** Another size or another kind of picture needs another encoder. On a graphics adapter, that takes a fifth of a second to get ready, and seconds while other programs use the whole computer. So a thread of its own makes it and shows it a first picture, and the last one goes on until then ([`studio.rs`](../crates/lanlah-video/src/studio.rs)). A change takes 70 ms now, where a show stood still for 260. With all 12 threads of a computer busy, that used to be 1.5 to 1.9 seconds, and now nobody notices anything.
+
 **A new page is sharp at once.** When something entirely new is shown, an encoder has nothing to build on and far too few bits. It makes a very coarse picture and improves it bit by bit, which takes a while and more bits altogether. So [`novelty.rs`](../crates/lanlah-video/src/av1/novelty.rs) looks whether something new comes after a calm moment, and limits how coarse that may be. While somebody scrolls or plays, there is something new all the time, and nothing changes. This is what new slides, pages of text and code look like over a line with 1 Mbit/s:
 
 | | The first picture | After 0.7 seconds |

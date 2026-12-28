@@ -5,7 +5,7 @@
 //! then there are two layers, a good one and a light one. While nobody watches,
 //! nothing is captured and nothing is encoded.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -16,7 +16,7 @@ use bytes::Bytes;
 use crate::audit::Audit;
 use crate::capture::{self, Capture, Target};
 use crate::codec::{self, Base, Content, Encode, Encoded, Image, Outlet, Recipe, VideoError};
-use crate::fidelity::{Fidelity, Tailor};
+use crate::fidelity::{EncodedBy, Fidelity, Tailor};
 use crate::format::{Format, Formats};
 use crate::making::Makings;
 use crate::mood::Mood;
@@ -210,14 +210,22 @@ impl Drop for Studio {
     }
 }
 
+/// Makes an encoder. Tests have one of their own.
+type Make = fn(Recipe, Formats, bool, Outlet) -> Result<Box<dyn Encode>, VideoError>;
+
 /// Pictures for some of those who watch.
 struct Layer {
+    make: Make,
     order: Order,
     tailor: Tailor,
     recipe: Recipe,
     /// What the encoder was chosen for.
     formats: Formats,
     encoder: Option<Box<dyn Encode>>,
+    /// Whether it does not do what it should.
+    is_stubborn: bool,
+    /// The one that takes over as soon as it is ready.
+    next: Option<Successor>,
     /// When the next picture is due.
     due: Instant,
     /// What the next picture should build on.
@@ -226,6 +234,16 @@ struct Layer {
     audit: Audit,
     pace: Pace,
     purse: Purse,
+}
+
+/// An encoder that takes over from another one as soon as it is ready. That can take seconds while
+/// other programs need the whole computer, and nobody should look at a show that stands still.
+struct Successor {
+    encoder: Box<dyn Encode>,
+    recipe: Recipe,
+    formats: Formats,
+    /// Counts what it sends.
+    bytes: Arc<AtomicU64>,
 }
 
 /// The numbers of the pictures of a layer. They go on with every encoder, and also when nobody
@@ -333,29 +351,8 @@ impl Worker {
                 match (layer.as_mut(), *order) {
                     (Some(layer), Some(order)) => layer.order = order,
                     (None, Some(order)) => {
-                        *layer = Some(Layer {
-                            order,
-                            tailor: Tailor::default(),
-                            recipe: Recipe {
-                                size: Size::default(),
-                                full: Size::default(),
-                                rate: 1,
-                                bits: order.bits,
-                                most: order.bits,
-                                content: Content::default(),
-                                by: self.fidelity.encoded_by,
-                                has_spares: false,
-                                patience: Duration::ZERO,
-                            },
-                            formats: order.formats,
-                            encoder: None,
-                            due: Instant::now(),
-                            wish: Base::Nothing,
-                            trail: Arc::clone(&self.trails[*number]),
-                            audit: Audit::new(Instant::now()),
-                            pace: Pace::default(),
-                            purse: Purse::new(Instant::now(), 0.0),
-                        });
+                        let trail = Arc::clone(&self.trails[*number]);
+                        *layer = Some(Layer::new(codec::encoder, order, trail));
                     }
                     (_, None) => {
                         *layer = None;
@@ -428,7 +425,8 @@ impl Worker {
             layer.due = (layer.due + interval).max(now);
             let encoder = layer.encoder.as_deref();
             let is_owing = encoder.is_some_and(Encode::is_owing);
-            if !(is_new || is_touch || is_owing || layer.wish != Base::Last) {
+            let is_needed = is_new || is_touch || is_owing;
+            if !is_needed && layer.wish == Base::Last && layer.next.is_none() {
                 continue;
             }
             let begin = Instant::now();
@@ -440,8 +438,16 @@ impl Worker {
                 makings: &self.makings,
             };
             let result = layer
-                .adapt(recipe, has_help, desk)
-                .and_then(|()| layer.encode(image, time));
+                .adapt(recipe, has_help, (image, time), desk)
+                .and_then(|()| {
+                    // Perhaps this was only about the next encoder, which is not ready yet.
+                    let is_needed = is_needed || layer.wish != Base::Last;
+                    if is_needed {
+                        layer.encode(image, time)
+                    } else {
+                        Ok(true)
+                    }
+                });
             let maker = layer.encoder.as_ref().and_then(|encoder| encoder.maker());
             if let Some(maker) = maker {
                 self.makings.employ(number, maker, layer.recipe.bits);
@@ -452,7 +458,7 @@ impl Worker {
                 Ok(false) => self.touches = 0,
                 Err(error) if has_help && codec::needs_help(recipe, layer.formats) => {
                     tracing::warn!(%error, "the graphics adapter does not encode");
-                    layer.encoder = None;
+                    (layer.encoder, layer.next) = (None, None);
                     self.failures += 1;
                 }
                 Err(error) => return Err(error),
@@ -476,6 +482,36 @@ struct Desk<'a> {
 }
 
 impl Layer {
+    fn new(make: Make, order: Order, trail: Arc<Mutex<Trail>>) -> Self {
+        let now = Instant::now();
+        Self {
+            make,
+            order,
+            tailor: Tailor::default(),
+            recipe: Recipe {
+                size: Size::default(),
+                full: Size::default(),
+                rate: 1,
+                bits: order.bits,
+                most: order.bits,
+                content: Content::default(),
+                by: EncodedBy::default(),
+                has_spares: false,
+                patience: Duration::ZERO,
+            },
+            formats: order.formats,
+            encoder: None,
+            is_stubborn: false,
+            next: None,
+            due: now,
+            wish: Base::Nothing,
+            trail,
+            audit: Audit::new(now),
+            pace: Pace::default(),
+            purse: Purse::new(now, 0.0),
+        }
+    }
+
     /// Returns whether there was time for the picture.
     fn encode(&mut self, image: Image<'_>, time: u64) -> Result<bool, VideoError> {
         let Some(encoder) = &mut self.encoder else {
@@ -498,46 +534,118 @@ impl Layer {
         self.wish = kept.map_or(Base::Nothing, |(_, time)| Base::Kept(*time));
     }
 
-    /// Makes sure that there is an encoder for the recipe.
-    fn adapt(&mut self, recipe: Recipe, has_help: bool, desk: Desk<'_>) -> Result<(), VideoError> {
-        let Desk { layer, start, .. } = desk;
+    /// Makes sure that there is an encoder for the recipe. It gets this picture next.
+    fn adapt(
+        &mut self,
+        recipe: Recipe,
+        has_help: bool,
+        picture: (Image<'_>, u64),
+        desk: Desk<'_>,
+    ) -> Result<(), VideoError> {
         let rate = self.pace.step(Instant::now(), recipe.rate);
-        let share = recipe.bits as f32 / rate;
         // Not every encoder hears of every change.
-        let is_stubborn = self.audit.is_stubborn(Instant::now(), self.recipe.bits);
-        if is_stubborn {
-            tracing::debug!(layer, "an encoder does not listen");
+        if self.audit.is_stubborn(Instant::now(), self.recipe.bits) {
+            tracing::debug!(layer = desk.layer, "an encoder does not listen");
+            self.is_stubborn = true;
         }
         let helps = |recipe| codec::needs_help(recipe, self.formats);
         let is_right = self.formats == self.order.formats && helps(recipe) == helps(self.recipe);
-        let usable = self.encoder.as_mut().filter(|_| is_right && !is_stubborn);
-        if let Some(encoder) = usable
+        let usable = self.encoder.as_mut();
+        if let Some(encoder) = usable.filter(|_| is_right && !self.is_stubborn)
             && encoder.adapt(recipe)?
         {
             let bits = self.recipe.bits;
             self.recipe = Recipe { bits, ..recipe };
-            let share = self.purse.look(Instant::now(), share, encoder.settles());
-            let Some(share) = share else {
+            self.feed(recipe.bits, rate);
+            if !self.is_stubborn {
+                self.next = None;
                 return Ok(());
-            };
-            let bits = (share * rate) as u32;
-            match encoder.set_budget(bits, rate) {
-                Ok(()) => {
-                    self.recipe.bits = bits;
-                    return Ok(());
-                }
-                // A new encoder starts with the right number.
-                Err(error) => tracing::debug!(%error, "an encoder is stubborn"),
             }
         }
-        tracing::debug!(layer, ?recipe, "a new encoder");
-        // The old one has to say everything before the new one begins.
+        if self.is_next_ready(recipe, has_help, picture, desk)? {
+            self.change_over();
+        }
+        // Until then, the last one goes on with as many bits as there are now.
+        self.feed(recipe.bits, rate);
+        Ok(())
+    }
+
+    /// Tells the encoder how many bits there are, if it should hear of that.
+    fn feed(&mut self, bits: u32, rate: f32) {
+        let Some(encoder) = &mut self.encoder else {
+            return;
+        };
+        let share = bits as f32 / rate;
+        let share = self.purse.look(Instant::now(), share, encoder.settles());
+        let Some(share) = share else {
+            return;
+        };
+        let bits = (share * rate) as u32;
+        match encoder.set_budget(bits, rate) {
+            Ok(()) => self.recipe.bits = bits,
+            Err(error) => {
+                tracing::debug!(%error, "an encoder is stubborn");
+                self.is_stubborn = true;
+            }
+        }
+    }
+
+    /// Gets another encoder ready for a recipe and for pictures like this one. Returns whether it
+    /// is.
+    fn is_next_ready(
+        &mut self,
+        recipe: Recipe,
+        has_help: bool,
+        (image, time): (Image<'_>, u64),
+        desk: Desk<'_>,
+    ) -> Result<bool, VideoError> {
+        let formats = self.order.formats;
+        let helps = |recipe| codec::needs_help(recipe, formats);
+        let is_right = |next: &mut Successor| {
+            let is_same = next.formats == formats && helps(next.recipe) == helps(recipe);
+            is_same && next.encoder.adapt(recipe).unwrap_or(false)
+        };
+        let mut next = if let Some(next) = self.next.take_if(is_right) {
+            next
+        } else {
+            tracing::debug!(layer = desk.layer, ?recipe, "a new encoder");
+            let bytes = Arc::default();
+            let outlet = desk.outlet(Arc::clone(&self.trail), Arc::clone(&bytes));
+            Successor {
+                encoder: (self.make)(recipe, formats, has_help, outlet)?,
+                recipe,
+                formats,
+                bytes,
+            }
+        };
+        let is_ready = next.encoder.is_ready(image, time)?;
+        self.next = Some(next);
+        Ok(is_ready)
+    }
+
+    /// The next encoder takes over.
+    fn change_over(&mut self) {
+        let Some(next) = self.next.take() else {
+            return;
+        };
+        // The last one has to say everything before that.
         self.encoder = None;
-        self.formats = self.order.formats;
-        let (trail, report) = (Arc::clone(&self.trail), Arc::clone(desk.report));
-        let makings = desk.makings.clone();
-        let bytes = self.audit.begin();
-        let outlet: Outlet = Arc::new(move |encoded| {
+        self.audit.begin(next.bytes);
+        self.is_stubborn = false;
+        (self.recipe, self.formats) = (next.recipe, next.formats);
+        let share = next.recipe.bits as f32 / next.recipe.rate.max(1) as f32;
+        self.purse = Purse::new(Instant::now(), share);
+        self.wish = Base::Nothing;
+        self.encoder = Some(next.encoder);
+    }
+}
+
+impl Desk<'_> {
+    /// Where an encoder puts its pictures. All of their bytes are counted.
+    fn outlet(self, trail: Arc<Mutex<Trail>>, bytes: Arc<AtomicU64>) -> Outlet {
+        let Desk { layer, start, .. } = self;
+        let (report, makings) = (Arc::clone(self.report), self.makings.clone());
+        Arc::new(move |encoded| {
             let mut trail = trail.lock().unwrap_or_else(PoisonError::into_inner);
             let (number, base, kept) = trail.follow(&encoded);
             drop(trail);
@@ -566,13 +674,7 @@ impl Layer {
                 format,
                 data,
             }));
-        });
-        self.recipe = recipe;
-        let share = recipe.bits as f32 / recipe.rate.max(1) as f32;
-        self.purse = Purse::new(Instant::now(), share);
-        self.wish = Base::Nothing;
-        self.encoder = Some(codec::encoder(recipe, self.formats, has_help, outlet)?);
-        Ok(())
+        })
     }
 }
 
@@ -632,6 +734,123 @@ mod tests {
         assert!(seconds[7] * 8 < 2_000_000, "{seconds:?}");
         // Slow computers do not get far with this storm.
         assert!(seconds[1] > 2 * seconds[7], "{seconds:?}");
+    }
+
+    /// An encoder that needs as many pictures to get ready as its own have hundreds of lines.
+    struct Slow {
+        recipe: Recipe,
+        waits: u32,
+        outlet: Outlet,
+    }
+
+    impl Encode for Slow {
+        fn is_ready(&mut self, _image: Image<'_>, _time: u64) -> Result<bool, VideoError> {
+            self.waits = self.waits.saturating_sub(1);
+            Ok(self.waits == 0)
+        }
+
+        fn encode(&mut self, _: Image<'_>, time: u64, wish: Base) -> Result<bool, VideoError> {
+            assert_eq!(self.waits, 0, "nobody has waited for it");
+            (self.outlet)(Encoded {
+                format: Format::Av1,
+                data: Bytes::from_static(b"picture"),
+                base: wish,
+                is_spare: false,
+                kept: [None; codec::KEPT],
+                time,
+                size: self.recipe.size,
+            });
+            Ok(true)
+        }
+
+        fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
+            Ok(recipe.size == self.recipe.size)
+        }
+
+        fn set_budget(&mut self, _bits: u32, _rate: f32) -> Result<(), VideoError> {
+            Ok(())
+        }
+
+        fn maker(&self) -> Option<crate::making::Maker> {
+            None
+        }
+    }
+
+    #[test]
+    fn nothing_stands_still_until_the_next_encoder_is_ready() {
+        let make: Make = |recipe, _formats, _has_help, outlet| {
+            let waits = recipe.size.height / 100;
+            Ok(Box::new(Slow {
+                recipe,
+                waits,
+                outlet,
+            }))
+        };
+        let order = Order {
+            bits: 1_000_000,
+            room: Size::new(9999, 9999),
+            formats: Formats::default().with(Format::Av1),
+            has_spares: false,
+            patience: Duration::ZERO,
+        };
+        let mut layer = Layer::new(make, order, Arc::default());
+        let (sender, shots) = mpsc::channel();
+        let sender = Mutex::new(sender);
+        let report: Report = Arc::new(move |event| {
+            if let StudioEvent::Shot(shot) = event {
+                sender.lock().unwrap().send(shot).unwrap();
+            }
+        });
+        let makings = Makings::default();
+        let desk = Desk {
+            layer: 0,
+            start: Instant::now(),
+            report: &report,
+            makings: &makings,
+        };
+        let size = Size::new(2, 2);
+        let picture = Image::Memory(crate::picture::Pixels {
+            size,
+            stride: 8,
+            data: &[0; 16],
+        });
+        let mut time = 0;
+        // Takes so many pictures with so many lines. Returns the heights of those that come out,
+        // and whether they build on nothing.
+        let mut run = |height, count| -> Vec<(u32, bool)> {
+            for _ in 0..count {
+                time += 33_333;
+                let size = Size::new(height * 2, height);
+                let recipe = Recipe {
+                    size,
+                    ..layer.recipe
+                };
+                layer.adapt(recipe, false, (picture, time), desk).unwrap();
+                layer.encode(picture, time).unwrap();
+            }
+            let shots = shots.try_iter();
+            shots
+                .map(|shot| (shot.size.height, shot.base.is_none()))
+                .collect()
+        };
+        // There is nothing before the first one is ready.
+        assert_eq!(run(300, 4), [(300, true), (300, false)]);
+        // The last one goes on for as long as the next one needs.
+        let expected = [
+            (300, false),
+            (300, false),
+            (300, false),
+            (400, true),
+            (400, false),
+        ];
+        assert_eq!(run(400, 5), expected);
+        // Nobody needs the next one any more, and another one has to begin from the start.
+        assert_eq!(run(500, 3), [(400, false); 3]);
+        assert_eq!(run(400, 2), [(400, false); 2]);
+        assert_eq!(run(500, 4), [(400, false); 4]);
+        assert_eq!(run(500, 2), [(500, true), (500, false)]);
+        // The numbers go on.
+        assert_eq!(layer.trail.lock().unwrap().next, 2 + 5 + 3 + 2 + 4 + 2);
     }
 
     #[test]
