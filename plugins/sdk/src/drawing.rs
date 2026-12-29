@@ -4,8 +4,8 @@ use crate::bindings::lanlah::plugin::parts::{
     Bar, Board, Button, Choice, Field, Part, Picture, Square, Switch, Table, Text, Tick, Tone, View,
 };
 
-/// What a plugin shows, part by part. LANlah draws it, so it looks like everything else, in both
-/// directions, light and dark.
+/// What a plugin shows, part by part. LANlah draws it, so that it looks like everything else in both
+/// text directions, light and dark.
 ///
 /// ```
 /// use lanlah_plugin::Drawing;
@@ -19,18 +19,18 @@ use crate::bindings::lanlah::plugin::parts::{
 #[derive(Debug, Default)]
 pub struct Drawing {
     parts: Vec<Part>,
-    /// What stands below each other at the moment, by the number of the part.
+    /// The parts that are below each other right now, by their number.
     places: Vec<u32>,
 }
 
 impl Drawing {
-    /// Nothing yet.
+    /// An empty drawing.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Any part, if there is no shorter way for it.
+    /// Adds any part, for the ones without a shorter method.
     #[must_use]
     pub fn part(mut self, part: Part) -> Self {
         self.places.push(self.parts.len() as u32);
@@ -38,51 +38,51 @@ impl Drawing {
         self
     }
 
-    /// A title.
+    /// A heading.
     #[must_use]
     pub fn heading(self, text: impl Into<String>) -> Self {
         self.part(Part::Heading(text.into()))
     }
 
-    /// Words, said in a certain way.
+    /// A text with a certain tone.
     #[must_use]
     pub fn say(self, tone: Tone, text: impl Into<String>) -> Self {
         let text = text.into();
         self.part(Part::Text(Text { text, tone }))
     }
 
-    /// Words.
+    /// A text.
     #[must_use]
     pub fn text(self, text: impl Into<String>) -> Self {
         self.say(Tone::Plain, text)
     }
 
-    /// Words in passing, for instance an explanation.
+    /// A less important text, for example an explanation.
     #[must_use]
     pub fn quiet(self, text: impl Into<String>) -> Self {
         self.say(Tone::Quiet, text)
     }
 
-    /// Words with the same Markdown as in messages.
+    /// A text with the same Markdown as in messages.
     #[must_use]
     pub fn markdown(self, text: impl Into<String>) -> Self {
         self.part(Part::Markdown(text.into()))
     }
 
-    /// Something to press. Its name comes back in [`act`](crate::Plugin::act), or in
-    /// [`press`](crate::Plugin::press) if it stands on a card.
+    /// A button. [`act`](crate::Plugin::act) gets its name, or [`press`](crate::Plugin::press) if
+    /// it's on a card.
     #[must_use]
     pub fn button(self, name: impl Into<String>, label: impl Into<String>) -> Self {
         self.any_button(name.into(), label.into(), false, true)
     }
 
-    /// The one thing to do next. There is only one of them.
+    /// The main button, for the next step. There can only be one.
     #[must_use]
     pub fn main_button(self, name: impl Into<String>, label: impl Into<String>) -> Self {
         self.any_button(name.into(), label.into(), true, true)
     }
 
-    /// Something that could be pressed, but not now.
+    /// A button that can't be pressed right now.
     #[must_use]
     pub fn idle_button(self, label: impl Into<String>) -> Self {
         self.any_button("idle".to_owned(), label.into(), false, false)
@@ -97,7 +97,7 @@ impl Drawing {
         }))
     }
 
-    /// A line to write on. What was written comes back once the user is done.
+    /// A text field. `act` gets the text once the user is done.
     #[must_use]
     pub fn field(
         self,
@@ -113,7 +113,7 @@ impl Drawing {
         }))
     }
 
-    /// A line for something that nobody else should be able to read, such as a key.
+    /// A text field that hides its content, for example for a password.
     #[must_use]
     pub fn secret(self, name: impl Into<String>, label: impl Into<String>) -> Self {
         self.part(Part::Field(Field {
@@ -124,7 +124,7 @@ impl Drawing {
         }))
     }
 
-    /// Something that is on or off. What comes back is `true` or `false`.
+    /// A switch. `act` gets `true` or `false`.
     #[must_use]
     pub fn switch(
         self,
@@ -141,7 +141,7 @@ impl Drawing {
         }))
     }
 
-    /// One out of several: what comes back, and what it is called.
+    /// One of several options. Each has the word that `act` gets, and its label.
     #[must_use]
     pub fn choice<A: Into<String>, B: Into<String>>(
         self,
@@ -159,7 +159,7 @@ impl Drawing {
         }))
     }
 
-    /// Something to tick, and who has done so.
+    /// A checkbox, and the people who have ticked it.
     #[must_use]
     pub fn tick(
         self,
@@ -176,14 +176,14 @@ impl Drawing {
         }))
     }
 
-    /// How far something is, from 0 to 1.
+    /// A progress bar, from 0 to 1.
     #[must_use]
     pub fn bar(self, label: impl Into<String>, share: f32) -> Self {
         let label = label.into();
         self.part(Part::Bar(Bar { label, share }))
     }
 
-    /// Squares next to each other. What comes back is the number of a square.
+    /// Squares next to each other. `press` gets the number of the square, starting at 0.
     #[must_use]
     pub fn board(self, name: impl Into<String>, columns: u32, squares: Vec<Square>) -> Self {
         let name = name.into();
@@ -194,32 +194,32 @@ impl Drawing {
         }))
     }
 
-    /// Rows of words below a head.
+    /// Rows of text with a header.
     #[must_use]
     pub fn table(self, head: Vec<String>, rows: Vec<Vec<String>>) -> Self {
         self.part(Part::Table(Table { head, rows }))
     }
 
-    /// A picture as PNG, JPEG, WebP, AVIF or JPEG XL, and what it shows.
+    /// A picture as PNG, JPEG, WebP, AVIF or JPEG XL, with a description.
     #[must_use]
     pub fn picture(self, data: Vec<u8>, about: impl Into<String>) -> Self {
         let about = about.into();
         self.part(Part::Picture(Picture { data, about }))
     }
 
-    /// Somebody, with what the user calls them.
+    /// A person, under the name the user knows them by.
     #[must_use]
     pub fn person(self, id: impl Into<String>) -> Self {
         self.part(Part::Person(id.into()))
     }
 
-    /// Several of them.
+    /// Several people.
     #[must_use]
     pub fn people(self, ids: Vec<String>) -> Self {
         self.part(Part::People(ids))
     }
 
-    /// Some more room.
+    /// Some extra space.
     #[must_use]
     pub fn gap(self) -> Self {
         self.part(Part::Gap)
@@ -231,7 +231,7 @@ impl Drawing {
         self.group(inside, Part::Row)
     }
 
-    /// Parts below each other, for instance as one side of a row.
+    /// Parts below each other, for example as one side of a row.
     #[must_use]
     pub fn column(self, inside: impl FnOnce(Self) -> Self) -> Self {
         self.group(inside, Part::Column)
@@ -244,7 +244,7 @@ impl Drawing {
         drawing.part(kind(inside))
     }
 
-    /// Draws something for each of these.
+    /// Draws something for each item.
     #[must_use]
     pub fn each<T>(
         self,
@@ -254,7 +254,7 @@ impl Drawing {
         all.into_iter().fold(self, draw)
     }
 
-    /// Draws something only if that is so.
+    /// Only draws something if a condition is true.
     #[must_use]
     pub fn when(self, is_so: bool, draw: impl FnOnce(Self) -> Self) -> Self {
         if is_so { draw(self) } else { self }

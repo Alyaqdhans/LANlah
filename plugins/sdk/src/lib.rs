@@ -1,6 +1,6 @@
 //! Write plugins for [LANlah](https://alyaqdhans.github.io/LANlah/) in Rust.
 //!
-//! A plugin is something that implements [`Plugin`], and [`export!`] hands it over:
+//! Implement [`Plugin`] for a type of your own, and pass it to [`export!`]:
 //!
 //! ```no_run
 //! use lanlah_plugin::*;
@@ -23,11 +23,11 @@
 //! export!(Dice);
 //! ```
 //!
-//! What it can ask for is in modules of their own, such as [`messages`] and [`window`]. Nearly
-//! all of it needs something that stands in `plugin.toml` and that the user has to allow. If they
-//! have not, the answer is [`Fault::NotAllowed`], and a plugin should go on without it.
+//! Everything you can call is in a module, such as [`messages`] and [`window`]. Nearly all of it
+//! needs a permission, which has to be listed in `plugin.toml` and allowed by the user. Without it,
+//! calls return [`Fault::NotAllowed`], and a good plugin keeps working anyway.
 //!
-//! It is built for `wasm32-wasip2`:
+//! Plugins are built for `wasm32-wasip2`:
 //!
 //! ```sh
 //! rustup target add wasm32-wasip2
@@ -39,8 +39,7 @@ mod drawing;
 
 use std::hash::{BuildHasher, RandomState};
 
-/// What the interface consists of, exactly as it is described in WIT. The rest of this crate
-/// makes it easier to use.
+/// The interface exactly as it's described in WIT. The rest of this crate makes it easier to use.
 #[allow(missing_docs, reason = "the description in WIT is the documentation")]
 pub mod bindings {
     wit_bindgen::generate!({
@@ -64,30 +63,29 @@ pub use drawing::Drawing;
 #[doc(hidden)]
 pub use bridge::{Bridge, Place};
 
-/// Something that adds to LANlah. Only [`start`](Self::start) is needed, everything else has an
-/// answer already.
+/// A plugin. Only [`start`](Self::start) is required, everything else has a default.
 ///
-/// All of it happens one after the other. Whatever takes longer than two seconds is ended by
-/// LANlah, and a start may take ten.
+/// LANlah makes one call at a time. It stops the plugin if a call takes longer than two seconds, or
+/// if the start takes longer than ten.
 pub trait Plugin: Sized + 'static {
-    /// Everything begins with this: when the user adds the plugin, and at every start of LANlah.
+    /// Runs first, when the user adds the plugin and every time LANlah starts.
     ///
     /// # Errors
     ///
-    /// The plugin does not run then, and the user sees why.
+    /// If this fails, the plugin doesn't run, and the user sees why.
     fn start() -> Result<Self, String>;
 
-    /// Something has happened. Which events there are stands behind `hears` in `plugin.toml`.
+    /// Something has happened. You get the events listed in `hears` in `plugin.toml`.
     fn hear(&mut self, event: Event) {
         let _ = event;
     }
 
-    /// The user has pressed a button or a key, or has written a command.
+    /// The user has pressed a button or a shortcut, or used a command.
     fn act(&mut self, deed: Deed) {
         let _ = deed;
     }
 
-    /// Draws a panel, or the page in the settings.
+    /// Draws a panel or the page in the settings.
     fn draw(&mut self, name: &str) -> Drawing {
         let _ = name;
         Drawing::new()
@@ -99,8 +97,8 @@ pub trait Plugin: Sized + 'static {
         Drawing::new()
     }
 
-    /// The user has pressed something on a card. What comes back is a step, which everybody gets
-    /// to know. Nothing, if that would make no sense.
+    /// The user has pressed something on a card. Returns a step, which LANlah sends to everyone, or
+    /// `None` if it would make no sense.
     fn press(&mut self, card: &Dealt, name: &str, value: Option<&str>) -> Option<Vec<u8>> {
         let _ = (card, name, value);
         None
@@ -112,36 +110,36 @@ pub trait Plugin: Sized + 'static {
         Verdict::Pass
     }
 
-    /// Something is about to be shown for the first time. What comes back is shown instead.
+    /// A message is about to be shown for the first time. Returns the text to show instead.
     fn before_showing(&mut self, message: &Shown) -> Option<String> {
         let _ = message;
         None
     }
 
-    /// Prepares a model that removes noise. Nothing if there is none with this name.
+    /// Creates a noise removal model, or returns `None` if there's none with this name.
     fn noise(model: &str) -> Option<Box<dyn Sound>> {
         let _ = model;
         None
     }
 
-    /// Prepares an effect for the voice of the user. Nothing if there is none with this name.
+    /// Creates a voice effect, or returns `None` if there's none with this name.
     fn effect(name: &str) -> Option<Box<dyn Sound>> {
         let _ = name;
         None
     }
 }
 
-/// Something that works on a voice.
+/// Processes a voice.
 ///
-/// This has nothing to do with the plugin that runs next to it, except that it can read what that
-/// one has put into [`keep`] while it is made. See [`voice::renew`].
+/// This runs separately from the rest of the plugin. It can only read what's in [`keep`], and only
+/// while it's being created. See [`voice::renew`].
 pub trait Sound {
-    /// Works on 480 samples, which are 10 ms. This happens a hundred times a second while
-    /// somebody talks, so it has to be done in less than 4 ms.
+    /// Processes 480 samples, which is 10 ms of sound. This happens a hundred times a second while
+    /// the user is talking, so it has to take less than 4 ms.
     fn run(&mut self, block: &mut [f32]);
 }
 
-/// Says something in the language of the user, or in English if nobody has translated it.
+/// A text in the user's language, or in English if there's no translation.
 ///
 /// ```no_run
 /// let title = lanlah_plugin::say(&[("en", "Dice"), ("ar", "نرد")]);
@@ -166,14 +164,14 @@ pub fn random(below: u32) -> u32 {
     (number % u64::from(below.max(1))) as u32
 }
 
-/// Shows a short note if something did not work.
+/// Shows the user a short note if something didn't work.
 pub fn complain<T>(result: Result<T, Fault>) -> Option<T> {
     result
         .inspect_err(|fault| window::say(&fault.explain(), window::Tone::Bad))
         .ok()
 }
 
-/// Hands a [`Plugin`] over to LANlah.
+/// Makes a [`Plugin`] available to LANlah.
 #[macro_export]
 macro_rules! export {
     ($plugin:ty) => {
@@ -202,7 +200,7 @@ macro_rules! export {
     };
 }
 
-/// Writes something down that only helps while the plugin is made.
+/// Writes a debug message to the log.
 #[macro_export]
 macro_rules! debug {
     ($($words:tt)+) => {
@@ -210,7 +208,7 @@ macro_rules! debug {
     };
 }
 
-/// Writes something down that the user can read in the details of the plugin.
+/// Writes something to the log, which the user can read in the details of the plugin.
 #[macro_export]
 macro_rules! info {
     ($($words:tt)+) => {
@@ -218,7 +216,7 @@ macro_rules! info {
     };
 }
 
-/// Writes down that something is not as it should be.
+/// Writes a warning to the log.
 #[macro_export]
 macro_rules! warning {
     ($($words:tt)+) => {
@@ -226,7 +224,7 @@ macro_rules! warning {
     };
 }
 
-/// Writes down that something did not work.
+/// Writes an error to the log.
 #[macro_export]
 macro_rules! error {
     ($($words:tt)+) => {
@@ -235,7 +233,7 @@ macro_rules! error {
 }
 
 impl Deed {
-    /// The conversation in which the user has pressed something, or which was open then.
+    /// The conversation this happened in, or the one that was open.
     #[must_use]
     pub fn chat(&self) -> Option<&str> {
         match &self.spot {
@@ -244,7 +242,7 @@ impl Deed {
         }
     }
 
-    /// The message on which the user has pressed something.
+    /// The message whose menu the user has used.
     #[must_use]
     pub fn message(&self) -> Option<&str> {
         match &self.spot {
@@ -253,7 +251,7 @@ impl Deed {
         }
     }
 
-    /// What was written behind a command, or chosen or written in a part.
+    /// What was typed after a command, or typed or chosen in a part.
     #[must_use]
     pub fn value(&self) -> &str {
         self.value.as_deref().unwrap_or_default().trim()
@@ -261,7 +259,7 @@ impl Deed {
 }
 
 impl Fault {
-    /// Says it in a way that can be shown to the user.
+    /// Explains the problem in a way you can show to the user.
     #[must_use]
     pub fn explain(&self) -> String {
         match self {
