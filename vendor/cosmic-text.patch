@@ -1,0 +1,72 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -13,7 +13,7 @@
+ edition = "2021"
+ rust-version = "1.80"
+ name = "cosmic-text"
+-version = "0.15.0"
++version = "0.15.0+lanlah"
+ authors = ["Jeremy Soller <jeremy@system76.com>"]
+ build = false
+ autolib = false
+@@ -70,32 +70,6 @@
+ [lib]
+ name = "cosmic_text"
+ path = "src/lib.rs"
+-
+-[[test]]
+-name = "editor_modified_state"
+-path = "tests/editor_modified_state.rs"
+-
+-[[test]]
+-name = "shaping_and_rendering"
+-path = "tests/shaping_and_rendering.rs"
+-
+-[[test]]
+-name = "wrap_stability"
+-path = "tests/wrap_stability.rs"
+-
+-[[test]]
+-name = "wrap_word_fallback"
+-path = "tests/wrap_word_fallback.rs"
+-
+-[[bench]]
+-name = "layout"
+-path = "benches/layout.rs"
+-harness = false
+-
+-[[bench]]
+-name = "text_shaping_benchmarks"
+-path = "benches/text_shaping_benchmarks.rs"
+-harness = false
+ 
+ [dependencies.bitflags]
+ version = "2.4.1"
+--- a/src/shape.rs
++++ b/src/shape.rs
+@@ -1351,6 +1351,12 @@
+                                     );
+                                 }
+ 
++                                visual_lines.push(current_visual_line);
++                                current_visual_line = cached_visual_lines.pop().unwrap_or_default();
++                                number_of_blanks = 0;
++                            } else if !current_visual_line.ranges.is_empty() {
++                                // LANlah: The first word of a span does not fit next to the spans
++                                // before it, for instance because the direction changes here.
+                                 visual_lines.push(current_visual_line);
+                                 current_visual_line = cached_visual_lines.pop().unwrap_or_default();
+                                 number_of_blanks = 0;
+@@ -1475,6 +1481,12 @@
+                                 visual_lines.push(current_visual_line);
+                                 current_visual_line = cached_visual_lines.pop().unwrap_or_default();
+                                 number_of_blanks = 0;
++                            } else if !current_visual_line.ranges.is_empty() {
++                                // LANlah: The first word of a span does not fit next to the spans
++                                // before it, for instance because the direction changes here.
++                                visual_lines.push(current_visual_line);
++                                current_visual_line = cached_visual_lines.pop().unwrap_or_default();
++                                number_of_blanks = 0;
+                             }
+ 
+                             if word.blank {

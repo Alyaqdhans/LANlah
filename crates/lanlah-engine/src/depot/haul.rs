@@ -363,11 +363,14 @@ impl Haul {
         let hash = self.job.kind.hash;
         let end = match self.prepare().await {
             Ok(stock) => {
-                // The actor may be gone already.
-                drop(
-                    self.reports
-                        .send(Report::Receiving(hash, Arc::clone(&stock))),
-                );
+                // Whatever happens from now on, it is known that this is what lies there. Nothing
+                // has come yet that would have to be on the disk first.
+                let begun = written(stock.bookmark(false));
+                let receiving = Report::Receiving(hash, Arc::clone(&stock));
+                for report in [receiving, Report::Bookmark(hash, begun)] {
+                    // The actor may be gone already.
+                    drop(self.reports.send(report));
+                }
                 let stop = loop {
                     let writing = Arc::new(Semaphore::new(WRITING as usize));
                     let stop = self.work(&stock, &writing).await;

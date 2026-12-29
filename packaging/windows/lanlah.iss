@@ -59,23 +59,23 @@ Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 [CustomMessages]
 en.Networks=Networks:
 ar.Networks=الشبكات:
-en.Firewall=Let people on your networks connect to you (opens the Windows firewall for LANlah)
-ar.Firewall=السماح لمن على شبكاتك بالاتصال بك (يفتح جدار حماية Windows لبرنامج LANlah)
+en.Firewall=Let people on your network connect to you (allows LANlah in Windows Firewall)
+ar.Firewall=السماح للموجودين على شبكتك بالاتصال بك (يسمح لبرنامج LANlah في جدار حماية Windows)
 
-en.Terminal=Terminals:
-ar.Terminal=الطرفيات:
-en.Path=Let terminals find the command lanlah (adds its folder to PATH)
-ar.Path=السماح للطرفيات بالعثور على الأمر lanlah (يضيف مجلده إلى PATH)
-en.Plugin=Plugin for LANlah
+en.Terminal=Command line:
+ar.Terminal=سطر الأوامر:
+en.Path=Make the lanlah command available in terminals (adds its folder to PATH)
+ar.Path=إتاحة الأمر lanlah في سطر الأوامر (يضيف مجلده إلى PATH)
+en.Plugin=LANlah plugin
 ar.Plugin=إضافة لبرنامج LANlah
 
-en.Msi=LANlah was installed with the MSI package. Update it with that, or uninstall it first. Your messages stay.
-ar.Msi=ثُبّت LANlah بحزمة MSI. حدّثه بها، أو أزله أولًا. ستبقى رسائلك.
+en.Msi=LANlah was installed with the MSI package. Use the new MSI package to update it, or uninstall LANlah first. Your messages stay either way.
+ar.Msi=سبق تثبيت LANlah بحزمة MSI. استخدم حزمة MSI الجديدة لتحديثه، أو أزله أولًا. وفي الحالتين تبقى رسائلك.
 
-en.RemoveData=Should your ID, your messages, your settings and small files go as well?%n%nNobody can bring them back. If you may come back one day, choose No. What you have downloaded stays in any case.
-ar.RemoveData=هل تريد أيضًا إزالة معرّفك ورسائلك وإعداداتك والملفات الصغيرة؟%n%nلا يستطيع أحد استعادتها. إن كنت قد تعود يومًا فاختر «لا». ويبقى ما نزّلته في كل الأحوال.
-en.NotRemoved=Not everything could be removed. What is left is in this folder:%n%n%1
-ar.NotRemoved=لم يُزَل كل شيء. ما بقي موجود في هذا المجلد:%n%n%1
+en.RemoveData=Do you also want to delete your ID, messages, settings and small files?%n%nThis can't be undone. If you might come back one day, choose No. The files you've downloaded stay either way.
+ar.RemoveData=هل تريد أيضًا حذف معرّفك ورسائلك وإعداداتك والملفات الصغيرة؟%n%nلا يمكن التراجع عن ذلك. إن كنت تفكر في العودة يومًا فاختر «لا». وتبقى الملفات التي نزّلتها في الحالتين.
+en.NotRemoved=Some files couldn't be deleted. They're still in this folder:%n%n%1
+ar.NotRemoved=تعذّر حذف بعض الملفات. ما زالت في هذا المجلد:%n%n%1
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -204,12 +204,30 @@ begin
     Result := MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
+// Windows notes down where the shortcuts of programs lead to, also when one is removed.
+procedure ForgetShortcuts;
+var
+  Key, Text: String;
+  Names: TArrayOfString;
+  Place: Integer;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\UFH\SHC';
+  if not RegGetValueNames(HKEY_CURRENT_USER, Key, Names) then
+    exit;
+  for Place := 0 to GetArrayLength(Names) - 1 do
+    if RegQueryMultiStringValue(HKEY_CURRENT_USER, Key, Names[Place], Text) and
+       (Pos(Lowercase(ExpandConstant('{app}\lanlah.exe')), Lowercase(Text)) > 0) then
+      RegDeleteValue(HKEY_CURRENT_USER, Key, Names[Place]);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   FileName, Folder, Option: String;
   Leaves: Boolean;
   Tries, Code: Integer;
 begin
+  if Step = usPostUninstall then
+    ForgetShortcuts;
   if Step <> usUninstall then
     exit;
   FileName := ExpandConstant('{app}\lanlah.exe');

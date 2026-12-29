@@ -373,7 +373,7 @@ line = "#74c3c0"
 
 **Fonts** are `.ttf` or `.otf` files, one for each weight. `[[fonts]]` lists them: `text` for everything people read, `display` for names and titles, and `code`. Letters that a font doesn't have come from LANlah's own fonts, so Arabic stays readable with a font that only has Latin letters. Please check the licence of a font before you share it.
 
-**Sounds** are a folder with any of `join.wav`, `leave.wav`, `mute.wav`, `unmute.wav`, `deafen.wav`, `undeafen.wav`, `ring.wav`, `wait.wav` and `end.wav`, up to ten seconds each.
+**Sounds** are a folder with any of `join.wav`, `leave.wav`, `mute.wav`, `unmute.wav`, `deafen.wav`, `undeafen.wav`, `ring.wav`, `wait.wav` and `end.wav`, up to ten seconds each. Since 0.9, there can also be `quiet.wav` and `noisy.wav` for when noise removal goes on and off, and `share.wav` and `unshare.wav` for screen sharing. LANlah plays its own sounds for all that are missing.
 
 **A language** is one file with every text in LANlah. This command creates it, with the English text above each line:
 
@@ -449,7 +449,7 @@ Every plugin runs in [Wasmtime](https://wasmtime.dev), in its own thread. If it 
 
 ## API for other programs
 
-Other programs on the same computer can use the same calls as plugins: scripts, bots, or a macro keypad. The user turns this on in **Settings → Plugins → Let programs on this computer ask**, and has to approve every program once.
+Other programs on the same computer can use the same calls as plugins: scripts, bots, or a macro keypad. The user turns this on in **Settings → Plugins → Allow other programs to use LANlah**, and has to approve every program once.
 
 The easiest way is the command line, which you can start from any language:
 

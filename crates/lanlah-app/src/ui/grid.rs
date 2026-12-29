@@ -10,7 +10,7 @@ use iced::{Color, Event, Length, Pixels, Point, Rectangle, Size, Theme, alignmen
 use super::i18n::isolate;
 use super::theme::{SANS, size};
 use super::wire::THIN;
-use super::{Element, Ui};
+use super::{Element, Ui, meant};
 use crate::render::Renderer;
 
 /// Columns and rows, without the head, that can be picked.
@@ -114,9 +114,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Grid<'_, Message> {
                     shell.capture_event();
                 }
             }
-            Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => {
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key, modified_key, ..
+            }) => {
                 let (columns, rows) = picked;
-                match key {
+                match meant(key, modified_key) {
                     Key::Named(Named::ArrowRight) if !self.rtl => *columns += 1,
                     Key::Named(Named::ArrowLeft) if self.rtl => *columns += 1,
                     Key::Named(Named::ArrowLeft | Named::ArrowRight) => *columns -= 1,

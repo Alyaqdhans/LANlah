@@ -1,54 +1,54 @@
 /// What LANlah offers to plugins, and to other programs on the same computer.
 ///
 /// A plugin is a WebAssembly component that imports some of these interfaces and exports others.
-/// Whoever writes one includes one of the worlds in `worlds.wit`. The same calls are there for
-/// other programs as JSON-RPC, see `docs/plugins.md` in the repository.
+/// To write one, include one of the worlds in `worlds.wit`. Other programs can use the same calls
+/// over JSON-RPC, see `docs/plugins.md` in the repository.
 ///
-/// Nearly everything needs something that the user has to allow. A plugin says in its
-/// `plugin.toml` what that is, and a call that is not allowed answers `not-allowed`.
+/// Nearly everything needs a permission from the user. A plugin lists the ones it needs in its
+/// `plugin.toml`, and a call without permission returns `not-allowed`.
 package lanlah:plugin@0.8.0;
 
-/// What appears everywhere.
+/// Types that are used everywhere.
 interface types {
-    /// Somebody, by an identifier that never changes.
+    /// The ID of a person, which never changes.
     type person = string;
-    /// A conversation, by an identifier that never changes.
+    /// The ID of a conversation, which never changes.
     type chat = string;
-    /// A message, by an identifier that never changes.
+    /// The ID of a message, which never changes.
     type message = string;
     /// A point in time, in milliseconds since 1970.
     type time = u64;
 
     /// Why something did not work.
     variant fault {
-        /// The user has not allowed that. Contains the name of what is needed.
+        /// The user hasn't allowed this. Contains the name of the permission.
         not-allowed(string),
-        /// There is nobody or nothing like that.
+        /// There's no such person, conversation or thing.
         unknown,
-        /// It cannot be asked for like that. Contains why, in English.
+        /// The arguments are wrong. Contains the reason, in English.
         wrong(string),
-        /// It was fine to ask, but it did not work. Contains why, in English.
+        /// The call was fine, but it didn't work. Contains the reason, in English.
         failed(string),
     }
 }
 
-/// Who there is. Needs `people`.
+/// The people the user knows. Needs `people`.
 interface people {
     use types.{fault, person, time};
 
-    /// Whether somebody can be reached.
+    /// Whether a person can be reached.
     enum presence {
         online,
         idle,
         busy,
-        /// They are not connected, or do not want anybody to know.
+        /// Not connected, or hiding it.
         offline,
     }
 
-    /// Somebody that the user knows.
+    /// A person the user knows.
     record someone {
         id: person,
-        /// What the user calls them.
+        /// The name the user knows them by.
         name: string,
         /// What they say about themselves.
         about: string,
@@ -60,24 +60,24 @@ interface people {
 
     /// The user.
     me: func() -> result<someone, fault>;
-    /// Everybody whom the user has ever met.
+    /// Everyone the user has ever met.
     all: func() -> result<list<someone>, fault>;
     get: func(id: person) -> result<someone, fault>;
-    /// Says whether the user wants to be disturbed.
+    /// Changes the user's own status.
     set-presence: func(presence: presence) -> result<_, fault>;
 }
 
-/// The conversations of the user. Looking at them needs `chats`, and changing them `groups`.
+/// The user's conversations. Reading them needs `chats`, and changing them needs `groups`.
 interface chats {
     use types.{chat, fault, person, time};
 
-    /// What everybody may do in a new group.
+    /// What everyone can do in a new group.
     enum kind {
-        /// Everybody the same, except that the user looks after it.
+        /// Everyone can do the same, and the user is the owner.
         friends,
-        /// Nobody stands above the others.
+        /// Nobody is above the others.
         equals,
-        /// Only the user writes, speaks and shows something.
+        /// Only the user writes, talks and shares a screen.
         class,
         /// Only the user writes.
         news,
@@ -86,29 +86,29 @@ interface chats {
     record conversation {
         id: chat,
         name: string,
-        /// The emoji that is the picture of a group, or nothing.
+        /// The emoji of a group, or nothing.
         emblem: string,
-        /// The other one, if it is a private conversation.
+        /// The other person in a private conversation.
         partner: option<person>,
-        /// Everybody in it, the user included.
+        /// Everyone in it, including the user.
         members: list<person>,
         /// Whether the user is still in it.
         is-joined: bool,
         unread: u32,
-        /// When something was written in it for the last time.
+        /// When the last message was written.
         latest: time,
-        /// What the user may do in it, such as `write`, `send-files` or `speak`.
+        /// What the user is allowed to do in it, such as `write`, `send-files` or `speak`.
         rights: list<string>,
     }
 
-    /// All of them, the latest one first.
+    /// All of them, the latest first.
     all: func() -> result<list<conversation>, fault>;
     get: func(id: chat) -> result<conversation, fault>;
-    /// The one that the user looks at.
+    /// The one that's open.
     current: func() -> result<option<chat>, fault>;
-    /// Shows one in the window.
+    /// Opens one in the window.
     show: func(id: chat) -> result<_, fault>;
-    /// The private conversation with somebody. It begins as soon as somebody writes there.
+    /// The private conversation with a person. It starts with the first message.
     with-person: func(id: person) -> result<chat, fault>;
 
     /// Starts a group with these people.
@@ -117,16 +117,16 @@ interface chats {
     add: func(id: chat, members: list<person>) -> result<_, fault>;
     remove: func(id: chat, member: person) -> result<_, fault>;
     leave: func(id: chat) -> result<_, fault>;
-    /// Does not tell the user about anything in it any more, or does so again.
+    /// Turns notifications for it off or on.
     mute: func(id: chat, is-muted: bool) -> result<_, fault>;
 }
 
-/// What was said. Looking at it needs `read`, and saying something `write`. The user can allow
-/// both for some conversations only.
+/// Messages. Reading them needs `read`, and writing needs `write`. The user can limit both to some
+/// conversations.
 interface messages {
     use types.{chat, fault, message, person, time};
 
-    /// Something that was sent along.
+    /// Something that was sent with a message.
     record attachment {
         name: string,
         /// Its size in bytes.
@@ -140,15 +140,15 @@ interface messages {
         by: list<person>,
     }
 
-    /// What a plugin draws instead of a text. Only the one that has sent it gets to see it.
+    /// What a plugin draws instead of a text. Only the plugin that sent it can see this.
     record card {
         /// Which of the kinds of cards in `plugin.toml` it is.
         kind: string,
-        /// Whatever the plugin needs to draw it. Up to 16 KiB.
+        /// Everything the plugin needs to draw it, up to 16 KiB.
         data: list<u8>,
     }
 
-    /// Something that somebody has done with a card.
+    /// Something a person did with a card.
     record step {
         by: person,
         at: time,
@@ -160,68 +160,68 @@ interface messages {
         chat: chat,
         author: person,
         at: time,
-        /// Where it stands among the others. Whatever was said later has a higher number.
+        /// Its place among the others. Later messages have higher numbers.
         place: u64,
-        /// As it was written, with Markdown.
+        /// As it was written, in Markdown.
         text: string,
-        /// The message that this one answers.
+        /// The message this one replies to.
         answers: option<message>,
         attachments: list<attachment>,
         reactions: list<reaction>,
         is-edited: bool,
         is-pinned: bool,
-        /// Only there if this plugin has sent it.
+        /// Only there if this plugin sent it.
         card: option<card>,
-        /// What was done with the card, oldest first.
+        /// The steps of the card, oldest first.
         steps: list<step>,
     }
 
-    /// Up to 200 messages before a place, or the newest ones, oldest first.
+    /// Up to 200 messages before a place, or the latest ones. Oldest first.
     before: func(chat: chat, place: option<u64>, count: u32) -> result<list<note>, fault>;
-    /// Up to 200 messages behind a place, oldest first.
+    /// Up to 200 messages after a place. Oldest first.
     after: func(chat: chat, place: u64, count: u32) -> result<list<note>, fault>;
     get: func(id: message) -> result<note, fault>;
-    /// Messages that contain every word, the newest one first.
+    /// Messages that contain every word, newest first.
     find: func(words: string, chat: option<chat>, count: u32) -> result<list<note>, fault>;
 
-    /// Writes something as the user. In a group, that needs the right to write there. Up to 20
-    /// messages in ten seconds.
+    /// Writes something as the user, up to 20 messages in ten seconds. In a group, the user needs
+    /// the right to write there.
     send: func(chat: chat, text: string, answers: option<message>) -> result<_, fault>;
-    /// Sends a card. Whoever does not have this plugin sees the text. In a group, that also needs
-    /// the right to bring plugins along.
+    /// Sends a card. People without this plugin see the text. In a group, the user also needs the
+    /// right to use plugins there.
     deal: func(chat: chat, text: string, card: card) -> result<_, fault>;
-    /// Does something with a card, which everybody gets to know. Up to 1 KiB.
+    /// Adds a step of up to 1 KiB to a card. Everyone gets it.
     add-step: func(chat: chat, id: message, data: list<u8>) -> result<_, fault>;
-    /// Changes something that the user has written.
+    /// Changes something the user has written.
     edit: func(chat: chat, id: message, text: string) -> result<_, fault>;
     delete: func(chat: chat, id: message) -> result<_, fault>;
     react: func(chat: chat, id: message, emoji: string, is-on: bool) -> result<_, fault>;
     pin: func(chat: chat, id: message, is-on: bool) -> result<_, fault>;
 }
 
-/// What a group votes on. Looking at it needs `read`, and voting `write`.
+/// What a group is voting on. Reading needs `read`, and voting needs `write`.
 interface votes {
     use types.{chat, fault, message, person, time};
 
     record proposal {
         id: message,
         by: person,
-        /// What would hold, in the language of the user.
+        /// What is proposed, in the user's language.
         text: string,
         agree: list<person>,
         disagree: list<person>,
         undecided: list<person>,
-        /// How many have to agree.
+        /// How many votes it takes.
         needed: u32,
         ends: time,
     }
 
-    /// Everything that can still be voted on.
+    /// All votes that are still open.
     open: func(chat: chat) -> result<list<proposal>, fault>;
     vote: func(chat: chat, id: message, agrees: bool) -> result<_, fault>;
 }
 
-/// Who talks where. Needs `voice`.
+/// Calls. Needs `voice`.
 interface voice {
     use types.{chat, fault, person, time};
 
@@ -230,35 +230,35 @@ interface voice {
         chat: chat,
         since: time,
         is-muted: bool,
-        /// Whether they hear nobody.
+        /// Whether they've stopped hearing the others.
         is-deafened: bool,
     }
 
     record state {
-        /// Where the user talks, if they do.
+        /// Where the user is talking, if they are.
         chat: option<chat>,
         is-muted: bool,
         is-deafened: bool,
-        /// Who is calling at the moment.
+        /// Who is calling right now.
         calls: list<person>,
     }
 
     now: func() -> result<state, fault>;
-    /// Everybody who talks anywhere, the user included.
+    /// Everyone who's in a call anywhere, including the user.
     talkers: func() -> result<list<talker>, fault>;
-    /// Joins the voice of a group, or calls somebody.
+    /// Joins the call of a group, or calls a person.
     join: func(chat: chat) -> result<_, fault>;
     leave: func() -> result<_, fault>;
     mute: func(is-muted: bool) -> result<_, fault>;
     deafen: func(is-deafened: bool) -> result<_, fault>;
-    /// How loud somebody is for the user, in percent from 0 to 200.
+    /// How loud a person is for the user, in percent from 0 to 200.
     set-volume: func(who: person, percent: u32) -> result<_, fault>;
-    /// Prepares the models and effects of this plugin once more, because they have read something
-    /// from `keep` that is different now. Needs `own-voice` instead of `voice`.
+    /// Creates the models and effects of this plugin again, because something they've read from
+    /// `keep` has changed. Needs `own-voice` instead of `voice`.
     renew: func() -> result<_, fault>;
 }
 
-/// Who shows something. Needs `shows`.
+/// Shared screens and windows. Needs `shows`.
 interface shows {
     use types.{chat, fault, person, time};
 
@@ -266,46 +266,46 @@ interface shows {
         who: person,
         chat: chat,
         since: time,
-        /// Whether it is a whole screen, and not a window.
+        /// Whether it's a whole screen and not a window.
         is-screen: bool,
         has-sound: bool,
         is-watched: bool,
     }
 
-    /// Everything that is shown at the moment, by the user as well.
+    /// Everything that's being shared right now, including by the user.
     all: func() -> result<list<show>, fault>;
-    /// Lets the user choose something to show.
+    /// Lets the user choose what to share.
     choose: func() -> result<_, fault>;
-    /// Ends what the user shows.
+    /// Stops sharing.
     end: func() -> result<_, fault>;
     watch: func(who: person) -> result<_, fault>;
     leave: func(who: person) -> result<_, fault>;
 }
 
-/// Files that were sent. Needs `files`, and `read` or `write` for that conversation.
+/// Files in messages. Needs `files`, and `read` or `write` for the conversation.
 interface files {
     use types.{chat, fault, message};
 
     enum state {
         /// All of it is on this computer.
         here,
-        /// It is on its way.
+        /// It's on its way.
         arriving,
-        /// It is somewhere else.
+        /// It isn't on this computer.
         away,
     }
 
-    /// Whether something is here. `position` counts what was sent with a message from 0.
+    /// Whether a file is here. `position` is its position in the message, starting at 0.
     find: func(id: message, position: u8) -> result<state, fault>;
-    /// Fetches something. There is an event as soon as it is here.
+    /// Downloads a file. There's an event as soon as it's here.
     fetch: func(id: message, position: u8) -> result<_, fault>;
-    /// Reads up to 1 MiB of a file that is here.
+    /// Reads up to 1 MiB of a file that's here.
     read: func(id: message, position: u8, offset: u64, length: u32) -> result<list<u8>, fault>;
     /// Sends a file of up to 32 MiB, together with a text.
     send: func(chat: chat, name: string, content: list<u8>, text: string) -> result<_, fault>;
 }
 
-/// The window. Most of it needs nothing.
+/// The window. Most of this doesn't need a permission.
 interface window {
     use types.{fault};
 
@@ -314,31 +314,31 @@ interface window {
         bad,
     }
 
-    /// Shows a short note. Up to 5 in ten seconds.
+    /// Shows a short note, up to 5 in ten seconds.
     say: func(text: string, tone: tone);
-    /// Tells the user something while they do something else. Needs `notify`.
+    /// Notifies the user while they're doing something else. Needs `notify`.
     notify: func(title: string, text: string) -> result<_, fault>;
-    /// Opens one of the panels in `plugin.toml`. Only right after the user has pressed
-    /// something, or has given a command.
+    /// Opens one of the panels in `plugin.toml`. Only works right after the user has pressed
+    /// something or used a command.
     open: func(panel: string) -> result<_, fault>;
     /// Closes the panel of this plugin.
     close: func();
-    /// Draws a panel, a page of the settings or all cards of this plugin once more, because
-    /// something about them is different now.
+    /// Draws the panels, the page and all cards of this plugin again, because something about them
+    /// has changed.
     redraw: func();
-    /// Puts something into the place where the user writes.
+    /// Inserts something into the text field.
     insert: func(text: string);
-    /// Needs `clipboard`.
+    /// Copies something to the clipboard. Needs `clipboard`.
     copy: func(text: string) -> result<_, fault>;
-    /// Opens a page in the browser of the user, right after they have pressed something. An address
-    /// can carry anything out, so this needs `web` and only reaches the servers in `plugin.toml`.
+    /// Opens a page in the user's browser, right after they've pressed something. An address could
+    /// carry data out, so this needs `web` and only reaches the servers in `plugin.toml`.
     visit: func(address: string) -> result<_, fault>;
-    /// The language of the user, such as `en` or `ar`.
+    /// The user's language, such as `en` or `ar`.
     language: func() -> string;
     is-dark: func() -> bool;
 }
 
-/// Every single setting of LANlah, by names such as `appearance.theme`. Needs `settings`.
+/// Every setting of LANlah, by names such as `appearance.theme`. Needs `settings`.
 interface settings {
     use types.{fault};
 
@@ -349,14 +349,14 @@ interface settings {
     set: func(name: string, value: string) -> result<_, fault>;
 }
 
-/// Room of its own, for whatever a plugin wants to know the next time as well. It has 10 MiB.
+/// Storage for everything the plugin needs next time, up to 10 MiB.
 interface keep {
     use types.{fault};
 
     get: func(key: string) -> result<option<list<u8>>, fault>;
     set: func(key: string, value: list<u8>) -> result<_, fault>;
     remove: func(key: string) -> result<_, fault>;
-    /// All keys that begin like this.
+    /// All keys that start with this.
     keys: func(prefix: string) -> result<list<string>, fault>;
 }
 
@@ -364,25 +364,25 @@ interface keep {
 interface clock {
     use types.{fault, time};
 
-    /// What time it is, even if the clock of this computer is wrong.
+    /// The current time, even if this computer's clock is wrong.
     now: func() -> time;
-    /// How far the time of the user is from UTC, in minutes.
+    /// How far the user's time zone is from UTC, in minutes.
     offset: func() -> s32;
-    /// Sends the event `timer` with this name after so many milliseconds, once. The same name
-    /// again takes the place of the one before. Up to 100 at a time, and none of them survives
-    /// the end of LANlah.
+    /// Sends the event `timer` with this name once, after this many milliseconds. Using the same
+    /// name again replaces the previous one. There can be up to 100 at a time, and they all end
+    /// when LANlah does.
     after: func(milliseconds: u64, name: string) -> result<_, fault>;
     cancel: func(name: string);
 }
 
-/// The network. Needs `web`, and only reaches the addresses in `plugin.toml`.
+/// The web. Needs `web`, and only reaches the servers in `plugin.toml`.
 interface web {
     use types.{fault};
 
     record request {
         /// `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.
         method: string,
-        /// Begins with `https://`.
+        /// Starts with `https://`.
         address: string,
         headers: list<tuple<string, string>>,
         body: list<u8>,
@@ -395,11 +395,11 @@ interface web {
         body: list<u8>,
     }
 
-    /// Asks a server for something and waits for the answer, for up to 30 seconds.
+    /// Sends a request and waits for the answer, for up to 30 seconds.
     fetch: func(request: request) -> result<response, fault>;
 }
 
-/// What a plugin writes down about itself. The user sees it in its details.
+/// The plugin's log. The user can read it in the details of the plugin.
 interface log {
     enum level {
         debug,

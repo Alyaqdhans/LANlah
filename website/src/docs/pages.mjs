@@ -6,7 +6,7 @@
  * page is shown there as well.
  */
 
-/** @typedef {{ en: string, ar?: string }} Source Where the documents are, from the root of the repository. */
+/** @typedef {{ en: string, ar?: string | undefined }} Source Where the documents are, from the root of the repository. */
 /** @typedef {{ of: Source, part?: string, slug?: string, isWhole?: boolean }} Page */
 /** @typedef {{ label: string, ar: string, folder: string, pages: Page[] }} Group */
 
@@ -17,8 +17,8 @@ const ARCHITECTURE = { en: 'docs/architecture.md' };
 
 /** @param {Source} of @param {string[]} parts */
 const parts = (of, ...parts) => parts.map((part) => ({ of, part }));
-/** @param {string} en @param {string} slug */
-const whole = (en, slug) => ({ of: { en }, slug, isWhole: true });
+/** @param {string} en @param {string} slug @param {string} [ar] */
+const whole = (en, slug, ar) => ({ of: { en, ar }, slug, isWhole: true });
 
 /** @type {Group[]} */
 export const groups = [
@@ -68,17 +68,20 @@ export const groups = [
         label: 'On your computer',
         ar: 'على جهازك',
         folder: 'guide',
-        pages: parts(
-            GUIDE,
-            'Running in the background',
-            'Keyboard shortcuts',
-            'Technical details',
-            'Settings',
-            'Your data',
-            'Moving to another computer',
-            'Updates',
-            'Uninstalling LANlah',
-        ),
+        pages: [
+            ...parts(
+                GUIDE,
+                'Running in the background',
+                'Keyboard shortcuts',
+                'Technical details',
+                'Settings',
+                'Your data',
+                'Moving to another computer',
+                'Updates',
+            ),
+            whole('CHANGELOG.md', 'whats-new', 'CHANGELOG.ar.md'),
+            ...parts(GUIDE, 'Uninstalling LANlah', 'Installing without questions'),
+        ],
     },
     {
         label: 'How it works',
@@ -128,18 +131,18 @@ export const groups = [
                 ARCHITECTURE,
                 'Crates',
                 'Threads',
-                'History that can come from anybody',
-                'Voices that arrive on time',
-                'Showing something',
+                'Message history',
+                'Voice',
+                'Screen sharing',
                 'Files',
-                'The start',
+                'Startup',
                 'The window',
+                'Plugins',
                 'The desktop',
                 'Tests',
             ),
             whole('docs/protocol.md', 'protocol'),
             whole('docs/testing-on-github.md', 'testing-on-github'),
-            whole('CHANGELOG.md', 'changes'),
         ],
     },
 ];
@@ -164,4 +167,9 @@ export const moved = {
     'guide/on-another-computer': 'guide/moving-to-another-computer',
     'guide/new-versions': 'guide/updates',
     'guide/removing-lanlah': 'guide/uninstalling-lanlah',
+    'inside/history-that-can-come-from-anybody': 'inside/message-history',
+    'inside/voices-that-arrive-on-time': 'inside/voice',
+    'inside/showing-something': 'inside/screen-sharing',
+    'inside/the-start': 'inside/startup',
+    'inside/changes': 'guide/whats-new',
 };

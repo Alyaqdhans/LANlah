@@ -298,7 +298,7 @@ The files aren't signed with a paid certificate, so Windows and macOS will warn 
 
 There are two other ways:
 
-- **For everyone on a computer, or for many computers:** the MSI package `LANlah-…-windows-x64.msi` needs administrator rights, asks no questions and opens the firewall for you. `msiexec /i LANlah-…-windows-x64.msi /qn` installs or updates it silently.
+- **For everyone on a computer, or for many computers:** the MSI package `LANlah-…-windows-x64.msi` needs administrator rights. Its wizard asks for the folder and the shortcuts, and lets LANlah through the firewall. You can also [install it silently](docs/guide.md#installing-without-questions).
 - **Without installing:** the portable version is a single program.
 
 **To update,** install the new version over the old one. If LANlah is running, it closes for a moment and comes back the way it was. You don't have to restart your computer.
@@ -341,7 +341,7 @@ For friends who live somewhere else. A virtual network makes your computers beha
 | Network | What to do |
 |---|---|
 | Radmin VPN, Hamachi, ZeroTier | Join the same network there and open LANlah. That's all |
-| Tailscale | Nothing. LANlah asks Tailscale who is online |
+| Tailscale, NetBird | Nothing. LANlah asks their apps who is online. Both computers have to be in the same account |
 | WireGuard, OpenVPN and others | Add your friend's address with the plus sign. Only one of you has to |
 
 You can switch off any network you don't want LANlah to use. There's more in the [user guide](docs/guide.md#virtual-networks).
@@ -395,7 +395,7 @@ sequenceDiagram
     A-->>B: Other people I know on this network
 ```
 
-- LANlah calls out by broadcast and multicast, to every computer that Tailscale knows, and to the addresses you've entered.
+- LANlah calls out by broadcast and multicast, to every computer that Tailscale or NetBird knows, and to the addresses you've entered.
 - Such a call is only a hint. Who someone really is, is proven by their key: your identity *is* an Ed25519 key pair. Nobody has to vouch for you, and nobody can hand out your name to someone else.
 - There is exactly one connection between two people. If both dial at the same moment, they agree on which one stays.
 
@@ -539,7 +539,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 | **Settings** | TOML | You can read and change them with any editor |
 | **Moving to another computer, backups** | [age](https://c2sp.org/age) with a password, containing a tar | scrypt with 256 MB, ChaCha20-Poly1305. Other programs can open it, too |
 | **Exported chats** | HTML, Markdown or JSON | The web page has no scripts and doesn't allow any |
-| **Discovery** | Its own beacon of 42 bytes | Broadcast, multicast, Tailscale, or an address |
+| **Discovery** | Its own beacon of 42 bytes | Broadcast, multicast, Tailscale, NetBird, or an address |
 
 **Why JPEG XL?** It keeps every pixel of a copied picture and is written in a few hundredths of a second. [Chrome](https://developer.chrome.com/blog/jpeg-xl-in-chrome) and [Firefox](https://www.neowin.net/news/google-chrome-155-brings-support-for-jpeg-xl-jxl) support it by now, with the same decoder. For programs that don't, **Save as** turns it into a PNG.
 
@@ -651,8 +651,8 @@ Files pay very little for this. In the third situation they arrive at 67 Mbit/s 
 | **Notifications** | What you're notified about, how much is shown, sounds |
 | **Files** | What downloads by itself, space for small and for large files, what counts as large, the download folder, speed limits, whether details start open |
 | **Voice** | Microphone, speakers, volumes, a test, when you're heard and how loud you have to be, echo, noise, automatic volume, quality, bitrate, packet length, buffer |
-| **Showing** | Text or movement, resolution, frame rate, bitrate, pointer, sound and its bitrate, whether windows stay on top, whether streams you can't see are paused |
-| **Keys** | Global hotkeys, and a list of all other shortcuts |
+| **Screen sharing** | Text or movement, resolution, frame rate, bitrate, pointer, sound and its bitrate, whether windows stay on top, whether streams you can't see are paused |
+| **Shortcuts** | Global hotkeys, and a list of all other shortcuts |
 | **Graphics** | The graphics card, the graphics interface, vertical sync |
 | **Network** | Visibility, which networks to use, addresses, ports, whether to go by the clocks of the others |
 | **Storage** | How much space messages and files take, how long messages are kept, the same for every single chat, and the folder with all your data |
@@ -679,7 +679,7 @@ lanlah --version             Print the version
 lanlah --help                Print everything there is
 ```
 
-And these talk to the LANlah that is already running, once you've turned on **Settings → Plugins → Let programs on this computer ask**:
+And these talk to the LANlah that is already running, once you've turned on **Settings → Plugins → Allow other programs to use LANlah**:
 
 ```
 lanlah who                                  Who is online
@@ -759,7 +759,7 @@ LANlah is a workspace of 16 crates. Dependencies between them only go one way, s
 | [`packaging`](packaging) | Installers and packages for every system |
 | [`scripts`](scripts) | Tests with real windows and real networks |
 | [`website`](website) | [The website](https://alyaqdhans.github.io/LANlah/), built from the guide and this page |
-| [`vendor`](vendor) | Copies of two crates with a small change in each, and the reasons |
+| [`vendor`](vendor) | Copies of three crates with a small change in each, and the reasons |
 | [`assets`](assets) | Fonts, icons and their licences |
 
 ## How it is tested
@@ -788,8 +788,9 @@ Before a version is released, every package is built, installed, started and rem
 | [0.6.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.6.0) | Tray icon, notifications, hotkeys in games, noise removal, lighter sound for weak connections, details for everything, moving to another computer | Released |
 | [0.7.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.0) | More viewers by passing streams on, a tenth of the data for quiet scenes, steady streams on weak connections, single files from a folder, the website, a clean uninstall, an instant start | Released |
 | [0.7.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.1) | Motion: the line draws the window, colours fade into each other, and nothing covers what you're reading | Released |
-| [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | Plugins and a place to share them, roles and permissions, classes, `lanlah` on the command line | **Latest release** |
-| [0.9.0](https://github.com/Alyaqdhans/LANlah/milestone/12) | Video encoding on Linux graphics cards, tests between real homes, better texts everywhere | Planned |
+| [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | Plugins and a place to share them, roles and permissions, classes, `lanlah` on the command line | Released |
+| [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | NetBird without typing an address, what's new in every version, a setup wizard for the MSI package, plainer words everywhere | **Latest release** |
+| [1.0.0](https://github.com/Alyaqdhans/LANlah/milestone/13) | Every screen polished, slow mode, video encoding on Linux graphics cards, and connecting people through someone who's in both networks | Planned |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 

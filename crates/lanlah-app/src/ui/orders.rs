@@ -544,17 +544,17 @@ mod tests {
         };
         assert_eq!(
             deeds(Lang::En, 1, std::slice::from_ref(&except)),
-            ["You allow Sami: write messages, send files · for this voice"]
+            ["You allow Sami: write messages, send files · until the call ends"]
         );
         assert_eq!(
             deeds(Lang::Ar, 2, &[except]),
-            ["سمح Bob لـ Sami: كتابة الرسائل، إرسال الملفات · لهذه المحادثة الصوتية"]
+            ["سمح Bob لـ Sami: كتابة الرسائل، إرسال الملفات · حتى نهاية المكالمة"]
         );
         // A class is a class. Everybody knows what that means.
         let class = GroupKind::Class.orders(peer(2));
         assert_eq!(
             deeds(Lang::En, 2, &class),
-            ["Bob has set up the group as: Class"]
+            ["Bob set up the group as: Class"]
         );
     }
 }

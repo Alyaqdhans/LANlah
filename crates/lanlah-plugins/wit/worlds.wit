@@ -1,4 +1,4 @@
-/// Everything that a plugin can ask for. It only gets what it really uses.
+/// Everything a plugin can import. It only gets what it really uses.
 world base {
     import people;
     import chats;
@@ -15,7 +15,7 @@ world base {
     import log;
 }
 
-/// A plugin with code. The worlds below add something to it, and one can have several of them.
+/// A plugin with code. The worlds below add something to it, and you can combine them.
 world plugin {
     include base;
     export guest;
@@ -36,8 +36,8 @@ world with-filters {
     export filters;
 }
 
-/// Works on voices. This has an instance of its own. All that it knows of the others is what they
-/// have put into `keep`, and it can only read that while the model or the effect is being made.
+/// Processes the user's voice. This runs in its own instance. All it knows about the rest of the
+/// plugin is what's in `keep`, and it can only read that while a model or an effect is created.
 world with-noise {
     import keep;
     import log;
@@ -50,8 +50,8 @@ world with-effects {
     export effects;
 }
 
-/// Everything that a plugin can offer. This is what the kit for Rust uses, which has an answer for
-/// whatever a plugin leaves out.
+/// Everything a plugin can offer. The library for Rust uses this, and fills in whatever a plugin
+/// leaves out.
 world everything {
     include plugin;
     include with-panels;

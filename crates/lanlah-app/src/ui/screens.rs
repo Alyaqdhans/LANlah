@@ -419,7 +419,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Screens<'_, Message> {
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<State>();
         if state.held.is_some() {
-            return mouse::Interaction::Grabbing;
+            return mouse::Interaction::ResizingVertically;
         }
         let trees = self.items.iter().zip(&tree.children);
         let inner = trees

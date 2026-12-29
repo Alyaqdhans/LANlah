@@ -17,12 +17,16 @@
 //! pictures N MS     wait until the open conversation has so many pictures, but no longer
 //! file MS NAME      wait until somebody has sent a file with this name there, but no longer
 //! here MS NAME      the same until everything of it has arrived that the user wants to have
+//! shows N MS        wait until so many others share something, but no longer
+//! watched N MS      wait until there are pictures of so many of them, but no longer
 //! size W H          resize the window
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
+//! open NAME         complain unless this menu or dialog is open, for instance Votes
 //! weather           pretend that the connections to others are better and worse ones
 //! list FILE         pretend that this is the list of plugins that others have shared
+//! release FILE      pretend that this is what is new in versions that are newer than this one
 //! away PERCENT      pretend that the open conversation has caught up that far
 //! cover on          pretend that something is in front of all windows, or `off` again
 //! night on          let the system say that it is dark now, or `off` for the opposite
@@ -42,7 +46,7 @@ use std::collections::VecDeque;
 use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use iced::advanced::layout::{Layout, Limits, Node};
@@ -52,7 +56,7 @@ use iced::keyboard::key::{Code, Named, NativeCode, Physical};
 use iced::keyboard::{self, Key, Location, Modifiers};
 use iced::time::Instant;
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
-use lanlah_engine::{Hardware, Record, Second, babble};
+use lanlah_engine::{Hardware, Record, Second, Viewer, babble};
 
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
@@ -66,6 +70,8 @@ static DRAWN: AtomicU32 = AtomicU32::new(0);
 static PICTURES: AtomicUsize = AtomicUsize::new(0);
 /// The names of all files that were sent there, and whether they are here.
 static FILES: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+/// How many others share something, and what the user watches of that.
+static SHOWS: Mutex<(usize, Vec<Arc<Viewer>>)> = Mutex::new((0, Vec::new()));
 /// How often somebody looks whether they are.
 const GLANCE: Duration = Duration::from_millis(100);
 /// Whether the orders are for the window that is not the main one.
@@ -99,6 +105,10 @@ enum Thing {
     Pictures(usize),
     /// A file with this name, or all of it.
     File(String, bool),
+    /// So many shared screens.
+    Shows(usize),
+    /// Pictures of so many of them.
+    Watched(usize),
 }
 
 impl Thing {
@@ -110,8 +120,18 @@ impl Thing {
                 let mut files = files.iter();
                 files.any(|(known, is_here)| known == name && (*is_here || !all))
             }
+            Self::Shows(count) => shows().0 >= *count,
+            Self::Watched(count) => {
+                let shows = shows();
+                let pictures = shows.1.iter().filter(|viewer| viewer.picture().is_some());
+                pictures.count() >= *count
+            }
         }
     }
+}
+
+fn shows() -> MutexGuard<'static, (usize, Vec<Arc<Viewer>>)> {
+    SHOWS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Something that is different for everybody from then on.
@@ -147,9 +167,13 @@ impl Pretence {
 #[derive(Clone, Debug)]
 pub(crate) enum Order {
     Shot(PathBuf),
+    /// The menu or dialog that has to be open by now.
+    Open(String),
     Weather,
     /// The list of plugins.
     List(PathBuf),
+    /// What is new in newer versions.
+    Release(PathBuf),
     Paste(PathBuf),
     /// In percent, or `None` if nothing is missing.
     Away(Option<u64>),
@@ -211,6 +235,11 @@ pub(crate) fn count_pictures(count: usize) {
 /// Files with these names were sent to the open conversation, and some of them are here.
 pub(crate) fn note_files(files: Vec<(String, bool)>) {
     *FILES.lock().unwrap_or_else(PoisonError::into_inner) = files;
+}
+
+/// So many others share something, and this is what the user watches.
+pub(crate) fn note_shows(others: usize, watched: Vec<Arc<Viewer>>) {
+    *shows() = (others, watched);
 }
 
 /// What somebody has chosen in a dialog for files, if they were told to.
@@ -313,15 +342,17 @@ fn millis(text: &str) -> Option<Duration> {
     text.parse().ok().map(Duration::from_millis)
 }
 
-/// Waits for something: `pictures N MS`, `file MS NAME` or `here MS NAME`.
+/// Waits for something: `pictures N MS`, `shows N MS`, `watched N MS`, `file MS NAME` or
+/// `here MS NAME`.
 fn awaited(name: &str, rest: &str) -> Option<Step> {
     let (first, second) = rest.split_once(' ')?;
-    Some(if name == "pictures" {
-        Step::Await(Thing::Pictures(first.parse().ok()?), millis(second)?)
-    } else {
-        let file = Thing::File(second.to_owned(), name == "here");
-        Step::Await(file, millis(first)?)
-    })
+    let (thing, patience) = match name {
+        "pictures" => (Thing::Pictures(first.parse().ok()?), second),
+        "shows" => (Thing::Shows(first.parse().ok()?), second),
+        "watched" => (Thing::Watched(first.parse().ok()?), second),
+        _ => (Thing::File(second.to_owned(), name == "here"), first),
+    };
+    Some(Step::Await(thing, millis(patience)?))
 }
 
 fn parse(line: &str) -> Option<Vec<Step>> {
@@ -382,7 +413,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
         "behind" => vec![Step::Input(Event::Window(window::Event::Unfocused))],
         "wait" => vec![Step::Wait(millis(rest)?)],
-        "pictures" | "file" | "here" => vec![awaited(name, rest)?],
+        "pictures" | "shows" | "watched" | "file" | "here" => vec![awaited(name, rest)?],
         "slow" => vec![Step::Pretend(Pretence::Slow(rest.parse().ok()?))],
         "count" => vec![Step::Pretend(Pretence::Count)],
         "cover" => vec![Step::Pretend(Pretence::Cover(rest == "on"))],
@@ -401,9 +432,11 @@ fn parse(line: &str) -> Option<Vec<Step>> {
                 Step::Wait(Duration::from_millis(150)),
             ]
         }
+        "open" => vec![Step::Order(Order::Open(rest.to_owned()))],
         "paste" => vec![Step::Order(Order::Paste(rest.into()))],
         "weather" => vec![Step::Order(Order::Weather)],
         "list" => vec![Step::Order(Order::List(rest.into()))],
+        "release" => vec![Step::Order(Order::Release(rest.into()))],
         "away" => {
             let percent = rest.parse().ok()?;
             let percent = Some(percent).filter(|percent| *percent < 100);

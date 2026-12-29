@@ -32,11 +32,11 @@ function Invoke-Msi([string] $Action, [string] $File, [string] $More) {
     $code
 }
 
-# What the list of installed programs says about LANlah.
-function Get-Entry {
+# What the list of installed programs says about LANlah. Nobody sees those of the system.
+function Get-Entry([string] $What = 'DisplayVersion') {
     'HKLM:', 'HKCU:' | ForEach-Object {
         Get-ItemProperty "$_\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction Ignore
-    } | Where-Object DisplayName -EQ 'LANlah' | ForEach-Object DisplayVersion
+    } | Where-Object { $_.DisplayName -eq 'LANlah' -and -not $_.SystemComponent } | ForEach-Object $What
 }
 
 function Assert-Installed([string] $Expected, [string] $Folder) {
@@ -152,17 +152,145 @@ function Assert-Data([bool] $Stays) {
     }
 }
 
-# Nothing waits for the next start of the computer, and Windows has forgotten LANlah.
-function Assert-Gone([string] $Folder) {
+# What Windows has written down about LANlah by itself. The keys of drivers and of the search
+# cannot be changed by anybody else.
+function Get-Memory([string] $Folder) {
+    foreach ($what in "$Folder\lanlah.", 'Alyaqdhans.LANlah', "$($Folder -replace '\\', '#')#lanlah.") {
+        foreach ($line in reg query HKCU /s /f $what) {
+            if ($line -match '^HKEY') { $key = $line }
+            if ($line -match 'lanlah' -and "$key$line" -notmatch 'AppListBackup|\\Search\\') { "$key $line" }
+        }
+    }
+}
+
+# Nothing waits for the next start of the computer, and Windows has forgotten LANlah. After the
+# setup, it can still write down a little by itself.
+function Assert-Gone([string] $Folder, [bool] $IsForgotten = $true) {
     $left = @(Get-Entry) + @($Folder, $notices | Where-Object { Test-Path $_ })
     $left += @((Get-ItemProperty $run).PSObject.Properties | Where-Object Name -EQ LANlah | ForEach-Object Value)
     $later = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' PendingFileRenameOperations -ErrorAction Ignore
     $left += @($later.PendingFileRenameOperations) -match 'lanlah'
     $left += @('.lanlah', 'lanlah', 'LANlah.Plugin' | Where-Object { Test-Path "Registry::HKEY_CLASSES_ROOT\$_" })
+    $left += @('HKLM:\Software\LANlah', 'HKCU:\Software\LANlah' | Where-Object { Test-Path $_ })
+    $memory = @(Get-Memory $Folder)
+    if ($IsForgotten) { $left += $memory } else { $memory | ForEach-Object { "Windows remembers $_" } }
     $path = Get-WindowsPath
     $left += @($path -split ';') -match '\\LANlah\\?$'
     Assert-That ($path -match 'System32') "the rest of PATH is gone: $path"
     Assert-That (-not $left) "this is still there: $left"
+}
+
+# --- The wizard, for somebody who sees it ---
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+$ui = [System.Windows.Automation.AutomationElement]
+$pictures = New-Item -ItemType Directory -Force (Join-Path ([IO.Path]::GetTempPath()) 'wizard')
+# Not every Windows says what the parts of the wizard are and what they can do. But every part is
+# a window, and all of them listen to a mouse.
+Add-Type -Namespace Lanlah -Name Window -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+[DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] public static extern IntPtr SendText(IntPtr window, uint message, IntPtr a, string text);
+[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int what);
+'@
+
+function Push-Button($Part) {
+    $place = $Part.Current.BoundingRectangle
+    $null = [Lanlah.Window]::SetCursorPos($place.X + $place.Width / 2, $place.Y + $place.Height / 2)
+    Start-Sleep -Milliseconds 80
+    [Lanlah.Window]::mouse_event(2, 0, 0, 0, 0)
+    [Lanlah.Window]::mouse_event(4, 0, 0, 0, 0)
+    Start-Sleep -Milliseconds 200
+}
+
+# Whether a button is a box that can be ticked.
+function Test-Box($Button) {
+    ([Lanlah.Window]::GetWindowLong($Button.Current.NativeWindowHandle, -16) -band 15) -in 2, 3, 5, 6
+}
+
+function Test-Tick($Box) {
+    [Lanlah.Window]::SendMessage($Box.Current.NativeWindowHandle, 0x00F0, 0, 0) -eq 1
+}
+
+# Switches a box on or off, like somebody who sees it.
+function Set-Tick($Box, [bool] $On) {
+    if ((Test-Tick $Box) -eq $On) { return }
+    Push-Button $Box
+    for ($wait = 0; (Test-Tick $Box) -ne $On -and $wait -lt 20; $wait++) { Start-Sleep -Milliseconds 100 }
+    Assert-That ((Test-Tick $Box) -eq $On) "'$($Box.Current.Name)' does not listen"
+}
+
+function Get-Condition($Property, $Value) {
+    [System.Windows.Automation.PropertyCondition]::new($Property, $Value)
+}
+
+# The page of the wizard that says this, as soon as it is there.
+function Get-Page([string] $Text, [int] $Seconds = 60) {
+    $named = Get-Condition $ui::NameProperty $Text
+    for ($tries = 0; $tries -lt $Seconds * 4; $tries++) {
+        foreach ($class in 'MsiDialogCloseClass', 'MsiDialogNoCloseClass') {
+            foreach ($page in $ui::RootElement.FindAll('Children', (Get-Condition $ui::ClassNameProperty $class))) {
+                $found = $page.FindAll('Descendants', $named) | Where-Object { -not $_.Current.IsOffscreen }
+                if ($found) { return $page }
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    Save-Screen "without $Text" | Out-Null
+    throw "the wizard does not say '$Text'"
+}
+
+function Save-Screen([string] $Name, $Page) {
+    $place = if ($Page) { $Page.Current.BoundingRectangle } else { [System.Windows.Rect]::new(0, 0, 1024, 768) }
+    $picture = [System.Drawing.Bitmap]::new([int] $place.Width, [int] $place.Height)
+    $pen = [System.Drawing.Graphics]::FromImage($picture)
+    $pen.CopyFromScreen([int] $place.X, [int] $place.Y, 0, 0, $picture.Size)
+    $picture.Save("$pictures\$($Name -replace '[^\w .-]').png")
+}
+
+function Get-Part($Page, [string] $Name) {
+    $parts = $Page.FindAll('Descendants', (Get-Condition $ui::NameProperty $Name))
+    $part = $parts | Where-Object { -not $_.Current.IsOffscreen -and $_.Current.IsEnabled } | Select-Object -First 1
+    Assert-That ([bool] $part) "the page has no '$Name'"
+    $part
+}
+
+# Does something on a page and presses a button there: a hashtable says which boxes are on, and a
+# text goes into the field for the folder.
+function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Folder) {
+    $page = Get-Page $Text
+    if ($Folder) {
+        $field = $page.FindAll('Descendants', (Get-Condition $ui::ClassNameProperty 'RichEdit20W')) | Where-Object { -not $_.Current.IsOffscreen }
+        Assert-That ([bool] $field) 'there is no field for the folder'
+        # The wizard takes it over when somebody has written there and goes on somewhere else.
+        Push-Button $field
+        $null = [Lanlah.Window]::SendText($field.Current.NativeWindowHandle, 0x000C, 0, $Folder)
+    }
+    foreach ($name in $Boxes.Keys) {
+        Set-Tick (Get-Part $page $name) $Boxes[$name]
+    }
+    Start-Sleep -Milliseconds 300
+    Save-Screen "$('{0:00}' -f (Get-ChildItem $pictures).Count) $Text" $page
+    Push-Button (Get-Part $page $Button)
+}
+
+# Which boxes of a page are on.
+function Get-Boxes([string] $Text) {
+    $buttons = (Get-Page $Text).FindAll('Descendants', (Get-Condition $ui::ClassNameProperty 'Button'))
+    $buttons | Where-Object { -not $_.Current.IsOffscreen -and (Test-Box $_) -and (Test-Tick $_) } | ForEach-Object { $_.Current.Name }
+}
+
+# Opens the wizard. What is given back ends when somebody has pressed the last button.
+function Open-Wizard([string] $Command) {
+    $file, $arguments = $Command -split ' ', 2
+    $wizard = Start-Process -PassThru $file "$arguments /l*v `"$pictures\log.txt`""
+    $null = $wizard.Handle
+    $wizard
+}
+
+function Assert-Finished($Wizard, [int] $Code = 0) {
+    Assert-That ($Wizard.WaitForExit(20000)) 'the wizard is still open'
+    Assert-That ($Wizard.ExitCode -eq $Code) "the wizard ended with $($Wizard.ExitCode)"
 }
 
 $older = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New-Guid))
@@ -200,6 +328,67 @@ Assert-Data $false
 $left = @($shortcut | Where-Object { Test-Path $_ }) + @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
 Assert-That (-not $left) "this is still there: $left"
 
+'The wizard of the MSI package'
+$number = $Version -replace '-.*'
+$folder = "$env:SystemDrive\My programs\LANlah"
+$onDesktop = "$env:PUBLIC\Desktop\LANlah.lnk"
+$start, $desktop, $terminals = 'In the start menu', 'On the desktop', 'Make the lanlah command available in terminals (adds its folder to PATH)'
+$firewall = 'Let people on your network reach you (allows LANlah in Windows Firewall)'
+# In Arabic, only to look at it. Nothing happens before somebody presses "Install".
+$wizard = Open-Wizard "msiexec /i `"$($msis[1])`" ARABIC=1"
+Step-Page 'مرحبًا بك في إعداد LANlah' 'التالي'
+Step-Page 'اختيار المجلد' 'التالي'
+Step-Page 'الاختصارات والخيارات' 'إلغاء'
+Assert-Finished $wizard 1602
+Assert-Gone $folder
+# An older version, in another folder and with other choices.
+$wizard = Open-Wizard "msiexec /i `"$($msis[0])`""
+Step-Page 'Welcome to the LANlah setup' 'Next'
+Step-Page 'Choose a folder' 'Next' -Folder $folder
+$boxes = @(Get-Boxes 'Shortcuts and options')
+Assert-That ("$boxes" -eq "$start $firewall") "these boxes are on at first: $boxes"
+Step-Page 'Shortcuts and options' 'Install' @{ $desktop = $true; $terminals = $true; $firewall = $false }
+Step-Page 'LANlah is installed' 'Finish' @{ 'Open LANlah now' = $false }
+Assert-Finished $wizard
+Assert-Installed 0.0.1 $folder
+Assert-Known $folder
+Assert-That ((Test-Path $shortcut) -and (Test-Path $onDesktop)) 'a shortcut is missing'
+Assert-That (-not (Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)) 'the firewall knows LANlah'
+# The update asks for nothing but one press, closes LANlah and opens it again.
+$process = Start-Lanlah $folder
+$wizard = Open-Wizard "msiexec /i `"$($msis[1])`""
+Step-Page 'Update LANlah' 'Update'
+Step-Page 'LANlah is running' 'Continue'
+Step-Page 'LANlah is up to date' 'Finish' @{ 'Open LANlah now' = $false }
+Assert-Finished $wizard
+$process = Assert-Back $process
+Assert-Installed $number $folder
+Assert-Known $folder
+Assert-That (Test-Path $onDesktop) 'the update has lost the shortcut on the desktop'
+Assert-That (-not (Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)) 'the update has opened the firewall'
+# Another choice later.
+$wizard = Open-Wizard (Get-Entry ModifyPath)
+Step-Page 'LANlah is already installed' 'Change'
+$boxes = @(Get-Boxes 'Shortcuts and options')
+Assert-That ("$boxes" -eq "$start $desktop $terminals") "these boxes are on after the update: $boxes"
+Step-Page 'Shortcuts and options' 'Apply' @{ $desktop = $false; $firewall = $true }
+Step-Page 'All done' 'Finish'
+Assert-Finished $wizard
+Assert-That (-not (Test-Path $onDesktop)) 'the shortcut on the desktop is still there'
+Assert-That ([bool] (Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)) 'the firewall does not know LANlah'
+# Whoever uninstalls it in the settings of Windows is asked about their data.
+New-Data
+$wizard = Open-Wizard (Get-Entry UninstallString)
+Step-Page 'Remove LANlah' 'Remove' @{ 'Yes, delete everything: my ID, messages, settings and small files' = $true }
+Step-Page 'LANlah is running' 'Continue'
+Step-Page 'LANlah has been removed' 'Finish'
+Assert-Finished $wizard
+Assert-Ended $process
+Assert-Gone $folder
+Assert-Data $false
+$left = @($shortcut, $onDesktop | Where-Object { Test-Path $_ }) + @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
+Assert-That (-not $left) "this is still there: $left"
+
 'The setup'
 $folder = Join-Path ([IO.Path]::GetTempPath()) 'LANlah'
 $quietly = "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /DIR=`"$folder`""
@@ -220,9 +409,11 @@ foreach ($option in '', ' /REMOVEDATA') {
     Assert-Ended $process
     # The uninstaller removes itself a moment later.
     for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
-    Assert-Gone $folder
+    Assert-Gone $folder $false
     Assert-Data (-not $option)
 }
 
 Remove-Item -Recurse -Force $older
 'Everything was installed, updated and removed.'
+# Whatever has looked for something in vain leaves a code behind that means failure.
+exit 0

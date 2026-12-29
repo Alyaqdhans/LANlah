@@ -1,5 +1,10 @@
 # What was copied, from where, and which files of it are needed. `scripts/vendor.py` reads this.
 
+[cosmic-text]
+version = "0.15.0"
+sha256 = "173852283a9a57a3cbe365d86e74dc428a09c50421477d5ad6fe9d9509e37737"
+files = ["Cargo.toml", "LICENSE-APACHE", "LICENSE-MIT", "README.md", "src"]
+
 [fontdb]
 version = "0.23.0"
 sha256 = "457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905"

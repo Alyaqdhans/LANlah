@@ -62,9 +62,11 @@ LANlah remembers the last address of everyone you've met, so it finds them again
 
 **Radmin VPN, Hamachi and ZeroTier** behave like a local network. Join the same network there, open LANlah, and you'll see each other. On Windows, let LANlah through the firewall on public networks as well, because Windows treats these adapters as public.
 
-**Tailscale** doesn't carry announcements, so LANlah asks the Tailscale app which computers are online and calls them directly. There's nothing to set up.
+**Tailscale and NetBird** don't carry announcements, so LANlah asks their apps which computers are in the network and calls them directly. There's nothing to set up in LANlah. Both computers have to be in the same account, because two accounts are two separate networks. With NetBird, the second computer doesn't need an account of its own: create a setup key at `app.netbird.io` under **Settings → Setup Keys**, and join with `netbird up --setup-key KEY`.
 
-**WireGuard, OpenVPN and others** usually don't carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They can find it in LANlah under **Settings → Network**. Only one of you has to do this. Once two people are connected, they introduce the others they know, so in the end everyone finds everyone.
+**WireGuard, OpenVPN, Cloudflare Mesh and others** usually don't carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They can find it in LANlah under **Settings → Network**. Only one of you has to do this. Once two people are connected, they introduce the others they know, so in the end everyone finds everyone.
+
+**Everyone needs a network in common.** If one friend is only on NetBird and another one only on Radmin VPN, they can't see each other, even if you're in both. In a group, written messages still reach everyone, because the members pass them on. But in a call, those two don't hear each other. So it's best to agree on one network.
 
 You can turn off any network you don't want to use in **Settings → Network**.
 
@@ -133,8 +135,8 @@ Your own place on the line shows how many people are watching. Press it to share
 - The separate window can stay on top of everything else, next to a game for example. Close it to bring the picture back.
 - If several people are sharing, press a small picture to make it the large one.
 - Press someone's letter on the line to change how loud their shared sound is, separately from their voice.
-- **Quick or clear?** While people are talking, you see everything right away. If nobody is talking and the connection is bad, the picture arrives up to two seconds late, but it doesn't freeze and it's sharper. This happens automatically. If you'd rather decide yourself, press the numbers next to the name while they're visible, and choose **Quick** or **Clear** at the top. The person sharing can recommend one of them in **Settings → Showing**, for a lecture for example.
-- While you can't see the picture, because LANlah is minimised, closed or completely covered by another window, you only get the sound. The picture comes back as soon as you do. If another program records LANlah in the background, turn this off in **Settings → Showing**.
+- **Quick or clear?** While people are talking, you see everything right away. If nobody is talking and the connection is bad, the picture arrives up to two seconds late, but it doesn't freeze and it's sharper. This happens automatically. If you'd rather decide yourself, press the numbers next to the name while they're visible, and choose **Quick** or **Clear** at the top. The person sharing can recommend one of them in **Settings → Screen sharing**, for a lecture for example.
+- While you can't see the picture, because LANlah is minimised, closed or completely covered by another window, you only get the sound. The picture comes back as soon as you do. If another program records LANlah in the background, turn this off in **Settings → Screen sharing**.
 
 **When many people are watching.** A home connection can usually send a good picture to two or three people. If there are more, each viewer passes part of the picture on to the others, so the person sharing only has to upload it about once. With 10 people who can each upload 20 Mbit/s, everyone gets about seven times as much as without it. You don't have to do anything for that:
 
@@ -142,7 +144,7 @@ Your own place on the line shows how many people are watching. Press it to share
 - Voice and anything you share yourself always go first.
 - Nobody can change what they pass on, and only viewers receive anything.
 - Press the gauge on the picture to see the route it takes: who sends it to you, who passes on how much, and how much your connection can upload.
-- This uses some of your upload. If you don't want that, turn off **Hand on what you watch** in **Settings → Showing**. You still get everything.
+- This uses some of your upload. If you don't want that, turn off **Pass on what you watch** in **Settings → Screen sharing**. You still get everything.
 - People with a version older than 0.7 get the picture straight from the person sharing, as before.
 
 What's possible depends on the system:
@@ -286,7 +288,7 @@ Press the name of a group and then **Rights**. Everyone can look at this page. I
 
 ![A class. Two people have raised their hands, and the teacher can let them speak](pictures/class.png)
 
-If you aren't allowed to talk in a call, you have a hand where others have their microphone. Press it and say whether you'd like to talk or share your screen. Where you aren't allowed to write, **Raise a hand** takes the place of the text field.
+If you aren't allowed to talk in a call, you have a hand where others have their microphone. Press it and say whether you'd like to talk or share your screen. Where you aren't allowed to write, **Raise your hand** takes the place of the text field.
 
 The people who can allow it see a hand next to your name, and how many hands are raised below the line. They press that and choose **Allow** or **Not now**. In a call, this lasts until the call ends. For writing, it lasts a day. If they're busy with something else, they get a notification.
 
@@ -341,7 +343,7 @@ Press the name of a conversation and then **Chain** to see it:
 
 If something doesn't add up, LANlah tells you right away. From then on there's a red mark next to **Chain**, and the sentence below the number explains it. There are two possible reasons. Either someone signed two different things with the same number, which happens when the same `identity.key` is used on two computers at once. Or an entry claims to be older than the message it replies to, which no version of LANlah would do by itself.
 
-An edited message keeps its earlier versions. Right-click it and choose **What it said before**. When a message is deleted, all of its versions disappear for everyone.
+An edited message keeps its earlier versions. Right-click it and choose **Earlier versions**. When a message is deleted, all of its versions disappear for everyone.
 
 People with a version older than 0.4 can still take part. What they write is signed but doesn't name what came before, so only the messages written after it hold it in place. They don't see votes either, so they count as undecided.
 
@@ -379,13 +381,13 @@ You'll find what plugins add where you'd expect it:
 | Commands | Type `/`, and the ones that fit appear |
 | Colours, fonts, languages | **Settings → Look** |
 | Sounds, noise removal, voice effects | **Settings → Voice** |
-| Shortcuts | **Settings → Keys**. None of them works until you've accepted it |
+| Shortcuts | **Settings → Shortcuts**. None of them works until you've accepted it |
 
 Some plugins send cards, such as a game or a list that everyone in the conversation can use. People without the plugin see a text instead. In a group, [a role](#roles-and-rights) can decide who may use plugins that write there.
 
 ![Dice that others have rolled too](pictures/dice.png)
 
-**New versions** of plugins from the list are offered in the same place, and LANlah asks you again if one wants more permissions than before.
+**Updates** for plugins from the list are offered in the same place, and LANlah asks you again if one wants more permissions than before.
 
 **If something goes wrong:** a plugin that takes too long or uses too much memory is stopped, and LANlah tells you why. The switch next to its name turns it off. **Remove** deletes it together with everything it has saved, but the messages it sent stay. **Details** shows how much it has worked, what it has asked for, and its log.
 
@@ -409,7 +411,7 @@ The number of people who like a plugin is on its page on the website, and has no
 
 ## Scripts and other programs
 
-Scripts, bots, macro keypads and the command line can use LANlah too. This is off at first: turn on **Settings → Plugins → Let programs on this computer ask**. Every program then has to ask you once, and only gets what you allow. Nobody can get in from another computer.
+Scripts, bots, macro keypads and the command line can use LANlah too. This is off at first: turn on **Settings → Plugins → Allow other programs to use LANlah**. Every program then has to ask you once, and only gets what you allow. Nobody can get in from another computer.
 
 The command line is one of them:
 
@@ -442,7 +444,7 @@ Some desktops on Linux have no place for icons like this. GNOME gets one with th
 
 ## Keyboard shortcuts
 
-**In any program,** even in a game, you can have a key for these: push to talk, mute and unmute your microphone, stop hearing everyone, remove noise, answer a call and hang up. Choose them in **Settings → Keys** by pressing what you want to use: a key, several of them together, or a mouse button. The game notices them too, so pick something it doesn't use. LANlah asks the system about these keys only, and never looks at any others.
+**In any program,** even in a game, you can have a key for these: push to talk, mute and unmute your microphone, stop hearing everyone, remove noise, answer a call and hang up. Choose them in **Settings → Shortcuts** by pressing what you want to use: a key, several of them together, or a mouse button. The game notices them too, so pick something it doesn't use. LANlah asks the system about these keys only, and never looks at any others.
 
 On Linux with Wayland, only the desktop may listen for keys, so it asks you which ones you want to use. This works with GNOME 48 or later and with KDE Plasma.
 
@@ -483,7 +485,7 @@ LANlah looks simple, but everything technical is one press away:
 | Messages you missed | Press the line while it grows | What comes from whom |
 | LANlah itself | **Settings → About** | How much of the processor, the memory and the network it's using right now |
 
-If you want to see all of this right away, turn on **Show everything technical right away** in **Settings → Look**.
+If you want to see all of this right away, turn on **Always show technical details** in **Settings → Look**.
 
 ## Settings
 
@@ -499,9 +501,9 @@ If you want to see all of this right away, turn on **Show everything technical r
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what's removed from your voice, and how much of the network it uses. New devices are used right away, and if you unplug one, the default takes over.
 
-**Showing.** Everything about screen sharing: the best quality you send, how much of the network each viewer can use, whether viewers should see it right away or as clearly as possible, and whether they see your mouse pointer and hear the sound. On Windows and macOS, you can also choose what encodes the picture: the processor makes smaller and sharper pictures, and the graphics card keeps the processor free for a game. And you can choose whether pictures you can't see are paused, and whether you pass on what you watch when [many people](#sharing-your-screen) do.
+**Screen sharing.** The best quality you send, how much of the network each viewer can use, whether viewers should see it right away or as clearly as possible, and whether they see your mouse pointer and hear the sound. On Windows and macOS, you can also choose what encodes the picture: the processor makes smaller and sharper pictures, and the graphics card keeps the processor free for a game. And you can choose whether pictures you can't see are paused, and whether you pass on what you watch when [many people](#sharing-your-screen) do.
 
-**Keys.** The shortcuts that work in any program, and a list of all the others. [More above](#keyboard-shortcuts).
+**Shortcuts.** The ones that work in any program, and a list of all the others. [More above](#keyboard-shortcuts).
 
 **Graphics.** Which graphics card draws the window. Laptops usually have two: the integrated one saves battery, and the dedicated one is fast. Chat doesn't need much, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
 
@@ -535,7 +537,7 @@ If you choose a shorter time and something would be deleted, LANlah asks first. 
 
 **To export** a conversation, right-click it in the list and choose **Save as a file**. A web page is best for reading and printing, Markdown for editing, and JSON for programs. Pictures and other small files are in a folder next to it. Anyone can open these files without LANlah, so think about who you give them to.
 
-**Files** have [a limit of their own](#sending-files). A file is deleted together with the last message it belongs to, except for the ones in your downloads folder, which are yours. **Remove small files** deletes everything that LANlah has stored by itself. As long as someone else still has a file, you can download it again.
+**Files** have [a limit of their own](#sending-files). A file is deleted together with the last message it belongs to, except for the ones in your downloads folder, which are yours. **Delete small files** deletes everything that LANlah has stored by itself. As long as someone else still has a file, you can download it again.
 
 If your computer's clock jumps ahead by more than a week, nothing is deleted until it has been like that for two days, or until the clocks of others say the same. So changing the clock for a game doesn't cost you any messages.
 
@@ -567,9 +569,11 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 ## Updates
 
-**Settings → About** shows when there's a newer version. LANlah hears about it from the people around you: as soon as one of them has it, you're told once, and one press takes you to the download page.
+**LANlah tells you once** when there's a newer version. It hears about it from the people around you, as soon as one of them has it.
 
-If you want to know earlier, turn on **Ask GitHub once a day**. It's off at first, because LANlah doesn't contact anyone on the internet by itself. GitHub sees where the question comes from, as every website does, but nothing about you.
+**To look yourself,** press **Check now** in **Settings → About**. LANlah then asks GitHub. If you'd like that to happen by itself, turn on **Check GitHub once a day**. It's off at first, because LANlah doesn't contact anyone on the internet by itself. GitHub sees where the question comes from, as every website does, but nothing about you.
+
+**What's new,** right next to it, opens a list of all versions with their changes. The newest one is on top. What's new in your version and all versions before it is always there, even without internet. If there's a newer version, you can read about it before you download it.
 
 **To update,** install the new version over the old one. On Windows, a running LANlah closes for the update and comes back as it was, with or without its window. On macOS and Linux, quit it first. All your data stays. Everyone can update whenever they like, because different versions understand each other.
 
@@ -577,18 +581,45 @@ If you want to know earlier, turn on **Ask GitHub once a day**. It's off at firs
 
 Uninstall it like any other program. Your data stays in [its folders](#your-data), in case you come back.
 
-**To delete your data too,** press **Remove** at the end of **Settings → Storage** before you uninstall. Your ID, your messages, your settings and small files are deleted from your computer, LANlah closes, and it no longer starts with your system. Files you've downloaded stay. Nobody can bring back the rest, so save it [as a file](#moving-to-another-computer) first if you might come back one day.
+**To delete your data too,** press **Delete** at the end of **Settings → Storage** before you uninstall. Your ID, your messages, your settings and small files are deleted from your computer, LANlah closes, and it no longer starts with your system. Files you've downloaded stay. Nobody can bring back the rest, so save it [as a file](#moving-to-another-computer) first if you might come back one day.
 
 | System | How to uninstall it |
 |---|---|
-| Windows, with the setup | **Settings → Apps → Installed apps**. It asks whether to delete your data as well, so you don't need the button |
-| Windows, with the MSI package | The same place. It doesn't ask, but `msiexec /x <package> REMOVEDATA=1` deletes everything |
+| Windows | **Settings → Apps → Installed apps**. It asks whether to delete your data as well, so you don't need the button |
 | macOS | Drag LANlah from **Applications** to the bin |
 | Linux | `sudo apt remove lanlah` or `sudo dnf remove lanlah`. An AppImage is a single file that you can just delete |
 
-**In scripts,** `lanlah --remove-data` does the same as the button, without asking. If LANlah is running, it closes first. The uninstaller of the setup is `unins000.exe`: with `/VERYSILENT` it doesn't ask anything, and with `/VERYSILENT /REMOVEDATA` it deletes everything.
+**In scripts,** `lanlah --remove-data` does the same as the button, without asking. If LANlah is running, it closes first. The uninstaller of the setup is `unins000.exe`: with `/VERYSILENT` it doesn't ask anything, and with `/VERYSILENT /REMOVEDATA` it deletes everything. For the MSI package, that's `msiexec /x <package> /qn`, with or without `REMOVEDATA=1`.
 
 None of this needs a restart. Everyone who has their own account on the same computer has their own data, which stays until they remove it.
+
+**Leftovers of an older version.** Up to version 0.8, the MSI package didn't ask about your data, and Windows kept a few entries in the registry, such as whether LANlah may show notifications. If LANlah is gone and you want to get rid of that too, paste this into PowerShell. It can't be undone:
+
+```powershell
+Remove-Item "$env:LOCALAPPDATA\LANlah", "$env:APPDATA\LANlah" -Recurse -Force -ErrorAction Ignore
+Remove-Item HKCU:\Software\LANlah, HKCU:\Software\Classes\AppUserModelId\Alyaqdhans.LANlah, HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Alyaqdhans.LANlah -Recurse -Force -ErrorAction Ignore
+Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run LANlah -ErrorAction Ignore
+```
+
+## Installing without questions
+
+This is for administrators who install LANlah on many Windows computers. The MSI package does it without showing anything:
+
+```bat
+msiexec /i LANlah-…-windows-x64.msi /qn
+```
+
+Each choice of the wizard has a name that you can add at the end, for example `DESKTOP=1`:
+
+| Name | Without it |
+|---|---|
+| `INSTALLFOLDER="D:\LANlah"` | `C:\Program Files\LANlah` |
+| `STARTMENU=0` for no shortcut in the start menu | There is one |
+| `DESKTOP=1` for a shortcut on the desktop | There is none |
+| `FIREWALL=0` to leave Windows Firewall alone | LANlah is allowed, on all networks |
+| `ADDPATH=1` to make the `lanlah` command available in terminals | It isn't |
+
+An update keeps all of that, so you don't have to repeat it. `msiexec` ends with 0 when everything went well.
 
 ## Troubleshooting
 

@@ -316,16 +316,16 @@ mod tests {
             say(Lang::En, Rule::Keep(Some(45))),
             "Keep messages for 45 days"
         );
-        assert_eq!(say(Lang::En, Rule::Keep(None)), "Keep messages for ever");
+        assert_eq!(say(Lang::En, Rule::Keep(None)), "Keep messages forever");
         assert_eq!(
             say(Lang::Ar, Rule::Keep(Some(730))),
             "الاحتفاظ بالرسائل لمدة سنتين"
         );
         assert_eq!(
             say(Lang::En, Rule::Room(5 << 10)),
-            "Give files 5 GB on every computer"
+            "Use up to 5 GB for files on every computer"
         );
-        assert_eq!(keep(Lang::En, Keep::Forever), "For ever");
+        assert_eq!(keep(Lang::En, Keep::Forever), "Forever");
         assert_eq!(keep(Lang::Ar, Keep::Forever), "دائمًا");
     }
 }

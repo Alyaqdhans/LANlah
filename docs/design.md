@@ -1,105 +1,105 @@
-# The look of LANlah
+# The design of LANlah
 
-In Arabic, خط (*khatt*) means both line and lettering. The interface of LANlah is made of those two and nothing else.
+In Arabic, خط (*khatt*) means both line and lettering. LANlah's interface is made of those two things and nothing else.
 
 ## One line
 
-There is one line in the window, the colour of the copper in a network cable. It begins below the person you talk to, runs down between the list and the conversation, and curls under the place where you write. That makes it an L, and in the mirrored Arabic interface a ل.
+There's one line in the window, in the colour of the copper in a network cable. It starts below the person you're talking to, runs down between the list and the conversation, and curls under the place where you write. That makes it an L, and in the mirrored Arabic interface a ل.
 
-The line is not decoration. It says how the connection is:
+The line isn't decoration. It shows you how the connection is doing:
 
 | What you see | What it means |
 |---|---|
-| The line is whole | There is a direct connection right now |
-| It is cut and hangs loose | Nobody can be reached |
-| Dots wait on the loose end | Messages that will arrive once somebody is back |
+| The line is unbroken | You're connected directly right now |
+| It's broken, with a loose end | Nobody can be reached |
+| Dots wait at the loose end | Messages that will be delivered once someone is back |
 | A dot runs along it | A message is on its way |
-| It ends below the page and goes on in grey | This much of what was missed has arrived |
-| A letter stands on a piece of it | This person is online. Half a piece: stepped away. A gap: do not disturb. None: not there |
-| It curls under a menu or dialog | This belongs to what was pressed there |
-| It swells into a solid block | The next step can be taken now |
-| It runs below a word | This is the choice that applies |
-| It branches off to the top of the page | People talk to each other here |
-| It swings below a letter | This is who is heard |
-| It comes back below the people, and a screen hangs from it | Somebody shows something |
-| A file or a picture stands on it | It is here. As long as it is on its way, the line is as long as what has arrived |
-| It is plucked again and again | Somebody is calling, or being called |
+| It ends below the page and continues in grey | This much of what you missed has arrived |
+| A letter stands on a piece of it | This person is online. Half a piece: away. A gap: do not disturb. None: offline |
+| It curls under a menu or dialog | This belongs to what you pressed there |
+| It swells into a solid block | You can take the next step now |
+| It runs below a word | This option is selected |
+| It branches off to the top of the page | There's a call here |
+| It swings below a letter | This is who you hear |
+| It comes back below the people, and a screen hangs from it | Someone is sharing their screen |
+| A file or a picture stands on it | You have it. While it's on its way, the line is as long as the part that has arrived |
+| It's plucked again and again | Someone is calling, or being called |
 
 ## Letters instead of pictures
 
-People are the first letter of their name. There are no frames around them, no circles, no status dots, and no colour per person. Groups have an emoji that is drawn in the colour of the text.
+People are shown as the first letter of their name. There are no frames, circles or status dots around it, and no colour per person. Groups have an emoji that's drawn in the colour of the text.
 
-How large something is says how much it wants attention: the open conversation is the largest row, unread ones come next, everything else is a single line. The largest row takes the place of a title, so no name appears twice.
+Size shows how much attention something needs: the open conversation is the largest row, unread ones come next, and everything else is a single line. The largest row doubles as the title, so no name appears twice.
 
-## Voices
+## Calls
 
-A line that connects people who talk is a string. So it swings, and what it sounds like is a string as well: joining, leaving and ringing are plucked tones. The swinging is drawn the way the eye sees it, as two waves with a haze between them, because a string is too fast to follow. It passes behind the letters, which stay where they are.
+A line that connects people who are talking is a string. So it swings, and it sounds like a string too: joining, leaving and ringing are plucked notes. The swinging is drawn the way the eye sees it, as two waves with a haze between them, because a real string is too fast to follow. It passes behind the letters, which stay where they are.
 
-People in a voice stand next to each other above the page. The list shows the same in small, so one sees from anywhere who is talking where.
+People in a call stand next to each other above the page. The list shows the same thing in small, so you can always see who is talking where.
 
-## Shows
+## Shared screens
 
-What somebody shows is a projection screen. It is let down from the line that people stand on, with a rod at its lower end. The rod is the control: pull it to give the picture more room or less, or push it all the way up to roll it up. The name of whoever shows it stands below, like everywhere else.
+A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 
-Several screens hang next to each other. The one that was chosen last is large and stands where reading begins. A press on another one swaps them.
+Several screens hang next to each other. The last one you chose is large and stands where reading begins. Pressing another one swaps them.
 
-Pictures have no frame, no rounded corners and nothing on top of them. What can be done with one appears when the pointer moves over it, and leaves again. In a window of its own, a show is nothing but the picture.
+Pictures have no frame, no rounded corners and nothing on top of them. The controls appear when the pointer moves over a picture, and disappear again. In a separate window, there's nothing but the picture.
 
-Choosing what to show looks the same in small: everything that could be shown hangs from one line that winds from row to row, and each picture is let down as soon as it is there.
+Choosing what to share looks the same in small: everything you can share hangs from one line that winds from row to row, and each preview is lowered as soon as it's ready.
 
 ## Files and pictures
 
-What is here stands on a line, like everybody who can be reached. A file that is on its way has a line in grey, and the copper reaches as far as it has come. What is not here has no line. There is no box around a file and no button on it: its name is large enough to be pressed.
+Whatever you have stands on a line, just like people who are online. A file that's on its way has a grey line, and the copper reaches as far as the part that has arrived. A file you don't have has no line. There's no box around a file and no button on it, because its name is large enough to press.
 
-A picture is as large as it is going to be from the beginning, and its colours are there already, so nothing jumps when it comes. It has no frame and no rounded corners.
+A picture has its final size from the start, and its colours are already there, so nothing jumps when it arrives. It has no frame and no rounded corners.
 
-Nothing is said about something that arrives within a moment. Only if it takes longer, there is a line of text that says how it is doing.
+If something arrives within a moment, nothing is said about it. Only if it takes longer does a line of text tell you how it's going.
 
-When something is held above the window, the conversation steps back, and the place where one writes says who is going to get it.
+When you drag something over the window, the conversation fades back, and the text field tells you who will get it.
 
-With all the room there is, a picture stands above the line, and all others of the conversation stand on it next to each other.
+In the large view, a picture stands above the line, and all the others in the conversation stand on it next to each other.
 
-The details of a file are lines too. Everybody has one that stands for the whole file, from its first part to its last, solid where they have it. The lines lie below each other, so one sees who can give what to whom. What moves at the moment has the colour of the line, and everything else stays grey.
+The details of a file are lines too. Each person has one that stands for the whole file, from its first part to its last, and it's solid where they have it. The lines are below each other, so you can see who can give what to whom. Parts that are moving right now have the colour of the line, and everything else stays grey.
 
-## Everything can be known, nothing has to be
+## Details on demand
 
-What everybody needs is there at first sight, and it is little. Everything else is one press away: how a connection is doing, what holds a conversation together, who has which part of a file. It unfolds where it belongs or curls out of what was pressed, says everything in exact numbers, and folds up again. Nobody has to see it, and nobody has to search for it. Whatever unfolds in a conversation leaves the message where it is, so that nobody loses their place.
+What everyone needs is visible at first sight, and that isn't much. Everything else is one press away: how a connection is doing, what holds a conversation together, who has which part of a file. It unfolds where it belongs or curls out of what you pressed, gives you exact numbers, and folds up again. Nobody has to see it, and nobody has to search for it. When something unfolds in a conversation, the message stays where it is, so you don't lose your place.
 
 ## Votes and chains
 
-A vote is a line with room for everybody who can take part. Whoever agrees stands on it, and it becomes copper as far as they reach. Whoever does not agree hangs below its other end. A mark shows how far it has to go, so one sees without a number how close it is.
+A vote is a line with a place for everyone who can take part. People who agree stand on it, and it turns copper as far as they reach. People who don't agree hang below the other end. A mark shows how far it has to go, so you can see how close it is without reading a number.
 
-The chain of a conversation is a thread that is woven between people. Everybody has a row with their letter, and what they wrote is a knot in it. The thread leads from each knot to those it names. It is drawn from what is really stored: where two people wrote at the same time, it splits, and it comes together as soon as somebody has seen both.
+The chain of a conversation is a thread woven between people. Everyone has a row with their letter, and everything they wrote is a knot in it. The thread leads from each knot to the ones it names. It's drawn from what's really stored: where two people wrote at the same time, it splits, and it comes back together as soon as someone has seen both.
 
-In the settings, every conversation stands on a line that is as long as the room it takes.
+In the settings, every conversation stands on a line that's as long as the space it takes up.
 
-## Who may do what
+## Roles and rights
 
-Roles have no colours and nobody wears a crown. A word next to a name says what somebody is, in the ink of everything else that is said in passing, and only where a group uses roles at all. What somebody may not do is not there: no grey button that explains itself when it is pressed. Where they could ask for it, there is a hand instead.
+Roles have no colours, and nobody wears a crown. A word next to a name says what someone is, in the same quiet ink as other small notes, and only in groups that use roles at all. Things you aren't allowed to do aren't there: no grey button that explains itself when you press it. Where you could ask for it, there's a hand instead.
 
-A raised hand has the colour of the line, because it is about something that happens right now. Whoever can say yes sees it below the line, where everything stands that is still open.
+A raised hand has the colour of the line, because it's about something that's happening right now. The people who can say yes see it below the line, where everything that's still open appears.
 
-All rights of a role are one list, like the files in a folder: a tick for what is allowed, a plus for what could be, and nothing for what is not up to whoever looks. What is about to change takes on the colour of the line until the block at its end is pressed. Where a group has to vote, the same block says **Propose**. Nobody has to learn a second way.
+All rights of a role are in one list, like the files in a folder: a tick for what's allowed, a plus for what could be, and nothing for what isn't up to you. Anything you're about to change takes on the colour of the line until you press the block at its end. Where a group has to vote, the same block says **Propose**, so there's no second way to learn.
 
 ## Plugins
 
-A plugin says what there is, and LANlah draws it. So what others have made looks like everything else, in both directions, by day and by night, and nobody has to learn a second language of buttons. There is no way to draw something else, and no logo: a plugin has one of our icons, in the ink of its name.
+A plugin says what's there, and LANlah draws it. That way plugins look like everything else, in both directions, light and dark, and nobody has to learn a second set of buttons. There's no way to draw anything else, and no logos: a plugin has one of LANlah's icons, in the colour of its name.
 
-What comes from a plugin says so. Below a card stands who has drawn it, small and grey, and a text that was changed says that it was.
+Anything that comes from a plugin says so. Below a card you see which plugin drew it, small and grey, and a text that was changed is marked as changed.
 
-**The question before one is added** is the most important screen of all. Everything that it would like to do is a line with a switch, with the reason of its author right below. The switches are on, because whoever has come so far wants it to work, but every single one can be taken away. Whether anybody has checked it stands at the end, where one looks before the last press.
+**The question before you add one** is the most important screen of all. Every permission is a line with a switch, with the author's reason right below. The switches are on, because someone who has come this far wants the plugin to work, but you can turn off every single one. Whether anyone has checked the plugin is at the end, where you look before the last press.
 
-**How safe it is** is a number and a piece of line, solid as far as it goes. It is never red or green, because few points are not a warning. Only the one that is looked at has the colour of the line. A word above the numbers says what they are, so that nobody takes them for how much people like something.
+**How safe it is** is a number and a piece of line, solid as far as it goes. It's never red or green, because a low score isn't a warning. Only the one you're looking at has the colour of the line. A word above the numbers says what they are, so that nobody takes them for popularity.
 
-## Outside of the window
+## Outside the window
 
-The icon next to the clock is the L of the line with somebody standing on it, drawn for every size and in the colours that the user has chosen. It says how things are without a number: its two colours trade places when something is new, both turn grey when nobody can be reached, the line swings while there is a voice, and whoever stands on it is hollow while the others do not hear them. Where a system draws something for LANlah, such as a title bar, a menu or a notification, that looks as LANlah does as far as the system allows it, and otherwise like the system. It never pretends to be something else.
+The tray icon is the L of the line with a person standing on it, drawn for every size and in the colours the user has chosen. It shows you how things are without a number: its two colours trade places when there's something new, both turn grey when nobody can be reached, the line swings during a call, and the person is hollow while you're muted. Where the system draws something for LANlah, such as a title bar, a menu or a notification, it looks like LANlah as far as the system allows, and otherwise like the system. It never pretends to be something else.
 
 ## Two colours
 
-Text and the line. Every other shade is mixed from the sheet they lie on. By day the dark sheet writes on the light one, by night it is the other way round. Red and green only appear where something failed or worked. The colours people send are theirs: emoji stay colourful in messages.
+Text and the line. Every other shade is mixed from these and the background. In the light theme, dark text is on a light sheet, and in the dark theme it's the other way round. Red and green only appear where something failed or worked. The colours people send are their own: emoji stay colourful in messages.
 
-[`theme.rs`](../crates/lanlah-app/src/ui/theme.rs) is the only place with colour values, and a test checks that everything is readable in all combinations of sheet, line and theme.
+[`theme.rs`](../crates/lanlah-app/src/ui/theme.rs) is the only place with colour values, and a test checks that everything is readable in all combinations of background, line and theme.
 
 ## Type
 
@@ -107,49 +107,49 @@ Text and the line. Every other shade is mixed from the sheet they lie on. By day
 |---|---|---|
 | Large letters, numbers, titles | Kufam | 400, because large type gets lighter |
 | Names | Kufam | 500, unread 600 |
-| Everything that is read | IBM Plex Sans | 400 |
+| All other text | IBM Plex Sans | 400 |
 | Emphasis in messages | IBM Plex Sans Italic. Arabic has no italic and is slanted | 400 |
-| Code, addresses, identities | IBM Plex Mono | 400 |
+| Code, addresses, IDs | IBM Plex Mono | 400 |
 
-Arabic is one weight heavier than the Latin next to it, or its dots would get lost. Nothing is smaller than 12 pixels.
+Arabic is one weight heavier than the Latin text next to it, otherwise its dots would get lost. Nothing is smaller than 12 pixels.
 
 ## Movement
 
 Everything that moves is a spring that can be interrupted at any time and keeps its speed. The numbers are in [`motion.rs`](../crates/lanlah-app/src/ui/motion.rs).
 
-| Moves | Tells |
+| What moves | What it tells you |
 |---|---|
-| When LANlah starts, one line draws the window, and everything comes out of it | what all of it hangs on, and that it begins with you |
-| The first page sinks into its line once it has a name, and the line runs off | that you are on the line now |
-| The line glides to the new row | whom you talk to now |
-| Whoever comes steps onto the line, and the others make room | who is there now |
-| Colours fade into other ones, and a moment later the new one climbs up the line | that it is still the same window |
+| When LANlah starts, one line draws the window, and everything comes out of it | what everything hangs on, and that it starts with you |
+| The first page sinks into its line once it has a name, and the line runs off | that you're on the line now |
+| The line glides to the new row | who you're talking to now |
+| Someone who joins steps onto the line, and the others make room | who's there now |
+| Colours fade into the new ones, and a moment later the new colour climbs up the line | that it's still the same window |
 | Rows glide to their new places | where something went |
 | A menu or dialog is unrolled by the line, like a blind, and rolled up again | what it belongs to, and where it has gone |
-| A short note comes out of a line of its own, and goes back into it. Others make room | that something has happened, and that it is over |
-| The place to write at grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
-| The way back to the newest message comes down from the end of the line | that there is something further below |
-| The send button swells out of the line and sinks back | whether there is something to send |
+| A short note comes out of a line of its own and goes back into it. Others make room | that something has happened, and that it's over |
+| The text field grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
+| The button for the newest message comes down from the end of the line | that there's more further down |
+| The send button swells out of the line and sinks back | whether there's something to send |
 | The conversation moves up | something new has arrived below |
-| The wheel pushes the list, and its end gives way | there is more, or there is not |
-| The line swings like a string, as far as somebody is loud | who is talking |
-| The line grows below the page, and dots run along it from the others | how much of what was missed has arrived |
+| Scrolling pushes the list, and its end gives a little | whether there's more |
+| The line swings like a string, as far as someone is loud | who's talking |
+| The line grows below the page, and dots run along it from the others | how much of what you missed has arrived |
 | The line below a file grows | how much of it is here |
-| Coloured pieces wander along the lines in its details | which parts go from whom to whom |
-| A picture comes out of its colours | that all of it is here now |
-| A screen is let down, follows the hand on its rod, and is rolled up | that somebody shows something, and who decides how large it is |
+| Coloured pieces move along the lines in its details | which parts go from whom to whom |
+| A picture fades in from its colours | that all of it is here now |
+| A shared screen is lowered, follows your hand on its rod, and is rolled up | that someone is sharing something, and that you decide how large it is |
 
-The window is only drawn like that when LANlah starts, takes a second and a half for it, and never makes anybody wait: everything has its place from the first picture and works there, and a key or a press ends it. It has a switch of its own.
+The window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own.
 
-What never moves: anything when a screen opens later on, text while it is being read, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves, and what swings by itself for hours takes fewer pictures than what follows a finger, and very few while another window is in front.
+What never moves: anything when a screen opens later on, text while you're reading it, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves. Things that swing by themselves for hours are drawn less often than things that follow your finger, and very rarely while another window is in front.
 
-**Nothing appears or vanishes out of nowhere,** and nothing lies on top of something that somebody reads. What closes is gone at once for the application, so nobody waits for it. Only its last picture is still there for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
+**Nothing appears or disappears out of nowhere,** and nothing covers something you're reading. For the application, anything that closes is gone immediately, so nobody waits for it. Only its last picture stays for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
 
 ## Rules for new screens
 
 1. Begin at the start edge. Nothing is centred except the label of a button.
-2. Use distance instead of boxes, dividers and cards. Only what lies above the window has a background of its own.
+2. Use distance instead of boxes, dividers and cards. Only things that lie above the window have their own background.
 3. Put the next step at the end of the line, as a `Block`.
 4. Open menus and dialogs where the pointer is, with `Floating`.
-5. Say it with a word or a shape as well, never with colour alone.
+5. Never use colour alone. Always say it with a word or a shape as well.
 6. Look at it in English and Arabic, light and dark, and in a small window: `python scripts/tour.py` takes all the pictures.

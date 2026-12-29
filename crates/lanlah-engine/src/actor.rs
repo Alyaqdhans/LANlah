@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lanlah_audio::Trouble;
+use lanlah_audio::{Sound, Trouble};
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
 use lanlah_punctual::Turn;
 use lanlah_seal::Password;
@@ -40,7 +40,7 @@ use crate::clocks::Clocks;
 use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
 use crate::luggage::{self, Packing};
-use crate::settings::Settings;
+use crate::settings::{Noise, Settings};
 use crate::shows::{Cue, SILENCE, Theatre};
 use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, FileTrouble, Notice, Part, Paths, Person, Ready};
@@ -676,8 +676,18 @@ impl Actor {
             Command::Chime(sound) => self.voices.audio().play(sound),
             Command::Catalogue(list) => self.keep_catalogue(list),
             Command::ListDevices => self.voices.audio().list(),
-            Command::StartShow(target) => self.start_show(target)?,
-            Command::EndShow => self.end_show()?,
+            Command::StartShow(target) => {
+                self.start_show(target)?;
+                if self.theatre.own().is_some() {
+                    self.voices.click(Sound::Share);
+                }
+            }
+            Command::EndShow => {
+                if self.theatre.own().is_some() {
+                    self.voices.click(Sound::Unshare);
+                }
+                self.end_show()?;
+            }
             Command::WatchShow(peer, room) => {
                 let hears = self.person(peer).preferences.show() > 0.0;
                 if let Some(session) = self.sessions.get(&peer)
@@ -743,6 +753,14 @@ impl Actor {
         }
         if before.voice != self.settings.voice {
             self.voices.configure(&self.settings.voice);
+            let keeps_noise = self.settings.voice.noise == Noise::Kept;
+            if keeps_noise != (before.voice.noise == Noise::Kept) {
+                self.voices.click(if keeps_noise {
+                    Sound::Noisy
+                } else {
+                    Sound::Quiet
+                });
+            }
         }
         if before.show != self.settings.show {
             self.theatre.set_fidelity(self.settings.show.to_video());
@@ -1069,6 +1087,7 @@ impl Actor {
     fn fail_show(&mut self, show: u32, error: VideoError) -> Result<(), StoreError> {
         if self.theatre.own().is_some_and(|own| own.id == show) {
             self.emit(Event::Notice(Notice::ShowFailed(error)));
+            self.voices.click(Sound::Unshare);
             self.end_show()?;
         }
         Ok(())

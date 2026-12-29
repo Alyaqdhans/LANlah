@@ -3,6 +3,7 @@
 //! Views only read the [`App`] and describe what the user did with a
 //! [`Message`]. [`App::update`] is the single place where anything happens.
 
+pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
@@ -64,7 +65,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
-use crate::ui::{Ui, emoji, fonts, orders};
+use crate::ui::{Ui, emoji, fonts, meant, orders};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
 use looks::Worn;
@@ -267,6 +268,8 @@ pub(crate) enum Message {
     Released(u64, Option<Version>),
     /// It is time to ask the project once more, unless somebody has done that already.
     AskForRelease(u64),
+    /// Newer versions, and what is new in all of them.
+    News(news::Action),
     Window(window::Id, WindowEvent),
     /// Somebody has started LANlah once more to see its window.
     Knocked(Knock),
@@ -559,7 +562,7 @@ impl App {
         });
         let chats = ready.conversations.into_iter().map(Chat::new);
         let people = ready.people.into_iter();
-        let news = news::State::new(desktop::told_version(&paths));
+        let news = news::State::new(desktop::told_version(&paths), desktop::is_updated(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
         let fade = Fade::at(colors(&settings, &worn, None));
@@ -816,6 +819,9 @@ impl App {
         {
             crate::remote::count_pictures(self.pictures().len());
             crate::remote::note_files(self.sent_files());
+            let shows = &self.show.shows;
+            let watched = shows.watched.iter().map(|(_, viewer)| Arc::clone(viewer));
+            crate::remote::note_shows(shows.others.len(), watched.collect());
             crate::remote::catch_keys(self.keys.catching.is_some());
         }
         Task::batch([task, opened, dyed])
@@ -839,6 +845,7 @@ impl App {
             }
             Message::Released(round, version) => self.hear_release(round, version),
             Message::AskForRelease(round) => self.ask_again(round),
+            Message::News(action) => self.handle_news(action),
             Message::Window(id, event) => {
                 let dyed = match event {
                     WindowEvent::Opened(_) => {
@@ -1062,6 +1069,20 @@ impl App {
                 }
                 crate::remote::Order::Notice(what) => self.answer_latest(&what),
                 crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
+                crate::remote::Order::Open(name) => {
+                    // Only what it is called. The rest is nobody's business.
+                    let name_of = |what: String| {
+                        let end = what.find(|c: char| !c.is_alphanumeric());
+                        what[..end.unwrap_or(what.len())].to_owned()
+                    };
+                    let menu = self.menu.as_ref().map(|(menu, _)| format!("{menu:?}"));
+                    let dialog = self.dialog.as_ref().map(|dialog| format!("{dialog:?}"));
+                    let open: Vec<_> = menu.into_iter().chain(dialog).map(name_of).collect();
+                    if !open.contains(&name) {
+                        tracing::error!(name, ?open, "that is not open");
+                    }
+                    Task::none()
+                }
                 crate::remote::Order::Resize(size) => window::resize(id, size),
                 crate::remote::Order::Paste(path) => {
                     let picture = lanlah_engine::pictures::unpack(&path);
@@ -1071,6 +1092,7 @@ impl App {
                     self.handle_files(files::Action::Paste(open, Arc::new(picture)))
                 }
                 crate::remote::Order::List(file) => self.imagine_market(&file),
+                crate::remote::Order::Release(file) => self.imagine_release(&file),
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
@@ -1272,7 +1294,7 @@ impl App {
                 } else {
                     self.refocus()
                 };
-                Task::batch([density, focus])
+                Task::batch([density, focus, self.tell_update()])
             }
             WindowEvent::Resized(size) => {
                 self.full_size = size * self.scale();
@@ -2101,6 +2123,7 @@ impl App {
             // Something to show is chosen without a button at the end.
             Some(
                 Dialog::Show { .. }
+                | Dialog::Changes
                 | Dialog::Propose { .. }
                 | Dialog::TakeAlong { .. }
                 | Dialog::MoveIn { .. },
@@ -2409,12 +2432,14 @@ pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) ->
         }
         Input::Keyboard(keyboard::Event::KeyPressed {
             key,
+            modified_key,
             physical_key,
             modifiers,
             text,
             ..
         }) if status == event::Status::Ignored => {
-            let shortcut = shortcut(&key, key.to_latin(physical_key), modifiers);
+            let key = meant(&key, &modified_key);
+            let shortcut = shortcut(key, key.to_latin(physical_key), modifiers);
             let shortcut = shortcut.map(|shortcut| Message::Shortcut(window, shortcut));
             shortcut.or_else(|| {
                 // Right Alt arrives as Control and Alt and does produce text.
@@ -2474,7 +2499,49 @@ fn save_picture(path: &std::path::Path, picture: &Screenshot) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
-    use super::tick;
+    use iced::keyboard::Location;
+    use iced::keyboard::key::{Code, Physical};
+
+    use super::*;
+
+    /// What comes of a key of the number pad.
+    fn number_pad(arrow: Named, digit: &str, code: Code, is_locked: bool) -> Option<Message> {
+        let key = Key::Named(arrow);
+        let digit = is_locked.then_some(digit);
+        let input = Input::Keyboard(keyboard::Event::KeyPressed {
+            modified_key: digit.map_or_else(|| key.clone(), |digit| Key::Character(digit.into())),
+            key,
+            physical_key: Physical::Code(code),
+            location: Location::Numpad,
+            modifiers: Modifiers::empty(),
+            text: digit.map(Into::into),
+            repeat: false,
+        });
+        listen(input, event::Status::Ignored, window::Id::unique())
+    }
+
+    #[test]
+    fn the_number_pad_writes_numbers() {
+        let four = |is_locked| number_pad(Named::ArrowLeft, "4", Code::Numpad4, is_locked);
+        let typed = four(true);
+        assert!(
+            matches!(&typed, Some(Message::Typed(_, text)) if text == "4"),
+            "{typed:?}"
+        );
+        let turned = four(false);
+        assert!(
+            matches!(
+                turned,
+                Some(Message::Shortcut(
+                    _,
+                    Shortcut::Turn {
+                        to_the_right: false
+                    }
+                ))
+            ),
+            "{turned:?}"
+        );
+    }
 
     #[test]
     fn only_marks_are_ticked() {

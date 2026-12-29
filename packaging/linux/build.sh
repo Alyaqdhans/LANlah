@@ -71,10 +71,10 @@ Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libxkbcommon0, libxkbcommo
 Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal
 Maintainer: Alyaqdhans <Alyaqdhans@users.noreply.github.com>
 Homepage: https://github.com/Alyaqdhans/LANlah
-Description: Talk, chat and show your screen on your own network
- LANlah connects people on the same network directly, without a server and
- without an account. It also works over virtual networks such as Radmin VPN,
- Tailscale and ZeroTier.
+Description: Voice calls, screen sharing, files and chat on your own network
+ LANlah connects the people on your network directly, with no server and no
+ account. It also works over virtual networks such as Radmin VPN, Tailscale,
+ NetBird and ZeroTier.
 CONTROL
 dpkg-deb --root-owner-group -Zxz --build "$package" "$output/lanlah_${version}_$debian.deb" > /dev/null
 
@@ -96,7 +96,7 @@ cat > "$top/SPECS/lanlah.spec" <<SPEC
 Name: lanlah
 Version: $version
 Release: 1
-Summary: Talk, chat and show your screen on your own network
+Summary: Voice calls, screen sharing, files and chat on your own network
 License: GPL-3.0-or-later
 URL: https://github.com/Alyaqdhans/LANlah
 Requires: libxkbcommon.so.0()(64bit)
@@ -108,9 +108,9 @@ Recommends: libvulkan.so.1()(64bit)
 Recommends: xdg-desktop-portal
 
 %description
-LANlah connects people on the same network directly, without a server and
-without an account. It also works over virtual networks such as Radmin VPN,
-Tailscale and ZeroTier.
+LANlah connects the people on your network directly, with no server and no
+account. It also works over virtual networks such as Radmin VPN, Tailscale,
+NetBird and ZeroTier.
 
 %install
 mkdir -p %{buildroot}

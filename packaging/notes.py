@@ -17,9 +17,19 @@ DOWNLOADS = """
 | Linux, x86-64 | [AppImage]({base}/LANlah-{v}-linux-x86_64.AppImage), [Debian and Ubuntu]({base}/lanlah_{v}_amd64.deb), [Fedora, RHEL and openSUSE]({base}/lanlah-{v}-1.x86_64.rpm) or [archive]({base}/LANlah-{v}-linux-x86_64.tar.gz) |
 | Linux, ARM | [AppImage]({base}/LANlah-{v}-linux-aarch64.AppImage), [Debian and Ubuntu]({base}/lanlah_{v}_arm64.deb), [Fedora, RHEL and openSUSE]({base}/lanlah-{v}-1.aarch64.rpm) or [archive]({base}/LANlah-{v}-linux-aarch64.tar.gz) |
 
-The files are not signed with a paid certificate, so Windows and macOS ask before they open them for the first time. [How to install LANlah]({home}#install) says what to click. `gh attestation verify <file> --repo Alyaqdhans/LANlah` proves that a file was built from this code.
+LANlah isn't signed with a paid certificate, so Windows and macOS warn you the first time you open it. [How to install LANlah]({home}#install) shows what to click. To check that a file was really built from this code, run `gh attestation verify <file> --repo Alyaqdhans/LANlah`.
 """
 HOME = "https://github.com/Alyaqdhans/LANlah"
+CODE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
+MENTION = re.compile(r"(?<![\w@./-])@[A-Za-z0-9][\w-]*")
+
+
+def quiet(text):
+    """Outside of code, GitHub takes every word after an @ for an account. It tells whoever has it,
+    and lists them below the release as somebody who has worked on it."""
+    parts = CODE.split(text)
+    return "".join(part if place % 2 else MENTION.sub(r"`\g<0>`", part)
+                   for place, part in enumerate(parts))
 
 
 def main():
@@ -31,7 +41,7 @@ def main():
         sys.exit(f"CHANGELOG.md says nothing about {version}")
     sys.stdout.reconfigure(encoding="utf-8")
     base = f"{HOME}/releases/download/v{version}"
-    print(section[1].strip())
+    print(quiet(section[1].strip()))
     print(DOWNLOADS.format(v=version, base=base, home=HOME).rstrip())
 
 

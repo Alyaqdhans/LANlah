@@ -25,6 +25,14 @@ pub enum Sound {
     Deafen,
     /// Everybody can be heard again.
     Undeafen,
+    /// From now on, noise is removed.
+    Quiet,
+    /// From now on, noise is kept.
+    Noisy,
+    /// The user shows something to the others.
+    Share,
+    /// They do not any more.
+    Unshare,
     /// Somebody calls. Goes on until it is stopped.
     Ring,
     /// Somebody is being called. Goes on until it is stopped.
@@ -45,16 +53,21 @@ const E4_FLAT: f32 = 311.13;
 const F4_SHARP: f32 = 369.99;
 const G4: f32 = 392.0;
 const A4: f32 = 440.0;
+const D5: f32 = 587.33;
 
 impl Sound {
     /// All of them, and what they are called in the files of others.
-    pub const ALL: [(Self, &'static str); 9] = [
+    pub const ALL: [(Self, &'static str); 13] = [
         (Self::Join, "join"),
         (Self::Leave, "leave"),
         (Self::Mute, "mute"),
         (Self::Unmute, "unmute"),
         (Self::Deafen, "deafen"),
         (Self::Undeafen, "undeafen"),
+        (Self::Quiet, "quiet"),
+        (Self::Noisy, "noisy"),
+        (Self::Share, "share"),
+        (Self::Unshare, "unshare"),
         (Self::Ring, "ring"),
         (Self::Wait, "wait"),
         (Self::End, "end"),
@@ -65,10 +78,44 @@ impl Sound {
         match self {
             Self::Join => (&[(0.0, D4, 0.7, 0.5), (0.09, A4, 0.8, 0.9)], None),
             Self::Leave => (&[(0.0, A4, 0.7, 0.4), (0.09, D4, 0.8, 0.8)], None),
-            Self::Mute => (&[(0.0, A3, 0.8, 0.09)], None),
-            Self::Unmute => (&[(0.0, D4, 0.7, 0.45)], None),
-            Self::Deafen => (&[(0.0, A3, 0.8, 0.08), (0.08, D3, 0.9, 0.1)], None),
-            Self::Undeafen => (&[(0.0, D4, 0.6, 0.3), (0.08, G4, 0.6, 0.5)], None),
+            // What goes up is on now, and what goes down is off. The speakers of a laptop do not
+            // play anything that is much lower than these.
+            Self::Mute => (&[(0.0, D5, 0.6, 0.1), (0.07, A4, 0.8, 0.16)], None),
+            Self::Unmute => (&[(0.0, A4, 0.6, 0.12), (0.07, D5, 0.8, 0.3)], None),
+            Self::Deafen => (
+                &[
+                    (0.0, D5, 0.6, 0.1),
+                    (0.06, A4, 0.7, 0.1),
+                    (0.12, D4, 0.9, 0.2),
+                ],
+                None,
+            ),
+            Self::Undeafen => (
+                &[
+                    (0.0, D4, 0.7, 0.12),
+                    (0.06, A4, 0.7, 0.14),
+                    (0.12, D5, 0.8, 0.3),
+                ],
+                None,
+            ),
+            Self::Quiet => (&[(0.0, F4_SHARP, 0.6, 0.12), (0.07, A4, 0.8, 0.26)], None),
+            Self::Noisy => (&[(0.0, A4, 0.6, 0.1), (0.07, F4_SHARP, 0.8, 0.18)], None),
+            Self::Share => (
+                &[
+                    (0.0, D4, 0.6, 0.2),
+                    (0.07, F4_SHARP, 0.7, 0.2),
+                    (0.14, A4, 0.8, 0.5),
+                ],
+                None,
+            ),
+            Self::Unshare => (
+                &[
+                    (0.0, A4, 0.6, 0.16),
+                    (0.07, F4_SHARP, 0.7, 0.16),
+                    (0.14, D4, 0.8, 0.35),
+                ],
+                None,
+            ),
             Self::End => (&[(0.0, A3, 0.7, 0.4), (0.12, D3, 0.9, 0.8)], None),
             Self::Wait => (&[(0.0, D3, 0.5, 1.2), (0.02, A3, 0.3, 1.0)], Some(2.6)),
             Self::Ring => (
@@ -204,7 +251,7 @@ mod tests {
 
     #[test]
     fn strings_are_in_tune() {
-        for frequency in [D3, A3, D4, A4] {
+        for frequency in [D3, A3, D4, A4, D5] {
             let mut strand = Strand::new(frequency, 2.0, 1);
             let samples: Vec<f32> = (0..RATE as usize).map(|_| strand.next()).collect();
             // The wave looks the same after one round.

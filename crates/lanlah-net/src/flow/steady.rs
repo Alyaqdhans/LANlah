@@ -94,6 +94,12 @@ const PATIENT_LEAST: f64 = 0.1;
 const PATIENT_AGAIN: f64 = 0.3;
 /// How long a rival is taken for granted.
 const RIVALRY: Duration = Duration::from_secs(6);
+/// If nothing arrives for a while, and then packets that took this much longer than the last
+/// ones, everything was held up. In a queue, that grows from packet to packet.
+const HELD_UP: Duration = Duration::from_millis(12);
+/// At least this share of the silence is what they took longer. In a queue that somebody else fills,
+/// it is less.
+const SILENCE: f64 = 0.8;
 /// Less than this share of lost packets is the noise of a wireless network.
 const NOISE: f64 = 0.02;
 /// More than this share of lost packets means that there is no room.
@@ -356,6 +362,11 @@ struct Steady {
     braked: Option<Instant>,
     /// The shortest time there and back of the last acknowledgement.
     latest: Option<Duration>,
+    /// When something was acknowledged at last, and how long that took there and back.
+    heard: Option<(Instant, Duration)>,
+    /// When everything went on after it had been held up. What was sent before says nothing
+    /// about queues.
+    resumed: Option<Instant>,
     /// Bytes that were lost and that were sent recently.
     lost: f64,
     total: f64,
@@ -386,6 +397,8 @@ impl Steady {
             rival: None,
             braked: None,
             latest: None,
+            heard: None,
+            resumed: None,
             lost: 0.0,
             total: 0.0,
             averaged: None,
@@ -562,6 +575,28 @@ impl Steady {
         }
     }
 
+    /// Wireless networks hold everything up now and then. What arrives after that has waited
+    /// long, but not behind anything, so sending less would not change anything.
+    fn heed_pause(&mut self, now: Instant) {
+        let Some(latest) = self.latest else {
+            return;
+        };
+        let Some((last, trip)) = self.heard.replace((now, latest)) else {
+            return;
+        };
+        let silence = now.saturating_duration_since(last);
+        let longer = latest.saturating_sub(trip);
+        // Between two of them, there has to be time to see what is really going on.
+        let is_again = self
+            .resumed
+            .is_some_and(|time| now.saturating_duration_since(time) < 2 * trip);
+        if longer > HELD_UP && longer > silence.mul_f64(SILENCE) && !is_again {
+            self.resumed = Some(now);
+            self.round = Round::new(now);
+            self.latest = None;
+        }
+    }
+
     /// Reacts at once when a queue has become very long. Its packets arrive so
     /// late that the next review is far away.
     fn brake(&mut self, now: Instant) {
@@ -623,7 +658,9 @@ impl Controller for Steady {
         self.gauge.record.arrive(now, usual, worst, bytes);
         let trip = now.saturating_duration_since(sent);
         self.lowest.see(now, trip);
-        self.latest = Some(self.latest.map_or(trip, |latest| latest.min(trip)));
+        if self.resumed.is_none_or(|time| sent >= time) {
+            self.latest = Some(self.latest.map_or(trip, |latest| latest.min(trip)));
+        }
         self.total += bytes as f64;
         self.round.delivered += bytes;
         if sent >= self.round.since {
@@ -653,6 +690,7 @@ impl Controller for Steady {
             figures.average += share * (figures.real - figures.average);
         });
         self.gauge.bell.notify_one();
+        self.heed_pause(now);
         self.brake(now);
         if self
             .round

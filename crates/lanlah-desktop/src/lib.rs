@@ -21,6 +21,8 @@ mod registry;
 mod reveal;
 mod shade;
 mod sight;
+#[cfg(windows)]
+mod traces;
 mod tray;
 
 pub use crate::activation::activate;
@@ -46,7 +48,8 @@ pub use crate::tray::{Face, Item, Picture, Touch, Tray};
 pub type Token = Option<String>;
 
 /// Takes back what this program has told the system: that it starts together with the computer,
-/// and, on Windows, whose notifications these are. That is for whoever removes it.
+/// and, on Windows, whose notifications these are. Windows also forgets what it has written down
+/// about it by itself. That is for whoever removes it.
 ///
 /// # Errors
 ///
@@ -54,6 +57,19 @@ pub type Token = Option<String>;
 pub fn unregister() -> std::io::Result<()> {
     let withdrawn = Autostart::new([""; 0]).and_then(|autostart| autostart.withdraw());
     notices::forget().and(withdrawn)
+}
+
+/// Removes what the system has written down when this program crashed.
+///
+/// # Errors
+///
+/// Fails when the system does not allow it.
+pub fn forget_crashes() -> std::io::Result<()> {
+    #[cfg(windows)]
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        traces::remove_reports(&std::env::current_exe()?, local.as_ref())?;
+    }
+    Ok(())
 }
 
 /// Text inside of XML. Whatever cannot be there is left out.

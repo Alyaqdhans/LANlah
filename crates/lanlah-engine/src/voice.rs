@@ -178,6 +178,10 @@ pub(crate) enum Outcome {
 }
 
 /// Who takes part in which voice.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 pub(crate) struct Switchboard {
     me: PeerId,
     audio: Arc<Audio>,
@@ -193,6 +197,8 @@ pub(crate) struct Switchboard {
     clock: Clock,
     events: mpsc::UnboundedSender<Event>,
     own: Option<Own>,
+    /// Whether the user hears it when they switch something on or off.
+    clicks: bool,
     is_muted: bool,
     is_deafened: bool,
     others: HashMap<PeerId, Other>,
@@ -254,6 +260,7 @@ impl Switchboard {
             clock,
             events,
             own: None,
+            clicks: settings.voice.clicks,
             is_muted: false,
             is_deafened: false,
             others: HashMap::new(),
@@ -270,7 +277,15 @@ impl Switchboard {
 
     pub(crate) fn configure(&mut self, settings: &settings::Voice) {
         self.menu = menu(settings);
+        self.clicks = settings.clicks;
         self.audio.configure(settings.to_audio());
+    }
+
+    /// Lets the user hear that something was switched on or off while they take part somewhere.
+    pub(crate) fn click(&self, sound: Sound) {
+        if self.clicks && self.own.is_some() {
+            self.audio.play(sound);
+        }
     }
 
     /// Changes how loud somebody is for the user, and what they show.
@@ -520,10 +535,7 @@ impl Switchboard {
         }
         self.is_muted = is_muted;
         self.quieten();
-        if self.own.is_some() {
-            self.audio
-                .play(if is_muted { Sound::Mute } else { Sound::Unmute });
-        }
+        self.click(if is_muted { Sound::Mute } else { Sound::Unmute });
         self.announce()
     }
 
@@ -533,13 +545,11 @@ impl Switchboard {
         }
         self.is_deafened = is_deafened;
         self.quieten();
-        if self.own.is_some() {
-            self.audio.play(if is_deafened {
-                Sound::Deafen
-            } else {
-                Sound::Undeafen
-            });
-        }
+        self.click(if is_deafened {
+            Sound::Deafen
+        } else {
+            Sound::Undeafen
+        });
         self.announce()
     }
 

@@ -6,13 +6,20 @@
 //! ```
 //!
 //! Everybody is a program of its own, so each of them can be given a network that is as
-//! slow as wanted. `scripts/meeting.py` does that and prints how it went. The one with
+//! slow as wanted. `scripts/meeting.py` does that and prints how it went, and
+//! `scripts/pair.py` does the same with two real computers. The one with
 //! the number 0 brings all of them together in a group. They join its voice, in which
 //! everybody ticks like a clock, and watch whatever others show. Whoever sends has a large
 //! file for the others, for instance `0:200` a file of 200 megabytes from the first one.
 //! Some seconds of all that are measured, beginning at a certain time (in seconds since
 //! 1970): how late ticks are heard, how old pictures are when they can be seen, and how
-//! fast files arrive. With `LANLAH_ALONE`, nobody hands on what they watch.
+//! fast files arrive. With `LANLAH_ALONE`, nobody hands on what they watch. `LANLAH_HEIGHT` and
+//! `LANLAH_MEGABITS` say how large pictures may be, and `LANLAH_ADDRESS` where somebody is who
+//! cannot be found.
+//!
+//! Ticks alone are too short to be words. So nobody seems to talk, and then LANlah holds everything
+//! back until a show does not stutter any more. With `LANLAH_HUM`, there is a hum below the ticks,
+//! which counts as talking.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
@@ -27,7 +34,7 @@ use lanlah_engine::settings::{Activation, Noise};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::GroupKind;
-use lanlah_engine::{Command, Draft, Engine, Event, FileState, Format};
+use lanlah_engine::{Command, Connection, Draft, Engine, Event, FileState, Format};
 use lanlah_engine::{Hardware, Kind, Label, Passing, Paths, Planes};
 use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
 use lanlah_punctual::Turn;
@@ -43,10 +50,15 @@ const WINDOW: usize = 240;
 /// How loud a tick is, and how loud it has to be to be heard.
 const LOUD: f64 = 0.4;
 const AUDIBLE: f64 = 0.15;
+/// How loud and how high somebody hums. That is too far from all ticks to be one.
+const HUM: f64 = 0.06;
+const LOW: f64 = 180.0;
 /// Milliseconds after which a picture is not old, but unreadable.
-const NONSENSE: u32 = 10_000;
-/// How high pictures are, and how many megabits per second they may have. They are small
-/// enough for one computer to play all roles, and still fill any line.
+const NONSENSE: f64 = 10_000.0;
+/// Labels count this many milliseconds before they begin again.
+const ROUND: u32 = 1 << 24;
+/// How high pictures are, and how many megabits per second they may have, if nothing else was
+/// said. They are small enough for one computer to play all roles, and still fill any line.
 const HEIGHT: u16 = 360;
 const MEGABITS: u16 = 12;
 /// How long participants stay after the measurement, so that nobody misses the end.
@@ -60,6 +72,12 @@ fn seconds() -> f64 {
     time.map_or(0.0, |time| time.as_secs_f64())
 }
 
+/// A number that was given from outside, or the usual one.
+fn given(name: &str, usual: u16) -> u16 {
+    let number = std::env::var(name).ok().and_then(|text| text.parse().ok());
+    number.unwrap_or(usual)
+}
+
 /// The sound of somebody's ticks.
 const fn pitch(number: usize) -> f64 {
     1100.0 + 400.0 * number as f64
@@ -69,6 +87,7 @@ const fn pitch(number: usize) -> f64 {
 struct Clockwork {
     number: usize,
     count: usize,
+    hums: bool,
 }
 
 impl Clockwork {
@@ -80,10 +99,15 @@ impl Clockwork {
 
     fn sound(&self, time: f64) -> f64 {
         let since = self.since(time);
-        if since < TICK {
-            (since * pitch(self.number) * TAU).sin() * LOUD
+        let hum = if self.hums {
+            (time * LOW * TAU).sin() * HUM
         } else {
             0.0
+        };
+        if since < TICK {
+            hum + (since * pitch(self.number) * TAU).sin() * LOUD
+        } else {
+            hum
         }
     }
 }
@@ -115,10 +139,13 @@ impl Listener {
     fn new(meeting: &Meeting) -> Self {
         let others = (0..meeting.count).filter(|number| *number != meeting.number);
         let count = meeting.count;
+        let clockwork = |number| Clockwork {
+            number,
+            count,
+            hums: false,
+        };
         Self {
-            others: others
-                .map(|number| (Clockwork { number, count }, 0.0))
-                .collect(),
+            others: others.map(|number| (clockwork(number), 0.0)).collect(),
             late: BTreeMap::new(),
             samples: Vec::new(),
             from: meeting.from,
@@ -174,8 +201,13 @@ impl Spectator {
         }
         // With few bits, a storm makes labels unreadable now and then.
         let age = Scenery::read(&picture).map(Scenery::since);
-        if let Some(age) = age.filter(|age| *age < NONSENSE) {
-            self.pictures.push((f64::from(age), seconds()));
+        // A picture can come from the future, if the clock of another computer is ahead.
+        let age = age.map(|age| {
+            let future = if age > ROUND / 2 { ROUND } else { 0 };
+            f64::from(age) - f64::from(future)
+        });
+        if let Some(age) = age.filter(|age| age.abs() < NONSENSE) {
+            self.pictures.push((age, seconds()));
         }
         self.seen = Some(picture);
     }
@@ -245,6 +277,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         engine,
         events,
         people: HashMap::new(),
+        links: BTreeMap::new(),
         has_invited: false,
         place: None,
         file: file.transpose()?,
@@ -290,13 +323,17 @@ impl Meeting {
             .map(|attached| attached.name)
             .filter(|name| network.is_some_and(|network| network != name))
             .collect();
+        settings
+            .network
+            .manual
+            .extend(std::env::var("LANLAH_ADDRESS"));
         // Nothing may change the ticks.
         settings.voice.activation = Activation::Always;
         settings.voice.noise = Noise::Kept;
         settings.voice.echo = false;
         settings.voice.level = false;
-        settings.show.height = HEIGHT;
-        settings.show.bitrate = MEGABITS;
+        settings.show.height = given("LANLAH_HEIGHT", HEIGHT);
+        settings.show.bitrate = given("LANLAH_MEGABITS", MEGABITS);
         settings.show.hand_on = std::env::var_os("LANLAH_ALONE").is_none();
         // Everybody wants everything.
         settings.files.fetch_large = true;
@@ -308,6 +345,7 @@ impl Meeting {
         let own = Clockwork {
             number: self.number,
             count: self.count,
+            hums: std::env::var_os("LANLAH_HUM").is_some(),
         };
         let ears = Arc::clone(listener);
         Surroundings {
@@ -333,8 +371,9 @@ struct Participant {
     meeting: Meeting,
     engine: Engine,
     events: UnboundedReceiver<Event>,
-    /// The numbers of the others.
+    /// The numbers of the others, and how each of them is connected.
     people: HashMap<PeerId, usize>,
+    links: BTreeMap<usize, Connection>,
     has_invited: bool,
     /// The group.
     place: Option<ConversationId>,
@@ -390,6 +429,8 @@ impl Participant {
             Event::Person(person) if person.connection.is_some() => {
                 if let Ok(number) = person.profile.name.parse() {
                     self.people.insert(person.id, number);
+                    self.links
+                        .extend(person.connection.map(|link| (number, link)));
                 }
                 let is_complete = self.people.len() == self.meeting.count - 1;
                 if self.meeting.number == 0 && is_complete && !self.has_invited {
@@ -463,7 +504,7 @@ impl Participant {
     fn watch(&mut self, shows: Shows) {
         for (peer, show) in &shows.others {
             if self.asked.insert((*peer, show.id)) {
-                let height = u32::from(HEIGHT);
+                let height = u32::from(given("LANLAH_HEIGHT", HEIGHT));
                 let room = Size::new(height * 16 / 9, height);
                 self.engine.send(Command::WatchShow(*peer, room));
             }
@@ -489,6 +530,16 @@ impl Participant {
         } = self.meeting;
         if self.voices < count {
             return Err(format!("only {} of {count} took part", self.voices).into());
+        }
+        for (number, link) in &self.links {
+            let past = link.record.read().summary((until - from) as usize);
+            println!(
+                "link {number} over {:?} trip {:.2} worst {:.2} lost {:.2}",
+                link.kind,
+                past.average.as_secs_f64() * 1000.0,
+                past.worst.as_secs_f64() * 1000.0,
+                past.loss * 100.0,
+            );
         }
         let expected = (until - from) / BEAT;
         for (other, _) in &listener.others {
@@ -538,6 +589,13 @@ impl Participant {
                 println!("file megabits {:.2}", megabits / (last.0 - first.0));
             } else {
                 println!("file over");
+            }
+            // A fast network may be done with it before anything is measured.
+            let grows = arrivals.windows(2).filter(|pair| pair[1].1 > pair[0].1);
+            let times: Vec<_> = grows.map(|pair| (pair[0], pair[1])).collect();
+            if let (Some((first, _)), Some((_, last))) = (times.first(), times.last()) {
+                let megabytes = (last.1 - first.1) as f64 * 1e-6;
+                println!("whole {megabytes:.0} megabytes in {:.2}", last.0 - first.0);
             }
         }
         let others = |number: &&usize| **number != self.meeting.number;

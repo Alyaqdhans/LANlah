@@ -1,86 +1,86 @@
-/// What a plugin does by itself.
+/// What a plugin does.
 interface guest {
     use types.{chat, message, person};
     use people.{someone};
     use chats.{conversation};
     use messages.{note};
 
-    /// Something has happened. A plugin only hears of what stands in `hears` in its
-    /// `plugin.toml`, and only if it may know that.
+    /// Something has happened. A plugin only gets the events listed in `hears` in its
+    /// `plugin.toml`, and only with the permission for them.
     variant event {
-        /// Somebody has said something. That can be the user, or this plugin. (`messages`)
+        /// A new message, which can be from the user or from this plugin. (`messages`)
         said(note),
-        /// A message is different from before: its text, its reactions or its card. (`messages`)
+        /// A message has changed: its text, its reactions or its card. (`messages`)
         changed(note),
         /// A message was deleted. (`messages`)
         deleted(tuple<chat, message>),
-        /// Somebody is writing. (`messages`)
+        /// A person is typing. (`messages`)
         writing(tuple<chat, person>),
-        /// Somebody has come, has gone or has changed something about themselves. (`people`)
+        /// A person came online, went offline or changed something about themselves. (`people`)
         person(someone),
-        /// A conversation is new or different. (`chats`)
+        /// A conversation is new or has changed. (`chats`)
         chat(conversation),
-        /// The user looks at another conversation. (`chats`)
+        /// The user has opened another conversation. (`chats`)
         turned(option<chat>),
-        /// Somebody talks, does not talk any more, or has switched something. (`voice`)
+        /// Someone has joined or left a call, or changed something in it. (`voice`)
         voice,
-        /// Somebody shows something, or has stopped. (`shows`)
+        /// Someone has started or stopped sharing. (`shows`)
         shows,
-        /// A file is here now: the message, and its position there. (`files`)
+        /// A file has arrived: the message, and its position in it. (`files`)
         arrived(tuple<message, u8>),
-        /// The user has changed something in the settings. (`settings`)
+        /// The user has changed a setting. (`settings`)
         settings,
-        /// Time has passed, see `clock.after`. This needs no word in `hears`.
+        /// A timer is over, see `clock.after`. This doesn't need an entry in `hears`.
         timer(string),
     }
 
-    /// Where the user has pressed something.
+    /// Where the user did something.
     variant spot {
-        /// With a key, and the conversation that was open.
+        /// A shortcut, with the conversation that was open.
         key(option<chat>),
-        /// In the menu of a conversation, or where the user writes in it.
+        /// The menu of a conversation, its text field, or a command in it.
         chat(chat),
-        /// In the menu of a message.
+        /// The menu of a message.
         message(tuple<chat, message>),
-        /// In the menu of somebody, and the conversation that was open.
+        /// The menu of a person, with the conversation that was open.
         person(tuple<person, option<chat>>),
-        /// In the panel or on the page with this name, and the conversation that was open.
+        /// The panel or page with this name, with the conversation that was open.
         panel(tuple<string, option<chat>>),
     }
 
-    /// The user wants something from the plugin.
+    /// The user did something.
     record deed {
-        /// The name of a button, a command or a key in `plugin.toml`, or of a part that the
+        /// The name of a button, a command or a shortcut in `plugin.toml`, or of a part that the
         /// plugin has drawn.
         name: string,
         spot: spot,
-        /// What was written behind a command, or chosen or written in a part.
+        /// What was typed after a command, or typed or chosen in a part.
         value: option<string>,
     }
 
-    /// Everything begins with this: when the user adds the plugin, and at every start of LANlah.
-    /// Whoever returns an error is not started, and the user sees why.
+    /// Runs first, when the user adds the plugin and every time LANlah starts. If it returns an
+    /// error, the plugin doesn't run, and the user sees why.
     start: func() -> result<_, string>;
     hear: func(event: event);
     act: func(deed: deed);
 }
 
-/// What a plugin shows. It describes what is there, and LANlah draws it, so it looks like
-/// everything else in both directions, light and dark.
+/// What a plugin shows. It describes what's there, and LANlah draws it, so that it looks like
+/// everything else in both text directions, light and dark.
 interface parts {
     use types.{person};
 
-    /// How something is said.
+    /// How a text looks.
     enum tone {
-        /// As usual.
+        /// Normal.
         plain,
-        /// In passing.
+        /// Less important.
         quiet,
-        /// With the colour of the line. There is only one thing like that at a time.
+        /// In the colour of the line. Use it for one thing at a time.
         loud,
-        /// It has worked.
+        /// Something worked.
         good,
-        /// It has not worked.
+        /// Something went wrong.
         bad,
     }
 
@@ -90,20 +90,20 @@ interface parts {
     }
 
     record button {
-        /// Comes back in `act` or `press`.
+        /// What `act` or `press` gets.
         name: string,
         label: string,
-        /// Whether it is the one thing to do next. There is only one of them.
+        /// Whether it's the next step. There can only be one of these.
         is-main: bool,
         is-possible: bool,
     }
 
-    /// A line to write on.
+    /// A text field.
     record field {
         name: string,
         label: string,
         value: string,
-        /// Whether nobody else should be able to read it.
+        /// Whether to hide the text, for example a password.
         is-secret: bool,
     }
 
@@ -114,7 +114,7 @@ interface parts {
         is-on: bool,
     }
 
-    /// One out of several. What comes back is the first word of a pair.
+    /// One of several options. `act` gets the first word of the pair.
     record choice {
         name: string,
         label: string,
@@ -122,16 +122,16 @@ interface parts {
         chosen: option<string>,
     }
 
-    /// Something to tick.
+    /// A checkbox.
     record tick {
         name: string,
         label: string,
         is-done: bool,
-        /// Who has ticked it.
+        /// The people who have ticked it.
         by: list<person>,
     }
 
-    /// How far something is, from 0 to 1.
+    /// A progress bar, from 0 to 1.
     record bar {
         label: string,
         share: f32,
@@ -141,7 +141,7 @@ interface parts {
         /// A letter, an emoji or nothing.
         text: string,
         tone: tone,
-        /// Whether the user can press it. What comes back is its number.
+        /// Whether the user can press it. `press` gets its number, starting at 0.
         is-free: bool,
     }
 
@@ -160,7 +160,7 @@ interface parts {
     /// A picture as PNG, JPEG, WebP, AVIF or JPEG XL, of up to 1 MiB.
     record picture {
         data: list<u8>,
-        /// What it shows, for whoever cannot see it.
+        /// A description for people who can't see it.
         about: string,
     }
 
@@ -181,42 +181,42 @@ interface parts {
         board(board),
         table(table),
         picture(picture),
-        /// Somebody, with their letter and what the user calls them. A plugin does not have to
-        /// know anything about them for that.
+        /// A person with their letter, under the name the user knows them by. The plugin doesn't
+        /// have to know anything about them.
         person(person),
-        /// Several of them, for instance everybody who has agreed.
+        /// Several people, for example everyone who has agreed.
         people(list<person>),
-        /// Parts next to each other, in the direction of the language.
+        /// Parts next to each other, in the direction of the text.
         row(list<place>),
         /// Parts below each other.
         column(list<place>),
-        /// Some more room.
+        /// Some extra space.
         gap,
     }
 
-    /// Parts can contain others, by their number. What stands in `top` is shown, one below the
-    /// other. Up to 1000 parts.
+    /// Parts can contain others, by their number. The ones in `top` are shown below each other.
+    /// There can be up to 1000 parts.
     record view {
         parts: list<part>,
         top: list<place>,
     }
 }
 
-/// Panels, and pages in the settings. Both stand in `plugin.toml`.
+/// Panels, and pages in the settings. Both are listed in `plugin.toml`.
 interface panels {
     use parts.{view};
 
-    /// Draws a panel or a page. This happens whenever it opens, after everything that the user
-    /// does in it, and after `window.redraw`.
+    /// Draws a panel or a page. LANlah calls this when it opens, after everything the user does in
+    /// it, and after `window.redraw`.
     draw: func(name: string) -> view;
 }
 
-/// Messages of a new kind, such as a list to tick or a game.
+/// Cards are messages that the plugin draws, such as a checklist or a game.
 ///
-/// A card never changes. What people do with it are steps, and everybody who has the plugin gets
-/// all of them in the same order. So the plugin has to work out what holds now from the card and
-/// its steps, and from nothing else, or people will not see the same. A step that makes no sense,
-/// for instance because it was not somebody's turn, has to be left out.
+/// A card never changes. Everything people do with it is a step, and everyone with the plugin gets
+/// all steps in the same order. So work out the current state from the card and its steps, and from
+/// nothing else, or people will see different things. Skip steps that make no sense, for example
+/// because it wasn't that person's turn.
 interface cards {
     use types.{message, person};
     use messages.{card, step};
@@ -225,21 +225,21 @@ interface cards {
     record dealt {
         id: message,
         author: person,
-        /// Who looks at it.
+        /// The user, who is looking at it.
         me: person,
-        /// Whether they can do something with it.
+        /// Whether the user can do something with it.
         is-open: bool,
         card: card,
         steps: list<step>,
     }
 
     draw: func(card: dealt) -> view;
-    /// The user has pressed something on a card. What the plugin returns is a step, which
-    /// everybody gets to know. Nothing, if that would make no sense.
+    /// The user has pressed something on a card. Returns a step, which LANlah sends to everyone, or
+    /// nothing if it would make no sense.
     press: func(card: dealt, name: string, value: option<string>) -> option<list<u8>>;
 }
 
-/// Looks at messages before others do.
+/// Looks at messages before they are sent or shown.
 interface filters {
     use types.{chat, message, person};
 
@@ -249,15 +249,15 @@ interface filters {
     }
 
     variant verdict {
-        /// It is fine as it is.
+        /// Send it as it is.
         pass,
-        /// This is sent instead.
+        /// Send this instead.
         change(string),
-        /// It is not sent. Contains why, for the user.
+        /// Don't send it. Contains the reason, for the user.
         stop(string),
     }
 
-    /// The user is about to send something. Needs `change-sent`. There are 200 ms for it.
+    /// The user is about to send something. Needs `change-sent`, and has 200 ms.
     before-sending: func(draft: draft) -> verdict;
 
     record shown {
@@ -267,16 +267,16 @@ interface filters {
         text: string,
     }
 
-    /// Messages are about to be shown for the first time. Needs `change-shown`. Returns the text
-    /// that is shown instead for each of them, or nothing. Others still see what was written.
+    /// Messages are about to be shown for the first time. Needs `change-shown`. For each of them,
+    /// returns the text to show instead, or nothing. Other people still see the original.
     before-showing: func(messages: list<shown>) -> list<option<string>>;
 }
 
-/// Models that remove noise from the voice of the user. They stand in the settings next to the
-/// one that LANlah brings along. Every sound consists of 480 samples for 10 ms, between -1 and 1.
+/// Models that remove noise from the user's voice. They're in the settings next to LANlah's own.
+/// Every block of sound has 480 samples between -1 and 1, which is 10 ms.
 ///
-/// This runs a hundred times a second while somebody talks. If it takes more than 4 ms on
-/// average, LANlah goes on with its own model and says so.
+/// This runs a hundred times a second while the user is talking. If it takes more than 4 ms on
+/// average, LANlah switches to its own model and tells the user.
 interface noise {
     resource cleaner {
         /// `model` is one of the names in `plugin.toml`.
@@ -285,8 +285,8 @@ interface noise {
     }
 }
 
-/// Something that is done to the voice of the user, after the noise is gone. The same sizes and
-/// limits as for `noise`.
+/// Effects for the user's voice, applied after the noise is removed. The sizes and limits are the
+/// same as for `noise`.
 interface effects {
     resource effect {
         /// `name` is one of those in `plugin.toml`.

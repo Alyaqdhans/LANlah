@@ -125,6 +125,7 @@ fn remove_data(options: &Options) -> ExitCode {
 fn leave(options: &Options, paths: &Paths) -> anyhow::Result<()> {
     if options.data.is_none() {
         lanlah_desktop::unregister()?;
+        lanlah_desktop::forget_crashes()?;
     } else {
         // The system may know another copy, with other data.
         for is_hidden in [true, false] {

@@ -37,6 +37,7 @@ use super::fonts::{self, Coverage, slanted};
 use super::format::{self, Format, Rewrite};
 use super::line::{self, Line};
 use super::markup::{self, Ink, Role};
+use super::meant;
 use super::motion::{PRESS, Pace, Spring};
 use super::shaped::{self, Pointing, align, highlight, stretches, with_fonts};
 use super::theme::{BOLD, Colors, MONO, SANS, size};
@@ -1323,13 +1324,14 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key,
+                modified_key,
                 physical_key,
                 modifiers,
                 text,
                 ..
             }) if state.focus.is_some() && !shell.is_event_captured() => {
                 reaction = self.press(
-                    key,
+                    meant(key, modified_key),
                     *physical_key,
                     *modifiers,
                     text.as_deref(),

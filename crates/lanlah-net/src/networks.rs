@@ -15,6 +15,8 @@ pub enum NetworkKind {
     Local,
     /// Tailscale or a compatible control server.
     Tailscale,
+    /// `NetBird`.
+    NetBird,
     /// `ZeroTier`.
     ZeroTier,
     /// Any other tunnel, such as `WireGuard` or `OpenVPN`.
@@ -35,9 +37,12 @@ const RANGES: [(Ipv4Addr, u8, NetworkKind); 3] = [
 ];
 
 /// Parts of adapter names, in lower case, that identify what is behind them.
-const NAMES: [(&str, NetworkKind); 24] = [
+const NAMES: [(&str, NetworkKind); 26] = [
     ("radmin", NetworkKind::Radmin),
     ("tailscale", NetworkKind::Tailscale),
+    ("netbird", NetworkKind::NetBird),
+    // Has addresses like Tailscale, but nothing else in common with it.
+    ("cloudflare", NetworkKind::Tunnel),
     ("hamachi", NetworkKind::Hamachi),
     ("zerotier", NetworkKind::ZeroTier),
     ("vmware", NetworkKind::Virtual),
@@ -69,16 +74,19 @@ impl NetworkKind {
             return Self::Loopback;
         }
         let name = name.to_lowercase();
-        if let Some((_, kind)) = NAMES.iter().find(|(part, _)| name.contains(part)) {
-            return *kind;
-        }
-        if name.starts_with("zt") {
-            return Self::ZeroTier;
-        }
-        if name.starts_with("wg") {
-            return Self::Tunnel;
-        }
-        Self::by_range(address).unwrap_or(Self::Local)
+        let known = NAMES.iter().find(|(part, _)| name.contains(part));
+        let by_name = match known {
+            // What `NetBird` calls its adapter, on a Mac and everywhere else.
+            _ if name == "wt0" || name == "utun100" => Some(Self::NetBird),
+            Some((_, kind)) => Some(*kind),
+            None if name.starts_with("zt") => Some(Self::ZeroTier),
+            None if name.starts_with("wg") => Some(Self::Tunnel),
+            None => None,
+        };
+        // A Mac calls all tunnels alike, so the address says more about them.
+        let is_vague = by_name.is_none() || (name.starts_with("utun") && name != "utun100");
+        let by_range = Self::by_range(address).filter(|_| is_vague);
+        by_range.or(by_name).unwrap_or(Self::Local)
     }
 
     fn by_range(address: Ipv4Addr) -> Option<Self> {
@@ -205,7 +213,11 @@ mod tests {
         assert_eq!(kind("Radmin VPN", [26, 1, 2, 3]), NetworkKind::Radmin);
         assert_eq!(kind("Ethernet 5", [26, 1, 2, 3]), NetworkKind::Radmin);
         assert_eq!(kind("tailscale0", [100, 100, 1, 1]), NetworkKind::Tailscale);
-        assert_eq!(kind("utun4", [100, 100, 1, 1]), NetworkKind::Tunnel);
+        assert_eq!(kind("utun4", [100, 100, 1, 1]), NetworkKind::Tailscale);
+        assert_eq!(kind("utun4", [10, 0, 0, 2]), NetworkKind::Tunnel);
+        assert_eq!(kind("utun100", [100, 92, 1, 1]), NetworkKind::NetBird);
+        assert_eq!(kind("wt0", [100, 92, 1, 1]), NetworkKind::NetBird);
+        assert_eq!(kind("CloudflareWARP", [100, 96, 0, 7]), NetworkKind::Tunnel);
         assert_eq!(kind("ztabcdef", [10, 147, 1, 1]), NetworkKind::ZeroTier);
         assert_eq!(kind("wg0", [10, 0, 0, 2]), NetworkKind::Tunnel);
         assert_eq!(
