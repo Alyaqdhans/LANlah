@@ -61,6 +61,7 @@ pub(crate) mod table;
 pub(crate) mod theme;
 pub(crate) mod tile;
 pub(crate) mod toggle;
+pub(crate) mod tongue;
 pub(crate) mod trace;
 pub(crate) mod track;
 pub(crate) mod wire;
@@ -98,7 +99,7 @@ pub(crate) struct Ui {
 
 impl Ui {
     /// A phrase in the language of the interface.
-    pub(crate) const fn say(&self, phrase: Phrase) -> &'static str {
+    pub(crate) fn say(&self, phrase: Phrase) -> &'static str {
         phrase.get(self.lang)
     }
 

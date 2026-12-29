@@ -133,7 +133,7 @@ impl Line {
 pub(super) struct State {
     content: String,
     /// The font and size, and whether all fonts were there.
-    look: Option<(Font, f32, bool)>,
+    look: Option<(Font, f32, u32)>,
     coverage: Coverage,
     full: Paragraph,
     /// The shortened text and the width it was shortened to.
@@ -147,7 +147,7 @@ impl State {
 
     /// Gets a line ready for so much room. Returns how much of that it takes.
     pub(super) fn arrange(&mut self, line: &Line, available: f32) -> Size {
-        let look = Some((line.font, line.text_size, fonts::are_complete()));
+        let look = Some((line.font, line.text_size, fonts::edition()));
         if self.look != look || self.content != line.content {
             // A line break would hide everything after it.
             self.full = line.shape(&line.content.replace('\n', " "));

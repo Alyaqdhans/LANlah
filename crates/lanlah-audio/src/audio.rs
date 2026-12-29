@@ -1,5 +1,6 @@
 //! The thread that works on voices, and the handle to it.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -18,7 +19,7 @@ use crate::devices::{
 use crate::machine::Machines;
 use crate::resample::Resampler;
 use crate::weight::{Weight, Weights};
-use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who};
+use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Recording, Sound, Track, Who};
 
 /// Time between two reports about how loud everybody is.
 const LEVELS: Duration = Duration::from_millis(50);
@@ -76,6 +77,7 @@ enum Message {
     Hold(Track, Duration),
     Start(Sound),
     Stop(Sound),
+    Dub(HashMap<Sound, Recording>),
     Source(Option<Source>),
     Sink(Option<Sink>),
     Quit,
@@ -240,6 +242,11 @@ impl Audio {
         self.tell(Message::Stop(sound));
     }
 
+    /// Plays these instead of our own sounds.
+    pub fn dub(&self, recordings: HashMap<Sound, Recording>) {
+        self.tell(Message::Dub(recordings));
+    }
+
     /// Asks for the devices of this computer. They arrive as an event.
     pub fn list(&self) {
         drop(self.orders.send(Order::List));
@@ -361,6 +368,7 @@ impl Worker {
             Message::Hold(track, least) => desk.hold(track, least),
             Message::Start(sound) => desk.start(sound),
             Message::Stop(sound) => desk.stop(sound),
+            Message::Dub(recordings) => desk.dub(&recordings),
             Message::Source(source) => {
                 self.heard.clear();
                 self.source = source.map(|source| {

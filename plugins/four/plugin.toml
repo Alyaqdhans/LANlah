@@ -3,6 +3,7 @@ version = "1.0.0"
 interface = "0.8"
 name = { en = "Four in a row", ar = "أربعة في صف" }
 about = { en = "A game for two in any conversation. Whoever answers first plays, and everybody else watches.", ar = "لعبة لشخصين في أي محادثة. من يردّ أولًا يلعب، والبقية يشاهدون." }
+icon = "grid-3x3"
 author = "LANlah"
 license = "GPL-3.0-or-later"
 source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/four"

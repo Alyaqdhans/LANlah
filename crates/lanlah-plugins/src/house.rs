@@ -79,7 +79,7 @@ pub struct Resident {
     /// What it says about itself.
     pub manifest: Arc<Manifest>,
     /// Everything in it but the code.
-    pub files: Arc<BTreeMap<String, Vec<u8>>>,
+    pub files: Files,
     /// The hash of all of that.
     pub hash: [u8; 32],
     /// How large its file is.
@@ -96,6 +96,21 @@ pub struct Resident {
     pub status: Arc<Status>,
     /// Where everything of it is.
     pub folder: PathBuf,
+}
+
+/// Everything in a plugin but its code, by the paths of the files.
+pub type Files = Arc<BTreeMap<String, Vec<u8>>>;
+
+/// Looks into a plugin before the house is open, because what the window looks like has to be
+/// right from the first picture on.
+///
+/// Nothing if the plugin is not there, is switched off, or cannot be read.
+#[must_use]
+pub fn peek(paths: &Paths, plugin: &PluginId) -> Option<(Arc<Manifest>, [u8; 32], Files)> {
+    let folder = paths.data().join(lodgers::HOME);
+    let (id, lodger) = lodgers::open(&folder.join(lodgers::folder_name(plugin))).ok()?;
+    let is_there = id == *plugin && lodger.state.is_on;
+    is_there.then_some((lodger.manifest, lodger.hash, lodger.files))
 }
 
 /// A plugin that the user could add.

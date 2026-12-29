@@ -116,6 +116,8 @@ pub(crate) struct State {
     pub(super) house: Option<Arc<House>>,
     /// All of them, by name.
     pub(crate) residents: Vec<Resident>,
+    /// Whether the house has said who is there.
+    pub(super) is_met: bool,
     /// Other programs that the user has let in once.
     pub(crate) programs: Vec<Program>,
     canvases: HashMap<Stage, Canvas>,
@@ -129,6 +131,8 @@ pub(crate) struct State {
     pub(crate) unfolded_program: Option<String>,
     /// Programs that want to be let in, while the user is asked something else.
     asks: Vec<Request>,
+    /// Where the menu was in which the user has pressed something of a plugin.
+    place: Option<Place>,
     /// Why something of a plugin does not work on the voice of the user.
     pub(crate) faults: HashMap<Made, String>,
     /// Which one of the commands is marked that fit to what is being written.
@@ -191,9 +195,8 @@ pub(crate) enum Action {
 /// Says in the language of the user what a group votes on.
 fn wording(me: PeerId) -> Wording {
     Arc::new(move |matter, name, charter, language| {
-        let lang = if language == "ar" { Lang::Ar } else { Lang::En };
         let teller = Teller {
-            lang,
+            lang: Lang::known(language),
             clock: lanlah_engine::settings::Clock::default(),
             now: i18n::local(lanlah_engine::wire::op::Timestamp::now()),
             me,
@@ -606,6 +609,12 @@ impl App {
         }
     }
 
+    /// Whether the settings show all plugins at the moment.
+    fn is_about_plugins(&self) -> bool {
+        let form = self.form.as_ref();
+        form.is_some_and(|form| form.page == Page::Plugins)
+    }
+
     /// Everything that plugins have to draw at the moment.
     fn stages(&self) -> Vec<Stage> {
         let mut stages = Vec::new();
@@ -618,10 +627,7 @@ impl App {
         {
             stages.push(Stage::Panel(plugin.clone(), name.clone()));
         }
-        let is_open = self
-            .form
-            .as_ref()
-            .is_some_and(|form| form.page == Page::Plugins);
+        let is_open = self.is_about_plugins();
         if let Some(plugin) = self.plugins.unfolded.as_ref().filter(|_| is_open)
             && let Some(resident) = self.plugins.resident(plugin)
             && let Some(page) = resident.manifest.page.as_ref().filter(|_| is_here(plugin))
@@ -742,6 +748,10 @@ impl App {
             }
             News::Added(plugin) => {
                 self.plugins.unfolded = Some(plugin.clone());
+                if self.is_about_plugins() {
+                    // It has just unfolded where the user is looking.
+                    return Task::none();
+                }
                 let name = self.plugin_name(&plugin);
                 let text = i18n::tell(self.ui.lang, Phrase::PluginAdded, &name, "");
                 return self.toast(Tone::Good, text);
@@ -847,7 +857,7 @@ impl App {
                 let place = match &self.menu {
                     // One panel can lead to another one.
                     Some((Menu::Panel(..), place)) => *place,
-                    _ => Place::Pointer,
+                    _ => self.plugins.place.take().unwrap_or(Place::Pointer),
                 };
                 self.menu = Some((Menu::Panel(plugin, name), place));
             }
@@ -873,6 +883,9 @@ impl App {
             )
         });
         let before = std::mem::replace(&mut self.plugins.residents, residents);
+        self.plugins.is_met = true;
+        self.wear();
+        self.dress(true);
         let was_broken = |plugin: &PluginId| {
             let mut before = before.iter();
             before.any(|old| old.id == *plugin && matches!(old.mood, Mood::Broken(_)))
@@ -948,7 +961,8 @@ impl App {
             Action::StartAgain(plugin) => house.start_again(plugin),
             Action::Remove(plugin) => house.remove(plugin),
             Action::Act(plugin, name, spot) => {
-                self.menu = None;
+                // A panel that it opens now takes the place of the menu.
+                self.plugins.place = self.menu.take().map(|(_, place)| place);
                 house.act(
                     plugin,
                     Deed {
@@ -1099,6 +1113,7 @@ impl App {
                 value: (!rest.is_empty()).then(|| rest.to_owned()),
             },
         );
+        self.plugins.place = None;
         true
     }
 

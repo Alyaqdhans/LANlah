@@ -41,7 +41,7 @@ use tokio::sync::mpsc;
 
 pub use lanlah_audio::{
     BLOCK, Crate, Device, Devices, Effort, Hardware, Level, Machine, Machines, RATE, Reception,
-    Shape, Side, Trouble, babble,
+    Recording, RecordingError, Shape, Side, Sound, Trouble, babble,
 };
 pub use lanlah_files::{PartSet, Places, clean_name, free_path};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};

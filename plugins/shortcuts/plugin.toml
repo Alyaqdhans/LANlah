@@ -3,6 +3,7 @@ version = "1.0.0"
 interface = "0.8"
 name = { en = "Shortcuts", ar = "اختصارات" }
 about = { en = "Writes out short words before you send them, such as :shrug: or whatever you choose.", ar = "تكتب الكلمات المختصرة كاملة قبل أن ترسلها، مثل :shrug: أو أي شيء تختاره." }
+icon = "zap"
 author = "LANlah"
 license = "GPL-3.0-or-later"
 source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/shortcuts"

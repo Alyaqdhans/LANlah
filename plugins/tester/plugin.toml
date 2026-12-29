@@ -9,6 +9,10 @@ hears = ["messages", "people", "chats", "voice", "shows", "files", "settings"]
 web = ["example.org"]
 memory = 32
 
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/tester.wasm"
+
 [needs]
 people = "To test it"
 chats = "To test it"

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use lanlah_engine::settings::{Made, Noise};
@@ -48,7 +48,13 @@ fn code() -> &'static [u8] {
     })
 }
 
-const TOML: &str = include_str!("tests/tester.toml");
+/// What it says about itself, but for how it is built.
+static TOML: LazyLock<String> = LazyLock::new(|| {
+    let whole = include_str!("../../../plugins/tester/plugin.toml");
+    let (before, behind) = whole.split_once("[build]").unwrap();
+    let (_build, behind) = behind.split_once("[needs]").unwrap();
+    format!("{before}[needs]{behind}")
+});
 
 /// A house, and everything around it.
 struct Rig {
@@ -211,7 +217,7 @@ impl Rig {
 
     /// Adds the tester with these grants, and waits until it is there.
     fn tester(&mut self, grants: Grants) -> PluginId {
-        let id = self.add(TOML, Some(code()), grants);
+        let id = self.add(&TOML, Some(code()), grants);
         self.until("the tester", |rig| {
             matches!(rig.mood(&id)?, Mood::Here(_)).then_some(())
         });
@@ -1060,7 +1066,7 @@ fn a_folder_is_followed_while_somebody_works_in_it() {
     let mut rig = Rig::new();
     let folder = rig.folder.path().join("work");
     fs::create_dir(&folder).unwrap();
-    fs::write(folder.join("plugin.toml"), TOML).unwrap();
+    fs::write(folder.join("plugin.toml"), TOML.as_str()).unwrap();
     fs::write(folder.join("plugin.wasm"), code()).unwrap();
     rig.house()
         .look_at(folder.clone(), Source::Folder(folder.clone()));

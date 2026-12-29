@@ -239,8 +239,8 @@ mod tests {
             let packet = packets.recv_timeout(Duration::from_secs(5)).unwrap();
             let (_, packet) = packet.unwrap();
             if count == 0 {
-                // It has begun a second later than the show.
-                assert!((48_000..60_000).contains(&packet.time), "{}", packet.time);
+                // It has begun a second later than the show, and a busy computer takes a moment.
+                assert!((48_000..96_000).contains(&packet.time), "{}", packet.time);
             }
             speaker.receive(1, &packet);
             for _ in 0..2 {

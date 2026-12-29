@@ -11,6 +11,7 @@ pub(crate) mod inside;
 pub(crate) mod keeping;
 pub(crate) mod keys;
 pub(crate) mod load;
+pub(crate) mod looks;
 pub(crate) mod moving;
 pub(crate) mod news;
 pub(crate) mod notices;
@@ -56,14 +57,16 @@ use crate::releases::Version;
 use crate::render::{self, Gpu};
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
+use crate::ui::fonts::Lettering;
 use crate::ui::format::Format;
-use crate::ui::i18n::{self, Lang, Phrase};
+use crate::ui::i18n::{self, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
 use crate::ui::{Ui, emoji, fonts, orders};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
+use looks::Worn;
 use preferences::{Change, Form, Page};
 
 /// How often others are told that the user is writing.
@@ -293,7 +296,7 @@ pub(crate) enum Message {
     /// The caret is somewhere else.
     Moved,
     /// Texts look different, because of the fonts of the system.
-    Lettered,
+    Lettered(Lettering),
     Submitted(FieldName),
     /// The user goes on somewhere else.
     Left(FieldName),
@@ -388,6 +391,7 @@ pub(crate) struct Start {
     pub(crate) paths: Paths,
     pub(crate) lock: Lock,
     pub(crate) settings: Settings,
+    pub(crate) worn: Worn,
     pub(crate) engine: Engine,
     pub(crate) events: UnboundedReceiver<Event>,
     /// Hears when it is time to go, and says so with the next one.
@@ -455,6 +459,8 @@ pub(crate) struct App {
     is_focused: bool,
     /// Whether the system is dark, as soon as it has said so.
     system_is_dark: Option<bool>,
+    /// What of all that comes from plugins.
+    pub(crate) worn: Worn,
     /// Colours that change while one watches.
     fade: Fade,
 }
@@ -465,22 +471,22 @@ fn scale(settings: &Settings) -> f32 {
 }
 
 /// What the user has chosen for the colours.
-fn colors(settings: &Settings, system_is_dark: Option<bool>) -> Colors {
+fn colors(settings: &Settings, worn: &Worn, system_is_dark: Option<bool>) -> Colors {
     let look = &settings.appearance;
     let is_dark = match look.theme {
         Theme::System => system_is_dark.unwrap_or(true),
         Theme::Light => false,
         Theme::Dark => true,
     };
-    Colors::new(is_dark, look.sheet, look.wire)
+    worn.colors(is_dark, look)
 }
 
-fn style(settings: &Settings, fade: &Fade, time: &Clock) -> Ui {
+fn style(settings: &Settings, worn: &Worn, fade: &Fade, time: &Clock) -> Ui {
     let look = &settings.appearance;
     Ui {
         colors: fade.colors(),
         wire: fade.line(),
-        lang: Lang::resolve(look.language),
+        lang: worn.lang(look),
         clock: look.clock,
         time: time.clone(),
         compact: look.density == Density::Compact,
@@ -509,6 +515,7 @@ impl App {
             paths,
             lock,
             settings,
+            worn,
             engine,
             events,
             ready,
@@ -530,7 +537,7 @@ impl App {
         });
         let (notices, list) = notices::State::new();
         let answers = Task::run(desktop::arrivals(list), Message::Answered);
-        let letters = Task::run(desktop::arrivals(fonts::news()), |()| Message::Lettered);
+        let letters = Task::run(desktop::arrivals(fonts::news()), Message::Lettered);
         let (keys, list) = keys::State::new();
         let presses = Task::run(desktop::arrivals(list), Message::Keys);
         let picture = picture_of(window, options.screenshot.clone());
@@ -542,14 +549,13 @@ impl App {
         });
         let chats = ready.conversations.into_iter();
         let chats = chats.map(|info| (info.id, Chat::new(info)));
-        let people = ready.people.into_iter();
-        let people = people.map(|person| (person.id, person));
+        let people = ready.people.into_iter().map(|person| (person.id, person));
         let news = news::State::new(desktop::told_version(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
-        let fade = Fade::at(colors(&settings, None));
+        let fade = Fade::at(colors(&settings, &worn, None));
         let mut app = Self {
-            ui: style(&settings, &fade, &ready.clock),
+            ui: style(&settings, &worn, &fade, &ready.clock),
             drawn_with: settings.graphics.clone(),
             options,
             paths,
@@ -591,6 +597,7 @@ impl App {
             full_density: 1.0,
             is_focused: !is_hidden,
             system_is_dark: None,
+            worn,
             fade,
             settings,
         };
@@ -917,7 +924,18 @@ impl App {
             // There is nothing to write in the others.
             Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
-            Message::Moved | Message::Lettered => Task::none(),
+            Message::Moved | Message::Lettered(Lettering::Changed) => Task::none(),
+            Message::Lettered(Lettering::Refused(why)) => {
+                tracing::warn!(why, "these fonts cannot be used");
+                self.configure(|settings| settings.appearance.fonts = None);
+                let text = i18n::tell(
+                    self.ui.lang,
+                    Phrase::FontsUnusable,
+                    &i18n::isolate(&why),
+                    "",
+                );
+                self.toast(Tone::Bad, text)
+            }
             Message::Submitted(field) => self.submitted(field),
             Message::Left(FieldName::Line(number)) => self.leave_line(number),
             Message::Left(_) => Task::none(),
@@ -1163,6 +1181,7 @@ impl App {
     fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings);
         motion::allow(self.settings.appearance.motion);
+        self.wear();
         self.dress(true);
         self.send(Command::Configure(Box::new(self.settings.clone())));
         if let Some(house) = &self.plugins.house {
@@ -1173,13 +1192,13 @@ impl App {
     /// Lets everything look as the user has chosen. If somebody can see it, colours change from
     /// one picture to the next.
     fn dress(&mut self, slowly: bool) {
-        let colors = colors(&self.settings, self.system_is_dark);
+        let colors = colors(&self.settings, &self.worn, self.system_is_dark);
         if slowly && self.desktop.has_window {
             self.fade.aim(colors);
         } else {
             self.fade = Fade::at(colors);
         }
-        self.ui = style(&self.settings, &self.fade, &self.ui.time);
+        self.ui = style(&self.settings, &self.worn, &self.fade, &self.ui.time);
     }
 
     fn toast(&mut self, tone: Tone, text: impl Into<String>) -> Task<Message> {
@@ -2111,49 +2130,47 @@ impl App {
 
     // --- Settings -------------------------------------------------------------
 
+    fn open_page(&mut self, page: Page) -> Task<Message> {
+        if page == Page::Voice {
+            self.send(Command::ListDevices);
+        } else {
+            self.end_trial();
+        }
+        match &mut self.form {
+            Some(form) => {
+                form.page = page;
+                form.is_inside = true;
+            }
+            None => self.form = Some(Form::new(page, &self.settings)),
+        }
+        if page == Page::Storage {
+            self.inspect();
+        }
+        if page == Page::Desktop {
+            self.ask_autostart();
+        }
+        self.follow_load();
+        if page == Page::Graphics && self.adapters.is_none() {
+            let search = tokio::task::spawn_blocking(render::adapters);
+            let search = Task::perform(search, |found| {
+                let found = found.unwrap_or_default();
+                Message::Preferences(preferences::Action::AdaptersFound(found))
+            });
+            return Task::batch([search, release_focus()]);
+        }
+        release_focus()
+    }
+
     fn handle_preferences(&mut self, action: preferences::Action) -> Task<Message> {
         use preferences::Action;
 
         self.menu = None;
-        let action = match action {
+        match action {
             Action::About(plugin) => {
                 self.plugins.unfolded = Some(plugin);
-                Action::Open(Page::Plugins)
+                return self.open_page(Page::Plugins);
             }
-            other => other,
-        };
-        match action {
-            Action::About(_) => {}
-            Action::Open(page) => {
-                if page == Page::Voice {
-                    self.send(Command::ListDevices);
-                } else {
-                    self.end_trial();
-                }
-                match &mut self.form {
-                    Some(form) => {
-                        form.page = page;
-                        form.is_inside = true;
-                    }
-                    None => self.form = Some(Form::new(page, &self.settings)),
-                }
-                if page == Page::Storage {
-                    self.inspect();
-                }
-                if page == Page::Desktop {
-                    self.ask_autostart();
-                }
-                self.follow_load();
-                if page == Page::Graphics && self.adapters.is_none() {
-                    let search = tokio::task::spawn_blocking(render::adapters);
-                    let search = Task::perform(search, |found| {
-                        let found = found.unwrap_or_default();
-                        Message::Preferences(Action::AdaptersFound(found))
-                    });
-                    return Task::batch([search, release_focus()]);
-                }
-                return release_focus();
-            }
+            Action::Open(page) => return self.open_page(page),
             Action::Leave => {
                 self.end_trial();
                 if let Some(form) = &mut self.form {
@@ -2180,6 +2197,7 @@ impl App {
             }
             Action::Change(Change::Autostart(is_on)) => return self.set_autostart(is_on),
             Action::Change(change) => {
+                self.worn.expect(&change);
                 let is_about_start = matches!(change, Change::StartHidden(_));
                 let is_about_releases = matches!(change, Change::VersionsOnline(_));
                 self.configure(|settings| change.apply(settings));

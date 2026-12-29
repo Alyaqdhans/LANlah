@@ -1,26 +1,26 @@
 //! The page of the settings about voices.
 
+use iced::Fill;
 use iced::widget::{Column, Space, container};
-use iced::{Fill, Size};
 use lanlah_engine::settings::{Activation, Made, Noise, Voice};
 use lanlah_engine::{Device, Effort, Side as End, Trouble};
 use lanlah_keys::Reach;
 use lanlah_plugins::needs::Need;
 
-use super::settings::{Sections, change, heading, setting, spaced, texts, toggle};
+use super::settings::{
+    Sections, change, choice, heading, many, setting, spaced, texts, toggle, with_ours,
+};
 use super::{connections, keys};
 use crate::app::keys::Act;
 use crate::app::preferences::Change;
 use crate::app::voice::Action;
 use crate::app::{App, Message};
-use crate::ui::choices::Choices;
 use crate::ui::controls::{segmented, word};
-use crate::ui::flow::Flow;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icons;
 use crate::ui::line::Line;
 use crate::ui::slider::Slider;
-use crate::ui::theme::{MEDIUM, NAME, size};
+use crate::ui::theme::{NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::{Element, Ui, gap};
 
@@ -181,29 +181,6 @@ fn about<'a>(app: &App, made: &Made, effort: Option<Effort>) -> Option<Element<'
     Some(container(text).padding([6.0, 0.0]).into())
 }
 
-/// Choices on as many lines as they need.
-fn many<'a>(
-    ui: &Ui,
-    choices: impl IntoIterator<Item = (String, bool, Message)>,
-) -> Element<'a, Message> {
-    let mut chosen = None;
-    let words = choices.into_iter().enumerate();
-    let words = words.map(|(number, (label, is_chosen, message))| {
-        if is_chosen {
-            chosen = Some(number);
-        }
-        Tile::new(Line::new(label).font(MEDIUM), Look::word(&ui.colors))
-            .height(36.0)
-            .centered()
-            .selected(is_chosen)
-            .on_press(message)
-            .into()
-    });
-    let words = words.collect();
-    let words = Flow::new(ui, words, Size::new(24.0, 2.0));
-    Choices::new(words, chosen, ui.colors.line).into()
-}
-
 /// What it takes to remove everything, for whoever wants to know, or if it is too much.
 fn effort(app: &App) -> Option<Element<'_, Message>> {
     let ui = &app.ui;
@@ -236,10 +213,17 @@ fn speakers(app: &App) -> Sections<'_> {
         change(Change::Volume(percent as u16))
     });
     let volume = with_number(ui, volume.usual(100.0), &format!("{} %", voice.volume));
-    vec![
+    let mut sections = vec![
         devices(app, End::Speakers),
         setting(app, Phrase::HowLoudOthersAre, None, volume),
-    ]
+    ];
+    let sounds = app.offered_sounds();
+    if !sounds.is_empty() {
+        let sounds = with_ours(app, sounds, Change::Sounds);
+        let hint = Some(Phrase::SoundsHint);
+        sections.push(choice(app, Phrase::SoundsTitle, hint, sounds));
+    }
+    sections
 }
 
 /// How much of the network a voice takes, and how long it is held back.

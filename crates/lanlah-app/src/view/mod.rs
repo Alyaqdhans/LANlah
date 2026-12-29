@@ -278,7 +278,7 @@ fn availability_text(ui: &Ui, person: Option<&Person>) -> String {
 }
 
 /// What a kind of network is called.
-const fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
+fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
     match kind {
         NetworkKind::Loopback => ui.say(Phrase::KindLoopback),
         NetworkKind::Local => ui.say(Phrase::KindLocal),

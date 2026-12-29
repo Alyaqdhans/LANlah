@@ -16,7 +16,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::callers::Caller;
 use super::fitting::Voices;
 use super::lodgers::{
-    GONE, Life, Lodger, PACKAGE, State, Then, clear, folder_name, open, read_code,
+    GONE, HOME, Life, Lodger, PACKAGE, State, Then, clear, folder_name, open, read_code,
 };
 use super::{Candidate, Filter, Filters, News, Order, Resident, Source, Surroundings};
 use crate::author::{self, Stamp};
@@ -66,7 +66,7 @@ impl Worker {
             wording,
         } = surroundings;
         let mirror = Mirror::new(me, settings.clone());
-        let folder = paths.data().join("plugins");
+        let folder = paths.data().join(HOME);
         Self {
             programs: Programs::load(&folder),
             callers: BTreeMap::new(),

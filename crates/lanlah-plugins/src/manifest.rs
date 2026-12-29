@@ -159,12 +159,32 @@ pub struct Model {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Look {
-    /// How it is known in the settings. For a language, that is its code.
+    /// How it is known in the settings.
     pub name: String,
-    /// What it is called.
+    /// What it is called. A language is called what it calls itself.
     pub label: Words,
-    /// Where it is in the package.
+    /// Where it is in the package: a file, or a folder with all sounds.
     pub file: String,
+}
+
+/// Fonts that take the place of ours. Several files of the same kind are the weights of one font,
+/// and whatever is not there stays as it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fonts {
+    /// How they are known in the settings.
+    pub name: String,
+    /// What they are called.
+    pub label: Words,
+    /// For everything that is read.
+    #[serde(default)]
+    pub text: Vec<String>,
+    /// For names and titles.
+    #[serde(default)]
+    pub display: Vec<String>,
+    /// For code, where all letters are equally wide.
+    #[serde(default)]
+    pub code: Vec<String>,
 }
 
 /// How the code of a plugin is made. Only whoever writes it needs that.
@@ -192,6 +212,9 @@ pub struct Manifest {
     pub name: Words,
     /// What it is good for, in one or two sentences.
     pub about: Words,
+    /// One of the icons of LANlah, by its name.
+    #[serde(default)]
+    pub icon: Option<String>,
     /// Who has made it, as they want to be called.
     pub author: String,
     /// The licence, as an SPDX expression.
@@ -242,6 +265,9 @@ pub struct Manifest {
     /// Colours.
     #[serde(default)]
     pub colours: Vec<Look>,
+    /// Fonts.
+    #[serde(default)]
+    pub fonts: Vec<Fonts>,
     /// Sounds.
     #[serde(default)]
     pub sounds: Vec<Look>,
@@ -396,7 +422,7 @@ impl Manifest {
     }
 
     fn check_items(&self) -> Result<(), String> {
-        let all: [(&str, Vec<(&str, &Words)>); 11] = [
+        let all: [(&str, Vec<(&str, &Words)>); 12] = [
             (
                 "button",
                 self.button.iter().map(|b| (&*b.name, &b.label)).collect(),
@@ -432,6 +458,10 @@ impl Manifest {
             (
                 "colours",
                 self.colours.iter().map(|l| (&*l.name, &l.label)).collect(),
+            ),
+            (
+                "fonts",
+                self.fonts.iter().map(|f| (&*f.name, &f.label)).collect(),
             ),
             (
                 "sounds",

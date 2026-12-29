@@ -6,6 +6,7 @@ use std::path::Path;
 
 use iced::widget::{Column, Space, container};
 use iced::{Center, Fill, Shrink, Top};
+use lanlah_engine::settings::{Made, Noise};
 use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::id::ConversationId;
 use lanlah_plugins::manifest::{Button, Manifest};
@@ -14,9 +15,11 @@ use lanlah_plugins::types::{LogLevel, Spot};
 use lanlah_plugins::{Candidate, Mood, Program, Request, Resident, Source};
 
 use super::drawn::Drawn;
-use super::settings::{Sections, heading, spaced, texts};
+use super::settings::{Sections, change, choice, heading, spaced, texts};
 use super::{entry, is_narrow};
+use crate::app::looks::Offered;
 use crate::app::plugins::{Action, Stage};
+use crate::app::preferences::Change;
 use crate::app::{App, Menu, Message};
 use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::floating::Place;
@@ -199,7 +202,8 @@ fn resident<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     let mark = if is_broken {
         icons::TRIANGLE_ALERT.view(20.0, colors.bad)
     } else {
-        icons::PUZZLE.view(20.0, if is_open { colors.line } else { colors.muted })
+        let color = if is_open { colors.line } else { colors.muted };
+        icon(manifest.icon.as_ref()).view(20.0, color)
     };
     let unfold = ui.row([container(mark).center_x(30.0).into(), texts.into()]);
     let unfold = Tile::new(unfold.spacing(16.0), Look::row(colors))
@@ -262,6 +266,7 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
                 .extend(drawn.show());
         }
     }
+    content = content.extend(brings(app, resident));
     if matches!(resident.mood, Mood::Here(_)) && !manifest.panel.is_empty() {
         let panels = manifest.panel.iter().map(|panel| {
             let (id, name) = (id.clone(), panel.name.clone());
@@ -303,6 +308,83 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     let remove = word(ui, ui.say(Phrase::Remove), Some(remove)).into();
     let row = ui.row(detail.into_iter().chain(source).chain([remove]));
     content.push(row.spacing(22.0)).into()
+}
+
+/// Everything of a kind that plugins bring: its title, what can be chosen, how that is done, and
+/// how to go back to what LANlah brings along.
+type Brought = (Phrase, Vec<Offered>, fn(Made) -> Change, Change);
+
+/// What a plugin brings that one can choose, such as colours or an effect for the voice. All of
+/// that is in other places of the settings as well, but nobody should have to look for it.
+fn brings<'a>(app: &'a App, resident: &'a Resident) -> Vec<Element<'a, Message>> {
+    let ui = &app.ui;
+    let (look, voice) = (&app.settings.appearance, &app.settings.voice);
+    let may_work = resident.grants.has(Need::OwnVoice);
+    let machines = |is_noise| {
+        let machines = may_work.then(|| app.offered_machines(is_noise));
+        machines.unwrap_or_default()
+    };
+    // Whatever LANlah has removed before.
+    let usual_noise = match voice.usual_noise {
+        Noise::Added => Noise::default(),
+        usual => usual,
+    };
+    let kinds: [Brought; 6] = [
+        (
+            Phrase::Colours,
+            app.offered_colours(),
+            Change::Colours,
+            Change::Sheet(look.sheet),
+        ),
+        (
+            Phrase::Fonts,
+            app.offered_fonts(),
+            |made| Change::Fonts(Some(made)),
+            Change::Fonts(None),
+        ),
+        (
+            Phrase::Language,
+            app.offered_languages(),
+            Change::Translation,
+            Change::Language(look.language),
+        ),
+        (
+            Phrase::SoundsTitle,
+            app.offered_sounds(),
+            |made| Change::Sounds(Some(made)),
+            Change::Sounds(None),
+        ),
+        (
+            Phrase::NoiseTitle,
+            machines(true),
+            Change::Model,
+            Change::Noise(usual_noise),
+        ),
+        (
+            Phrase::EffectTitle,
+            machines(false),
+            |made| Change::Effect(Some(made)),
+            Change::Effect(None),
+        ),
+    ];
+    let rows = kinds
+        .into_iter()
+        .filter_map(|(title, offered, choose, back)| {
+            let is_worn = offered.iter().any(|(_, _, is_worn)| *is_worn);
+            let mut own = offered
+                .into_iter()
+                .filter(|(made, ..)| made.plugin == resident.id)
+                .map(|(made, label, is_worn)| (label, is_worn, change(choose(made))))
+                .peekable();
+            own.peek()?;
+            let usual = (ui.say(Phrase::AsUsual).to_owned(), !is_worn, change(back));
+            Some(choice(app, title, None, std::iter::once(usual).chain(own)))
+        });
+    let mut rows: Vec<_> = rows.collect();
+    if !rows.is_empty() {
+        rows.insert(0, small(ui, Phrase::Brings));
+    }
+    rows
 }
 
 /// Something that a plugin may do or not, and why it wants to.
@@ -416,7 +498,10 @@ fn details<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
         (Phrase::PluginSize, i18n::bytes(resident.size)),
         (Phrase::PluginSource, source),
         (Phrase::PluginSince, added),
-        (Phrase::Licenses, i18n::isolate(&resident.manifest.license)),
+        (
+            Phrase::PluginLicense,
+            i18n::isolate(&resident.manifest.license),
+        ),
         (Phrase::TakesMemory, i18n::bytes(status.memory())),
         (Phrase::PluginWorked, worked),
     ];
@@ -593,7 +678,9 @@ pub(super) fn candidate<'a>(
         .push(line.fill(ui.start()))
         .push(Space::new().height(8.0))
         .push(ui.paragraph(manifest.about.say(lang), size::BODY, colors.ink));
-    if manifest.needs.is_empty() {
+    if manifest.is_plain() {
+        // The dialog says so at its end.
+    } else if manifest.needs.is_empty() {
         content = content
             .push(Space::new().height(12.0))
             .push(ui.hint(Phrase::NeedsNothing));
@@ -627,7 +714,12 @@ pub(super) fn request<'a>(
 
 /// What to think of before somebody gets in.
 pub(super) fn warning<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
-    let icon = icons::SHIELD_ALERT.view(17.0, ui.colors.muted);
+    let icon = if phrase == Phrase::OnlyLooks {
+        icons::SHIELD_CHECK
+    } else {
+        icons::SHIELD_ALERT
+    };
+    let icon = icon.view(17.0, ui.colors.muted);
     // It belongs to the first line of the text.
     let icon = container(icon).padding(iced::Padding::ZERO.top(1.0));
     let text = container(ui.hint(phrase)).width(Fill).align_x(ui.start());

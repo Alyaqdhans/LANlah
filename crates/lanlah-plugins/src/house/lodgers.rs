@@ -16,6 +16,8 @@ use crate::needs::{Grants, Need};
 use crate::package::{Package, write_whole};
 use crate::status::Status;
 
+/// Where all plugins are, among everything else that LANlah keeps.
+pub(super) const HOME: &str = "plugins";
 /// Where everything of a plugin is.
 pub(super) const PACKAGE: &str = "plugin.lanlah";
 const STATE: &str = "state.toml";

@@ -1,10 +1,11 @@
 //! What an interface can ask for.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lanlah_audio::Crate;
+use lanlah_audio::{Crate, Recording, Sound};
 use lanlah_files::PartSet;
 use lanlah_pictures::Raw;
 use lanlah_seal::Password;
@@ -276,6 +277,10 @@ pub enum Command {
     TryMicrophone(bool),
     /// Let these work on the own voice, instead of whatever does so at the moment.
     Fit(Crate),
+    /// Play these instead of the usual sounds. Without any, all of them are the usual ones.
+    Dub(HashMap<Sound, Recording>),
+    /// Let the user hear one of the sounds.
+    Chime(Sound),
     /// Look for microphones and speakers.
     ListDevices,
     /// Show something to everybody in the voice of the user, instead of whatever

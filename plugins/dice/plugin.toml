@@ -3,6 +3,7 @@ version = "1.0.0"
 interface = "0.8"
 name = { en = "Dice", ar = "نرد" }
 about = { en = "Rolls dice for everybody to see. Others can roll along with one press.", ar = "ارمِ النرد أمام الجميع، ويمكن للآخرين الرمي معك بضغطة واحدة." }
+icon = "dices"
 author = "LANlah"
 license = "GPL-3.0-or-later"
 source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/dice"

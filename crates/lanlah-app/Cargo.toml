@@ -34,6 +34,8 @@ iced = { workspace = true, features = [
     "x11",
 ] }
 iced_wgpu = { workspace = true, features = ["default", "web-colors"] }
+icu_locale_core.workspace = true
+icu_plurals.workspace = true
 jiff.workspace = true
 lanlah-desktop.workspace = true
 lanlah-engine.workspace = true

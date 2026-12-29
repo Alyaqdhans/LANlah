@@ -412,7 +412,7 @@ fn progress(app: &App, progress: &Progress) -> String {
     }
     let names = i18n::list(ui.lang, &names);
     let from = ui.say(Phrase::CatchingUpFrom).replace("{a}", &names);
-    format!("{count}{} {from}", ui.lang.pick(",", "،"))
+    format!("{count}{} {from}", ui.lang.comma())
 }
 
 /// Who is writing, or why nobody answers, and the way back to the newest message. Below the

@@ -3,6 +3,7 @@ version = "1.0.0"
 interface = "0.8"
 name = { en = "Voices", ar = "أصوات" }
 about = { en = "Makes you sound like somebody or something else: deeper, higher, a robot, an old radio, or in a large hall.", ar = "يجعلك تبدو كشخص آخر أو شيء آخر: أعمق أو أعلى أو روبوتًا أو مذياعًا قديمًا أو في قاعة كبيرة." }
+icon = "mic"
 author = "LANlah"
 license = "GPL-3.0-or-later"
 source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/voices"

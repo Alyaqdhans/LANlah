@@ -148,10 +148,12 @@ pub enum Wire {
     Jade,
     /// Red, with some blue.
     Rose,
+    /// The one that belongs to [`Appearance::colours`].
+    Added,
 }
 
 impl Wire {
-    /// All colours, in the order they are offered.
+    /// All of our own colours, in the order they are offered.
     pub const ALL: [Self; 6] = [
         Self::Copper,
         Self::Silver,
@@ -207,8 +209,14 @@ pub struct Appearance {
     pub sheet: Sheet,
     /// The colour of the line.
     pub wire: Wire,
+    /// Colours of a plugin, which take the place of `sheet`.
+    pub colours: Option<Made>,
+    /// Fonts of a plugin.
+    pub fonts: Option<Made>,
     /// Language of the interface.
     pub language: Language,
+    /// A language of a plugin, which takes the place of `language`.
+    pub translation: Option<Made>,
     /// Size of everything, in percent.
     pub scale: u16,
     /// How much space messages take.
@@ -234,7 +242,10 @@ impl Default for Appearance {
             theme: Theme::default(),
             sheet: Sheet::default(),
             wire: Wire::default(),
+            colours: None,
+            fonts: None,
             language: Language::default(),
+            translation: None,
             scale: 100,
             density: Density::default(),
             clock: Clock::default(),
@@ -519,6 +530,8 @@ pub struct Voice {
     pub model: Option<Made>,
     /// What a plugin does to the voice of the user once the noise is gone.
     pub effect: Option<Made>,
+    /// Sounds of a plugin, for calls and for whoever comes and goes.
+    pub sounds: Option<Made>,
     /// Even out how loud the user is.
     pub level: bool,
     /// Kilobits per second of the own voice.
@@ -629,6 +642,7 @@ impl Default for Voice {
             usual_noise: Noise::default(),
             model: None,
             effect: None,
+            sounds: None,
             level: true,
             bitrate: 64,
             adapts: true,

@@ -98,7 +98,7 @@ impl<'a, Message> Prose<'a, Message> {
         self.text_size.to_bits().hash(&mut hasher);
         self.font.hash(&mut hasher);
         self.colors.line.into_rgba8().hash(&mut hasher);
-        fonts::are_complete().hash(&mut hasher);
+        fonts::edition().hash(&mut hasher);
         hasher.finish()
     }
 

@@ -619,7 +619,7 @@ fn available_backends() -> Vec<Backend> {
     }
 }
 
-pub(super) const fn backend_label(ui: &Ui, backend: Backend) -> &'static str {
+pub(super) fn backend_label(ui: &Ui, backend: Backend) -> &'static str {
     match backend {
         Backend::Automatic => ui.say(Phrase::Automatic),
         Backend::Vulkan => "Vulkan",

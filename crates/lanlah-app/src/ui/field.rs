@@ -73,8 +73,8 @@ struct Inner {
     blank: f32,
     /// With which colours and in which size the text was painted, unless it has changed.
     painted: Option<(Colors, f32)>,
-    /// Whether all fonts were there when the text was shaped.
-    is_complete: bool,
+    /// Which fonts there were when the text was shaped.
+    edition: u32,
 }
 
 impl Default for Draft {
@@ -116,7 +116,7 @@ impl Draft {
             goal: None,
             blank: 0.0,
             painted: None,
-            is_complete: fonts::are_complete(),
+            edition: fonts::edition(),
         }));
         this.set("");
         this
@@ -597,14 +597,14 @@ impl Inner {
             Wrap::None
         };
         let metrics = Metrics::new(text_size, (text_size * LEADING).round());
-        if fonts::are_complete() {
-            if !std::mem::replace(&mut self.is_complete, true) {
-                self.editor.with_buffer_mut(|buffer| {
-                    let lines = buffer.lines.iter_mut();
-                    lines.for_each(BufferLine::reset_shaping);
-                });
-            }
-        } else {
+        let edition = fonts::edition();
+        if std::mem::replace(&mut self.edition, edition) != edition {
+            self.editor.with_buffer_mut(|buffer| {
+                let lines = buffer.lines.iter_mut();
+                lines.for_each(BufferLine::reset_shaping);
+            });
+        }
+        if !fonts::are_complete() {
             // Letters that are missing are shown as boxes here, or nobody would know what
             // they are doing.
             self.editor.with_buffer(Coverage::of);

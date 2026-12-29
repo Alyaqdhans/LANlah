@@ -205,9 +205,9 @@ impl Ink {
     /// Finds the ink, or remembers where it was.
     fn of(content: &str, font: Font) -> Self {
         thread_local! {
-            static KNOWN: RefCell<HashMap<(String, Font, bool), Ink>> = RefCell::default();
+            static KNOWN: RefCell<HashMap<(String, Font, u32), Ink>> = RefCell::default();
         }
-        let key = (content.to_owned(), font, fonts::are_complete());
+        let key = (content.to_owned(), font, fonts::edition());
         if let Some(known) = KNOWN.with_borrow(|known| known.get(&key).copied()) {
             return known;
         }
@@ -267,7 +267,7 @@ impl Ink {
 
 struct State {
     /// What the paragraph shows, the bits of its size, and whether all fonts were there.
-    shaped: Option<(String, Font, u32, bool)>,
+    shaped: Option<(String, Font, u32, u32)>,
     coverage: Coverage,
     paragraph: <Renderer as text::Renderer>::Paragraph,
     /// How far the line swings.
@@ -308,7 +308,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
     ) -> layout::Node {
         let state = tree.state.downcast_mut::<State>();
         let size = Ink::of(&self.content, self.font).fit(self.size, self.width);
-        let look = (self.font, size.to_bits(), fonts::are_complete());
+        let look = (self.font, size.to_bits(), fonts::edition());
         let is_known = state
             .shaped
             .as_ref()

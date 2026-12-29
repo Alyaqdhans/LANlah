@@ -85,7 +85,7 @@ fn small(text: &str) -> String {
 /// Some rights in a row.
 pub(crate) fn rights(lang: Lang, rights: Rights) -> String {
     let names = rights.iter().map(|one| small(right(one).get(lang)));
-    names.collect::<Vec<_>>().join(lang.pick(", ", "، "))
+    lang.join(&names.collect::<Vec<_>>())
 }
 
 /// Everything that has to be known to say what somebody has decided.

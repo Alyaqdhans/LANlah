@@ -1,0 +1,30 @@
+id = "clear"
+version = "1.0.0"
+interface = "0.8"
+name = { en = "Easy to read", ar = "سهل القراءة" }
+about = { en = "Black on white, white on black, and letters that nobody mixes up. For weak eyes, bright sunlight and bad screens.", ar = "أسود على أبيض، وأبيض على أسود، وحروف لاتينية لا يختلط بعضها ببعض. للنظر الضعيف والشمس الساطعة والشاشات الرديئة." }
+icon = "eye"
+author = "LANlah"
+license = "GPL-3.0-or-later AND OFL-1.1"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/clear"
+
+[[colours]]
+name = "strong"
+label = { en = "Strong contrast", ar = "تباين قوي" }
+file = "looks/strong.toml"
+
+[[fonts]]
+name = "atkinson"
+label = "Atkinson Hyperlegible"
+text = [
+    "fonts/AtkinsonHyperlegibleNext-Regular.ttf",
+    "fonts/AtkinsonHyperlegibleNext-Medium.ttf",
+    "fonts/AtkinsonHyperlegibleNext-Bold.ttf",
+    "fonts/AtkinsonHyperlegibleNext-Italic.ttf",
+]
+display = [
+    "fonts/AtkinsonHyperlegibleNext-Regular.ttf",
+    "fonts/AtkinsonHyperlegibleNext-Medium.ttf",
+    "fonts/AtkinsonHyperlegibleNext-SemiBold.ttf",
+]
+code = ["fonts/AtkinsonHyperlegibleMono-Regular.ttf"]

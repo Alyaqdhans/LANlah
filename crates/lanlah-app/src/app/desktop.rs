@@ -22,7 +22,6 @@ use crate::releases::Version;
 use crate::ui::i18n::{Counted, Phrase};
 use crate::ui::opening;
 use crate::ui::sign::{self, Mood, Paint};
-use crate::ui::theme::Colors;
 
 /// What can be chosen in the menu of the icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,8 +299,7 @@ impl App {
     /// What the sign of LANlah is drawn with. The colours are those that the user has chosen,
     /// but always for the night, like the icon of the application.
     fn paint(&self) -> Paint {
-        let look = &self.settings.appearance;
-        let colors = Colors::new(true, look.sheet, look.wire);
+        let colors = self.worn.colors(true, &self.settings.appearance);
         Paint {
             plate: colors.sheet,
             line: colors.line,

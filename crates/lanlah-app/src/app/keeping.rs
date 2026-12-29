@@ -281,7 +281,7 @@ pub(crate) fn proposer(lang: i18n::Lang, proposal: &Proposal, me: PeerId, name: 
 
 /// Something that stands on several lines, in a single one.
 pub(crate) fn one_line(lang: i18n::Lang, text: &str) -> String {
-    text.replace('\n', lang.pick("; ", "؛ "))
+    text.replace('\n', &format!("{} ", lang.semicolon()))
 }
 
 /// A rule in a few words.

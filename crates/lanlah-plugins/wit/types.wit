@@ -318,7 +318,8 @@ interface window {
     say: func(text: string, tone: tone);
     /// Tells the user something while they do something else. Needs `notify`.
     notify: func(title: string, text: string) -> result<_, fault>;
-    /// Opens one of the panels in `plugin.toml`.
+    /// Opens one of the panels in `plugin.toml`. Only right after the user has pressed
+    /// something, or has given a command.
     open: func(panel: string) -> result<_, fault>;
     /// Closes the panel of this plugin.
     close: func();

@@ -1,0 +1,24 @@
+id = "shore"
+version = "1.0.0"
+interface = "0.8"
+name = { en = "Shore", ar = "الشاطئ" }
+about = { en = "The colours of sand and of the sea, and drops of water for calls and for whoever comes and goes.", ar = "ألوان الرمل والبحر، وقطرات ماء للمكالمات ولمن يدخل أو يخرج." }
+icon = "palette"
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/shore"
+
+[[colours]]
+name = "sand"
+label = { en = "Sand", ar = "رمل" }
+file = "looks/sand.toml"
+
+[[colours]]
+name = "sea"
+label = { en = "Sea", ar = "بحر" }
+file = "looks/sea.toml"
+
+[[sounds]]
+name = "drops"
+label = { en = "Drops", ar = "قطرات" }
+file = "sounds/drops"

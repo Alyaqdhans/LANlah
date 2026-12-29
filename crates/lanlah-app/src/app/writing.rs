@@ -10,7 +10,6 @@ use lanlah_engine::{Event, Notice, Person, clean_name};
 use super::{App, Message, Tone};
 use crate::transcript::Transcript;
 use crate::ui::i18n::Phrase;
-use crate::ui::theme::Colors;
 
 impl App {
     /// Writes a conversation into a file. Without a place, the user is asked for one.
@@ -45,7 +44,7 @@ impl App {
             names,
             lang: self.ui.lang,
             clock: look.clock,
-            colors: [false, true].map(|dark| Colors::new(dark, look.sheet, look.wire)),
+            colors: [false, true].map(|dark| self.worn.colors(dark, look)),
         };
         let work = tokio::task::spawn_blocking(move || {
             let written = transcript.write(&place);

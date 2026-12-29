@@ -5,6 +5,7 @@ mod calls;
 mod guest;
 mod house;
 mod keep;
+pub mod looks;
 pub mod manifest;
 mod mirror;
 pub mod needs;
@@ -24,7 +25,7 @@ mod tests;
 
 pub use crate::guest::Talents;
 pub use crate::house::{
-    Candidate, Checked, House, Mood, News, Player, Resident, Source, Surroundings,
+    Candidate, Checked, Files, House, Mood, News, Player, Resident, Source, Surroundings, peek,
 };
 pub use crate::mirror::Mirror;
 pub use crate::programs::{Program, Request};

@@ -9,7 +9,7 @@ use lanlah_engine::Paths;
 use lanlah_engine::wire::identity::Identity;
 
 use crate::manifest::Manifest;
-use crate::package::write_whole;
+use crate::package::{FOLDERS, write_whole};
 
 /// The key of the user for plugins. It is made when it is needed for the first time, and has
 /// nothing to do with who they are to other people.
@@ -51,7 +51,7 @@ impl Stamp {
             about.len().hash(&mut hasher);
             about.modified().ok().hash(&mut hasher);
         }
-        for inside in ["looks", "sounds", "languages"] {
+        for inside in FOLDERS {
             walk(&folder.join(inside), 4, &mut hasher);
         }
         Self(hasher.finish())

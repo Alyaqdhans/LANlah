@@ -20,6 +20,7 @@ use lanlah_engine::wire::identity::{Identity, Signature};
 use serde::{Deserialize, Serialize};
 use tar::{Archive, Builder, EntryType, Header};
 
+use crate::looks;
 use crate::manifest::Manifest;
 
 /// The ending of these files.
@@ -39,7 +40,7 @@ const SIGNATURE: &str = "signature.toml";
 /// What runs, if anything does.
 pub(crate) const CODE: &str = "plugin.wasm";
 /// Everything in these belongs to a plugin.
-const FOLDERS: [&str; 3] = ["looks", "sounds", "languages"];
+pub(crate) const FOLDERS: [&str; 4] = ["looks", "fonts", "sounds", "languages"];
 /// Keeps signatures of plugins apart from those of everything else.
 const CONTEXT: &[u8] = b"LANlah plugin, version 1\n";
 
@@ -210,7 +211,7 @@ impl Package {
     }
 
     /// Makes such a file out of a folder. Only what belongs to a plugin is taken: what
-    /// `plugin.toml` names, `README.md`, licences, and the folders for looks, sounds and
+    /// `plugin.toml` names, `README.md`, licences, and the folders for looks, fonts, sounds and
     /// languages. Everything else, such as its source, stays where it is.
     ///
     /// # Errors
@@ -282,17 +283,7 @@ impl Package {
             let why = format!("there is no {CODE}, but plugin.toml describes what it does");
             return Err(PackageError::Manifest(why));
         }
-        let looks = [
-            &self.manifest.colours,
-            &self.manifest.sounds,
-            &self.manifest.language,
-        ];
-        for look in looks.into_iter().flatten() {
-            if !self.files.contains_key(&look.file) {
-                return Err(PackageError::Manifest(format!("there is no {}", look.file)));
-            }
-        }
-        Ok(())
+        looks::check(&self.manifest, &self.files).map_err(PackageError::Manifest)
     }
 
     /// Something in it.
@@ -386,10 +377,22 @@ label = "Sea"
 file = "looks/sea.toml"
 "#;
 
+    const SEA: &str = "
+[light]
+sheet = '#e3ecec'
+ink = '#10201f'
+line = '#1f6f78'
+
+[dark]
+sheet = '#13201f'
+ink = '#e4eeee'
+line = '#6cc5cd'
+";
+
     fn files() -> BTreeMap<String, Vec<u8>> {
         BTreeMap::from([
             (MANIFEST.to_owned(), PLAIN.into()),
-            ("looks/sea.toml".to_owned(), b"line = '#2a9d8f'".to_vec()),
+            ("looks/sea.toml".to_owned(), SEA.into()),
         ])
     }
 
@@ -420,10 +423,7 @@ file = "looks/sea.toml"
             (package.id.author, &*package.id.name),
             (author.peer(), "sea")
         );
-        assert_eq!(
-            package.file("looks/sea.toml"),
-            Some(&b"line = '#2a9d8f'"[..])
-        );
+        assert_eq!(package.file("looks/sea.toml"), Some(SEA.as_bytes()));
         assert_eq!(package.code(), None);
 
         // The same from a folder, where a few things do not belong to it.
@@ -444,6 +444,73 @@ file = "looks/sea.toml"
     }
 
     #[test]
+    fn whoever_makes_a_mistake_hears_of_it_first() {
+        let author = Identity::generate().unwrap();
+        let wood = "[[sounds]]\nname = 'wood'\nlabel = 'Wood'\nfile = 'sounds/wood'\n";
+        let letters = "[[fonts]]\nname = 'big'\nlabel = 'Big'\ntext = ['fonts/big.ttf']\n";
+        let more = |text: &str| Some(format!("{PLAIN}\n{text}").into_bytes());
+        let mistakes: [(&str, Option<Vec<u8>>, &str); 8] = [
+            ("looks/sea.toml", None, "there is no looks/sea.toml"),
+            (
+                "looks/sea.toml",
+                Some(b"line = 'red'".to_vec()),
+                "looks/sea.toml: ",
+            ),
+            (MANIFEST, more(wood), "there is nothing in sounds/wood"),
+            (MANIFEST, more(letters), "there is no fonts/big.ttf"),
+            (
+                MANIFEST,
+                more(&wood.replace("sounds/wood", "../wood")),
+                "belongs into the folder sounds/",
+            ),
+            (
+                MANIFEST,
+                more(&letters.replace("text", "code").replace("fonts/", "looks/")),
+                "belongs into the folder fonts/",
+            ),
+            (
+                MANIFEST,
+                more("[[fonts]]\nname = 'none'\nlabel = 'None'\n"),
+                "there is no file in it",
+            ),
+            (
+                MANIFEST,
+                more("[[language]]\nname = 'fr'\nlabel = 'x'\nfile = 'looks/sea.toml'\n"),
+                "belongs into the folder languages/",
+            ),
+        ];
+        for (name, content, why) in mistakes {
+            let mut files = files();
+            match content {
+                Some(content) => drop(files.insert(name.to_owned(), content)),
+                None => drop(files.remove(name)),
+            }
+            let error = Package::seal(files, &author).unwrap_err().to_string();
+            assert!(error.contains(why), "{why}: {error}");
+        }
+        let with = |name: &str, content: &[u8], text| {
+            let mut files = files();
+            files.insert(name.to_owned(), content.to_vec());
+            files.insert(MANIFEST.to_owned(), more(text).unwrap());
+            Package::seal(files, &author).map(drop)
+        };
+        with("fonts/big.ttf", b"\0\x01\0\0", letters).unwrap();
+        with("fonts/big.ttf", b"<html>", letters).unwrap_err();
+        let tone = [b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0", &[1, 0, 1, 0][..]].concat();
+        let tone = [&tone[..], &[0x80, 0xbb, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0]].concat();
+        let tone = [&tone[..], b"data\xff\xff\xff\xffabcdefgh"].concat();
+        with("sounds/wood/join.wav", &tone, wood).unwrap();
+        for (name, content) in [
+            ("sounds/wood/joined.wav", &tone[..]),
+            ("sounds/wood/join.mp3", &tone[..]),
+            ("sounds/wood/join.wav", &tone[..20]),
+        ] {
+            let error = with(name, content, wood).unwrap_err().to_string();
+            assert!(error.contains(name), "{error}");
+        }
+    }
+
+    #[test]
     fn whatever_was_changed_is_refused() {
         let author = Identity::generate().unwrap();
         let bytes = Package::seal(files(), &author).unwrap();
@@ -461,7 +528,7 @@ file = "looks/sea.toml"
         with(&|_| {}).unwrap();
         let is_forged = |result| matches!(result, Err(PackageError::Forged));
         assert!(is_forged(with(&|files| {
-            files.insert("looks/sea.toml".into(), b"line = 'red'".to_vec());
+            files.insert("looks/sea.toml".into(), SEA.replace('6', "7").into());
         })));
         assert!(is_forged(with(&|files| {
             files.insert("more.toml".into(), Vec::new());

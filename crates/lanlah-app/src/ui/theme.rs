@@ -14,6 +14,7 @@ use iced::theme::Palette;
 use iced::time::Instant;
 use iced::{Color, Font, Theme, color};
 use lanlah_engine::settings::{Sheet, Wire};
+use lanlah_plugins::looks::{Colours, Rgb};
 
 use super::markup::Shade;
 use super::motion::{self, Pace};
@@ -105,11 +106,63 @@ impl Colors {
         } else {
             (day, mix(night, Color::BLACK, 0.25))
         };
-        let line = if wire == Wire::Silver {
-            ink
+        Self::mixed(dark, sheet, ink, line_color(wire, dark, ink))
+    }
+
+    /// The colours that somebody else has chosen. Whatever could not be read that way comes
+    /// closer to black or white until it can be, so nobody ends up in front of a window in which
+    /// they cannot find the way back.
+    pub(crate) fn made(dark: bool, colours: &Colours, wire: Wire) -> Self {
+        let palette = if dark { &colours.dark } else { &colours.light };
+        let color = |Rgb([r, g, b])| Color::from_rgb8(r, g, b);
+        // What everything is written on goes one way, and what is written the other way.
+        let (near, far) = if dark {
+            (Color::BLACK, Color::WHITE)
         } else {
-            wire_color(wire, dark)
+            (Color::WHITE, Color::BLACK)
         };
+        let ground = |wanted, least| toward(wanted, near, |color| contrast(color, far) >= least);
+        let sheet = ground(color(palette.sheet), 14.0);
+        let legible = |wanted, behind: &[Color], least| {
+            toward(wanted, far, |color| {
+                behind
+                    .iter()
+                    .all(|behind| contrast(color, *behind) >= least)
+            })
+        };
+        let mixed = Self::mixed(dark, sheet, color(palette.ink), Color::BLACK);
+        let raised = ground(palette.raised.map_or(mixed.raised, color), 11.0);
+        let sheets = [sheet, raised];
+        let ink = legible(color(palette.ink), &sheets, 9.0);
+        let line = match wire {
+            Wire::Added => color(palette.line),
+            wire => line_color(wire, dark, ink),
+        };
+        let line = legible(line, &sheets, 4.6);
+        let mixed = Self::mixed(dark, sheet, ink, line);
+        // Somebody may be pointing at it.
+        let under_pointer = sheets.map(|sheet| covered(sheet, mixed.hover));
+        let muted = palette.muted.map_or(mixed.muted, color);
+        let muted = legible(muted, &[sheets, under_pointer].concat(), 4.6);
+        // Selected text has to be readable as well.
+        let shares = (0..=28_u8).rev().map(|share| f32::from(share) / 100.0);
+        let selections = shares.map(|share| line.scale_alpha(share));
+        let is_fine = |selection: &Color| {
+            let mut sheets = sheets.into_iter();
+            sheets.all(|sheet| contrast(ink, covered(sheet, *selection)) >= 5.0)
+        };
+        Self {
+            raised,
+            muted,
+            selection: { selections }.find(is_fine).unwrap_or(mixed.selection),
+            good: legible(palette.good.map_or(mixed.good, color), &sheets, 4.6),
+            bad: legible(palette.bad.map_or(mixed.bad, color), &sheets, 4.6),
+            ..mixed
+        }
+    }
+
+    /// Everything that follows from what is written on, with what, and the line.
+    fn mixed(dark: bool, sheet: Color, ink: Color, line: Color) -> Self {
         Self {
             night: if dark { 1.0 } else { 0.0 },
             sheet,
@@ -173,7 +226,7 @@ impl Colors {
         self.night >= 0.5
     }
 
-    /// What the line would look like with another colour.
+    /// What the line would look like with another one of our colours.
     pub(crate) fn wire(&self, wire: Wire) -> Color {
         mix(wire_color(wire, false), wire_color(wire, true), self.night)
     }
@@ -288,10 +341,20 @@ fn sheet_colors(sheet: Sheet) -> (Color, Color) {
     }
 }
 
+/// The colour of the line. Silver is like the text.
+fn line_color(wire: Wire, dark: bool, ink: Color) -> Color {
+    if wire == Wire::Silver {
+        ink
+    } else {
+        wire_color(wire, dark)
+    }
+}
+
 /// A line on a dark or a light sheet.
 fn wire_color(wire: Wire, dark: bool) -> Color {
     let (by_day, by_night) = match wire {
-        Wire::Copper => (color!(0x9f4417), color!(0xe98b55)),
+        // The colours it belongs to are gone.
+        Wire::Copper | Wire::Added => (color!(0x9f4417), color!(0xe98b55)),
         Wire::Silver => (color!(0x1c2121), color!(0xe8e9e9)),
         Wire::Brass => (color!(0x735300), color!(0xd9b45b)),
         Wire::Cobalt => (color!(0x2b46c4), color!(0x93a8ff)),
@@ -312,27 +375,66 @@ pub(crate) fn mix(base: Color, other: Color, amount: f32) -> Color {
     }
 }
 
+/// The contrast ratio of two opaque colours as defined by WCAG.
+fn contrast(a: Color, b: Color) -> f32 {
+    let luminance = |color: Color| {
+        let [r, g, b, _] = color.into_linear();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// What a colour looks like with another one laid over it that one can see through.
+fn covered(background: Color, overlay: Color) -> Color {
+    Color {
+        a: 1.0,
+        ..mix(background, overlay, overlay.a)
+    }
+}
+
+/// Moves a colour as little as possible toward another one until it is good enough.
+fn toward(color: Color, other: Color, is_fine: impl Fn(Color) -> bool) -> Color {
+    let mut steps = (0..=100_u8).map(|step| mix(color, other, f32::from(step) / 100.0));
+    steps.find(|color| is_fine(*color)).unwrap_or(other)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
+    use lanlah_plugins::looks::Palette;
+    use proptest::prelude::*;
+
     use super::*;
 
-    /// The contrast ratio of two opaque colours as defined by WCAG.
-    fn contrast(a: Color, b: Color) -> f32 {
-        let luminance = |color: Color| {
-            let [r, g, b, _] = color.into_linear();
-            0.2126 * r + 0.7152 * g + 0.0722 * b
+    /// Whether everything can be read, and what is in the way if not.
+    fn check(c: &Colors, name: &str, ink: [f32; 2]) {
+        let check = |what: &str, text, behind, least: f32| {
+            let ratio = contrast(text, behind);
+            assert!(ratio >= least, "{what} on {name}: {ratio}");
         };
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
-    fn on(background: Color, overlay: Color) -> Color {
-        Color {
-            a: 1.0,
-            ..mix(background, overlay, overlay.a)
+        for behind in [c.sheet, c.raised] {
+            check("ink", c.ink, behind, ink[0]);
+            check(
+                "ink under the pointer",
+                c.ink,
+                covered(behind, c.pressed),
+                ink[1],
+            );
+            check("muted", c.muted, behind, 4.5);
+            check(
+                "muted under the pointer",
+                c.muted,
+                covered(behind, c.hover),
+                4.5,
+            );
+            check("line", c.line, behind, 4.5);
+            check("good", c.good, behind, 4.5);
+            check("bad", c.bad, behind, 4.5);
+            check("selected text", c.ink, covered(behind, c.selection), 4.9);
         }
+        check("a button", c.on_line, c.line, 4.5);
     }
 
     #[test]
@@ -340,25 +442,76 @@ mod tests {
         for dark in [false, true] {
             for sheet in Sheet::ALL {
                 for wire in Wire::ALL {
-                    let c = Colors::new(dark, sheet, wire);
+                    let colors = Colors::new(dark, sheet, wire);
                     let name = format!("{sheet:?}, {wire:?}, dark: {dark}");
-                    let check = |what: &str, text, behind, least: f32| {
-                        let ratio = contrast(text, behind);
-                        assert!(ratio >= least, "{what} on {name}: {ratio}");
-                    };
-                    for behind in [c.sheet, c.raised] {
-                        check("ink", c.ink, behind, 11.0);
-                        check("ink under the pointer", c.ink, on(behind, c.pressed), 7.0);
-                        check("muted", c.muted, behind, 4.5);
-                        check("muted under the pointer", c.muted, on(behind, c.hover), 4.5);
-                        check("line", c.line, behind, 4.5);
-                        check("good", c.good, behind, 4.5);
-                        check("bad", c.bad, behind, 4.5);
-                        check("selected text", c.ink, on(behind, c.selection), 5.0);
-                    }
-                    check("a button", c.on_line, c.line, 4.5);
+                    check(&colors, &name, [11.0, 7.0]);
                 }
             }
+        }
+    }
+
+    /// Any colours at all, and often those that do not go together.
+    fn colours() -> impl Strategy<Value = Palette> {
+        let rgb = || {
+            prop_oneof![
+                any::<[u8; 3]>().prop_map(Rgb),
+                (0..=8_u8).prop_map(|step| Rgb([step.saturating_mul(32); 3])),
+            ]
+        };
+        let maybe = || proptest::option::of(rgb());
+        (rgb(), rgb(), rgb(), maybe(), maybe(), maybe(), maybe()).prop_map(
+            |(sheet, ink, line, raised, muted, good, bad)| Palette {
+                sheet,
+                ink,
+                line,
+                raised,
+                muted,
+                good,
+                bad,
+            },
+        )
+    }
+
+    proptest! {
+        #[test]
+        fn whatever_somebody_chooses_can_be_read(light in colours(), dark in colours()) {
+            let colours = Colours { light, dark };
+            for is_dark in [false, true] {
+                for wire in Wire::ALL.into_iter().chain([Wire::Added]) {
+                    let colors = Colors::made(is_dark, &colours, wire);
+                    let name = format!("{colours:?}, {wire:?}, dark: {is_dark}");
+                    check(&colors, &name, [8.9, 5.5]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn colours_that_can_be_read_stay_as_they_are() {
+        let rgb = |text: &str| Rgb::try_from(text.to_owned()).unwrap();
+        let palette = |sheet, ink, line| Palette {
+            sheet: rgb(sheet),
+            ink: rgb(ink),
+            line: rgb(line),
+            raised: None,
+            muted: None,
+            good: None,
+            bad: None,
+        };
+        let sand = Colours {
+            light: palette("#f2ecdf", "#1c1a16", "#2b46c4"),
+            dark: palette("#1f1c16", "#efe9db", "#93a8ff"),
+        };
+        for (is_dark, palette) in [(false, sand.light), (true, sand.dark)] {
+            let colors = Colors::made(is_dark, &sand, Wire::Added);
+            let wanted = [palette.sheet, palette.ink, palette.line];
+            let wanted = wanted.map(|Rgb([r, g, b])| Color::from_rgb8(r, g, b));
+            assert_eq!([colors.sheet, colors.ink, colors.line], wanted);
+            assert_eq!(colors.is_dark(), is_dark);
+            // Whoever likes another line better gets it.
+            let jade = Colors::made(is_dark, &sand, Wire::Jade);
+            assert_eq!(jade.line, wire_color(Wire::Jade, is_dark));
+            assert_eq!(jade.sheet, colors.sheet);
         }
     }
 

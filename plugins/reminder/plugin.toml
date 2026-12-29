@@ -3,6 +3,7 @@ version = "1.0.0"
 interface = "0.8"
 name = { en = "Reminder", ar = "تذكير" }
 about = { en = "Tells you something later, even if LANlah was closed in between.", ar = "يذكّرك بشيء لاحقًا، حتى لو أُغلق LANlah في هذه الأثناء." }
+icon = "alarm-clock"
 author = "LANlah"
 license = "GPL-3.0-or-later"
 source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/reminder"

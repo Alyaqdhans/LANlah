@@ -666,6 +666,8 @@ impl Actor {
             Command::Fit(machines) => {
                 self.voices.audio().fit(machines.open().unwrap_or_default());
             }
+            Command::Dub(recordings) => self.voices.audio().dub(recordings),
+            Command::Chime(sound) => self.voices.audio().play(sound),
             Command::ListDevices => self.voices.audio().list(),
             Command::StartShow(target) => self.start_show(target)?,
             Command::EndShow => self.end_show()?,

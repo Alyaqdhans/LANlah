@@ -178,7 +178,12 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
             }
         },
         Dialog::AddPlugin { candidate, grants } => {
-            let warning = plugins::warning(ui, Phrase::NobodyHasChecked);
+            let warning = if candidate.manifest.is_plain() {
+                Phrase::OnlyLooks
+            } else {
+                Phrase::NobodyHasChecked
+            };
+            let warning = plugins::warning(ui, warning);
             let body = body
                 .push(tall(app, plugins::candidate(app, candidate, grants)))
                 .push(Space::new().height(12.0))

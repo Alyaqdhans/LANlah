@@ -215,7 +215,7 @@ fn status(app: &App, proposal: &Proposal, outcome: Outcome) -> String {
                 Counted::MoreVotes.say(lang, missing),
                 ui.say(Phrase::Until).replace("{a}", &ends),
             ];
-            parts.join(lang.pick(", ", "، "))
+            lang.join(&parts)
         }
         Outcome::Accepted(_) => count(Phrase::RuleAccepted, &proposal.agree),
         Outcome::Rejected => count(Phrase::RuleRejected, &proposal.disagree),

@@ -24,10 +24,12 @@ use anyhow::Context;
 use iced::{Pixels, Size, window};
 use lanlah_desktop::{Autostart, Curfew};
 use lanlah_engine::load_settings;
+use lanlah_engine::settings::Language;
 use lanlah_engine::{Bell, Engine, Event, Lock, Paths, StartError, Surroundings, VERSION};
 use mimalloc::MiMalloc;
 use tokio::sync::mpsc;
 
+use app::looks::{self, Worn};
 use app::{App, Start};
 use errands::Errand;
 use options::{HELP, Options, Request};
@@ -193,6 +195,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     tracing::info!(after = ?logging::uptime(), "the engine runs");
 
     fonts::install();
+    let worn = Worn::at_start(&paths, &settings);
     let system = iced::Settings {
         id: Some("lanlah".to_owned()),
         default_font: theme::SANS,
@@ -210,6 +213,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         paths,
         lock,
         settings,
+        worn,
         engine,
         events,
         ready: *ready,
@@ -295,8 +299,10 @@ fn attach() {
 
 /// The language that the user has chosen.
 fn language(paths: Option<&Paths>) -> Lang {
-    let settings = paths.map_or_default(load_settings);
-    Lang::resolve(settings.appearance.language)
+    paths.map_or_else(
+        || Lang::resolve(Language::System),
+        |paths| looks::spoken(paths, &load_settings(paths)),
+    )
 }
 
 /// Tells the user why there is no window.

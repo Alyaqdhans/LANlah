@@ -25,6 +25,9 @@ Commands for whoever writes plugins:
                                 plugin.toml says, and pack it.
   plugin pack <folder> [file]   Pack it, signed with your key for plugins.
   plugin check <file>           Say what there is to know about a packed one.
+  plugin words <file>           Make a file such as fr.toml with everything that LANlah
+                                says, ready to be translated. If there is one already,
+                                it is completed.
 
 Commands for a LANlah that is running. It has to let other programs in, which is a
 switch in its settings, and asks you once whether the command line can do this:
@@ -181,6 +184,7 @@ fn errand(words: Vec<OsString>, file: Option<PathBuf>) -> Result<Errand, lexopt:
         Some("build") => Errand::Build(next("the folder")?.into()),
         Some("pack") => Errand::Pack(next("the folder")?.into(), next("").ok().map(Into::into)),
         Some("check") => Errand::Check(next("the file")?.into()),
+        Some("words") => Errand::Words(next("the file")?.into()),
         _ => return Err(format!("nothing can {} a plugin", second.display()).into()),
     };
     match words.next() {
