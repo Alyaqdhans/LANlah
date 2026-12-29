@@ -32,7 +32,8 @@ interface Texts {
     safe: string;
     more: string;
     wants: string;
-    nothingWanted: string;
+    /** The same for one that needs nothing, and what that means. */
+    wantsNothing: { headline: string; text: string };
     needs: Record<string, string>;
     details: string;
     facts: Record<'version' | 'size' | 'license' | 'author' | 'since' | 'servers' | 'hash', string>;
@@ -74,7 +75,7 @@ const en: Texts = {
             'Whoever wants to share one only names the place of its source. GitHub builds it, tries it and rates it, and within minutes you know what came of it.',
         ],
         how: 'How to make one',
-        add: 'Add yours to the list',
+        add: 'Add yours',
     },
     add: 'Add to LANlah',
     asks: 'LANlah asks you before it adds anything.',
@@ -85,7 +86,7 @@ const en: Texts = {
     safe: 'How safe it is',
     more: 'What the points mean',
     wants: 'It would like to',
-    nothingWanted: 'It does not need anything from you.',
+    wantsNothing: { headline: 'It needs nothing', text: 'There is nothing that you would have to allow.' },
     needs: {
         people: 'See who is there and what they call themselves',
         chats: 'See your conversations and who is in them',
@@ -154,7 +155,7 @@ const ar: Texts = {
             'ومن أراد مشاركة إضافته فما عليه إلا أن يذكر مكان شيفرتها. يبنيها GitHub ويجرّبها ويقيّمها، وتعرف النتيجة خلال دقائق.',
         ],
         how: 'كيف تصنع إضافة',
-        add: 'أضف إضافتك إلى القائمة',
+        add: 'أضف إضافتك',
     },
     add: 'أضفها إلى LANlah',
     asks: 'يسألك LANlah قبل أن يضيف أي شيء.',
@@ -165,7 +166,7 @@ const ar: Texts = {
     safe: 'مدى أمانها',
     more: 'ماذا تعني النقاط',
     wants: 'تطلب السماح لها بما يلي',
-    nothingWanted: 'لا تحتاج إلى شيء منك.',
+    wantsNothing: { headline: 'لا تطلب شيئًا', text: 'لا يوجد ما تحتاج إلى السماح به.' },
     needs: {
         people: 'معرفة من هو موجود وما اسمه',
         chats: 'رؤية محادثاتك ومن فيها',

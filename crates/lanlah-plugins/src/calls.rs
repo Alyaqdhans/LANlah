@@ -315,6 +315,20 @@ mod tests {
 
     use super::*;
 
+    /// Whoever writes a plugin reads that first.
+    #[test]
+    fn the_documents_know_every_call() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(folder.join("../../docs/plugins.md")).unwrap();
+        for (interface, name, _) in NAMES.iter().chain(WINDOW_NAMES).chain(OWN_NAMES) {
+            let call = format!("`{interface}.{name}`");
+            assert!(text.contains(&call), "{call} is missing");
+        }
+        for need in crate::needs::Need::ALL {
+            assert!(text.contains(&format!("\n| `{need}` |")), "{need} is missing");
+        }
+    }
+
     /// What stands in `wit/` is what others go by, so it has to be there, and be called the same.
     #[test]
     fn everything_is_there_that_the_interface_promises() {

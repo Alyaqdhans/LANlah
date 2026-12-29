@@ -25,7 +25,7 @@ use crate::ui::{Element, Ui, gap};
 const REPORT: &str =
     "https://github.com/Alyaqdhans/LANlah-plugins/issues/new?template=report.yml&plugin=";
 /// Where it is explained how to add one.
-const SHARE: &str = "https://alyaqdhans.github.io/LANlah/docs/plugins/#share-it";
+const SHARE: &str = "https://alyaqdhans.github.io/LANlah/make/share-it/";
 /// How wide the points of a plugin are drawn.
 const SCALE: f32 = 84.0;
 

@@ -163,7 +163,7 @@ pub(super) fn page(app: &App) -> Sections<'_> {
 }
 
 /// Where the interface for plugins is explained.
-const GUIDE: &str = "https://alyaqdhans.github.io/LANlah/docs/plugins/";
+const GUIDE: &str = "https://alyaqdhans.github.io/LANlah/make/your-first-plugin/";
 
 /// How a plugin is doing, in a word.
 const fn mood(mood: &Mood) -> Phrase {

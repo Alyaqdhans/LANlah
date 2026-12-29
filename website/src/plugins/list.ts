@@ -4,6 +4,7 @@
  * whenever there is something new in it, see `scripts/changed.mjs`.
  */
 
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { Language } from '../words';
@@ -64,7 +65,12 @@ export function say(what: Said, language: Language): string {
     return typeof what === 'string' ? what : (what[language] ?? what['en'] ?? '');
 }
 
-async function read(): Promise<Plugin[]> {
+/** The same for the same list, whenever it was made. */
+export function markOf(plugins: unknown): string {
+    return createHash('sha256').update(JSON.stringify(plugins)).digest('hex');
+}
+
+async function read(): Promise<{ plugins: Plugin[]; mark: string }> {
     // Whoever works on the site can look at another list.
     const source = process.env['PLUGINS'] ?? INDEX;
     let text: string;
@@ -80,14 +86,14 @@ async function read(): Promise<Plugin[]> {
     const isFine = ({ id, source, file }: Plugin) =>
         /^[a-z0-9-]+$/.test(id) && [source, file].every((address) => address.startsWith('https://'));
     // What most people like comes first, and among equals what can do the least harm.
-    return plugins
-        .filter(isFine)
-        .sort((a, b) => b.stars - a.stars || b.rating.points - a.rating.points || (a.id < b.id ? -1 : 1));
+    const order = (a: Plugin, b: Plugin) =>
+        b.stars - a.stars || b.rating.points - a.rating.points || (a.id < b.id ? -1 : 1);
+    return { mark: markOf(plugins), plugins: plugins.filter(isFine).sort(order) };
 }
 
 /** Without a network there is nothing, unless the site is to be published. */
-export const plugins = await read().catch((error: unknown) => {
+export const { plugins, mark } = await read().catch((error: unknown) => {
     if (process.env['CI']) throw error;
     console.warn('The list of plugins is not known:', error);
-    return [] as Plugin[];
+    return { plugins: [] as Plugin[], mark: '' };
 });

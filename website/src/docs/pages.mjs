@@ -12,6 +12,7 @@
 
 const README = { en: 'README.md', ar: 'README.ar.md' };
 const GUIDE = { en: 'docs/guide.md', ar: 'docs/guide.ar.md' };
+const PLUGINS = { en: 'docs/plugins.md' };
 const ARCHITECTURE = { en: 'docs/architecture.md' };
 
 /** @param {Source} of @param {string[]} parts */
@@ -58,6 +59,12 @@ export const groups = [
         ),
     },
     {
+        label: 'Plugins',
+        ar: 'الإضافات',
+        folder: 'guide',
+        pages: parts(GUIDE, 'Plugins', 'How safe a plugin is', 'Other programs'),
+    },
+    {
         label: 'Your computer',
         ar: 'حاسوبك',
         folder: 'guide',
@@ -88,6 +95,28 @@ export const groups = [
             ),
             whole('docs/design.md', 'design'),
         ],
+    },
+    {
+        label: 'Make a plugin',
+        ar: 'اصنع إضافة',
+        folder: 'make',
+        pages: parts(
+            PLUGINS,
+            'Your first plugin',
+            'What plugin.toml says',
+            'What it does',
+            'What it shows',
+            'Messages of a new kind',
+            'Voices',
+            'Messages on their way',
+            'What the user has to allow',
+            'Every single call',
+            'Looks without code',
+            'Trying it',
+            'Share it',
+            'What holds it back',
+            'For other programs',
+        ),
     },
     {
         label: 'For whoever builds on it',

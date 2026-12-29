@@ -56,7 +56,7 @@ function Assert-Known([string] $Folder) {
         Assert-That ($command -like '"*\LANlah\lanlah.exe" "%1"') "$name is opened with $command"
     }
     $path = Get-WindowsPath
-    Assert-That ($path -match '\\LANlah(;|$)') "PATH is $path"
+    Assert-That ($path -match '\\LANlah\\?(;|$)') "PATH is $path"
     Assert-That ($path -match 'System32') "the rest of PATH is gone: $path"
     $said = (& "$Folder\lanlah.com" --version | Out-String).Trim()
     Assert-That ($said -eq "lanlah $Version") "a terminal gets to see '$said'"
@@ -160,7 +160,7 @@ function Assert-Gone([string] $Folder) {
     $left += @($later.PendingFileRenameOperations) -match 'lanlah'
     $left += @('.lanlah', 'lanlah', 'LANlah.Plugin' | Where-Object { Test-Path "Registry::HKEY_CLASSES_ROOT\$_" })
     $path = Get-WindowsPath
-    $left += @($path -split ';') -match '\\LANlah$'
+    $left += @($path -split ';') -match '\\LANlah\\?$'
     Assert-That ($path -match 'System32') "the rest of PATH is gone: $path"
     Assert-That (-not $left) "this is still there: $left"
 }

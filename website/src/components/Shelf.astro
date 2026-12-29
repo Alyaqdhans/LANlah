@@ -19,11 +19,11 @@ const { language, plugins } = Astro.props;
             <a href={address(language, `plugins/${plugin.id}/`)}>
                 <Mark name={plugin.icon} />
                 <span class="said">
-                    <span class="name" dir="auto">
-                        {say(plugin.name, language)}
+                    <span class="name">
+                        <bdi>{say(plugin.name, language)}</bdi>
                     </span>
-                    <span class="about" dir="auto">
-                        {say(plugin.about, language)}
+                    <span class="about">
+                        <bdi>{say(plugin.about, language)}</bdi>
                     </span>
                 </span>
                 <Points language={language} points={plugin.rating.points} />

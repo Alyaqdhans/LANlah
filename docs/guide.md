@@ -17,6 +17,9 @@
 - [When you were away](#when-you-were-away)
 - [What nobody can change](#what-nobody-can-change)
 - [When a clock is wrong](#when-a-clock-is-wrong)
+- [Plugins](#plugins)
+- [How safe a plugin is](#how-safe-a-plugin-is)
+- [Other programs](#other-programs)
 - [Without the window](#without-the-window)
 - [Keys](#keys)
 - [Everything there is to know](#everything-there-is-to-know)
@@ -352,6 +355,69 @@ If only two of you are there and nobody knows whose clock is right, both of you 
 
 Messages that were written with a clock that is ahead are shown with the time at which they really were written, as far as anybody can tell. Before version 0.5, a single one of them moved everything after it into the future.
 
+## Plugins
+
+Plugins change how LANlah looks, sounds and works: other colours and letters, another way to remove noise, effects for your voice, dice, games, reminders, lists to tick, or a whole language. Anybody can [make one](plugins.md).
+
+They are in **Settings → Plugins**, and there are three ways to get one:
+
+- **Find more** is a list that everybody can add to. The first time, LANlah asks whether it may get the list from GitHub. Every plugin in it has points for [how safe it is](#how-safe-a-plugin-is). Press one to read where the points come from and what it would like to do, and then **Add**.
+- **On the [website](https://alyaqdhans.github.io/LANlah/plugins/)**, the button on the page of a plugin leads right there.
+- **A file that ends in `.lanlah`** is a plugin as well. Open it, drop it onto the window, or press **Add a plugin**. Nobody has checked such a file, so only take it from somebody you trust.
+
+**Nothing happens without you.** Every plugin runs in a closed box, without a way to your files, your network or other programs. Before one is added, you see everything that it would like to do, each with the reason for it, and decide about every single thing. For messages, you can also say in which conversations. Press the plugin in the list to change any of that later.
+
+What they bring is where you would look for it:
+
+| What | Where |
+|---|---|
+| Buttons | In the menus of messages, people and conversations, and next to where you write |
+| Commands | Write `/`, and those that fit appear |
+| Colours, letters, languages | **Settings → Look** |
+| Sounds, ways to remove noise, effects for your voice | **Settings → Voice** |
+| Keys | **Settings → Keys**. None of them works before you have taken it |
+
+Some send cards, such as a game or a list that everybody in the conversation can use. Whoever does not have the plugin sees a text instead. In a group, [a role](#who-may-do-what) can say who may bring plugins that write there.
+
+**New versions** of plugins from the list are offered in the same place, and LANlah asks again if one wants more than before.
+
+**When something goes wrong.** A plugin that takes too long or needs too much room is stopped, and LANlah says why. The switch next to its name turns it off. **Remove** removes it together with everything that it has kept, and the messages that it has sent stay. **Details** say how much it has worked, what it has asked for, and what it has written down about itself.
+
+## How safe a plugin is
+
+GitHub builds every plugin in the list from the source that everybody can read, and tries it next to a LANlah that is only imagined. For what comes of that, each of them gets up to ten points:
+
+| What is looked at | Points | What counts |
+|---|---|---|
+| **What it could do at worst** | 0 to 4 | Four if it needs nothing, and none if it sees messages and talks to servers. What it promises does not matter, only what it is allowed to do |
+| **Where it comes from** | 0 to 2 | Its source says exactly what is in it. A point is gone if there is something that nobody can read, that can change by itself, or that has known weaknesses |
+| **What it does when it is tried** | 0 to 2 | LANlah presses its buttons and sends it messages and voices. A point is gone if it asks for more than it uses |
+| **Whether somebody has read it** | 0 or 1 | A person has read the source of exactly this version, or it comes from LANlah itself |
+| **How long it has been there** | 0 or 1 | More than 30 days, without a report that was true |
+
+Many points are no promise, and few are no accusation: whoever has to read messages to do their work could do more harm than a colour. LANlah asks you in any case.
+
+How many people like a plugin stands on its page on the website, and has nothing to do with its points.
+
+**If something is wrong with one,** press **Report** below it. Whatever turns out to be harmful gets onto a list of its own. LANlah then stops it wherever it is, and says why. People nearby pass that list on to each other, so it also arrives where there is no internet.
+
+## Other programs
+
+Scripts, bots, a keyboard with buttons or the command line can use LANlah as well. That is off at first: switch on **Settings → Plugins → Let programs on this computer ask**. Every program then has to ask you once, and only gets what you allow. Nobody gets in from another computer.
+
+The command line is one of them:
+
+```sh
+lanlah who                                 # who is there
+lanlah send "Friday gaming" "Who is in?"   # write something
+make 2>&1 | tail -5 | lanlah send Maya     # or whatever comes in
+lanlah read Maya 10                        # the last messages
+lanlah join "Friday gaming"                # and leave, mute, unmute, deafen
+lanlah follow messages voice               # whatever happens, as JSON
+```
+
+`lanlah --help` lists all of it. On Windows, the setup asks whether every command line should know `lanlah`. How programs of your own talk to it is [described here](plugins.md#for-other-programs).
+
 ## Without the window
 
 **When you close the window,** messages, calls, voices and files go on. The icon next to the clock, which is in the menu bar on macOS, lights up when something is new and swings while you are in a voice. Press it to get the window back, with what was open before. Starting LANlah again does the same.
@@ -439,6 +505,8 @@ If you want to see all of that right away, switch on **Show everything technical
 
 **Desktop.** What happens when you close the window, the icon, and starting together with the computer.
 
+**Plugins.** Which ones you have, what they may do, where to find more, and whether other programs may ask for something. [More above](#plugins).
+
 **About.** The version, [newer ones](#new-versions), the source code, and what LANlah takes from your computer at the moment.
 
 ## Your data
@@ -481,7 +549,7 @@ Connections are encrypted. The history on your disk is not, so anybody who can u
 
 ## On another computer
 
-**To take everything along,** open **Settings, You**, press **Save as a file** and choose a password. In the file are your ID, your settings, the people you know, your groups and all of your messages. Without the password nobody can open it, not even you.
+**To take everything along,** open **Settings, You**, press **Save as a file** and choose a password. In the file are your ID, your settings, the people you know, your groups, all of your messages, and your plugins with what they keep. Without the password nobody can open it, not even you.
 
 **On the other computer,** press **I use LANlah on another computer** when it starts for the first time, or **Bring a file here** in **Settings, You**. LANlah starts again, and you go on where you were. Small files come again by themselves from whoever still has them. Originals of large files stay where they are. If somebody has used LANlah there before, that is not lost, but lies in the folder `before` next to it.
 

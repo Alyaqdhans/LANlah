@@ -28,13 +28,7 @@ if (!entry) throw new Error('the guide does not say how safe a plugin is');
 const { Content: Safety } = await render(entry);
 ---
 
-<Sheet
-    language={language}
-    path="plugins/"
-    title={t.title}
-    description={t.description}
-    list={t.list}
->
+<Sheet language={language} path="plugins/" title={t.title} description={t.description} list={t.list}>
     <Fragment slot="list">
         <a class="brand" href={address(language)}>
             <Logo />
@@ -55,10 +49,7 @@ const { Content: Safety } = await render(entry);
                     </a>
                 </li>
             ))}
-            {[
-                ['safety', t.rating] as const,
-                ['make', t.make] as const,
-            ].map(([part, { name, hint }]) => (
+            {[['safety', t.rating] as const, ['make', t.make] as const].map(([part, { name, hint }]) => (
                 <li>
                     <a href={`#${part}`}>
                         <span class="name">{name}</span>

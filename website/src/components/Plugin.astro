@@ -6,6 +6,7 @@ import Logo from './Logo.astro';
 import Mark from './Mark.astro';
 import Points from './Points.astro';
 import Sheet from './Sheet.astro';
+import Stays from './Stays.astro';
 import { LIST, plugins, say, type Plugin } from '../plugins/list';
 import { texts } from '../plugins/texts';
 import { address, type Language } from '../words';
@@ -21,11 +22,16 @@ const t = texts[language];
 const name = say(plugin.name, language);
 const about = say(plugin.about, language);
 const size =
-    plugin.size < 1e6 ? `${Math.max(Math.round(plugin.size / 1e3), 1)} KB` : `${(plugin.size / 1e6).toFixed(1)} MB`;
-const since = new Date(plugin.added).toLocaleDateString(language === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB', {
-    dateStyle: 'long',
-    timeZone: 'UTC',
-});
+    plugin.size < 1e6
+        ? `${Math.max(Math.round(plugin.size / 1e3), 1)} KB`
+        : `${(plugin.size / 1e6).toFixed(1)} MB`;
+const since = new Date(plugin.added).toLocaleDateString(
+    language === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB',
+    {
+        dateStyle: 'long',
+        timeZone: 'UTC',
+    },
+);
 // `web` is told together with the servers.
 const wants = plugin.needs.map((need) => ({
     text: t.needs[need] ?? need,
@@ -57,23 +63,26 @@ const wants = plugin.needs.map((need) => ({
                         href={address(language, `plugins/${other.id}/`)}
                         aria-current={other.id === plugin.id ? 'page' : undefined}
                     >
-                        <span class="name" dir="auto">
-                            {say(other.name, language)}
+                        <span class="name">
+                            <bdi>{say(other.name, language)}</bdi>
                         </span>
                     </a>
                 </li>
             ))}
         </ul>
+        <Stays />
     </Fragment>
 
     <main id="content" data-pagefind-body data-pagefind-filter="kind:plugin">
         <section class="first plain one">
             <Mark name={plugin.icon} />
-            <h1 dir="auto">{name}</h1>
-            <p class="lead" dir="auto">
-                {about}
+            <h1>
+                <bdi>{name}</bdi>
+            </h1>
+            <p class="lead">
+                <bdi>{about}</bdi>
             </p>
-            <ul class="facts">
+            <ul class="facts" data-pagefind-ignore>
                 <li>
                     {t.facts.author} <bdi>{plugin.author}</bdi>
                 </li>
@@ -103,7 +112,7 @@ const wants = plugin.needs.map((need) => ({
                 </p>
             </section>
             <section id="wants">
-                <h2>{wants.length > 0 ? t.wants : t.safety}</h2>
+                <h2>{wants.length > 0 ? t.wants : t.wantsNothing.headline}</h2>
                 {wants.length > 0 ? (
                     <ul class="wants">
                         {wants.map(({ text, servers }) => (
@@ -119,7 +128,7 @@ const wants = plugin.needs.map((need) => ({
                         ))}
                     </ul>
                 ) : (
-                    <p>{t.nothingWanted}</p>
+                    <p>{t.wantsNothing.text}</p>
                 )}
             </section>
         </div>
@@ -166,7 +175,7 @@ const wants = plugin.needs.map((need) => ({
             <p>
                 {plugin.rests ? (
                     <>
-                        {t.rests} <span dir="auto">{say(plugin.rests, language)}</span>
+                        {t.rests} <bdi>{say(plugin.rests, language)}</bdi>
                     </>
                 ) : (
                     t.asks

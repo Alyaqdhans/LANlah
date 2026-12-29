@@ -111,9 +111,8 @@
 
 /* --- All of them ------------------------------------------------------------------------- */
 
-.kinds,
-.others-too {
-    padding-block-start: 1.9rem;
+.rail :is(.kinds, .others-too) {
+    padding-block: 1.9rem 3rem;
 }
 
 .plain {
@@ -167,6 +166,47 @@ main > .kind {
     text-overflow: ellipsis;
 }
 
+/* Whoever goes to another one sees this one shrink and the other grow, as in the guide. */
+.others-too [data-last] {
+    animation: gives-room 240ms var(--settle);
+}
+
+.others-too [data-last] .name {
+    animation: name-shrinks 240ms var(--settle);
+}
+
+.others-too [data-next] {
+    animation: takes-room 240ms var(--settle);
+}
+
+.others-too [data-next] .name {
+    animation: name-grows 240ms var(--settle);
+}
+
+@keyframes gives-room {
+    from {
+        margin-block-end: 0.95rem;
+    }
+}
+
+@keyframes takes-room {
+    from {
+        margin-block-end: 0;
+    }
+}
+
+@keyframes name-shrinks {
+    from {
+        font-size: 1.75rem;
+    }
+}
+
+@keyframes name-grows {
+    from {
+        font-size: 1.0625rem;
+    }
+}
+
 /* The icon stands above the first letter, and is as heavy as that. */
 .one > .mark {
     width: clamp(3rem, 2rem + 3vw, 4.75rem);
@@ -179,18 +219,6 @@ main > .kind {
     max-width: none;
     font-size: clamp(2.6rem, 1rem + 4.4vw, 5rem);
     overflow-wrap: break-word;
-}
-
-.one h1:dir(rtl) {
-    text-align: right;
-}
-
-[dir='ltr'] .one :is(h1, .lead) {
-    text-align: left;
-}
-
-[dir='rtl'] .one :is(h1, .lead) {
-    text-align: right;
 }
 
 .one .facts a {
