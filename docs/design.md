@@ -81,6 +81,16 @@ A raised hand has the colour of the line, because it is about something that hap
 
 All rights of a role are one list, like the files in a folder: a tick for what is allowed, a plus for what could be, and nothing for what is not up to whoever looks. What is about to change takes on the colour of the line until the block at its end is pressed. Where a group has to vote, the same block says **Propose**. Nobody has to learn a second way.
 
+## Plugins
+
+A plugin says what there is, and LANlah draws it. So what others have made looks like everything else, in both directions, by day and by night, and nobody has to learn a second language of buttons. There is no way to draw something else, and no logo: a plugin has one of our icons, in the ink of its name.
+
+What comes from a plugin says so. Below a card stands who has drawn it, small and grey, and a text that was changed says that it was.
+
+**The question before one is added** is the most important screen of all. Everything that it would like to do is a line with a switch, with the reason of its author right below. The switches are on, because whoever has come so far wants it to work, but every single one can be taken away. Whether anybody has checked it stands at the end, where one looks before the last press.
+
+**How safe it is** is a number and a piece of line, solid as far as it goes. It is never red or green, because few points are not a warning. Only the one that is looked at has the colour of the line. A word above the numbers says what they are, so that nobody takes them for how much people like something.
+
 ## Outside of the window
 
 The icon next to the clock is the L of the line with somebody standing on it, drawn for every size and in the colours that the user has chosen. It says how things are without a number: its two colours trade places when something is new, both turn grey when nobody can be reached, the line swings while there is a voice, and whoever stands on it is hollow while the others do not hear them. Where a system draws something for LANlah, such as a title bar, a menu or a notification, that looks as LANlah does as far as the system allows it, and otherwise like the system. It never pretends to be something else.

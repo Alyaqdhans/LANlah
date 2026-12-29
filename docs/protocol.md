@@ -58,6 +58,8 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Ask` | The sender has missed a [large file](#large-files) of the receiver and would like to have it |
 | `Allow` | Who may have a large file at the moment. It comes from whoever has sent the file |
 | `Time` | What the clock of the sender's computer says, and whether it has proven right. See [times](#times) |
+| `Hand`, `Lower` | Somebody would like to do something that they may not do, and somebody else says that this is not the moment. See [roles and rights](#roles-and-rights). Since version 0.8.0 |
+| `Catalogue` | Which list of [plugins](#plugins) the sender has, that they would like to have another one, or that list. Since version 0.8.0 |
 
 `Contacts` is how a network without broadcasts becomes a full mesh: it is enough to know one person. Only people who agreed to be found are introduced.
 
@@ -209,6 +211,7 @@ An operation has a header (conversation, author, number, [time](#times)), a body
 | `Deleted` | The author, or the owner of the group |
 | `Proposed`, `Voted` | Any member of a group, see [votes](#votes) |
 | `Ordered`, `Suggested` | See [roles and rights](#roles-and-rights), since version 0.8.0 |
+| `Moved` | Any member, see [plugins](#plugins), since version 0.8.0 |
 
 This is how it is in a group in which nobody has decided anything else. Since version 0.8.0, every group can decide [who may do what](#roles-and-rights).
 
@@ -337,6 +340,24 @@ Nobody can hand out a right that they do not have. What a vote has decided stand
 
 **Versions before 0.8.0** skip all of this. They still show what was written by somebody who may not write, and they let everybody speak. Nobody else sees or hears that. `KeepOut` is followed by `MemberRemoved`, so that they also know that somebody has left.
 
+## Plugins
+
+Whether somebody has a plugin is nobody else's business, and nothing on the network depends on it. Only two things travel.
+
+**Cards.** A message can have a `Card`, which a plugin draws instead of the text: the name of the plugin, the key of its author, which of its kinds it is, and up to 16 KiB that nobody but the plugin understands. It stands behind everything else in `Posted`, where older versions do not look any more. They show the text, and so does everybody who does not have the plugin. Whoever sends one needs the right to write and the right to bring plugins.
+
+`Moved` does something with a card, in up to 1 KiB. It is signed, linked and handed on like every operation, and everybody goes through all moves of a card in the order of their places. LANlah does not know what they mean, so the plugin leaves out those that make no sense. In a group, a move takes the same right as a reaction.
+
+**The list.** There is [a public list of plugins](https://github.com/Alyaqdhans/LANlah-plugins), which is on a website. So that people without internet have it as well, and hear of plugins that do harm, they pass it on to each other:
+
+1. `Have` says when the own list was made. Everybody says that at the beginning, and whenever they get another one.
+2. Whoever has an older one answers with `Want`.
+3. `Here` is the list, with up to 1 MiB: packed with gzip, a line with the signature in hexadecimal digits, and then the list as JSON.
+
+Its keeper signs it with Ed25519, over `LANlah list of plugins, version 1`, a line break and the JSON, and LANlah knows the key for that. So it does not matter who passes it on, and a newer list always takes the place of an older one. Nobody can send one that was not asked for. The same person can offer eight in one connection, and gets one every 20 seconds.
+
+What a plugin can do on a computer, how its file looks and how other programs talk to LANlah is no part of this protocol. It is described in [plugins for LANlah](plugins.md).
+
 ## What is forgotten
 
 Everybody removes what is too old from their own computer. What says who is in a group, who may do what, and what its rules are stays, and so do pinned messages. An exception that was only made for a voice can go. When a message is deleted, its content is removed everywhere, as are its other versions, whatever arrives first. Whoever never had the message itself, and only knows that it was deleted, removes what was changed about it just the same. Others learn of all of that with `Gone`. A file goes together with the last message it belongs to.
@@ -352,6 +373,9 @@ Everybody removes what is too old from their own computer. What says who is in a
 | Roles in a group, and orders in an operation | 32, and 64 |
 | People of whom an operation says how far they are known | 256 |
 | Operations that one names | 13 |
+| Card of a message, and one move | 16 KiB, and 1 KiB |
+| Name of a plugin, and of a kind of cards | 40 letters, digits and hyphens |
+| List of plugins | 1 MiB packed, 4 MiB unpacked |
 | Files of a message | 10 |
 | Name of a file | 255 characters |
 | Files in a folder, and folders inside of each other | 1000000, and 100 |

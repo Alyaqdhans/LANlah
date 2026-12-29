@@ -11,9 +11,15 @@ Your own.
 - **Roles.** Owners, admins and members in every group, and as many others as you like, each with rights of its own. Give a group to somebody else, or let several people look after it
 - **Votes about people.** A group can decide that adding, removing, or changing the rights needs a vote. If its owner is gone for a month, it votes for another one
 - **Keep somebody out** for an hour, a day, a week, or for good
+- **Plugins.** Whatever LANlah does not do, you can add: dice, a game, lists to tick, reminders, another way to remove noise, effects for your voice. Every plugin runs in a closed box, and you decide about every single thing that it would like to do, for messages even about in which conversations. Anybody can write one, in Rust, JavaScript, Python, Go or whatever else makes WebAssembly, and `lanlah plugin new` begins it for you
+- **A list that everybody can add to,** in **Settings, Plugins** and on [the website](https://alyaqdhans.github.io/LANlah/plugins/). GitHub builds all of it from public sources and tries it, and every plugin has points for how safe it is, with a reason for each. LANlah only asks for the list if you want that, says when there is something newer, and stops what turns out to be harmful. People nearby pass the list on, so it also comes to where there is no internet
+- **Your own colours, letters, sounds and languages.** They are plugins as well, and need no code at all. LANlah makes sure that everything can still be read, and `lanlah plugin words` makes a file with everything that has to be translated
+- **Other programs can use LANlah,** if you let them: scripts, bots or a keyboard with buttons. The first one is the command line, for example `lanlah send Maya "I am on my way"`. Every one of them has to ask you once
+- Files with plugins and links that begin with `lanlah:` open LANlah, and the setup for Windows can make `lanlah` known to every command line
 - **@everybody** tells everybody, even those who only want to know what is about them. A group can say who may do that
 - Limits for a role: how much time has to pass between two messages, and how large a file may be
 - Whoever is not blocked any more is on the line again at once. That could take five minutes
+- The bar next to a list leaves room for the line where it passes
 
 ## 0.7.1
 
