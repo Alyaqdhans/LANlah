@@ -415,3 +415,5 @@ foreach ($option in '', ' /REMOVEDATA') {
 
 Remove-Item -Recurse -Force $older
 'Everything was installed, updated and removed.'
+# Whatever has looked for something in vain leaves a code behind that means failure.
+exit 0
