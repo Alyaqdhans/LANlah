@@ -690,7 +690,7 @@ fn stands<'a>(ui: &Ui, control: Element<'a, Message>, is_on: bool) -> Element<'a
 }
 
 /// What something does, and the keys for it.
-fn with_keys(label: &str, keys: Option<&str>) -> String {
+pub(super) fn with_keys(label: &str, keys: Option<&str>) -> String {
     match keys {
         Some(keys) => format!("{label}  {}", i18n::isolate(keys)),
         None => label.to_owned(),

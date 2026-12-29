@@ -11,9 +11,10 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
 
+use super::conversation::with_keys;
 use super::{
-    COLUMN, HEAD, availability_phrase, conversation_letter, details, field, nothing, settings,
-    standing, voice,
+    COLUMN, HEAD, availability_phrase, conversation_letter, details, field, is_narrow, nothing,
+    settings, standing, voice,
 };
 use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
@@ -95,10 +96,20 @@ fn top(app: &App) -> Element<'_, Message> {
     let new = icon_button(ui, icons::PLUS, 40.0)
         .selected(is_open)
         .on_press_at(|area| Message::OpenMenu(Menu::New, Place::Beside(area)));
+    // Where everybody stands on the line. In a small window, there is only the list.
+    let home = (!is_narrow(app)).then(|| {
+        let home = icon_button(ui, icons::HOUSE, 40.0)
+            .selected(app.open.is_none())
+            .on_press(Message::Leave);
+        let label = with_keys(ui.say(Phrase::HomeAgain), Some("Esc"));
+        tip(ui, home, label, Side::Bottom)
+    });
+    let new = tip(ui, new, ui.say(Phrase::Add), Side::Bottom);
+    let buttons = ui.row(home.into_iter().chain([new]));
     ui.row([
         icons::SEARCH.view(19.0, ui.colors.muted).into(),
         search.unwrap_or_else(gap),
-        tip(ui, new, ui.say(Phrase::Add), Side::Bottom),
+        buttons.into(),
     ])
     .spacing(14.0)
     .height(TOP)

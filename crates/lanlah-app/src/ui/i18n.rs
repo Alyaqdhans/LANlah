@@ -388,6 +388,7 @@ phrases! {
     /// Sidebar
     Search: "Search", "بحث";
     Nearby: "Nearby", "بالقرب منك";
+    HomeAgain: "Start screen", "شاشة البداية";
     ListGroups: "Groups", "المجموعات";
     ListPeople: "People", "الأشخاص";
     NewGroup: "New group", "مجموعة جديدة";

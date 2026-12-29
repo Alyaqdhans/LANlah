@@ -1362,6 +1362,9 @@ impl App {
                     self.found.clear();
                 } else if self.shows_details {
                     return self.talk(Talk::ToggleDetails);
+                } else if self.open.is_some() {
+                    // What is being written stays in the conversation.
+                    return self.handle(Message::Leave);
                 }
                 self.refocus()
             }
