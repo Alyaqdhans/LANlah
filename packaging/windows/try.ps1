@@ -180,7 +180,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 $ui = [System.Windows.Automation.AutomationElement]
 $pictures = New-Item -ItemType Directory -Force (Join-Path ([IO.Path]::GetTempPath()) 'wizard')
 # Not every Windows says what the parts of the wizard are and what they can do. But every part is
-# a window, and its boxes only listen to a real mouse.
+# a window, and all of them listen to a mouse.
 Add-Type -Namespace Lanlah -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr extra);
@@ -205,6 +205,14 @@ function Test-Box($Button) {
 
 function Test-Tick($Box) {
     [Lanlah.Window]::SendMessage($Box.Current.NativeWindowHandle, 0x00F0, 0, 0) -eq 1
+}
+
+# Switches a box on or off, like somebody who sees it.
+function Set-Tick($Box, [bool] $On) {
+    if ((Test-Tick $Box) -eq $On) { return }
+    Push-Button $Box
+    for ($wait = 0; (Test-Tick $Box) -ne $On -and $wait -lt 20; $wait++) { Start-Sleep -Milliseconds 100 }
+    Assert-That ((Test-Tick $Box) -eq $On) "'$($Box.Current.Name)' does not listen"
 }
 
 function Get-Condition($Property, $Value) {
@@ -254,9 +262,7 @@ function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Fol
         $null = [Lanlah.Window]::SendText($field.Current.NativeWindowHandle, 0x000C, 0, $Folder)
     }
     foreach ($name in $Boxes.Keys) {
-        $box = Get-Part $page $name
-        if ((Test-Tick $box) -ne $Boxes[$name]) { Push-Button $box }
-        Assert-That ((Test-Tick $box) -eq $Boxes[$name]) "'$name' does not listen"
+        Set-Tick (Get-Part $page $name) $Boxes[$name]
     }
     Start-Sleep -Milliseconds 300
     Save-Screen "$('{0:00}' -f (Get-ChildItem $pictures).Count) $Text" $page
