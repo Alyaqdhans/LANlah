@@ -4,14 +4,14 @@
  "plugins": [
   {
    "id": "clear",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
     "en": "Easy to read",
     "ar": "سهل القراءة"
    },
    "about": {
-    "en": "Black on white, white on black, and letters that nobody mixes up. For weak eyes, bright sunlight and bad screens.",
-    "ar": "أسود على أبيض، وأبيض على أسود، وحروف لاتينية لا يختلط بعضها ببعض. للنظر الضعيف والشمس الساطعة والشاشات الرديئة."
+    "en": "Black on white or white on black, with letters that are easy to tell apart. For poor eyesight, bright sunlight and bad screens.",
+    "ar": "أسود على أبيض أو أبيض على أسود، مع حروف لاتينية يسهل التمييز بينها. لضعف النظر والشمس الساطعة والشاشات الرديئة."
    },
    "icon": "eye",
    "author": "LANlah",
@@ -25,7 +25,7 @@
     "colours",
     "fonts"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/clear-1.0.0/clear.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/clear-1.0.1/clear.lanlah",
    "rating": {
     "points": 9,
     "reasons": [
@@ -33,39 +33,39 @@
       "points": 4,
       "most": 4,
       "why": {
-       "en": "Nothing in it runs. It only changes how LANlah looks or sounds.",
-       "ar": "لا شيء فيها يعمل. تغيّر مظهر LANlah أو أصواته فقط."
+       "en": "It contains no code. It only changes how LANlah looks or sounds.",
+       "ar": "لا تحتوي على شيفرة. تغيّر مظهر LANlah أو أصواته فقط."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "Everything in it can be looked at.",
-       "ar": "يمكن الاطلاع على كل ما فيها."
+       "en": "You can look at everything it contains.",
+       "ar": "يمكنك الاطلاع على كل ما فيها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has been tried, and nothing went wrong.",
-       "ar": "جُرّبت ولم يحدث أي خطأ."
+       "en": "It was tested, and nothing went wrong.",
+       "ar": "اختُبرت ولم يحدث أي خطأ."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -77,14 +77,14 @@
   },
   {
    "id": "dice",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
     "en": "Dice",
     "ar": "نرد"
    },
    "about": {
-    "en": "Rolls dice for everybody to see. Others can roll along with one press.",
-    "ar": "ارمِ النرد أمام الجميع، ويمكن للآخرين الرمي معك بضغطة واحدة."
+    "en": "Roll dice that everyone can see. Others can join in with one press.",
+    "ar": "ارمِ النرد أمام الجميع، ويستطيع الآخرون أن يرموا معك بضغطة."
    },
    "icon": "dices",
    "author": "LANlah",
@@ -102,7 +102,7 @@
     "panel",
     "card"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/dice-1.0.0/dice.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/dice-1.0.1/dice.lanlah",
    "rating": {
     "points": 7,
     "reasons": [
@@ -110,7 +110,7 @@
       "points": 2,
       "most": 4,
       "why": {
-       "en": "It can write as you, but does not see what others write.",
+       "en": "It can write as you, but can't see what others write.",
        "ar": "تستطيع الكتابة باسمك، لكنها لا ترى ما يكتبه الآخرون."
       }
      },
@@ -118,31 +118,31 @@
       "points": 2,
       "most": 2,
       "why": {
-       "en": "GitHub has built it from exactly the source that everybody can read.",
-       "ar": "بناها GitHub من الشيفرة نفسها التي يستطيع الجميع قراءتها."
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has done only what it says while it was tried.",
-       "ar": "لم تفعل عند تجربتها إلا ما تقوله."
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -154,14 +154,14 @@
   },
   {
    "id": "four",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
     "en": "Four in a row",
     "ar": "أربعة في صف"
    },
    "about": {
-    "en": "A game for two in any conversation. Whoever answers first plays, and everybody else watches.",
-    "ar": "لعبة لشخصين في أي محادثة. من يردّ أولًا يلعب، والبقية يشاهدون."
+    "en": "A game for two in any conversation. The first person to answer plays, and everyone else can watch.",
+    "ar": "لعبة لشخصين في أي محادثة. أول من يرد يلعب معك، ويشاهد البقية."
    },
    "icon": "grid-3x3",
    "author": "LANlah",
@@ -178,7 +178,7 @@
     "command",
     "card"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/four-1.0.0/four.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/four-1.0.1/four.lanlah",
    "rating": {
     "points": 7,
     "reasons": [
@@ -186,7 +186,7 @@
       "points": 2,
       "most": 4,
       "why": {
-       "en": "It can write as you, but does not see what others write.",
+       "en": "It can write as you, but can't see what others write.",
        "ar": "تستطيع الكتابة باسمك، لكنها لا ترى ما يكتبه الآخرون."
       }
      },
@@ -194,31 +194,31 @@
       "points": 2,
       "most": 2,
       "why": {
-       "en": "GitHub has built it from exactly the source that everybody can read.",
-       "ar": "بناها GitHub من الشيفرة نفسها التي يستطيع الجميع قراءتها."
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has done only what it says while it was tried.",
-       "ar": "لم تفعل عند تجربتها إلا ما تقوله."
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -230,14 +230,14 @@
   },
   {
    "id": "list",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
     "en": "Lists",
     "ar": "قوائم"
    },
    "about": {
-    "en": "A list that everybody in the conversation can tick and add to, for shopping, chores or whatever is left to do.",
-    "ar": "قائمة يستطيع كل من في المحادثة التأشير عليها والإضافة إليها، للتسوق أو المهام أو أي شيء بقي إنجازه."
+    "en": "A shared list for shopping, chores or anything else. Everyone in the conversation can tick things off and add more.",
+    "ar": "قائمة مشتركة للتسوق أو المهام أو غيرها. يستطيع كل من في المحادثة أن ينجز بنودها ويضيف إليها."
    },
    "icon": "list-checks",
    "author": "LANlah",
@@ -255,7 +255,7 @@
     "panel",
     "card"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/list-1.0.0/list.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/list-1.0.1/list.lanlah",
    "rating": {
     "points": 7,
     "reasons": [
@@ -263,7 +263,7 @@
       "points": 2,
       "most": 4,
       "why": {
-       "en": "It can write as you, but does not see what others write.",
+       "en": "It can write as you, but can't see what others write.",
        "ar": "تستطيع الكتابة باسمك، لكنها لا ترى ما يكتبه الآخرون."
       }
      },
@@ -271,31 +271,31 @@
       "points": 2,
       "most": 2,
       "why": {
-       "en": "GitHub has built it from exactly the source that everybody can read.",
-       "ar": "بناها GitHub من الشيفرة نفسها التي يستطيع الجميع قراءتها."
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has done only what it says while it was tried.",
-       "ar": "لم تفعل عند تجربتها إلا ما تقوله."
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -307,14 +307,14 @@
   },
   {
    "id": "noise-lab",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
     "en": "Noise lab",
     "ar": "مختبر الضجيج"
    },
    "about": {
-    "en": "Two more ways to remove noise from your voice, next to those of LANlah: RNNoise as it is, and a gentle one whose strength you choose.",
-    "ar": "طريقتان إضافيتان لإزالة الضجيج من صوتك: RNNoise كما هو، وأخرى لطيفة تختار أنت قوتها."
+    "en": "Two more ways to remove noise from your voice: the original RNNoise, and a gentle one with adjustable strength.",
+    "ar": "طريقتان إضافيتان لإزالة الضجيج من صوتك: RNNoise الأصلية، وأخرى لطيفة تضبط قوتها بنفسك."
    },
    "icon": "audio-lines",
    "author": "LANlah",
@@ -329,7 +329,7 @@
    "kinds": [
     "noise"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/noise-lab-1.0.0/noise-lab.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/noise-lab-1.0.1/noise-lab.lanlah",
    "rating": {
     "points": 8,
     "reasons": [
@@ -337,39 +337,39 @@
       "points": 3,
       "most": 4,
       "why": {
-       "en": "It works on your voice in a closed box, and has no way to pass it on.",
-       "ar": "تعالج صوتك داخل صندوق مغلق، ولا سبيل لها إلى نقله."
+       "en": "It processes your voice, but has no way to pass it on.",
+       "ar": "تعالج صوتك، لكنها لا تملك طريقة لنقله."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "GitHub has built it from exactly the source that everybody can read.",
-       "ar": "بناها GitHub من الشيفرة نفسها التي يستطيع الجميع قراءتها."
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has done only what it says while it was tried.",
-       "ar": "لم تفعل عند تجربتها إلا ما تقوله."
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -381,14 +381,14 @@
   },
   {
    "id": "reminder",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
     "en": "Reminder",
     "ar": "تذكير"
    },
    "about": {
-    "en": "Tells you something later, even if LANlah was closed in between.",
-    "ar": "يذكّرك بشيء لاحقًا، حتى لو أُغلق LANlah في هذه الأثناء."
+    "en": "Reminds you of something later, even if you close LANlah in the meantime.",
+    "ar": "يذكّرك بشيء لاحقًا، حتى لو أغلقت LANlah في هذه الأثناء."
    },
    "icon": "alarm-clock",
    "author": "LANlah",
@@ -405,7 +405,7 @@
     "command",
     "panel"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/reminder-1.0.0/reminder.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/reminder-1.0.1/reminder.lanlah",
    "rating": {
     "points": 8,
     "reasons": [
@@ -413,39 +413,39 @@
       "points": 3,
       "most": 4,
       "why": {
-       "en": "It can only bother you, for example with notifications.",
-       "ar": "أقصى ما تفعله أن تزعجك، بالإشعارات مثلًا."
+       "en": "The worst it could do is annoy you, with notifications for example.",
+       "ar": "أسوأ ما قد تفعله أن تزعجك، بالإشعارات مثلًا."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "GitHub has built it from exactly the source that everybody can read.",
-       "ar": "بناها GitHub من الشيفرة نفسها التي يستطيع الجميع قراءتها."
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has done only what it says while it was tried.",
-       "ar": "لم تفعل عند تجربتها إلا ما تقوله."
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -457,14 +457,14 @@
   },
   {
    "id": "shore",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
     "en": "Shore",
     "ar": "الشاطئ"
    },
    "about": {
-    "en": "The colours of sand and of the sea, and drops of water for calls and for whoever comes and goes.",
-    "ar": "ألوان الرمل والبحر، وقطرات ماء للمكالمات ولمن يدخل أو يخرج."
+    "en": "The colours of sand and sea, and water drops as the sounds for calls.",
+    "ar": "ألوان الرمل والبحر، وصوت قطرات الماء للمكالمات."
    },
    "icon": "palette",
    "author": "LANlah",
@@ -478,7 +478,7 @@
     "colours",
     "sounds"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/shore-1.0.0/shore.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/shore-1.0.1/shore.lanlah",
    "rating": {
     "points": 9,
     "reasons": [
@@ -486,39 +486,39 @@
       "points": 4,
       "most": 4,
       "why": {
-       "en": "Nothing in it runs. It only changes how LANlah looks or sounds.",
-       "ar": "لا شيء فيها يعمل. تغيّر مظهر LANlah أو أصواته فقط."
+       "en": "It contains no code. It only changes how LANlah looks or sounds.",
+       "ar": "لا تحتوي على شيفرة. تغيّر مظهر LANlah أو أصواته فقط."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "Everything in it can be looked at.",
-       "ar": "يمكن الاطلاع على كل ما فيها."
+       "en": "You can look at everything it contains.",
+       "ar": "يمكنك الاطلاع على كل ما فيها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has been tried, and nothing went wrong.",
-       "ar": "جُرّبت ولم يحدث أي خطأ."
+       "en": "It was tested, and nothing went wrong.",
+       "ar": "اختُبرت ولم يحدث أي خطأ."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -530,14 +530,14 @@
   },
   {
    "id": "shortcuts",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
-    "en": "Shortcuts",
-    "ar": "اختصارات"
+    "en": "Text shortcuts",
+    "ar": "اختصارات النص"
    },
    "about": {
-    "en": "Writes out short words before you send them, such as :shrug: or whatever you choose.",
-    "ar": "تكتب الكلمات المختصرة كاملة قبل أن ترسلها، مثل :shrug: أو أي شيء تختاره."
+    "en": "Turns abbreviations into the full text before you send them, such as :shrug: or your own.",
+    "ar": "تحوّل الاختصارات إلى النص الكامل قبل أن ترسله، مثل :shrug: أو اختصاراتك الخاصة."
    },
    "icon": "zap",
    "author": "LANlah",
@@ -550,7 +550,7 @@
    ],
    "web": [],
    "kinds": [],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/shortcuts-1.0.0/shortcuts.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/shortcuts-1.0.1/shortcuts.lanlah",
    "rating": {
     "points": 7,
     "reasons": [
@@ -558,39 +558,39 @@
       "points": 2,
       "most": 4,
       "why": {
-       "en": "It can see what is written, but has no way to pass that on.",
-       "ar": "ترى ما يُكتب، لكن لا سبيل لها إلى نقله."
+       "en": "It can see messages, but has no way to pass them on.",
+       "ar": "ترى الرسائل، لكنها لا تملك طريقة لنقلها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "GitHub has built it from exactly the source that everybody can read.",
-       "ar": "بناها GitHub من الشيفرة نفسها التي يستطيع الجميع قراءتها."
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has done only what it says while it was tried.",
-       "ar": "لم تفعل عند تجربتها إلا ما تقوله."
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }
@@ -602,14 +602,14 @@
   },
   {
    "id": "voices",
-   "version": "1.0.0",
+   "version": "1.0.1",
    "name": {
-    "en": "Voices",
-    "ar": "أصوات"
+    "en": "Voice changer",
+    "ar": "مغيّر الصوت"
    },
    "about": {
-    "en": "Makes you sound like somebody or something else: deeper, higher, a robot, an old radio, or in a large hall.",
-    "ar": "يجعلك تبدو كشخص آخر أو شيء آخر: أعمق أو أعلى أو روبوتًا أو مذياعًا قديمًا أو في قاعة كبيرة."
+    "en": "Changes how you sound: deeper, higher, like a robot, like an old radio, or like you're in a large hall.",
+    "ar": "يغيّر صوتك: أعمق أو أحدّ، أو كروبوت، أو كمذياع قديم، أو كأنك في قاعة كبيرة."
    },
    "icon": "mic",
    "author": "LANlah",
@@ -624,7 +624,7 @@
    "kinds": [
     "effect"
    ],
-   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/voices-1.0.0/voices.lanlah",
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/voices-1.0.1/voices.lanlah",
    "rating": {
     "points": 8,
     "reasons": [
@@ -632,39 +632,39 @@
       "points": 3,
       "most": 4,
       "why": {
-       "en": "It works on your voice in a closed box, and has no way to pass it on.",
-       "ar": "تعالج صوتك داخل صندوق مغلق، ولا سبيل لها إلى نقله."
+       "en": "It processes your voice, but has no way to pass it on.",
+       "ar": "تعالج صوتك، لكنها لا تملك طريقة لنقله."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "GitHub has built it from exactly the source that everybody can read.",
-       "ar": "بناها GitHub من الشيفرة نفسها التي يستطيع الجميع قراءتها."
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
       }
      },
      {
       "points": 2,
       "most": 2,
       "why": {
-       "en": "It has done only what it says while it was tried.",
-       "ar": "لم تفعل عند تجربتها إلا ما تقوله."
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
       }
      },
      {
       "points": 1,
       "most": 1,
       "why": {
-       "en": "It comes from LANlah itself, like the program that you are using.",
-       "ar": "تأتي من LANlah نفسه، كالبرنامج الذي تستخدمه."
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
       }
      },
      {
       "points": 0,
       "most": 1,
       "why": {
-       "en": "It is new in the list.",
+       "en": "It's new in the list.",
        "ar": "جديدة في القائمة."
       }
      }

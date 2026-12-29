@@ -84,7 +84,7 @@ impl Plugin for Dice {
                 Some(cup) => Self::show(cup, chat),
                 None => {
                     let text = say(&[
-                        ("en", "Write it like this: /roll 2d6"),
+                        ("en", "Type it like this: /roll 2d6"),
                         ("ar", "اكتبها هكذا: ‎/roll 2d6"),
                     ]);
                     window::say(text, window::Tone::Bad);
@@ -108,7 +108,7 @@ impl Plugin for Dice {
     fn draw(&mut self, _: &str) -> Drawing {
         let sides = SIDES.map(|sides| (sides.to_string(), format!("d{sides}")));
         let chosen = self.cup.sides.to_string();
-        let what = say(&[("en", "Which dice"), ("ar", "أي نرد")]);
+        let what = say(&[("en", "Type of dice"), ("ar", "نوع النرد")]);
         let roll = say(&[("en", "Roll"), ("ar", "ارمِ")]);
         Drawing::new()
             .choice("sides", what, sides, Some(&chosen))
@@ -132,7 +132,7 @@ impl Plugin for Dice {
         let best = rolls.iter().map(|(_, numbers)| sum(numbers)).max();
         let is_contest = rolls.len() > 1;
         let has_rolled = rolls.iter().any(|(who, _)| *who == card.me);
-        let along = say(&[("en", "Roll as well"), ("ar", "ارمِ أنت أيضًا")]);
+        let along = say(&[("en", "Roll too"), ("ar", "ارمِ أنت أيضًا")]);
         Drawing::new()
             .quiet(cup.name())
             .each(&rolls, |drawing, (who, numbers)| {

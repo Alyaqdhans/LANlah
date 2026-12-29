@@ -87,7 +87,7 @@ impl Reminder {
         let text = text.chars().take(200).collect();
         self.all.push((clock::now() + wait, text));
         self.save();
-        let done = say(&[("en", "You will hear from me in"), ("ar", "سأذكّرك بعد")]);
+        let done = say(&[("en", "I'll remind you in"), ("ar", "سأذكّرك بعد")]);
         window::say(&format!("{done} {}", left(wait)), window::Tone::Good);
     }
 
@@ -134,7 +134,7 @@ impl Plugin for Reminder {
                 Some((wait, text)) => self.add(wait, text),
                 None => {
                     let text = say(&[
-                        ("en", "Write it like this: /remind 20m tea"),
+                        ("en", "Type it like this: /remind 20m tea"),
                         ("ar", "اكتبها هكذا: ‎/remind 20m الشاي"),
                     ]);
                     window::say(text, window::Tone::Bad);
@@ -143,7 +143,7 @@ impl Plugin for Reminder {
             "message" => {
                 // It does not read messages, so it only knows that there is one.
                 let text = say(&[
-                    ("en", "A message that you wanted to come back to"),
+                    ("en", "A message you wanted to come back to"),
                     ("ar", "رسالة أردت العودة إليها"),
                 ]);
                 self.add(60 * MINUTE, text);
@@ -164,7 +164,7 @@ impl Plugin for Reminder {
         let now = clock::now();
         let remove = say(&[("en", "Remove"), ("ar", "إزالة")]);
         let nothing = say(&[
-            ("en", "Nothing yet. Write /remind 20m tea"),
+            ("en", "Nothing yet. Type /remind 20m tea"),
             ("ar", "لا شيء بعد. اكتب ‎/remind 20m الشاي"),
         ]);
         Drawing::new()

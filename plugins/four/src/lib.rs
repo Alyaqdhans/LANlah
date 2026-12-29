@@ -114,7 +114,7 @@ impl Plugin for Four {
     fn act(&mut self, deed: Deed) {
         if let (Some(chat), "four") = (deed.chat(), deed.name.as_str()) {
             let text = say(&[
-                ("en", "🔴 Who plays four in a row with me?"),
+                ("en", "🔴 Who wants to play four in a row?"),
                 ("ar", "🔴 من يلعب معي أربعة في صف؟"),
             ]);
             let card = Card {
@@ -147,7 +147,7 @@ impl Plugin for Four {
             let mut row = row.text("●");
             row = match game.players[0] {
                 Some(player) => row.person(player),
-                None => row.quiet(say(&[("en", "Whoever wants to"), ("ar", "من يرغب")])),
+                None => row.quiet(say(&[("en", "Anyone"), ("ar", "أي شخص")])),
             };
             row.text("○").person(&*card.author)
         });
@@ -159,9 +159,7 @@ impl Plugin for Four {
                     row.say(Tone::Loud, say(&[("en", "Won by"), ("ar", "الفائز")]))
                         .person(winner.unwrap_or_default())
                 }
-                None if game.is_over() => {
-                    row.text(say(&[("en", "Nobody has won"), ("ar", "لم يفز أحد")]))
-                }
+                None if game.is_over() => row.text(say(&[("en", "It's a draw"), ("ar", "تعادل")])),
                 None if may_play && game.moves == 0 => row.say(
                     Tone::Loud,
                     say(&[("en", "Press a column to play"), ("ar", "اضغط عمودًا لتلعب")]),
@@ -171,10 +169,10 @@ impl Plugin for Four {
                 }
                 None => match game.players[game.turn] {
                     Some(player) => row
-                        .quiet(say(&[("en", "Next is"), ("ar", "الدور على")]))
+                        .quiet(say(&[("en", "Next up:"), ("ar", "الدور على")]))
                         .person(player),
                     None => row.quiet(say(&[
-                        ("en", "Waiting for somebody"),
+                        ("en", "Waiting for a second player"),
                         ("ar", "بانتظار لاعب آخر"),
                     ])),
                 },

@@ -1,5 +1,4 @@
-// Package export_lanlah_plugin_panels is what the plugin shows. LANlah draws all of that in its
-// own look.
+// Package export_lanlah_plugin_panels is what the plugin shows. LANlah draws it in its own style.
 package export_lanlah_plugin_panels
 
 import (

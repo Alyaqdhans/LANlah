@@ -1,12 +1,11 @@
-# What everything is written on, what it is written with, and the line. LANlah mixes all other
-# colours from these three. If something cannot be read like that, it comes closer to black or
-# white until it can be.
+# The background, the text and the line. LANlah mixes all other colours from these three. If
+# something would be hard to read, it's moved towards black or white until it isn't.
 [light]
 sheet = "#e9e6f0"
 ink = "#1b1724"
 line = "#5a3fae"
 
-# These are not needed: menus and dialogs, text that stands back, and what went well or wrong.
+# These are optional: menus and dialogs, quiet text, and the colours for good and bad news.
 # raised = "#f7f5fb"
 # muted = "#57516a"
 # good = "#146b47"

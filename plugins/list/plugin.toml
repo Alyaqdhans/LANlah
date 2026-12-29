@@ -1,8 +1,8 @@
 id = "list"
-version = "1.0.0"
+version = "1.0.1"
 interface = "0.8"
 name = { en = "Lists", ar = "قوائم" }
-about = { en = "A list that everybody in the conversation can tick and add to, for shopping, chores or whatever is left to do.", ar = "قائمة يستطيع كل من في المحادثة التأشير عليها والإضافة إليها، للتسوق أو المهام أو أي شيء بقي إنجازه." }
+about = { en = "A shared list for shopping, chores or anything else. Everyone in the conversation can tick things off and add more.", ar = "قائمة مشتركة للتسوق أو المهام أو غيرها. يستطيع كل من في المحادثة أن ينجز بنودها ويضيف إليها." }
 icon = "list-checks"
 author = "LANlah"
 license = "GPL-3.0-or-later"
@@ -13,11 +13,11 @@ run = "cargo build --release --target wasm32-wasip2"
 code = "../target/wasm32-wasip2/release/list.wasm"
 
 [needs]
-write = { en = "To send the lists that you make", ar = "لإرسال القوائم التي تنشئها" }
+write = { en = "To send the lists you make", ar = "لإرسال القوائم التي تنشئها" }
 
 [[command]]
 name = "list"
-about = { en = "Sends a list to tick", ar = "إرسال قائمة للتأشير عليها" }
+about = { en = "Sends a shared list", ar = "يرسل قائمة مشتركة" }
 takes = { en = "Shopping: milk, bread", ar = "التسوق: حليب، خبز" }
 
 [[button]]
@@ -37,4 +37,4 @@ label = { en = "A list", ar = "قائمة" }
 
 [[picture]]
 file = "pictures/list.png"
-about = { en = "Somebody has the bread already, and somebody else wants a melon", ar = "أحضر أحدهم الخبز، وآخر يريد بطيخًا" }
+about = { en = "Someone already has the bread, and someone else wants a melon", ar = "أحضر أحدهم الخبز، ويريد آخر بطيخة" }

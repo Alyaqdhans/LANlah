@@ -9,7 +9,7 @@ crate-type = ["cdylib"]
 [dependencies]
 lanlah-plugin = { git = "https://github.com/Alyaqdhans/LANlah", tag = "v0.0.0" }
 
-# Small instead of fast. Whoever works on voices takes 3.
+# Small rather than fast. For voice effects, use 3 instead.
 [profile.release]
 opt-level = "s"
 lto = "fat"

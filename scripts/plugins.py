@@ -111,7 +111,7 @@ PICTURES = {
     "shortcuts": [("words", "dark", shortcuts)],
     "noise-lab": [("voice", "dark", noise_lab)],
     "voices": [("effects", "dark", voices)],
-    "shore": [("sea", "dark", wear((959, 379))), ("sand", "light", wear((904, 379)))],
+    "shore": [("sea", "dark", wear((959, 360))), ("sand", "light", wear((904, 360)))],
     "clear": [("day", "light", wear((917, 379), (892, 441))),
               ("night", "dark", wear((917, 379), (892, 441)))],
 }

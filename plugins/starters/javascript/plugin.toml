@@ -2,21 +2,21 @@ id = "hello"
 version = "0.1.0"
 interface = "0.8"
 name = { en = "Hello", ar = "أهلًا" }
-about = { en = "Says hello, and counts how often somebody presses.", ar = "تقول أهلًا، وتعدّ الضغطات." }
-# One of the icons of https://lucide.dev, as far as LANlah has it.
+about = { en = "Says hello and counts how often you press a button.", ar = "تقول أهلًا وتعدّ الضغطات." }
+# The name of an icon from https://lucide.dev. LANlah has the ones that are useful in a chat.
 icon = "smile"
 author = "Your name"
 license = "MIT"
-# Where everybody can read the code. The list of plugins needs that.
+# Where people can read the code. You need this to share it in the list of plugins.
 # source = "https://github.com/you/hello"
 
 [build]
 run = "npm install && npm run build"
 code = "plugin.wasm"
 
-# What it needs, each with a reason that the user reads before allowing it, for example:
+# The permissions it needs. The user sees the reason before allowing one, for example:
 # [needs]
-# write = { en = "To send what you have counted", ar = "لإرسال ما عددته" }
+# write = { en = "To send your count", ar = "لإرسال العدد الذي وصلت إليه" }
 
 [[command]]
 name = "hello"

@@ -1,4 +1,4 @@
-// Package export_lanlah_plugin_guest is what the plugin does by itself.
+// Package export_lanlah_plugin_guest is what the plugin does.
 package export_lanlah_plugin_guest
 
 import (
@@ -12,16 +12,16 @@ import (
 	. "go.bytecodealliance.org/pkg/wit/types"
 )
 
-// Start is how everything begins. Whoever returns an error is not started.
+// Start runs first. If it returns an error, the plugin doesn't start.
 func Start() Result[Unit, string] {
 	lanlah_plugin_log.Write(lanlah_plugin_log.Level_Info, "it runs")
 	return Ok[Unit, string](Unit{})
 }
 
-// Hear is called when something has happened that stands in `hears` in plugin.toml.
+// Hear is called when something from `hears` in plugin.toml has happened.
 func Hear(event Event) {}
 
-// Act is called when the user has pressed something, or has written a command.
+// Act is called when the user has pressed something or used a command.
 func Act(deed Deed) {
 	switch deed.Name {
 	case "hello":

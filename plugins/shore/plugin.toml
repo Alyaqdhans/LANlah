@@ -1,8 +1,8 @@
 id = "shore"
-version = "1.0.0"
+version = "1.0.1"
 interface = "0.8"
 name = { en = "Shore", ar = "الشاطئ" }
-about = { en = "The colours of sand and of the sea, and drops of water for calls and for whoever comes and goes.", ar = "ألوان الرمل والبحر، وقطرات ماء للمكالمات ولمن يدخل أو يخرج." }
+about = { en = "The colours of sand and sea, and water drops as the sounds for calls.", ar = "ألوان الرمل والبحر، وصوت قطرات الماء للمكالمات." }
 icon = "palette"
 author = "LANlah"
 license = "GPL-3.0-or-later"
@@ -25,8 +25,8 @@ file = "sounds/drops"
 
 [[picture]]
 file = "pictures/sand.png"
-about = { en = "Sand, by day", ar = "رمل، نهارًا" }
+about = { en = "Sand in the light theme", ar = "رمل في الوضع الفاتح" }
 
 [[picture]]
 file = "pictures/sea.png"
-about = { en = "Sea, by night", ar = "بحر، ليلًا" }
+about = { en = "Sea in the dark theme", ar = "بحر في الوضع الداكن" }

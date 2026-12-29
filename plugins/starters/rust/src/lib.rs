@@ -1,12 +1,12 @@
 use lanlah_plugin::*;
 
 struct Hello {
-    /// How often somebody has pressed.
+    /// How often the button was pressed.
     count: u32,
 }
 
 impl Plugin for Hello {
-    /// Everything begins with this. Whoever returns an error is not started.
+    /// Runs first. If it returns an error, the plugin doesn't start.
     fn start() -> Result<Self, String> {
         info!("it runs");
         let kept = keep::get("count").ok().flatten();
@@ -16,7 +16,7 @@ impl Plugin for Hello {
         })
     }
 
-    /// The user has pressed something, or has written a command.
+    /// The user has pressed something or used a command.
     fn act(&mut self, deed: Deed) {
         match deed.name.as_str() {
             "hello" => {
@@ -25,7 +25,7 @@ impl Plugin for Hello {
                 window::say(text.trim(), window::Tone::Good);
             }
             "open" => {
-                // Says it to the user if that does not work.
+                // Tells the user if this doesn't work.
                 complain(window::open("counter"));
             }
             "press" => {
@@ -36,7 +36,7 @@ impl Plugin for Hello {
         }
     }
 
-    /// What the panel shows. LANlah draws all of that in its own look.
+    /// What the panel shows. LANlah draws it in its own style.
     fn draw(&mut self, _name: &str) -> Drawing {
         Drawing::new()
             .heading(self.count.to_string())

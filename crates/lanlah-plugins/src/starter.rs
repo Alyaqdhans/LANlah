@@ -99,20 +99,21 @@ impl Kind {
     const fn tools(self) -> &'static str {
         match self {
             Self::Rust => {
-                "You need [Rust](https://rustup.rs), and once:\n\n\
+                "You need [Rust](https://rustup.rs). Run this once:\n\n\
                  ```sh\nrustup target add wasm32-wasip2\n```"
             }
             Self::JavaScript => "You need [Node.js](https://nodejs.org) 22 or newer.",
             Self::Python => {
-                "You need [Python](https://www.python.org) 3.10 or newer, and once:\n\n\
+                "You need [Python](https://www.python.org) 3.10 or newer. Run this once:\n\n\
                  ```sh\npip install -r requirements.txt\n```"
             }
             Self::Go => {
                 "You need [Go](https://go.dev) 1.27 or newer, and \
                  [componentize-go](https://github.com/bytecodealliance/componentize-go/releases) \
-                 0.5 in your PATH. On Linux and macOS, `chmod +x componentize-go` lets it run."
+                 0.5 in your PATH. On Linux and macOS, make it executable with \
+                 `chmod +x componentize-go`."
             }
-            Self::Look => "You need nothing but LANlah.",
+            Self::Look => "You don't need anything except LANlah.",
         }
     }
 
@@ -120,23 +121,23 @@ impl Kind {
     const fn about_files(self) -> &'static str {
         match self {
             Self::Rust => {
-                "- `src/lib.rs` is the plugin. `cargo doc --open` explains everything in the kit."
+                "- `src/lib.rs` is the plugin. `cargo doc --open` shows everything the library offers."
             }
             Self::JavaScript => {
-                "- `plugin.js` is the plugin. `wit/deps/lanlah` describes everything that it can \
-                 import, with words behind dots instead of hyphens: `is-main` is `isMain`."
+                "- `plugin.js` is the plugin. `wit/deps/lanlah` describes everything it can import. \
+                 In JavaScript, names are written without hyphens: `is-main` is `isMain`."
             }
             Self::Python => {
                 "- `plugin.py` is the plugin. `componentize-py --wit-path wit --world mine \
-                 bindings types` writes down everything that it can import, with explanations, so \
-                 that an editor can help. Remove that folder again before you build."
+                 bindings types` creates a folder with everything it can import, so that your \
+                 editor can suggest it. Delete that folder before you build."
             }
             Self::Go => {
                 "- `export_lanlah_plugin_guest` and `export_lanlah_plugin_panels` are the plugin, \
-                 and `texts` is what both of them share. Everything that it can import appears in \
-                 folders next to them once it was built."
+                 and `texts` is what they share. After the first build, everything it can import \
+                 is in folders next to them."
             }
-            Self::Look => "- `looks`, `fonts`, `sounds` and `languages` are where the files go.",
+            Self::Look => "- Your files go into `looks`, `fonts`, `sounds` and `languages`.",
         }
     }
 }
@@ -157,7 +158,7 @@ pub fn create(kind: Kind, folder: &Path) -> io::Result<Vec<PathBuf>> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, why));
     }
     if fs::read_dir(folder).is_ok_and(|mut inside| inside.next().is_some()) {
-        let why = "there is something in this folder already";
+        let why = "this folder isn't empty";
         return Err(io::Error::new(io::ErrorKind::AlreadyExists, why));
     }
     // Whatever has the name of the plugin in it.

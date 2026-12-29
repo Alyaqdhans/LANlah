@@ -89,8 +89,11 @@ impl Plugin for Shortcuts {
                 let is_fine = is_word(&self.short) && !self.long.is_empty();
                 if !is_fine || self.words.len() >= MOST || self.long.chars().count() > LONGEST {
                     let text = say(&[
-                        ("en", "A short word has no spaces, and stands for something"),
-                        ("ar", "الكلمة المختصرة بلا مسافات، ولها معنى"),
+                        (
+                            "en",
+                            "An abbreviation can't have spaces, and it needs a text",
+                        ),
+                        ("ar", "الاختصار بلا مسافات، ويحتاج إلى نص"),
                     ]);
                     return window::say(text, window::Tone::Bad);
                 }
@@ -116,8 +119,8 @@ impl Plugin for Shortcuts {
 
     fn draw(&mut self, _: &str) -> Drawing {
         let remove = say(&[("en", "Remove"), ("ar", "إزالة")]);
-        let short = say(&[("en", "Short"), ("ar", "المختصر")]);
-        let long = say(&[("en", "Written out"), ("ar", "كاملًا")]);
+        let short = say(&[("en", "Abbreviation"), ("ar", "الاختصار")]);
+        let long = say(&[("en", "Full text"), ("ar", "النص الكامل")]);
         let add = say(&[("en", "Add"), ("ar", "إضافة")]);
         Drawing::new()
             .each(

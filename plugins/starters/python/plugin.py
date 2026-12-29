@@ -17,7 +17,7 @@ TEXTS = {
 
 
 def say(name):
-    """A text in the language of the user."""
+    """A text in the user's language."""
     return TEXTS.get(window.language(), TEXTS["en"])[name]
 
 
@@ -28,17 +28,17 @@ def count():
 
 @guest.guest
 class Hello:
-    """What the plugin does by itself."""
+    """What the plugin does."""
 
     def start(self):
-        """Everything begins with this. Whoever raises an error here is not started."""
+        """Runs first. If it raises an error, the plugin doesn't start."""
         log.write(log.Level.INFO, "it runs")
 
     def hear(self, event):
-        """Something has happened that stands in `hears` in plugin.toml."""
+        """Something from `hears` in plugin.toml has happened."""
 
     def act(self, deed):
-        """The user has pressed something, or has written a command."""
+        """The user has pressed something or used a command."""
         if deed.name == "hello":
             window.say(f"{say('hello')} {deed.value or ''}".strip(), window.Tone.GOOD)
         elif deed.name == "open":
@@ -49,7 +49,7 @@ class Hello:
 
 @panels.guest
 class Panels:
-    """What it shows. LANlah draws all of that in its own look."""
+    """What it shows. LANlah draws it in its own style."""
 
     def draw(self, name):
         press = Button("press", say("press"), is_main=True, is_possible=True)

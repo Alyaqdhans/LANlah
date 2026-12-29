@@ -7,7 +7,7 @@ const TEXTS = {
   ar: { hello: "أهلًا", counted: "عدد الضغطات", press: "اضغط" },
 };
 
-/** The texts in the language of the user. */
+/** The texts in the user's language. */
 function texts() {
   return TEXTS[window.language()] ?? TEXTS.en;
 }
@@ -17,15 +17,15 @@ function count() {
   return kept ? Number(new TextDecoder().decode(kept)) : 0;
 }
 
-/** What the plugin does by itself. */
+/** What the plugin does. */
 export const guest = {
-  /** Everything begins with this. Whoever throws something here is not started. */
+  /** Runs first. If it throws an error, the plugin doesn't start. */
   start() {
     log.write("info", "it runs");
   },
-  /** Something has happened that stands in `hears` in plugin.toml. */
+  /** Something from `hears` in plugin.toml has happened. */
   hear(_event) {},
-  /** The user has pressed something, or has written a command. */
+  /** The user has pressed something or used a command. */
   act(deed) {
     if (deed.name === "hello") {
       window.say(`${texts().hello} ${deed.value ?? ""}`, "good");
@@ -37,7 +37,7 @@ export const guest = {
   },
 };
 
-/** What it shows. LANlah draws all of that in its own look. */
+/** What it shows. LANlah draws it in its own style. */
 export const panels = {
   draw(_name) {
     const { counted, press } = texts();

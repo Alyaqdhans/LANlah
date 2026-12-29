@@ -1,8 +1,8 @@
 id = "four"
-version = "1.0.0"
+version = "1.0.1"
 interface = "0.8"
 name = { en = "Four in a row", ar = "أربعة في صف" }
-about = { en = "A game for two in any conversation. Whoever answers first plays, and everybody else watches.", ar = "لعبة لشخصين في أي محادثة. من يردّ أولًا يلعب، والبقية يشاهدون." }
+about = { en = "A game for two in any conversation. The first person to answer plays, and everyone else can watch.", ar = "لعبة لشخصين في أي محادثة. أول من يرد يلعب معك، ويشاهد البقية." }
 icon = "grid-3x3"
 author = "LANlah"
 license = "GPL-3.0-or-later"
@@ -13,11 +13,11 @@ run = "cargo build --release --target wasm32-wasip2"
 code = "../target/wasm32-wasip2/release/four.wasm"
 
 [needs]
-write = { en = "To begin a game", ar = "لبدء لعبة" }
+write = { en = "To start a game", ar = "لبدء لعبة" }
 
 [[command]]
 name = "four"
-about = { en = "Begins a game of four in a row", ar = "بدء لعبة أربعة في صف" }
+about = { en = "Starts a game of four in a row", ar = "يبدأ لعبة أربعة في صف" }
 
 [[button]]
 name = "four"

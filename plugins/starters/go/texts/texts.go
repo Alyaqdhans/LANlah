@@ -1,4 +1,4 @@
-// Package texts has what the plugin says, and what it remembers.
+// Package texts has the texts of the plugin, and what it saves.
 package texts
 
 import (
@@ -13,7 +13,7 @@ var texts = map[string]map[string]string{
 	"ar": {"hello": "أهلًا", "counted": "عدد الضغطات", "press": "اضغط"},
 }
 
-// Say returns a text in the language of the user.
+// Say returns a text in the user's language.
 func Say(name string) string {
 	own, isKnown := texts[window.Language()]
 	if !isKnown {
@@ -22,7 +22,7 @@ func Say(name string) string {
 	return own[name]
 }
 
-// Count returns how often somebody has pressed.
+// Count returns how often the button was pressed.
 func Count() int {
 	kept := keep.Get("count")
 	if kept.IsErr() || kept.Ok().IsNone() {
@@ -32,7 +32,7 @@ func Count() int {
 	return count
 }
 
-// Add counts one more.
+// Add adds one to the count.
 func Add() {
 	keep.Set("count", []byte(strconv.Itoa(Count()+1)))
 }

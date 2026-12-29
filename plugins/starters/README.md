@@ -2,29 +2,29 @@
 
 A plugin for [LANlah](https://alyaqdhans.github.io/LANlah/).
 
-## Build it
+## Building it
 
 {tools}
 
-Then this makes the code, puts everything into one file and signs it with your key, so that an update can only come from you:
+This compiles the code, packs everything into one file and signs it with your key, so that updates can only come from you:
 
 ```sh
 lanlah plugin build .
 ```
 
-This shows whether it works, without a window and without other people. LANlah and everybody in it are only imagined:
+This tests the plugin in a simulated LANlah, without a window or other people:
 
 ```sh
 lanlah plugin try .
 ```
 
-## While you work on it
+## Working on it
 
-Open Settings, Plugins, Follow a folder in LANlah and choose this one. The plugin starts again as soon as something in here has changed. Its details show what it writes down.
+In LANlah, open **Settings → Plugins → Follow a folder** and choose this folder. The plugin restarts every time something in here changes. Its log is in its details.
 
-## Where to go from here
+## Next steps
 
-- Put your name into `plugin.toml` and `LICENSE`. Any other free licence is fine as well.
-- `plugin.toml` says what the plugin adds to LANlah and what it needs. Whatever stands there and is not in the code, or the other way round, is what `lanlah plugin try` tells you.
+- Put your name into `plugin.toml` and `LICENSE`. You can also choose another free licence.
+- `plugin.toml` lists what the plugin adds to LANlah and which permissions it needs. If that doesn't match the code, `lanlah plugin try` tells you.
 {files}
-- [Everything that a plugin can do](https://alyaqdhans.github.io/LANlah/make/your-first-plugin/), and [how others find it](https://alyaqdhans.github.io/LANlah/make/share-it/).
+- Read about [everything a plugin can do](https://alyaqdhans.github.io/LANlah/make/your-first-plugin/), and [how to share it](https://alyaqdhans.github.io/LANlah/make/share-it/).

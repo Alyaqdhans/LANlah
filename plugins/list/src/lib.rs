@@ -131,14 +131,14 @@ impl Plugin for Lists {
             .field(
                 "text",
                 say(&[
-                    ("en", "What is on it, with commas in between"),
-                    ("ar", "ما فيها، تفصل بينه فواصل"),
+                    ("en", "Items, separated by commas"),
+                    ("ar", "البنود، وبينها فواصل"),
                 ]),
                 &*self.text,
             )
             .quiet(say(&[
-                ("en", "Everybody can add something later."),
-                ("ar", "يمكن للجميع إضافة شيء لاحقًا."),
+                ("en", "Everyone can add more later."),
+                ("ar", "يستطيع الجميع إضافة المزيد لاحقًا."),
             ]))
             .main_button(
                 "send",
@@ -159,11 +159,7 @@ impl Plugin for Lists {
                 drawing.tick(number.to_string(), thing.text, thing.by.is_some(), by)
             })
             .when(card.is_open && things.len() < MOST, |drawing| {
-                drawing.field(
-                    "add",
-                    say(&[("en", "Add something"), ("ar", "أضف شيئًا")]),
-                    "",
-                )
+                drawing.field("add", say(&[("en", "Add an item"), ("ar", "أضف بندًا")]), "")
             })
     }
 

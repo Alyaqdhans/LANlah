@@ -1,8 +1,8 @@
 id = "reminder"
-version = "1.0.0"
+version = "1.0.1"
 interface = "0.8"
 name = { en = "Reminder", ar = "تذكير" }
-about = { en = "Tells you something later, even if LANlah was closed in between.", ar = "يذكّرك بشيء لاحقًا، حتى لو أُغلق LANlah في هذه الأثناء." }
+about = { en = "Reminds you of something later, even if you close LANlah in the meantime.", ar = "يذكّرك بشيء لاحقًا، حتى لو أغلقت LANlah في هذه الأثناء." }
 icon = "alarm-clock"
 author = "LANlah"
 license = "GPL-3.0-or-later"
@@ -13,7 +13,7 @@ run = "cargo build --release --target wasm32-wasip2"
 code = "../target/wasm32-wasip2/release/reminder.wasm"
 
 [needs]
-notify = { en = "To remind you while you do something else", ar = "لتذكيرك وأنت منشغل بشيء آخر" }
+notify = { en = "To remind you while you're doing something else", ar = "لتذكيرك وأنت مشغول بشيء آخر" }
 
 [[command]]
 name = "remind"
@@ -33,4 +33,4 @@ icon = "alarm-clock"
 
 [[picture]]
 file = "pictures/reminders.png"
-about = { en = "What it will remind you of", ar = "ما ستذكّرك به" }
+about = { en = "Your upcoming reminders", ar = "تذكيراتك القادمة" }
