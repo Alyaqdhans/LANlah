@@ -2,6 +2,19 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.0.0 (2026-12-31)
+
+The final release: polished from the first screen to the last.
+
+- **Slow mode for groups.** Choose how long everyone has to wait between two messages, from 5 seconds to an hour. A timer shows when you can write again, and what you've written is sent by itself as soon as the time is up
+- **Names of everyone in your groups,** even if you've never been connected to them. Friends pass names on, and because everyone signs their own, nobody can change one on the way. Until now, you only saw a code
+- **Groups and people are two separate parts of the list,** and you can fold up either of them. Online, away and do not disturb have their own colours
+- **A way back to the start screen:** press the house at the top, or Esc
+- **Everything that opens and closes moves now,** also the details of a file and the pages of the settings
+- Files you can download and screens you can watch are hard to miss now
+- Leaving a call has a red button of its own, so nobody takes it for a switch anymore
+- The dot that shows a message on its way waits a moment and takes its time, so you can see it
+
 ## 0.9.0 (2026-12-30)
 
 Easier to set up, easier to read, and better on real connections.

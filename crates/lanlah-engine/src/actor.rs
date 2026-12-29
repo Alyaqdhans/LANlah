@@ -10,6 +10,7 @@ mod clock;
 mod files;
 mod inside;
 mod keeping;
+mod names;
 mod rights;
 
 use std::collections::{HashMap, HashSet};
@@ -101,6 +102,8 @@ struct Session {
     gently: bool,
     /// What was said about the list of plugins.
     catalogue: catalogue::Talk,
+    /// What they were last told about the names that are known here.
+    known: Vec<(PeerId, Timestamp)>,
 }
 
 impl Session {
@@ -174,6 +177,7 @@ pub(crate) struct Actor {
     mesh: Mesh,
     events: mpsc::UnboundedSender<Event>,
     people: HashMap<PeerId, Person>,
+    names: names::Names,
     sessions: HashMap<PeerId, Session>,
     presence: Presence,
     /// Other computers that use the identity of the user at the same time.
@@ -263,6 +267,7 @@ impl Actor {
                 mesh.learn(person.id, address);
             }
         }
+        let names = names::Names::remembered(people);
         let people: HashMap<_, _> = people
             .iter()
             .map(|record| (record.id, Person::remembered(record)))
@@ -286,6 +291,7 @@ impl Actor {
             mesh,
             events,
             people,
+            names,
             sessions: HashMap::new(),
             presence: Presence::default(),
             twins: HashSet::new(),
@@ -397,6 +403,7 @@ impl Actor {
     /// hear, so whatever else there is to say has to wait until then.
     fn open_up(&mut self) {
         let dates = self.correct_first();
+        let name = self.sign_name().map(drop);
         let files = self.resume_files();
         let (conversations, listed) = match self.store.conversations() {
             Ok(conversations) => (conversations, Ok(())),
@@ -409,7 +416,7 @@ impl Actor {
             conversations,
             clock: self.clock.clone(),
         })));
-        for result in [dates, files, listed] {
+        for result in [dates, name, files, listed] {
             self.check(result);
         }
         let result = self.take_over_files();
@@ -737,6 +744,7 @@ impl Actor {
         self.unsaved = Some(Instant::now() + SAVE_AFTER);
         if before.profile != self.settings.profile {
             self.tell_everybody(&Control::Profile(self.profile()));
+            self.tell_name()?;
         }
         if before.network != self.settings.network {
             self.theatre.set_limit(self.settings.network.to_limit());
@@ -1235,6 +1243,7 @@ impl Actor {
             hand: None,
             gently: false,
             catalogue: catalogue::Talk::default(),
+            known: Vec::new(),
         };
         session.link.set_gently(self.gently);
         if self.sessions.insert(peer, session).is_some() {
@@ -1330,6 +1339,8 @@ impl Actor {
             } => self.theatre.miss(peer, show, picture, pieces),
             Control::Style { show, style } => self.theatre.wish(peer, show, style),
             Control::Catalogue(said) => self.hear_catalogue(link, said),
+            Control::Known(known) => self.hear_known(link, known)?,
+            Control::Names(plates) => self.hear_names(link, plates)?,
             Control::Patience { show, wait } => self.theatre.set_patience(peer, show, wait),
             Control::Contacts(contacts) => {
                 for contact in contacts.into_iter().take(MAX_CONTACTS) {
@@ -1368,6 +1379,7 @@ impl Actor {
         self.introduce(peer);
         let shared = self.store.shared_with(peer)?;
         self.compare(peer, &shared)?;
+        self.compare_names(peer)?;
         self.greet_with_files(peer)?;
         self.greet_with_catalogue(peer);
 
@@ -1541,6 +1553,9 @@ impl Actor {
             self.tidy_soon();
             self.standing.hurry();
             self.check_voice(id)?;
+            for member in self.members(id)? {
+                self.compare_names(member)?;
+            }
         }
         if touched.has_shifted {
             self.look_for_lost(id)?;

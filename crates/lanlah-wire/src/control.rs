@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::file::{AttachmentId, Held};
 use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
+use crate::nameplate::Nameplate;
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
 use crate::order::Rights;
 use crate::show::Codecs;
@@ -478,6 +479,12 @@ pub enum Control {
     },
     /// Something about the list of plugins that people share. Since 0.8.0.
     Catalogue(Catalogue),
+    /// The people in all groups that both sides are in, and when each of them has written the name
+    /// that the sender knows. That is zero if the sender knows none. Whoever has a newer one
+    /// answers with `Names`. Since 1.0.0.
+    Known(Vec<(PeerId, Timestamp)>),
+    /// What some of these people call themselves. Since 1.0.0.
+    Names(Vec<Nameplate>),
 }
 
 /// The largest list of plugins that anybody passes on, packed.

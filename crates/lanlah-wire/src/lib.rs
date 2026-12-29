@@ -8,6 +8,7 @@
 //!   these, so any member can hand it to any other member without being trusted.
 //! - [`order`]: roles and rights in groups, and what is decided about them.
 //! - [`control`]: messages exchanged on the control stream of a connection.
+//! - [`nameplate`]: names that people sign, so that others can pass them on.
 //! - [`frame`]: length-delimited framing for control messages.
 //! - [`sound`]: pieces of voices and of what a show sounds like, which travel next
 //!   to the control stream.
@@ -28,6 +29,7 @@ pub mod file;
 pub mod frame;
 pub mod id;
 pub mod identity;
+pub mod nameplate;
 pub mod op;
 pub mod order;
 pub mod piece;

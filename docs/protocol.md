@@ -60,10 +60,20 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Time` | What the clock of the sender's computer says, and whether it has proven right. See [times](#times) |
 | `Hand`, `Lower` | Someone would like to do something they aren't allowed to, and someone else says "not now". See [roles and rights](#roles-and-rights). Since version 0.8.0 |
 | `Catalogue` | Which list of [plugins](#plugins) the sender has, a request for a newer one, or the list itself. Since version 0.8.0 |
+| `Known` | Everyone in the groups that both are in, and when each of them wrote the [name](#names) that the sender knows. Since version 1.0.0 |
+| `Names` | Names, signed by the people they belong to. Since version 1.0.0 |
 
 `Contacts` turns a network without broadcasts into a full mesh: it's enough to know one person. Only people who have agreed to be found are introduced.
 
 New kinds of messages are only ever added at the end. A client skips messages it doesn't understand, so different versions work together.
+
+## Names
+
+In a group, not everyone is connected to everyone else, for example when some use Radmin VPN and others NetBird. Messages still get around because others pass them on, and so do names. Everyone signs their own, so it doesn't matter who passes it on.
+
+The signature covers a BLAKE3 hash with the context `lanlah 2026 nameplate`: the ID, the time as a little-endian `u64`, the name and the line about yourself, each after its length in bytes as a `u64`, and the hash of the picture if there is one.
+
+When two people connect, and whenever someone joins a group that both are in, each of them sends `Known`. If the other one has newer names, they answer with `Names`. A name that has just changed goes to everyone right away, and they pass it on to the others in the same groups. The newest name counts, and a new one is always later than the one before, even if a clock was wrong. Nobody hears the names of people they don't share a group with.
 
 ## Voice
 
@@ -369,6 +379,7 @@ Every client deletes what's too old from its own computer. Everything that says 
 | Text of a message | 8000 characters |
 | Name | 48 characters |
 | Line about yourself | 190 characters |
+| Names in a message | 512 |
 | Members of a group | 100 |
 | Roles in a group, and orders in an operation | 32, and 64 |
 | People whose latest operation is listed in an operation | 256 |

@@ -34,6 +34,7 @@ use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Holdings, Profile, Stretch, Style};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::{Identity, IdentityError, random_nonce};
+use lanlah_wire::nameplate::Nameplate;
 use lanlah_wire::op::{Body, Context, Header, Known, Op, OpError, SignedOp, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -232,6 +233,8 @@ pub struct PeerRecord {
     pub last_seen: Timestamp,
     /// Where they were last reached.
     pub address: Option<SocketAddr>,
+    /// Their name as they have signed it, if it has come this far.
+    pub nameplate: Option<Nameplate>,
 }
 
 /// The local database.
@@ -698,20 +701,22 @@ impl Store {
             .db
             // Others are only mentioned somewhere.
             .prepare_cached(
-                "SELECT id, profile, preferences, last_seen, address FROM peer
-                 WHERE last_seen > 0 OR preferences <> '{}'",
+                "SELECT id, profile, preferences, last_seen, address, nameplate FROM peer
+                 WHERE last_seen > 0 OR preferences <> '{}' OR nameplate IS NOT NULL",
             )?;
         let peers = statement
             .query_map([], |row| {
                 let profile: String = row.get(1)?;
                 let preferences: String = row.get(2)?;
                 let address: Option<String> = row.get(4)?;
+                let nameplate: Option<Vec<u8>> = row.get(5)?;
                 Ok(PeerRecord {
                     id: PeerId::from_bytes(row.get(0)?),
                     profile: serde_json::from_str(&profile).unwrap_or_default(),
                     preferences: serde_json::from_str(&preferences).unwrap_or_default(),
                     last_seen: Timestamp::from_raw(row.get::<_, i64>(3)? as u64),
                     address: address.and_then(|text| text.parse().ok()),
+                    nameplate: nameplate.and_then(|bytes| postcard::from_bytes(&bytes).ok()),
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -745,6 +750,45 @@ impl Store {
                 address.map(|a| a.to_string()),
             ])?;
         Ok(())
+    }
+
+    /// Remembers what a person calls themselves, whoever has passed it on.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn save_nameplate(&mut self, plate: &Nameplate) -> Result<()> {
+        let profile = serde_json::to_string(&plate.profile);
+        let profile = profile.map_err(|_unrepresentable| StoreError::Damaged)?;
+        let signed = postcard::to_stdvec(plate).map_err(|_unrepresentable| StoreError::Damaged)?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO peer (id, profile, nameplate) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (id) DO UPDATE SET profile = excluded.profile,
+                     nameplate = excluded.nameplate",
+            )?
+            .execute(params![plate.peer.as_bytes(), profile, signed])?;
+        Ok(())
+    }
+
+    /// Everybody who is or was in a group that `peer` is in, and in no other one.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn companions(&self, peer: PeerId) -> Result<Vec<PeerId>> {
+        let companions = self
+            .db
+            .prepare_cached(
+                "SELECT DISTINCT peer.id FROM peer
+                 JOIN member AS other ON other.peer = peer.n
+                 JOIN member AS own ON own.conversation = other.conversation
+                 WHERE own.present AND own.peer = (SELECT n FROM peer WHERE id = ?1)
+                 ORDER BY peer.id",
+            )?
+            .query_map([peer.as_bytes()], |row| row.get(0).map(PeerId::from_bytes))?
+            .collect::<Result<_, _>>()?;
+        Ok(companions)
     }
 
     /// Stores local choices about a person.
