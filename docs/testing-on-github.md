@@ -1,36 +1,36 @@
 # Trying things on GitHub's machines
 
-GitHub lends you computers with Windows, macOS and Linux. You describe in a file what should happen, push it, and a moment later a fresh machine does it. Afterwards the machine is thrown away, so nothing you do there can break anything.
+GitHub lends you computers with Windows, macOS and Linux. You describe in a file what should happen, push it, and a moment later a fresh machine does it. Afterwards the machine is deleted, so you can't break anything.
 
-That is how LANlah is tested on systems that nobody here has on their desk. This page explains how to do it yourself, in this project or in any other.
+That's how LANlah gets tested on systems that aren't on anyone's desk here. This page shows you how to do it yourself, in this project or any other.
 
 - [What you need](#what-you-need)
 - [The first run](#the-first-run)
-- [Which machines there are](#which-machines-there-are)
-- [See what is on the screen](#see-what-is-on-the-screen)
+- [Which machines you can use](#which-machines-you-can-use)
+- [See what's on the screen](#see-whats-on-the-screen)
 - [Press keys and buttons](#press-keys-and-buttons)
-- [Choose a machine and a command every time](#choose-a-machine-and-a-command-every-time)
-- [What it costs, and the limits](#what-it-costs-and-the-limits)
-- [What these machines do not have](#what-these-machines-do-not-have)
-- [When something does not work](#when-something-does-not-work)
+- [Pick a machine and a command each time](#pick-a-machine-and-a-command-each-time)
+- [Costs and limits](#costs-and-limits)
+- [What these machines don't have](#what-these-machines-dont-have)
+- [Troubleshooting](#troubleshooting)
 - [Clean up](#clean-up)
-- [What LANlah does with them already](#what-lanlah-does-with-them-already)
+- [What LANlah already uses them for](#what-lanlah-already-uses-them-for)
 
 ## What you need
 
-- A repository on GitHub that you may push to.
-- [Git](https://git-scm.com) and the [command line tool of GitHub](https://cli.github.com). On Windows: `winget install Git.Git`, then `winget install GitHub.cli`
-- Once: `gh auth login`
+- A repository on GitHub that you can push to.
+- [Git](https://git-scm.com) and [GitHub's command line tool](https://cli.github.com). On Windows: `winget install Git.Git`, then `winget install GitHub.cli`
+- To sign in once: `gh auth login`
 
 ## The first run
 
-Work on a branch of its own. Its name begins with `try/`, and the file below only listens to such branches. Nothing else in the repository notices it.
+Use a separate branch whose name starts with `try/`. The file below only runs for branches like that, so nothing else in the repository is affected.
 
 ```sh
 git switch -c try/first
 ```
 
-Save this as `.github/workflows/try.yml`. The part that matters is the last line: put there whatever you want to know.
+Save this as `.github/workflows/try.yml`. The last line is the important one: put any command there.
 
 <!-- example: try.yml -->
 ```yaml
@@ -61,47 +61,47 @@ jobs:
 
 | Line | What it does |
 |---|---|
-| `on: push: branches` | Starts by itself after every push to a branch that begins with `try/` |
-| `permissions` | The machines may read the repository, but change nothing in it |
-| `matrix: os` | One machine for each name in the list, all at the same time |
-| `fail-fast: false` | If one of them fails, the others go on |
-| `timeout-minutes` | Stops a program that hangs. Without this line, that takes six hours |
+| `on: push: branches` | Starts automatically after every push to a branch that begins with `try/` |
+| `permissions` | The machines can read the repository but can't change anything in it |
+| `matrix: os` | One machine for each name in the list, all at once |
+| `fail-fast: false` | If one of them fails, the others keep going |
+| `timeout-minutes` | Stops a program that hangs. Without this, it would run for six hours |
 | `actions/checkout` | Copies your branch onto the machine |
-| `run` | Any command. Several lines are possible, see below |
+| `run` | Any command. It can have several lines, see below |
 
-Push it, and watch:
+Push it and watch:
 
 ```sh
 git add .github/workflows/try.yml
 git commit -m "Try it on all systems"
 git push -u origin try/first
 
-gh run watch                # pick the run, and follow it
+gh run watch                # pick the run and follow it
 gh run view --log           # read everything afterwards
-gh run view --log-failed    # or only what went wrong
+gh run view --log-failed    # or only the parts that failed
 ```
 
-The same is on the page of the repository, under **Actions**. To try something else, change the file and push again.
+You'll find the same on GitHub, under **Actions**. To try something else, change the file and push again.
 
-## Which machines there are
+## Which machines you can use
 
 | `runs-on` | What it is | Good for |
 |---|---|---|
-| `windows-2022` | Windows Server 2022, build 20348 | The closest there is to Windows 10 |
-| `windows-2025` | Windows Server 2025, build 26100 | Built like Windows 11 24H2 and looks like it |
-| `windows-11-arm` | Windows 11 25H2 itself, build 26200, on an ARM processor | The real Windows 11. Programs for ordinary PCs run there too, but slower |
+| `windows-2022` | Windows Server 2022, build 20348 | The closest you can get to Windows 10 |
+| `windows-2025` | Windows Server 2025, build 26100 | Based on Windows 11 24H2 and looks like it |
+| `windows-11-arm` | Windows 11 25H2 itself, build 26200, on an ARM processor | The real Windows 11. Programs for normal PCs run there too, just more slowly |
 | `macos-15`, `macos-26` | macOS on an Apple processor | |
 | `macos-15-intel`, `macos-26-intel` | macOS on an Intel processor | |
-| `ubuntu-24.04`, `ubuntu-26.04` | Ubuntu, without a desktop | Everything without a window, and [windows on a pretended screen](#see-what-is-on-the-screen) |
+| `ubuntu-24.04`, `ubuntu-26.04` | Ubuntu, without a desktop | Everything without a window, and [windows on a virtual screen](#see-whats-on-the-screen) |
 | `ubuntu-24.04-arm` | The same on an ARM processor | |
 
-There are also names that end in `-latest`. They move to a new version one day, and then something fails although you have changed nothing. The [current list](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) says what is there, and [what is installed on each of them](https://github.com/actions/runner-images#available-images): compilers, browsers, Python, Rust and much more.
+There are also names that end in `-latest`. One day they switch to a new version, and something fails even though you haven't changed anything. GitHub has a [current list](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) of the machines and of [what's installed on each of them](https://github.com/actions/runner-images#available-images): compilers, browsers, Python, Rust and much more.
 
-You are an administrator on all of them: `sudo` asks for no password, and Windows does not ask whether you are sure.
+You're an administrator on all of them: `sudo` doesn't ask for a password, and Windows doesn't ask for confirmation.
 
-## See what is on the screen
+## See what's on the screen
 
-Nobody sits in front of these machines, but Windows and macOS have a screen with 1024 × 768 pixels all the same. Linux gets a pretended one. This starts a program on each of them, types something, and takes a picture. Save it as `.github/workflows/try-pictures.yml`:
+Nobody sits in front of these machines, but Windows and macOS still have a screen with 1024 × 768 pixels. Linux gets a virtual one. This starts a program on each of them, types something and takes a screenshot. Save it as `.github/workflows/try-pictures.yml`:
 
 <!-- example: try-pictures.yml -->
 ```yaml
@@ -182,28 +182,28 @@ jobs:
           retention-days: 3
 ```
 
-Fetch the pictures when it is done. Each machine gets a folder:
+Download the pictures when it's done. Each machine has its own folder:
 
 ```sh
-gh run list --branch try/first      # the number of the run is in this list
+gh run list --branch try/first      # shows the number of the run
 gh run download <number> --dir shots
 ```
 
-A picture is not always necessary. If a program can print what you want to know, for instance the colour of a pixel or the time something took, you can read it in the log right away.
+You don't always need a picture. If a program can print what you want to know, such as the colour of a pixel or how long something took, you can read it in the log right away.
 
 ## Press keys and buttons
 
 | | How |
 |---|---|
-| **Windows** | `[System.Windows.Forms.SendKeys]::SendWait("^s")` types, here Ctrl + S. For a key that stays down, call `keybd_event` or `SendInput` |
+| **Windows** | `[System.Windows.Forms.SendKeys]::SendWait("^s")` types Ctrl + S. To hold a key down, call `keybd_event` or `SendInput` |
 | **macOS** | `osascript -e 'tell application "System Events" to key code 36'` presses Enter. `click menu item … of process …` presses anything that has a name |
 | **Linux** | `xdotool key ctrl+s`, `xdotool mousemove 100 200 click 1`, `xdotool keydown shift` |
 
-A program needs a moment until it is there. Waiting for a few seconds is simple. Better is to ask in a loop whether its window exists, and to give up after a while.
+A program needs a moment to start. The simple way is to wait a few seconds. It's better to check in a loop whether its window exists, and to give up after a while.
 
-## Choose a machine and a command every time
+## Pick a machine and a command each time
 
-This one starts when you ask for it, and asks what to do. GitHub only offers it if the file is in the main branch, so it has to be merged once.
+This one starts when you want it to, and asks what to do. GitHub only offers it if the file is on the main branch, so you have to merge it once.
 
 <!-- example: ask.yml -->
 ```yaml
@@ -240,18 +240,18 @@ jobs:
         run: bash -c "$COMMAND"
 ```
 
-From then on, a line is enough:
+From then on, one line is enough:
 
 ```sh
 gh workflow run ask.yml -f machine=windows-2022 -f command="cargo test -p lanlah-desktop"
 gh workflow run ask.yml --ref my-branch -f machine=macos-26 -f command="sw_vers"
 ```
 
-On the page of the repository, there is a button for it under **Actions**. Only people who may push to the repository can press it.
+On GitHub, there's also a button for it under **Actions**. Only people who can push to the repository can use it.
 
-## What it costs, and the limits
+## Costs and limits
 
-**Public repositories pay nothing**, for as many minutes as they want. Private ones have an allowance every month, and what comes after that costs money.
+**Public repositories are free**, with unlimited minutes. Private ones have a monthly allowance, and everything beyond that costs money.
 
 | | Per minute | Free every month without a paid plan |
 |---|---|---|
@@ -259,38 +259,38 @@ On the page of the repository, there is a button for it under **Actions**. Only 
 | Windows | $0.010 | 1,200 minutes |
 | macOS | $0.062 | 193 minutes |
 
-These three share one allowance of $12. Every machine counts by itself, and every started minute counts as a whole one.
+These three share one allowance of $12. Every machine counts separately, and every started minute counts in full.
 
-- A machine works for six hours at most.
-- 20 machines at the same time, and 5 of them with macOS. The others wait in line.
-- 14 GB of disk are promised. Usually, there is a lot more.
+- A machine can run for up to six hours.
+- You can use 20 machines at once, 5 of them with macOS. The others wait in a queue.
+- You're guaranteed 14 GB of disk space. Usually there's a lot more.
 
-These numbers are from December 2026. GitHub keeps the current ones in [prices](https://docs.github.com/en/billing/reference/actions-runner-pricing) and [limits](https://docs.github.com/en/actions/reference/limits). The machines are meant for testing and publishing what is in the repository, and not for anything else.
+These numbers are from December 2026. GitHub keeps the current ones in [prices](https://docs.github.com/en/billing/reference/actions-runner-pricing) and [limits](https://docs.github.com/en/actions/reference/limits). The machines are meant for testing and publishing what's in the repository, and nothing else.
 
 > [!IMPORTANT]
-> In a public repository, everybody with an account can read the logs and fetch the pictures. Never print a password, and have nothing private on the screen.
+> In a public repository, anyone with an account can read the logs and download the pictures. Never print a password, and keep anything private off the screen.
 
-## What these machines do not have
+## What these machines don't have
 
-- **A graphics card.** Windows and Linux draw with the processor. It looks right, but says nothing about speed.
-- **Real sound.** Windows and Linux have neither a microphone nor speakers, and macOS only pretends to have them.
-- **Neighbours.** Several machines cannot see each other. Start two programs on the same one instead, or connect them with a [virtual network](https://github.com/tailscale/github-action).
-- **You.** Nobody can answer a question on the screen, so whatever asks something waits forever.
+- **A graphics card.** Windows and Linux draw with the processor. It looks right, but tells you nothing about speed.
+- **Real sound.** Windows and Linux have no microphone and no speakers, and macOS only simulates them.
+- **Neighbours.** The machines can't see each other. Start two programs on the same one instead, or connect them with a [virtual network](https://github.com/tailscale/github-action).
+- **You.** Nobody can answer a question on the screen, so a program that asks something waits forever.
 
-Whoever needs one of these needs a real computer.
+If you need one of these, you need a real computer. [`pair.py`](../scripts/pair.py) measures LANlah between two of them, and [`adapters.py`](../scripts/adapters.py) finds out what the graphics card of a Linux computer can do with video.
 
-## When something does not work
+## Troubleshooting
 
 | What you see | Why, and what to do |
 |---|---|
-| Nothing starts after a push | The name of the branch does not begin with `try/`, or the file is not in `.github/workflows` |
-| `AppleEvent timed out` on macOS | A script talks to a program directly, and macOS asks somebody for permission. Talk to `System Events` instead |
-| A page about privacy covers everything on `windows-11-arm` | It is the first start of Windows 11. Close it as in the example above |
-| Works at home on Windows, but not there | Every step runs in PowerShell. Write `shell: bash` below `run` to have the same shell everywhere |
-| A script fails with strange line ends on Windows | Git changes them there. Put `*.sh text eol=lf` into `.gitattributes` |
-| `No space left on device` | Delete what you do not need any more between two steps, or build less |
-| The run hangs | Something waits for an answer. Press **Cancel**, or `gh run cancel <number>`, and take a picture right before that place |
-| It takes too long | Build only the part you need, `cargo build -p one-crate` for instance. [`Swatinem/rust-cache`](https://github.com/Swatinem/rust-cache) keeps what was built the last time |
+| Nothing starts after a push | The name of the branch doesn't begin with `try/`, or the file isn't in `.github/workflows` |
+| `AppleEvent timed out` on macOS | A script talks to a program directly, and macOS asks for permission. Talk to `System Events` instead |
+| A page about privacy covers everything on `windows-11-arm` | Windows 11 is starting for the first time. Close it as in the example above |
+| It works on your own Windows, but not there | Every step runs in PowerShell. Write `shell: bash` below `run` to use the same shell everywhere |
+| A script fails with strange line endings on Windows | Git changes them there. Put `*.sh text eol=lf` into `.gitattributes` |
+| `No space left on device` | Delete what you no longer need between two steps, or build less |
+| The run hangs | Something is waiting for an answer. Press **Cancel** or run `gh run cancel <number>`, and take a picture right before that step |
+| It takes too long | Only build the part you need, for example with `cargo build -p one-crate`. [`Swatinem/rust-cache`](https://github.com/Swatinem/rust-cache) keeps what was built last time |
 
 ## Clean up
 
@@ -300,9 +300,9 @@ git branch -D try/first
 git push origin --delete try/first
 ```
 
-The file was only in that branch, so it is gone as well. Pictures disappear after the days in `retention-days`, logs after 90 days, and `gh run delete <number>` removes both at once.
+The file was only on that branch, so it's gone too. Pictures are deleted after the number of days in `retention-days`, logs after 90 days, and `gh run delete <number>` deletes both right away.
 
-## What LANlah does with them already
+## What LANlah already uses them for
 
 - [`checks.yml`](../.github/workflows/checks.yml) formats, lints and tests every pull request on all three systems.
-- [`release.yml`](../.github/workflows/release.yml) builds the packages. `gh workflow run release.yml --ref <branch>` does everything except for publishing them, and installs and starts each package once. It is a rehearsal for a release.
+- [`release.yml`](../.github/workflows/release.yml) builds the packages. `gh workflow run release.yml --ref <branch>` does everything except publishing them, and installs and starts each package once. It's a rehearsal for a release.
