@@ -171,8 +171,9 @@ class Bench:
         rates = re.findall(r"fps=\s*([\d.]+)", done.stderr)
         frames = re.findall(r"frame=\s*(\d+)", done.stderr)
         if done.returncode or not frames or not int(frames[-1]):
-            problems = [line for line in lines if not line.startswith("frame=")]
-            return None, clean((problems or ["no reason given"])[-1])[:200], took
+            # The first line says what went wrong, and all others what came of it.
+            problems = [re.sub(r"^\[[^]]*\] ", "", line) for line in lines if not line.startswith("frame=")]
+            return None, clean((problems or ["no reason given"])[0])[:200], took
         # Very few pictures have no rate of their own.
         rate = float(rates[-1]) if rates and float(rates[-1]) > 0 else int(frames[-1]) / took
         return rate, "", took
@@ -212,6 +213,10 @@ def encode(bench, card, way, device):
             name = f"{size[0]}x{size[1]}"
             result = bench.run(*device, *source, "-vf", chain, *coder)
             works = bench.note(card, way, "encode", codec, name, result) or works
+            if not works and size == SIZES[0]:
+                # In case that the card can encode, but cannot show the same pictures again.
+                result = bench.run(*device, *source, "-vf", chain.partition(",loop")[0], *coder)
+                bench.note(card, way, "upload and encode", codec, name, result)
             if not works:
                 break
         if not works:
@@ -314,10 +319,12 @@ def everything(out):
             encode(bench, name, "vaapi", device)
             decode(bench, name, "vaapi", device, films)
         os.environ.update(HIDDEN)
-        for number in range(6):
-            name = vulkan_name(program, number)
-            if not name:
-                break
+        names = [vulkan_name(program, number) for number in range(6)]
+        is_real = [bool(name) and not name.startswith("llvmpipe") for name in names]
+        for number, name in enumerate(names):
+            # The processor only pretends to be a card if there is no other one.
+            if not name or (any(is_real) and not is_real[number]):
+                continue
             print(f"\nVulkan {number}, {name}", flush=True)
             device = ["-init_hw_device", f"vulkan=card:{number}", "-filter_hw_device", "card"]
             encode(bench, name, "vulkan", device)
