@@ -2,7 +2,8 @@
 //!
 //! There are no pictures in frames. Somebody is the first letter of their name,
 //! and whoever is online stands on the line. How much of the line is there says
-//! whether they want to be reached, so nothing depends on seeing colours.
+//! whether they want to be reached, so nothing depends on seeing colours. A group
+//! is never a letter, so one can tell it from a person at once.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -25,7 +26,7 @@ use super::shaped::with_fonts;
 use super::switchboard::sway;
 use super::theme::{DISPLAY, EMBLEM, EMOJI, LOUD, NAME};
 use super::wire::{Pen, THIN, WIDTH};
-use super::{Element, Ui};
+use super::{Element, Ui, icon, icons};
 use crate::render::Renderer;
 
 /// The highest a letter gets, relative to its size. Higher ones are drawn
@@ -71,10 +72,10 @@ impl Letter {
         Self::new(ui, initial(name), text_font(size), size)
     }
 
-    /// The emblem of a group, or else its first letter.
-    pub(crate) fn group(ui: &Ui, name: &str, emblem: &str, size: f32) -> Self {
+    /// The emblem of a group, or else a few people.
+    pub(crate) fn group(ui: &Ui, emblem: &str, size: f32) -> Self {
         if emblem.is_empty() {
-            return Self::person(ui, name, size);
+            return Self::new(ui, icons::USERS.0.to_string(), icon::FONT, size);
         }
         let font = if has_emblem(emblem) { EMBLEM } else { EMOJI };
         Self::new(ui, emblem.to_owned(), font, size)
@@ -132,7 +133,7 @@ impl Letter {
     /// Puts it on the line if somebody is there, and steps back if not.
     pub(crate) fn standing(mut self, ui: &Ui, availability: Option<Availability>) -> Self {
         self.footing = Footing::HasLine;
-        self.line = availability.map(|availability| (availability, ui.colors.line));
+        self.line = availability.map(|mode| (mode, ui.colors.mode(mode)));
         if availability.is_none() {
             self.color = Some(ui.colors.muted);
         }

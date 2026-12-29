@@ -16,8 +16,10 @@ use iced::{Color, Font, Theme, color};
 use lanlah_engine::settings::{Sheet, Wire};
 use lanlah_plugins::looks::{Colours, Rgb};
 
+use lanlah_engine::wire::control::Availability;
+
 use super::markup::Shade;
-use super::motion::{self, Pace};
+use super::motion::{self, Pace, gently};
 
 /// Regular text.
 pub(crate) const SANS: Font = font("LANlah Sans", Weight::Normal);
@@ -93,6 +95,12 @@ pub(crate) struct Colors {
     pub(crate) good: Color,
     /// Something failed, or destroys something.
     pub(crate) bad: Color,
+    /// Below somebody who can be reached.
+    there: Color,
+    /// Below somebody who has stepped away.
+    away: Color,
+    /// Below somebody who does not want to be disturbed.
+    busy: Color,
 }
 
 impl Colors {
@@ -157,6 +165,9 @@ impl Colors {
             selection: { selections }.find(is_fine).unwrap_or(mixed.selection),
             good: legible(palette.good.map_or(mixed.good, color), &sheets, 4.6),
             bad: legible(palette.bad.map_or(mixed.bad, color), &sheets, 4.6),
+            there: legible(mixed.there, &sheets, 4.6),
+            away: legible(mixed.away, &sheets, 4.6),
+            busy: legible(mixed.busy, &sheets, 4.6),
             ..mixed
         }
     }
@@ -190,6 +201,33 @@ impl Colors {
             } else {
                 color!(0xab1235)
             },
+            // There can be many of them at once, so they are quieter than good and bad news.
+            there: if dark {
+                color!(0x7cc29c)
+            } else {
+                color!(0x226a48)
+            },
+            away: if dark {
+                color!(0xddbd6e)
+            } else {
+                color!(0x75530c)
+            },
+            busy: if dark {
+                color!(0xe87f84)
+            } else {
+                color!(0xa8384a)
+            },
+        }
+    }
+
+    /// The colour of the line below somebody, depending on whether they want to be reached. Its
+    /// pattern says the same, so nothing depends on seeing colours.
+    pub(crate) const fn mode(&self, availability: Availability) -> Color {
+        match availability {
+            Availability::Online => self.there,
+            Availability::Idle => self.away,
+            Availability::Busy => self.busy,
+            Availability::Hidden => self.muted,
         }
     }
 
@@ -218,6 +256,9 @@ impl Colors {
             selection: mix(self.selection, other.selection),
             good: mix(self.good, other.good),
             bad: mix(self.bad, other.bad),
+            there: mix(self.there, other.there),
+            away: mix(self.away, other.away),
+            busy: mix(self.busy, other.busy),
         }
     }
 
@@ -278,18 +319,18 @@ pub(crate) struct Fade {
 
 impl Fade {
     /// They are what they are.
-    pub(crate) const fn at(colors: Colors) -> Self {
+    pub(crate) const fn at(colors: &Colors) -> Self {
         Self {
-            from: colors,
-            to: colors,
+            from: *colors,
+            to: *colors,
             share: 1.0,
             pace: Pace::resting(),
         }
     }
 
     /// Goes to other colours, from wherever it is by now.
-    pub(crate) fn aim(&mut self, colors: Colors) {
-        if colors == self.to {
+    pub(crate) fn aim(&mut self, colors: &Colors) {
+        if *colors == self.to {
             return;
         }
         if !motion::is_allowed() {
@@ -298,7 +339,7 @@ impl Fade {
         }
         *self = Self {
             from: self.colors(),
-            to: colors,
+            to: *colors,
             share: 0.0,
             pace: Pace::resting(),
         };
@@ -319,9 +360,7 @@ impl Fade {
         if !self.is_moving() {
             return self.to;
         }
-        // It begins and ends slowly.
-        let share = self.share * self.share * (3.0 - 2.0 * self.share);
-        self.from.toward(&self.to, share)
+        self.from.toward(&self.to, gently(self.share))
     }
 
     /// The colour of the line in the end. It takes its own time, see
@@ -408,6 +447,17 @@ mod tests {
 
     use super::*;
 
+    const MODES: [Availability; 4] = [
+        Availability::Online,
+        Availability::Idle,
+        Availability::Busy,
+        Availability::Hidden,
+    ];
+
+    fn distance(a: Color, b: Color) -> f32 {
+        (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
+    }
+
     /// Whether everything can be read, and what is in the way if not.
     fn check(c: &Colors, name: &str, ink: [f32; 2]) {
         let check = |what: &str, text, behind, least: f32| {
@@ -432,6 +482,9 @@ mod tests {
             check("line", c.line, behind, 4.5);
             check("good", c.good, behind, 4.5);
             check("bad", c.bad, behind, 4.5);
+            for mode in MODES {
+                check("a mode", c.mode(mode), behind, 4.5);
+            }
             check("selected text", c.ink, covered(behind, c.selection), 4.9);
         }
         check("a button", c.on_line, c.line, 4.5);
@@ -519,16 +572,16 @@ mod tests {
     fn colours_change_without_a_jump_whenever_somebody_changes_their_mind() {
         let day = Colors::new(false, Sheet::Umber, Wire::Brass);
         let night = Colors::new(true, Sheet::Verdigris, Wire::Copper);
-        let mut fade = Fade::at(day);
+        let mut fade = Fade::at(&day);
         assert_eq!(fade.colors(), day);
         let mut now = Instant::now();
         let mut before = fade.colors();
-        fade.aim(night);
+        fade.aim(&night);
         assert_eq!(fade.line(), night.line);
         for picture in 0..60 {
             if picture == 9 {
                 // Half way there, they want it to be day again.
-                fade.aim(day);
+                fade.aim(&day);
             }
             fade.go_on(now);
             now += Duration::from_millis(16);
@@ -546,11 +599,24 @@ mod tests {
         for dark in [false, true] {
             for wire in Wire::ALL {
                 let c = Colors::new(dark, Sheet::default(), wire);
-                let distance = (c.bad.r - c.line.r).abs()
-                    + (c.bad.g - c.line.g).abs()
-                    + (c.bad.b - c.line.b).abs();
+                let distance = distance(c.bad, c.line);
                 // Rose is a choice; there, words and icons have to do.
                 assert!(distance > 0.2 || wire == Wire::Rose, "{wire:?}: {distance}");
+            }
+        }
+    }
+
+    #[test]
+    fn modes_do_not_look_like_each_other() {
+        for dark in [false, true] {
+            for sheet in Sheet::ALL {
+                let c = Colors::new(dark, sheet, Wire::default());
+                for (place, one) in MODES.iter().enumerate() {
+                    for other in &MODES[place + 1..] {
+                        let distance = distance(c.mode(*one), c.mode(*other));
+                        assert!(distance > 0.25, "{one:?}, {other:?}: {distance}");
+                    }
+                }
             }
         }
     }

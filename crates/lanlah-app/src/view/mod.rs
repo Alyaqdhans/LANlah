@@ -3,6 +3,7 @@
 //! Every function in here turns a part of the [`App`] into widgets. Nothing in
 //! here changes anything.
 
+mod changes;
 mod connections;
 mod conversation;
 mod desktop;
@@ -384,7 +385,7 @@ fn standing(app: &App, peer: PeerId, size: f32) -> Letter {
 fn conversation_letter(app: &App, conversation: &Conversation, size: f32) -> Letter {
     match &conversation.kind {
         Kind::Direct(peer) => standing(app, *peer, size),
-        Kind::Group { name, emblem, .. } => Letter::group(&app.ui, name, emblem, size).level(),
+        Kind::Group { emblem, .. } => Letter::group(&app.ui, emblem, size).level(),
     }
 }
 

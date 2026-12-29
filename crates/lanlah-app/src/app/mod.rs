@@ -3,6 +3,7 @@
 //! Views only read the [`App`] and describe what the user did with a
 //! [`Message`]. [`App::update`] is the single place where anything happens.
 
+pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
@@ -64,7 +65,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
-use crate::ui::{Ui, emoji, fonts, orders};
+use crate::ui::{Ui, emoji, fonts, meant, orders};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
 use looks::Worn;
@@ -200,6 +201,13 @@ pub(crate) enum Editing {
     SelectAll,
 }
 
+/// A part of the list of conversations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
+    Groups,
+    People,
+}
+
 /// Something about the open conversation.
 #[derive(Clone, Debug)]
 pub(crate) enum Talk {
@@ -267,6 +275,8 @@ pub(crate) enum Message {
     Released(u64, Option<Version>),
     /// It is time to ask the project once more, unless somebody has done that already.
     AskForRelease(u64),
+    /// Newer versions, and what is new in all of them.
+    News(news::Action),
     Window(window::Id, WindowEvent),
     /// Somebody has started LANlah once more to see its window.
     Knocked(Knock),
@@ -288,6 +298,8 @@ pub(crate) enum Message {
     Leave,
     /// Shows the conversation with somebody, starting it if necessary.
     Meet(PeerId),
+    /// Folds a part of the list up, or unfolds it.
+    FoldUp(Section),
     Talk(Talk),
     SetAvailability(Availability),
     SetInterest(ConversationId, Interest),
@@ -559,10 +571,10 @@ impl App {
         });
         let chats = ready.conversations.into_iter().map(Chat::new);
         let people = ready.people.into_iter();
-        let news = news::State::new(desktop::told_version(&paths));
+        let news = news::State::new(desktop::told_version(&paths), desktop::is_updated(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
-        let fade = Fade::at(colors(&settings, &worn, None));
+        let fade = Fade::at(&colors(&settings, &worn, None));
         let mut app = Self {
             ui: style(&settings, &worn, &fade, &ready.clock),
             drawn_with: settings.graphics.clone(),
@@ -842,6 +854,7 @@ impl App {
             }
             Message::Released(round, version) => self.hear_release(round, version),
             Message::AskForRelease(round) => self.ask_again(round),
+            Message::News(action) => self.handle_news(action),
             Message::Window(id, event) => {
                 let dyed = match event {
                     WindowEvent::Opened(_) => {
@@ -928,6 +941,17 @@ impl App {
             Message::SetInterest(conversation, interest) => {
                 self.menu = None;
                 self.send(Command::SetInterest(conversation, interest));
+                Task::none()
+            }
+            Message::FoldUp(section) => {
+                let is_folded = self.is_folded(section);
+                self.configure(|settings| {
+                    let known = match section {
+                        Section::Groups => &mut settings.chat.groups_folded,
+                        Section::People => &mut settings.chat.people_folded,
+                    };
+                    *known = !is_folded;
+                });
                 Task::none()
             }
             Message::SetFavorite(peer, favorite) => {
@@ -1088,6 +1112,7 @@ impl App {
                     self.handle_files(files::Action::Paste(open, Arc::new(picture)))
                 }
                 crate::remote::Order::List(file) => self.imagine_market(&file),
+                crate::remote::Order::Release(file) => self.imagine_release(&file),
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
@@ -1233,9 +1258,9 @@ impl App {
     fn dress(&mut self, slowly: bool) {
         let colors = colors(&self.settings, &self.worn, self.system_is_dark);
         if slowly && self.desktop.has_window {
-            self.fade.aim(colors);
+            self.fade.aim(&colors);
         } else {
-            self.fade = Fade::at(colors);
+            self.fade = Fade::at(&colors);
         }
         self.ui = style(&self.settings, &self.worn, &self.fade, &self.ui.time);
     }
@@ -1289,7 +1314,7 @@ impl App {
                 } else {
                     self.refocus()
                 };
-                Task::batch([density, focus])
+                Task::batch([density, focus, self.tell_update()])
             }
             WindowEvent::Resized(size) => {
                 self.full_size = size * self.scale();
@@ -2118,6 +2143,7 @@ impl App {
             // Something to show is chosen without a button at the end.
             Some(
                 Dialog::Show { .. }
+                | Dialog::Changes
                 | Dialog::Propose { .. }
                 | Dialog::TakeAlong { .. }
                 | Dialog::MoveIn { .. },
@@ -2278,6 +2304,14 @@ impl App {
 
     // --- Lists ----------------------------------------------------------------
 
+    /// Whether a part of the list is folded up.
+    pub(crate) const fn is_folded(&self, section: Section) -> bool {
+        match section {
+            Section::Groups => self.settings.chat.groups_folded,
+            Section::People => self.settings.chat.people_folded,
+        }
+    }
+
     /// Conversations as they are listed, the most recent one first.
     pub(crate) fn conversations(&self) -> Vec<&Chat> {
         let mut chats: Vec<&Chat> = self
@@ -2426,12 +2460,14 @@ pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) ->
         }
         Input::Keyboard(keyboard::Event::KeyPressed {
             key,
+            modified_key,
             physical_key,
             modifiers,
             text,
             ..
         }) if status == event::Status::Ignored => {
-            let shortcut = shortcut(&key, key.to_latin(physical_key), modifiers);
+            let key = meant(&key, &modified_key);
+            let shortcut = shortcut(key, key.to_latin(physical_key), modifiers);
             let shortcut = shortcut.map(|shortcut| Message::Shortcut(window, shortcut));
             shortcut.or_else(|| {
                 // Right Alt arrives as Control and Alt and does produce text.
@@ -2491,7 +2527,49 @@ fn save_picture(path: &std::path::Path, picture: &Screenshot) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
-    use super::tick;
+    use iced::keyboard::Location;
+    use iced::keyboard::key::{Code, Physical};
+
+    use super::*;
+
+    /// What comes of a key of the number pad.
+    fn number_pad(arrow: Named, digit: &str, code: Code, is_locked: bool) -> Option<Message> {
+        let key = Key::Named(arrow);
+        let digit = is_locked.then_some(digit);
+        let input = Input::Keyboard(keyboard::Event::KeyPressed {
+            modified_key: digit.map_or_else(|| key.clone(), |digit| Key::Character(digit.into())),
+            key,
+            physical_key: Physical::Code(code),
+            location: Location::Numpad,
+            modifiers: Modifiers::empty(),
+            text: digit.map(Into::into),
+            repeat: false,
+        });
+        listen(input, event::Status::Ignored, window::Id::unique())
+    }
+
+    #[test]
+    fn the_number_pad_writes_numbers() {
+        let four = |is_locked| number_pad(Named::ArrowLeft, "4", Code::Numpad4, is_locked);
+        let typed = four(true);
+        assert!(
+            matches!(&typed, Some(Message::Typed(_, text)) if text == "4"),
+            "{typed:?}"
+        );
+        let turned = four(false);
+        assert!(
+            matches!(
+                turned,
+                Some(Message::Shortcut(
+                    _,
+                    Shortcut::Turn {
+                        to_the_right: false
+                    }
+                ))
+            ),
+            "{turned:?}"
+        );
+    }
 
     #[test]
     fn only_marks_are_ticked() {

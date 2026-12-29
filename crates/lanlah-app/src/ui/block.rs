@@ -8,7 +8,7 @@ use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
 use iced::{Alignment, Color, Event, Length, Padding, Point, Rectangle, Size, Theme, window};
 
-use super::motion::{GLIDE, Pace, Spring};
+use super::motion::{GLIDE, Pace, Spring, is_allowed};
 use super::steer::{self, Kind};
 use super::theme::mix;
 use super::{Element, Ui};
@@ -28,6 +28,8 @@ pub(crate) struct Block<'a, Message> {
     text: (Color, Color),
     ink: Color,
     on_press: Option<Message>,
+    /// Whether it swells even if it can be pressed as soon as it appears.
+    swells: bool,
 }
 
 impl<'a, Message> Block<'a, Message> {
@@ -47,7 +49,14 @@ impl<'a, Message> Block<'a, Message> {
             text: (ui.colors.on_line, ui.colors.muted),
             ink: ui.colors.ink,
             on_press,
+            swells: false,
         }
+    }
+
+    /// Lets it swell out of the line when it appears, because it has not been there before.
+    pub(crate) const fn swelling(mut self) -> Self {
+        self.swells = true;
+        self
     }
 
     /// Changes the size and leaves out the space at the sides.
@@ -79,8 +88,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Block<'_, Message> {
     }
 
     fn state(&self) -> tree::State {
-        // Whatever can be done when it appears is there at once.
-        let share = if self.on_press.is_some() { 1.0 } else { 0.0 };
+        // Whatever can be done when a page appears is there at once.
+        let is_there = self.on_press.is_some() && !(self.swells && is_allowed());
+        let share = if is_there { 1.0 } else { 0.0 };
         tree::State::new(State {
             rise: Spring::at(share, GLIDE),
             pace: Pace::default(),

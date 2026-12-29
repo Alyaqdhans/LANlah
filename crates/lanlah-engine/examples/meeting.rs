@@ -16,6 +16,10 @@
 //! fast files arrive. With `LANLAH_ALONE`, nobody hands on what they watch. `LANLAH_HEIGHT` and
 //! `LANLAH_MEGABITS` say how large pictures may be, and `LANLAH_ADDRESS` where somebody is who
 //! cannot be found.
+//!
+//! Ticks alone are too short to be words. So nobody seems to talk, and then LANlah holds everything
+//! back until a show does not stutter any more. With `LANLAH_HUM`, there is a hum below the ticks,
+//! which counts as talking.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
@@ -46,6 +50,9 @@ const WINDOW: usize = 240;
 /// How loud a tick is, and how loud it has to be to be heard.
 const LOUD: f64 = 0.4;
 const AUDIBLE: f64 = 0.15;
+/// How loud and how high somebody hums. That is too far from all ticks to be one.
+const HUM: f64 = 0.06;
+const LOW: f64 = 180.0;
 /// Milliseconds after which a picture is not old, but unreadable.
 const NONSENSE: f64 = 10_000.0;
 /// Labels count this many milliseconds before they begin again.
@@ -80,6 +87,7 @@ const fn pitch(number: usize) -> f64 {
 struct Clockwork {
     number: usize,
     count: usize,
+    hums: bool,
 }
 
 impl Clockwork {
@@ -91,10 +99,15 @@ impl Clockwork {
 
     fn sound(&self, time: f64) -> f64 {
         let since = self.since(time);
-        if since < TICK {
-            (since * pitch(self.number) * TAU).sin() * LOUD
+        let hum = if self.hums {
+            (time * LOW * TAU).sin() * HUM
         } else {
             0.0
+        };
+        if since < TICK {
+            hum + (since * pitch(self.number) * TAU).sin() * LOUD
+        } else {
+            hum
         }
     }
 }
@@ -126,10 +139,13 @@ impl Listener {
     fn new(meeting: &Meeting) -> Self {
         let others = (0..meeting.count).filter(|number| *number != meeting.number);
         let count = meeting.count;
+        let clockwork = |number| Clockwork {
+            number,
+            count,
+            hums: false,
+        };
         Self {
-            others: others
-                .map(|number| (Clockwork { number, count }, 0.0))
-                .collect(),
+            others: others.map(|number| (clockwork(number), 0.0)).collect(),
             late: BTreeMap::new(),
             samples: Vec::new(),
             from: meeting.from,
@@ -329,6 +345,7 @@ impl Meeting {
         let own = Clockwork {
             number: self.number,
             count: self.count,
+            hums: std::env::var_os("LANLAH_HUM").is_some(),
         };
         let ears = Arc::clone(listener);
         Surroundings {

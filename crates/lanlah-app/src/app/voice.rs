@@ -23,6 +23,8 @@ use crate::ui::loudness::Loudness;
 pub(crate) enum Action {
     /// Takes part in the voice of a conversation, or calls somebody.
     Join(ConversationId),
+    /// Takes part in it to watch what is shown there.
+    JoinToWatch(ConversationId),
     /// Answers somebody who calls.
     Answer(PeerId),
     Decline(PeerId),
@@ -186,6 +188,10 @@ impl App {
                 self.menu = None;
                 self.send(Command::JoinVoice(conversation));
             }
+            Action::JoinToWatch(conversation) => {
+                self.menu = None;
+                self.join_to_watch(conversation);
+            }
             Action::Answer(peer) => {
                 let conversation = ConversationId::direct(self.me, peer);
                 self.send(Command::JoinVoice(conversation));
@@ -271,6 +277,7 @@ impl App {
                     state.since = state.place().map(|_| Instant::now());
                 }
                 self.note_voices(&before);
+                self.watch_as_promised();
                 if is_called && !self.is_focused {
                     let urgent = Some(UserAttention::Critical);
                     return Ok(window::request_user_attention(self.window, urgent));

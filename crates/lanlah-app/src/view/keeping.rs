@@ -633,7 +633,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
     // It always stands on that line, whether or not anybody is there.
     let letter = match &chat.info.kind {
         Kind::Direct(peer) => Letter::person(ui, &app.name(*peer), 30.0),
-        Kind::Group { name, emblem, .. } => Letter::group(ui, name, emblem, 30.0),
+        Kind::Group { emblem, .. } => Letter::group(ui, emblem, 30.0),
     };
     let letter = container(letter.width(LETTER).grounded())
         .height(Fill)

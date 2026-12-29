@@ -139,6 +139,7 @@ pub(crate) enum Change {
     Autostart(bool),
     StartHidden(bool),
     /// Whether to tell the user that somebody has a newer version.
+    Clicks(bool),
     VersionsNearby(bool),
     /// Whether to ask the project for the newest one.
     VersionsOnline(bool),
@@ -256,6 +257,7 @@ impl Change {
             Self::Icon(on) => settings.desktop.icon = on,
             Self::Autostart(_) => {}
             Self::StartHidden(on) => settings.desktop.hidden = on,
+            Self::Clicks(on) => settings.voice.clicks = on,
             Self::VersionsNearby(on) => settings.versions.nearby = on,
             Self::VersionsOnline(on) => settings.versions.online = on,
             Self::Microphone(device) => settings.voice.microphone = device,

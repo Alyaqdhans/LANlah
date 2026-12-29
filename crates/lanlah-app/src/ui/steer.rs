@@ -844,6 +844,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Steer<'_, Message> {
             // Whoever leads decides about these before anybody else hears of them.
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(key),
+                modified_key: Key::Named(_),
                 modifiers,
                 ..
             }) if state.at.is_some() && !self.rests => {
@@ -885,6 +886,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Steer<'_, Message> {
         match event {
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(key),
+                modified_key: Key::Named(_),
                 modifiers,
                 ..
             }) if state.at.is_none() && !self.rests && !reach.shell.is_event_captured() => {

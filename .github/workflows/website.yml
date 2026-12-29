@@ -12,6 +12,7 @@ on:
       - README.md
       - README.ar.md
       - CHANGELOG.md
+      - CHANGELOG.ar.md
       - .github/workflows/website.yml
   pull_request:
     paths: *paths

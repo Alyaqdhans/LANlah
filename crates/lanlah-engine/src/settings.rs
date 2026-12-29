@@ -275,6 +275,10 @@ pub struct Chat {
     pub typing_notices: bool,
     /// Controls for bold text, lists and so on are above the text being written.
     pub controls: bool,
+    /// Groups are folded up in the list.
+    pub groups_folded: bool,
+    /// Private conversations are folded up in the list.
+    pub people_folded: bool,
 }
 
 impl Default for Chat {
@@ -284,6 +288,8 @@ impl Default for Chat {
             read_receipts: true,
             typing_notices: true,
             controls: false,
+            groups_folded: false,
+            people_folded: false,
         }
     }
 }
@@ -525,6 +531,7 @@ pub enum Activation {
 }
 
 /// How voices are recorded and played.
+#[expect(clippy::struct_excessive_bools, reason = "every one is a switch")]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Voice {
@@ -555,6 +562,8 @@ pub struct Voice {
     pub effect: Option<Made>,
     /// Sounds of a plugin, for calls and for whoever comes and goes.
     pub sounds: Option<Made>,
+    /// Let the user hear that they have switched something on or off, such as the microphone.
+    pub clicks: bool,
     /// Even out how loud the user is.
     pub level: bool,
     /// Kilobits per second of the own voice.
@@ -666,6 +675,7 @@ impl Default for Voice {
             model: None,
             effect: None,
             sounds: None,
+            clicks: true,
             level: true,
             bitrate: 64,
             adapts: true,

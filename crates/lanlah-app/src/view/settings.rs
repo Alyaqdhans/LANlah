@@ -18,7 +18,7 @@ use super::{
     network_label, plugins, showing, sound,
 };
 use crate::app::looks::Offered;
-use crate::app::news::Answer;
+use crate::app::news::{self, Answer};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message, moving};
 use crate::releases;
@@ -40,6 +40,7 @@ use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::toggle::Toggle;
+use crate::ui::turn::Turn;
 use crate::ui::wire::WIDTH;
 use crate::ui::{Element, Ui, gap, icons};
 
@@ -52,7 +53,10 @@ pub(super) fn view<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
     let is_small = is_narrow(app);
     let everything: Element<'a, Message> = if !is_small {
         let pages = navigation(app, form.page, socket.clone());
-        Switchboard::new(ui, Some(pages), page(app, form), socket).into()
+        // As the page is drawn up, it seems to be the same line.
+        Switchboard::new(ui, Some(pages), page(app, form), socket)
+            .going_on()
+            .into()
     } else if form.is_inside {
         socket.set(Contact::Title(HEAD));
         let title = Line::new(ui.say(form.page.title()))
@@ -160,6 +164,8 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         .align_x(ui.start())
         .padding(ui.pad(30.0, EDGE, 80.0, INDENT));
     let list = List::page(ui, form.page as Key, content);
+    // It comes from where its name stands in the list next to it.
+    let list = Turn::new(list, form.page as usize);
 
     let next = match form.page {
         Page::Profile => {
@@ -1022,18 +1028,27 @@ fn about(app: &App) -> Sections<'_> {
 fn versions(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let versions = &app.settings.versions;
-    let mut sections = vec![heading(ui, Phrase::NewVersions, None)];
-    if let Some(news) = app.news() {
+    let see = Message::News(news::Action::Open);
+    let see = word(ui, ui.say(Phrase::WhatsNew), Some(see));
+    let (texts, next) = if let Some(news) = app.news() {
         let place = Message::OpenLink(releases::PLACE.to_owned());
-        let see = word(ui, ui.say(Phrase::SeeNews), Some(place));
-        let texts = texts(ui, &app.describe_news(news), None);
-        sections.push(spaced(ui.row([texts, see.into()]).spacing(24.0)));
-    }
-    let answer = match app.news.answer {
-        Answer::Newest(_) if app.news().is_none() => Phrase::IsNewest,
-        Answer::Silence => Phrase::GithubIsSilent,
-        _ => Phrase::VersionsOnlineHint,
+        let get = word(ui, ui.say(Phrase::Download), Some(place));
+        (texts(ui, &app.describe_news(news), None), get)
+    } else {
+        let answer = match app.news.answer {
+            _ if app.news.is_asking => Phrase::Looking,
+            Answer::Newest(_) => Phrase::IsNewest,
+            Answer::Silence => Phrase::GithubIsSilent,
+            Answer::None => Phrase::CheckHint,
+        };
+        let check = Message::News(news::Action::Check);
+        let check = (!app.news.is_asking).then_some(check);
+        let title = ui.say(Phrase::CheckForUpdates);
+        let texts = texts(ui, title, Some(ui.say(answer)));
+        (texts, word(ui, ui.say(Phrase::CheckNow), check))
     };
+    let row = ui.row([texts, see.into(), next.into()]).spacing(24.0);
+    let mut sections = vec![heading(ui, Phrase::NewVersions, None), spaced(row)];
     sections.extend([
         toggle(
             ui,
@@ -1045,7 +1060,7 @@ fn versions(app: &App) -> Sections<'_> {
         toggle(
             ui,
             Phrase::VersionsOnline,
-            Some(answer),
+            Some(Phrase::VersionsOnlineHint),
             versions.online,
             Change::VersionsOnline,
         ),

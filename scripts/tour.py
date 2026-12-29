@@ -45,6 +45,8 @@ PATIENCE = 420
 OWN = Path(__file__).resolve()
 # The public list of plugins as it was once, so that nobody has to be asked for it.
 LIST = OWN.with_name("plugins.json")
+# What could be new in a version that nobody has written yet.
+NEWER = OWN.with_name("newer.md")
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
                 "group": "Weekend", "search": "friday", "emoji": "cat"},
@@ -255,6 +257,8 @@ def tour(walk, texts, packed):
             walk.wait()
         if page == "plugins":
             plugins(walk, packed)
+        if page == "about":
+            changes(walk)
     # Once the line has arrived, nothing happens here, so nothing may be drawn.
     walk.wait(1000)
     walk.say("count")
@@ -384,6 +388,25 @@ def tour(walk, texts, packed):
     walk.click(34, 40)
     walk.picture("small-window-list")
     walk.say("quit")
+
+
+def changes(walk):
+    """What is new in every version, and in one that is newer than this."""
+    walk.click(866, 278)
+    walk.wait()
+    walk.picture("changes", of="Changes")
+    walk.scroll(500, 300, -12)
+    walk.picture("older-changes", of="Changes")
+    walk.key("Escape")
+    walk.wait()
+    walk.say(f"release {NEWER.as_posix()}")
+    walk.wait()
+    walk.picture("newer-version")
+    walk.click(850, 278)
+    walk.wait()
+    walk.picture("newer-changes", of="Changes")
+    walk.key("Escape")
+    walk.wait()
 
 
 def plugins(walk, packed):

@@ -20,6 +20,7 @@ use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::desk::Desk;
 use crate::ui::field::{Choosing, Enter, Frame};
 use crate::ui::floating::Place;
+use crate::ui::fold::Fold;
 use crate::ui::format::Format;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
@@ -27,7 +28,7 @@ use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::note::Note;
 use crate::ui::orders;
-use crate::ui::switchboard::{EDGE, FOOT, Socket};
+use crate::ui::switchboard::{BUTTON, EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::{THIN, WIDTH};
@@ -40,7 +41,7 @@ const RESULT: Key = Key::MAX - 2;
 /// Lines the field grows to before it scrolls.
 const LINES: u16 = 9;
 /// Size of the block that sends.
-const SEND: (f32, f32) = (64.0, 56.0);
+const SEND: (f32, f32) = (BUTTON, 56.0);
 /// Height of what is below the line.
 const BELOW: f32 = FOOT - WIDTH / 2.0;
 /// Size of a control above the text.
@@ -65,7 +66,7 @@ const ENLARGE_KEYS: &str = if cfg!(target_os = "macos") {
 /// What lies next to the list.
 pub(super) fn page<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
     Column::new()
-        .push(voice::stage(app, chat, socket.clone()))
+        .push(Fold::new(voice::stage(app, chat, socket.clone())))
         .push(show::screens(app, chat, socket))
         .push(timeline(app, chat))
         .push(footer(app, chat))

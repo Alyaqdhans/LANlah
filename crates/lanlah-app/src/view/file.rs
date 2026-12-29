@@ -1,7 +1,8 @@
 //! Files that were sent with a message, and those that are about to be.
 //!
 //! What is here stands on a line, like everybody who can be reached. While something is on
-//! its way, its line shows how far it has come.
+//! its way, its line shows how far it has come. What can be done about it stands at the end of
+//! that line.
 
 use std::path::Path;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::app::{App, Menu, Message, inside};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
+use crate::ui::fold::Fold;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
@@ -37,6 +39,8 @@ const TITLE: f32 = 17.0;
 const WORD: f32 = 28.0;
 /// The widest file above the text that is being written.
 const DRAFT: f32 = 280.0;
+/// Room between files of the same message.
+const SPACING: f32 = 10.0;
 /// For how long a message is new.
 const NEW: Duration = Duration::from_secs(10);
 
@@ -101,10 +105,7 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     let (pictures, others): (Vec<_>, Vec<_>) =
         files.partition(|(_, file)| matches!(file.media, Media::Image { .. }));
     let is_alone = pictures.len() == 1;
-    let opened = pictures
-        .iter()
-        .filter(|(of, _)| app.shows_details(*of, true));
-    let opened: Vec<_> = opened.copied().collect();
+    let shown = pictures.clone();
     let is_new = ui.time.now().since(post.entry.time) < NEW;
     let is_quiet = |of: AttachmentId| is_new && app.files.has_just_begun(of);
     let is_fine = |of: &AttachmentId| {
@@ -126,43 +127,58 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     let words = pictures
         .iter()
         .filter(|(of, _)| !is_fine(of) && !away.contains(of));
-    let mut words: Vec<_> = words
-        .map(|(of, file)| remarks(app, *of, file, author, side))
+    let mut words: Items<'a> = words
+        .map(|(of, file)| {
+            // What stands on the line of a picture is the picture.
+            let end = end(app, *of, file, author);
+            let remarks = remarks(app, *of, file, author, side);
+            Column::new().push(remarks).push(end).align_x(side).into()
+        })
         .collect();
     if !away.is_empty() {
         let fetch = Message::Files(Action::FetchAll(away));
-        words.push(word(ui, Phrase::Download, fetch));
+        words.push(step(ui, icons::DOWNLOAD, ui.say(Phrase::Download), fetch));
     }
     let pictures = pictures.into_iter();
     let pictures: Vec<_> = pictures
         .filter_map(|(of, file)| picture::among_messages(app, of, file, is_alone, side))
         .collect();
-    let mut content = Column::new().spacing(10.0).align_x(side);
-    if !pictures.is_empty() {
-        content = content.push(Flow::new(ui, pictures, Size::new(12.0, 12.0)));
-    }
     // There is no room next to a picture, so it says once more which one it is.
-    let opened = opened.into_iter().map(|(of, file)| {
-        let name = Line::new(i18n::embed(&file.name)).font(MEDIUM).middle();
-        let handle = spread::handle(app, of, small(ui, file), true);
-        Column::new()
-            .push(Pair::new(ui, name.size(size::SMALL), handle, 8.0))
-            .push(spread::view(app, of, file, side))
-            .align_x(side)
-            .into()
+    let has_pictures = !shown.is_empty();
+    let below = iced::Padding::ZERO.top(SPACING);
+    let opened = shown.into_iter().map(|(of, file)| {
+        let details = app.shows_details(of, true).then(|| {
+            let name = Line::new(i18n::embed(&file.name)).font(MEDIUM).middle();
+            let handle = spread::handle(app, of, small(ui, file), true);
+            Column::new()
+                .push(Pair::new(ui, name.size(size::SMALL), handle, 8.0))
+                .push(spread::view(app, of, file, side))
+                .padding(below)
+                .align_x(side)
+        });
+        Fold::new(details).into()
     });
+    let mut content = Column::new().spacing(SPACING).align_x(side);
+    if has_pictures {
+        // What is folded up takes no room, so everything else brings its own.
+        let words = words.into_iter();
+        let words = words.map(|word| container(word).padding(below).into());
+        let flow = Flow::new(ui, pictures, Size::new(12.0, 12.0));
+        let pictures = Column::new().push(flow).extend(words).extend(opened);
+        content = content.push(pictures.align_x(side));
+    }
     let others = others.into_iter().map(|(of, file)| {
-        let track = view(app, of, file, side);
-        let mut content = Column::new().push(track).align_x(side);
-        if !is_quiet(of) {
-            content = content.push(remarks(app, of, file, author, side));
-        }
-        if app.shows_details(of, false) {
-            content = content.push(spread::view(app, of, file, side));
-        }
+        let end = (!is_quiet(of)).then(|| end(app, of, file, author));
+        let track = view(app, of, file, side, end.flatten());
+        // Both of them keep their places, so that they can unfold and fold up again.
+        let remarks = (!is_quiet(of)).then(|| remarks(app, of, file, author, side));
+        let details = app.shows_details(of, false);
+        let details = details.then(|| spread::view(app, of, file, side));
+        let content = Column::new().push(track).align_x(side);
+        let content = content.push(Fold::new(remarks)).push(Fold::new(details));
         content.into()
     });
-    content.extend(words).extend(opened).extend(others).into()
+    content.extend(others).into()
 }
 
 /// How much something is, in small letters.
@@ -182,12 +198,13 @@ pub(super) fn footing(state: &FileState) -> Footing {
     }
 }
 
-/// Something that was sent, on its line.
+/// Something that was sent, on its line, and what can be done about it at the end of that.
 fn view<'a>(
     app: &'a App,
     of: AttachmentId,
     file: &Attachment,
     side: Horizontal,
+    end: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
@@ -220,10 +237,12 @@ fn view<'a>(
         .on_menu(move |at| Message::OpenMenu(Menu::File(of), Place::At(at)));
     let handle = spread::handle(app, of, small(ui, file), false);
     let title = Pair::new(ui, title, handle, 6.0);
-    Track::new(ui, title, footing, side == ui.end()).into()
+    Track::new(ui, title, footing, side == ui.end())
+        .ending(end)
+        .into()
 }
 
-/// What has to be said about something that was sent, and what can be done about it.
+/// What has to be said about something that was sent.
 fn remarks<'a>(
     app: &'a App,
     of: AttachmentId,
@@ -245,10 +264,6 @@ fn remarks<'a>(
         && let Some(info) = info.filter(|_| file.is_once)
     {
         content = content.extend(audience(app, of, info, side));
-    }
-    let words = words(app, of, file, info, author);
-    if !words.is_empty() {
-        content = content.push(ui.row(words).spacing(20.0));
     }
     content.into()
 }
@@ -370,25 +385,64 @@ fn audience<'a>(app: &'a App, of: AttachmentId, info: &FileInfo, side: Horizonta
     items.extend(asking.map(|(peer, _)| {
         let text = i18n::tell(ui.lang, Phrase::AsksForIt, &app.name(*peer), "");
         let text = Line::new(text).size(size::SMALL).color(colors.ink);
+        let send = ui.say(Phrase::SendIt);
+        let refuse = ui.say(Phrase::DoNotSendIt);
         let words = [
-            word(ui, Phrase::SendIt, files::give(of, *peer, true)),
-            word(ui, Phrase::DoNotSendIt, files::give(of, *peer, false)),
+            step(ui, icons::CHECK, send, files::give(of, *peer, true)),
+            aside(ui, icons::X, refuse, files::give(of, *peer, false)),
         ];
-        let row = ui.row([text.into()].into_iter().chain(words)).spacing(20.0);
+        let row = ui.row([text.into()].into_iter().chain(words)).spacing(6.0);
         container(row).align_x(side).into()
     }));
     items
 }
 
-fn word<'a>(ui: &Ui, phrase: Phrase, message: Message) -> Element<'a, Message> {
-    let text = Line::new(ui.say(phrase))
-        .size(size::SMALL + 0.5)
-        .font(MEDIUM);
-    Tile::new(text, Look::word(&ui.colors))
+/// What somebody most likely wants to do next about something. It has the colour of the line.
+fn step<'a>(
+    ui: &Ui,
+    icon: Icon,
+    label: impl Into<String>,
+    message: Message,
+) -> Element<'a, Message> {
+    let look = Look {
+        text: Some(ui.colors.line),
+        text_hovered: Some(ui.colors.line),
+        ..Look::ghost(&ui.colors)
+    };
+    word(ui, icon, label, look, message)
+}
+
+/// What else can be done.
+fn aside<'a>(
+    ui: &Ui,
+    icon: Icon,
+    label: impl Into<String>,
+    message: Message,
+) -> Element<'a, Message> {
+    word(ui, icon, label, Look::ghost(&ui.colors), message)
+}
+
+fn word<'a>(
+    ui: &Ui,
+    icon: Icon,
+    label: impl Into<String>,
+    look: Look,
+    message: Message,
+) -> Element<'a, Message> {
+    let label = Line::new(label).size(size::SMALL + 0.5).font(MEDIUM);
+    let content = ui.row([icon.inherit(16.0).into(), label.into()]);
+    Tile::new(content.spacing(6.0), look)
         .height(WORD)
+        .padding([0.0, 8.0])
         .centered()
         .on_press(message)
         .into()
+}
+
+/// Something that everybody knows by its icon.
+fn sign<'a>(ui: &Ui, icon: Icon, phrase: Phrase, message: Message) -> Element<'a, Message> {
+    let button = icon_button(ui, icon, WORD).on_press(message);
+    tip(ui, button, ui.say(phrase), Side::Top)
 }
 
 /// Looks into a folder.
@@ -396,50 +450,64 @@ const fn look(of: AttachmentId) -> Message {
     Message::Inside(inside::Action::Look(of))
 }
 
-/// What can be done about a file as long as it is not here, or not all of it.
-fn words<'a>(
+/// What can be done about a file as long as it is not here, or not all of it. What somebody most
+/// likely wants comes last, at the very end of the line.
+fn end<'a>(
     app: &'a App,
     of: AttachmentId,
     file: &Attachment,
-    info: Option<&FileInfo>,
     author: PeerId,
-) -> Items<'a> {
+) -> Option<Element<'a, Message>> {
     let ui = &app.ui;
     let is_own = author == app.me;
+    let info = app.files.info(of);
     let state = info.map_or(&FileState::Away, |info| &info.state);
-    match state {
+    // Whoever cancels something should know what becomes of the part that is here.
+    let cancel = |way: &Way| {
+        let phrase = if way.done > 0 {
+            Phrase::CancelDeletes
+        } else {
+            Phrase::Cancel
+        };
+        sign(ui, icons::X, phrase, files::cancel(of))
+    };
+    let ask = |label: String| step(ui, icons::MESSAGE_CIRCLE, label, files::ask_for(of));
+    let items: Items<'a> = match state {
         FileState::Away if !is_own => {
             let fetch = Message::Files(Action::Fetch(of));
+            let fetch = step(ui, icons::DOWNLOAD, ui.say(Phrase::Download), fetch);
             let is_folder = matches!(file.media, Media::Folder { .. });
-            let look = is_folder.then(|| word(ui, Phrase::LookInside, look(of)));
-            let fetch = word(ui, Phrase::Download, fetch);
-            [fetch].into_iter().chain(look).collect()
+            let label = ui.say(Phrase::LookInside);
+            let look = is_folder.then(|| aside(ui, icons::LIST, label, look(of)));
+            look.into_iter().chain([fetch]).collect()
         }
         FileState::Here { .. } if info.is_some_and(|info| info.picked.is_some()) => {
-            vec![word(ui, Phrase::PickMore, look(of))]
+            vec![aside(ui, icons::LIST, ui.say(Phrase::PickMore), look(of))]
         }
         FileState::Missed => {
-            let text = i18n::tell(ui.lang, Phrase::AskForIt, &app.name(author), "");
-            let text = Line::new(text).size(size::SMALL + 0.5).font(MEDIUM);
-            let ask = Tile::new(text, Look::word(&ui.colors))
-                .height(WORD)
-                .centered()
-                .on_press(files::ask_for(of));
-            vec![ask.into()]
+            let author = app.name(author);
+            vec![ask(i18n::tell(ui.lang, Phrase::AskForIt, &author, ""))]
         }
-        FileState::Refused => vec![word(ui, Phrase::AskAgain, files::ask_for(of))],
-        FileState::Waiting(_) => vec![word(ui, Phrase::Cancel, files::cancel(of))],
+        FileState::Refused => vec![ask(ui.say(Phrase::AskAgain).to_owned())],
+        FileState::Waiting(way) => vec![cancel(way)],
         FileState::Arriving(way) if way.done < way.total => vec![
-            word(ui, Phrase::Pause, files::pause(of)),
-            word(ui, Phrase::Cancel, files::cancel(of)),
+            sign(ui, icons::PAUSE, Phrase::PauseKeeps, files::pause(of)),
+            cancel(way),
         ],
-        FileState::Paused(_) => vec![
-            word(ui, Phrase::GoOn, files::go_on(of)),
-            word(ui, Phrase::Cancel, files::cancel(of)),
-        ],
-        FileState::Failed(_) => vec![word(ui, Phrase::TryAgain, files::go_on(of))],
+        FileState::Paused(way) => {
+            let label = ui.say(Phrase::GoOn);
+            vec![cancel(way), step(ui, icons::PLAY, label, files::go_on(of))]
+        }
+        FileState::Failed(_) => {
+            let label = ui.say(Phrase::TryAgain);
+            let again = step(ui, icons::ROTATE_CCW, label, files::go_on(of));
+            let phrase = Phrase::CancelDeletes;
+            let cancel = (!is_own).then(|| sign(ui, icons::X, phrase, files::cancel(of)));
+            cancel.into_iter().chain([again]).collect()
+        }
         _ => Vec::new(),
-    }
+    };
+    (!items.is_empty()).then(|| ui.row(items).into())
 }
 
 /// Everything that can be done with a file, as rows of a menu.
@@ -492,7 +560,11 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
             vec![Deed::new(icons::MESSAGE_CIRCLE, Phrase::AskAgain, ask).in_menu(ui)]
         }
         FileState::Failed(_) => {
-            vec![Deed::new(icons::ROTATE_CCW, Phrase::TryAgain, files::go_on(of)).in_menu(ui)]
+            let again = Deed::new(icons::ROTATE_CCW, Phrase::TryAgain, files::go_on(of));
+            let cancel = Deed::new(icons::X, Phrase::Cancel, files::cancel(of));
+            let cancel = (!is_own).then_some(cancel);
+            let deeds = [again].into_iter().chain(cancel);
+            deeds.map(|deed| deed.in_menu(ui)).collect()
         }
         FileState::Asked => Vec::new(),
     };

@@ -17,8 +17,8 @@ const ARCHITECTURE = { en: 'docs/architecture.md' };
 
 /** @param {Source} of @param {string[]} parts */
 const parts = (of, ...parts) => parts.map((part) => ({ of, part }));
-/** @param {string} en @param {string} slug */
-const whole = (en, slug) => ({ of: { en }, slug, isWhole: true });
+/** @param {string} en @param {string} slug @param {string} [ar] */
+const whole = (en, slug, ar) => ({ of: { en, ar }, slug, isWhole: true });
 
 /** @type {Group[]} */
 export const groups = [
@@ -68,18 +68,20 @@ export const groups = [
         label: 'On your computer',
         ar: 'على جهازك',
         folder: 'guide',
-        pages: parts(
-            GUIDE,
-            'Running in the background',
-            'Keyboard shortcuts',
-            'Technical details',
-            'Settings',
-            'Your data',
-            'Moving to another computer',
-            'Updates',
-            'Uninstalling LANlah',
-            'Installing without questions',
-        ),
+        pages: [
+            ...parts(
+                GUIDE,
+                'Running in the background',
+                'Keyboard shortcuts',
+                'Technical details',
+                'Settings',
+                'Your data',
+                'Moving to another computer',
+                'Updates',
+            ),
+            whole('CHANGELOG.md', 'whats-new', 'CHANGELOG.ar.md'),
+            ...parts(GUIDE, 'Uninstalling LANlah', 'Installing without questions'),
+        ],
     },
     {
         label: 'How it works',
@@ -141,7 +143,6 @@ export const groups = [
             ),
             whole('docs/protocol.md', 'protocol'),
             whole('docs/testing-on-github.md', 'testing-on-github'),
-            whole('CHANGELOG.md', 'changes'),
         ],
     },
 ];
@@ -170,4 +171,5 @@ export const moved = {
     'inside/voices-that-arrive-on-time': 'inside/voice',
     'inside/showing-something': 'inside/screen-sharing',
     'inside/the-start': 'inside/startup',
+    'inside/changes': 'guide/whats-new',
 };

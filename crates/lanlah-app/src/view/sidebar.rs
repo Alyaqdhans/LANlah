@@ -2,10 +2,11 @@
 //!
 //! How large a row is says how much it wants attention. The conversation that is
 //! open is the largest one. It takes the place of a title above the messages,
-//! and everything about it unrolls below it.
+//! and everything about it unrolls below it. Groups and people have a part of
+//! the list each, so that nobody writes to a group what is meant for one person.
 
-use iced::Fill;
 use iced::widget::{Column, container};
+use iced::{Center, Fill};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
@@ -16,7 +17,7 @@ use super::{
 };
 use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
-use crate::app::{App, FieldName, Menu, Message, Talk};
+use crate::app::{App, FieldName, Menu, Message, Section, Talk};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::field::Frame;
 use crate::ui::floating::Place;
@@ -25,18 +26,22 @@ use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::opening::{Emerge, Way};
 use crate::ui::switchboard::{Contact, Socket};
-use crate::ui::theme::{DISPLAY, LOUD, NAME, size};
+use crate::ui::theme::{DISPLAY, LOUD, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::{Element, icons};
+use crate::ui::{Element, gap, icons};
 
 type Row<'a> = (Key, Element<'a, Message>);
 
 /// Height of the part above the list.
 const TOP: f32 = 74.0;
+/// Height of the name of a part of the list.
+const PART: f32 = 36.0;
 /// The row with everything about the open conversation.
 const DETAILS: Key = Key::MAX - 7;
-/// The heading above people without a conversation.
+/// The headings above people without a conversation, above groups, and above everybody else.
 const NEARBY: Key = Key::MAX - 8;
+const GROUPS: Key = Key::MAX - 9;
+const PEOPLE: Key = Key::MAX - 10;
 
 pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
     let ui = &app.ui;
@@ -92,7 +97,7 @@ fn top(app: &App) -> Element<'_, Message> {
         .on_press_at(|area| Message::OpenMenu(Menu::New, Place::Beside(area)));
     ui.row([
         icons::SEARCH.view(19.0, ui.colors.muted).into(),
-        search.unwrap_or_else(crate::ui::gap),
+        search.unwrap_or_else(gap),
         tip(ui, new, ui.say(Phrase::Add), Side::Bottom),
     ])
     .spacing(14.0)
@@ -144,15 +149,29 @@ fn own_card(app: &App) -> Element<'_, Message> {
 fn everything(app: &App) -> Vec<Row<'_>> {
     let chats = app.conversations();
     let mut rows: Vec<Row<'_>> = Vec::new();
-    for chat in &chats {
-        let key = list::key(chat.info.id.as_bytes());
-        if app.open == Some(chat.info.id) {
-            rows.push((key, head(app, chat, false)));
-            if app.shows_details {
-                rows.push((DETAILS, details::view(app, chat)));
+    let is_group = |chat: &&Chat| matches!(chat.info.kind, Kind::Group { .. });
+    let (groups, people): (Vec<&Chat>, Vec<&Chat>) = chats.iter().copied().partition(is_group);
+    // As long as all of them are the same, nobody has to be told what they are.
+    let has_both = !groups.is_empty() && !people.is_empty();
+    let parts = [
+        (GROUPS, Section::Groups, groups),
+        (PEOPLE, Section::People, people),
+    ];
+    for (key, section, chats) in parts {
+        if has_both {
+            rows.push((key, part(app, section, &chats)));
+        }
+        let is_folded = has_both && app.is_folded(section);
+        for chat in chats {
+            let key = list::key(chat.info.id.as_bytes());
+            if app.open == Some(chat.info.id) {
+                rows.push((key, head(app, chat, false)));
+                if app.shows_details {
+                    rows.push((DETAILS, details::view(app, chat)));
+                }
+            } else if !is_folded {
+                rows.push((key, conversation(app, chat)));
             }
-        } else {
-            rows.push((key, conversation(app, chat)));
         }
     }
     let is_listed = |peer: PeerId| {
@@ -176,14 +195,46 @@ fn everything(app: &App) -> Vec<Row<'_>> {
     rows
 }
 
+/// The name of a part of the list, which can be folded up. Then it says how much is unread.
+fn part<'a>(app: &App, section: Section, chats: &[&Chat]) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let phrase = match section {
+        Section::Groups => Phrase::ListGroups,
+        Section::People => Phrase::ListPeople,
+    };
+    let is_folded = app.is_folded(section);
+    let arrow = match (is_folded, ui.rtl()) {
+        (false, _) => icons::CHEVRON_DOWN,
+        (true, false) => icons::CHEVRON_RIGHT,
+        (true, true) => icons::CHEVRON_LEFT,
+    };
+    let label = Line::new(ui.say(phrase)).size(size::SMALL + 0.5);
+    let label = ui.row([label.font(MEDIUM).into(), arrow.inherit(14.0).into()]);
+    let chats = chats.iter().filter(|chat| chat.is_wanted());
+    let unread: u32 = chats.map(|chat| chat.info.unread).sum();
+    let unread = (is_folded && unread > 0).then(|| {
+        let unread = Line::new(i18n::number(unread.into())).font(NAME);
+        unread.color(ui.colors.line).into()
+    });
+    let content = ui.row([label.spacing(5.0).into(), gap()].into_iter().chain(unread));
+    Tile::new(content, Look::ghost(&ui.colors))
+        .height(PART)
+        .padding(ui.pad(6.0, 20.0, 0.0, 20.0))
+        .width(Fill)
+        .on_press(Message::FoldUp(section))
+        .into()
+}
+
 fn heading(app: &App, phrase: Phrase) -> Element<'_, Message> {
     let ui = &app.ui;
     let line = Line::new(ui.say(phrase))
-        .size(size::LOUD)
-        .font(DISPLAY)
+        .size(size::SMALL + 0.5)
+        .font(MEDIUM)
         .color(ui.colors.muted);
     container(line.fill(ui.start()))
-        .padding(ui.pad(16.0, 20.0, 6.0, 20.0))
+        .height(PART)
+        .align_y(Center)
+        .padding(ui.pad(6.0, 20.0, 0.0, 20.0))
         .into()
 }
 

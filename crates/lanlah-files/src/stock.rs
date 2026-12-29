@@ -26,8 +26,8 @@ use crate::{PartSet, free_path, free_space};
 
 /// Files that stay open.
 const OPEN: usize = 8;
-/// How often a file is given its final name when somebody else is just looking at it. The
-/// pauses get longer and add up to five seconds.
+/// How often a file is given its final name, or deleted, when somebody else is just looking at
+/// it. The pauses get longer and add up to five seconds.
 const TRIES: u32 = 14;
 /// Bytes of two files that are compared at once.
 const BLOCK: usize = 256 * 1024;
@@ -166,6 +166,8 @@ struct State {
     /// Files that began to arrive before the last start. They are checked once more in the
     /// end, because nobody knows what has happened to them in the meantime.
     old: BTreeSet<usize>,
+    /// Whether all of it was deleted. Whatever is still being written then comes too late.
+    is_gone: bool,
 }
 
 /// What this computer has of a file or a folder.
@@ -280,6 +282,7 @@ impl Stock {
             closing: Vec::new(),
             fresh: BTreeSet::new(),
             old: BTreeSet::new(),
+            is_gone: false,
         };
         Self {
             is_folder,
@@ -693,7 +696,7 @@ impl Stock {
         }
         let handle = self.with(|state| {
             let is_new = !state.have.contains(part) && state.wants(spot.file);
-            is_new.then(|| {
+            (is_new && !state.is_gone).then(|| {
                 state.fresh.insert(spot.file);
                 self.open(state, spot.file, true)
             })
@@ -703,6 +706,9 @@ impl Stock {
         };
         write_at(&handle.file, content, spot.offset)?;
         let is_whole = self.with(|state| {
+            if state.is_gone {
+                return false;
+            }
             let is_new = state.have.insert(part);
             let missing = &mut state.missing[spot.file];
             if is_new {
@@ -867,7 +873,8 @@ impl Stock {
             let handle = self.with(|state| {
                 // Those with their final name are on the disk or small.
                 let is_open = state.missing[file].is_some_and(|missing| missing > 0);
-                is_open.then(|| self.open(state, file, true)).transpose()
+                let handle = (is_open && !state.is_gone).then(|| self.open(state, file, true));
+                handle.transpose()
             })?;
             if let Some(handle) = handle {
                 handle.file.sync_data()?;
@@ -919,12 +926,14 @@ impl Stock {
         Ok(to)
     }
 
-    /// Deletes everything that has arrived, but nothing else that may be in the folder.
+    /// Deletes everything that has arrived, but nothing else that may be in the folder. Nothing
+    /// can be stored any more after that.
     pub fn discard(&self) {
         let folders = self.needed_folders();
         let missing = self.listing.files.iter();
         let missing = missing.map(|file| Some(file.parts.len() as u64)).collect();
         let (root, before, wanted) = self.with(|state| {
+            state.is_gone = true;
             state.have = PartSet::none(self.parts());
             state.unfinished = self.listing.files.len();
             let wanted = state.wanted.clone();
@@ -951,7 +960,7 @@ impl Stock {
             } else {
                 unfinished(&path)
             };
-            if let Err(error) = fs::remove_file(&path)
+            if let Err(error) = insist(|| fs::remove_file(&path))
                 && error.kind() != ErrorKind::NotFound
             {
                 tracing::warn!(%error, ?path, "a file could not be deleted");
@@ -1062,9 +1071,14 @@ fn adds_nothing(old: &Path, new: &Path) -> bool {
 
 /// Renames a file, also if somebody else is just looking at it.
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    insist(|| fs::rename(from, to))
+}
+
+/// Does something with a file, also if somebody else is just looking at it.
+fn insist(deed: impl Fn() -> io::Result<()>) -> io::Result<()> {
     let mut tries = 1;
     loop {
-        let result = fs::rename(from, to);
+        let result = deed();
         let is_busy = result.as_ref().is_err_and(|error| {
             // Sharing violation, lock violation, and what is made of them now and then.
             cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
@@ -1209,6 +1223,22 @@ mod tests {
         );
         assert!(fs::read(arrived).unwrap() == fs::read(file).unwrap());
         assert!(!sender.folder.path().join("large.bin.part").exists());
+    }
+
+    #[test]
+    fn nothing_comes_back_after_it_was_deleted() {
+        let sender = sender();
+        let root = sender.folder.path().join("arrived");
+        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
+        let (_, large) = choose(&sender, &["large.bin"]);
+        send(&sender.stock, &stock, large[..2].iter().copied());
+        assert!(root.join("data/large.bin.part").exists());
+        stock.discard();
+        assert!(!root.exists());
+        // Something was still on its way, and something else wants to note how far it has come.
+        assert!(!send(&sender.stock, &stock, 0..stock.parts()));
+        assert_eq!(stock.bookmark(true).unwrap().have().count(), 0);
+        assert!(!root.exists());
     }
 
     #[test]

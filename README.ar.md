@@ -810,7 +810,7 @@ cargo run --package lanlah-engine --example company friends
 | [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | الإضافات ومكان لنشرها، والأدوار والصلاحيات، والصفوف الدراسية، وأوامر `lanlah` | **أحدث إصدار** |
 | [0.9.0](https://github.com/Alyaqdhans/LANlah/milestone/12) | ترميز الفيديو ببطاقات الرسومات على Linux، والتجربة بين بيوت حقيقية، ونصوص أفضل في كل مكان | مخطط له |
 
-تجد كل خطوة في [المسألة 33](https://github.com/Alyaqdhans/LANlah/issues/33)، وجديد كل إصدار في [سجل التغييرات](CHANGELOG.md).
+تجد كل خطوة في [المسألة 33](https://github.com/Alyaqdhans/LANlah/issues/33)، وجديد كل إصدار في [سجل التغييرات](CHANGELOG.ar.md).
 
 ## أسئلة شائعة
 

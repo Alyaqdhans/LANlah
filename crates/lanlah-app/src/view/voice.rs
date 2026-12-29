@@ -26,7 +26,7 @@ use crate::ui::list;
 use crate::ui::loudness::Loudness;
 use crate::ui::stage::{Speaker, Stage};
 use crate::ui::switchboard::{EDGE, LIST, Socket};
-use crate::ui::theme::{NAME, size};
+use crate::ui::theme::{NAME, mix, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::{THIN, WIDTH};
 use crate::ui::{Element, filled, icons};
@@ -72,6 +72,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     if let Some(peer) = partner.filter(|_| is_here && participants.len() == 1) {
         people.push(expected(app, peer, letter));
     }
+    let mut invitation = super::show::invitation(app).filter(|_| is_here);
     let end: Element<'a, Message> = if !is_here && !app.may(id, app.me, Right::Join) {
         Space::new().into()
     } else if !is_here {
@@ -79,12 +80,19 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     } else if is_narrow(app) {
         container(controls(app, 38.0)).padding([6.0, 0.0]).into()
     } else {
-        Space::new().into()
+        invitation.take().unwrap_or_else(|| Space::new().into())
     };
     let stand = Letter::person(ui, "", letter).grounded().height();
     let stage = Stage::new(people, end, stand, ui.rtl(), socket);
     let stage = container(stage).padding(ui.pad(24.0, EDGE, 14.0, INDENT + 4.0));
-    Some(stage.width(Fill).into())
+    let Some(invitation) = invitation else {
+        return Some(stage.width(Fill).into());
+    };
+    // Where the controls stand at the end of the line already, it gets a row of its own.
+    let invitation = container(invitation).align_x(ui.end()).width(Fill);
+    let invitation = invitation.padding(ui.pad(0.0, EDGE, 14.0, INDENT));
+    let stage = Column::new().push(stage.width(Fill)).push(invitation);
+    Some(stage.into())
 }
 
 /// Somebody on the line, with their name below it.
@@ -206,12 +214,14 @@ fn entrance(
 ) -> Element<'_, Message> {
     let ui = &app.ui;
     let caller = partner.filter(|peer| app.voice.voices.calls.contains(peer));
-    let phrase = if caller.is_some() {
-        Phrase::AnswerCall
+    let (phrase, action) = if caller.is_some() {
+        (Phrase::AnswerCall, Action::Join(conversation))
+    } else if app.could_watch(conversation) {
+        (Phrase::JoinAndWatch, Action::JoinToWatch(conversation))
     } else {
-        Phrase::JoinVoice
+        (Phrase::JoinVoice, Action::Join(conversation))
     };
-    let join = button(ui, ui.say(phrase), Some(act(Action::Join(conversation))));
+    let join = button(ui, ui.say(phrase), Some(act(action)));
     let decline = caller.map(|peer| {
         let decline = Some(act(Action::Decline(peer)));
         word(ui, ui.say(Phrase::DeclineCall), decline).into()
@@ -232,7 +242,8 @@ fn controls(app: &App, width: f32) -> Element<'_, Message> {
         .place()
         .and_then(|place| app.chats.get(&place))
         .is_some_and(|chat| matches!(chat.info.kind, Kind::Direct(_)));
-    // What is off is what one has to know, so it has the colour of the line.
+    // They say how it is, and not what a press would do. What is off is what one has to know, so it
+    // has the colour of the line.
     let switch = |is_off, off: Icon, on: Icon, phrases: (Phrase, Phrase), action| {
         let icon = if is_off { off } else { on };
         let phrase = if is_off { phrases.0 } else { phrases.1 };
@@ -255,32 +266,44 @@ fn controls(app: &App, width: f32) -> Element<'_, Message> {
         voices.is_muted || voices.is_deafened,
         icons::MIC_OFF,
         icons::MIC,
-        (Phrase::MicrophoneOn, Phrase::MicrophoneOff),
+        (Phrase::MicrophoneIsOff, Phrase::MicrophoneIsOn),
         Action::Mute,
     );
     let headphones = switch(
         voices.is_deafened,
         icons::HEADPHONE_OFF,
         icons::HEADPHONES,
-        (Phrase::HearEverybody, Phrase::HearNobody),
+        (Phrase::SoundIsOff, Phrase::SoundIsOn),
         Action::Deafen,
     );
     let noise = switch(
         app.settings.voice.noise == Noise::Kept,
         icons::WIND,
         icons::WIND_OFF,
-        (Phrase::RemoveNoise, Phrase::KeepNoise),
+        (Phrase::NoiseIsKept, Phrase::NoiseIsRemoved),
         Action::Noise,
     );
-    let leave = if is_call {
-        Phrase::HangUp
+    let (leave, icon) = if is_call {
+        (Phrase::HangUp, icons::PHONE_OFF)
     } else {
-        Phrase::LeaveVoice
+        (Phrase::LeaveVoice, icons::LOG_OUT)
     };
-    let out = icon_button(ui, icons::PHONE_OFF, 38.0)
-        .width(width)
+    // This cannot be switched on and off like everything next to it, so it looks different.
+    let (surface, bad) = (ui.colors.hover, ui.colors.bad);
+    let look = Look {
+        idle: Some(surface),
+        hovered: Some(mix(surface, bad, 0.2)),
+        pressed: Some(mix(surface, bad, 0.32)),
+        text: Some(bad),
+        text_hovered: Some(bad),
+    };
+    let out = Tile::new(icon.inherit(18.0), look)
+        .width(width + 8.0)
+        .height(34.0)
+        .centered()
         .on_press(act(Action::Leave));
     let out = tip(ui, out, ui.say(leave), Side::Top);
+    let out = container(out).padding(ui.pad(2.0, 0.0, 2.0, 8.0)).into();
     let is_showing = app.show.shows.own.is_some();
     let screen = (is_showing || may(Right::Show)).then(|| super::show::switch(app, width));
     // What the group does not let the user do is not there. They can ask for it instead.

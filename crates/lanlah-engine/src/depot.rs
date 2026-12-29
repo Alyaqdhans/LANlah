@@ -663,6 +663,11 @@ impl Depot {
         Arc::clone(self.ledgers.entry(hash).or_default())
     }
 
+    /// Nobody has to know any more how something has got around.
+    pub(crate) fn forget_ledger(&mut self, hash: BlobHash) {
+        self.ledgers.remove(&hash);
+    }
+
     // --- What is on its way -------------------------------------------------------------
 
     /// The user wants to have something.
@@ -737,6 +742,17 @@ impl Depot {
         let (rack, reports) = (self.rack.clone(), self.reports.clone());
         spawn_blocking(move || {
             drop(reports.send(Report::Trimmed(hash, trim(&rack, &holding))));
+        });
+    }
+
+    /// Deletes what has arrived of something that nobody wants any more. If somebody wants it
+    /// again, it begins after that.
+    fn clear_away(&mut self, hash: BlobHash, stock: Arc<Stock>) {
+        self.trimming.insert(hash);
+        let reports = self.reports.clone();
+        spawn_blocking(move || {
+            stock.discard();
+            drop(reports.send(Report::Trimmed(hash, End::Dropped)));
         });
     }
 
@@ -891,9 +907,16 @@ impl Depot {
         self.hurry();
         self.ledger(hash).fetch(false);
         match self.running.remove(&hash) {
-            // It may have been complete just before it heard of that, but its files are gone.
-            // Whoever wants it again since then gets it anew.
-            Some(running) if running.is_dropped => (None, End::Dropped),
+            Some(running) if running.is_dropped => {
+                // It may have come to its end before it heard of that, for instance because it was
+                // told to wait. Then everything still lies there.
+                let left = running.stock.filter(|_| !matches!(end, End::Dropped));
+                if let Some(stock) = left {
+                    self.clear_away(hash, stock);
+                }
+                // Whoever wants it again since then gets it anew.
+                (None, End::Dropped)
+            }
             Some(running) => (running.stock, end),
             None => (None, end),
         }

@@ -18,6 +18,7 @@ use crate::app::chat::Chat;
 use crate::app::show::{Action, OwnWindow};
 use crate::app::{App, Menu, Message};
 use crate::render;
+use crate::ui::block::Block;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::floating::Place;
@@ -28,15 +29,17 @@ use crate::ui::list::List;
 use crate::ui::screens::{Hung, Screens, Touch};
 use crate::ui::slider::Slider;
 use crate::ui::switchboard::{EDGE, Socket};
-use crate::ui::theme::{NAME, size};
+use crate::ui::theme::{MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::wire::THIN;
+use crate::ui::wire::{BEND, THIN};
 use crate::ui::{Element, filled, icons, list};
 
 /// What has to be left for what is said and for writing.
 const REST: f32 = 230.0;
 /// Width of the menu with everything about a show.
 const WIDTH: f32 = 468.0;
+/// The widest block that offers to watch somebody.
+const INVITATION: f32 = 330.0;
 
 const fn act(action: Action) -> Message {
     Message::Show(action)
@@ -80,13 +83,13 @@ pub(super) fn screens<'a>(
 pub(super) fn switch(app: &App, width: f32) -> Element<'_, Message> {
     let ui = &app.ui;
     let is_showing = app.show.shows.own.is_some();
-    let (icon, color, phrase, action) = if is_showing {
-        let icon = icons::SCREEN_SHARE_OFF;
-        (icon, ui.colors.line, Phrase::StopShowing, Action::End)
+    // Here, what is on is what one has to know.
+    let (color, phrase, action) = if is_showing {
+        (ui.colors.line, Phrase::ShowIsOn, Action::End)
     } else {
-        let icon = icons::SCREEN_SHARE;
-        (icon, ui.colors.ink, Phrase::ShowSomething, Action::Choose)
+        (ui.colors.ink, Phrase::ShowIsOff, Action::Choose)
     };
+    let icon = icons::SCREEN_SHARE;
     let look = Look {
         text: Some(color),
         ..Look::ghost(&ui.colors)
@@ -468,6 +471,30 @@ fn cinema<'a, const COUNT: usize>(
     Some(Cinema::new(ui, key, viewer, controls, density, on_touch).into())
 }
 
+/// What others show, for whoever has not decided anything about it yet: a block at the end of
+/// the line, like everything that comes next.
+pub(super) fn invitation(app: &App) -> Option<Element<'_, Message>> {
+    let ui = &app.ui;
+    let offered = app.offered_shows();
+    let label = match offered[..] {
+        [] => return None,
+        [peer] => i18n::tell(ui.lang, Phrase::WatchOf, &app.name(peer), ""),
+        _ => Counted::WatchScreens.say(ui.lang, offered.len()),
+    };
+    let label = Line::new(label).font(MEDIUM).middle();
+    let content = ui.row([icons::SCREEN_SHARE.inherit(20.0).into(), label.into()]);
+    let watch = Some(act(Action::WatchAll));
+    let block = Block::new(ui, content.spacing(10.0), watch).swelling();
+    // As long as something hangs there, the line turns round at its end.
+    let turn = if app.show.hung().is_empty() {
+        0.0
+    } else {
+        BEND
+    };
+    let block = container(block).padding(ui.pad(0.0, turn, 0.0, 0.0));
+    Some(block.max_width(INVITATION).into())
+}
+
 /// Says below the name of somebody that they show something: a screen that is
 /// still rolled up.
 pub(super) fn rolled_up(app: &App, peer: PeerId) -> Option<Element<'_, Message>> {
@@ -516,9 +543,10 @@ fn rod(app: &App, text: String, on_press: Option<Message>) -> Element<'_, Messag
         ui.colors.muted
     };
     let text = Line::new(text).size(size::SMALL + 0.5).color(color);
+    let icon = icons::SCREEN_SHARE.view(14.0, color);
     let line = container(iced::widget::Space::new().width(Fill).height(THIN));
     let content = Column::new()
-        .push(text)
+        .push(ui.row([icon.into(), text.into()]).spacing(6.0))
         .push(line.style(filled(color)))
         .spacing(2.0)
         .width(iced::Shrink);

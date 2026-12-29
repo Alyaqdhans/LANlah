@@ -430,6 +430,64 @@ fn a_wireless_network_is_forgiven() {
     assert!(net.rate(file) > 20.0);
 }
 
+/// Two homes that are connected over the internet, one of them with a restless wireless network.
+/// Every packet has to pass that, whichever way it goes.
+fn far_apart(pauses: f64, pause: u64, jitter: u64) -> Net {
+    let mut net = Net::new();
+    let restless = |rate| Line {
+        pauses,
+        pause: Duration::from_millis(pause),
+        jitter: Duration::from_millis(jitter),
+        ..Line::new(rate, 250, 8000)
+    };
+    let (up, down) = (net.line(restless(30.0)), net.line(restless(60.0)));
+    net.host(up, down, Style::Steady);
+    let (up, down) = (
+        net.line(Line::new(30.0, 250, 9000)),
+        net.line(Line::new(100.0, 250, 9000)),
+    );
+    net.host(up, down, Style::Steady);
+    net.connect(0, 1);
+    net
+}
+
+#[test]
+fn a_restless_line_over_the_internet() {
+    for (pauses, pause, jitter) in [
+        (0.0, 0, 5),
+        (0.0, 0, 15),
+        (0.0, 0, 40),
+        (0.0, 0, 80),
+        (1.0, 60, 15),
+        (2.0, 60, 40),
+        (2.0, 60, 0),
+        (4.0, 60, 0),
+        (2.0, 150, 0),
+        (0.5, 400, 0),
+    ] {
+        for (what, load) in [("voice", None), ("file", Some(Load::File)), ("show", None)] {
+            let mut net = far_apart(pauses, pause, jitter);
+            let voice = net.send(0, 1, Load::Voice);
+            net.run(SETTLE);
+            let flow = match (what, load) {
+                (_, Some(load)) => Some(net.send(0, 1, load)),
+                ("show", _) => Some(net.stream(0, &[1], 20.0)[0]),
+                _ => None,
+            };
+            net.run(SETTLE);
+            net.forget();
+            net.run(MEASURE * 2);
+            let rate = flow.map_or(0.0, |flow| net.rate(flow));
+            let late = flow.filter(|_| what == "show");
+            let late = late.map_or(0.0, |flow| net.flow(flow).late());
+            println!(
+                "{pauses:>4} pauses of {pause:>3} ms, jitter {jitter:>2} ms, {what:<5}: {rate:5.1} Mbit/s, {late:5.0} ms, voice {:4.0} ms",
+                net.flow(voice).late()
+            );
+        }
+    }
+}
+
 #[test]
 fn a_mobile_network_delivers_in_batches() {
     let mut net = Net::new();

@@ -26,6 +26,7 @@
 //! open NAME         complain unless this menu or dialog is open, for instance Votes
 //! weather           pretend that the connections to others are better and worse ones
 //! list FILE         pretend that this is the list of plugins that others have shared
+//! release FILE      pretend that this is what is new in versions that are newer than this one
 //! away PERCENT      pretend that the open conversation has caught up that far
 //! cover on          pretend that something is in front of all windows, or `off` again
 //! night on          let the system say that it is dark now, or `off` for the opposite
@@ -171,6 +172,8 @@ pub(crate) enum Order {
     Weather,
     /// The list of plugins.
     List(PathBuf),
+    /// What is new in newer versions.
+    Release(PathBuf),
     Paste(PathBuf),
     /// In percent, or `None` if nothing is missing.
     Away(Option<u64>),
@@ -433,6 +436,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "paste" => vec![Step::Order(Order::Paste(rest.into()))],
         "weather" => vec![Step::Order(Order::Weather)],
         "list" => vec![Step::Order(Order::List(rest.into()))],
+        "release" => vec![Step::Order(Order::Release(rest.into()))],
         "away" => {
             let percent = rest.parse().ok()?;
             let percent = Some(percent).filter(|percent| *percent < 100);

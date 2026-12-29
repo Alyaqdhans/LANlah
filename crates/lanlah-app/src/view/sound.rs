@@ -223,6 +223,14 @@ fn speakers(app: &App) -> Sections<'_> {
         let hint = Some(Phrase::SoundsHint);
         sections.push(choice(app, Phrase::SoundsTitle, hint, sounds));
     }
+    let (clicks, hint) = (voice.clicks, Some(Phrase::ClicksHint));
+    sections.push(toggle(
+        ui,
+        Phrase::ClicksTitle,
+        hint,
+        clicks,
+        Change::Clicks,
+    ));
     sections
 }
 

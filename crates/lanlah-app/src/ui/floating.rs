@@ -1,7 +1,8 @@
 //! Things that lie above the rest of the window: menus, dialogs and pages.
 //!
 //! A menu or dialog hangs on the line. The line comes down from whatever was
-//! pressed, unrolls the block behind it like a blind and curls under it.
+//! pressed, unrolls the block behind it like a blind and curls under it. A page
+//! that covers everything is drawn up in front of the window in the same way.
 
 use std::cell::RefCell;
 use std::hash::Hash;
@@ -26,6 +27,10 @@ const MARGIN: f32 = 12.0;
 const GAP: f32 = 4.0;
 /// Distance of a dialog from the pointer.
 const REACH: f32 = 16.0;
+/// How long it takes to draw up a page, and how long it takes to let it down again. It has a
+/// longer way than a menu.
+const DRAW_UP: f32 = 0.38;
+const LET_DOWN: f32 = 0.28;
 
 /// Where something floats.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,11 +87,12 @@ impl Place {
                 let point = Point::new(x, window.height * 0.14);
                 (Rectangle::new(point, Size::ZERO), REACH)
             }
+            // The way there is at the bottom of the window.
             Self::Cover => {
                 return Hang {
                     corner: Point::ORIGIN,
                     is_right: false,
-                    is_up: false,
+                    is_up: true,
                 };
             }
         };
@@ -194,11 +200,17 @@ impl Drop for State {
     /// Nothing is there any more that could be drawn, so its last picture is rolled up.
     fn drop(&mut self) {
         if let Some((blind, image)) = self.seen.take() {
-            ghosts::leave(self.opening.value(), move |renderer, viewport, share| {
+            let share = self.opening.value();
+            let paint = move |renderer: &mut Renderer, viewport: &Rectangle, share: f32| {
                 blind.draw(renderer, viewport, share, |renderer, clip| {
                     renderer.recall(&image, clip);
                 });
-            });
+            };
+            if blind.is_page {
+                ghosts::leave_within(LET_DOWN, share, paint);
+            } else {
+                ghosts::leave(share, paint);
+            }
         }
     }
 }
@@ -211,6 +223,8 @@ struct Blind {
     fill: Color,
     line: Color,
     veil: Option<Color>,
+    /// Whether it covers everything. Then the line is only there while it moves.
+    is_page: bool,
 }
 
 impl Blind {
@@ -248,7 +262,9 @@ impl Blind {
             return;
         }
         let radius = border::Radius::default();
-        let radius = if self.hang.is_right {
+        let radius = if self.is_page {
+            radius
+        } else if self.hang.is_right {
             radius.bottom_right(BEND)
         } else {
             radius.bottom_left(BEND)
@@ -267,6 +283,9 @@ impl Blind {
             return;
         };
         renderer.with_layer(clip, |renderer| content(renderer, &clip));
+        if self.is_page && share > 0.999 {
+            return;
+        }
         renderer.with_layer(*viewport, |renderer| {
             let half = WIDTH / 2.0;
             let (near, far) = if self.hang.is_right {
@@ -280,8 +299,11 @@ impl Blind {
                 Point::new(near, bottom),
                 Point::new(far, bottom),
             ];
+            // Of a page, one only sees the edge that moves.
+            let edge = [visible.x, visible.x + visible.width].map(|x| Point::new(x, visible.y));
+            let corners = if self.is_page { &edge[..] } else { &corners };
             let mut pen = Pen::new();
-            pen.line(&Path::through(&corners, BEND), WIDTH, self.line);
+            pen.line(&Path::through(corners, BEND), WIDTH, self.line);
             pen.finish(renderer, *viewport);
         });
     }
@@ -293,7 +315,12 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
     }
 
     fn state(&self) -> tree::State {
-        let mut opening = Spring::at(0.0, UNROLL);
+        let seconds = if self.place == Place::Cover {
+            DRAW_UP
+        } else {
+            UNROLL
+        };
+        let mut opening = Spring::at(0.0, seconds);
         opening.aim(1.0);
         tree::State::new(State {
             key: self.key,
@@ -480,21 +507,13 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
                 clip,
             );
         };
-        if self.place == Place::Cover {
-            let all = renderer::Quad {
-                bounds: block,
-                ..renderer::Quad::default()
-            };
-            renderer.fill_quad(all, self.fill);
-            renderer.with_layer(*viewport, |renderer| content(renderer, viewport));
-            return;
-        }
         let blind = Blind {
             block,
             hang: state.hang,
             fill: self.fill,
             line: self.line,
             veil: self.veil,
+            is_page: self.place == Place::Cover,
         };
         let mut image = Afterimage::default();
         blind.draw(
@@ -596,10 +615,20 @@ mod tests {
             fill: Color::WHITE,
             line: Color::BLACK,
             veil: None,
+            is_page: false,
         };
         assert_eq!(blind.unrolled(0.25).y, 100.0);
         blind.hang.is_up = true;
         let part = blind.unrolled(0.25);
         assert_eq!((part.y, part.height), (250.0, 50.0));
+    }
+
+    #[test]
+    fn a_page_is_drawn_up_from_the_bottom() {
+        for rtl in [false, true] {
+            let hang = Place::Cover.hang(WINDOW, WINDOW, rtl);
+            assert_eq!(hang.corner, Point::ORIGIN);
+            assert!(hang.is_up);
+        }
     }
 }

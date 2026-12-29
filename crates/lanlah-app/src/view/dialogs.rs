@@ -11,7 +11,7 @@ use lanlah_engine::Person;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{GroupKind, Right};
 
-use super::{availability_text, field, keeping, nothing, plugins, showing, standing};
+use super::{availability_text, changes, field, keeping, nothing, plugins, showing, standing};
 use crate::app::dialog::{Action, Dialog, Question, Topic};
 use crate::app::moving::{self, Step};
 use crate::app::rights::{Span, Way};
@@ -45,32 +45,32 @@ const SIDE: f32 = 28.0;
     reason = "one short arm per dialog reads best in one place"
 )]
 pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
-    if let Dialog::Show { catalogue, offers } = dialog {
-        return showing::picker(app, catalogue.as_ref().map(|_| offers.as_slice()));
+    match dialog {
+        Dialog::Show { catalogue, offers } => {
+            return showing::picker(app, catalogue.as_ref().map(|_| offers.as_slice()));
+        }
+        Dialog::Changes => return changes::view(app),
+        _ => {}
     }
     let ui = &app.ui;
     let body = Column::new();
     let (title, body, submit) = match dialog {
         Dialog::NewGroup {
-            name,
             emblem,
             members,
             kind,
+            ..
         } => {
             let body = body
-                .push(inset(identity(app, &name.text(), emblem)))
+                .push(inset(identity(app, emblem)))
                 .push(Space::new().height(18.0))
                 .push(inset(kinds(ui, *kind)))
                 .push(Space::new().height(12.0))
                 .push(people(app, members, &[], KINDS));
             (Phrase::NewGroup, body, Phrase::Create)
         }
-        Dialog::EditGroup {
-            group,
-            name,
-            emblem,
-        } => {
-            let body = body.push(inset(identity(app, &name.text(), emblem)));
+        Dialog::EditGroup { group, emblem, .. } => {
+            let body = body.push(inset(identity(app, emblem)));
             let submit = way(app, *group, Right::Look, Phrase::Save);
             (Phrase::EditGroup, body, submit)
         }
@@ -128,6 +128,7 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
         }
         // It has no foot, because choosing is all there is to do.
         Dialog::Show { .. } => (Phrase::WhatToShow, body, Phrase::ShowSomething),
+        Dialog::Changes => (Phrase::WhatsNew, body, Phrase::Close),
         Dialog::TakeAlong { is_shown, .. } => {
             let text = ui.paragraph(ui.say(Phrase::TakeAlongText), size::BODY, ui.colors.muted);
             let body = body
@@ -397,12 +398,12 @@ fn password(app: &App, placeholder: Phrase, is_shown: bool) -> Element<'_, Messa
 }
 
 /// The emblem and name of a group.
-fn identity<'a>(app: &'a App, name: &str, emblem: &str) -> Element<'a, Message> {
+fn identity<'a>(app: &'a App, emblem: &str) -> Element<'a, Message> {
     let ui = &app.ui;
-    let picture = if emblem.is_empty() && name.trim().is_empty() {
+    let picture = if emblem.is_empty() {
         Element::from(icons::SMILE_PLUS.inherit(24.0))
     } else {
-        let letter = Letter::group(ui, name, emblem, 36.0);
+        let letter = Letter::group(ui, emblem, 36.0);
         letter.grounded().color(ui.colors.ink).into()
     };
     let is_picking = matches!(app.menu, Some((Menu::Emoji(EmojiFor::Emblem), _)));

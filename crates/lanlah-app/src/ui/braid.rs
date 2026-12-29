@@ -9,7 +9,7 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, window};
 
-use super::motion::{Pace, Spring};
+use super::motion::{Pace, Spring, gently};
 use super::wire::{Path, Pen, THIN};
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -95,7 +95,7 @@ impl Braid {
                 let points: Vec<Point> = (0..=steps)
                     .map(|step| {
                         let share = step as f32 / steps as f32;
-                        let bend = share * share * (3.0 - 2.0 * share);
+                        let bend = gently(share);
                         let (a, b) = (place(from, up), place(to, down));
                         Point::new(a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * bend)
                     })

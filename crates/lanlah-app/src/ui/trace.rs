@@ -12,7 +12,7 @@ use iced::advanced::{Clipboard, Shell, mouse, renderer};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, window};
 use lanlah_engine::{Past, Record, Second};
 
-use super::motion::{GLIDE, Pace, Spring, keep_creeping};
+use super::motion::{GLIDE, Pace, Spring, gently, keep_creeping};
 use super::wire::{Path, Pen};
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -88,7 +88,7 @@ fn rows(past: &Past, span: f32) -> Vec<Vec<Mark>> {
 
 /// Leads softly from one value to the next, without going any higher or lower.
 fn between(from: f32, to: f32, share: f32) -> f32 {
-    from + (to - from) * share * share * (3.0 - 2.0 * share)
+    from + (to - from) * gently(share)
 }
 
 /// How long packets took lately, as a curve.

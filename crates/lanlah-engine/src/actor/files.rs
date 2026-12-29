@@ -784,6 +784,7 @@ impl Actor {
         self.depot.close(holding.hash);
         if !holding.is_complete() {
             self.depot.drop_wish(holding.hash);
+            self.depot.forget_ledger(holding.hash);
         }
         self.depot.remove(holding);
         Ok(())

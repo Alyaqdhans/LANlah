@@ -16,7 +16,7 @@ const TARGET = join(ROOT, 'website/src/content/docs');
 const GITHUB = 'https://github.com/Alyaqdhans/LANlah';
 const LANGUAGES = /** @type {const} */ (['en', 'ar']);
 /** Documents that are not parts of the documentation are read on GitHub. */
-const HERE = /^(README(\.ar)?\.md|CHANGELOG\.md|docs\/.+\.md)$/;
+const HERE = /^(README(\.ar)?\.md|CHANGELOG(\.ar)?\.md|docs\/.+\.md)$/;
 
 /** Text without the signs of Markdown. */
 const plain = (/** @type {string} */ text) =>

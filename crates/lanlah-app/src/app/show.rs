@@ -1,12 +1,16 @@
 //! What people in a voice show each other, and how the user looks at it.
 
+use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use iced::futures::stream;
+use iced::time::Instant;
 use iced::window::{self, Level, Mode};
 use iced::{Size as Room, Task};
 use lanlah_engine::wire::control::{Show, Style};
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{ConversationId, PeerId};
+use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Catalogue, Command, Event, Passing, Shows, Size, Source, Target, Viewer};
 
 use super::dialog::Dialog;
@@ -17,6 +21,8 @@ use crate::ui::screens::Touch;
 
 /// The size that is asked for until it is known how large a show is shown.
 const GUESS: Size = Size::new(1280, 720);
+/// How long it may take until somebody is in a voice that they have joined to watch something.
+const JOINS: Duration = Duration::from_secs(10);
 /// Width of a new window for a show, and the smallest one.
 const WIDTH: f32 = 960.0;
 const SMALLEST: Room = Room::new(320.0, 180.0);
@@ -34,6 +40,8 @@ pub(crate) enum Action {
     Start(Target),
     /// Watches what somebody shows.
     Watch(PeerId),
+    /// Watches everything that the user has not decided anything about.
+    WatchAll,
     /// Does not watch it any more.
     RollUp(PeerId),
     /// Does something with a picture.
@@ -86,6 +94,10 @@ pub(crate) struct State {
     pub(crate) has_numbers: bool,
     /// What the user has shown last.
     pub(crate) target: Option<Target>,
+    /// What the user has watched until they had enough of it. Nobody offers it to them again.
+    refused: HashSet<(PeerId, u32)>,
+    /// The voice that the user joins to watch what is shown there, and since when.
+    eager: Option<(ConversationId, Instant)>,
 }
 
 impl State {
@@ -154,6 +166,63 @@ impl State {
 }
 
 impl App {
+    /// Everybody who shows something in the voice of the user that they could watch, and have
+    /// not decided anything about.
+    pub(crate) fn offered_shows(&self) -> Vec<PeerId> {
+        let Some(place) = self.voice.place() else {
+            return Vec::new();
+        };
+        if !self.may(place, self.me, Right::Watch) {
+            return Vec::new();
+        }
+        let shows = self.show.shows.others.iter();
+        let offered = shows.filter(|(peer, show)| {
+            show.conversation == place
+                && !self.is_blocked(*peer)
+                && !self.show.is_watched(*peer)
+                && !self.show.is_detached(*peer)
+                && !self.show.refused.contains(&(*peer, show.id))
+        });
+        offered.map(|(peer, _)| *peer).collect()
+    }
+
+    /// Whether anybody shows something in a voice that the user is not in, and could watch.
+    pub(crate) fn could_watch(&self, conversation: ConversationId) -> bool {
+        let mut shows = self.show.shows.others.iter();
+        self.may(conversation, self.me, Right::Watch)
+            && shows.any(|(_, show)| show.conversation == conversation)
+    }
+
+    /// The user joins a voice to watch what is shown there.
+    pub(super) fn join_to_watch(&mut self, conversation: ConversationId) {
+        self.show.eager = Some((conversation, Instant::now()));
+        self.send(Command::JoinVoice(conversation));
+    }
+
+    /// Lets them watch it as soon as they are there.
+    pub(super) fn watch_as_promised(&mut self) {
+        let Some((conversation, since)) = self.show.eager else {
+            return;
+        };
+        let is_late = since.elapsed() > JOINS;
+        if is_late || self.voice.place() == Some(conversation) && self.watch_all() {
+            self.show.eager = None;
+        }
+    }
+
+    /// Watches everything that is offered. Returns whether that was anything.
+    fn watch_all(&mut self) -> bool {
+        let offered = self.offered_shows();
+        let Some(first) = offered.first() else {
+            return false;
+        };
+        self.show.large = Some(*first);
+        for peer in &offered {
+            self.send(Command::WatchShow(*peer, GUESS));
+        }
+        true
+    }
+
     /// Whether a show says how well it arrives.
     pub(crate) const fn shows_numbers(&self) -> bool {
         self.show.has_numbers != self.settings.appearance.details
@@ -178,7 +247,13 @@ impl App {
                 self.show.large = Some(peer);
                 self.send(Command::WatchShow(peer, GUESS));
             }
+            Action::WatchAll => {
+                self.menu = None;
+                self.watch_all();
+            }
             Action::RollUp(peer) => {
+                let known = self.show.of(peer).map(|show| (peer, show.id));
+                self.show.refused.extend(known);
                 self.show.height = None;
                 self.send(Command::LeaveShow(peer));
                 if self.show.filled == Some(peer) {
@@ -404,10 +479,20 @@ impl App {
         let Event::Shows(shows) = event else {
             return Err(event);
         };
-        self.show.shows = *shows;
+        let State {
+            shows: known,
+            refused,
+            ..
+        } = &mut self.show;
+        *known = *shows;
+        refused.retain(|(peer, id)| {
+            let mut shows = known.others.iter();
+            shows.any(|(who, show)| who == peer && show.id == *id)
+        });
         if self.show.shows.watched.is_empty() {
             self.show.height = None;
         }
+        self.watch_as_promised();
         let is_over = self
             .show
             .filled

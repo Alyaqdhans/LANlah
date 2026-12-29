@@ -184,6 +184,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
             // Only while the keyboard has its pointer here.
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(key @ (Named::ArrowLeft | Named::ArrowRight)),
+                modified_key: Key::Named(_),
                 ..
             }) if steer::leads() && cursor.is_over(bounds) => {
                 let is_more = (*key == Named::ArrowRight) != self.rtl;
@@ -250,10 +251,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<State>().is_held {
-            mouse::Interaction::Grabbing
-        } else if cursor.is_over(layout.bounds()) {
-            mouse::Interaction::Grab
+        // Windows shows a hand that grabs something as arrows in all four directions.
+        if tree.state.downcast_ref::<State>().is_held || cursor.is_over(layout.bounds()) {
+            mouse::Interaction::ResizingHorizontally
         } else {
             mouse::Interaction::None
         }

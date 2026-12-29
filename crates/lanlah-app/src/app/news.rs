@@ -1,5 +1,5 @@
 //! Newer versions of LANlah. Others say which one they have, and the project is only asked if
-//! the user allows it.
+//! the user allows it or presses a button.
 
 use std::cmp::Reverse;
 use std::time::Duration;
@@ -8,9 +8,11 @@ use iced::Task;
 use lanlah_engine::wire::id::PeerId;
 use tokio::sync::oneshot;
 
+use super::changes::{self, Release};
+use super::dialog::Dialog;
 use super::{App, Message, Tone};
 use crate::releases::{self, Version};
-use crate::ui::i18n::{self, Phrase};
+use crate::ui::i18n::{self, Lang, Phrase};
 
 /// How often the project is asked.
 const PAUSE: Duration = Duration::from_hours(24);
@@ -29,19 +31,52 @@ pub(crate) enum Answer {
     Newest(Version),
 }
 
+/// What is known about versions that are newer than this one.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Newer {
+    /// Nobody has asked what is new in them.
+    #[default]
+    Unknown,
+    Asking,
+    /// The project could not be reached.
+    Silence,
+    Known(Vec<Release>),
+}
+
+/// Something the user wants to know, or what has come of it.
+#[derive(Clone, Debug)]
+pub(crate) enum Action {
+    /// Whether there is a newer version. Now, whatever the settings say.
+    Check,
+    /// What is new in every version.
+    Open,
+    /// The same for those that are newer than this one, which only the project knows.
+    Fetch,
+    /// That is here, or nobody has answered.
+    Fetched(Option<Vec<Release>>),
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct State {
     pub(crate) answer: Answer,
+    /// Whether the project is being asked at the moment.
+    pub(crate) is_asking: bool,
     /// Counts the questions, so that nobody asks twice.
     round: u64,
     /// The newest version that the user has heard about.
     told: Option<Version>,
+    /// Whether this version runs for the first time, after an older one.
+    is_updated: bool,
+    /// What is new in this version and in all before it, once the user wants to know.
+    pub(crate) changes: Vec<Release>,
+    pub(crate) newer: Newer,
 }
 
 impl State {
-    pub(super) fn new(told: Option<Version>) -> Self {
+    pub(super) fn new(told: Option<Version>, is_updated: bool) -> Self {
         Self {
             told,
+            is_updated,
             ..Self::default()
         }
     }
@@ -76,11 +111,11 @@ impl App {
             })
         });
         let released = match self.news.answer {
-            Answer::Newest(version) if versions.online => Some(News {
+            Answer::Newest(version) => Some(News {
                 version,
                 owner: None,
             }),
-            _ => None,
+            Answer::None | Answer::Silence => None,
         };
         newest(Version::own()?, nearby.chain(released))
     }
@@ -96,8 +131,66 @@ impl App {
         self.news.told = Some(news.version);
         self.remember_news(news.version);
         let text = self.describe_news(news);
-        let place = Message::OpenLink(releases::PLACE.to_owned());
-        self.toast_about(Tone::Good, text, Some(place))
+        self.toast_about(Tone::Good, text, Some(Message::News(Action::Open)))
+    }
+
+    /// Says once after an update that there is something new.
+    pub(super) fn tell_update(&mut self) -> Task<Message> {
+        if !std::mem::take(&mut self.news.is_updated) {
+            return Task::none();
+        }
+        let version = lanlah_engine::VERSION;
+        let text = i18n::tell(self.ui.lang, Phrase::HasUpdated, version, "");
+        self.toast_about(Tone::Good, text, Some(Message::News(Action::Open)))
+    }
+
+    pub(super) fn handle_news(&mut self, action: Action) -> Task<Message> {
+        match action {
+            Action::Check if self.news.is_asking => Task::none(),
+            Action::Check => {
+                self.news.round += 1;
+                self.ask_project()
+            }
+            Action::Open => {
+                self.news.changes = changes::known(self.ui.lang);
+                self.dialog = Some(Dialog::Changes);
+                Task::none()
+            }
+            Action::Fetch => self.fetch_changes(),
+            Action::Fetched(newer) => {
+                self.news.newer = newer.map_or(Newer::Silence, Newer::Known);
+                Task::none()
+            }
+        }
+    }
+
+    /// Asks the project what is new in the newest version, and in those before it.
+    fn fetch_changes(&mut self) -> Task<Message> {
+        let (Some(news), Some(own)) = (self.news(), Version::own()) else {
+            return Task::none();
+        };
+        if matches!(self.news.newer, Newer::Asking) {
+            return Task::none();
+        }
+        self.news.newer = Newer::Asking;
+        let is_arabic = self.ui.lang == Lang::Ar;
+        let (tell, told) = oneshot::channel();
+        std::thread::spawn(move || {
+            let text = releases::changes(news.version, is_arabic);
+            if let Err(error) = &text {
+                tracing::debug!(%error, "nobody knows what is new");
+            }
+            let newer = text.map(|text| {
+                let mut releases = changes::read(&text);
+                releases.retain(|release| release.version > own);
+                releases
+            });
+            // The user may have left in the meantime.
+            let _ = tell.send(newer.ok().filter(|releases| !releases.is_empty()));
+        });
+        Task::perform(told, |newer| {
+            Message::News(Action::Fetched(newer.ok().flatten()))
+        })
     }
 
     /// Who has which version.
@@ -114,9 +207,15 @@ impl App {
     pub(super) fn ask_for_release(&mut self) -> Task<Message> {
         self.news.round += 1;
         self.news.answer = Answer::None;
+        self.news.is_asking = false;
         if !self.settings.versions.online {
             return Task::none();
         }
+        self.ask_project()
+    }
+
+    fn ask_project(&mut self) -> Task<Message> {
+        self.news.is_asking = true;
         let round = self.news.round;
         let (tell, told) = oneshot::channel();
         // Nobody waits for this one when LANlah quits.
@@ -139,11 +238,31 @@ impl App {
             return Task::none();
         }
         let pause = if version.is_some() { PAUSE } else { RETRY };
+        self.news.is_asking = false;
         self.news.answer = version.map_or(Answer::Silence, Answer::Newest);
-        let again = Task::perform(tokio::time::sleep(pause), move |()| {
-            Message::AskForRelease(round)
+        let again = self.settings.versions.online.then(|| {
+            Task::perform(tokio::time::sleep(pause), move |()| {
+                Message::AskForRelease(round)
+            })
         });
-        Task::batch([self.tell_news(), again])
+        // Whoever may ask for one thing may ask for the other as well.
+        let is_newer = self.news().is_some_and(|news| news.owner.is_none());
+        let changes = is_newer.then(|| self.fetch_changes());
+        Task::batch([self.tell_news()].into_iter().chain(again).chain(changes))
+    }
+
+    /// Lets the project say something, for tests.
+    #[cfg(feature = "remote")]
+    pub(super) fn imagine_release(&mut self, file: &std::path::Path) -> Task<Message> {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let newer = changes::read(&text);
+        let Some(newest) = newer.first() else {
+            tracing::error!("there is no version in this file");
+            return Task::none();
+        };
+        self.news.answer = Answer::Newest(newest.version);
+        self.news.newer = Newer::Known(newer);
+        self.tell_news()
     }
 
     /// It is time for the next question, unless somebody has asked already.

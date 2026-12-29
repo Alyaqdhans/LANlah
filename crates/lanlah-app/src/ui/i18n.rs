@@ -388,6 +388,8 @@ phrases! {
     /// Sidebar
     Search: "Search", "بحث";
     Nearby: "Nearby", "بالقرب منك";
+    ListGroups: "Groups", "المجموعات";
+    ListPeople: "People", "الأشخاص";
     NewGroup: "New group", "مجموعة جديدة";
     AddByAddress: "Add by address", "إضافة بالعنوان";
     Settings: "Settings", "الإعدادات";
@@ -436,6 +438,8 @@ phrases! {
     SaveAs: "Save as…", "حفظ باسم…";
     RemoveFile: "Delete from the disk", "حذفه من القرص";
     Pause: "Pause", "إيقاف مؤقت";
+    PauseKeeps: "Pause, and keep what has arrived", "إيقاف مؤقت مع الاحتفاظ بما وصل";
+    CancelDeletes: "Cancel, and delete what has arrived", "إلغاء وحذف ما وصل";
     GoOn: "Resume", "متابعة";
     LookInside: "Look inside", "تصفح المحتوى";
     PickMore: "Choose more", "اختيار المزيد";
@@ -549,18 +553,23 @@ phrases! {
     Call: "Call", "اتصال";
     TalkWithGroup: "Talk with the group", "تحدث مع المجموعة";
     JoinVoice: "Join", "انضم";
+    JoinAndWatch: "Join and watch", "انضم وشاهد";
     Calling: "Calling…", "جارٍ الاتصال…";
     IsCalling: "is calling you", "يتصل بك";
     AnswerCall: "Answer", "أجب";
     DeclineCall: "Decline", "رفض";
     HangUp: "Hang up", "إنهاء المكالمة";
     LeaveVoice: "Leave the call", "مغادرة المكالمة";
-    MicrophoneOff: "Mute your microphone", "كتم الميكروفون";
-    MicrophoneOn: "Unmute your microphone", "تشغيل الميكروفون";
-    RemoveNoise: "Remove the noise around you", "إزالة الضجيج من حولك";
-    KeepNoise: "Let others hear the noise around you", "دع الآخرين يسمعون الضجيج من حولك";
-    HearNobody: "Stop hearing everyone", "إيقاف سماع الجميع";
-    HearEverybody: "Hear everyone again", "سماع الجميع من جديد";
+    MicrophoneIsOn: "Microphone is on", "الميكروفون يعمل";
+    MicrophoneIsOff: "Microphone is off", "الميكروفون مكتوم";
+    SoundIsOn: "Sound is on", "الصوت يعمل";
+    SoundIsOff: "Sound is off", "الصوت متوقف";
+    NoiseIsRemoved: "Noise removal is on", "إزالة الضجيج تعمل";
+    NoiseIsKept: "Noise removal is off", "إزالة الضجيج متوقفة";
+    ShowIsOn: "Screen sharing is on", "مشاركة الشاشة تعمل";
+    ShowIsOff: "Screen sharing is off", "مشاركة الشاشة متوقفة";
+    Sound: "Sound", "الصوت";
+    NoiseRemoval: "Noise removal", "إزالة الضجيج";
     LostTheLine: "Connection lost…", "انقطع الاتصال…";
     CallDeclined: "{a} can't talk right now", "لا يستطيع {a} التحدث الآن";
     NoAnswer: "{a} didn't answer", "لم يُجب {a}";
@@ -578,6 +587,7 @@ phrases! {
 
     /// Shows
     Watch: "Watch", "شاهد";
+    WatchOf: "Watch {a}'s screen", "شاهد شاشة {a}";
     StopWatching: "Stop watching", "إيقاف المشاهدة";
     WhatToShow: "What do you want to share?", "ماذا تريد أن تشارك؟";
     ShowSomething: "Share a screen or a window", "شارك شاشة أو نافذة";
@@ -1040,6 +1050,9 @@ phrases! {
     NoEffect: "None", "بلا مؤثر";
     SoundsTitle: "Sounds", "الأصوات";
     SoundsHint: "For calls, and when people join or leave", "للمكالمات، وعندما ينضم شخص أو يغادر";
+    ClicksTitle: "Sounds for buttons", "أصوات للأزرار";
+    ClicksHint: "When you switch your microphone, the sound, noise removal or screen sharing on or off",
+        "عند تشغيل الميكروفون أو الصوت أو إزالة الضجيج أو مشاركة الشاشة أو إيقافها";
     TakeKey: "Use {a}", "استخدام {a}";
     EvenVoice: "Even out your volume", "موازنة قوة صوتك";
     EvenVoiceHint: "Quiet words become louder and loud ones quieter.",
@@ -1189,7 +1202,17 @@ phrases! {
     NewVersions: "Updates", "التحديثات";
     VersionIsOut: "LANlah {a} is out", "صدر LANlah {a}";
     HasVersion: "{a} already has LANlah {b}", "لدى {a} الإصدار {b} من LANlah";
-    SeeNews: "See what's new", "اطّلع على الجديد";
+    CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";
+    CheckHint: "This asks GitHub. It sees your address, but nothing else about you.",
+        "يُسأل GitHub عن ذلك. يرى عنوانك، ولا يعرف عنك شيئًا آخر.";
+    CheckNow: "Check now", "ابحث الآن";
+    Looking: "Looking…", "جارٍ البحث…";
+    WhatsNew: "What's new", "ما الجديد";
+    OwnVersion: "Your version", "إصدارك";
+    NewerVersion: "New", "جديد";
+    ChangesOutside: "GitHub knows what's new in it.", "تجد الجديد فيه على GitHub.";
+    FetchChanges: "Show it", "عرضه";
+    HasUpdated: "LANlah is now version {a}. See what's new", "صار LANlah بالإصدار {a}. اطّلع على الجديد";
     VersionsNearby: "Tell me when someone has a newer version",
         "التنبيه عندما يكون لدى أحد إصدار أحدث";
     VersionsNearbyHint: "People nearby tell you which version they have anyway",
@@ -1198,8 +1221,8 @@ phrases! {
     VersionsOnlineHint: "Without this, LANlah doesn't contact anyone on the internet. GitHub sees your address, but nothing else about you.",
         "من دون هذا لا يتصل LANlah بأي جهة على الإنترنت. يرى GitHub عنوانك، ولا يعرف عنك شيئًا آخر.";
     IsNewest: "This is the latest version", "هذا أحدث إصدار";
-    GithubIsSilent: "GitHub can't be reached right now. LANlah tries again in an hour.",
-        "يتعذر الوصول إلى GitHub الآن. يحاول LANlah مجددًا بعد ساعة.";
+    GithubIsSilent: "GitHub can't be reached right now. Is there an internet connection?",
+        "يتعذر الوصول إلى GitHub الآن. هل أنت متصل بالإنترنت؟";
     SourceCode: "Source code", "الشيفرة المصدرية";
     Licenses: "Licences of everything included", "رخص كل ما بداخله";
     License: "Free software under the GNU GPL, version 3 or later", "برنامج حر برخصة GNU GPL، الإصدار 3 أو ما بعده";
@@ -1490,6 +1513,9 @@ counted! {
     Online:
         ["1 on the line", "{} on the line"],
         ["واحد على الخط", "اثنان على الخط", "{} على الخط", "{} على الخط", "{} على الخط"];
+    WatchScreens:
+        ["Watch 1 screen", "Watch {} screens"],
+        ["شاهد شاشة واحدة", "شاهد شاشتين", "شاهد {} شاشات", "شاهد {} شاشة", "شاهد {} شاشة"];
     Viewers:
         ["1 viewer", "{} viewers"],
         ["مشاهد واحد", "مشاهدان", "{} مشاهدين", "{} مشاهدًا", "{} مشاهد"];
@@ -1837,6 +1863,11 @@ pub(crate) fn full_day(lang: Lang, time: &ZonedDateTime) -> String {
     let name = weekday(lang, time.weekday());
     let date = write_date(dates(lang)[1], lang, time.date(), false);
     format!("{name}{} {date}", lang.comma())
+}
+
+/// A date with its year, such as that of a release.
+pub(crate) fn date(lang: Lang, date: jiff::civil::Date) -> String {
+    write_date(dates(lang)[1], lang, date, false)
 }
 
 /// The same for the middle of a sentence.

@@ -20,6 +20,7 @@ pub(crate) mod field;
 pub(crate) mod film;
 pub(crate) mod floating;
 pub(crate) mod flow;
+pub(crate) mod fold;
 pub(crate) mod fonts;
 pub(crate) mod format;
 pub(crate) mod gallery;
@@ -64,9 +65,11 @@ pub(crate) mod toggle;
 pub(crate) mod tongue;
 pub(crate) mod trace;
 pub(crate) mod track;
+pub(crate) mod turn;
 pub(crate) mod wire;
 
 use iced::alignment::Horizontal;
+use iced::keyboard::Key;
 use iced::widget::{Space, container};
 use iced::{Color, Fill, Padding};
 use jiff::ZonedDateTime;
@@ -82,6 +85,15 @@ use theme::{Colors, size};
 
 /// Anything that can be shown.
 pub(crate) type Element<'a, Message> = iced::Element<'a, Message, iced::Theme, Renderer>;
+
+/// The key somebody has pressed. On the number pad, that depends on Num Lock: `key` always says
+/// where the arrow on it leads, and only `modified` knows that it is a digit right now.
+pub(crate) const fn meant<'a>(key: &'a Key, modified: &'a Key) -> &'a Key {
+    match (key, modified) {
+        (Key::Named(_), Key::Character(_)) => modified,
+        _ => key,
+    }
+}
 
 /// How things are shown: in which language, direction and colours.
 #[derive(Clone, Debug)]

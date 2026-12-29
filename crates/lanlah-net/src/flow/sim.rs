@@ -68,6 +68,8 @@ pub(super) struct Line {
     pub(super) pause: Duration,
     /// Time between two deliveries, as mobile networks do it.
     pub(super) batch: Duration,
+    /// How much longer than others a single packet takes at most, for no reason.
+    pub(super) jitter: Duration,
 }
 
 impl Line {
@@ -81,6 +83,7 @@ impl Line {
             pauses: 0.0,
             pause: Duration::ZERO,
             batch: Duration::ZERO,
+            jitter: Duration::ZERO,
         }
     }
 }
@@ -715,6 +718,10 @@ impl Net {
             return None;
         }
         let mut arrival = wire.free + line.delay;
+        if !line.jitter.is_zero() {
+            // Most of them are quick.
+            arrival += line.jitter.mul_f64(self.random.share().powi(3));
+        }
         if !line.batch.is_zero() {
             let batches = (arrival - self.start)
                 .as_nanos()

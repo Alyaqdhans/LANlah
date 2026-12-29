@@ -130,6 +130,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | The text field grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
 | The button for the newest message comes down from the end of the line | that there's more further down |
 | The send button swells out of the line and sinks back | whether there's something to send |
+| A dot comes out of the line where the button was, waits a moment, and runs off to the others | that your message is on its way |
 | The conversation moves up | something new has arrived below |
 | Scrolling pushes the list, and its end gives a little | whether there's more |
 | The line swings like a string, as far as someone is loud | who's talking |

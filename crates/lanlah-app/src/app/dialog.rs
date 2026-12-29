@@ -89,6 +89,8 @@ pub(crate) enum Dialog {
     LetIn { request: Request, grants: Grants },
     /// Remove a plugin.
     RemovePlugin(PluginId),
+    /// Say what is new in every version.
+    Changes,
     /// Make sure.
     Confirm(Question),
 }
@@ -320,6 +322,7 @@ impl Dialog {
             | Self::AddPlugin { .. }
             | Self::LetIn { .. }
             | Self::RemovePlugin(_)
+            | Self::Changes
             | Self::Confirm(_) => None,
         }
     }
@@ -360,6 +363,7 @@ impl Dialog {
             | Self::AddPlugin { .. }
             | Self::LetIn { .. }
             | Self::RemovePlugin(_)
+            | Self::Changes
             | Self::Confirm(_) => true,
             Self::Show { .. } => false,
         }

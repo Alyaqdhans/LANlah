@@ -2,6 +2,7 @@
 //!
 //! As long as it is only on its way, the line is long and becomes solid as far as it has
 //! come. Once it is there, the line draws in until it is just as long as what stands on it.
+//! What can be done about it stands at the other end of the line, like everywhere.
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -19,6 +20,10 @@ const LONG: f32 = 340.0;
 const GAP: f32 = 4.0;
 /// What there is below something, whether or not it has a line.
 pub(crate) const UNDER: f32 = GAP + WIDTH;
+/// Room between something and what can be done about it.
+const APART: f32 = 18.0;
+/// If something would have less room than this next to that, it goes below the line.
+const LEAST: f32 = 140.0;
 
 /// How firmly something stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,7 +38,8 @@ pub(crate) enum Footing {
 
 /// Something on a line.
 pub(crate) struct Track<'a, Message> {
-    content: Element<'a, Message>,
+    /// What stands there, and perhaps what can be done about it.
+    parts: Vec<Element<'a, Message>>,
     footing: Footing,
     rtl: bool,
     /// Whether it stands at the side where reading ends.
@@ -52,7 +58,7 @@ impl<'a, Message> Track<'a, Message> {
         is_at_end: bool,
     ) -> Self {
         Self {
-            content: content.into(),
+            parts: vec![content.into()],
             footing,
             rtl: ui.rtl(),
             is_at_end,
@@ -68,11 +74,20 @@ impl<'a, Message> Track<'a, Message> {
         self
     }
 
+    /// Says what can be done about it. As long as there is something to do, there is a line, and
+    /// it is as long as it is going to be while something is on its way. So nothing jumps then.
+    pub(crate) fn ending(mut self, end: Option<Element<'a, Message>>) -> Self {
+        self.parts.extend(end);
+        self
+    }
+
     /// How long the line should be below something of this width, and how much of it is solid.
     fn target(&self, width: f32, room: f32) -> (f32, f32) {
+        let long = width.max(self.long).min(room);
         match self.footing {
+            Footing::Nowhere if self.parts.len() > 1 => (long, 0.0),
             Footing::Nowhere => (0.0, 0.0),
-            Footing::Partly(share) => (width.max(self.long).min(room), share.clamp(0.0, 1.0)),
+            Footing::Partly(share) => (long, share.clamp(0.0, 1.0)),
             Footing::Firm => (width, 1.0),
         }
     }
@@ -90,6 +105,8 @@ struct State {
     share: Spring,
     /// Whether it has ever been laid out.
     is_known: bool,
+    /// How much there is below the line.
+    below: f32,
     pace: Pace,
 }
 
@@ -103,16 +120,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
             length: Spring::at(0.0, GLIDE),
             share: Spring::at(0.0, GLIDE),
             is_known: false,
+            below: 0.0,
             pace: Pace::default(),
         })
     }
 
     fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
+        self.parts.iter().map(Tree::new).collect()
     }
 
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
+        tree.diff_children(&self.parts);
     }
 
     fn size(&self) -> Size<Length> {
@@ -120,10 +138,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
-        let content = self.content.as_widget_mut();
-        let node = content.layout(&mut tree.children[0], renderer, &limits.loose());
+        let limits = limits.loose();
+        let room = limits.max().width;
+        let mut parts = self.parts.iter_mut().zip(&mut tree.children);
+        let content = parts.next();
+        let end = parts.next().map(|(end, tree)| {
+            let end = end.as_widget_mut();
+            end.layout(tree, renderer, &limits)
+        });
+        let taken = end.as_ref().map_or(0.0, |end| end.size().width + APART);
+        let is_beside = end.is_none() || room - taken >= LEAST;
+        let taken = if is_beside { taken } else { 0.0 };
+        let left = limits.shrink(Size::new(taken, 0.0));
+        let node = content.map_or_else(Node::default, |(content, tree)| {
+            content.as_widget_mut().layout(tree, renderer, &left)
+        });
         let size = node.size();
-        let (length, share) = self.target(size.width, limits.max().width);
+        let (length, share) = self.target(size.width + taken, room);
         let state = tree.state.downcast_mut::<State>();
         if state.is_known {
             state.length.aim(length);
@@ -134,14 +165,33 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
             state.length.jump(length);
             state.share.jump(share);
         }
-        let width = size.width.max(length);
-        let x = if self.is_right() {
-            width - size.width
+        let end_size = end.as_ref().map_or(Size::ZERO, Node::size);
+        let width = (size.width + taken).max(length).max(end_size.width);
+        let height = if is_beside {
+            size.height.max(end_size.height)
         } else {
-            0.0
+            size.height
         };
-        let all = Size::new(width, size.height + UNDER);
-        Node::with_children(all, vec![node.move_to(Point::new(x, 0.0))])
+        state.below = if is_beside {
+            0.0
+        } else {
+            GAP + end_size.height
+        };
+        // One of them hangs from the right side, and the other one from the left.
+        let place = |size: Size, is_right: bool, y: f32| {
+            Point::new(if is_right { width - size.width } else { 0.0 }, y)
+        };
+        let is_right = self.is_right();
+        let first = place(size, is_right, (height - size.height) / 2.0);
+        let end_place = if is_beside {
+            place(end_size, !is_right, (height - end_size.height) / 2.0)
+        } else {
+            place(end_size, is_right, height + UNDER + GAP)
+        };
+        let all = Size::new(width, height + UNDER + state.below);
+        let nodes = [node.move_to(first)].into_iter();
+        let nodes = nodes.chain(end.map(|end| end.move_to(end_place)));
+        Node::with_children(all, nodes.collect())
     }
 
     fn operate(
@@ -151,8 +201,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        let content = self.content.as_widget_mut();
-        content.operate(&mut tree.children[0], layout.child(0), renderer, operation);
+        let parts = self.parts.iter_mut().zip(&mut tree.children);
+        for ((part, tree), layout) in parts.zip(layout.children()) {
+            part.as_widget_mut()
+                .operate(tree, layout, renderer, operation);
+        }
     }
 
     fn update(
@@ -166,16 +219,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.content.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout.child(0),
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            viewport,
-        );
+        let parts = self.parts.iter_mut().zip(&mut tree.children);
+        for ((part, tree), layout) in parts.zip(layout.children()) {
+            part.as_widget_mut().update(
+                tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+            );
+        }
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             let state = tree.state.downcast_mut::<State>();
             if state.length.is_moving() || state.share.is_moving() {
@@ -197,13 +246,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.content.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout.child(0),
-            cursor,
-            viewport,
-            renderer,
-        )
+        let parts = self.parts.iter().zip(&tree.children);
+        parts
+            .zip(layout.children())
+            .map(|((part, tree), layout)| {
+                part.as_widget()
+                    .mouse_interaction(tree, layout, cursor, viewport, renderer)
+            })
+            .max()
+            .unwrap_or_default()
     }
 
     fn draw(
@@ -225,7 +276,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
             } else {
                 bounds.x
             };
-            let y = bounds.y + bounds.height - WIDTH / 2.0;
+            let y = bounds.y + bounds.height - state.below - WIDTH / 2.0;
             let place = |x: f32| {
                 let x = if self.rtl { length - x } else { x };
                 Point::new(left + x, y)
@@ -246,15 +297,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
             line(0.0, length * share, width, self.line);
             pen.finish(renderer, *viewport);
         }
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout.child(0),
-            cursor,
-            viewport,
-        );
+        let parts = self.parts.iter().zip(&tree.children);
+        for ((part, tree), layout) in parts.zip(layout.children()) {
+            part.as_widget()
+                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
     }
 
     fn overlay<'b>(
@@ -265,9 +312,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Track<'_, Message> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.content.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout.child(0),
+        overlay::from_children(
+            &mut self.parts,
+            tree,
+            layout,
             renderer,
             viewport,
             translation,
