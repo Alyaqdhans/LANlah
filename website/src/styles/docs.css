@@ -64,11 +64,17 @@
     padding-inline-start: 1rem;
 }
 
+.groups li {
+    container-type: inline-size;
+}
+
 .groups li:last-child {
     padding-block-end: 0.75rem;
 }
 
 .groups a {
+    /* As large as it fits on one line. */
+    --large: clamp(0.8125rem, 100cqi / (var(--letters) * var(--wide)), 1.5rem);
     padding-block: 0.22rem;
     color: var(--muted);
     font-size: 0.9375rem;
@@ -77,7 +83,7 @@
 
 .groups [aria-current] {
     color: var(--ink);
-    font: 400 1.5rem/1.2 var(--display);
+    font: 400 var(--large) / 1.2 var(--display);
     padding-block: 0.3rem 0.15rem;
     margin-block-end: 0.9rem;
 }
@@ -95,7 +101,7 @@
     from {
         padding-block: 0.3rem 0.15rem;
         margin-block-end: 0.9rem;
-        font-size: 1.5rem;
+        font-size: var(--large);
         line-height: 1.2;
     }
 }

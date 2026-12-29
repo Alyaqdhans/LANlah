@@ -10,7 +10,13 @@
     padding-block: 0.4rem;
 }
 
+.parts li {
+    container-type: inline-size;
+}
+
 .parts .name {
+    /* As large as it fits on one line. */
+    --large: clamp(1.0625rem, 100cqi / (var(--letters) * var(--wide)), 1.75rem);
     display: block;
     font: 500 1.0625rem/1.25 var(--display);
     /* The larger it is, the more it matters right now. */
@@ -28,7 +34,7 @@
 }
 
 .parts [aria-current] .name {
-    font-size: 1.75rem;
+    font-size: var(--large);
     font-weight: 400;
 }
 
