@@ -34,3 +34,7 @@ icon = "list-checks"
 [[card]]
 name = "list"
 label = { en = "A list", ar = "قائمة" }
+
+[[picture]]
+file = "pictures/list.png"
+about = { en = "Somebody has the bread already, and somebody else wants a melon", ar = "أحضر أحدهم الخبز، وآخر يريد بطيخًا" }

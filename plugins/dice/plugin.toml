@@ -34,3 +34,7 @@ icon = "dices"
 [[card]]
 name = "roll"
 label = { en = "A roll", ar = "رمية" }
+
+[[picture]]
+file = "pictures/roll.png"
+about = { en = "Others have rolled along", ar = "رمى الآخرون أيضًا" }

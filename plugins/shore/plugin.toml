@@ -22,3 +22,11 @@ file = "looks/sea.toml"
 name = "drops"
 label = { en = "Drops", ar = "قطرات" }
 file = "sounds/drops"
+
+[[picture]]
+file = "pictures/sand.png"
+about = { en = "Sand, by day", ar = "رمل، نهارًا" }
+
+[[picture]]
+file = "pictures/sea.png"
+about = { en = "Sea, by night", ar = "بحر، ليلًا" }

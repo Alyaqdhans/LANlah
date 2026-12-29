@@ -30,3 +30,7 @@ icon = "alarm-clock"
 name = "list"
 label = { en = "Reminders", ar = "التذكيرات" }
 icon = "alarm-clock"
+
+[[picture]]
+file = "pictures/reminders.png"
+about = { en = "What it will remind you of", ar = "ما ستذكّرك به" }

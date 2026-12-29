@@ -34,3 +34,7 @@ label = { en = "Old radio", ar = "مذياع قديم" }
 [[effect]]
 name = "hall"
 label = { en = "Large hall", ar = "قاعة كبيرة" }
+
+[[picture]]
+file = "pictures/effects.png"
+about = { en = "Choose one, and try it with your microphone", ar = "اختر واحدًا وجرّبه بالميكروفون" }

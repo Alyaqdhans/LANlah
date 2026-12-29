@@ -584,11 +584,11 @@ def inside(walk):
     walk.wait()
 
 
-def pack(lanlah, folder):
+def pack(lanlah, folder, names=("shore", "dice")):
     """Packs some of the plugins next to this folder. Without the target for them nobody can build
     those that have code, and then the walk does without them."""
     packed = {}
-    for name in "shore", "dice":
+    for name in names:
         target = folder / f"{name}.lanlah"
         command = [lanlah, "plugin", "pack", OWN.parents[1] / "plugins" / name, target]
         done = subprocess.run([*command, "--data", folder], capture_output=True, check=False)

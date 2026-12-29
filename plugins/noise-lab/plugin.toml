@@ -28,3 +28,7 @@ about = { en = "Small and very fast", ar = "صغيرة وسريعة جدًا" }
 name = "gentle"
 label = { en = "Gentle", ar = "لطيفة" }
 about = { en = "Leaves some of the room around you", ar = "تُبقي شيئًا من أجواء المكان من حولك" }
+
+[[picture]]
+file = "pictures/voice.png"
+about = { en = "Both stand next to what LANlah has already", ar = "تجدهما بجانب ما في LANlah أصلًا" }

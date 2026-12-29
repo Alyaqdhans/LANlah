@@ -173,6 +173,9 @@ struct Actor {
     missed: VecDeque<Event>,
     /// What holds in their groups.
     charters: HashMap<ConversationId, Arc<Charter>>,
+    /// What they have done with cards, by how often that was before. They hear of a card again
+    /// before their last step is there.
+    played: HashSet<(OpId, usize)>,
 }
 
 impl Actor {
@@ -251,6 +254,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             events,
             missed: VecDeque::new(),
             charters: HashMap::new(),
+            played: HashSet::new(),
         });
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -343,7 +347,7 @@ async fn perform(mut company: Vec<Actor>) {
                     } => {
                         agree(&company[index], index, &everybody, &added);
                         for entry in added.iter().chain(&changed) {
-                            play_along(&company[index], index, entry).await;
+                            play_along(&mut company[index], index, entry).await;
                         }
                         let wish = added.iter().find_map(|entry| wish(&everybody, entry));
                         turn += 1;
@@ -483,7 +487,7 @@ fn agree(actor: &Actor, index: usize, everybody: &HashSet<PeerId>, added: &[Entr
 
 /// Some of them do something with the card of a plugin. None of them has any plugins, so they
 /// only know by heart what `dice`, `four` and `list` understand.
-async fn play_along(actor: &Actor, index: usize, entry: &Entry) {
+async fn play_along(actor: &mut Actor, index: usize, entry: &Entry) {
     let Content::Message {
         card: Some(dealt), ..
     } = &entry.content
@@ -506,6 +510,9 @@ async fn play_along(actor: &Actor, index: usize, entry: &Entry) {
         ("list", 2, 0) => "+🍉".into(),
         _ => return,
     };
+    if !actor.played.insert((entry.id, own)) {
+        return;
+    }
     sleep(Duration::from_millis(500)).await;
     actor.engine.send(Command::Move {
         conversation: entry.conversation,

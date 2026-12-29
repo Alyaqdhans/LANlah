@@ -18,3 +18,7 @@ change-sent = { en = "To find your short words in what you write. It keeps nothi
 [page]
 name = "words"
 label = { en = "Your short words", ar = "كلماتك المختصرة" }
+
+[[picture]]
+file = "pictures/words.png"
+about = { en = "Your short words, and what becomes of them", ar = "كلماتك المختصرة وما تصير إليه" }

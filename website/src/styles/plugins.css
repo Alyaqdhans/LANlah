@@ -443,12 +443,12 @@ main > .kind {
 }
 
 @media (width >= 76rem) {
-    /* The first one is large, and what comes after it stands in pairs. */
-    .pictures:has(> :nth-child(3)) {
+    /* They hang in pairs, and if one is left over, the first one is large. */
+    .pictures:has(> :nth-child(2)) {
         grid-template-columns: 1fr 1fr;
     }
 
-    .pictures:has(> :nth-child(3)) > :first-child {
+    .pictures:has(> :nth-child(odd):last-child) > :first-child {
         grid-column: 1 / -1;
     }
 }

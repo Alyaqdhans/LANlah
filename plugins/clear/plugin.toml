@@ -28,3 +28,11 @@ display = [
     "fonts/AtkinsonHyperlegibleNext-SemiBold.ttf",
 ]
 code = ["fonts/AtkinsonHyperlegibleMono-Regular.ttf"]
+
+[[picture]]
+file = "pictures/day.png"
+about = { en = "By day", ar = "نهارًا" }
+
+[[picture]]
+file = "pictures/night.png"
+about = { en = "By night", ar = "ليلًا" }
