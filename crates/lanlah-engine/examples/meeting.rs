@@ -573,6 +573,13 @@ impl Participant {
             } else {
                 println!("file over");
             }
+            // A fast network may be done with it before anything is measured.
+            let grows = arrivals.windows(2).filter(|pair| pair[1].1 > pair[0].1);
+            let times: Vec<_> = grows.map(|pair| (pair[0], pair[1])).collect();
+            if let (Some((first, _)), Some((_, last))) = (times.first(), times.last()) {
+                let megabytes = (last.1 - first.1) as f64 * 1e-6;
+                println!("whole {megabytes:.0} megabytes in {:.2}", last.0 - first.0);
+            }
         }
         let others = |number: &&usize| **number != self.meeting.number;
         if self.spectators.len() < self.meeting.shows.iter().filter(others).count() {

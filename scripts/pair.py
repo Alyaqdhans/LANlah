@@ -1,6 +1,6 @@
 """Measures LANlah between two real computers.
 
-    cargo build --release -p lanlah-engine --example meeting
+    cargo build --profile fast -p lanlah-engine --example meeting
     python3 scripts/pair.py first       # on one computer
     python3 scripts/pair.py second      # on the other one, within the same two minutes
 
@@ -202,8 +202,10 @@ def compare(options):
                           f"{number_after(line, 'gap'):.0f} ms at most without a new one, "
                           f"{number_after(line, 'megabits'):.1f} Mbit/s, "
                           f"{size[1]} x {size[2]}, {form}")
-                elif line.startswith("file"):
-                    print(f"  file, received by the {name}: {line.removeprefix('file ')}")
+                elif line.startswith("whole"):
+                    size, took = number_after(line, "whole"), number_after(line, "in")
+                    print(f"  file, received by the {name}: {size:.0f} MB in {took:.1f} s, "
+                          f"{size * 8 / max(took, 0.01):.0f} Mbit/s")
         effort = ", ".join(f"{name} {side['effort'] * 100:.0f} %" for name, side in zip(names, both))
         print(f"  processor (100 % is one core): {effort}")
 
@@ -222,7 +224,7 @@ def main():
     parser.add_argument("--megabits", type=int, default=25, help="per second and screen, at most")
     parser.add_argument("--megabytes", type=int, default=800, help="size of the files")
     parser.add_argument("--program", type=Path,
-                        default=ROOT / f"target/release/examples/meeting{ENDING}")
+                        default=ROOT / f"target/fast/examples/meeting{ENDING}")
     parser.add_argument("--folder", type=Path, help="where files go in the meantime, 2 GB of them")
     parser.add_argument("--out", type=Path, help="where the result goes")
     options = parser.parse_args()
