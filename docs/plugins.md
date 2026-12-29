@@ -105,6 +105,7 @@ Everything that people read can be written in several languages, by their codes.
 | `name`, `about` | What people call it, and what it is good for, in one or two sentences |
 | `icon` | One of the icons of [Lucide](https://lucide.dev/icons/) by its name. LANlah has the 239 that are useful in a chat, and `lanlah plugin check` says whether yours is one of them |
 | `author`, `license`, `source` | Who has made it, the licence as [SPDX](https://spdx.org/licenses/) writes it, and where everybody can read the code |
+| `[[picture]]` | `file` and `about` of up to six pictures as PNG, JPEG, WebP or AVIF, for its page in [the public list](#share-it). The package does without them |
 | `memory` | How many MiB it may have, up to 512. Without it, 64 |
 | `[build]` | `run` makes the code, and `code` says where it is then. Without it, the code is `plugin.wasm` in the same folder |
 | `[needs]` | Everything that [the user has to allow](#what-the-user-has-to-allow), each with the reason. Nobody allows something without knowing why |

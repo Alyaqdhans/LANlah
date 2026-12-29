@@ -229,6 +229,12 @@ impl Package {
             let missing = |error| PackageError::Missing(code.clone(), error);
             files.insert(CODE.to_owned(), fs::read(&code).map_err(missing)?);
         }
+        // They stay out of it, but nobody should have to hear later that one is missing.
+        for picture in &manifest.picture {
+            let path = folder.join(&picture.file);
+            path.metadata()
+                .map_err(|error| PackageError::Missing(path, error))?;
+        }
         for name in FOLDERS {
             let inside = folder.join(name);
             if inside.is_dir() {

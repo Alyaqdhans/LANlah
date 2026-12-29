@@ -92,15 +92,35 @@ const { Content: Safety } = await render(entry);
             <p class="more">
                 <a href={address(language, 'make/your-first-plugin/')}>{t.make.how}</a>
             </p>
+            <form class="ask" action={`${LIST}/issues/new`}>
+                <input type="hidden" name="template" value="add.yml" />
+                <label for="source">{t.make.ask}</label>
+                <div class="field">
+                    <input
+                        id="source"
+                        name="source"
+                        type="url"
+                        required
+                        dir="ltr"
+                        placeholder="https://github.com/you/dice"
+                        autocomplete="off"
+                        spellcheck="false"
+                    />
+                    <button>
+                        {t.make.send}
+                        <Icon name="next" />
+                    </button>
+                </div>
+            </form>
         </section>
         <Ending language={language} />
     </main>
 
     <Fragment slot="foot">
         <Search language={language} only="plugin" label={t.search} />
-        <a class="block" href={`${LIST}/issues/new?template=add.yml`}>
+        <a class="block" href="#make">
             {t.make.add}
-            <Icon name="next" />
+            <Icon name="down" />
         </a>
     </Fragment>
 </Sheet>

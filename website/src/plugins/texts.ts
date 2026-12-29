@@ -21,7 +21,17 @@ interface Texts {
     groups: Record<Group, { name: string; hint: string }>;
     count: (count: number) => string;
     rating: { name: string; hint: string; headline: string };
-    make: { name: string; hint: string; headline: string; text: string[]; how: string; add: string };
+    make: {
+        name: string;
+        hint: string;
+        headline: string;
+        text: string[];
+        how: string;
+        add: string;
+        /** Above the field for the address of its source, and behind it. */
+        ask: string;
+        send: string;
+    };
     add: string;
     asks: string;
     /** Takes its place once LANlah has been called. */
@@ -35,7 +45,10 @@ interface Texts {
     /** The same for one that needs nothing, and what that means. */
     wantsNothing: { headline: string; text: string };
     needs: Record<string, string>;
+    /** Above the colours that it brings. */
+    colours: string;
     details: string;
+    versions: string;
     facts: Record<'version' | 'size' | 'license' | 'author' | 'since' | 'servers' | 'hash', string>;
     source: string;
     talk: string;
@@ -76,6 +89,8 @@ const en: Texts = {
         ],
         how: 'How to make one',
         add: 'Add yours',
+        ask: 'Where is the source of your plugin?',
+        send: 'Add it',
     },
     add: 'Add to LANlah',
     asks: 'LANlah asks you before it adds anything.',
@@ -104,7 +119,9 @@ const en: Texts = {
         'change-shown': 'Change how messages of others look to you',
         'own-voice': 'Work on your voice',
     },
+    colours: 'Its colours',
     details: 'Details',
+    versions: 'All versions',
     facts: {
         version: 'Version',
         size: 'Size',
@@ -156,6 +173,8 @@ const ar: Texts = {
         ],
         how: 'كيف تصنع إضافة',
         add: 'أضف إضافتك',
+        ask: 'أين شيفرة إضافتك؟',
+        send: 'أضفها',
     },
     add: 'أضفها إلى LANlah',
     asks: 'يسألك LANlah قبل أن يضيف أي شيء.',
@@ -184,7 +203,9 @@ const ar: Texts = {
         'change-shown': 'تغيير مظهر رسائل الآخرين لديك',
         'own-voice': 'معالجة صوتك',
     },
+    colours: 'ألوانها',
     details: 'التفاصيل',
+    versions: 'كل الإصدارات',
     facts: {
         version: 'الإصدار',
         size: 'الحجم',

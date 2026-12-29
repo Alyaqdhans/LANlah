@@ -355,3 +355,160 @@ main > .kind {
         grid-template-columns: 1fr;
     }
 }
+
+/* --- What it looks like ------------------------------------------------------------------- */
+
+.palettes {
+    padding-block-start: 3rem;
+}
+
+.palettes h2 {
+    max-width: none;
+    font-size: 1.75rem;
+}
+
+.palettes ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.75rem 2.5rem;
+    margin: 1.25rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.palette {
+    margin: 0;
+}
+
+/* The same window twice: people at the side, and one line that runs from there to where one writes. */
+.window {
+    display: flex;
+    width: min(22rem, 78vw);
+    height: 9rem;
+}
+
+.window > div {
+    position: relative;
+    flex: 1;
+    background: var(--sheet);
+    color: var(--ink);
+}
+
+.window > div::after {
+    content: '';
+    position: absolute;
+    inset-block: 2.6rem 1rem;
+    inset-inline: 2.9rem 0;
+    border: solid var(--line);
+    border-width: 0;
+    border-block-end-width: 3px;
+    border-inline-start-width: 3px;
+    border-end-start-radius: 12px;
+}
+
+.people {
+    position: absolute;
+    inset-block-start: 1rem;
+    inset-inline-start: 0.9rem;
+    width: 1.35rem;
+    height: 4px;
+    background: var(--ink);
+    box-shadow:
+        0 2.4rem 0 color-mix(in srgb, var(--ink) 55%, var(--sheet)),
+        0 3.5rem 0 color-mix(in srgb, var(--ink) 55%, var(--sheet)),
+        0 4.6rem 0 color-mix(in srgb, var(--ink) 55%, var(--sheet));
+}
+
+.sample {
+    position: absolute;
+    inset-block-start: 2.6rem;
+    inset-inline-start: 4.2rem;
+    font: 400 2.5rem/1.2 var(--display);
+}
+
+.palette figcaption {
+    padding-block-start: 0.6rem;
+    color: var(--ink);
+    font: 500 1rem/1.4 var(--display);
+}
+
+.pictures {
+    display: grid;
+    gap: 0 2.5rem;
+    max-width: 68rem;
+}
+
+.pictures .show {
+    width: 100%;
+}
+
+@media (width >= 76rem) {
+    /* The first one is large, and what comes after it stands in pairs. */
+    .pictures:has(> :nth-child(3)) {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .pictures:has(> :nth-child(3)) > :first-child {
+        grid-column: 1 / -1;
+    }
+}
+
+/* --- Adding one --------------------------------------------------------------------------- */
+
+.ask {
+    max-width: 38rem;
+    margin-block-start: 2.75rem;
+}
+
+.ask label {
+    font-weight: 500;
+}
+
+/* One writes on a line, as everywhere in LANlah. */
+.field {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    border-block-end: 2px solid var(--faint);
+    transition: border-color 120ms;
+}
+
+.field:focus-within {
+    border-color: var(--line);
+}
+
+.field input {
+    flex: 1;
+    min-width: 0;
+    height: 3rem;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink);
+    caret-color: var(--line);
+    font: 400 1.0625rem/1.4 var(--sans);
+    appearance: none;
+}
+
+[dir='rtl'] .field input {
+    text-align: right;
+}
+
+.field input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+
+.field button {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 3rem;
+    padding: 0;
+    font-weight: 500;
+}
+
+.field button:hover {
+    color: var(--line);
+}

@@ -12,5 +12,6 @@ export const POLICY = [
     'frame-src lanlah:',
     "object-src 'none'",
     "base-uri 'none'",
-    "form-action 'none'",
+    // A plugin is added with a form on GitHub, and this site only fills in the first line of it.
+    'form-action https://github.com',
 ].join('; ');

@@ -1,7 +1,7 @@
 //! What a plugin says about itself, in its `plugin.toml`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Component, Path};
 
 use lanlah_engine::settings::Chord;
 use lanlah_engine::wire::card::is_plugin_name;
@@ -21,6 +21,8 @@ const MAX_ABOUT: usize = 400;
 const USUAL_MEMORY: u32 = 64;
 /// The most that it can ask for.
 const MAX_MEMORY: u32 = 512;
+/// Most pictures of one plugin.
+const MAX_PICTURES: usize = 6;
 
 /// The same words in several languages. English has to be among them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +189,31 @@ pub struct Fonts {
     pub code: Vec<String>,
 }
 
+/// What a plugin looks like, for its page in the public list. The package does without it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Picture {
+    /// Where it is, seen from the folder of the plugin.
+    pub file: String,
+    /// What it shows, for whoever cannot see it.
+    pub about: Words,
+}
+
+impl Picture {
+    fn is_sound(&self) -> bool {
+        let path = Path::new(&self.file);
+        let is_known = path.extension().is_some_and(|ending| {
+            ["png", "jpg", "jpeg", "webp", "avif"]
+                .iter()
+                .any(|known| ending.eq_ignore_ascii_case(known))
+        });
+        is_known
+            && path
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+    }
+}
+
 /// How the code of a plugin is made. Only whoever writes it needs that.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -222,6 +249,9 @@ pub struct Manifest {
     /// Where its source is.
     #[serde(default)]
     pub source: Option<String>,
+    /// What it looks like.
+    #[serde(default)]
+    pub picture: Vec<Picture>,
     /// How its code is made, if it is not `plugin.wasm` in the same folder.
     #[serde(default)]
     pub build: Option<Build>,
@@ -396,6 +426,17 @@ impl Manifest {
             self.build.as_ref().is_none_or(is_near),
             "build.code: a path from the folder of the plugin",
         )?;
+        ensure(
+            self.picture.len() <= MAX_PICTURES,
+            "picture: at most 6 of them",
+        )?;
+        for picture in &self.picture {
+            ensure(
+                picture.is_sound(),
+                "picture.file: a PNG, JPEG, WebP or AVIF in the folder of the plugin",
+            )?;
+            picture.about.check("picture.about", MAX_ABOUT)?;
+        }
         for (need, why) in &self.needs {
             why.check(&format!("needs.{need}"), MAX_ABOUT)?;
         }
@@ -556,6 +597,21 @@ at = "message"
             ("[needs]", "colour = 1\n[needs]", "colour"),
             ("hears", "memory = 5000\nhears", "memory"),
             ("hears", "web = [\"example.org\"]\nhears", "web"),
+            (
+                "[needs]",
+                "[[picture]]\nfile = \"../dice.png\"\nabout = \"Dice\"\n[needs]",
+                "picture.file",
+            ),
+            (
+                "[needs]",
+                "[[picture]]\nfile = \"dice.exe\"\nabout = \"Dice\"\n[needs]",
+                "picture.file",
+            ),
+            (
+                "[needs]",
+                "[[picture]]\nfile = \"a/dice.png\"\nabout = \" \"\n[needs]",
+                "picture.about",
+            ),
         ] {
             let text = DICE.replacen(from, to, 1);
             let error = Manifest::read(&text).unwrap_err();

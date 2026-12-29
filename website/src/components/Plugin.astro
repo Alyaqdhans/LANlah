@@ -4,10 +4,11 @@ import Ending from './Ending.astro';
 import Icon from './Icon.astro';
 import Logo from './Logo.astro';
 import Mark from './Mark.astro';
+import Palette from './Palette.astro';
 import Points from './Points.astro';
 import Sheet from './Sheet.astro';
 import Stays from './Stays.astro';
-import { LIST, plugins, say, type Plugin } from '../plugins/list';
+import { LIST, nameOf, plugins, say, type Plugin } from '../plugins/list';
 import { texts } from '../plugins/texts';
 import { address, type Language } from '../words';
 import '../styles/plugins.css';
@@ -21,17 +22,15 @@ const { language, plugin } = Astro.props;
 const t = texts[language];
 const name = say(plugin.name, language);
 const about = say(plugin.about, language);
-const size =
-    plugin.size < 1e6
-        ? `${Math.max(Math.round(plugin.size / 1e3), 1)} KB`
-        : `${(plugin.size / 1e6).toFixed(1)} MB`;
-const since = new Date(plugin.added).toLocaleDateString(
-    language === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB',
-    {
+const { pictures = [], palettes = [], versions = [] } = plugin;
+const bytes = (size: number) =>
+    size < 1e6 ? `${Math.max(Math.round(size / 1e3), 1)} KB` : `${(size / 1e6).toFixed(1)} MB`;
+const size = bytes(plugin.size);
+const day = (time: number) =>
+    new Date(time).toLocaleDateString(language === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB', {
         dateStyle: 'long',
         timeZone: 'UTC',
-    },
-);
+    });
 // `web` is told together with the servers.
 const wants = plugin.needs.map((need) => ({
     text: t.needs[need] ?? need,
@@ -92,6 +91,42 @@ const wants = plugin.needs.map((need) => ({
                 </li>
             </ul>
         </section>
+
+        {palettes.length > 0 && (
+            <section class="palettes" aria-labelledby="colours">
+                <h2 id="colours">{t.colours}</h2>
+                <ul>
+                    {palettes.map((palette) => (
+                        <li>
+                            <Palette language={language} palette={palette} />
+                        </li>
+                    ))}
+                </ul>
+            </section>
+        )}
+
+        {pictures.length > 0 && (
+            <div class="pictures">
+                {pictures.map((picture, index) => (
+                    <figure class="show">
+                        <div class:list={['blind', { comes: index > 0 }]}>
+                            <img
+                                src={address('en', `plugins/${plugin.id}/${nameOf(picture)}`)}
+                                width={picture.width}
+                                height={picture.height}
+                                alt=""
+                                loading={index > 0 ? 'lazy' : 'eager'}
+                                decoding="async"
+                            />
+                            <span class="rod" />
+                        </div>
+                        <figcaption>
+                            <bdi>{say(picture.about, language)}</bdi>
+                        </figcaption>
+                    </figure>
+                ))}
+            </div>
+        )}
 
         <div class="weigh">
             <section id="safety">
@@ -154,7 +189,7 @@ const wants = plugin.needs.map((need) => ({
                         [t.facts.version, plugin.version],
                         [t.facts.size, size],
                         [t.facts.license, plugin.license],
-                        [t.facts.since, since],
+                        [t.facts.since, day(plugin.added)],
                         [t.facts.hash, plugin.hash],
                     ].map(([what, value]) => (
                         <div>
@@ -166,6 +201,24 @@ const wants = plugin.needs.map((need) => ({
                     ))}
                 </dl>
             </details>
+            {versions.length > 0 && (
+                <details class="others">
+                    <summary>{t.versions}</summary>
+                    <dl class="known">
+                        {versions.map((one) => (
+                            <div>
+                                <dt>{day(one.listed)}</dt>
+                                <dd>
+                                    <a href={one.file}>
+                                        <bdi>{one.version}</bdi>
+                                    </a>{' '}
+                                    <bdi>{bytes(one.size)}</bdi>
+                                </dd>
+                            </div>
+                        ))}
+                    </dl>
+                </details>
+            )}
         </section>
         <Ending language={language} />
     </main>

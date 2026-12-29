@@ -1,0 +1,27 @@
+---
+/** Colours as a small window of LANlah, half by day and half by night. */
+import { say, type Palette } from '../plugins/list';
+import type { Language } from '../words';
+
+interface Props {
+    language: Language;
+    palette: Palette;
+}
+
+const { language, palette } = Astro.props;
+const halves = [palette.light, palette.dark];
+---
+
+<figure class="palette">
+    <div class="window" aria-hidden="true">
+        {halves.map(([sheet, ink, line]) => (
+            <div style={`--sheet: ${sheet}; --ink: ${ink}; --line: ${line}`}>
+                <span class="people" />
+                <span class="sample">{language === 'ar' ? 'خط' : 'Aa'}</span>
+            </div>
+        ))}
+    </div>
+    <figcaption>
+        <bdi>{say(palette.label, language)}</bdi>
+    </figcaption>
+</figure>
