@@ -879,7 +879,8 @@ impl Actor {
                 }
             }
             Report::Receiving(hash, stock) => {
-                if let Some(mut holding) = self.store.holding(hash)?
+                if !self.depot.is_dropped(hash)
+                    && let Some(mut holding) = self.store.holding(hash)?
                     && !holding.is_complete()
                     && let Ok(path) = text_of(&stock.root())
                 {
@@ -889,6 +890,9 @@ impl Actor {
                 }
                 self.depot.receiving(hash, stock);
             }
+            // It is about something that was removed. The user may want it again since then, and
+            // that begins somewhere else.
+            Report::Bookmark(hash, _) if self.depot.is_dropped(hash) => {}
             Report::Bookmark(hash, bookmark) => self.write_bookmark(hash, bookmark)?,
             Report::Lost(hash, peer, news) => self.depot.doubt_source(hash, peer, news),
             Report::Ended(hash, end) => self.finish(hash, end)?,

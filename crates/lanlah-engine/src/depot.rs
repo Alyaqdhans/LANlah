@@ -767,6 +767,12 @@ impl Depot {
         self.running.contains_key(&hash)
     }
 
+    /// Whether nobody wants any more what is still on its way.
+    pub(crate) fn is_dropped(&self, hash: BlobHash) -> bool {
+        let running = self.running.get(&hash);
+        running.is_some_and(|running| running.is_dropped)
+    }
+
     fn stop(&mut self, hash: BlobHash, is_dropped: bool) {
         self.order(hash, Order::Stop(is_dropped));
         if let Some(running) = self.running.get_mut(&hash) {

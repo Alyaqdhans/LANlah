@@ -237,6 +237,9 @@ impl Stock {
         bookmark: &Bookmark,
         choice: Option<&PartSet>,
     ) -> Result<Self, StockError> {
+        if let Some(folder) = root.parent() {
+            fs::create_dir_all(folder)?;
+        }
         let stock = Self::recall(listing, root, is_folder, bookmark, choice);
         stock.let_go();
         stock.lay_out()?;
