@@ -34,7 +34,7 @@ mod upload;
 
 pub use conductor::{Ear, Hearing, LOOK, STEPS, conduct};
 pub use courier::{Backlog, Parcel};
-pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Turn};
+pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Passing, Turn};
 pub use crew::{Deal, Reach, Stuck};
 pub use director::{Cut, Director, LAYERS, Part, Seat};
 pub(crate) use meter::Meter;
@@ -82,5 +82,18 @@ pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {
         .send_window(16 * 1024 * 1024)
         .datagram_receive_buffer_size(Some(256 * 1024))
         .datagram_send_buffer_size(VOICES);
+    transport
+}
+
+/// The same for a connection that leads through somebody else. Its packets are as large as they
+/// can be everywhere, and small ones overtake large ones on the way, which does not mean that
+/// those are lost.
+pub(crate) fn detour(gauge: &Arc<Gauge>) -> TransportConfig {
+    let mut transport = transport(gauge);
+    transport
+        .packet_threshold(200)
+        .time_threshold(2.0)
+        .mtu_discovery_config(None)
+        .initial_rtt(2 * UNKNOWN_TRIP);
     transport
 }

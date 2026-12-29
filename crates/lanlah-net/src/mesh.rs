@@ -10,17 +10,21 @@ use std::time::Duration;
 use lanlah_wire::id::PeerId;
 use lanlah_wire::identity::Identity;
 use quinn::TokioRuntime;
-use quinn::{ClientConfig, Connection, Endpoint, EndpointConfig, RecvStream, ServerConfig};
+use quinn::{
+    ClientConfig, Connection, Endpoint, EndpointConfig, RecvStream, ServerConfig, TransportConfig,
+};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
+use crate::detour::{Detours, Tunnel, is_detour};
 use crate::discovery::{Discovery, Report};
 use crate::flow::{self, Gauge};
 use crate::line::Line;
 use crate::link::{self, Closing, Farewell, Link};
 use crate::networks::{self, Network, NetworkKind};
+use crate::record::Record;
 use crate::{Config, Event, NetError, tls};
 
 /// How many ports after the configured one are tried.
@@ -53,6 +57,12 @@ const HANDSHAKES: usize = 64;
 /// What the actor reacts to besides discovery.
 enum Input {
     Learn(PeerId, SocketAddr),
+    /// Somebody can be reached through somebody else, or not any more.
+    Detour {
+        peer: PeerId,
+        through: PeerId,
+        is_open: bool,
+    },
     Configure(Box<Config>),
     Met {
         connection: Connection,
@@ -74,6 +84,7 @@ pub struct Mesh {
     inputs: mpsc::UnboundedSender<Input>,
     port: u16,
     line: Arc<Line>,
+    detours: Arc<Detours>,
 }
 
 impl Mesh {
@@ -98,6 +109,13 @@ impl Mesh {
             Arc::new(TokioRuntime),
         )?;
         let port = endpoint.local_addr()?.port();
+        let detours = Arc::<Detours>::default();
+        let tunnel = Endpoint::new_with_abstract_socket(
+            EndpointConfig::default(),
+            Some(server.clone()),
+            Arc::new(Tunnel(Arc::clone(&detours))),
+            Arc::new(TokioRuntime),
+        )?;
         tracing::info!(port, me = %identity.peer(), "listening for connections");
 
         let (inputs, queue) = mpsc::unbounded_channel();
@@ -110,11 +128,18 @@ impl Mesh {
             config.subscribe(),
             reports,
         ));
-        tokio::spawn(accept(endpoint.clone(), server, inputs.clone()));
+        tokio::spawn(accept(
+            endpoint.clone(),
+            server.clone(),
+            inputs.clone(),
+            flow::transport,
+        ));
+        tokio::spawn(accept(tunnel.clone(), server, inputs.clone(), flow::detour));
         let line = Arc::default();
         let actor = Actor {
             me: identity.peer(),
             endpoint,
+            tunnel,
             client,
             config,
             attached: Vec::new(),
@@ -122,9 +147,16 @@ impl Mesh {
             events,
             inputs: inputs.downgrade(),
             line: Arc::clone(&line),
+            detours: Arc::clone(&detours),
         };
         tokio::spawn(actor.run(queue, sightings));
-        Ok((Self { inputs, port, line }, receiver))
+        let mesh = Self {
+            inputs,
+            port,
+            line,
+            detours,
+        };
+        Ok((mesh, receiver))
     }
 
     /// The port that accepts connections.
@@ -148,6 +180,34 @@ impl Mesh {
     /// Passes on where somebody may be reached.
     pub fn learn(&self, peer: PeerId, address: SocketAddr) {
         self.input(Input::Learn(peer, address));
+    }
+
+    /// Passes on that somebody can be reached `through` somebody else who is connected directly,
+    /// or that this has come to an end.
+    pub fn detour(&self, peer: PeerId, through: PeerId, is_open: bool) {
+        self.input(Input::Detour {
+            peer,
+            through,
+            is_open,
+        });
+    }
+
+    /// Hands on everything between two people who are connected directly to this user, but not to
+    /// each other. Nobody can read it here. Returns what has passed lately: up is what goes to the
+    /// one with the higher identity.
+    #[must_use]
+    pub fn bridge(&self, a: PeerId, b: PeerId) -> Arc<Record> {
+        self.detours.bridge(a, b)
+    }
+
+    /// Does not hand anything on between two people any more.
+    pub fn unbridge(&self, a: PeerId, b: PeerId) {
+        self.detours.unbridge(a, b);
+    }
+
+    /// Hands on no more than so many bytes per second for others.
+    pub fn set_bridge_limit(&self, limit: Option<f64>) {
+        self.detours.limit.set_limit(limit);
     }
 
     /// Says goodbye to everybody and closes the network port.
@@ -220,7 +280,12 @@ fn bind_v4(port: u16) -> io::Result<Socket> {
 }
 
 /// Completes the handshakes of people who dial us.
-async fn accept(endpoint: Endpoint, server: ServerConfig, inputs: mpsc::UnboundedSender<Input>) {
+async fn accept(
+    endpoint: Endpoint,
+    server: ServerConfig,
+    inputs: mpsc::UnboundedSender<Input>,
+    transport: fn(&Arc<Gauge>) -> TransportConfig,
+) {
     let slots = Arc::new(Semaphore::new(HANDSHAKES));
     while let Some(incoming) = endpoint.accept().await {
         let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
@@ -230,7 +295,7 @@ async fn accept(endpoint: Endpoint, server: ServerConfig, inputs: mpsc::Unbounde
         let inputs = inputs.clone();
         let gauge = Arc::default();
         let mut server = server.clone();
-        server.transport_config(Arc::new(flow::transport(&gauge)));
+        server.transport_config(Arc::new(transport(&gauge)));
         tokio::spawn(async move {
             let _slot = slot;
             let handshake = async {
@@ -256,16 +321,21 @@ async fn accept(endpoint: Endpoint, server: ServerConfig, inputs: mpsc::Unbounde
 /// Tries all addresses, the most promising first, and returns the first
 /// connection that is made.
 async fn dial(
-    endpoint: Endpoint,
+    (endpoint, tunnel): (Endpoint, Endpoint),
     client: ClientConfig,
     peer: PeerId,
     addresses: Vec<SocketAddr>,
 ) -> Option<(Connection, Arc<Gauge>)> {
     let mut attempts = JoinSet::new();
     for (position, address) in addresses.into_iter().enumerate() {
-        let (endpoint, mut client) = (endpoint.clone(), client.clone());
+        let mut client = client.clone();
         let gauge = Arc::default();
-        client.transport_config(Arc::new(flow::transport(&gauge)));
+        let (endpoint, transport) = if is_detour(&address) {
+            (tunnel.clone(), flow::detour(&gauge))
+        } else {
+            (endpoint.clone(), flow::transport(&gauge))
+        };
+        client.transport_config(Arc::new(transport));
         attempts.spawn(async move {
             tokio::time::sleep(STAGGER * position as u32).await;
             let connecting = endpoint
@@ -333,21 +403,44 @@ impl Route {
             seen,
         });
         self.candidates.sort_by_key(|c| (c.kind, Reverse(c.seen)));
-        self.candidates.truncate(CANDIDATES);
+        let mut count = 0;
+        self.candidates.retain(|candidate| {
+            // Ways through somebody else last until somebody ends them.
+            count += usize::from(candidate.kind != NetworkKind::Detour);
+            candidate.kind == NetworkKind::Detour || count <= CANDIDATES
+        });
+    }
+
+    /// Whether there is a connection that leads through nobody else.
+    fn is_direct(&self) -> bool {
+        self.link
+            .as_ref()
+            .is_some_and(|link| link.through().is_none())
+    }
+
+    /// Where to try now. Whoever is reached through somebody else may be found directly.
+    fn addresses(&self) -> Vec<SocketAddr> {
+        let candidates = self.candidates.iter().map(|candidate| candidate.address);
+        let has_link = self.link.is_some();
+        candidates
+            .filter(|address| !has_link || !is_detour(address))
+            .collect()
     }
 
     /// When this route needs attention.
     fn wake(&self) -> Option<Instant> {
-        match (&self.link, self.dialing) {
-            (Some(_), _) | (None, true) => self.grace,
-            (None, false) => self.due.into_iter().chain(self.grace).min(),
+        if self.dialing || self.is_direct() {
+            return self.grace;
         }
+        self.due.into_iter().chain(self.grace).min()
     }
 }
 
 struct Actor {
     me: PeerId,
     endpoint: Endpoint,
+    /// The same for everybody who is reached through somebody else.
+    tunnel: Endpoint,
     client: ClientConfig,
     config: watch::Sender<Arc<Config>>,
     attached: Vec<Network>,
@@ -355,6 +448,7 @@ struct Actor {
     events: mpsc::Sender<Event>,
     inputs: mpsc::WeakUnboundedSender<Input>,
     line: Arc<Line>,
+    detours: Arc<Detours>,
 }
 
 impl Actor {
@@ -391,7 +485,18 @@ impl Actor {
 
     async fn handle(&mut self, input: Input) {
         match input {
+            // Others cannot know what an address means that only exists here.
+            Input::Learn(_, address) if is_detour(&address) => {}
             Input::Learn(peer, address) => self.learn(peer, address, false),
+            Input::Detour {
+                peer,
+                through,
+                is_open: true,
+            } => {
+                let address = self.detours.find(peer, through);
+                self.learn(peer, address, false);
+            }
+            Input::Detour { peer, through, .. } => self.end_detour(peer, through).await,
             Input::Configure(config) => self.configure(*config).await,
             Input::Met {
                 connection,
@@ -404,7 +509,9 @@ impl Actor {
                     route.failures = route.failures.saturating_add(1);
                     let pause = Duration::from_secs(1 << route.failures.min(6)).min(MAX_BACKOFF);
                     route.due = Some(Instant::now() + pause);
-                    route.candidates.retain(|c| c.seen.elapsed() < STALE);
+                    let lasts = |c: &Candidate| c.kind == NetworkKind::Detour;
+                    let is_fresh = |c: &Candidate| c.seen.elapsed() < STALE;
+                    route.candidates.retain(|c| lasts(c) || is_fresh(c));
                 }
             }
             Input::Lost(peer, id, farewell) => self.lose(peer, id, farewell).await,
@@ -452,7 +559,7 @@ impl Actor {
         {
             return;
         }
-        let kind = networks::kind_towards(&self.attached, address.ip());
+        let kind = self.kind_towards(address);
         let route = self.routes.entry(peer).or_insert_with(Route::new);
         let known = route.candidates.iter().any(|c| c.address == address);
         route.learn(address, kind);
@@ -484,17 +591,18 @@ impl Actor {
                 }
             }
             let due = route.due.is_some_and(|due| due <= now);
-            if !due || route.dialing || route.link.is_some() {
+            if !due || route.dialing || route.is_direct() {
                 continue;
             }
-            if route.candidates.is_empty() {
+            let addresses = route.addresses();
+            if addresses.is_empty() {
                 route.due = None;
                 continue;
             }
             route.dialing = true;
             route.last_attempt = Some(now);
-            let addresses = route.candidates.iter().map(|c| c.address).collect();
-            let attempt = dial(self.endpoint.clone(), self.client.clone(), peer, addresses);
+            let endpoints = (self.endpoint.clone(), self.tunnel.clone());
+            let attempt = dial(endpoints, self.client.clone(), peer, addresses);
             let inputs = self.inputs.clone();
             tokio::spawn(async move {
                 let input = attempt
@@ -539,11 +647,18 @@ impl Actor {
             connection.close(Closing::Refused.code(), b"");
             return;
         }
+        let is_detour = is_detour(&address);
         if let Some(existing) = &route.link {
+            // Nobody needs a way through somebody else next to a direct one.
+            if is_detour && existing.through().is_none() {
+                connection.close(Closing::Duplicate.code(), b"");
+                return;
+            }
             // Nobody dials while connected, so a newer connection normally means
             // that the other side lost the older one. The exception is both sides
             // dialing at once, where both keep the one made by the lower id.
-            let crossed = existing.dialed() != dialed && existing.age() < SIMULTANEOUS;
+            let is_alike = existing.through().is_some() == is_detour;
+            let crossed = is_alike && existing.dialed() != dialed && existing.age() < SIMULTANEOUS;
             let existing_is_preferred = existing.dialed() == (self.me < peer);
             if crossed && existing_is_preferred {
                 connection.close(Closing::Duplicate.code(), b"");
@@ -552,16 +667,24 @@ impl Actor {
             existing.close(Closing::Duplicate);
         }
 
-        let kind = networks::kind_towards(&self.attached, address.ip());
+        let kind = if is_detour {
+            NetworkKind::Detour
+        } else {
+            networks::kind_towards(&self.attached, address.ip())
+        };
         tracing::info!(?peer, %address, ?kind, dialed, "connected");
-        let shared = Arc::clone(&self.line);
+        let shared = (Arc::clone(&self.line), Arc::clone(&self.detours));
         let (link, queue) = Link::new(peer, connection, gauge, shared, kind, dialed);
         if dialed {
             route.learn(address, kind);
         }
+        if !is_detour {
+            self.detours.meet(&link);
+        }
         route.link = Some(link.clone());
         route.failures = 0;
-        route.due = None;
+        // Meanwhile, a direct way may be found.
+        route.due = is_detour.then(|| Instant::now() + MAX_BACKOFF);
         route.grace = None;
         self.emit(Event::Up(link.clone())).await;
 
@@ -583,6 +706,7 @@ impl Actor {
             return;
         }
         tracing::info!(?peer, ?farewell, "disconnected");
+        let was_direct = route.is_direct();
         route.link = None;
         let now = Instant::now();
         let head_start = if self.me < peer { GATHER } else { HEAD_START };
@@ -597,6 +721,43 @@ impl Actor {
         } else {
             self.emit(Event::Down { peer, farewell }).await;
         }
+        if was_direct {
+            self.detours.part(peer);
+            // Whoever was reached through them is gone as well.
+            let behind = self.routes.iter().filter_map(|(other, route)| {
+                let is_behind = |address| self.detours.through(address) == Some(peer);
+                let mut candidates = route.candidates.iter();
+                candidates.any(|c| is_behind(c.address)).then_some(*other)
+            });
+            for other in behind.collect::<Vec<_>>() {
+                Box::pin(self.end_detour(other, peer)).await;
+            }
+        }
+    }
+
+    /// Somebody cannot be reached through somebody else any more.
+    async fn end_detour(&mut self, peer: PeerId, through: PeerId) {
+        let address = self.detours.find(peer, through);
+        self.detours.forget(peer, through);
+        let Some(route) = self.routes.get_mut(&peer) else {
+            return;
+        };
+        route
+            .candidates
+            .retain(|candidate| candidate.address != address);
+        let link = route.link.clone();
+        if let Some(link) = link.filter(|link| link.through() == Some(through)) {
+            link.close(Closing::Abandoned);
+            self.lose(peer, link.id(), Farewell::Broken).await;
+        }
+    }
+
+    fn kind_towards(&self, address: SocketAddr) -> NetworkKind {
+        if is_detour(&address) {
+            NetworkKind::Detour
+        } else {
+            networks::kind_towards(&self.attached, address.ip())
+        }
     }
 
     async fn quit(&mut self) {
@@ -605,6 +766,9 @@ impl Actor {
                 link.close(Closing::Leaving);
             }
         }
+        // First whoever hears it through somebody else.
+        self.tunnel.close(Closing::Leaving.code(), b"");
+        drop(tokio::time::timeout(Duration::from_millis(300), self.tunnel.wait_idle()).await);
         self.endpoint.close(Closing::Leaving.code(), b"");
         let goodbye = self.endpoint.wait_idle();
         drop(tokio::time::timeout(Duration::from_millis(500), goodbye).await);

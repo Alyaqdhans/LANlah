@@ -318,6 +318,26 @@ pub struct Way {
     pub age: u16,
 }
 
+/// What is said about a way to somebody that leads through the sender or the receiver, because
+/// two people cannot connect to each other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bridge {
+    /// The sender is connected to both and could hand everything on. Only the one with the lower
+    /// identity hears that, and chooses if there are several.
+    Possible {
+        /// Whether their user has agreed to that already. Otherwise, they are asked.
+        is_agreed: bool,
+    },
+    /// The receiver should do that.
+    Wanted,
+    /// The receiver does not have to do that any more.
+    Unwanted,
+    /// The sender hands everything on from now on. Both hear that.
+    Open,
+    /// The sender does not, or not any more.
+    Closed,
+}
+
 /// A control message. New variants are only ever added at the end; peers skip
 /// variants they do not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -485,6 +505,12 @@ pub enum Control {
     Known(Vec<(PeerId, Timestamp)>),
     /// What some of these people call themselves. Since 1.0.0.
     Names(Vec<Nameplate>),
+    /// Everybody from the groups that both sides are in to whom the sender has no connection of
+    /// their own and would like to have one. If two people who are connected to the receiver miss
+    /// each other, the receiver could hand everything on between them. Since 1.0.0.
+    Apart(Vec<PeerId>),
+    /// Something about such a way to this person. Since 1.0.0.
+    Bridge(PeerId, Bridge),
 }
 
 /// The largest list of plugins that anybody passes on, packed.

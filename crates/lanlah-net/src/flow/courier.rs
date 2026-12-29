@@ -15,6 +15,7 @@ use quinn::{Connection, SendStream, VarInt, WriteError};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{Gauge, Meter, Urgency};
+use crate::detour::Detours;
 use crate::line::Line;
 use crate::record::{self, Way};
 
@@ -34,6 +35,12 @@ const PRIORITY: i32 = 1_000_000_000;
 const EXACT: Duration = Duration::from_secs(2);
 /// When files go to several people over the same line, everybody has a turn of this length.
 const SHIFT: Duration = Duration::from_millis(20);
+/// For how long packets wait that are handed on. After that, their connection has sent them again.
+const LATE: Duration = Duration::from_millis(400);
+/// How many of them can wait.
+const MOST: usize = 512;
+/// Bytes of voices that can always wait for the connection.
+const ROOM_FOR_VOICES: usize = 6 * 1024;
 
 /// Something large.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +95,39 @@ pub(crate) enum Order {
     Trim(u64),
     /// Carry a piece of a file.
     Load(Turn, Load),
+    /// Hand on a packet of a connection that leads through this person or this computer.
+    Pass(Passing),
+}
+
+/// A packet of a connection between two people who have no network in common.
+#[derive(Debug)]
+pub(crate) struct Passing {
+    pub(crate) data: Bytes,
+    pub(crate) since: Instant,
+    /// Whether it is one of the user's own connections.
+    pub(crate) is_own: bool,
+}
+
+/// What can have its turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    Picture,
+    /// Packets of the user that this person hands on.
+    Own,
+    /// Packets of others that go to this person.
+    Other,
+    File,
+}
+
+/// Nothing can be handed on now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Hold {
+    /// When to try again.
+    pause: Duration,
+    /// Whether that is because others have the line, or because the user does not want to give
+    /// away more of it. Otherwise the connection does not take more, and news from the network can
+    /// change that.
+    is_limit: bool,
 }
 
 /// When it is the turn of a file: small ones go first, and among those that are alike, the
@@ -178,11 +218,17 @@ pub(crate) struct Courier {
     gauge: Arc<Gauge>,
     /// What all couriers share, unless the way is a short one.
     line: Arc<Line>,
+    detours: Arc<Detours>,
     is_local: bool,
     counter: Arc<Counter>,
     waiting: VecDeque<Shipment>,
     /// Pieces of files, at most one of each.
     loads: BTreeMap<Turn, Load>,
+    /// Packets that this person hands on for the user, and packets that others send them.
+    own: VecDeque<Passing>,
+    others: VecDeque<Passing>,
+    /// Whether a picture had the last turn.
+    was_picture: bool,
     /// Since when they have been waiting for their turn on the line, and since when they have it.
     since: Option<Instant>,
     begun: Option<Instant>,
@@ -200,10 +246,10 @@ fn label(text: &Bytes) -> Bytes {
 }
 
 impl Courier {
-    pub(crate) const fn new(
+    pub(crate) fn new(
         connection: Connection,
         gauge: Arc<Gauge>,
-        line: Arc<Line>,
+        (line, detours): (Arc<Line>, Arc<Detours>),
         is_local: bool,
         counter: Arc<Counter>,
     ) -> Self {
@@ -211,13 +257,30 @@ impl Courier {
             connection,
             gauge,
             line,
+            detours,
             is_local,
             counter,
             waiting: VecDeque::new(),
             loads: BTreeMap::new(),
+            own: VecDeque::new(),
+            others: VecDeque::new(),
+            was_picture: false,
             since: None,
             begun: None,
             number: 0,
+        }
+    }
+
+    /// Whose turn it is. What the user sends through this person is worth as much as pictures for
+    /// them, and what is handed on for others comes after both.
+    fn next(&self) -> Next {
+        let (has_pictures, has_own) = (!self.waiting.is_empty(), !self.own.is_empty());
+        match (has_pictures, has_own) {
+            (true, true) if self.was_picture => Next::Own,
+            (true, _) => Next::Picture,
+            (false, true) => Next::Own,
+            (false, false) if !self.others.is_empty() => Next::Other,
+            (false, false) => Next::File,
         }
     }
 
@@ -230,43 +293,48 @@ impl Courier {
             while let Ok(order) = orders.try_recv() {
                 self.take(order);
             }
-            if self.waiting.is_empty() && self.loads.is_empty() {
+            let mut next = self.next();
+            if next == Next::File && self.loads.is_empty() {
                 self.line.leave(who);
-                let order = tokio::select! {
-                    order = orders.recv() => order,
-                    () = tokio::time::sleep(EXACT), if exact.is_some() => {
-                        exact = None;
-                        continue;
-                    }
-                };
-                match order {
-                    Some(order) => self.take(order),
-                    None => return,
+                self.detours.limit.leave(who);
+                let pause = exact.is_some().then_some(EXACT);
+                if !self.rest(pause, false, &mut orders).await {
+                    return;
+                }
+                if self.next() == Next::File && self.loads.is_empty() {
+                    exact = None;
                 }
                 continue;
             }
             exact.get_or_insert_with(Precision::new);
+            let now = Instant::now();
+            if matches!(next, Next::Own | Next::Other) {
+                match self.pass_on(now, &mut meter, next == Next::Own) {
+                    Ok(()) => continue,
+                    // Others wait for their limit. A file does not have to.
+                    Err(hold) if hold.is_limit && !self.loads.is_empty() => next = Next::File,
+                    Err(Hold { pause, is_limit }) => {
+                        if !self.rest(Some(pause), !is_limit, &mut orders).await {
+                            return;
+                        }
+                        continue;
+                    }
+                }
+            }
             // What fits into a packet next to the numbers of the stream.
             let packet = self.connection.max_datagram_size().unwrap_or(1200) - NUMBERS;
-            let urgency = if self.waiting.is_empty() {
+            let urgency = if next == Next::File {
                 Urgency::Patient
             } else {
                 Urgency::Urgent
             };
-            let now = Instant::now();
             let packets = meter.packets(now, packet, urgency);
             if packets == 0 {
                 // The others do not have to wait for that.
                 self.line.leave(who);
                 let pause = meter.wait(packet, urgency);
-                let news = self.gauge.news();
-                tokio::select! {
-                    () = news => {}
-                    () = tokio::time::sleep(pause) => {}
-                    order = orders.recv() => match order {
-                        Some(order) => self.take(order),
-                        None => return,
-                    },
+                if !self.rest(Some(pause), true, &mut orders).await {
+                    return;
                 }
                 continue;
             }
@@ -278,19 +346,15 @@ impl Courier {
             let packets = match turn {
                 Ok(turn) => packets.min(turn),
                 Err(pause) => {
-                    let order = tokio::select! {
-                        () = tokio::time::sleep(pause) => continue,
-                        order = orders.recv() => order,
-                    };
-                    match order {
-                        Some(order) => self.take(order),
-                        None => return,
+                    if !self.rest(Some(pause), false, &mut orders).await {
+                        return;
                     }
                     continue;
                 }
             };
             let most = packets.saturating_mul(packet).min(PIECE);
             if urgency == Urgency::Urgent {
+                self.was_picture = true;
                 match self.hand_over(most).await {
                     Ok(size) => {
                         meter.spend(size, urgency);
@@ -319,9 +383,81 @@ impl Courier {
                 }
                 order = orders.recv() => order,
             };
-            match order {
-                Some(order) => self.take(order),
-                None => return,
+            let Some(order) = order else {
+                return;
+            };
+            self.take(order);
+        }
+    }
+
+    /// Waits for a while, or until there is something else to do. Without a pause, only that
+    /// counts. Returns `false` when nobody has orders any more.
+    async fn rest(
+        &mut self,
+        pause: Option<Duration>,
+        hears_news: bool,
+        orders: &mut mpsc::UnboundedReceiver<Order>,
+    ) -> bool {
+        let order = tokio::select! {
+            () = self.gauge.news(), if hears_news => return true,
+            () = tokio::time::sleep(pause.unwrap_or_default()), if pause.is_some() => return true,
+            order = orders.recv() => order,
+        };
+        let goes_on = order.is_some();
+        if let Some(order) = order {
+            self.take(order);
+        }
+        goes_on
+    }
+
+    /// Hands on as many packets as the network can take now, either those that the user sends
+    /// through this person or those of others.
+    fn pass_on(&mut self, now: Instant, meter: &mut Meter, is_own: bool) -> Result<(), Hold> {
+        let who = self.connection.stable_id();
+        let is_near = self.gauge.is_near(self.is_local);
+        self.was_picture = false;
+        loop {
+            let queue = if is_own {
+                &mut self.own
+            } else {
+                &mut self.others
+            };
+            let Some(passing) = queue.front() else {
+                return Ok(());
+            };
+            let (size, since) = (passing.data.len(), passing.since);
+            if meter.packets(now, size, Urgency::Urgent) == 0 {
+                self.line.leave(who);
+                let pause = meter.wait(size, Urgency::Urgent);
+                let is_limit = false;
+                return Err(Hold { pause, is_limit });
+            }
+            if !is_own {
+                // The user's own things go first, also those for other people.
+                let patient = Urgency::Patient;
+                let limit = self
+                    .detours
+                    .limit
+                    .turn(now, who, false, since, size, patient);
+                let line = self.line.turn(now, who, is_near, since, size, patient);
+                let is_limit = true;
+                let hold = |pause| Hold { pause, is_limit };
+                limit.and(line).map_err(hold)?;
+            }
+            // Voices that wait there would have to go to make room.
+            if self.connection.datagram_send_buffer_space() < size + ROOM_FOR_VOICES {
+                let (pause, is_limit) = (Duration::from_millis(1), false);
+                return Err(Hold { pause, is_limit });
+            }
+            let Some(passing) = queue.pop_front() else {
+                return Ok(());
+            };
+            // Like in any other network, it can get lost.
+            drop(self.connection.send_datagram(passing.data));
+            meter.spend(size, Urgency::Urgent);
+            if !is_own {
+                self.detours.limit.spend(false, size, 1);
+                self.line.spend(is_near, size, 1);
             }
         }
     }
@@ -350,6 +486,21 @@ impl Courier {
             }
             Order::Load(turn, load) => {
                 self.loads.insert(turn, load);
+                return;
+            }
+            Order::Pass(passing) => {
+                let queue = if passing.is_own {
+                    &mut self.own
+                } else {
+                    &mut self.others
+                };
+                let is_late = |waiting: &Passing| {
+                    passing.since.saturating_duration_since(waiting.since) > LATE
+                };
+                while queue.len() >= MOST || queue.front().is_some_and(is_late) {
+                    queue.pop_front();
+                }
+                queue.push_back(passing);
                 return;
             }
         };
