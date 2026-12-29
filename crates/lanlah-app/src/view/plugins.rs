@@ -535,6 +535,12 @@ fn details<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
         let calls = calls.collect::<Vec<_>>().join(" · ");
         facts.push((Phrase::PluginCalls, i18n::isolate(&calls)));
     }
+    // Whether it was allowed does not matter here: this is where it wanted to go.
+    let servers = status.servers();
+    if !servers.is_empty() {
+        let servers = servers.into_iter().collect::<Vec<_>>().join(" · ");
+        facts.push((Phrase::PluginServers, i18n::isolate(&servers)));
+    }
     let facts = facts.into_iter().map(|(phrase, value)| {
         let name = Line::new(ui.say(phrase)).size(size::SMALL);
         let name = name.color(ui.colors.muted).fill(ui.start());

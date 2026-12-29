@@ -246,6 +246,7 @@ phrases! {
     PluginLicense: "License", "الترخيص";
     PluginWorked: "Has worked for", "مدة عملها";
     PluginCalls: "Has asked for", "ما طلبته";
+    PluginServers: "Has wanted to reach", "ما أرادت الاتصال به";
     PluginNotes: "What it has written down", "ما دوّنته";
     FromFile: "A file", "ملف";
     FromList: "The public list", "القائمة العامة";

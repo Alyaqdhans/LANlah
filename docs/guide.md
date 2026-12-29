@@ -365,7 +365,11 @@ They are in **Settings → Plugins**, and there are three ways to get one:
 - **On the [website](https://alyaqdhans.github.io/LANlah/plugins/)**, the button on the page of a plugin leads right there.
 - **A file that ends in `.lanlah`** is a plugin as well. Open it, drop it onto the window, or press **Add a plugin**. Nobody has checked such a file, so only take it from somebody you trust.
 
+![The list of plugins, with the points of one of them](pictures/plugins.png)
+
 **Nothing happens without you.** Every plugin runs in a closed box, without a way to your files, your network or other programs. Before one is added, you see everything that it would like to do, each with the reason for it, and decide about every single thing. For messages, you can also say in which conversations. Press the plugin in the list to change any of that later.
+
+![The question before a plugin is added](pictures/adding-a-plugin.png)
 
 What they bring is where you would look for it:
 
@@ -378,6 +382,8 @@ What they bring is where you would look for it:
 | Keys | **Settings → Keys**. None of them works before you have taken it |
 
 Some send cards, such as a game or a list that everybody in the conversation can use. Whoever does not have the plugin sees a text instead. In a group, [a role](#who-may-do-what) can say who may bring plugins that write there.
+
+![Dice that others have rolled along with](pictures/dice.png)
 
 **New versions** of plugins from the list are offered in the same place, and LANlah asks again if one wants more than before.
 

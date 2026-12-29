@@ -2,6 +2,7 @@
 
     cargo build -p lanlah-app --features remote
     cargo build -p lanlah-engine --example company
+    (cd plugins && cargo build --release --target wasm32-wasip2)
     python scripts/pictures.py <lanlah> <company> docs/pictures
 
 English ones are dark and Arabic ones light. With `--language` and `--theme` it takes only one
@@ -9,6 +10,10 @@ kind, without the language in the names. `website/scripts/pictures.py` does that
 
 Needs a screen that is larger than the window. Look at the result before you commit it.
 """
+
+import sys
+import tempfile
+from pathlib import Path
 
 import tour
 
@@ -250,6 +255,47 @@ def take_lessons(options, language, theme, before=""):
     save(walk, options.pictures, before)
 
 
+def take_plugins(options, language, theme, before=""):
+    """What others have made for LANlah, and what comes of it in a conversation."""
+    walk = tour.Walk(language == "arabic", SIZE)
+    beginning(walk)
+    walk.key("Escape")
+    with tempfile.TemporaryDirectory(prefix="lanlah-plugins-") as folder:
+        packed = tour.pack(options.lanlah.resolve(), Path(folder))
+        if "dice" not in packed:
+            sys.exit("the plugins have to be built first")
+        walk.click(278, -42)
+        walk.wait(500)
+        walk.scroll(100, 400, -80)
+        walk.click(100, -76)
+        walk.wait(500)
+        walk.hover(100, 640)
+        walk.say(f"drop {packed['dice'].as_posix()}")
+        walk.wait(900)
+        walk.hover(-200, -20)
+        walk.picture("adding-a-plugin")
+        walk.click(501, 615)
+        walk.wait(1300)
+        walk.click(455, 104)
+        walk.say(f"list {tour.LIST.as_posix()}")
+        walk.wait(700)
+        walk.click(500, 407)
+        walk.wait(700)
+        walk.hover(-200, -20)
+        walk.picture("plugins")
+        walk.key("Escape")
+        walk.wait(500)
+        group(walk)
+        walk.type("/roll 3d6")
+        walk.key("Enter")
+        walk.wait(1500)
+        walk.hover(-300, -10)
+        walk.picture("dice")
+        walk.say("quit")
+        tour.go(walk, options, language, theme)
+    save(walk, options.pictures, before)
+
+
 def take_small(options, language, theme):
     """Those that are shown on phones, from a narrow window."""
     texts = TEXTS[language]
@@ -363,10 +409,12 @@ def main():
     elif options.language:
         take(options, options.language, options.theme)
         take_lessons(options, options.language, options.theme)
+        take_plugins(options, options.language, options.theme)
     else:
         for language, theme, before in [("english", "dark", ""), ("arabic", "light", "arabic-")]:
             take(options, language, theme, before)
             take_lessons(options, language, theme, before)
+            take_plugins(options, language, theme, before)
 
 
 def save(walk, folder, before):
