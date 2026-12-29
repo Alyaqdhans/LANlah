@@ -419,6 +419,39 @@ mod tests {
     }
 
     #[test]
+    fn no_word_is_cut_off_where_the_direction_changes() {
+        // Whatever comes last on a line, it has to fit into it.
+        let texts = [
+            "اكتب إضافتك بلغة Rust أو JavaScript أو Python أو Go أو أي لغة تُترجم إلى WebAssembly.",
+            "We wrote السلام عليكم and مرحبًا to everybody عبر الشبكة المحلية without any server.",
+            "LANlah يعمل دون خادم (peer-to-peer) على Windows 10 وmacOS وLinux.",
+        ];
+        for text in texts {
+            let mut buffer = laid_out(text);
+            for width in (90..700).step_by(3).map(|width| width as f32) {
+                with_fonts(|fonts| {
+                    buffer.set_size(fonts, Some(width), None);
+                    buffer.shape_until_scroll(fonts, false);
+                });
+                let mut shown = 0;
+                for run in buffer.layout_runs() {
+                    shown += run.glyphs.len();
+                    // A space may hang over the edge, because nobody sees it.
+                    let is_seen = |glyph: &&cosmic_text::LayoutGlyph| {
+                        !text[glyph.start..glyph.end].trim().is_empty()
+                    };
+                    for glyph in run.glyphs.iter().filter(is_seen) {
+                        let is_inside = glyph.x > -0.1 && glyph.x + glyph.w < width + 0.1;
+                        let letter = &text[glyph.start..glyph.end];
+                        assert!(is_inside, "{letter:?} at {} of {width}: {text}", glyph.x);
+                    }
+                }
+                assert!(shown > 40, "{shown} at {width}");
+            }
+        }
+    }
+
+    #[test]
     fn the_caret_stays_with_what_was_typed() {
         // English at the end of an Arabic line is on its left, but the caret
         // belongs behind the last letter, which is on the right of the word.

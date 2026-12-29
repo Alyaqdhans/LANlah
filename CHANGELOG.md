@@ -2,7 +2,9 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.9.0 (2026-12-29)
+
+Easier to set up, easier to read, and better on real connections.
 
 - **Find people over NetBird by itself,** without typing an address, just like over Tailscale. LANlah asks the NetBird app which computers are in the network
 - On a Mac, LANlah recognises Tailscale now, so it finds people there by itself too
@@ -12,7 +14,10 @@ Every version of LANlah and what's new in it. You can also read this in LANlah i
 - **A setup wizard for the MSI package,** in English and Arabic. You choose the folder, the shortcuts, and whether LANlah is allowed in Windows Firewall. Updates keep your choices, and you can change them later in the Windows settings
 - **Uninstalling asks whether to delete your data,** no matter how you installed LANlah. Nothing stays behind in the registry anymore, not even what Windows remembers by itself
 - **The buttons in a call show what's on and off** right now, instead of what pressing them would do, and so does the menu of the icon next to the clock. You also hear a short sound when you switch something. One setting turns these sounds off
-- The dot that shows a message on its way waits until the send button is gone, and then runs slowly enough to follow
+- **Screens and files are up to five times as fast on restless connections,** for example over Wi-Fi and a VPN. LANlah used to take every short pause of such a network for a traffic jam and slowed down
+- In texts that mix Arabic and English, a word at the end of a line is no longer cut off
+- The number pad types digits again while Num Lock is on. It used to move the cursor
+- Cancelling a paused download no longer leaves a large `.part` file behind
 - Volume sliders show the right pointer
 - Long names of settings pages, for example in a language from a plugin, get a little smaller instead of being cut off
 

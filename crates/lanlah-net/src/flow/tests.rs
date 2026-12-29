@@ -432,59 +432,50 @@ fn a_wireless_network_is_forgiven() {
 
 /// Two homes that are connected over the internet, one of them with a restless wireless network.
 /// Every packet has to pass that, whichever way it goes.
-fn far_apart(pauses: f64, pause: u64, jitter: u64) -> Net {
+fn far_apart(pauses: f64, pause: u64) -> Net {
     let mut net = Net::new();
     let restless = |rate| Line {
         pauses,
         pause: Duration::from_millis(pause),
-        jitter: Duration::from_millis(jitter),
         ..Line::new(rate, 250, 8000)
     };
     let (up, down) = (net.line(restless(30.0)), net.line(restless(60.0)));
     net.host(up, down, Style::Steady);
-    let (up, down) = (
-        net.line(Line::new(30.0, 250, 9000)),
-        net.line(Line::new(100.0, 250, 9000)),
-    );
+    let quiet = |rate| Line::new(rate, 250, 9000);
+    let (up, down) = (net.line(quiet(30.0)), net.line(quiet(100.0)));
     net.host(up, down, Style::Steady);
     net.connect(0, 1);
     net
 }
 
+/// Found between two real computers: a pause was taken for a queue, so next to nothing was sent.
 #[test]
-fn a_restless_line_over_the_internet() {
-    for (pauses, pause, jitter) in [
-        (0.0, 0, 5),
-        (0.0, 0, 15),
-        (0.0, 0, 40),
-        (0.0, 0, 80),
-        (1.0, 60, 15),
-        (2.0, 60, 40),
-        (2.0, 60, 0),
-        (4.0, 60, 0),
-        (2.0, 150, 0),
-        (0.5, 400, 0),
+fn pauses_are_not_taken_for_a_queue() {
+    // How often per second and how long at most, and megabits per second for a file and a show.
+    for (pauses, pause, file, show) in [
+        (2.0, 60, 14.0, 13.0),
+        (4.0, 60, 9.0, 9.0),
+        (2.0, 150, 6.5, 7.0),
+        (0.5, 400, 9.0, 6.0),
     ] {
-        for (what, load) in [("voice", None), ("file", Some(Load::File)), ("show", None)] {
-            let mut net = far_apart(pauses, pause, jitter);
-            let voice = net.send(0, 1, Load::Voice);
-            net.run(SETTLE);
-            let flow = match (what, load) {
-                (_, Some(load)) => Some(net.send(0, 1, load)),
-                ("show", _) => Some(net.stream(0, &[1], 20.0)[0]),
-                _ => None,
-            };
-            net.run(SETTLE);
-            net.forget();
-            net.run(MEASURE * 2);
-            let rate = flow.map_or(0.0, |flow| net.rate(flow));
-            let late = flow.filter(|_| what == "show");
-            let late = late.map_or(0.0, |flow| net.flow(flow).late());
-            println!(
-                "{pauses:>4} pauses of {pause:>3} ms, jitter {jitter:>2} ms, {what:<5}: {rate:5.1} Mbit/s, {late:5.0} ms, voice {:4.0} ms",
-                net.flow(voice).late()
-            );
-        }
+        let title = format!("a file and {pauses} pauses of {pause} ms per second");
+        let mut net = far_apart(pauses, pause);
+        let voice = net.send(0, 1, Load::Voice);
+        net.measure("alone");
+        let alone = net.flow(voice).late();
+        let flow = net.send(0, 1, Load::File);
+        net.measure(&title);
+        assert!(net.rate(flow) > file, "{title}");
+        assert!(net.flow(voice).late() < alone + 120.0, "{title}");
+
+        let title = format!("a show and {pauses} pauses of {pause} ms per second");
+        let mut net = far_apart(pauses, pause);
+        let voice = net.send(0, 1, Load::Voice);
+        net.run(SETTLE);
+        let flow = net.stream(0, &[1], 20.0)[0];
+        net.measure(&title);
+        assert!(net.rate(flow) > show, "{title}");
+        assert!(net.flow(voice).late() < alone + 120.0, "{title}");
     }
 }
 

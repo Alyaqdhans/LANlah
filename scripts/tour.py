@@ -392,7 +392,7 @@ def tour(walk, texts, packed):
 
 def changes(walk):
     """What is new in every version, and in one that is newer than this."""
-    walk.click(866, 278)
+    walk.click(854, 311)
     walk.wait()
     walk.picture("changes", of="Changes")
     walk.scroll(500, 300, -12)
@@ -402,7 +402,7 @@ def changes(walk):
     walk.say(f"release {NEWER.as_posix()}")
     walk.wait()
     walk.picture("newer-version")
-    walk.click(850, 278)
+    walk.click(868, 311)
     walk.wait()
     walk.picture("newer-changes", of="Changes")
     walk.key("Escape")

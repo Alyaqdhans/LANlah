@@ -63,10 +63,6 @@ const TAKEN: f64 = 0.7;
 const STARVING: u32 = 8;
 /// The largest delay that is put down to how a network works.
 const USUAL_MOST: f64 = 0.03;
-/// How quickly it is learned how a network usually behaves, and how far beyond the average
-/// everything still counts as usual, in average deviations.
-const LEARNING: f64 = 0.1;
-const DEVIATIONS: f64 = 2.0;
 /// The window is reviewed after a round trip and this many seconds, so that
 /// short pauses of a wireless network do not matter.
 const ROUND: f64 = 0.02;
@@ -101,8 +97,9 @@ const RIVALRY: Duration = Duration::from_secs(6);
 /// If nothing arrives for a while, and then packets that took this much longer than the last
 /// ones, everything was held up. In a queue, that grows from packet to packet.
 const HELD_UP: Duration = Duration::from_millis(12);
-/// At least this share of the silence is what they took longer.
-const SILENCE: f64 = 0.5;
+/// At least this share of the silence is what they took longer. In a queue that somebody else fills,
+/// it is less.
+const SILENCE: f64 = 0.8;
 /// Less than this share of lost packets is the noise of a wireless network.
 const NOISE: f64 = 0.02;
 /// More than this share of lost packets means that there is no room.
@@ -265,26 +262,6 @@ impl Lowest {
     }
 }
 
-/// How something usually behaves that is different every time.
-#[derive(Clone, Copy, Debug, Default)]
-struct Habit {
-    average: f64,
-    deviation: f64,
-}
-
-impl Habit {
-    fn see(&mut self, value: f64) {
-        let off = value - self.average;
-        self.average += LEARNING * off;
-        self.deviation += LEARNING * (off.abs() - self.deviation);
-    }
-
-    /// More than this would be unusual.
-    fn most(&self) -> f64 {
-        self.average + DEVIATIONS * self.deviation
-    }
-}
-
 /// What has happened since the window was reviewed last.
 #[derive(Clone, Copy, Debug)]
 struct Round {
@@ -367,19 +344,12 @@ struct Steady {
     /// How much longer than the quickest packet the average one takes while next
     /// to nothing is sent. Mobile networks deliver in batches, for example.
     usual: f64,
-    /// The same for the quickest packet of a round. If there are only a few in it, none of them
-    /// may be quick.
-    usual_least: f64,
-    /// How long a round finds packets waiting while next to nothing is sent: all of them, and
-    /// the quickest one.
-    calm: Habit,
-    calm_least: Habit,
+    /// Average time there and back, in seconds.
+    average: f64,
     /// How long packets have waited at least in the last two rounds, in seconds.
     queue: f64,
     /// The same for the last round alone.
     last: f64,
-    /// How long the quickest packet of the last round has waited.
-    last_least: f64,
     /// The most bytes per second that arrived in a round lately.
     best: f64,
     /// For how many rounds next to nothing was on its way.
@@ -418,12 +388,9 @@ impl Steady {
             round: Round::new(now),
             trouble: None,
             usual: 0.0,
-            usual_least: 0.0,
-            calm: Habit::default(),
-            calm_least: Habit::default(),
+            average: 0.0,
             queue: 0.0,
             last: 0.0,
-            last_least: 0.0,
             best: 0.0,
             starving: 0,
             foreign: None,
@@ -482,10 +449,6 @@ impl Steady {
         } else {
             target
         };
-        if queue < 0.7 * self.usual_least {
-            self.usual_least += 0.05 * (queue - self.usual_least);
-        }
-        let limit = limit + self.usual_least;
         self.patient = if queue > limit {
             let share = 1.0 - YIELD * (queue - limit) / queue;
             (self.patient * share).max(PATIENT_LEAST)
@@ -541,10 +504,8 @@ impl Steady {
             // is measured now shows how the network usually behaves.
             self.trouble = None;
             self.growth = GROWTH_MOST;
-            self.calm.see(queue);
-            self.calm_least.see((shortest - self.lowest()).max(0.0));
-            self.usual = (self.calm.most() - TARGET).clamp(0.0, USUAL_MOST);
-            self.usual_least = (self.calm_least.most() - TARGET).clamp(0.0, USUAL_MOST);
+            let usual = UNEVEN * (self.average - self.lowest()) - TARGET;
+            self.usual = usual.clamp(0.0, USUAL_MOST);
             self.patient = self.patient.min(PATIENT_AGAIN);
             self.set(self.window.max(INITIAL * self.mtu));
             return;
@@ -575,18 +536,12 @@ impl Steady {
             self.window
         };
         let target = self.target();
-        // Once is an accident. If the next round finds a queue as well, there is one.
-        let least = (shortest - self.lowest()).max(0.0);
-        let lasting_least = least.min(std::mem::replace(&mut self.last_least, least));
-        self.share_out(lasting_least, gently, waiting);
-        let lasting = queue.min(before);
+        self.share_out((shortest - self.lowest()).max(0.0), gently, waiting);
         if loss > SCARCITY {
             self.growth = GROWTH;
             self.trouble = None;
             self.lost = 0.0;
             self.set(held * YIELD);
-        } else if queue > target && lasting <= target {
-            // It neither grows nor shrinks until that is clear.
         } else if queue > target {
             self.growth = GROWTH;
             let window = self.window;
@@ -696,6 +651,7 @@ impl Controller for Steady {
         _app_limited: bool,
         rtt: &RttEstimator,
     ) {
+        self.average = rtt.get().as_secs_f64();
         let is_known = rtt.min() != UNKNOWN_TRIP;
         let usual = if is_known { rtt.get() } else { Duration::ZERO };
         let worst = rtt.conservative();
