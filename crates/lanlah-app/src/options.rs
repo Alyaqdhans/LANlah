@@ -352,12 +352,7 @@ mod tests {
             opens("lanlah:plugin/dice"),
             Some("lanlah:plugin/dice".into())
         );
-        for odd in [
-            "file:///home/me/a.txt",
-            "file:///a%2.lanlah",
-            "file:///%ff.lanlah",
-            "a.txt",
-        ] {
+        for odd in ["file:///home/me/a.txt", "file:///a%2.lanlah", "a.txt"] {
             assert_eq!(opens(odd), None, "{odd}");
         }
     }

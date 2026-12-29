@@ -133,5 +133,6 @@ mod tests {
         ] {
             assert_eq!(path(odd), None, "{odd}");
         }
+        assert_eq!(path_of("file:///tmp/%ff").is_some(), cfg!(unix));
     }
 }
