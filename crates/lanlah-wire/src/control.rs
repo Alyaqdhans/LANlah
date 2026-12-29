@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::file::{AttachmentId, Held};
 use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
+use crate::order::Rights;
 use crate::show::Codecs;
 
 /// Longest "about me" text and status note, in characters.
@@ -263,6 +264,17 @@ impl Watching {
     }
 }
 
+/// Somebody would like to do something that they may not do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hand {
+    /// Where.
+    pub conversation: ConversationId,
+    /// What they would like to do. Nothing if they do not want that any more.
+    pub wants: Rights,
+    /// Since when. Whoever has been waiting for the longest time comes first.
+    pub since: Timestamp,
+}
+
 /// Those who watch a show and can hand [pieces](crate::piece) of its pictures to each other.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Circle {
@@ -451,6 +463,18 @@ pub enum Control {
         show: u32,
         /// Milliseconds. Zero as soon as everything is seen at once again.
         wait: u16,
+    },
+    /// The sender raises a hand, or puts it down again. Every member hears about it, and whoever
+    /// may decide about it can allow it. That is an [order](crate::order::Order) like any other.
+    /// Since 0.8.0.
+    Hand(Hand),
+    /// The sender may decide about it, and does not want to allow it now. So this hand goes down
+    /// for everybody. Since 0.8.0.
+    Lower {
+        /// Where.
+        conversation: ConversationId,
+        /// Who has raised it.
+        peer: PeerId,
     },
 }
 

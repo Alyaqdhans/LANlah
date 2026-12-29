@@ -6,26 +6,37 @@
 use std::collections::BTreeSet;
 
 use iced::widget::{Column, Space, container};
-use iced::{Fill, Shrink};
+use iced::{Fill, Shrink, Size};
 use lanlah_engine::Person;
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{ConversationId, PeerId};
+use lanlah_engine::wire::order::{GroupKind, Right};
 
 use super::{availability_text, field, keeping, nothing, showing, standing};
 use crate::app::dialog::{Action, Dialog, Question, Topic};
 use crate::app::moving::{self, Step};
+use crate::app::rights::{Span, Way};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message};
-use crate::ui::controls::{Side, button, icon_button, lined, tip, word};
+use crate::ui::choices::Choices;
+use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word};
 use crate::ui::floating::{Floating, Place};
+use crate::ui::flow::Flow;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
-use crate::ui::theme::{DISPLAY, NAME, size};
+use crate::ui::orders;
+use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::{Element, Ui, gap, icons};
 
-/// Height of the list of people before it scrolls.
+/// Height of the list of people before it scrolls, and of somebody in it.
 const PEOPLE: f32 = 288.0;
+const ONE: f32 = 58.0;
+/// What a dialog with that list needs besides it, together with some room around it.
+const AROUND: f32 = 250.0;
+/// Room for the kinds of groups, and for two lines about one of them.
+const KINDS: f32 = 128.0;
+const HINT: f32 = 48.0;
 /// Room at the sides.
 const SIDE: f32 = 28.0;
 
@@ -44,22 +55,39 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
             name,
             emblem,
             members,
+            kind,
         } => {
             let body = body
                 .push(inset(identity(app, &name.text(), emblem)))
-                .push(Space::new().height(16.0))
-                .push(people(app, members, &[]));
+                .push(Space::new().height(18.0))
+                .push(inset(kinds(ui, *kind)))
+                .push(Space::new().height(12.0))
+                .push(people(app, members, &[], KINDS));
             (Phrase::NewGroup, body, Phrase::Create)
         }
-        Dialog::EditGroup { name, emblem, .. } => {
+        Dialog::EditGroup {
+            group,
+            name,
+            emblem,
+        } => {
             let body = body.push(inset(identity(app, &name.text(), emblem)));
-            (Phrase::EditGroup, body, Phrase::Save)
+            let submit = way(app, *group, Right::Look, Phrase::Save);
+            (Phrase::EditGroup, body, submit)
         }
         Dialog::AddPeople { group, members } => {
             let chat = app.chats.get(group);
             let already = chat.map_or(&[][..], |chat| &chat.info.members);
-            let body = body.push(people(app, members, already));
-            (Phrase::AddPeople, body, Phrase::Add)
+            let body = body.push(people(app, members, already, 0.0));
+            let submit = way(app, *group, Right::Add, Phrase::Add);
+            (Phrase::AddPeople, body, submit)
+        }
+        Dialog::RoleName { group, role, .. } => {
+            let (title, submit) = match role {
+                Some(_) => (Phrase::NameOfRole, Phrase::Save),
+                None => (Phrase::NewRole, Phrase::Create),
+            };
+            let body = body.push(inset(input(app, ui.say(Phrase::NewRoleHint).to_owned())));
+            (title, body, way(app, *group, Right::Roles, submit))
         }
         Dialog::AddAddress { .. } => {
             let text = ui.paragraph(ui.say(Phrase::AddressText), size::BODY, ui.colors.muted);
@@ -170,6 +198,20 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                 let save = container(save).width(Fill).align_x(ui.start());
                 body = body.push(Space::new().height(6.0)).push(inset(save));
             }
+            let submit = match *question {
+                Question::RemoveMember(group, peer, span) => {
+                    let choice = coming_back(app, group, peer, span);
+                    body = body.push(Space::new().height(14.0)).push(choice);
+                    let right = if span.is_some() {
+                        Right::Restrict
+                    } else {
+                        Right::Remove
+                    };
+                    way(app, group, right, submit)
+                }
+                Question::EndRole(group, _) => way(app, group, Right::Roles, submit),
+                _ => submit,
+            };
             (title, body, submit)
         }
     };
@@ -216,6 +258,78 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
         .veil(ui.colors.veil)
         .on_dismiss(close)
         .into()
+}
+
+/// What the button at the end says. If something needs a vote, that is a proposal.
+fn way(app: &App, group: ConversationId, right: Right, usual: Phrase) -> Phrase {
+    match app.way_to(group, right) {
+        Some(Way::Vote) => Phrase::Propose,
+        _ => usual,
+    }
+}
+
+/// Lets the user say what kind of group it becomes, with a line about what that means.
+fn kinds<'a>(ui: &Ui, chosen: GroupKind) -> Element<'a, Message> {
+    let choices = GroupKind::ALL.map(|kind| {
+        let choose = Message::Dialog(Action::Kind(kind));
+        (ui.say(orders::kind(kind).1), kind == chosen, choose)
+    });
+    let title = Line::new(ui.say(Phrase::KindOfGroup))
+        .size(size::SMALL)
+        .color(ui.colors.muted);
+    let (_, _, hint) = orders::kind(chosen);
+    // The text always has the same room, so that nothing below it jumps.
+    let hint = container(ui.hint(hint)).height(HINT).padding([6.0, 0.0]);
+    Column::new()
+        .push(title.fill(ui.start()))
+        .push(segmented(ui, choices))
+        .push(hint)
+        .align_x(ui.start())
+        .into()
+}
+
+/// Lets the user say when somebody can come back who has to leave now, as far as they can
+/// decide that.
+fn coming_back<'a>(
+    app: &'a App,
+    group: ConversationId,
+    peer: PeerId,
+    chosen: Option<Span>,
+) -> Option<Element<'a, Message>> {
+    app.way_with(group, peer, Right::Restrict)?;
+    let ui = &app.ui;
+    let can_remove = app.way_with(group, peer, Right::Remove).is_some();
+    let spans = [Span::Hour, Span::Day, Span::Week, Span::Good].map(Some);
+    let spans = can_remove.then_some(None).into_iter().chain(spans);
+    let mut at = None;
+    let words = spans.enumerate().map(|(number, span)| {
+        let label = match span {
+            None => ui.say(Phrase::AnyTime).to_owned(),
+            Some(Span::Good) => ui.say(Phrase::Never).to_owned(),
+            Some(span) => ui.say(Phrase::AfterTime).replace("{a}", &span.say(ui.lang)),
+        };
+        if span == chosen {
+            at = Some(number);
+        }
+        let ask = Action::Ask(Question::RemoveMember(group, peer, span));
+        let label = Line::new(label).size(size::SMALL + 0.5).font(MEDIUM);
+        Tile::new(label, Look::word(&ui.colors))
+            .height(32.0)
+            .centered()
+            .selected(span == chosen)
+            .on_press(Message::Dialog(ask))
+            .into()
+    });
+    let words: Vec<Element<'a, Message>> = words.collect();
+    let title = Line::new(ui.say(Phrase::ComeBackTitle))
+        .size(size::SMALL)
+        .color(ui.colors.muted);
+    let words = Flow::new(ui, words, Size::new(18.0, 0.0));
+    let content = Column::new()
+        .push(title.fill(ui.start()))
+        .push(Choices::new(words, at, ui.colors.line))
+        .align_x(ui.start());
+    Some(inset(content))
 }
 
 /// Keeps something away from the sides.
@@ -267,11 +381,13 @@ fn identity<'a>(app: &'a App, name: &str, emblem: &str) -> Element<'a, Message> 
     ui.row([picture.into(), input]).spacing(12.0).into()
 }
 
-/// Lets the user pick among everybody they know.
+/// Lets the user pick among everybody they know. Something else takes that much room above the
+/// list, so there is less of it in a small window.
 fn people<'a>(
     app: &'a App,
     chosen: &BTreeSet<PeerId>,
     leave_out: &[PeerId],
+    above: f32,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let people = app.acquaintances();
@@ -292,7 +408,7 @@ fn people<'a>(
             .into();
     }
     container(List::new(ui, rows).shrink())
-        .max_height(PEOPLE)
+        .max_height((app.height() - AROUND - above).clamp(ONE * 2.0, PEOPLE))
         .into()
 }
 
@@ -316,7 +432,7 @@ fn candidate<'a>(app: &'a App, person: &Person, is_chosen: bool) -> Element<'a, 
         container(mark).center_x(24.0).into(),
     ]);
     Tile::new(row.spacing(12.0), Look::row(colors))
-        .height(58.0)
+        .height(ONE)
         .padding([0.0, SIDE])
         .width(Fill)
         .on_press(Message::Dialog(Action::Toggle(person.id)))

@@ -15,6 +15,7 @@ pub(crate) mod moving;
 pub(crate) mod news;
 pub(crate) mod notices;
 pub(crate) mod preferences;
+pub(crate) mod rights;
 pub(crate) mod show;
 pub(crate) mod voice;
 mod writing;
@@ -42,7 +43,7 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
     Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
-    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
+    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Refusal, Settings,
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -56,7 +57,7 @@ use crate::ui::i18n::{self, Lang, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
-use crate::ui::{Ui, emoji, fonts};
+use crate::ui::{Ui, emoji, fonts, orders};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
 use preferences::{Change, Form, Page};
@@ -156,6 +157,12 @@ pub(crate) enum Menu {
     Connection(PeerId),
     /// How what somebody shows is made, or how it arrives.
     Show(PeerId),
+    /// Which role somebody has in a group, and which others they could get.
+    Role(ConversationId, PeerId),
+    /// What the user would like to do in the voice of a group.
+    Wish(ConversationId),
+    /// Everybody who raises a hand in a group.
+    Hands(ConversationId),
 }
 
 /// What an emoji is picked for.
@@ -294,6 +301,7 @@ pub(crate) enum Message {
     Keeping(keeping::Action),
     Files(files::Action),
     Inside(inside::Action),
+    Rights(rights::Action),
     Moving(moving::Action),
     /// Looks for a place for a conversation as a file, and writes it there.
     WriteDown(ConversationId, Option<PathBuf>),
@@ -413,6 +421,8 @@ pub(crate) struct App {
     pub(crate) form: Option<Form>,
     /// The folder that the user looks into.
     pub(crate) inside: Option<inside::Inside>,
+    /// Who may do what in a group, while the user looks at that.
+    pub(crate) rights: Option<rights::Page>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) menu: Option<(Menu, Place)>,
     pub(crate) picker: Picker,
@@ -555,6 +565,7 @@ impl App {
             found: Vec::new(),
             form: None,
             inside: None,
+            rights: None,
             dialog: None,
             menu: None,
             picker: Picker::new(),
@@ -634,6 +645,12 @@ impl App {
 
     pub(crate) fn current(&self) -> Option<&Chat> {
         self.chats.get(&self.open?)
+    }
+
+    /// Whether the user can only write the next message in a moment.
+    fn has_to_wait(&self) -> bool {
+        let until = self.current().and_then(|chat| chat.info.waits_until);
+        until.is_some_and(|until| until > self.ui.time.now())
     }
 
     fn current_mut(&mut self) -> Option<&mut Chat> {
@@ -717,6 +734,7 @@ impl App {
             || self.shows_details
             || shows_connection
             || self.watches_storage()
+            || self.has_to_wait()
             || self.sees_load();
         let pause = if is_somebody_writing || shows_seconds {
             1
@@ -918,6 +936,7 @@ impl App {
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
             Message::Inside(action) => self.handle_inside(action),
+            Message::Rights(action) => self.handle_rights(action),
             Message::Opened(true) => Task::none(),
             Message::Opened(false) => self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen)),
             Message::Offers(list) => {
@@ -1068,6 +1087,7 @@ impl App {
         self.open.is_some()
             && self.dialog.is_none()
             && self.inside.is_none()
+            && self.rights.is_none()
             && self.form.is_none()
             && self.menu.is_none()
             && self.files.viewed.is_none()
@@ -1078,6 +1098,7 @@ impl App {
         self.end_trial();
         self.form = None;
         self.leave_inside();
+        self.rights = None;
         self.files.viewed = None;
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
             if let Some(previous) = self.current_mut() {
@@ -1235,7 +1256,10 @@ impl App {
                 self.refocus()
             }
             Shortcut::Search | Shortcut::Settings | Shortcut::Neighbour { .. }
-                if self.is_new() || self.dialog.is_some() || self.inside.is_some() =>
+                if self.is_new()
+                    || self.dialog.is_some()
+                    || self.inside.is_some()
+                    || self.rights.is_some() =>
             {
                 Task::none()
             }
@@ -1259,7 +1283,7 @@ impl App {
             }
             Shortcut::Enlarge => {
                 let is_large = self.current().is_some_and(|chat| chat.preview.is_some());
-                if self.is_talking() && self.current().is_some_and(|chat| chat.info.joined) {
+                if self.is_talking() && self.can_write() {
                     return self.talk(Talk::Enlarge(!is_large));
                 }
                 Task::none()
@@ -1349,6 +1373,10 @@ impl App {
             Err(event) => event,
         };
         let event = match self.hear_files(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
+        let event = match self.hear_hands(event) {
             Ok(task) => return task,
             Err(event) => event,
         };
@@ -1443,6 +1471,9 @@ impl App {
                 i18n::tell(lang, Phrase::NoticeTwin, &address, "")
             }
             Notice::NotMember => self.ui.say(Phrase::NoticeNotMember).to_owned(),
+            Notice::Refused(refusal) => orders::refusal(lang, refusal),
+            Notice::Rights { gained, lost, .. } => return self.hear_rights(gained, lost),
+            Notice::NotNow(_, peer) => about(Phrase::SaysNotNow, peer),
             Notice::OutOfLimits => self.ui.say(Phrase::NoticeLimits).to_owned(),
             Notice::SettingsFailed(_) => self.ui.say(Phrase::NoticeSettings).to_owned(),
             Notice::Declined(peer) => about(Phrase::CallDeclined, peer),
@@ -1583,6 +1614,7 @@ impl App {
         let text = chat.draft.text().trim().to_owned();
         let purpose = chat.purpose;
         let is_correction = matches!(purpose, Purpose::Correct(_));
+        let waits_until = chat.info.waits_until.filter(|_| !is_correction);
         if text.is_empty() && (is_correction || chat.files.is_empty()) {
             if let Purpose::Correct(message) = purpose {
                 let question = Question::DeleteMessage(conversation, message);
@@ -1590,6 +1622,16 @@ impl App {
             }
             return Task::none();
         }
+        let now = self.ui.time.now();
+        if let Some(until) = waits_until.filter(|until| *until > now) {
+            // What has been written stays there until it can be sent.
+            let wait = until.since(now).as_secs().max(1);
+            let refusal = Refusal::TooSoon(u32::try_from(wait).unwrap_or(u32::MAX));
+            return self.toast(Tone::Bad, orders::refusal(self.ui.lang, refusal));
+        }
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Task::none();
+        };
         let is_unchanged = match purpose {
             Purpose::Correct(id) => chat.post(id).and_then(chat::Post::text) == Some(&text),
             _ => false,
@@ -1640,7 +1682,7 @@ impl App {
             inside.query.insert(text);
             return Task::batch([self.edited(FieldName::Inside), self.refocus()]);
         }
-        if !self.is_talking() || self.current().is_none_or(|chat| !chat.info.joined) {
+        if !self.is_talking() || !self.can_write() {
             return Task::none();
         }
         if let Some(chat) = self.current_mut() {
@@ -1838,6 +1880,19 @@ impl App {
                 }
                 return Task::none();
             }
+            Action::NewRole(group) => self.dialog = Some(Dialog::name_role(group, None, "")),
+            Action::RenameRole(group, role) => {
+                let charter = self.charter(group);
+                let name = charter.and_then(|(charter, _)| charter.role(role));
+                let name = name.map(|role| role.name.clone()).unwrap_or_default();
+                self.dialog = Some(Dialog::name_role(group, Some(role), &name));
+            }
+            Action::Kind(chosen) => {
+                if let Some(Dialog::NewGroup { kind, .. }) = &mut self.dialog {
+                    *kind = chosen;
+                }
+                return Task::none();
+            }
             Action::Ask(question) => self.dialog = Some(Dialog::Confirm(question)),
             Action::Toggle(peer) => {
                 if let Some(members) = self.dialog.as_mut().and_then(Dialog::members_mut)
@@ -1876,10 +1931,12 @@ impl App {
                 name,
                 emblem,
                 members,
+                kind,
             }) => self.send(Command::CreateGroup {
                 name: clean(&name.text(), MAX_NAME),
                 emblem,
                 members: members.into_iter().collect(),
+                kind,
             }),
             Some(Dialog::EditGroup {
                 group,
@@ -1895,18 +1952,19 @@ impl App {
                 }) = current
                     && (name != old_name || emblem != old_emblem)
                 {
-                    self.send(Command::ChangeGroup {
-                        conversation: group,
-                        name: (name != old_name).then_some(name),
-                        emblem: (emblem != old_emblem).then_some(emblem),
-                    });
+                    let name = (name != old_name).then_some(name);
+                    let emblem = (emblem != old_emblem).then_some(emblem);
+                    task = self.change_look(group, name, emblem);
                 }
             }
             Some(Dialog::AddPeople { group, members }) => {
-                self.send(Command::AddMembers(group, members.into_iter().collect()));
+                task = self.add_people(group, members.into_iter().collect());
             }
             Some(Dialog::AddAddress { address }) => {
                 task = self.look_for(address.text().trim().to_owned());
+            }
+            Some(Dialog::RoleName { group, role, name }) => {
+                task = self.name_role(group, role, clean(&name.text(), MAX_NAME));
             }
             Some(Dialog::Nickname { peer, name }) => {
                 let name = clean(&name.text(), MAX_NAME);
@@ -1925,35 +1983,8 @@ impl App {
                     task = self.talk(Talk::GoToNewest);
                 }
             }
-            Some(Dialog::Confirm(question)) => {
-                if let Question::DeleteMessage(..) = question
-                    && let Some(chat) = self.current_mut()
-                {
-                    chat.just_say();
-                }
-                match question {
-                    Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
-                    Question::OpenProgram(of) => {
-                        task = self.handle_files(files::Action::OpenProgram(of));
-                    }
-                    Question::OpenProgramInside(place) => {
-                        task = self.handle_inside(inside::Action::OpenProgram(place));
-                    }
-                    Question::FetchAnyway { of, .. } => self.fetch_anyway(of),
-                    Question::RemoveEverything => return self.leave_for_good(),
-                    Question::ForgetEverywhere(keep) => self.keep_all(keep),
-                    Question::ClearEverything => {
-                        for conversation in self.chats.keys() {
-                            self.send(Command::Clear(*conversation));
-                        }
-                    }
-                    other => {
-                        if let Some(command) = other.command(self.me) {
-                            self.send(command);
-                        }
-                    }
-                }
-            }
+            Some(Dialog::Confirm(Question::RemoveEverything)) => return self.leave_for_good(),
+            Some(Dialog::Confirm(question)) => task = self.go_ahead(question),
             // Something to show is chosen without a button at the end.
             Some(
                 Dialog::Show { .. }
@@ -1964,6 +1995,42 @@ impl App {
             | None => {}
         }
         Task::batch([task, self.refocus()])
+    }
+
+    /// Does what the user was asked about, because they agree.
+    fn go_ahead(&mut self, question: Question) -> Task<Message> {
+        match question {
+            Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
+            Question::OpenProgram(of) => {
+                return self.handle_files(files::Action::OpenProgram(of));
+            }
+            Question::OpenProgramInside(place) => {
+                return self.handle_inside(inside::Action::OpenProgram(place));
+            }
+            Question::FetchAnyway { of, .. } => self.fetch_anyway(of),
+            Question::RemoveMember(group, peer, span) => {
+                return self.remove_somebody(group, peer, span);
+            }
+            Question::EndRole(group, role) => return self.end_role(group, role),
+            Question::HandOver(group, peer) => return self.hand_over(group, peer),
+            Question::ForgetEverywhere(keep) => self.keep_all(keep),
+            Question::ClearEverything => {
+                for conversation in self.chats.keys() {
+                    self.send(Command::Clear(*conversation));
+                }
+            }
+            other => {
+                if let Question::DeleteMessage(..) = other
+                    && let Some(chat) = self.current_mut()
+                {
+                    chat.just_say();
+                }
+                if let Some(command) = other.command(self.me) {
+                    self.send(command);
+                }
+            }
+        }
+        Task::none()
     }
 
     /// Adds an address where people are looked for.

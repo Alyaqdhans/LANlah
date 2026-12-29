@@ -8,6 +8,7 @@
 //! see where something went.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use iced::advanced::layout::{Layout, Limits, Node};
@@ -31,6 +32,13 @@ pub(crate) fn key(id: &[u8]) -> Key {
     let mut key = [0; 8];
     key.copy_from_slice(&id[..8]);
     Key::from_le_bytes(key)
+}
+
+/// A key for something that has no identifier.
+pub(crate) fn key_of(what: impl Hash) -> Key {
+    let mut hasher = DefaultHasher::new();
+    what.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Width of the strip that reacts to the pointer as a scrollbar.

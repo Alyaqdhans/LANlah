@@ -239,6 +239,12 @@ impl Chat {
         }
     }
 
+    /// Whether anybody has ever decided something about roles or rights in this group.
+    pub(crate) fn has_roles(&self) -> bool {
+        let charter = self.info.kind.charter();
+        charter.is_some_and(|charter| charter.is_special())
+    }
+
     /// The conversation comes on screen. Returns what has to be loaded.
     pub(crate) fn enter(&mut self) -> Option<Part> {
         self.missed = 0;
@@ -795,6 +801,7 @@ mod tests {
             latest: Timestamp::default(),
             has_forgotten: false,
             flaws: 0,
+            waits_until: None,
         })
     }
 

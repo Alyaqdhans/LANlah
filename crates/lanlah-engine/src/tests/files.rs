@@ -171,6 +171,7 @@ fn friends<const COUNT: usize>(mut clients: [Client; COUNT]) -> ([Client; COUNT]
         name: "Friends".to_owned(),
         emblem: String::new(),
         members,
+        kind: GroupKind::Friends,
     });
     let chat = clients[0].opened();
     for client in &mut clients[1..] {
@@ -248,6 +249,7 @@ fn large_files_are_for_those_who_are_there() {
         name: "Games".to_owned(),
         emblem: String::new(),
         members: vec![bob.me, carol.me],
+        kind: GroupKind::Friends,
     });
     let chat = alice.opened();
     let desk = tempfile::tempdir().unwrap();

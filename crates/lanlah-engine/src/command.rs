@@ -12,6 +12,7 @@ use lanlah_wire::control::Presence;
 use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Rule, Timestamp};
+use lanlah_wire::order::{GroupKind, Order, Rights, Until};
 
 use crate::settings::Settings;
 use crate::{Size, Target};
@@ -63,6 +64,8 @@ pub enum Command {
         emblem: String,
         /// Everybody besides the user.
         members: Vec<PeerId>,
+        /// What everybody may do in it at first.
+        kind: GroupKind,
     },
     /// Change how a group looks.
     ChangeGroup {
@@ -193,6 +196,25 @@ pub enum Command {
     /// Decide how long messages of a conversation are kept on this device, or leave that to
     /// the settings and the group.
     SetKeep(ConversationId, Option<Keep>),
+    /// Decide something about the people in a group: all of it or nothing.
+    Order(ConversationId, Vec<Order>),
+    /// Let the group vote on something about its people.
+    Suggest(ConversationId, Vec<Order>),
+    /// Remove somebody from a group, and make sure that nobody adds them again. Without a word
+    /// about how long, they can come back.
+    KeepOut {
+        /// The group.
+        conversation: ConversationId,
+        /// Who it is.
+        peer: PeerId,
+        /// For how long.
+        until: Option<Until>,
+    },
+    /// Raise a hand, because the user would like to do something that they may not do, or put it
+    /// down again if there is nothing.
+    RaiseHand(ConversationId, Rights),
+    /// Say to somebody who raises a hand that this is not the time for it.
+    LowerHand(ConversationId, PeerId),
     /// Propose a rule to a group.
     Propose(ConversationId, Rule),
     /// Vote on a proposal.

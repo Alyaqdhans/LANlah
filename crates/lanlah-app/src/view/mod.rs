@@ -20,6 +20,7 @@ mod passing;
 mod picture;
 mod post;
 mod proposal;
+mod rights;
 mod settings;
 mod show;
 mod showing;
@@ -107,6 +108,7 @@ fn everything(app: &App) -> Element<'_, Message> {
             viewed.map(|shown| opaque(picture::viewer(app, &shown))),
             app.form.as_ref().map(|form| settings::view(app, form)),
             inside.and_then(|inside| inside::view(app, inside)),
+            app.rights.as_ref().and_then(|page| rights::view(app, page)),
             calls,
             // Whatever has just gone lies below what has come instead.
             Some(Ghosts.into()),

@@ -13,7 +13,7 @@ use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{SignedOp, verify_all};
 use tokio::time::Instant;
 
-use super::{ASK_AGAIN, Actor, BATCH, BATCH_BYTES, COMPARED, GOSSIP, Touched};
+use super::{ASK_AGAIN, Actor, BATCH, BATCH_BYTES, COMPARED, GOSSIP, Session, Touched};
 use crate::Event;
 
 /// Stretches somebody can ask for at once.
@@ -270,6 +270,22 @@ impl Actor {
             self.update_mesh()?;
         }
         self.consider_clocks()
+    }
+
+    /// Something counts again whose content is not here any more. Whoever is there may still have
+    /// it.
+    pub(super) fn look_for_lost(&mut self, conversation: ConversationId) -> Result<(), StoreError> {
+        let holes = self.store.holes(conversation)?;
+        if holes.is_empty() {
+            return Ok(());
+        }
+        let now = Instant::now();
+        for peer in self.members(conversation)? {
+            if self.sessions.get(&peer).is_some_and(Session::asks) {
+                self.backlog.note(conversation, peer, &holes, now);
+            }
+        }
+        self.fetch(conversation)
     }
 
     /// Somebody is not connected any more. Others have to help out.

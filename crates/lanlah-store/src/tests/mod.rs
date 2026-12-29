@@ -7,10 +7,12 @@ mod files;
 mod keep;
 mod older;
 mod origin;
+mod roles;
 mod votes;
 
 use lanlah_wire::control::Piece;
 use lanlah_wire::op::{Links, Message};
+use lanlah_wire::order::Right;
 
 use super::*;
 
@@ -35,6 +37,12 @@ impl Person {
             .append(&self.identity, conversation, body)
             .unwrap()
             .0
+    }
+
+    /// Writes something no matter whether that is allowed.
+    fn pretend(&mut self, conversation: ConversationId, body: Body) -> Op {
+        let written = self.store.pretend(&self.identity, conversation, body);
+        written.unwrap().0
     }
 
     fn say(&mut self, conversation: ConversationId, text: &str) -> OpId {
@@ -162,7 +170,7 @@ fn missed_calls_are_unread_and_answered_ones_are_not() {
     // Groups have no calls.
     let group = group(&mut alice, &[bob.id()]);
     let before = alice.store.timeline(group, None, 10).unwrap().len();
-    alice.write(group, Body::Called { seconds: None });
+    alice.pretend(group, Body::Called { seconds: None });
     assert_eq!(alice.store.timeline(group, None, 10).unwrap().len(), before);
 }
 
@@ -320,7 +328,14 @@ fn strangers_and_impostors_are_refused() {
             text: "changed".into(),
         },
     );
-    bob.write(chat, Body::Deleted { target });
+    let refused = bob
+        .store
+        .append(&bob.identity, chat, Body::Deleted { target });
+    assert!(matches!(
+        refused,
+        Err(StoreError::NotAllowed(Refusal::Lacks(Right::DeleteOthers)))
+    ));
+    bob.pretend(chat, Body::Deleted { target });
     alice.pull(&bob, chat);
     assert_eq!(alice.texts(chat), ["original"]);
     assert_eq!(mallory.texts(other), Vec::<String>::new());
@@ -359,7 +374,7 @@ fn removed_members_lose_their_voice() {
     alice.pull(&bob, chat);
 
     // Only the owner can remove others.
-    carol.write(chat, Body::MemberRemoved { peer: bob.id() });
+    carol.pretend(chat, Body::MemberRemoved { peer: bob.id() });
     alice.pull(&carol, chat);
     assert_eq!(
         alice

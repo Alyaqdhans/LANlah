@@ -6,7 +6,8 @@ use iced::{Bottom, Color, Fill, FillPortion, Length, Shrink};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
-use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Usage, Version};
+use lanlah_engine::wire::order::Right;
+use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Matter, Usage, Version};
 
 use super::connections::fact;
 use super::{COLUMN, Deed, details, entry, filing, is_narrow, settings};
@@ -381,7 +382,7 @@ pub(super) fn times(app: &App, id: ConversationId) -> Items<'_> {
         choice(&label, None, Some(time))
     }));
     let is_group = matches!(chat.info.kind, Kind::Group { .. });
-    if is_group && chat.info.joined {
+    if is_group && chat.info.joined && app.may(id, app.me, Right::Propose) {
         items.push(Space::new().height(10.0).into());
         items.push(suggestion(ui, insight, Topic::Keep));
     }
@@ -394,9 +395,13 @@ pub(super) fn times(app: &App, id: ConversationId) -> Items<'_> {
 
 /// Leads to the vote that is going on, or to a new proposal.
 pub(super) fn suggestion<'a>(ui: &Ui, insight: &Insight, topic: Topic) -> Element<'a, Message> {
-    let mut open = insight.open.iter().rev();
-    if let Some(open) = open.find(|proposal| topic.covers(proposal.rule)) {
-        let about = value_of(ui, open.rule);
+    let open = insight.open.iter().rev();
+    let mut open = open.filter_map(|open| match open.matter {
+        Matter::Rule(rule) if topic.covers(rule) => Some((open, rule)),
+        _ => None,
+    });
+    if let Some((open, rule)) = open.next() {
+        let about = value_of(ui, rule);
         let about = match topic {
             Topic::Keep => about.to_lowercase(),
             Topic::Room | Topic::Large => about,

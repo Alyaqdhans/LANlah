@@ -4,6 +4,7 @@ use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Shrink, Top};
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::op::Body;
+use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Content, Quote, Reaction};
 
 use super::text::Hand;
@@ -13,10 +14,11 @@ use crate::app::{App, EmojiFor, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::floating::Place as Spot;
 use crate::ui::hook::Hook;
-use crate::ui::i18n::{self, Lang, Phrase};
+use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
+use crate::ui::orders::Teller;
 use crate::ui::switchboard::EDGE;
 use crate::ui::theme::{EMOJI, LOUD, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -54,7 +56,7 @@ pub(super) fn view<'a>(
 ) -> Element<'a, Message> {
     let author = post.entry.author;
     match &post.entry.content {
-        Content::Event(event) => return happening(app, event, author),
+        Content::Event(event) => return happening(app, post, event),
         Content::Proposal(rule) => return proposal::view(app, post, rule),
         Content::Message { .. } | Content::Deleted => {}
     }
@@ -146,15 +148,17 @@ fn others<'a>(
     let author = post.entry.author;
     let mut content = Column::new().width(Fill).align_x(ui.start());
     if place.is_head && place.is_group {
-        let name = Line::new(app.name(author)).font(LOUD);
-        let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
-        let mut parts = vec![
-            name.into(),
-            Line::new(time)
-                .size(size::TINY)
-                .color(ui.colors.muted)
-                .into(),
-        ];
+        let small = |text: String| {
+            let line = Line::new(text).size(size::TINY);
+            line.color(ui.colors.muted).into()
+        };
+        let mut parts = vec![Line::new(app.name(author)).font(LOUD).into()];
+        // Among friends, nobody has to be reminded of who started the group.
+        let chat = app.chats.get(&post.entry.conversation);
+        let role = chat.filter(|chat| chat.has_roles());
+        let role = role.and_then(|chat| app.special_role(chat, author));
+        parts.extend(role.map(small));
+        parts.push(small(i18n::time_of_day(ui.lang, ui.clock, &post.at)));
         if post.entry.pinned {
             parts.push(icons::PIN.view(13.0, ui.colors.muted).into());
         }
@@ -278,10 +282,12 @@ fn reactions<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
         .iter()
         .map(|reaction| chip(app, post, reaction))
         .collect();
-    let more = icon_button(ui, icons::SMILE_PLUS, 28.0).on_press_at(move |area| {
-        Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Spot::Beside(area))
-    });
-    chips.push(tip(ui, more, ui.say(Phrase::React), Side::Top));
+    if app.may(post.entry.conversation, app.me, Right::React) {
+        let more = icon_button(ui, icons::SMILE_PLUS, 28.0).on_press_at(move |area| {
+            Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Spot::Beside(area))
+        });
+        chips.push(tip(ui, more, ui.say(Phrase::React), Side::Top));
+    }
     ui.row(chips).spacing(6.0).into()
 }
 
@@ -374,7 +380,8 @@ pub(super) fn toolbar<'a>(
     let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
     let time = Line::new(time).size(size::TINY).color(colors.muted);
     let mut buttons: Vec<Element<'a, Message>> = vec![container(time).padding([0.0, 12.0]).into()];
-    if chat.info.joined {
+    let may = |right| chat.info.joined && app.may(chat.info.id, app.me, right);
+    if may(Right::React) {
         for emoji in QUICK {
             let is_mine = post
                 .entry
@@ -401,6 +408,8 @@ pub(super) fn toolbar<'a>(
                 Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Spot::Beside(area))
             });
         buttons.push(tip(ui, more, ui.say(Phrase::React), Side::Top));
+    }
+    if may(Right::Write) {
         if post.entry.author == app.me && post.text().is_some_and(|text| !text.is_empty()) {
             let correct = Message::Talk(Talk::Correct(id));
             buttons.push(act(icons::PENCIL, Phrase::Edit, correct));
@@ -423,34 +432,37 @@ pub(super) fn toolbar<'a>(
     Some(raised(ui, ui.row(buttons)).into())
 }
 
-/// Something that happened to the group.
-fn happening<'a>(app: &'a App, event: &Body, author: PeerId) -> Element<'a, Message> {
+/// Something that happened to the group. Whoever decides several things at once gets a line for
+/// each of them.
+fn happening<'a>(app: &'a App, post: &Post, event: &Body) -> Element<'a, Message> {
     let ui = &app.ui;
-    let (icon, text) = describe(ui.lang, app.me, &|peer| app.name(peer), event, author);
-    let line = Line::new(text)
-        .size(size::SMALL + 0.5)
-        .color(ui.colors.muted)
-        .fill(ui.start());
-    let icon = container(icon.view(16.0, ui.colors.muted)).center_x(48.0);
-    ui.row([icon.into(), line.into()])
-        .spacing(14.0)
+    let author = post.entry.author;
+    let lines = app.tell_orders(post.entry.conversation, |teller| {
+        describe(teller, event, author)
+    });
+    let lines = lines.into_iter().map(|(icon, text)| {
+        let text = ui.paragraph(text, size::SMALL + 0.5, ui.colors.muted);
+        let icon = container(icon.view(16.0, ui.colors.muted)).center_x(48.0);
+        // It belongs to the first line of the text.
+        let icon = container(icon).padding(iced::Padding::ZERO.top(2.0));
+        let text = container(text).width(Fill).align_x(ui.start());
+        let row = ui.row([icon.into(), text.into()]);
+        row.spacing(14.0).align_y(Top).height(Shrink).into()
+    });
+    container(Column::with_children(lines).spacing(5.0))
         .padding(ui.pad(16.0, EDGE, 0.0, INDENT))
         .into()
 }
 
-/// Puts something that has happened into words. `name` says what somebody is called.
-pub(crate) fn describe(
-    lang: Lang,
-    me: PeerId,
-    name: &dyn Fn(PeerId) -> String,
-    event: &Body,
-    author: PeerId,
-) -> (Icon, String) {
+/// Puts something that has happened into words, line by line.
+pub(crate) fn describe(teller: &Teller<'_>, event: &Body, author: PeerId) -> Vec<(Icon, String)> {
+    let (lang, me, name) = (teller.lang, teller.me, teller.name);
     let is_mine = author == me;
     let by = name(author);
     let tell = |phrase, about: &str| i18n::tell(lang, phrase, &by, about);
     let pick = |mine, others| if is_mine { mine } else { others };
-    match event {
+    let line = match event {
+        Body::Ordered { orders } => return teller.deeds(author, orders),
         Body::GroupCreated { .. } => (
             icons::SPARKLES,
             tell(pick(Phrase::CreatedByYou, Phrase::CreatedBy), ""),
@@ -503,6 +515,7 @@ pub(crate) fn describe(
             icons::PHONE_OFF,
             tell(pick(Phrase::UnansweredByYou, Phrase::MissedCall), ""),
         ),
-        _ => (icons::INFO, String::new()),
-    }
+        _ => return Vec::new(),
+    };
+    vec![line]
 }

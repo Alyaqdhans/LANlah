@@ -13,6 +13,7 @@ use lanlah_engine::settings::Wording;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Body, Timestamp};
+use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Command, Content, Entry, Interest, Kind, Voices};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
@@ -132,6 +133,23 @@ fn calls(text: &str, name: &str) -> bool {
     !name.is_empty() && (has(&name) || first.is_some_and(has))
 }
 
+/// Whether a text calls everybody.
+fn calls_all(text: &str) -> bool {
+    /// People are used to different words for it.
+    const WORDS: [&str; 5] = ["@everybody", "@everyone", "@all", "@الجميع", "@الكل"];
+
+    let text = text.to_lowercase();
+    WORDS.iter().any(|word| {
+        let mut found = text.match_indices(word);
+        found.any(|(start, _)| {
+            let after = text[start + word.len()..].chars().next();
+            let before = text[..start].chars().next_back();
+            // An address such as team@all.example is something else.
+            !after.is_some_and(char::is_alphanumeric) && !before.is_some_and(char::is_alphanumeric)
+        })
+    })
+}
+
 /// Whether somebody has called in vain.
 const fn is_missed_call(entry: &Entry) -> bool {
     matches!(
@@ -149,7 +167,9 @@ impl App {
         };
         let original = reply.as_ref().and_then(|quote| quote.original.as_ref());
         let is_answer = original.is_some_and(|original| original.author == self.me);
-        is_answer || calls(text, &self.settings.profile.name)
+        let is_for_all =
+            || calls_all(text) && self.may(entry.conversation, entry.author, Right::MentionAll);
+        is_answer || calls(text, &self.settings.profile.name) || is_for_all()
     }
 
     /// Something was written in a conversation, or has changed there.
@@ -599,6 +619,22 @@ mod tests {
             ("anything", "  ", false),
         ] {
             assert_eq!(calls(text, name), is_called, "{name} in {text}");
+        }
+    }
+
+    #[test]
+    fn everybody_can_be_called_at_once() {
+        for (text, is_called) in [
+            ("@everybody we begin", true),
+            ("Hello @Everyone!", true),
+            ("(@all)", true),
+            ("@الجميع نبدأ الآن", true),
+            ("تعالوا يا @الكل", true),
+            ("write to team@all.example", false),
+            ("@allison knows", false),
+            ("everybody knows", false),
+        ] {
+            assert_eq!(calls_all(text), is_called, "{text}");
         }
     }
 

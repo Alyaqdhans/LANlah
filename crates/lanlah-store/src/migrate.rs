@@ -4,6 +4,7 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Body, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, params};
 
+use crate::groups::{GOVERNING, Groups};
 use crate::log::kind;
 use crate::{Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert};
 
@@ -43,7 +44,45 @@ pub(crate) fn add_columns(db: &mut Connection) -> Result<()> {
     if is_older {
         forget_leftovers(&tx)?;
     }
+    // 0.8.0. Versions before that keep them up to date without knowing what they are for.
+    let is_there = tx
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'op_governing'")?
+        .exists([])?;
+    if !is_there {
+        tx.execute_batch(&format!(
+            "CREATE INDEX op_governing ON op (conversation, time) WHERE {GOVERNING};
+             CREATE INDEX op_unread ON op (conversation) WHERE {};",
+            apply::UNREAD
+        ))?;
+    }
     tx.commit()?;
+    Ok(())
+}
+
+/// A scope for what happens before anything else.
+fn scope(me: PeerId, groups: &Groups) -> Scope<'_> {
+    Scope {
+        me,
+        groups,
+        is_own: false,
+        // Nothing is too old here. What is gets forgotten later, as always.
+        usual: Some(Keep::Forever),
+        now: Timestamp::now(),
+        is_sure: false,
+        via: None,
+    }
+}
+
+/// Reads what an older version could not read yet, because it came from people with a newer one.
+pub(crate) fn read_more(db: &mut Connection, me: PeerId) -> Result<()> {
+    let is_any = db
+        .prepare(&format!("SELECT 1 FROM op WHERE {}", apply::UNREAD))?
+        .exists([])?;
+    if is_any {
+        let tx = db.transaction()?;
+        apply::reconsider(&tx, &scope(me, &Groups::default()))?;
+        tx.commit()?;
+    }
     Ok(())
 }
 
@@ -57,8 +96,15 @@ fn forget_leftovers(db: &Connection) -> Result<()> {
         )?
         .query_map([kind::EDIT], |row| row.try_into())?
         .collect::<Result<_, _>>()?;
+    let groups = Groups::default();
     for (conversation, message) in changed {
-        apply::forget_versions(db, conversation, OpId::from_bytes(message))?;
+        let group = groups.get(db, conversation)?;
+        apply::forget_versions(
+            db,
+            group.as_deref(),
+            conversation,
+            OpId::from_bytes(message),
+        )?;
     }
     Ok(())
 }
@@ -89,7 +135,7 @@ pub(crate) fn from_2(db: &mut Connection, me: PeerId) -> Result<Vec<OpId>> {
             }
         }
     }
-    apply::reconsider(&tx, me)?;
+    apply::reconsider(&tx, &scope(me, &Groups::default()))?;
     let messages = with_files(&tx)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
@@ -125,14 +171,8 @@ pub(crate) fn from_1(db: &mut Connection, me: PeerId) -> Result<Vec<OpId>> {
         apply::create_direct(&tx, id, PeerId::from_bytes(peer), created)?;
     }
 
-    // Nothing is too old here. What is gets forgotten later, as always.
-    let scope = Scope {
-        me,
-        usual: Some(Keep::Forever),
-        now: Timestamp::now(),
-        is_sure: false,
-        via: None,
-    };
+    let groups = Groups::default();
+    let scope = scope(me, &groups);
     let mut lost = 0;
     {
         let mut ops = tx.prepare("SELECT signed FROM old_op ORDER BY time, author, seq")?;

@@ -6,6 +6,7 @@ use iced::{Fill, FillPortion};
 use lanlah_engine::settings::{Fetch, Files};
 use lanlah_engine::wire::id::ConversationId;
 use lanlah_engine::wire::op::Rule;
+use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Kind, Stored};
 
 use super::connections::fact;
@@ -236,7 +237,7 @@ pub(super) fn menu(app: &App, id: ConversationId) -> Vec<Element<'_, Message>> {
     }
     let large = insight.rules.large.unwrap_or(app.settings.files.large);
     items.push(fact(ui, Phrase::OnceFrom, amount(large)));
-    if is_group && chat.info.joined {
+    if is_group && chat.info.joined && app.may(id, app.me, Right::Propose) {
         items.push(Space::new().height(10.0).into());
         items.extend(
             [Topic::Room, Topic::Large].map(|topic| keeping::suggestion(ui, insight, topic)),

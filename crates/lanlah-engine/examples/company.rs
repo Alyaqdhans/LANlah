@@ -14,23 +14,28 @@
 //! One of them also sends a large file then, and sends it again to whoever asks for it. With
 //! a 📎 or "Send me something!", they send files and a folder at once, with a 🎨 or "Show me
 //! pictures!", pictures, and with a 📁 or "How was the festival?", a folder with more in it than
-//! most people want to have. They understand the same in Arabic, see [`Wish`]. Everything they
+//! most people want to have. A 🎓 or "Teach us something!" makes one of them hold a class, in
+//! which nobody else may write, speak or show anything. Whoever is a student and wants to do that
+//! raises a hand, and the teacher allows it. They understand the same in Arabic, see [`Wish`]. Everything they
 //! know is kept in the folder. With the name of a
 //! network, they stay away from all others; the first line they print does the same for the
 //! settings of the application. With `LANLAH_VERSION` they say that they are another version
 //! than they are.
 
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use lanlah_engine::babble;
 use lanlah_engine::settings::{Activation, Noise, Settings};
+use lanlah_engine::wire::control::Hand;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
-use lanlah_engine::wire::op::Rule;
-use lanlah_engine::{Command, Content, Draft, Engine, Event, Hardware, Kind, Notice, Paths};
-use lanlah_engine::{Scene, Shows, Size, Surroundings, Target, babble};
+use lanlah_engine::wire::op::{Rule, Timestamp};
+use lanlah_engine::wire::order::{GroupKind, Order, Right, Rights, RoleId, Until};
+use lanlah_engine::{Charter, Command, Content, Draft, Engine, Entry, Event, Hardware, Kind};
+use lanlah_engine::{Moment, Notice, Outcome, Paths, Scene, Shows, Size, Surroundings, Target};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
 
@@ -166,9 +171,18 @@ struct Actor {
     events: UnboundedReceiver<Event>,
     /// What has happened while they were waiting for something else.
     missed: VecDeque<Event>,
+    /// What holds in their groups.
+    charters: HashMap<ConversationId, Arc<Charter>>,
 }
 
 impl Actor {
+    /// Whether they may always do something in a conversation.
+    fn may(&self, conversation: ConversationId, right: Right) -> bool {
+        let now = Moment::at(Timestamp::now());
+        let charter = self.charters.get(&conversation);
+        charter.is_none_or(|charter| charter.may(self.me, right, now))
+    }
+
     /// What has happened next, if anything has.
     fn hear(&mut self) -> Option<Event> {
         let missed = self.missed.pop_front();
@@ -236,6 +250,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             me: ready.me,
             events,
             missed: VecDeque::new(),
+            charters: HashMap::new(),
         });
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -262,6 +277,8 @@ enum Wish {
     Browse,
     /// Pictures.
     See,
+    /// A class.
+    Learn,
 }
 
 impl Wish {
@@ -276,6 +293,8 @@ impl Wish {
             Self::Browse
         } else if says('🎨', ["Show me pictures!", "أروني صورًا!"]) {
             Self::See
+        } else if says('🎓', ["Teach us something!", "علّمونا شيئًا!"]) {
+            Self::Learn
         } else if says('📞', ["Shall we talk?", "هل نتحدث؟"]) {
             Self::Talk
         } else if says('📺', ["Show us!", "اعرضوا لنا!"]) {
@@ -322,6 +341,7 @@ async fn perform(mut company: Vec<Actor>) {
                         added,
                         ..
                     } => {
+                        agree(&company[index], index, &everybody, &added);
                         let wish = added.iter().find_map(|entry| match &entry.content {
                             Content::Message { text, .. } if !everybody.contains(&entry.author) => {
                                 Some((Wish::of(text), entry.author))
@@ -343,22 +363,14 @@ async fn perform(mut company: Vec<Actor>) {
                         let has_turn = is_direct || turn % company.len() == index;
                         // One of them prefers to listen from afar.
                         let is_shy = index == company.len() - 1 && !is_direct;
-                        match wish {
-                            Wish::Hear if has_turn => answer(actor, conversation, turn).await,
-                            Wish::Talk if !is_shy => {
-                                sleep(Duration::from_millis(250)).await;
-                                actor.engine.send(Command::JoinVoice(conversation));
+                        if matches!(wish, Wish::Learn) {
+                            if index == 0 {
+                                teach(&mut company, reader).await;
                             }
-                            // Two of them have something to show.
-                            Wish::Watch if index < 2 => show(actor, index as u32),
-                            Wish::Know => {
-                                if let Some(plan) = PLANS.get(index) {
-                                    sleep(Duration::from_millis(150)).await;
-                                    actor.engine.send(post(conversation, plan, None));
-                                }
-                            }
-                            _ => {}
+                            continue;
                         }
+                        let turn = (has_turn, turn);
+                        fulfil(actor, index, conversation, wish, turn, is_shy).await;
                     }
                     Event::Notice(Notice::FileWanted(peer, note)) => {
                         sleep(Duration::from_millis(1500)).await;
@@ -367,6 +379,18 @@ async fn perform(mut company: Vec<Actor>) {
                             peer,
                             agrees: true,
                         });
+                    }
+                    Event::Conversation(info) => {
+                        let charter = info.kind.charter().map(Arc::clone);
+                        let known = charter.map(|charter| (info.id, charter));
+                        company[index].charters.extend(known);
+                    }
+                    // The teacher lets everybody do what they would like to.
+                    Event::Hands(hands) => {
+                        allow(&company[index], hands).await;
+                    }
+                    Event::Notice(Notice::Rights { gained, .. }) if gained.has(Right::Show) => {
+                        show(&company[index], index as u32);
                     }
                     Event::Voices(voices) => {
                         if let Some(caller) = voices.calls.first() {
@@ -385,6 +409,126 @@ async fn perform(mut company: Vec<Actor>) {
             }
         }
         sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// One of them does what the newcomer wants, or raises a hand if they may not do that.
+async fn fulfil(
+    actor: &Actor,
+    index: usize,
+    conversation: ConversationId,
+    wish: Wish,
+    (has_turn, turn): (bool, usize),
+    is_shy: bool,
+) {
+    let may = |right| actor.may(conversation, right);
+    let raise = |right: Right| {
+        let raise = Command::RaiseHand(conversation, right.into());
+        actor.engine.send(raise);
+    };
+    match wish {
+        Wish::Hear if !may(Right::Write) => {
+            if index == 1 {
+                raise(Right::Write);
+            }
+        }
+        Wish::Hear if has_turn => answer(actor, conversation, turn).await,
+        Wish::Talk if !is_shy => {
+            sleep(Duration::from_millis(250)).await;
+            actor.engine.send(Command::JoinVoice(conversation));
+            if !may(Right::Speak) && index == 2 {
+                sleep(Duration::from_millis(400)).await;
+                raise(Right::Speak);
+            }
+        }
+        // Two of them have something to show.
+        Wish::Watch if index < 2 && !may(Right::Show) => raise(Right::Show),
+        Wish::Watch if index < 2 => show(actor, index as u32),
+        Wish::Know => {
+            if let Some(plan) = PLANS.get(index) {
+                sleep(Duration::from_millis(150)).await;
+                actor.engine.send(post(conversation, plan, None));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Two of them agree with whatever the newcomer proposes.
+fn agree(actor: &Actor, index: usize, everybody: &HashSet<PeerId>, added: &[Entry]) {
+    for entry in added {
+        if let Content::Proposal(proposal) = &entry.content
+            && !everybody.contains(&entry.author)
+            && proposal.outcome == Outcome::Open
+            && matches!(index, 0 | 2)
+        {
+            actor.engine.send(Command::Vote {
+                conversation: entry.conversation,
+                proposal: proposal.id,
+                agrees: true,
+            });
+        }
+    }
+}
+
+/// Lets everybody do what they raise a hand for, if that is up to this one.
+async fn allow(actor: &Actor, hands: Vec<(PeerId, Hand)>) {
+    for (peer, hand) in hands {
+        let charter = actor.charters.get(&hand.conversation);
+        if charter.is_none_or(|charter| charter.role_of(actor.me) != RoleId::OWNER) {
+            continue;
+        }
+        sleep(Duration::from_millis(1500)).await;
+        let until = if Rights::LIVE.covers(hand.wants) {
+            Until::Voice
+        } else {
+            Until::Changed
+        };
+        let except = Order::Except {
+            peer,
+            rights: hand.wants,
+            is_allowed: Some(true),
+            until,
+        };
+        let order = Command::Order(hand.conversation, vec![except]);
+        actor.engine.send(order);
+    }
+}
+
+/// One of them starts a class with the newcomer, speaks there and shows something.
+async fn teach(company: &mut [Actor], newcomer: PeerId) {
+    let others = company[1..].iter().map(|actor| actor.me);
+    let members: Vec<PeerId> = others.chain([newcomer]).collect();
+    let teacher = &mut company[0];
+    teacher.engine.send(Command::CreateGroup {
+        name: "Physics".to_owned(),
+        emblem: "🔭".to_owned(),
+        members,
+        kind: GroupKind::Class,
+    });
+    let mut class = None;
+    while class.is_none() {
+        match teacher.events.recv().await {
+            Some(Event::Conversation(info)) => {
+                let charter = info.kind.charter();
+                let is_class = charter.is_some_and(|charter| charter.kind == GroupKind::Class);
+                class = is_class.then_some(info.id);
+                teacher.missed.push_back(Event::Conversation(info));
+            }
+            Some(event) => teacher.missed.push_back(event),
+            None => return,
+        }
+    }
+    let Some(class) = class else {
+        return;
+    };
+    let text = "Good morning! Today we look at **why the moon does not fall down**.";
+    teacher.engine.send(post(class, text, None));
+    teacher.engine.send(Command::JoinVoice(class));
+    sleep(Duration::from_millis(400)).await;
+    show(teacher, 0);
+    for student in &company[1..3] {
+        student.engine.send(Command::JoinVoice(class));
     }
 }
 
@@ -746,6 +890,7 @@ async fn play(company: &mut [Actor], newcomer: PeerId) {
         name: "Friday gaming".to_owned(),
         emblem: "🎮".to_owned(),
         members,
+        kind: GroupKind::Friends,
     });
     let mut group = None;
     while group.is_none() {

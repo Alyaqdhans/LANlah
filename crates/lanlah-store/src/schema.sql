@@ -109,6 +109,8 @@ CREATE INDEX op_guessed ON op (conversation, time) WHERE is_guess = 1;
 CREATE INDEX op_by_target ON op (target) WHERE target IS NOT NULL;
 CREATE INDEX op_unlinked ON op (conversation) WHERE is_linked = 0;
 -- Who is in a group and what its rules are. There is little of that among many messages.
+-- Versions before 0.8.0 use this one, and later ones those that `add_columns` in migrate.rs
+-- adds.
 CREATE INDEX op_about_group ON op (conversation, time) WHERE kind IN (2, 5, -1);
 
 -- The newest operation of everybody. It is never forgotten, however old it is.

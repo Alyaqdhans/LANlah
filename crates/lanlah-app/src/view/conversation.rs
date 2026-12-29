@@ -6,13 +6,14 @@ use iced::widget::{Column, Space, Stack, container};
 use iced::{Bottom, Center, Color, Fill, Padding, Top};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Content, Kind, Progress};
+use lanlah_engine::wire::order::{GroupKind, Right, Rights, Until};
+use lanlah_engine::{Content, Exception, Kind, Progress, Reason, Refusal};
 
 use super::{
     INDENT, conversation_letter, details, field, file, origin, post, show, sidebar, text, voice,
 };
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
-use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files};
+use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, rights};
 use crate::ui::block::Block;
 use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::desk::Desk;
@@ -24,6 +25,7 @@ use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::note::Note;
+use crate::ui::orders;
 use crate::ui::switchboard::{EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -170,7 +172,8 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
 
 /// Whether something is held above the window that can be sent here.
 fn is_target(app: &App, chat: &Chat) -> bool {
-    app.files.is_hovered && app.is_talking() && chat.info.joined
+    let can_send = chat.info.joined && app.can_send_files(chat.info.id);
+    app.files.is_hovered && app.is_talking() && can_send
 }
 
 /// For every post, who has read up to there and no further.
@@ -317,6 +320,8 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             .spacing(18.0)
             .height(SEND.1)
             .into()
+    } else if chat.info.joined && !app.may(chat.info.id, app.me, Right::Write) {
+        silence(app, chat)
     } else if chat.info.joined {
         // What is being written stays where it is below that.
         let mut layers = vec![composer(app, chat)];
@@ -331,6 +336,65 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let content = container(content).padding(ui.pad(0.0, EDGE, 0.0, INDENT));
     // The line is drawn over the last pixels of what stands on it.
     Column::new().push(content).push(activity(app, chat)).into()
+}
+
+/// Says why the user cannot write here, and lets them ask for it.
+fn silence<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let id = chat.info.id;
+    let charter = app.charter(id);
+    let verdict = charter.map(|(charter, moment)| charter.verdict(app.me, Right::Write, moment));
+    let text = match verdict.map(|verdict| verdict.reason) {
+        Some(Reason::Exception(Exception {
+            until: Until::Time(end),
+            ..
+        })) => {
+            let end = i18n::moment(ui.lang, ui.clock, &i18n::local(end), &ui.now());
+            ui.say(Phrase::MayNotWriteUntil).replace("{a}", &end)
+        }
+        Some(Reason::Exception(_)) => ui.say(Phrase::MayNotWrite).to_owned(),
+        _ => ui.say(Phrase::OnlySomeWrite).to_owned(),
+    };
+    let text = Line::new(text).color(ui.colors.muted);
+    // Whoever reads the news does not have to say anything about them.
+    let is_news = charter.is_some_and(|(charter, _)| charter.kind == GroupKind::News);
+    let wish = app.own_wish(id);
+    let ask = (!is_news).then(|| {
+        let (phrase, wants) = if wish.has(Right::Write) {
+            (Phrase::HandDown, Rights::NONE)
+        } else {
+            (Phrase::HandToWrite, Rights::from(Right::Write))
+        };
+        let raise = Message::Rights(rights::Action::Raise(id, wants));
+        word(ui, ui.say(phrase), Some(raise)).into()
+    });
+    ui.row([text.into()].into_iter().chain(ask))
+        .spacing(18.0)
+        .height(SEND.1)
+        .into()
+}
+
+/// Says how many people raise a hand, if the user can do something about it.
+fn hands<'a>(app: &App, chat: &Chat) -> Option<Element<'a, Message>> {
+    let ui = &app.ui;
+    let id = chat.info.id;
+    let count = app.hands(id).len();
+    if count == 0 {
+        return None;
+    }
+    let label = Line::new(Counted::Hands.say(ui.lang, count));
+    let label = label.size(size::SMALL).font(MEDIUM);
+    let content = ui.row([icons::HAND.inherit(15.0).into(), label.into()]);
+    let look = Look {
+        text: Some(ui.colors.line),
+        ..Look::row(&ui.colors)
+    };
+    let tile = Tile::new(content.spacing(7.0), look)
+        .height(BELOW)
+        .padding([0.0, 12.0])
+        .centered()
+        .on_press_at(move |area| Message::OpenMenu(Menu::Hands(id), Place::Beside(area)));
+    Some(Note::hanging(tile).into())
 }
 
 /// How much of what the user has missed is here, and who hands it over.
@@ -385,10 +449,20 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     } else {
         line.into()
     };
+    let hands = hands(app, chat);
+    let start = if hands.is_some() { 6.0 } else { INDENT };
+    let hands = hands.unwrap_or_else(|| Space::new().into());
+    let hands = container(hands).padding(ui.pad(0.0, 0.0, 0.0, INDENT - 12.0));
     let line = container(line).align_x(ui.start()).width(Fill);
-    let line = line.padding(ui.pad(8.0, 12.0, 0.0, INDENT));
+    let line = line.padding(ui.pad(8.0, 12.0, 0.0, start));
     let way_down = way_down(app, chat).unwrap_or_else(|| Space::new().into());
-    let row = ui.row([line.into(), way_down]).align_y(Top);
+    // Each of them has its own place, also while it is not there.
+    let first = if start < INDENT {
+        hands.into()
+    } else {
+        Element::from(Space::new())
+    };
+    let row = ui.row([first, line.into(), way_down]).align_y(Top);
     container(row)
         .width(Fill)
         .height(BELOW)
@@ -453,7 +527,8 @@ fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Mess
     let ui = &app.ui;
     let has_controls = app.settings.chat.controls;
     let is_correcting = matches!(chat.purpose, Purpose::Correct(_));
-    let can_send = !chat.draft.is_blank() || !chat.files.is_empty() || is_correcting;
+    let has_something = !chat.draft.is_blank() || !chat.files.is_empty();
+    let can_send = is_correcting || has_something && wait(app, chat).is_none();
     let is_picking = matches!(app.menu, Some((Menu::Emoji(EmojiFor::Writing), _)));
     let formatting = icon_button(ui, icons::A_LARGE_SMALL, 40.0)
         .selected(has_controls)
@@ -469,7 +544,8 @@ fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Mess
         .on_press_at(|area| Message::OpenMenu(Menu::Attach, Place::Beside(area)));
     let attach = tip(ui, attach, ui.say(Phrase::Attach), Side::Top);
     // What has been sent already keeps its files.
-    let attach = (!is_correcting).then_some(attach);
+    let can_attach = !is_correcting && app.can_send_files(chat.info.id);
+    let attach = can_attach.then_some(attach);
     let arrow = if ui.rtl() {
         icons::ARROW_LEFT
     } else {
@@ -622,9 +698,41 @@ fn result<'a>(ui: &Ui, preview: &'a Preview) -> Element<'a, Message> {
 
 /// What has to be said above the text: what it is going to be, and what is sent along.
 fn notes<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
-    let notes = [banner(app, chat), file::drafts(app, chat)];
+    let notes = [
+        banner(app, chat),
+        waiting(app, chat),
+        file::drafts(app, chat),
+    ];
     let notes: Vec<_> = notes.into_iter().flatten().collect();
     (!notes.is_empty()).then(|| Column::with_children(notes).into())
+}
+
+/// How many seconds the user has to wait before the next message.
+fn wait(app: &App, chat: &Chat) -> Option<u32> {
+    let now = app.ui.time.now();
+    let until = chat.info.waits_until.filter(|until| *until > now)?;
+    let seconds = until.since(now).as_secs_f32().ceil();
+    Some(seconds as u32)
+}
+
+/// Says so, if there is anything to send.
+fn waiting<'a>(app: &App, chat: &Chat) -> Option<Element<'a, Message>> {
+    let ui = &app.ui;
+    let seconds = wait(app, chat)?;
+    if chat.draft.is_blank() && chat.files.is_empty() {
+        return None;
+    }
+    let text = orders::refusal(ui.lang, Refusal::TooSoon(seconds));
+    let text = Line::new(text)
+        .size(size::SMALL + 0.5)
+        .color(ui.colors.muted)
+        .fill(ui.start());
+    let row = ui.row([icons::TIMER.view(17.0, ui.colors.muted).into(), text.into()]);
+    Some(
+        row.spacing(10.0)
+            .padding(ui.pad(10.0, 16.0, 0.0, 0.0))
+            .into(),
+    )
 }
 
 /// Says what the text is going to be if it is not simply a new message.

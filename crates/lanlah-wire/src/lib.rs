@@ -6,6 +6,7 @@
 //! - [`identity`]: the Ed25519 key that *is* a person's identity.
 //! - [`op`]: signed, append-only operations. Chat history is a replicated log of
 //!   these, so any member can hand it to any other member without being trusted.
+//! - [`order`]: roles and rights in groups, and what is decided about them.
 //! - [`control`]: messages exchanged on the control stream of a connection.
 //! - [`frame`]: length-delimited framing for control messages.
 //! - [`sound`]: pieces of voices and of what a show sounds like, which travel next
@@ -27,6 +28,7 @@ pub mod frame;
 pub mod id;
 pub mod identity;
 pub mod op;
+pub mod order;
 pub mod piece;
 pub mod show;
 pub mod sound;

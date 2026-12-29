@@ -39,6 +39,7 @@ pub(crate) mod markup;
 pub(crate) mod motion;
 pub(crate) mod note;
 pub(crate) mod opening;
+pub(crate) mod orders;
 pub(crate) mod pair;
 pub(crate) mod parts;
 pub(crate) mod passage;

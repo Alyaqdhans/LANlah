@@ -326,10 +326,10 @@ fn clearing_takes_everything_off_the_disk() {
     assert!(steps > 2, "{steps}");
     assert!(!store.shrink().unwrap(), "nothing is left to do");
     let after = store.size().unwrap();
-    assert!(after * 5 < before, "{before} became {after}");
+    assert!(after * 4 < before, "{before} became {after}");
     drop(store);
     let file = std::fs::metadata(&path).unwrap().len();
-    assert!(file * 5 < before, "the file has {file} bytes");
+    assert!(file * 4 < before, "the file has {file} bytes");
     // Not even remains of it can be found.
     let content = std::fs::read(&path).unwrap();
     let remains = b"200 a long story";

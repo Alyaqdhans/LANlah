@@ -10,6 +10,7 @@ use lanlah_wire::clock::Clock;
 use lanlah_wire::id::{OpId, PeerId};
 use rusqlite::{Connection, OpenFlags};
 
+use crate::groups::Groups;
 use crate::keep::Tidying;
 use crate::{PATIENCE, Result, SCHEMA_VERSION, Store, StoreError, migrate};
 
@@ -100,6 +101,7 @@ impl Store {
             me,
             usual: None,
             clock: Clock::default(),
+            groups: Groups::default(),
             tidying: Tidying::default(),
             taken_over: Vec::new(),
             is_shared: false,

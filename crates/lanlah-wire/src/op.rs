@@ -15,8 +15,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{BlobHash, ConversationId, OpId, PeerId};
+use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
 use crate::identity::{Identity, Signature};
+use crate::order::{MAX_ORDERS, Order};
 
 /// Longest message text, in characters.
 pub const MAX_TEXT: usize = 8_000;
@@ -35,6 +36,8 @@ pub const MAX_PREVIEW: usize = 1_024;
 /// Most operations by others that one names. There is seldom more than one that nobody
 /// else has named, and what does not fit is named by the next.
 pub const MAX_SEEN: usize = 12;
+/// Most authors of whom an operation says how far they are known.
+pub const MAX_KNOWN: usize = 256;
 /// How long members can vote on a proposal.
 pub const VOTING: Duration = Duration::from_hours(72);
 /// Longest time messages can be kept for, in days, other than for ever.
@@ -198,6 +201,59 @@ impl Extra {
     }
 }
 
+/// How much of everybody somebody has seen: the number of their newest operation, by the
+/// beginning of their identifier. Whoever is missing was not known.
+///
+/// Whatever is about a group says that since version 0.8.0, behind its [`Extra`], even if
+/// nobody else has written anything yet. When somebody loses a right, it shows which of their
+/// operations were known by then. The [links](Links) say that as well, but only as long as
+/// everything in between is still kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Known(Vec<(Stub, u64)>);
+
+impl Known {
+    /// Notes the newest operation of everybody.
+    pub fn new(newest: impl IntoIterator<Item = (PeerId, u64)>) -> Self {
+        let newest = newest.into_iter().take(MAX_KNOWN);
+        Self(newest.map(|(peer, seq)| (peer.stub(), seq)).collect())
+    }
+
+    /// Nobody may fill the disks of others with it.
+    const fn is_absurd(&self) -> bool {
+        self.0.len() > MAX_KNOWN
+    }
+
+    /// The number of the newest operation by somebody that was known, or 0.
+    #[must_use]
+    pub fn of(&self, peer: PeerId) -> u64 {
+        let stub = peer.stub();
+        let found = self.0.iter().find(|(known, _)| *known == stub);
+        found.map_or(0, |(_, seq)| *seq)
+    }
+}
+
+/// What an author signs together with the body of an operation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Context {
+    /// When it is written. The time in its header can be later, but not earlier.
+    pub date: Timestamp,
+    /// How much of everybody they have seen, if it is about a group.
+    pub known: Option<Known>,
+    /// What it builds on.
+    pub links: Links,
+}
+
+/// Everything that stands behind the header of an operation, except for its links.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Written {
+    /// What it does.
+    pub body: Body,
+    /// When it was written, if that is not what the header says.
+    pub date: Option<Timestamp>,
+    /// How much of everybody its author had seen, if they say that.
+    pub known: Option<Known>,
+}
+
 /// The content of a chat message.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
@@ -319,37 +375,64 @@ pub enum Body {
         /// Whether the author agrees.
         agrees: bool,
     },
+    /// Decides something about the people in the group: all of it, or nothing if the author
+    /// may not do one of these things. Since 0.8.0.
+    Ordered {
+        /// What is decided, one after the other.
+        orders: Vec<Order>,
+    },
+    /// Proposes to decide something. Its author agrees with it, and it is done as soon as more
+    /// than half of those agree who can vote on it. Since 0.8.0.
+    Suggested {
+        /// What should be decided.
+        orders: Vec<Order>,
+    },
 }
 
-impl Body {
-    /// Reads the body of an operation out of what is stored of it, see [`SignedOp::parts`].
+impl Written {
+    /// Reads what is stored of an operation, see [`SignedOp::parts`].
     #[must_use]
     pub fn read(tail: &[u8]) -> Option<Self> {
-        Self::split(tail).map(|(body, _date, _rest)| body)
+        Self::split(tail).map(|(written, _rest)| written)
     }
 
-    /// Reads the body of an operation, and returns when it was written, if that is not what
-    /// the header says, and everything that follows the body.
-    fn split(tail: &[u8]) -> Option<(Self, Option<Timestamp>, &[u8])> {
-        let (mut body, rest) = postcard::take_from_bytes::<Self>(tail).ok()?;
+    /// Reads what is known of an operation, and returns everything that follows the body as
+    /// well.
+    fn split(tail: &[u8]) -> Option<(Self, &[u8])> {
+        let (mut body, rest) = postcard::take_from_bytes::<Body>(tail).ok()?;
         let extra = &rest[..Links::find(rest).map_or(rest.len(), |links| links.start)];
-        if extra.is_empty() {
-            return Some((body, None, rest));
-        }
-        let extra = postcard::take_from_bytes::<Extra>(extra);
-        let extra = extra.map_or_else(|_unknown| Extra::default(), |(extra, _unknown)| extra);
-        if let Self::Posted(message) = &mut body {
+        let (extra, more) = postcard::take_from_bytes::<Extra>(extra).unwrap_or_default();
+        if let Body::Posted(message) = &mut body {
             for position in extra.once {
                 if let Some(file) = message.attachments.get_mut(usize::from(position)) {
                     file.is_once = true;
                 }
             }
         }
-        Some((body, extra.date.map(Timestamp::from_millis), rest))
+        let known = postcard::take_from_bytes::<Known>(more).ok();
+        let written = Self {
+            body,
+            date: extra.date.map(Timestamp::from_millis),
+            known: known.map(|(known, _unknown)| known),
+        };
+        Some((written, rest))
+    }
+}
+
+impl Body {
+    /// Reads the body of an operation out of what is stored of it, see [`SignedOp::parts`].
+    #[must_use]
+    pub fn read(tail: &[u8]) -> Option<Self> {
+        Written::read(tail).map(|written| written.body)
     }
 
     /// Writes what stands behind the body.
-    fn write_extra(&self, date: Option<Timestamp>, encoded: &mut Vec<u8>) -> Result<(), OpError> {
+    fn write_extra(
+        &self,
+        date: Option<Timestamp>,
+        known: Option<&Known>,
+        encoded: &mut Vec<u8>,
+    ) -> Result<(), OpError> {
         let files = match self {
             Self::Posted(message) => message.attachments.as_slice(),
             _ => &[],
@@ -359,9 +442,13 @@ impl Body {
             once: once.map(|(position, _)| position as u8).collect(),
             date: date.map(Timestamp::as_millis),
         };
-        if !extra.is_empty() {
+        if !extra.is_empty() || known.is_some() {
             let extra = postcard::to_stdvec(&extra).map_err(|_rejected| OpError::Malformed)?;
             encoded.extend(extra);
+        }
+        if let Some(known) = known {
+            let known = postcard::to_stdvec(known).map_err(|_rejected| OpError::Malformed)?;
+            encoded.extend(known);
         }
         Ok(())
     }
@@ -381,7 +468,9 @@ impl Body {
             | Self::MemberRemoved { .. }
             | Self::Posted(_)
             | Self::Called { .. }
-            | Self::Proposed { .. } => None,
+            | Self::Proposed { .. }
+            | Self::Ordered { .. }
+            | Self::Suggested { .. } => None,
         }
     }
 
@@ -396,6 +485,8 @@ impl Body {
                 | Self::MemberRemoved { .. }
                 | Self::Proposed { .. }
                 | Self::Voted { .. }
+                | Self::Ordered { .. }
+                | Self::Suggested { .. }
         )
     }
 
@@ -435,6 +526,14 @@ impl Body {
             Self::Edited { text: new, .. } => !new.trim().is_empty() && text(new, MAX_TEXT),
             Self::Reacted { emoji, .. } => !emoji.is_empty() && emoji.len() <= MAX_EMOJI,
             Self::Proposed { rule } => rule.is_within_limits(),
+            Self::Ordered { orders } => {
+                let is_fine = |order: &Order| !order.needs_vote() && order.is_within_limits();
+                (1..=MAX_ORDERS).contains(&orders.len()) && orders.iter().all(is_fine)
+            }
+            Self::Suggested { orders } => {
+                let is_fine = |order: &Order| !order.is_passing() && order.is_within_limits();
+                (1..=MAX_ORDERS).contains(&orders.len()) && orders.iter().all(is_fine)
+            }
             Self::MemberRemoved { .. }
             | Self::Deleted { .. }
             | Self::Pinned { .. }
@@ -612,21 +711,28 @@ impl SignedOp {
     }
 
     fn open(header: Header, tail: &[u8], signed: Self) -> Result<Op, OpError> {
-        let (body, date, links) = match Body::split(tail) {
+        let (written, links) = match Written::split(tail) {
             // This is where older versions stop.
-            Some((body, _, [])) => (Some(body), None, None),
-            Some((body, date, rest)) => (Some(body), date, Links::read(rest)),
+            Some((written, [])) => (Some(written), None),
+            Some((written, rest)) => (Some(written), Links::read(rest)),
             // A body from a newer version decodes to `None`. It is kept and passed
             // on, so members who can read it still receive it.
-            None => (None, None, Links::read(tail)),
+            None => (None, Links::read(tail)),
         };
-        if header.seq == 0 || body.as_ref().is_some_and(|body| !body.is_within_limits()) {
+        let (body, date, known) = match written {
+            Some(written) => (Some(written.body), written.date, written.known),
+            None => (None, None, None),
+        };
+        let is_absurd = known.as_ref().is_some_and(Known::is_absurd);
+        let is_odd = |body: &Body| !body.is_within_limits();
+        if header.seq == 0 || is_absurd || body.as_ref().is_some_and(is_odd) {
             return Err(OpError::OutOfLimits);
         }
         Ok(Op {
             id: OpId::of(&signed.encoded),
             header,
             date: date.filter(|date| *date < header.time),
+            known,
             body,
             links,
             signed,
@@ -672,6 +778,7 @@ pub struct Op {
     header: Header,
     /// When it was written, if that is not what the header says.
     date: Option<Timestamp>,
+    known: Option<Known>,
     body: Option<Body>,
     links: Option<Links>,
     signed: SignedOp,
@@ -693,11 +800,15 @@ impl Op {
         links: Links,
         identity: &Identity,
     ) -> Result<Self, OpError> {
-        Self::sign_at(header.time, header, body, links, identity)
+        let context = Context {
+            date: header.time,
+            links,
+            ..Context::default()
+        };
+        Self::sign_in(context, header, body, identity)
     }
 
-    /// Creates and signs an operation that is written at `date`. The time in its header can be
-    /// later, but not earlier.
+    /// Creates and signs an operation together with everything that belongs to it.
     ///
     /// # Errors
     ///
@@ -706,11 +817,10 @@ impl Op {
     /// # Panics
     ///
     /// Panics when the header names a different author than `identity`.
-    pub fn sign_at(
-        date: Timestamp,
+    pub fn sign_in(
+        context: Context,
         header: Header,
         body: Body,
-        links: Links,
         identity: &Identity,
     ) -> Result<Self, OpError> {
         assert_eq!(
@@ -718,14 +828,16 @@ impl Op {
             identity.peer(),
             "operations are signed by their author"
         );
-        if header.seq == 0 || !body.is_within_limits() || links.seen.len() > MAX_SEEN {
+        let Context { date, known, links } = context;
+        let is_absurd = links.seen.len() > MAX_SEEN || known.as_ref().is_some_and(Known::is_absurd);
+        if header.seq == 0 || is_absurd || !body.is_within_limits() {
             return Err(OpError::OutOfLimits);
         }
         let mut encoded =
             postcard::to_stdvec(&(&header, &body)).map_err(|_rejected| OpError::Malformed)?;
         // Older versions only know the header.
         let date = (date < header.time).then(|| Timestamp::from_millis(date.as_millis()));
-        body.write_extra(date, &mut encoded)?;
+        body.write_extra(date, known.as_ref(), &mut encoded)?;
         links.write(&mut encoded)?;
         let encoded = Bytes::from(encoded);
         let signature = identity.sign(&encoded);
@@ -733,6 +845,7 @@ impl Op {
             id: OpId::of(&encoded),
             header,
             date,
+            known,
             body: Some(body),
             links: Some(links),
             signed: SignedOp { encoded, signature },
@@ -761,6 +874,13 @@ impl Op {
         self.date.unwrap_or(self.header.time)
     }
 
+    /// How much of everybody its author had seen. Only what is about a group says that, and not
+    /// before version 0.8.0.
+    #[must_use]
+    pub const fn known(&self) -> Option<&Known> {
+        self.known.as_ref()
+    }
+
     /// What it does, or `None` if it comes from a newer version of LANlah.
     #[must_use]
     pub const fn body(&self) -> Option<&Body> {
@@ -784,6 +904,7 @@ impl Op {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::order::{Right, RoleId, Until};
 
     fn header(identity: &Identity, seq: u64) -> Header {
         Header {
@@ -875,9 +996,17 @@ mod tests {
             time: ahead,
             ..header(&identity, 1)
         };
+        let sign_at = |date, body| {
+            let context = Context {
+                date,
+                links: links(),
+                ..Context::default()
+            };
+            Op::sign_in(context, header, body, &identity).unwrap()
+        };
         let bodies = [message("hi"), Body::Called { seconds: Some(7) }];
         for body in bodies {
-            let op = Op::sign_at(now, header, body.clone(), links(), &identity).unwrap();
+            let op = sign_at(now, body.clone());
             assert_eq!((op.date(), op.header().time), (now, ahead));
             assert_eq!(op.signed().clone().verify().unwrap(), op);
             let (tail, _) = op.signed().parts().unwrap();
@@ -888,9 +1017,83 @@ mod tests {
             let usual = Op::sign(header, body.clone(), links(), &identity).unwrap();
             assert_eq!(usual.date(), ahead);
             assert!(usual.signed().size() < op.signed().size());
-            let late = Timestamp::from_millis(10_000);
-            let late = Op::sign_at(late, header, body, links(), &identity).unwrap();
+            let late = sign_at(Timestamp::from_millis(10_000), body);
             assert_eq!(late, usual);
+        }
+    }
+
+    #[test]
+    fn older_versions_skip_what_was_known() {
+        let identity = Identity::generate().unwrap();
+        let (now, ahead) = (Timestamp::from_millis(1_000), Timestamp::from_millis(9_000));
+        let header = Header {
+            time: ahead,
+            ..header(&identity, 1)
+        };
+        let peer = |number| PeerId::from_bytes([number; 32]);
+        let known = Known::new([(peer(1), 7), (peer(2), 300)]);
+        assert_eq!([1, 2, 3].map(|number| known.of(peer(number))), [7, 300, 0]);
+        let body = Body::MemberRemoved { peer: peer(1) };
+        // To know nobody is something else than not to say anything about that.
+        for (date, known) in [
+            (now, known.clone()),
+            (ahead, known),
+            (ahead, Known::default()),
+        ] {
+            let known = Some(known);
+            let context = Context {
+                date,
+                known: known.clone(),
+                links: links(),
+            };
+            let op = Op::sign_in(context, header, body.clone(), &identity).unwrap();
+            assert_eq!((op.date(), op.known()), (date, known.as_ref()));
+            assert_eq!(op.signed().clone().verify().unwrap(), op);
+            let (tail, _) = op.signed().parts().unwrap();
+            let written = Written::read(tail).unwrap();
+            assert_eq!((written.body, written.known), (body.clone(), known.clone()));
+            // This is how versions from 0.5 to 0.7 read it.
+            let (older, rest) = postcard::take_from_bytes::<Body>(tail).unwrap();
+            let (extra, _) = postcard::take_from_bytes::<Extra>(rest).unwrap();
+            assert_eq!(older, body);
+            let said = extra.date.map_or(ahead, Timestamp::from_millis);
+            assert_eq!((said, extra.once), (date, Vec::new()));
+            assert_eq!(Links::read(rest), Some(links()));
+        }
+        let older = Op::sign(header, body, links(), &identity).unwrap();
+        assert_eq!(older.signed().clone().verify().unwrap().known(), None);
+        let many = (0..=255_u8).flat_map(|a| [(peer(a), 1), (peer(a), 2)]);
+        assert_eq!(Known::new(many).0.len(), MAX_KNOWN);
+    }
+
+    #[test]
+    fn orders_belong_where_they_make_sense() {
+        let identity = Identity::generate().unwrap();
+        let sign = |body| Op::sign(header(&identity, 1), body, links(), &identity).map(drop);
+        let peer = identity.peer();
+        let give = Order::Give {
+            peer,
+            role: RoleId::ADMIN,
+        };
+        let listen = Order::Except {
+            peer,
+            rights: Right::Speak.into(),
+            is_allowed: Some(false),
+            until: Until::Voice,
+        };
+        let ordered = |orders| sign(Body::Ordered { orders });
+        let suggested = |orders| sign(Body::Suggested { orders });
+        assert_eq!(ordered(vec![give.clone(), listen.clone()]), Ok(()));
+        assert_eq!(suggested(vec![give.clone(), Order::Remove(peer)]), Ok(()));
+        // Nobody removes somebody like that alone, and no vote is as short as a voice.
+        for refused in [
+            ordered(vec![give.clone(), Order::Remove(peer)]),
+            suggested(vec![listen]),
+            ordered(Vec::new()),
+            suggested(Vec::new()),
+            ordered(vec![give; MAX_ORDERS + 1]),
+        ] {
+            assert_eq!(refused, Err(OpError::OutOfLimits));
         }
     }
 

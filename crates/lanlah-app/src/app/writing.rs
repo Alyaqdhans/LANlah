@@ -41,6 +41,7 @@ impl App {
             conversation,
             name,
             members: chat.info.members.clone(),
+            charter: chat.info.kind.charter().cloned(),
             names,
             lang: self.ui.lang,
             clock: look.clock,

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use iced::window::{self, UserAttention};
 use lanlah_engine::settings::Noise;
-use lanlah_engine::wire::control::Participation;
+use lanlah_engine::wire::control::{Hand, Participation};
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{
     Command, Devices, Effort, Event, Level, Reception, Serving, Side, Trouble, Voices,
@@ -57,6 +57,8 @@ pub(crate) struct State {
     pub(crate) troubles: HashMap<Side, Trouble>,
     /// Whether the user hears themselves.
     pub(crate) is_trying: bool,
+    /// Who raises a hand anywhere, whoever has done so first at the beginning.
+    pub(crate) hands: Vec<(PeerId, Hand)>,
 }
 
 /// How loud everybody is. It changes many times a second, so whoever receives

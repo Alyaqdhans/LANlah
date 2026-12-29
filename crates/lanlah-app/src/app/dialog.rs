@@ -6,9 +6,11 @@ use std::path::PathBuf;
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Rule};
+use lanlah_engine::wire::order::{GroupKind, RoleId};
 use lanlah_engine::{Catalogue, Command, Keep, Offer};
 
 use super::moving::{self, Step};
+use super::rights::Span;
 use crate::ui::field::Draft;
 use crate::ui::i18n::Phrase;
 
@@ -23,6 +25,7 @@ pub(crate) enum Dialog {
         name: Draft,
         emblem: String,
         members: BTreeSet<PeerId>,
+        kind: GroupKind,
     },
     /// Change how a group looks.
     EditGroup {
@@ -39,6 +42,12 @@ pub(crate) enum Dialog {
     AddAddress { address: Draft },
     /// Give somebody another name.
     Nickname { peer: PeerId, name: Draft },
+    /// Give a role a name. Without a role, there is a new one.
+    RoleName {
+        group: ConversationId,
+        role: Option<RoleId>,
+        name: Draft,
+    },
     /// Propose a rule to a group.
     Propose {
         group: ConversationId,
@@ -99,6 +108,8 @@ impl Topic {
 pub(crate) enum Question {
     DeleteMessage(ConversationId, OpId),
     Leave(ConversationId),
+    /// The same for whoever is the only one who looks after the group.
+    LeaveAlone(ConversationId),
     Clear(ConversationId),
     ClearEverything,
     /// Keep messages of a conversation for a shorter time.
@@ -106,7 +117,12 @@ pub(crate) enum Question {
     /// The same for all of them.
     ForgetEverywhere(Option<Keep>),
     Block(PeerId),
-    RemoveMember(ConversationId, PeerId),
+    /// Remove somebody from a group, and maybe keep them out for that long.
+    RemoveMember(ConversationId, PeerId, Option<Span>),
+    /// Remove a role, whoever has it.
+    EndRole(ConversationId, RoleId),
+    /// Let somebody else own a group.
+    HandOver(ConversationId, PeerId),
     /// Remove everything that LANlah keeps by itself.
     RemoveFiles,
     /// Remove everything that LANlah has on this computer, because the user leaves for good.
@@ -138,6 +154,21 @@ impl Question {
                 Phrase::LeaveGroupTitle,
                 Phrase::LeaveGroupText,
                 Phrase::LeaveGroup,
+            ),
+            Self::LeaveAlone(_) => (
+                Phrase::LastOwnerTitle,
+                Phrase::LastOwnerText,
+                Phrase::LeaveGroup,
+            ),
+            Self::EndRole(..) => (
+                Phrase::RemoveRoleTitle,
+                Phrase::RemoveRoleText,
+                Phrase::Remove,
+            ),
+            Self::HandOver(..) => (
+                Phrase::HandOverTitle,
+                Phrase::HandOverText,
+                Phrase::HandOver,
             ),
             Self::Clear(_) => (
                 Phrase::ClearHistoryTitle,
@@ -191,10 +222,16 @@ pub(crate) enum Action {
     AddAddress,
     Nickname(PeerId),
     Propose(ConversationId, Topic),
+    /// Asks how a new role is called.
+    NewRole(ConversationId),
+    /// Asks how a role should be called instead.
+    RenameRole(ConversationId, RoleId),
     Ask(Question),
     /// Pick or unpick somebody.
     Toggle(PeerId),
     Emblem(String),
+    /// Pick what kind of group it becomes.
+    Kind(GroupKind),
     /// Pick what to propose.
     Choose(Rule),
     Submit,
@@ -207,6 +244,15 @@ impl Dialog {
             name: Draft::new(MAX_NAME),
             emblem: String::new(),
             members: BTreeSet::new(),
+            kind: GroupKind::default(),
+        }
+    }
+
+    pub(crate) fn name_role(group: ConversationId, role: Option<RoleId>, current: &str) -> Self {
+        Self::RoleName {
+            group,
+            role,
+            name: Draft::with(MAX_NAME, current),
         }
     }
 
@@ -244,6 +290,7 @@ impl Dialog {
             Self::NewGroup { name, .. }
             | Self::EditGroup { name, .. }
             | Self::Nickname { name, .. }
+            | Self::RoleName { name, .. }
             | Self::AddAddress { address: name } => Some(name),
             Self::TakeAlong { password, .. }
             | Self::MoveIn {
@@ -278,6 +325,10 @@ impl Dialog {
     pub(crate) fn is_ready(&self) -> bool {
         match self {
             Self::NewGroup { name, .. } | Self::EditGroup { name, .. } => !name.is_blank(),
+            // Those that every group has get their usual name back.
+            Self::RoleName { role, name, .. } => {
+                !name.is_blank() || role.is_some_and(RoleId::is_built_in)
+            }
             Self::AddPeople { members, .. } => !members.is_empty(),
             Self::AddAddress { address } => is_address(&address.text()),
             Self::Propose { rule, .. } => rule.is_some(),
@@ -300,14 +351,16 @@ impl Question {
             Self::DeleteMessage(conversation, message) => {
                 Some(Command::Delete(conversation, message))
             }
-            Self::Leave(group) => Some(Command::RemoveMember(group, me)),
+            Self::Leave(group) | Self::LeaveAlone(group) => Some(Command::RemoveMember(group, me)),
             Self::Clear(conversation) => Some(Command::Clear(conversation)),
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
-            Self::RemoveMember(group, peer) => Some(Command::RemoveMember(group, peer)),
             Self::RemoveFiles => Some(Command::RemoveFiles),
             Self::ClearEverything
             | Self::ForgetEverywhere(_)
             | Self::Block(_)
+            | Self::RemoveMember(..)
+            | Self::EndRole(..)
+            | Self::HandOver(..)
             | Self::FetchAnyway { .. }
             | Self::RemoveEverything
             | Self::OpenProgram(_)

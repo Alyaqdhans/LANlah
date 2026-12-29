@@ -30,11 +30,7 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
     let colors = &ui.colors;
     let outcome = outcome(proposal, ui.time.now());
     let is_open = outcome == Outcome::Open;
-    let who = if proposal.author == app.me {
-        ui.say(Phrase::ProposedByYou).to_owned()
-    } else {
-        i18n::tell(ui.lang, Phrase::Proposes, &app.name(proposal.author), "")
-    };
+    let who = keeping::proposer(ui.lang, proposal, app.me, &app.name(proposal.author));
     let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
     let id = proposal.id;
     let details = icon_button(ui, icons::INFO, 26.0)
@@ -49,13 +45,13 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
             tip(ui, details, ui.say(Phrase::VotesTitle), Side::Top),
         ])
         .spacing(10.0);
-    let rule = keeping::rule(ui.lang, proposal.rule);
-    let rule = ui
-        .paragraph(rule, size::TITLE - 3.0, colors.ink)
+    let matter = app.matter(post.entry.conversation, &proposal.matter);
+    let matter = ui
+        .paragraph(matter, size::TITLE - 3.0, colors.ink)
         .font(DISPLAY);
     let mut content = Column::new()
         .push(first)
-        .push(rule)
+        .push(matter)
         .push(Space::new().height(10.0))
         .push(ballot(app, proposal, is_open))
         .push(Space::new().height(7.0))
@@ -229,6 +225,7 @@ fn status(app: &App, proposal: &Proposal, outcome: Outcome) -> String {
 
 #[cfg(test)]
 mod tests {
+    use lanlah_engine::Matter;
     use lanlah_engine::wire::op::Rule;
 
     use super::*;
@@ -241,7 +238,7 @@ mod tests {
             place: day(1),
             author: PeerId::from_bytes([1; 32]),
             time: day(1),
-            rule: Rule::Keep(None),
+            matter: Matter::Rule(Rule::Keep(None)),
             ends: day(4),
             agree: vec![PeerId::from_bytes([1; 32])],
             disagree: Vec::new(),

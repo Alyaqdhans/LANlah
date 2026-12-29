@@ -507,7 +507,7 @@ fn live(deeds: &[Deed], may_forget: bool) -> (Vec<Person>, ConversationId) {
             | Deed::Propose(who, _)
             | Deed::Vote(who, ..) => {
                 if let Some(body) = body(&people[*who], chat, deed, number) {
-                    people[*who].write(chat, body);
+                    people[*who].pretend(chat, body);
                 }
             }
         }

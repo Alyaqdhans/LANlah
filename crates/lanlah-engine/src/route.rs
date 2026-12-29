@@ -1,5 +1,6 @@
 //! The ways that sounds take to others.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use lanlah_audio::{Packet, Shape, Weight, Who};
@@ -68,6 +69,10 @@ impl Menu {
 pub(crate) struct Route {
     pub(crate) link: Link,
     state: Mutex<State>,
+    /// Whether they get anything at all.
+    is_open: AtomicBool,
+    /// Whether what they say is heard here.
+    is_heard: AtomicBool,
 }
 
 struct State {
@@ -125,7 +130,20 @@ impl Route {
         Self {
             link,
             state: Mutex::new(state),
+            is_open: AtomicBool::new(true),
+            is_heard: AtomicBool::new(true),
         }
+    }
+
+    /// Decides whether they get anything, and whether they are heard.
+    pub(crate) fn open(&self, is_open: bool, is_heard: bool) {
+        self.is_open.store(is_open, Ordering::Relaxed);
+        self.is_heard.store(is_heard, Ordering::Relaxed);
+    }
+
+    /// Whether what they say is heard here.
+    pub(crate) fn is_heard(&self) -> bool {
+        self.is_heard.load(Ordering::Relaxed)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -167,6 +185,9 @@ impl Route {
 
     /// Sends a piece of a sound if it is for them.
     pub(crate) fn send(&self, source: Source, weight: Weight, packet: &Packet) {
+        if !self.is_open.load(Ordering::Relaxed) {
+            return;
+        }
         let mut state = self.state();
         if !state.takes(weight, packet) {
             return;

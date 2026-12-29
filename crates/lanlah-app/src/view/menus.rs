@@ -7,13 +7,14 @@ use jiff::ZonedDateTime;
 use lanlah_engine::settings::Backend;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::wire::order::{Right, Rights};
 use lanlah_engine::{Content, Interest, Kind, Person};
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, proposal, show, standing,
+    inside, keeping, nothing, origin, proposal, rights, show, standing,
 };
-use crate::app::chat::Post;
+use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog, Question};
 use crate::app::preferences::{self, Change, Page};
 use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk, files};
@@ -34,6 +35,8 @@ use crate::ui::{Element, Ui, fonts, icons};
 
 /// Width of ordinary menus.
 const WIDTH: f32 = 250.0;
+/// The same for one with longer texts.
+const WISH: f32 = 290.0;
 /// Reactions at the top of the menu of a message.
 const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 /// Emoji next to each other.
@@ -101,6 +104,9 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
         Menu::Show(peer) => vec![show::details(app, *peer)],
+        Menu::Role(group, peer) => rights::roles(app, *group, *peer),
+        Menu::Wish(group) => rights::wishes(app, *group),
+        Menu::Hands(group) => vec![rights::hands(app, *group)],
     };
     let width = match menu {
         Menu::Emoji(_)
@@ -113,12 +119,23 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         | Menu::Chain(_)
         | Menu::Connections
         | Menu::Connection(_)
-        | Menu::Show(_) => Shrink,
-        _ => WIDTH.into(),
+        | Menu::Show(_)
+        | Menu::Hands(_) => None,
+        Menu::Wish(_) => Some(WISH),
+        _ => Some(WIDTH),
     };
-    let content = Column::with_children(items).width(width);
-    let menu_ = container(content).padding(iced::Padding::ZERO.top(8.0).bottom(14.0));
-    Floating::new(menu_, place, ui.rtl(), &ui.colors)
+    let padding = iced::Padding::ZERO.top(8.0).bottom(14.0);
+    let content = Column::with_children(items);
+    let content: Element<'a, Message> = if let Some(width) = width {
+        // There may be more to do than a small window has room for.
+        let page = container(content.width(Fill)).padding(padding);
+        let scope = list::key_of(format!("{menu:?}"));
+        let list = List::page(ui, scope, page).shrink();
+        container(list).width(width).into()
+    } else {
+        container(content.width(Shrink)).padding(padding).into()
+    };
+    Floating::new(content, place, ui.rtl(), &ui.colors)
         .key(format!("{menu:?}"))
         .on_dismiss(Message::CloseMenu)
         .into()
@@ -136,12 +153,17 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     };
     let message = &post.entry;
     let is_mine = message.author == app.me;
-    let may_delete =
-        is_mine || matches!(chat.info.kind, Kind::Group { owner, .. } if owner == app.me);
+    let group = chat.info.id;
+    let may = |right| chat.info.joined && app.may(group, app.me, right);
+    let may_delete = is_mine
+        || may(Right::DeleteOthers)
+            && app
+                .charter(group)
+                .is_some_and(|(charter, _)| charter.is_above(app.me, message.author));
     let talk = Message::Talk;
 
     let mut items = Vec::new();
-    if chat.info.joined {
+    if may(Right::React) {
         let quick = REACTIONS.map(|emoji| {
             let mut reactions = message.reactions.iter();
             let is_chosen = reactions.any(|r| r.emoji == emoji && r.peers.contains(&app.me));
@@ -152,6 +174,8 @@ fn message(app: &App, id: OpId) -> Items<'_> {
         });
         items.push(ui.row(quick).padding([0.0, 11.0]).into());
         items.push(space());
+    }
+    if may(Right::Write) {
         let reply = if ui.rtl() {
             icons::UNDO_2
         } else {
@@ -162,6 +186,8 @@ fn message(app: &App, id: OpId) -> Items<'_> {
             let edit = Deed::new(icons::PENCIL, Phrase::Edit, talk(Talk::Correct(id)));
             items.push(edit.in_menu(ui));
         }
+    }
+    if may(Right::Pin) {
         let (icon, phrase) = if message.pinned {
             (icons::PIN_OFF, Phrase::Unpin)
         } else {
@@ -198,12 +224,19 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     let colors = &ui.colors;
     let person = app.people.get(&peer);
     let is_me = peer == app.me;
-    let status = if is_me {
+    let mut status = if is_me {
         ui.say(availability_phrase(Some(app.availability)))
             .to_owned()
     } else {
         availability_text(ui, person)
     };
+    let group = app.current().filter(|chat| {
+        let is_group = matches!(chat.info.kind, Kind::Group { .. });
+        is_group && chat.info.joined && chat.info.members.contains(&peer)
+    });
+    if let Some(role) = group.and_then(|chat| app.special_role(chat, peer)) {
+        status = i18n::in_order(ui.lang, &format!("{status} · {}", i18n::embed(&role)));
+    }
     let texts = Column::new()
         .push(
             Line::new(app.name(peer))
@@ -235,6 +268,7 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     if is_me {
         let open = Message::Preferences(preferences::Action::Open(Page::Profile));
         items.push(Deed::new(icons::PENCIL, Phrase::Edit, open).in_menu(ui));
+        items.extend(group.into_iter().flat_map(|chat| in_group(app, chat, peer)));
         return items;
     }
 
@@ -254,19 +288,92 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     }
     let copy = Message::Copy(peer.to_string());
     items.push(Deed::new(icons::KEY_ROUND, Phrase::CopyId, copy).in_menu(ui));
+    items.extend(group.into_iter().flat_map(|chat| in_group(app, chat, peer)));
     items.push(space());
-    if let Some(chat) = app.current()
-        && matches!(chat.info.kind, Kind::Group { owner, .. } if owner == app.me)
-        && chat.info.members.contains(&peer)
-    {
-        let ask = Message::Dialog(dialog::Action::Ask(Question::RemoveMember(
-            chat.info.id,
-            peer,
-        )));
+    if let Some(ask) = group.and_then(|chat| app.ask_to_remove(chat.info.id, peer)) {
         let remove = Deed::bad(icons::USER_MINUS, Phrase::RemoveFromGroup, ask);
         items.push(remove.in_menu(ui));
     }
     items.push(details::block(app, peer).in_menu(ui));
+    items
+}
+
+/// What the user can decide about somebody in the group that is open, or see about them.
+fn in_group<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Items<'a> {
+    use crate::app::rights::{About, Action};
+
+    let ui = &app.ui;
+    let group = chat.info.id;
+    let mut items: Items<'a> = vec![space()];
+    let hand = app.hands(group).into_iter().find(|(who, _)| *who == peer);
+    let wants = hand.map_or(Rights::NONE, |(_, hand)| hand.wants);
+    let mut voices = app.participants(group).into_iter();
+    let is_there = voices.any(|one| one.peer == peer);
+    let is_showing = app.show.shows.others.iter().any(|(who, _)| *who == peer);
+    // Only what is possible right now and makes sense. Everything else is on the page.
+    let live = [
+        (
+            Right::Speak,
+            is_there,
+            icons::MIC,
+            Phrase::LetSpeak,
+            icons::MIC_OFF,
+            Phrase::StopSpeaking,
+        ),
+        (
+            Right::Show,
+            is_there && (is_showing || !app.may(group, peer, Right::Show)),
+            icons::SCREEN_SHARE,
+            Phrase::LetShow,
+            icons::SCREEN_SHARE_OFF,
+            Phrase::LetShowNothing,
+        ),
+        (
+            Right::Hear,
+            is_there && !app.may(group, peer, Right::Hear),
+            icons::HEADPHONES,
+            Phrase::LetHear,
+            icons::HEADPHONE_OFF,
+            Phrase::StopHearing,
+        ),
+    ];
+    for (right, is_wanted, on, let_them, off, stop) in live {
+        let Some((is_allowed, turn)) = app.turned(group, peer, right).filter(|_| is_wanted) else {
+            continue;
+        };
+        let (icon, phrase) = if is_allowed {
+            (off, stop)
+        } else {
+            (on, let_them)
+        };
+        let has_asked = wants.has(right);
+        let color = if has_asked {
+            ui.colors.line
+        } else {
+            ui.colors.muted
+        };
+        let icon = if has_asked { icons::HAND } else { icon };
+        let item = entry(ui, icon.view(18.0, color), ui.say(phrase), ui.colors.ink);
+        items.push(item.on_press(turn).into());
+    }
+    let rest = wants.without(Rights::of(&[Right::Speak, Right::Show, Right::Hear]));
+    if !rest.is_empty() {
+        let span = rights::span(rest);
+        let allow = Message::Rights(Action::Let(group, peer, rest, Some(true), span));
+        let icon = icons::HAND.view(18.0, ui.colors.line);
+        let label = ui.say(rights::grant(rest));
+        items.push(entry(ui, icon, label, ui.colors.ink).on_press(allow).into());
+    }
+    if rights::has_choice(app, group, peer) {
+        let place = app
+            .menu
+            .as_ref()
+            .map_or(Place::Pointer, |(_, place)| *place);
+        let open = Message::OpenMenu(Menu::Role(group, peer), place);
+        items.push(Deed::new(icons::USER_COG, Phrase::Role, open).in_menu(ui));
+    }
+    let open = Message::Rights(Action::Open(group, About::Person(peer)));
+    items.push(Deed::new(icons::USER_LOCK, Phrase::RightsTitle, open).in_menu(ui));
     items
 }
 
@@ -351,10 +458,11 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
                 items.push(details::favorite(person).in_menu(ui));
             }
         }
-        Kind::Group { .. } if info.joined => {
-            items.extend(details::change(info).map(|deed| deed.in_menu(ui)));
+        Kind::Group { .. } => {
+            let deeds = details::change(app, info).into_iter();
+            let deeds = deeds.chain([details::rights(info)]);
+            items.extend(deeds.map(|deed| deed.in_menu(ui)));
         }
-        Kind::Group { .. } => {}
     }
     items.push(details::mute(info).in_menu(ui));
     let write = Message::WriteDown(id, None);
@@ -363,7 +471,7 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
     items.push(details::clear(info).in_menu(ui));
     match info.kind {
         Kind::Direct(peer) => items.push(details::block(app, peer).in_menu(ui)),
-        Kind::Group { .. } if info.joined => items.push(details::leave(info).in_menu(ui)),
+        Kind::Group { .. } if info.joined => items.push(details::leave(app, info).in_menu(ui)),
         Kind::Group { .. } => {}
     }
     items
@@ -392,6 +500,15 @@ fn interest(app: &App, id: ConversationId) -> Items<'_> {
         container(hint).padding(ui.pad(0.0, 16.0, 8.0, 50.0)).into(),
     );
     items
+}
+
+/// What all of the choices below are about.
+pub(super) fn title<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
+    let title = Line::new(ui.say(phrase))
+        .size(size::SMALL)
+        .color(ui.colors.muted)
+        .fill(ui.start());
+    container(title).padding([6.0, 18.0]).into()
 }
 
 /// A row that shows whether it is the one that applies.

@@ -9,14 +9,17 @@ use std::collections::HashMap;
 use lanlah_wire::control::{Head, Piece, State, Stretch};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::{Signature, random_nonce};
-use lanlah_wire::op::{Header, Links, MAX_SEEN, Op, SignedOp, Timestamp};
+use lanlah_wire::op::{Header, Known, Links, MAX_KNOWN, MAX_SEEN, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::dates::Date;
 use crate::{Access, Result, Scope, Store, StoreError};
 
-/// What an operation is to the timeline. Everything above zero is shown.
+/// What an operation is to the timeline.
 pub(crate) mod kind {
+    /// What is an entry of the timeline, in SQL.
+    pub(crate) const SHOWN: &str = "(op.kind > 0 OR op.kind IN (-5, -6))";
+
     /// Changes something else.
     pub(crate) const CHANGE: i64 = 0;
     pub(crate) const MESSAGE: i64 = 1;
@@ -33,7 +36,18 @@ pub(crate) mod kind {
     pub(crate) const ANCHOR: i64 = -3;
     /// Another text for a message.
     pub(crate) const EDIT: i64 = -4;
-    /// Added to the kind of whatever somebody has written who was not a member then.
+    /// Somebody has decided something about the people in a group. This and a motion are shown as
+    /// well. They are below zero because versions before 0.8.0 cannot read them and only leave
+    /// alone what is.
+    pub(crate) const ORDER: i64 = -5;
+    /// A proposal to decide something like that.
+    pub(crate) const MOTION: i64 = -6;
+    /// It only held as long as a voice went on.
+    pub(crate) const PASSING: i64 = -7;
+    /// It is about a group, but has not changed anything there.
+    pub(crate) const IDLE: i64 = -8;
+    /// Added to the kind of whatever does not count, for instance because its author was not a
+    /// member then.
     pub(crate) const FROM_OUTSIDE: i64 = -100;
 
     pub(crate) const fn is_from_outside(kind: i64) -> bool {
@@ -262,10 +276,30 @@ pub(crate) fn links(
     Ok(Links { previous, seen })
 }
 
+/// How much of everybody else is known here, whoever has written last at the beginning.
+pub(crate) fn known(db: &Connection, place: Place) -> Result<Known> {
+    let newest: Vec<(PeerId, u64)> = db
+        .prepare_cached(
+            "SELECT peer.id, seq FROM log JOIN peer ON peer.n = author
+             WHERE conversation = ?1 AND author <> ?2 ORDER BY time DESC LIMIT ?3",
+        )?
+        .query_map(
+            params![place.conversation, place.author, MAX_KNOWN as i64],
+            |row| {
+                Ok((
+                    PeerId::from_bytes(row.get(0)?),
+                    row.get::<_, i64>(1)? as u64,
+                ))
+            },
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Known::new(newest))
+}
+
 /// Writes an operation down.
 pub(crate) fn write(
     db: &Connection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     place: Place,
     op: &Op,
     kind: i64,

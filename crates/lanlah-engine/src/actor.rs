@@ -9,6 +9,7 @@ mod clock;
 mod files;
 mod inside;
 mod keeping;
+mod rights;
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
@@ -20,15 +21,16 @@ use lanlah_audio::Trouble;
 use lanlah_net::{Config, Event as Arrival, Link, Mesh};
 use lanlah_punctual::Turn;
 use lanlah_seal::Password;
-use lanlah_store::{Access, Change, Entry, Interest, Kind, PeerPreferences, PeerRecord};
+use lanlah_store::{Access, Change, Entry, Interest, Kind, PeerPreferences, PeerRecord, Refusal};
 use lanlah_store::{Store, StoreError};
 use lanlah_wire::clock::Clock;
 use lanlah_wire::control::{Availability, Contact, Control, Hello, Participation};
-use lanlah_wire::control::{Presence, Profile, Show, Style, Subject};
+use lanlah_wire::control::{Hand, Presence, Profile, Show, Style, Subject, Watching};
 use lanlah_wire::frame;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::Identity;
 use lanlah_wire::op::{Body, SignedOp, Timestamp};
+use lanlah_wire::order::Right;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -86,6 +88,14 @@ struct Session {
     voice: Option<Participation>,
     /// What they say they show, whether or not they may.
     show: Option<Show>,
+    /// The same as far as they may, and as far as the user may watch it.
+    heard: Option<Show>,
+    /// How they would like to watch what the user shows, whether or not they may.
+    watching: Option<Watching>,
+    /// The same as far as they may.
+    seated: Option<Watching>,
+    /// What they would like to do, but may not.
+    hand: Option<Hand>,
     /// Whether they want files that are sent to them to hold back.
     gently: bool,
 }
@@ -125,6 +135,10 @@ fn version_of(text: &str) -> (u32, u32) {
 }
 
 /// Entries that changed while handling a batch of operations.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each of them is a question of its own"
+)]
 #[derive(Default)]
 struct Touched {
     added: Vec<OpId>,
@@ -136,6 +150,8 @@ struct Touched {
     has_lost_files: bool,
     /// Whether it is known better now when something was written that is there already.
     has_new_dates: bool,
+    /// Whether something counts now that did not before, or the other way round.
+    has_shifted: bool,
 }
 
 pub(crate) struct Actor {
@@ -169,6 +185,7 @@ pub(crate) struct Actor {
     voices: Switchboard,
     /// When the ways of voices are looked at next.
     look: Option<Instant>,
+    standing: rights::Standing,
     theatre: Theatre,
     /// When the director looks at the viewers next.
     rehearsal: Option<Instant>,
@@ -273,6 +290,7 @@ impl Actor {
             unsaved: None,
             voices,
             look: None,
+            standing: rights::Standing::default(),
             theatre,
             rehearsal: None,
             gently: false,
@@ -308,6 +326,7 @@ impl Actor {
                 .chain(self.depot.wake())
                 .chain(self.memory.wake())
                 .chain(self.told.wake())
+                .chain(self.standing.wake())
                 .chain([self.tidy, self.watch])
                 .min();
             let result = tokio::select! {
@@ -339,6 +358,8 @@ impl Actor {
                 Some(report) = reports.recv() => self.hear_report(report),
                 () = sleep_until(wake) => self.tick(),
             };
+            self.check(result);
+            let result = self.settle_rights();
             self.check(result);
             self.make_room();
         }
@@ -399,9 +420,12 @@ impl Actor {
         match result {
             Ok(value) => Some(value),
             Err(error) => {
-                tracing::error!(%error, "something could not be stored or read");
+                if !matches!(error, StoreError::NotAllowed(_)) {
+                    tracing::error!(%error, "something could not be stored or read");
+                }
                 self.emit(Event::Notice(match error {
                     StoreError::NotMember => Notice::NotMember,
+                    StoreError::NotAllowed(refusal) => Notice::Refused(refusal),
                     StoreError::Invalid(_) => Notice::OutOfLimits,
                     other => Notice::StorageFailed(other.to_string()),
                 }));
@@ -448,12 +472,17 @@ impl Actor {
                 name,
                 emblem,
                 members,
+                kind,
             } => {
                 let created = self
                     .store
                     .create_group(&self.identity, name, emblem, members)?;
                 let conversation = created.1.conversation;
                 self.publish(&created.0.signed().clone(), created.1, &[])?;
+                let orders = kind.orders(self.me);
+                if !orders.is_empty() {
+                    self.write(conversation, Body::Ordered { orders })?;
+                }
                 self.emit(Event::Opened(conversation));
                 self.update_mesh()?;
             }
@@ -465,21 +494,24 @@ impl Actor {
                 self.write(conversation, Body::GroupChanged { name, emblem })?;
             }
             Command::AddMembers(conversation, peers) => {
-                self.write(
-                    conversation,
-                    Body::MembersAdded {
-                        peers: peers.clone(),
-                    },
-                )?;
-                // They hold nothing of the group yet.
-                for peer in peers {
-                    self.compare(peer, &[conversation])?;
-                }
-                self.update_mesh()?;
+                self.write(conversation, Body::MembersAdded { peers })?;
             }
             Command::RemoveMember(conversation, peer) => {
                 self.write(conversation, Body::MemberRemoved { peer })?;
             }
+            Command::KeepOut {
+                conversation,
+                peer,
+                until,
+            } => self.keep_out(conversation, peer, until)?,
+            Command::Order(conversation, orders) => {
+                self.write(conversation, Body::Ordered { orders })?;
+            }
+            Command::Suggest(conversation, orders) => {
+                self.write(conversation, Body::Suggested { orders })?;
+            }
+            Command::RaiseHand(conversation, wants) => self.raise_hand(conversation, wants)?,
+            Command::LowerHand(conversation, peer) => self.lower_hand(conversation, peer)?,
             Command::Post {
                 conversation,
                 text,
@@ -765,8 +797,19 @@ impl Actor {
     ) -> Result<Option<OpId>, StoreError> {
         let before = self.members(conversation)?;
         let (op, change) = self.store.append(&self.identity, conversation, body)?;
+        let entry = change.entry;
         self.publish(&op.signed().clone(), change, &before)?;
-        Ok(change.entry)
+        // Whoever has just come into a group holds nothing of it yet. That can also be because
+        // of a vote.
+        let mut new = self.members(conversation)?;
+        new.retain(|member| !before.contains(member));
+        if !new.is_empty() {
+            for peer in new {
+                self.compare(peer, &[conversation])?;
+            }
+            self.update_mesh()?;
+        }
+        Ok(entry)
     }
 
     fn publish(
@@ -786,9 +829,10 @@ impl Actor {
                 session.link.send_encoded(frame.clone());
             }
         }
+        let conversation = change.conversation;
         let mut touched = Touched::default();
         touched.note(change);
-        self.show_touched(change.conversation, touched)
+        self.show_touched(conversation, touched)
     }
 
     fn mark_read(
@@ -816,6 +860,9 @@ impl Actor {
         let Some(known) = self.store.conversation(conversation)?.filter(|c| c.joined) else {
             return Err(StoreError::NotMember);
         };
+        if !self.may(conversation, self.me, Right::Join)? {
+            return Err(StoreError::NotAllowed(Refusal::Lacks(Right::Join)));
+        }
         let partner = match known.kind {
             Kind::Direct(peer) => Some(peer),
             Kind::Group { .. } => None,
@@ -836,6 +883,7 @@ impl Actor {
 
     /// Does what follows from something that happened to voices.
     fn follow(&mut self, outcomes: Vec<Outcome>) -> Result<(), StoreError> {
+        self.standing.hurry();
         for outcome in outcomes {
             match outcome {
                 Outcome::Tell(conversation) => {
@@ -877,9 +925,7 @@ impl Actor {
         }
         let mut allowed = None;
         if let Some(participation) = participation {
-            let id = participation.conversation;
-            let is_shared = self.store.access(id, peer)? == Access::Full
-                && self.store.access(id, self.me)? == Access::Full;
+            let is_shared = self.shares(participation.conversation, peer, Right::Join)?;
             allowed = is_shared.then_some(participation);
         }
         let is_quiet = self.presence.availability == Availability::Busy
@@ -888,9 +934,13 @@ impl Actor {
                 .conversation(ConversationId::direct(self.me, peer))?
                 .is_some_and(|conversation| conversation.interest == Interest::Nothing);
         let outcomes = self.voices.moved(link, allowed, is_quiet);
-        if !self.voices.is_with(peer) {
-            self.theatre.seat(link, None, false);
+        if !self.voices.is_with(peer)
+            && let Some(session) = self.sessions.get_mut(&peer)
+        {
+            // Nobody gets a picture without asking for it, not even if they come back.
+            session.watching = None;
         }
+        self.settle_seat(peer)?;
         self.follow(outcomes)
     }
 
@@ -935,6 +985,9 @@ impl Actor {
         let Some(own) = self.voices.participation() else {
             return Ok(());
         };
+        if !self.may(own.conversation, self.me, Right::Show)? {
+            return Err(StoreError::NotAllowed(Refusal::Lacks(Right::Show)));
+        }
         self.end_show()?;
         let subject = match &target {
             Target::Window(_) => Subject::Window,
@@ -1004,14 +1057,18 @@ impl Actor {
         if let Some(session) = self.sessions.get_mut(&peer) {
             session.show = show;
         }
-        let mut allowed = None;
-        if let Some(show) = show {
-            let id = show.conversation;
-            let is_shared = self.store.access(id, peer)? == Access::Full
-                && self.store.access(id, self.me)? == Access::Full;
-            allowed = is_shared.then_some(show);
+        // Even if it is the same show, they may have forgotten who watches it.
+        if let Some(session) = self.sessions.get_mut(&peer) {
+            session.heard = None;
         }
-        self.theatre.hear(link, allowed);
+        self.settle_show(peer)?;
+        if self
+            .sessions
+            .get(&peer)
+            .is_some_and(|session| session.heard.is_none())
+        {
+            self.theatre.hear(link, None);
+        }
         Ok(())
     }
 
@@ -1050,6 +1107,7 @@ impl Actor {
                 self.depot.hurry();
                 self.clocks.lose(peer);
                 self.settle_clock()?;
+                self.standing.hurry();
                 if session.is_some_and(|session| session.is_greeted()) {
                     self.voices.lose(peer);
                     self.theatre.lose(peer);
@@ -1110,6 +1168,7 @@ impl Actor {
                 link.send(&message);
             }
         }
+        self.greet_with_hand(&link)?;
         let session = Session {
             link,
             version: None,
@@ -1119,6 +1178,10 @@ impl Actor {
             searched: HashSet::new(),
             voice: None,
             show: None,
+            heard: None,
+            watching: None,
+            seated: None,
+            hand: None,
             gently: false,
         };
         session.link.set_gently(self.gently);
@@ -1191,12 +1254,16 @@ impl Actor {
             }
             Control::Show(show) => self.hear_show(link, show)?,
             Control::Watch(watching) => {
-                let watching = watching.filter(|_| self.voices.is_with(peer));
-                let session = self.sessions.get(&peer);
-                let knows_pieces = session.is_some_and(Session::knows_pieces);
-                self.theatre.seat(link, watching, knows_pieces);
-                self.plan_rehearsal();
+                if let Some(session) = self.sessions.get_mut(&peer) {
+                    session.watching = watching;
+                }
+                self.settle_seat(peer)?;
             }
+            Control::Hand(hand) => self.hear_hand(peer, hand)?,
+            Control::Lower {
+                conversation,
+                peer: about,
+            } => self.hear_lower(peer, conversation, about)?,
             Control::Refresh(show) => self.theatre.refresh(peer, show),
             Control::Circle(circle) => {
                 self.theatre.gather(peer, circle, &self.companions());
@@ -1418,13 +1485,17 @@ impl Actor {
         if touched.membership {
             // Somebody who proposes something alone has decided it already.
             self.tidy_soon();
+            self.standing.hurry();
             self.check_voice(id)?;
+        }
+        if touched.has_shifted {
+            self.look_for_lost(id)?;
         }
         if touched.has_lost_files {
             self.drop_orphans()?;
         }
         self.consider(&touched.files)?;
-        if touched.has_new_dates {
+        if touched.has_new_dates || touched.has_shifted {
             self.emit(Event::Reload(id));
         }
         if touched.added.len() > RELOAD {
@@ -1460,12 +1531,16 @@ impl Actor {
 
 impl Touched {
     const fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.changed.is_empty() && !self.membership && !self.has_new_dates
+        let is_same = !self.membership && !self.has_new_dates && !self.has_shifted;
+        is_same && self.added.is_empty() && self.changed.is_empty()
     }
 
     fn note(&mut self, change: Change) {
         self.membership |= change.conversation_changed;
         self.has_new_dates |= change.has_new_dates;
+        self.has_shifted |= change.has_shifted;
+        self.has_lost_files |= change.has_shifted;
+        self.files.extend(change.revived);
         let Some(entry) = change.entry else {
             return;
         };

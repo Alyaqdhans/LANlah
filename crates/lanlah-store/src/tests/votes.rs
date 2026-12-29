@@ -36,7 +36,7 @@ fn more_than_half_have_to_agree() {
     assert_eq!(bob.store.usage_of(chat).unwrap(), Some(usage));
     let listed = bob.store.conversation(chat).unwrap().unwrap();
     assert_eq!(listed.unread, 1);
-    assert_eq!(listed.preview.unwrap().rule, Some(YEAR));
+    assert_eq!(listed.preview.unwrap().matter, Some(Matter::Rule(YEAR)));
     vote(bob, chat, proposal, true);
     // Two of four are only half.
     alice.pull(bob, chat);

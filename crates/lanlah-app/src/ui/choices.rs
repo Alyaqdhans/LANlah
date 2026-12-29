@@ -10,35 +10,40 @@ use iced::{Color, Event, Length, Rectangle, Size, Theme, Vector, border, window}
 
 use super::Element;
 use super::motion::{GLIDE, Pace, Spring};
-use super::row::Row;
 use super::wire::WIDTH;
 use crate::render::Renderer;
 
 /// The end of the line that runs ahead.
 const AHEAD: f32 = 0.22;
 
-/// A row of things of which one is chosen.
+/// Things of which one is chosen, on one line or on several.
 pub(crate) struct Choices<'a, Message> {
-    row: Row<'a, Message>,
+    items: Element<'a, Message>,
     chosen: Option<usize>,
     line: Color,
 }
 
 impl<'a, Message> Choices<'a, Message> {
-    /// Draws the line below the item at the position `chosen`.
-    pub(crate) const fn new(row: Row<'a, Message>, chosen: Option<usize>, line: Color) -> Self {
-        Self { row, chosen, line }
-    }
-
-    const fn row(&self) -> &Row<'a, Message> {
-        &self.row
+    /// Draws the line below the item at the position `chosen` in a row or a flow.
+    pub(crate) fn new(
+        items: impl Into<Element<'a, Message>>,
+        chosen: Option<usize>,
+        line: Color,
+    ) -> Self {
+        Self {
+            items: items.into(),
+            chosen,
+            line,
+        }
     }
 }
 
 struct State {
-    row: Tree,
+    items: Tree,
     /// Both ends of the line, from the left.
     ends: Option<(Spring, Spring)>,
+    /// Where the chosen one stands, from the top.
+    ground: f32,
     pace: Pace,
 }
 
@@ -48,33 +53,31 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
     }
 
     fn state(&self) -> tree::State {
-        let row: &dyn Widget<Message, Theme, Renderer> = self.row();
         tree::State::new(State {
-            row: Tree {
-                tag: row.tag(),
-                state: row.state(),
-                children: row.children(),
-            },
+            items: Tree::new(&self.items),
             ends: None,
+            ground: 0.0,
             pace: Pace::default(),
         })
     }
 
     fn diff(&self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State>();
-        Widget::diff(self.row(), &mut state.row);
+        state.items.diff(&self.items);
     }
 
     fn size(&self) -> Size<Length> {
-        Widget::size(self.row())
+        self.items.as_widget().size()
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
         let state = tree.state.downcast_mut::<State>();
-        let node = self.row.layout(&mut state.row, renderer, limits);
+        let items = self.items.as_widget_mut();
+        let node = items.layout(&mut state.items, renderer, limits);
         let chosen = self.chosen.and_then(|index| node.children().get(index));
         state.ends = chosen.map(|item| {
             let item = item.bounds();
+            state.ground = item.y + item.height;
             let (left, right) = (item.x, item.x + item.width);
             let Some((mut first, mut last)) = state.ends else {
                 return (Spring::at(left, GLIDE), Spring::at(right, GLIDE));
@@ -101,8 +104,9 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
         operation: &mut dyn Operation,
     ) {
         let state = tree.state.downcast_mut::<State>();
-        self.row
-            .operate(&mut state.row, layout.child(0), renderer, operation);
+        self.items
+            .as_widget_mut()
+            .operate(&mut state.items, layout.child(0), renderer, operation);
     }
 
     fn update(
@@ -117,8 +121,8 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
-        self.row.update(
-            &mut state.row,
+        self.items.as_widget_mut().update(
+            &mut state.items,
             event,
             layout.child(0),
             cursor,
@@ -150,8 +154,13 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
         renderer: &Renderer,
     ) -> mouse::Interaction {
         let state = tree.state.downcast_ref::<State>();
-        self.row()
-            .mouse_interaction(&state.row, layout.child(0), cursor, viewport, renderer)
+        self.items.as_widget().mouse_interaction(
+            &state.items,
+            layout.child(0),
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn draw(
@@ -165,9 +174,8 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
-        let row = self.row();
-        row.draw(
-            &state.row,
+        self.items.as_widget().draw(
+            &state.items,
             renderer,
             theme,
             style,
@@ -179,7 +187,7 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
             let bounds = layout.bounds();
             let line = Rectangle {
                 x: bounds.x + first.value(),
-                y: bounds.y + bounds.height - WIDTH,
+                y: bounds.y + state.ground - WIDTH,
                 width: (last.value() - first.value()).max(WIDTH),
                 height: WIDTH,
             };
@@ -203,8 +211,8 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let state = tree.state.downcast_mut::<State>();
-        self.row.overlay(
-            &mut state.row,
+        self.items.as_widget_mut().overlay(
+            &mut state.items,
             layout.child(0),
             renderer,
             viewport,
