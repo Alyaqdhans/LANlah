@@ -89,6 +89,8 @@ fn build(folder: &Path) -> anyhow::Result<()> {
         shell.arg("-c");
         shell
     };
+    // The result has to be where `plugin.toml` says, wherever other things are built.
+    shell.env_remove("CARGO_TARGET_DIR");
     let status = shell.arg(&run).current_dir(folder).status();
     let status = status.with_context(|| format!("`{run}` cannot be started"))?;
     ensure!(status.success(), "`{run}` has failed");

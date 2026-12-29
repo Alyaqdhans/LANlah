@@ -7,9 +7,13 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use data_encoding::HEXLOWER;
+use flate2::Compression;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
 use lanlah_engine::Paths;
 use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::id::PeerId;
@@ -284,6 +288,38 @@ impl Signed {
         Market::read(&self.content)
     }
 
+    /// Packs the list for others. Its signature stands in the first line.
+    #[must_use]
+    pub fn pack(&self) -> Vec<u8> {
+        let mut packer = GzEncoder::new(Vec::new(), Compression::best());
+        let parts = [self.signature.trim().as_bytes(), b"\n", &self.content];
+        let written = parts.iter().try_for_each(|part| packer.write_all(part));
+        // There is always room in memory.
+        written.and_then(|()| packer.finish()).unwrap_or_default()
+    }
+
+    /// Takes what somebody has passed on out of its wrapping. That says nothing about whether it
+    /// can be believed.
+    ///
+    /// # Errors
+    ///
+    /// Fails if this is something else, or if there is too much in it.
+    pub fn unpack(packed: &[u8]) -> Result<Self, MarketError> {
+        let odd = |error: std::io::Error| MarketError::Malformed(error.to_string());
+        let mut whole = Vec::new();
+        let limit = MAX_LIST as u64 + 200;
+        GzDecoder::new(packed)
+            .take(limit)
+            .read_to_end(&mut whole)
+            .map_err(odd)?;
+        let line = whole.iter().position(|byte| *byte == b'\n');
+        let line = line.ok_or(MarketError::Forged)?;
+        let content = whole.split_off(line + 1);
+        let signature = String::from_utf8(whole).map_err(|_odd| MarketError::Forged)?;
+        let signature = signature.trim().to_owned();
+        Ok(Self { content, signature })
+    }
+
     fn places(paths: &Paths) -> [PathBuf; 2] {
         let folder = paths.data().join("plugins");
         [folder.join("list.json"), folder.join("list.sig")]
@@ -461,7 +497,24 @@ mod tests {
         let paths = Paths::within(folder.path());
         assert_eq!(Signed::load(&paths), None);
         signed.store(&paths).unwrap();
-        assert_eq!(Signed::load(&paths), Some(signed));
+        assert_eq!(Signed::load(&paths), Some(signed.clone()));
+
+        // Whoever passes it on changes nothing about it.
+        let wrapped = signed.pack();
+        assert!(wrapped.len() < LIST.len());
+        Signed::unpack(&wrapped)
+            .unwrap()
+            .open_by(&key.peer())
+            .unwrap();
+        for odd in [&b"hello"[..], &wrapped[..40], &[]] {
+            Signed::unpack(odd).unwrap_err();
+        }
+        // Something small cannot become something huge.
+        let mut packer = GzEncoder::new(Vec::new(), Compression::fast());
+        for _ in 0..200 {
+            packer.write_all(&vec![b'x'; 1 << 20]).unwrap();
+        }
+        Signed::unpack(&packer.finish().unwrap()).unwrap_err();
     }
 
     #[test]

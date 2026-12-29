@@ -615,7 +615,7 @@ impl App {
     }
 
     /// Whether the settings show all plugins at the moment.
-    fn is_about_plugins(&self) -> bool {
+    pub(super) fn is_about_plugins(&self) -> bool {
         let form = self.form.as_ref();
         form.is_some_and(|form| form.page == Page::Plugins)
     }

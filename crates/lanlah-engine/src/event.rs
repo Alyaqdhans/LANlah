@@ -462,6 +462,9 @@ pub enum Event {
     SoundTrouble(Side, Option<Trouble>),
     /// Somebody shows something or watches it, or does not any more.
     Shows(Box<Shows>),
+    /// Somebody has passed on a newer list of plugins. Nobody has looked at it yet, so its
+    /// signature may be wrong.
+    Catalogue(PeerId, Vec<u8>),
     /// Something worth telling the user in passing.
     Notice(Notice),
 }

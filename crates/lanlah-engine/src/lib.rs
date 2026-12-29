@@ -62,7 +62,7 @@ pub use lanlah_wire as wire;
 
 pub use crate::archive::Archive;
 pub use crate::backlog::{Giver, Progress};
-pub use crate::command::{Command, Part, Pick};
+pub use crate::command::{Command, Packed, Part, Pick};
 pub use crate::depot::{FileTrouble, Way};
 pub use crate::event::Stored;
 pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};

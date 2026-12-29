@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 use iced::window::UserAttention;
-use lanlah_engine::Paths;
 use lanlah_engine::wire::card::PluginId;
+use lanlah_engine::{Command, Packed, Paths};
 use lanlah_plugins::market::{self, Harm, Market, Offer, Signed};
 use lanlah_plugins::{Mood, Resident, Source};
 use tokio::sync::oneshot;
@@ -85,7 +85,7 @@ pub(crate) struct State {
     pub(crate) unfolded: Option<String>,
     /// Plugins that are on their way.
     pub(crate) coming: BTreeSet<String>,
-    /// Newer versions that the user has heard of.
+    /// Newer versions that the user has heard of, and those that do harm.
     told: BTreeSet<(PluginId, String)>,
 }
 
@@ -117,10 +117,14 @@ pub(crate) enum Action {
     Turn(bool),
     /// Whether LANlah may ask for the list.
     Allow(bool),
+    /// Whether people nearby may pass it on.
+    Pass(bool),
     /// Ask now.
     Ask,
     /// There is an answer. Nothing if there is no newer list.
     Answered(u64, Result<Option<Read>, String>),
+    /// Somebody nearby has passed on this one, which is a real one.
+    Passed(Read),
     /// It is time to ask again, unless somebody has done that already.
     Again(u64),
     /// Only look through this kind.
@@ -213,6 +217,11 @@ impl App {
                 }
             }
             Action::Answered(round, answer) => return self.hear_market(round, answer),
+            Action::Passed(read) => return self.hear_market(0, Ok(Some(read))),
+            Action::Pass(is_allowed) => {
+                self.configure(|settings| settings.plugins.nearby = is_allowed);
+                self.pass_market_on();
+            }
             Action::Choose(group) => market.group = group,
             Action::Unfold(id) => {
                 let is_open = market.unfolded.as_ref() == Some(&id);
@@ -270,6 +279,7 @@ impl App {
                         .is_none_or(|old| old.made <= read.made);
                     if is_newer {
                         (market.signed, market.market) = (Some(signed), Some(read));
+                        self.pass_market_on();
                     }
                 }
             }
@@ -288,6 +298,43 @@ impl App {
         Task::batch([told, again])
     }
 
+    /// Lets people nearby know which list is here.
+    fn pass_market_on(&self) {
+        let (Some(signed), Some(market)) = (&self.market.signed, &self.market.market) else {
+            return;
+        };
+        self.send(Command::Catalogue(Some(Packed {
+            made: market.made,
+            content: signed.pack().into(),
+        })));
+    }
+
+    /// Somebody nearby has passed on a list. It is only of use if its keeper has signed it.
+    pub(super) fn take_market(&self, content: Vec<u8>) -> Task<Message> {
+        let (paths, known) = (self.paths.clone(), self.market.market.clone());
+        let look = move || -> Result<Option<Read>, market::MarketError> {
+            let signed = Signed::unpack(&content)?;
+            let market = signed.open()?;
+            if known.is_some_and(|known| known.made >= market.made) {
+                return Ok(None);
+            }
+            signed.store(&paths)?;
+            Ok(Some((Arc::new(signed), Arc::new(market))))
+        };
+        let work = move || {
+            look().unwrap_or_else(|error| {
+                tracing::warn!(%error, "somebody has passed on a list that is none");
+                None
+            })
+        };
+        let (tell, told) = oneshot::channel();
+        std::thread::spawn(move || drop(tell.send(work())));
+        Task::future(told).then(|found| match found {
+            Ok(Some(read)) => Task::done(act(Action::Passed(read))),
+            _ => Task::none(),
+        })
+    }
+
     /// Stops what does harm, and says once what there is a newer version of.
     pub(super) fn follow_market(&mut self) -> Task<Message> {
         let (Some(house), true) = (self.plugins.house.clone(), self.market.market.is_some()) else {
@@ -299,18 +346,23 @@ impl App {
         let mut news = Vec::new();
         for resident in residents {
             let name = resident.manifest.name.say(self.ui.lang.code()).to_owned();
+            let version = resident.manifest.version.clone();
             if let Some(harm) = self.harm(resident) {
                 if resident.mood != Mood::Off {
+                    house.switch(resident.id.clone(), false);
                     let why = harm.why.say(self.ui.lang.code()).to_owned();
-                    stops.push((resident.id.clone(), name, why));
+                    stops.push((resident.id.clone(), version, name, why));
                 }
             } else if let Some(offer) = self.update_for(resident) {
                 news.push((resident.id.clone(), name, offer.version.clone()));
             }
         }
-        for (plugin, name, why) in stops {
+        for (plugin, version, name, why) in stops {
+            // It takes a moment until it is off.
+            if !self.market.told.insert((plugin.clone(), version)) {
+                continue;
+            }
             tracing::warn!(%plugin, "this plugin does harm");
-            house.switch(plugin.clone(), false);
             let text = i18n::tell(self.ui.lang, Phrase::PluginHarmful, &name, &why);
             let about = plugins::about(plugin);
             tasks.push(self.toast_about(Tone::Bad, text, Some(about)));
@@ -318,7 +370,9 @@ impl App {
             tasks.push(iced::window::request_user_attention(self.window, attention));
         }
         for (plugin, name, version) in news {
-            if self.market.told.insert((plugin.clone(), version.clone())) {
+            let is_new = self.market.told.insert((plugin.clone(), version.clone()));
+            // Whoever looks at their plugins sees it there.
+            if is_new && !self.is_about_plugins() {
                 let version = i18n::isolate(&version);
                 let text = i18n::tell(self.ui.lang, Phrase::PluginIsNewer, &name, &version);
                 let about = plugins::about(plugin);

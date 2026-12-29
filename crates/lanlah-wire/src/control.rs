@@ -476,6 +476,23 @@ pub enum Control {
         /// Who has raised it.
         peer: PeerId,
     },
+    /// Something about the list of plugins that people share. Since 0.8.0.
+    Catalogue(Catalogue),
+}
+
+/// The largest list of plugins that anybody passes on, packed.
+pub const MAX_CATALOGUE: usize = 1024 * 1024;
+
+/// What somebody says about the list of plugins. Whoever keeps that list has signed it, so it does
+/// not matter who passes it on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Catalogue {
+    /// They have one that was made at this time, in milliseconds since 1970.
+    Have(u64),
+    /// They would like to have the one of the receiver.
+    Want,
+    /// This is theirs, packed together with its signature. Up to [`MAX_CATALOGUE`] bytes.
+    Here(#[serde(with = "serde_bytes")] Vec<u8>),
 }
 
 /// Strips control characters, trims and shortens user-provided text.

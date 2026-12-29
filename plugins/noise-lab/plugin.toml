@@ -2,7 +2,7 @@ id = "noise-lab"
 version = "1.0.0"
 interface = "0.8"
 name = { en = "Noise lab", ar = "مختبر الضجيج" }
-about = { en = "Two more ways to remove noise from your voice, next to those of LANlah: RNNoise as it is, and a gentle one whose strength you choose.", ar = "طريقتان إضافيتان لإزالة الضجيج من صوتك إلى جانب ما في LANlah: ‏RNNoise كما هو، وأخرى لطيفة تختار أنت قوتها." }
+about = { en = "Two more ways to remove noise from your voice, next to those of LANlah: RNNoise as it is, and a gentle one whose strength you choose.", ar = "طريقتان إضافيتان لإزالة الضجيج من صوتك: RNNoise كما هو، وأخرى لطيفة تختار أنت قوتها." }
 icon = "audio-lines"
 author = "LANlah"
 license = "GPL-3.0-or-later"

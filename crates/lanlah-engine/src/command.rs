@@ -20,6 +20,15 @@ use lanlah_wire::order::{GroupKind, Order, Rights, Until};
 use crate::settings::Settings;
 use crate::{Size, Target};
 
+/// The list of plugins, as people pass it on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packed {
+    /// When it was made, in milliseconds since 1970.
+    pub made: u64,
+    /// All of it, with its signature.
+    pub content: Arc<[u8]>,
+}
+
 /// Which part of a conversation to load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
@@ -281,6 +290,8 @@ pub enum Command {
     Dub(HashMap<Sound, Recording>),
     /// Let the user hear one of the sounds.
     Chime(Sound),
+    /// Pass this list of plugins on to people nearby who would like to have it.
+    Catalogue(Option<Packed>),
     /// Look for microphones and speakers.
     ListDevices,
     /// Show something to everybody in the voice of the user, instead of whatever

@@ -361,12 +361,24 @@ impl Default for Desktop {
 }
 
 /// Where plugins come from.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Plugins {
     /// Whether to ask the website of the project for the list of plugins, once a day and when the
-    /// user looks at it. LANlah asks nobody on the internet for anything by itself.
+    /// user looks at it.
     pub online: bool,
+    /// Whether to take that list from people nearby, and to pass it on to them.
+    pub nearby: bool,
+}
+
+impl Default for Plugins {
+    fn default() -> Self {
+        Self {
+            // LANlah asks nobody on the internet for anything by itself.
+            online: false,
+            nearby: true,
+        }
+    }
 }
 
 /// How the user learns about newer versions of LANlah.

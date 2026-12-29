@@ -4,6 +4,7 @@
 //! nothing here needs a lock. Database calls take microseconds and happen right
 //! here; everything that waits for the network runs elsewhere.
 
+mod catalogue;
 mod catching_up;
 mod clock;
 mod files;
@@ -98,6 +99,8 @@ struct Session {
     hand: Option<Hand>,
     /// Whether they want files that are sent to them to hold back.
     gently: bool,
+    /// What was said about the list of plugins.
+    catalogue: catalogue::Talk,
 }
 
 impl Session {
@@ -191,6 +194,8 @@ pub(crate) struct Actor {
     rehearsal: Option<Instant>,
     /// Whether files hold back for something that is shown.
     gently: bool,
+    /// The list of plugins that the user has, for others who would like to have it.
+    catalogue: Option<crate::Packed>,
     depot: Depot,
     memory: files::Memory,
 }
@@ -294,6 +299,7 @@ impl Actor {
             theatre,
             rehearsal: None,
             gently: false,
+            catalogue: None,
             depot,
             memory: files::Memory::default(),
         }
@@ -668,6 +674,7 @@ impl Actor {
             }
             Command::Dub(recordings) => self.voices.audio().dub(recordings),
             Command::Chime(sound) => self.voices.audio().play(sound),
+            Command::Catalogue(list) => self.keep_catalogue(list),
             Command::ListDevices => self.voices.audio().list(),
             Command::StartShow(target) => self.start_show(target)?,
             Command::EndShow => self.end_show()?,
@@ -1207,6 +1214,7 @@ impl Actor {
             seated: None,
             hand: None,
             gently: false,
+            catalogue: catalogue::Talk::default(),
         };
         session.link.set_gently(self.gently);
         if self.sessions.insert(peer, session).is_some() {
@@ -1301,6 +1309,7 @@ impl Actor {
                 pieces,
             } => self.theatre.miss(peer, show, picture, pieces),
             Control::Style { show, style } => self.theatre.wish(peer, show, style),
+            Control::Catalogue(said) => self.hear_catalogue(link, said),
             Control::Patience { show, wait } => self.theatre.set_patience(peer, show, wait),
             Control::Contacts(contacts) => {
                 for contact in contacts.into_iter().take(MAX_CONTACTS) {
@@ -1340,6 +1349,7 @@ impl Actor {
         let shared = self.store.shared_with(peer)?;
         self.compare(peer, &shared)?;
         self.greet_with_files(peer)?;
+        self.greet_with_catalogue(peer);
 
         if self.settings.chat.read_receipts {
             for id in self.store.shared_with(peer)? {

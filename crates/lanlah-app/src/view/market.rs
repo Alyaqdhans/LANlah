@@ -1,6 +1,6 @@
 //! The list of plugins that others have shared, and how safe every one of them is.
 
-use iced::widget::{Column, Space, container};
+use iced::widget::{Column, Row, Space, container};
 use iced::{Center, Fill};
 use lanlah_engine::wire::file::Held;
 use lanlah_engine::wire::op::Timestamp;
@@ -54,7 +54,7 @@ pub(super) fn list(app: &App) -> Sections<'_> {
                 ui.say(Phrase::ShowMarket),
                 Some(act(Action::Allow(true))),
             );
-            sections.push(show.into());
+            sections.push(ui.row([show.into(), gap()]).into());
         }
         sections.extend(answer(app));
         return sections;
@@ -85,12 +85,18 @@ pub(super) fn list(app: &App) -> Sections<'_> {
                 act(Action::Choose(group)),
             )
         });
-        sections.push(super::settings::many(ui, groups));
+        let groups = container(super::settings::many(ui, groups));
+        sections.push(groups.width(Fill).align_x(ui.start()).into());
         sections.push(Space::new().height(8.0).into());
     }
     let offers = app.offers();
     if offers.is_empty() {
         sections.push(ui.hint(Phrase::NoResults).into());
+    } else {
+        // Nobody should take these numbers for how much people like something.
+        let title = Line::new(ui.say(Phrase::Safety)).size(size::SMALL);
+        let title = title.color(ui.colors.muted).fill(ui.end());
+        sections.push(container(title).padding([2.0, 0.0]).into());
     }
     sections.extend(offers.into_iter().map(|offer| self::offer(app, offer)));
     sections.push(Space::new().height(20.0).into());
@@ -102,11 +108,17 @@ pub(super) fn list(app: &App) -> Sections<'_> {
     let texts = texts(ui, ui.say(Phrase::AskForMarket), Some(&made));
     let toggle = Toggle::new(ui, is_allowed, act(Action::Allow(!is_allowed)));
     sections.push(spaced(ui.row([texts, toggle.into()]).spacing(24.0)));
+    let is_passed_on = app.settings.plugins.nearby;
+    let hint = ui.say(Phrase::PassListOnHint);
+    let texts = self::texts(ui, ui.say(Phrase::PassListOn), Some(hint));
+    let toggle = Toggle::new(ui, is_passed_on, act(Action::Pass(!is_passed_on)));
+    sections.push(spaced(ui.row([texts, toggle.into()]).spacing(24.0)));
     let share = Message::OpenLink(SHARE.to_owned());
     let page = Message::OpenLink(PAGE.to_owned());
     let row = ui.row([
         word(ui, ui.say(Phrase::ShareYours), Some(share)).into(),
         word(ui, ui.say(Phrase::OnTheWebsite), Some(page)).into(),
+        gap(),
     ]);
     sections.push(row.spacing(26.0).into());
     sections
@@ -128,15 +140,19 @@ fn answer(app: &App) -> Option<Element<'_, Message>> {
     }
 }
 
-/// How safe a plugin is, as a number and as a part of a line.
-fn points<'a>(ui: &Ui, rating: &Rating) -> Element<'a, Message> {
+/// How safe a plugin is, as a number and as a part of a line. Only the one that the user looks at
+/// has the colour of the line.
+fn points<'a>(ui: &Ui, rating: &Rating, is_open: bool) -> Element<'a, Message> {
     let held = Held::Rows(vec![(0, u64::from(rating.points))]);
-    let line = Parts::new(ui, &held, &[], Some(10)).own();
+    let line = Parts::new(ui, &held, &[], Some(10));
+    let line = if is_open { line.own() } else { line };
     let number = Line::new(rating.points.to_string())
         .size(size::LOUD)
         .font(NAME);
     let most = Line::new("/ 10").size(size::SMALL).color(ui.colors.muted);
-    let number = ui.row([number.into(), most.into()]).spacing(4.0);
+    // Such a number is read from left to right in every language.
+    let number = Row::new().push(number).push(most);
+    let number = number.spacing(4.0).align_y(Center);
     Column::new()
         .push(number)
         .push(line)
@@ -162,7 +178,8 @@ fn offer<'a>(app: &'a App, offer: &'a Offer) -> Element<'a, Message> {
             i18n::tell(ui.lang, Phrase::NewerIsThere, &version, "")
         }
         Some(_) => ui.say(Phrase::PluginIsHere).to_owned(),
-        None => i18n::embed(&offer.author),
+        None if is_open => i18n::embed(&offer.author),
+        None => i18n::embed(offer.about.say(lang)),
     };
     let texts = Column::new()
         .push(
@@ -182,7 +199,7 @@ fn offer<'a>(app: &'a App, offer: &'a Offer) -> Element<'a, Message> {
     let row = ui.row([
         container(mark).center_x(30.0).into(),
         texts.into(),
-        points(ui, &offer.rating),
+        points(ui, &offer.rating, is_open),
     ]);
     let head = Tile::new(row.spacing(16.0).align_y(Center), Look::row(colors))
         .height(62.0)
@@ -204,7 +221,6 @@ fn more<'a>(app: &'a App, offer: &'a Offer, here: Option<&Resident>) -> Element<
     content = content.push(ui.paragraph(offer.about.say(lang), size::BODY, ui.colors.ink));
     let size = i18n::bytes(offer.size);
     let about = [
-        i18n::embed(&offer.author),
         i18n::isolate(&offer.version),
         size,
         i18n::isolate(&offer.license),
@@ -263,10 +279,8 @@ pub(super) fn reasons<'a>(app: &App, rating: &Rating) -> Element<'a, Message> {
         } else {
             ui.colors.line
         };
-        let points = Line::new(points)
-            .size(size::SMALL)
-            .font(MEDIUM)
-            .color(color);
+        let points = Line::new(points).size(size::SMALL).font(MEDIUM);
+        let points = points.color(color).fill(ui.start());
         let why = ui.paragraph(
             i18n::embed(reason.why.say(lang)),
             size::SMALL,

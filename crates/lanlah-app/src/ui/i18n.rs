@@ -193,6 +193,9 @@ phrases! {
     MarketSilent: "Nobody answers: {a}", "لا أحد يجيب: {a}";
     MarketFrom: "This one is from {a}", "هذه القائمة من {a}";
     AskForMarket: "Ask for a newer list every day", "طلب قائمة أحدث كل يوم";
+    PassListOn: "Pass it on to people nearby", "تمريرها إلى من حولك";
+    PassListOnHint: "And take a newer one from them. LANlah only believes a list that its keeper has signed.",
+        "وأخذ الأحدث منهم. لا يصدّق LANlah إلا قائمة موقعة من القائم عليها.";
     ShareYours: "Share yours", "شارك إضافتك";
     OnTheWebsite: "On the website", "على الموقع";
     EveryKind: "All", "الكل";
@@ -202,6 +205,7 @@ phrases! {
     PluginIsHere: "You have it", "لديك";
     NewerIsThere: "Version {a} is there", "صدر الإصدار {a}";
     HowSafe: "How safe it is", "مدى أمانها";
+    Safety: "Safety", "الأمان";
     PluginRests: "Nobody can add it for now: {a}", "لا يمكن إضافتها حاليًا: {a}";
     UpdateTo: "Update to {a}", "التحديث إلى {a}";
     PluginComing: "On its way", "في الطريق";

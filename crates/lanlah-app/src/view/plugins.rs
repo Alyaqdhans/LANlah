@@ -31,7 +31,7 @@ use crate::ui::line::Line;
 use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::toggle::Toggle;
-use crate::ui::{Element, Ui, icons};
+use crate::ui::{Element, Ui, gap, icons};
 
 /// Width of a panel.
 pub(super) const PANEL: f32 = 380.0;
@@ -124,7 +124,7 @@ pub(super) fn small<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
 pub(super) fn page(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let add = Message::Plugins(Action::Search { follows: false });
-    let row = ui.row([word(ui, ui.say(Phrase::AddPlugin), Some(add)).into()]);
+    let row = ui.row([word(ui, ui.say(Phrase::AddPlugin), Some(add)).into(), gap()]);
     let mut sections: Sections<'_> = vec![
         ui.paragraph(ui.say(Phrase::PluginsHint), size::BODY, ui.colors.muted)
             .into(),
@@ -156,6 +156,7 @@ pub(super) fn page(app: &App) -> Sections<'_> {
     let row = ui.row([
         word(ui, ui.say(Phrase::FollowFolder), Some(follow)).into(),
         word(ui, ui.say(Phrase::HowToWrite), Some(guide)).into(),
+        gap(),
     ]);
     sections.push(row.spacing(26.0).into());
     sections
@@ -246,7 +247,8 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
         let why = harm.why.say(lang);
         let why = i18n::tell(ui.lang, Phrase::PluginHarmful, manifest.name.say(lang), why);
         content = content.push(ui.paragraph(why, size::SMALL + 0.5, colors.bad));
-    } else if let Some(offer) = app.update_for(resident) {
+    }
+    if let Some(offer) = app.update_for(resident) {
         let is_coming = app.market.coming.contains(&offer.id);
         let label = if is_coming {
             ui.say(Phrase::PluginComing).to_owned()

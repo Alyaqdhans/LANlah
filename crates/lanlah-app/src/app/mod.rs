@@ -1505,6 +1505,7 @@ impl App {
                 }
             }
             Event::Networks(networks) => self.networks = networks,
+            Event::Catalogue(_, content) => return self.take_market(content),
             Event::Notice(notice) => return self.hear_notice(&notice),
             _ => {}
         }
