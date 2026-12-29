@@ -1,5 +1,6 @@
 //! What LANlah does from the command line, without a window.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,7 +10,10 @@ use lanlah_engine::Paths;
 use lanlah_plugins::author;
 use lanlah_plugins::looks::Tongue;
 use lanlah_plugins::manifest::Manifest;
+use lanlah_plugins::needs::Need;
 use lanlah_plugins::package::{ENDING, Package};
+use lanlah_plugins::starter::{self, Kind};
+use lanlah_plugins::trial::{self, Trial};
 
 use crate::caller::{self, Ask};
 use crate::ui::icons::named;
@@ -20,12 +24,17 @@ use crate::ui::tongue::{self, Gaps, Translation};
 pub(crate) enum Errand {
     /// Ask the one that is running.
     Ask(Ask),
+    /// Start a new plugin in a folder.
+    New(Kind, PathBuf),
     /// Make the code of a plugin and pack it.
     Build(PathBuf),
     /// Pack the plugin in a folder, into this file or next to the folder.
     Pack(PathBuf, Option<PathBuf>),
     /// Say what there is to know about a packed one.
     Check(PathBuf),
+    /// Let one do everything that it can, next to a LANlah that is only imagined. The flag says
+    /// whether other programs are going to read the result.
+    Try(PathBuf, bool),
     /// Make a file with everything that has to be translated, or complete one.
     Words(PathBuf),
 }
@@ -34,16 +43,26 @@ pub(crate) enum Errand {
 pub(crate) fn run(errand: &Errand, paths: &Paths, say: &mut dyn FnMut(&str)) -> anyhow::Result<()> {
     let text = match errand {
         Errand::Ask(ask) => return caller::run(ask, paths, say),
+        Errand::New(kind, folder) => new(*kind, folder)?,
         Errand::Build(folder) => {
             build(folder)?;
             pack(folder, None, paths)?
         }
         Errand::Pack(folder, to) => pack(folder, to.as_deref(), paths)?,
         Errand::Check(file) => check(file)?,
+        Errand::Try(what, is_json) => return attempt(what, *is_json, paths, say),
         Errand::Words(file) => words(file)?,
     };
     say(&text);
     Ok(())
+}
+
+fn new(kind: Kind, folder: &Path) -> anyhow::Result<String> {
+    let place = folder.display();
+    let written = starter::create(kind, folder).with_context(|| format!("{place}"))?;
+    let names = written.iter().map(|path| path.display().to_string());
+    let names = names.collect::<Vec<_>>().join("\n");
+    Ok(format!("{names}\n\nREADME.md says how to go on."))
 }
 
 /// Runs what `plugin.toml` says about that.
@@ -86,6 +105,85 @@ fn pack(folder: &Path, to: Option<&Path>, paths: &Paths) -> anyhow::Result<Strin
 
 fn check(file: &Path) -> anyhow::Result<String> {
     Ok(describe(&Package::open(file)?))
+}
+
+/// Tries a plugin, as a file or as the folder that somebody is working in.
+fn attempt(
+    what: &Path,
+    is_json: bool,
+    paths: &Paths,
+    say: &mut dyn FnMut(&str),
+) -> anyhow::Result<()> {
+    let folder = tempfile::tempdir().context("there is no room to try anything")?;
+    let packed = folder.path().join(format!("tried.{ENDING}"));
+    let file = if what.is_dir() {
+        pack(what, Some(&packed), paths)?;
+        &packed
+    } else {
+        what
+    };
+    let trial = trial::run(file)?;
+    if is_json {
+        say(&serde_json::to_string_pretty(&trial)?);
+    } else {
+        say(&report(&trial));
+    }
+    ensure!(trial.is_fine(), "not everything works");
+    Ok(())
+}
+
+/// What there is to know about a trial, for whoever has made the plugin.
+fn report(trial: &Trial) -> String {
+    let name = trial.plugin.split('@').next().unwrap_or_default();
+    let mut text = format!(
+        "{name} {}, {} KB\nready    after {} ms\nworked   {} ms\nmemory   {} KB",
+        trial.version,
+        trial.size.div_ceil(1000),
+        trial.start,
+        trial.worked,
+        trial.memory.div_ceil(1000),
+    );
+    let mut line = |name: &str, what: String| {
+        if !what.is_empty() {
+            let _ = write!(text, "\n{name:<8} {what}");
+        }
+    };
+    let several = |all: Vec<String>| all.join(", ");
+    let needs = |all: &BTreeSet<Need>| several(all.iter().map(Need::to_string).collect());
+    let calls = trial.calls.iter();
+    line(
+        "asked",
+        several(
+            calls
+                .map(|(call, count)| format!("{call} {count}"))
+                .collect(),
+        ),
+    );
+    line("used", needs(&trial.used));
+    line("unused", needs(&trial.unused));
+    line("servers", several(trial.servers.iter().cloned().collect()));
+    let drawn = trial.drawn.iter();
+    line(
+        "drew",
+        several(
+            drawn
+                .map(|(what, parts)| format!("{what} with {parts} parts"))
+                .collect(),
+        ),
+    );
+    let voices = trial.voices.iter();
+    let percent = |(name, share): (&String, &f32)| format!("{name} {:.1} %", share * 100.0);
+    line("voices", several(voices.map(percent).collect()));
+    for deed in &trial.deeds {
+        line("did", deed.clone());
+    }
+    for note in &trial.log {
+        line("wrote", note.clone());
+    }
+    for fault in &trial.faults {
+        line("WRONG", fault.clone());
+    }
+    text
 }
 
 /// Makes a file for a language, or adds what is new to one that is there already.

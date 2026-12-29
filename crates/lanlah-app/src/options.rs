@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use lanlah_engine::Paths;
+use lanlah_plugins::starter::Kind;
 use lexopt::prelude::*;
 
 use crate::app::plugins::is_plugin;
@@ -21,10 +22,17 @@ Usage: lanlah [options]
        lanlah [options] <command>
 
 Commands for whoever writes plugins:
+  plugin new <language> <folder>
+                                Start one that works already. The language is rust,
+                                javascript, python, go, or look for colours, fonts,
+                                sounds and languages, which need no code.
   plugin build <folder>         Make the code of the plugin in this folder, as its
                                 plugin.toml says, and pack it.
   plugin pack <folder> [file]   Pack it, signed with your key for plugins.
   plugin check <file>           Say what there is to know about a packed one.
+  plugin try [json] <file>      Let one do everything that it can, next to a LANlah that
+                                is only imagined, and say what it has done. That also
+                                works with a folder.
   plugin words <file>           Make a file such as fr.toml with everything that LANlah
                                 says, ready to be translated. If there is one already,
                                 it is completed.
@@ -181,9 +189,27 @@ fn errand(words: Vec<OsString>, file: Option<PathBuf>) -> Result<Errand, lexopt:
     }
     let second = next("what to do with a plugin")?;
     let errand = match second.to_str() {
+        Some("new") => {
+            let language = next("the language: rust, javascript, python, go or look")?;
+            let mut kinds = Kind::ALL.into_iter();
+            let kind = kinds.find(|kind| language == kind.name());
+            let kind = kind.ok_or_else(|| {
+                let language = language.display();
+                format!("{language}: it can be rust, javascript, python, go or look")
+            })?;
+            Errand::New(kind, next("the folder")?.into())
+        }
         Some("build") => Errand::Build(next("the folder")?.into()),
         Some("pack") => Errand::Pack(next("the folder")?.into(), next("").ok().map(Into::into)),
         Some("check") => Errand::Check(next("the file")?.into()),
+        Some("try") => {
+            let first = next("the file or the folder")?;
+            match next("").ok() {
+                Some(second) if first == "json" => Errand::Try(second.into(), true),
+                Some(more) => return Err(lexopt::Error::UnexpectedArgument(more)),
+                None => Errand::Try(first.into(), false),
+            }
+        }
         Some("words") => Errand::Words(next("the file")?.into()),
         _ => return Err(format!("nothing can {} a plugin", second.display()).into()),
     };
@@ -315,6 +341,20 @@ mod tests {
         let (pack, data) = errand(&["plugin", "pack", "dice", "--data", "x"]);
         assert_eq!(pack, Errand::Pack("dice".into(), None));
         assert_eq!(data, Some("x".into()));
+        let (new, _) = errand(&["plugin", "new", "python", "dice"]);
+        assert_eq!(new, Errand::New(Kind::Python, "dice".into()));
+        let (attempt, _) = errand(&["plugin", "try", "json", "dice"]);
+        assert_eq!(attempt, Errand::Try("dice".into(), true));
+        let (attempt, _) = errand(&["plugin", "try", "json"]);
+        assert_eq!(attempt, Errand::Try("json".into(), false));
+        let (words, _) = errand(&["plugin", "words", "fr.toml"]);
+        assert_eq!(words, Errand::Words("fr.toml".into()));
+        for odd in [
+            &["plugin", "new", "cobol", "x"][..],
+            &["plugin", "try", "a", "b"],
+        ] {
+            Request::parse(odd).unwrap_err();
+        }
         let (pack, _) = errand(&["plugin", "pack", "dice", "d.lanlah"]);
         assert_eq!(pack, Errand::Pack("dice".into(), Some("d.lanlah".into())));
     }

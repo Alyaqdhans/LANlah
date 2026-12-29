@@ -240,8 +240,7 @@ impl Deed {
     pub fn chat(&self) -> Option<&str> {
         match &self.spot {
             Spot::Chat(chat) | Spot::Message((chat, _)) => Some(chat),
-            Spot::Person((_, chat)) => chat.as_deref(),
-            Spot::Window | Spot::Panel(_) => None,
+            Spot::Person((_, chat)) | Spot::Panel((_, chat)) | Spot::Key(chat) => chat.as_deref(),
         }
     }
 

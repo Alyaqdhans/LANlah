@@ -201,6 +201,8 @@ pub struct Surroundings {
     pub settings: Settings,
     /// Says what a group votes on.
     pub wording: Wording,
+    /// Whether nobody gets out, because this is only a [trial](crate::trial).
+    pub is_trial: bool,
 }
 
 impl std::fmt::Debug for Surroundings {
@@ -384,6 +386,11 @@ impl House {
     /// Lets a plugin draw one of its panels, or its page in the settings.
     pub fn draw(&self, plugin: PluginId, name: String) {
         self.order(Order::Give(plugin, Task::Draw(name)));
+    }
+
+    /// Lets a plugin notice that a lot of time has passed.
+    pub(crate) fn wonder(&self, plugin: PluginId) {
+        self.order(Order::Give(plugin, Task::Wonder));
     }
 
     /// Lets a plugin draw one of its cards.

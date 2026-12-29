@@ -49,9 +49,9 @@ impl HasRoom for Guest {
 
 impl Guest {
     /// Does something that the plugin has asked for.
-    pub(crate) fn ask<T>(&self, interface: &'static str, work: impl FnOnce(&Visitor) -> T) -> T {
-        self.visitor.status.count(interface);
-        if interface == "web" {
+    pub(crate) fn ask<T>(&self, call: &'static str, work: impl FnOnce(&Visitor) -> T) -> T {
+        self.visitor.status.count(call);
+        if call == "web.fetch" {
             // It cannot do anything about a slow server.
             self.room.watch.wait(|| work(&self.visitor))
         } else {
@@ -73,6 +73,8 @@ pub(crate) enum Task {
     /// Look at something before it is sent, or shown.
     Check(Draft, oneshot::Sender<Verdict>),
     Read(Vec<Shown>, oneshot::Sender<Vec<Option<String>>>),
+    /// Only look at the clock, because it is another time all of a sudden.
+    Wonder,
     /// Nobody wants it any more.
     End,
 }
@@ -304,7 +306,7 @@ impl Life {
         report: &dyn Fn(Report),
     ) -> Result<(), SandboxError> {
         loop {
-            let now = Instant::now();
+            let now = self.visitor().instant();
             for name in self.visitor().own.due(now) {
                 self.hear(Happening::Timer(name))?;
             }
@@ -377,7 +379,7 @@ impl Life {
                 texts.resize(count, None);
                 drop(answer.send(texts));
             }
-            Task::End => {}
+            Task::Wonder | Task::End => {}
         }
         Ok(())
     }

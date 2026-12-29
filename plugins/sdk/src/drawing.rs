@@ -251,8 +251,7 @@ impl Drawing {
         all: impl IntoIterator<Item = T>,
         draw: impl FnMut(Self, T) -> Self,
     ) -> Self {
-        all.into_iter()
-            .fold(self, draw)
+        all.into_iter().fold(self, draw)
     }
 
     /// Draws something only if that is so.

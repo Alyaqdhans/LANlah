@@ -94,9 +94,8 @@ impl Plugin for Dice {
             ("fewer", _) => self.cup.count = (self.cup.count - 1).max(1),
             ("more", _) => self.cup.count = (self.cup.count + 1).min(MOST),
             ("go", _) => {
-                // Whoever has allowed this only for some conversations gets to hear that.
-                if let Some(Some(chat)) = complain(chats::current()) {
-                    Self::show(self.cup, &chat);
+                if let Some(chat) = deed.chat() {
+                    Self::show(self.cup, chat);
                     window::close();
                 }
             }

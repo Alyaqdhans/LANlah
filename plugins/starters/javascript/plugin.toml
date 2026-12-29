@@ -1,0 +1,35 @@
+id = "hello"
+version = "0.1.0"
+interface = "0.8"
+name = { en = "Hello", ar = "أهلًا" }
+about = { en = "Says hello, and counts how often somebody presses.", ar = "تقول أهلًا، وتعدّ الضغطات." }
+# One of the icons of https://lucide.dev, as far as LANlah has it.
+icon = "smile"
+author = "Your name"
+license = "MIT"
+# Where everybody can read the code. The list of plugins needs that.
+# source = "https://github.com/you/hello"
+
+[build]
+run = "npm install && npm run build"
+code = "plugin.wasm"
+
+# What it needs, each with a reason that the user reads before allowing it, for example:
+# [needs]
+# write = { en = "To send what you have counted", ar = "لإرسال ما عددته" }
+
+[[command]]
+name = "hello"
+about = { en = "Says hello", ar = "تقول أهلًا" }
+takes = { en = "World", ar = "يا عالم" }
+
+[[button]]
+name = "open"
+label = { en = "Count", ar = "عدّ" }
+at = "writing"
+icon = "smile"
+
+[[panel]]
+name = "counter"
+label = { en = "Counter", ar = "العدّاد" }
+icon = "smile"

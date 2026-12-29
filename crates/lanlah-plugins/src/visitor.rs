@@ -26,7 +26,7 @@ use lanlah_engine::{
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::house::{News, Order};
+use crate::house::{News, Order, Surroundings};
 use crate::mirror::{self, Mirror};
 use crate::needs::{Grants, Need};
 use crate::own::Own;
@@ -78,6 +78,8 @@ pub(crate) struct Shared {
     /// For what only the house can do.
     pub(crate) house: Sender<Order>,
     pub(crate) wording: Wording,
+    /// Nobody gets out, because somebody only wants to see what a plugin does.
+    pub(crate) is_trial: bool,
     /// Files that are being prepared, by their number.
     pub(crate) parcels: Mutex<HashMap<u64, Parcel>>,
     pub(crate) drafts: AtomicU64,
@@ -85,22 +87,28 @@ pub(crate) struct Shared {
 
 impl Shared {
     pub(crate) fn new(
-        mirror: Mirror,
-        engine: Commander,
-        paths: Paths,
-        clock: Clock,
+        surroundings: Surroundings,
         news: UnboundedSender<News>,
         house: Sender<Order>,
-        wording: Wording,
     ) -> Self {
+        let Surroundings {
+            me,
+            engine,
+            paths,
+            clock,
+            settings,
+            wording,
+            is_trial,
+        } = surroundings;
         Self {
-            mirror: RwLock::new(mirror),
+            mirror: RwLock::new(Mirror::new(me, settings)),
             engine,
             paths,
             clock,
             news,
             house,
             wording,
+            is_trial,
             parcels: Mutex::default(),
             drafts: AtomicU64::new(FIRST_DRAFT),
         }
@@ -231,6 +239,7 @@ impl Visitor {
     /// Whether the user has allowed something.
     pub(crate) fn allowed(&self, need: Need) -> Answer<()> {
         let is_allowed = self.grants().has(need);
+        self.status.needed(need, is_allowed);
         if is_allowed {
             Ok(())
         } else {
@@ -242,6 +251,7 @@ impl Visitor {
     fn allowed_in(&self, need: Need, chat: &str) -> Answer<ConversationId> {
         let chat: ConversationId = id(chat)?;
         let is_allowed = self.grants().has_in(need, chat);
+        self.status.needed(need, is_allowed);
         if !is_allowed {
             return self.refuse(need);
         }

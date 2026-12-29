@@ -244,11 +244,11 @@ shared! {
 
     /// Where the user has pressed something.
     variant Spot {
-        "window" Window,
+        "key" Key(Option<String>),
         "chat" Chat(String),
         "message" Message((String, String)),
         "person" Person((String, Option<String>)),
-        "panel" Panel(String),
+        "panel" Panel((String, Option<String>)),
     }
 
     /// The user wants something from a plugin.

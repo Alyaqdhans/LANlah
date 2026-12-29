@@ -18,11 +18,13 @@ data-encoding.workspace = true
 flate2.workspace = true
 jiff.workspace = true
 lanlah-engine.workspace = true
+lanlah-store.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tar.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 toml.workspace = true
@@ -31,8 +33,6 @@ ureq.workspace = true
 wasmtime.workspace = true
 
 [dev-dependencies]
-lanlah-store.workspace = true
-tempfile.workspace = true
 wit-parser.workspace = true
 
 [lints]

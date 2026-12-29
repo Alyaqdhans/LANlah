@@ -60,6 +60,60 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo check --release --locked
 
+  # What LANlah brings along, and whatever others need to write their own.
+  plugins:
+    name: Plugins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            plugins
+      - uses: ./.github/actions/tools
+      - run: rustup target add wasm32-wasip2
+      # `lanlah plugin new` offers these languages, so all of them have to work.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install --requirement plugins/starters/python/requirements.txt
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+      - name: Install componentize-go
+        env:
+          RELEASE: https://github.com/bytecodealliance/componentize-go/releases/download/v0.5.4
+          SUM: 51083f38c1a4b50887e6e53b94aa14fe3b55c3f18faaee0c47c7f136f7417486
+        run: |
+          curl --fail --silent --show-error --location --output tool.tar.gz \
+            "$RELEASE/componentize-go-linux-amd64.tar.gz"
+          echo "$SUM  tool.tar.gz" | sha256sum --check
+          mkdir -p "$HOME/bin"
+          tar --extract --file tool.tar.gz --directory "$HOME/bin"
+          find "$HOME/bin" -name componentize-go -type f -exec chmod +x {} + -print
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - run: cargo fmt --all --check
+        working-directory: plugins
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: plugins
+      - run: cargo test --workspace --locked
+        working-directory: plugins
+      - run: cargo build --workspace --release --target wasm32-wasip2 --locked
+        working-directory: plugins
+      # Everything is started in the sandbox, and the tests of the sandbox use what was built.
+      - run: cargo test --package lanlah-plugins --locked -- --include-ignored
+        env:
+          LANLAH_TESTER: ${{ github.workspace }}/plugins/target/wasm32-wasip2/release/tester.wasm
+          LANLAH_ALL_LANGUAGES: 1
+
   test:
     name: Tests on ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}

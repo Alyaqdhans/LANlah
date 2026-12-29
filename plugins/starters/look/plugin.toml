@@ -1,0 +1,43 @@
+id = "hello"
+version = "0.1.0"
+interface = "0.8"
+name = { en = "Hello", ar = "أهلًا" }
+about = { en = "Colours that I like.", ar = "ألوان تعجبني." }
+# One of the icons of https://lucide.dev, as far as LANlah has it.
+icon = "palette"
+author = "Your name"
+license = "CC0-1.0"
+# Where everybody can look at it. The list of plugins needs that.
+# source = "https://github.com/you/hello"
+
+# There can be several of everything in here.
+[[colours]]
+name = "mine"
+label = { en = "Mine", ar = "ألواني" }
+file = "looks/mine.toml"
+
+# Fonts as .ttf or .otf, with one file for every weight. Whatever is not there stays as it is, and
+# so do letters that these fonts do not have.
+#
+# [[fonts]]
+# name = "mine"
+# label = "Mine"
+# text = ["fonts/Mine-Regular.ttf", "fonts/Mine-Medium.ttf", "fonts/Mine-Bold.ttf"]
+# display = ["fonts/Mine-Regular.ttf"]
+# code = ["fonts/MineMono-Regular.ttf"]
+
+# A folder with join.wav, leave.wav, mute.wav, unmute.wav, deafen.wav, undeafen.wav, ring.wav,
+# wait.wav and end.wav, or only some of them. Up to ten seconds each.
+#
+# [[sounds]]
+# name = "mine"
+# label = "Mine"
+# file = "sounds/mine"
+
+# Everything that LANlah says. `lanlah plugin words languages/fr.toml` makes such a file and adds
+# what is new when there is a new version.
+#
+# [[language]]
+# name = "fr"
+# label = "Français"
+# file = "languages/fr.toml"

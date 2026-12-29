@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use jiff::ZonedDateTime;
+use lanlah_engine::wire::op::Timestamp;
 
 use crate::house::News;
 use crate::keep::{Keep, KeepError};
@@ -110,8 +111,19 @@ impl Visitor {
             return Err(Fault::failed("a plugin has up to 100 timers"));
         }
         let wait = Duration::from_millis(milliseconds).min(LONGEST);
-        timers.insert(name, Instant::now() + wait);
+        timers.insert(name, self.instant() + wait);
         Ok(())
+    }
+
+    /// The moment that timers go by. While a plugin is tried, somebody can let a whole day pass at
+    /// once, because nobody waits for that.
+    pub(crate) fn instant(&self) -> Instant {
+        let now = Instant::now();
+        if self.shared.is_trial {
+            now + self.shared.clock.own().since(Timestamp::now())
+        } else {
+            now
+        }
     }
 
     pub(crate) fn clock_cancel(&self, name: String) {
@@ -120,6 +132,11 @@ impl Visitor {
 
     pub(crate) fn web_fetch(&self, request: Request) -> Answer<Response> {
         self.allowed(Need::Web)?;
+        let server = web::server(&request.address, &self.own.servers)?;
+        self.status.asked(&server);
+        if self.shared.is_trial {
+            return Err(Fault::failed("there is no network while a plugin is tried"));
+        }
         web::fetch(request, &self.own.servers)
     }
 

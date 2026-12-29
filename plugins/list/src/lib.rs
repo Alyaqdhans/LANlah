@@ -113,8 +113,8 @@ impl Plugin for Lists {
             ("title", _) => self.title = deed.value().to_owned(),
             ("text", _) => self.text = deed.value().to_owned(),
             ("send", _) => {
-                if let Some(Some(chat)) = complain(chats::current()) {
-                    self.send(&chat);
+                if let Some(chat) = deed.chat() {
+                    self.send(chat);
                 }
             }
             _ => {}

@@ -1,0 +1,8 @@
+package mine:plugin;
+
+/// What this plugin offers. Whoever wants to draw messages of a new kind, look at messages before
+/// they are sent, or work on voices, adds the other worlds from `deps/lanlah/worlds.wit`.
+world mine {
+    include lanlah:plugin/plugin@0.8.0;
+    include lanlah:plugin/with-panels@0.8.0;
+}

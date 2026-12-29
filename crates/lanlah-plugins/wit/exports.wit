@@ -36,16 +36,16 @@ interface guest {
 
     /// Where the user has pressed something.
     variant spot {
-        /// Somewhere in the window.
-        window,
+        /// With a key, and the conversation that was open.
+        key(option<chat>),
         /// In the menu of a conversation, or where the user writes in it.
         chat(chat),
         /// In the menu of a message.
         message(tuple<chat, message>),
         /// In the menu of somebody, and the conversation that was open.
         person(tuple<person, option<chat>>),
-        /// In the panel or on the page with this name.
-        panel(string),
+        /// In the panel or on the page with this name, and the conversation that was open.
+        panel(tuple<string, option<chat>>),
     }
 
     /// The user wants something from the plugin.

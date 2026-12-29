@@ -22,7 +22,6 @@ use super::{Candidate, Filter, Filters, News, Order, Resident, Source, Surroundi
 use crate::author::{self, Stamp};
 use crate::guest::{self, Birth, Report};
 use crate::manifest::Topic;
-use crate::mirror::Mirror;
 use crate::needs::{Extent, Grants, Need};
 use crate::package::{Package, PackageError, write_whole};
 use crate::programs::Programs;
@@ -57,29 +56,13 @@ impl Worker {
         is_awake: Arc<AtomicBool>,
         filters: Filters,
     ) -> Self {
-        let Surroundings {
-            me,
-            engine,
-            paths,
-            clock,
-            settings,
-            wording,
-        } = surroundings;
-        let mirror = Mirror::new(me, settings.clone());
-        let folder = paths.data().join(HOME);
+        let folder = surroundings.paths.data().join(HOME);
+        let settings = surroundings.settings.clone();
         Self {
             programs: Programs::load(&folder),
             callers: BTreeMap::new(),
             folder,
-            shared: Arc::new(Shared::new(
-                mirror,
-                engine,
-                paths,
-                clock,
-                news,
-                orders.clone(),
-                wording,
-            )),
+            shared: Arc::new(Shared::new(surroundings, news, orders.clone())),
             orders,
             lodgers: BTreeMap::new(),
             sandbox: None,

@@ -92,6 +92,13 @@ fn check(address: &Uri, servers: &BTreeSet<String>) -> Result<String, Fault> {
     }
 }
 
+/// The server that an address leads to, if a plugin can go there.
+pub(crate) fn server(address: &str, servers: &BTreeSet<String>) -> Result<String, Fault> {
+    let address = address.parse();
+    let address = address.map_err(|_odd| Fault::wrong("this is not an address"))?;
+    check(&address, servers)
+}
+
 /// Asks a server for something, and waits for the answer.
 pub(crate) fn fetch(request: Request, servers: &BTreeSet<String>) -> Result<Response, Fault> {
     let method: Method = match request.method.as_str() {

@@ -34,6 +34,7 @@ use crate::mirror::Mirror;
 use crate::needs::{Extent, Grants, Need};
 use crate::package::Package;
 use crate::programs::Request;
+use crate::trial;
 use crate::types::{Deed, NoteTone, Part, Spot, View};
 use crate::visitor::Who;
 
@@ -192,6 +193,11 @@ impl Rig {
     /// Adds a plugin, as the user does it.
     fn add(&mut self, toml: &str, code: Option<&[u8]>, grants: Grants) -> PluginId {
         let path = self.pack(toml, code, &self.author);
+        self.open(path, grants)
+    }
+
+    /// The same for a file.
+    fn open(&mut self, path: PathBuf, grants: Grants) -> PluginId {
         self.house().look_at(path, Source::File);
         let candidate = self.until("a candidate", |rig| {
             let is_candidate =
@@ -328,6 +334,7 @@ fn open(
         clock: clock.clone(),
         settings: settings(),
         wording: wording(),
+        is_trial: false,
     })
     .unwrap();
     (house, news, commands)
@@ -576,7 +583,7 @@ fn whoever_hangs_or_crashes_is_ended() {
     let id = rig.tester(Grants::default());
     let spot = || Deed {
         name: String::new(),
-        spot: Spot::Window,
+        spot: Spot::Key(None),
         value: None,
     };
     for (name, reason, note) in [
@@ -764,7 +771,7 @@ fn plugins_draw_and_people_press() {
         id.clone(),
         Deed {
             name: "press".into(),
-            spot: Spot::Panel("panel".into()),
+            spot: Spot::Panel(("panel".into(), None)),
             value: None,
         },
     );
@@ -1348,4 +1355,137 @@ fn files_go_both_ways() {
     let posted = rig.until("a message", |rig| rig.commands.try_recv().ok());
     assert!(matches!(posted, Command::Post { text, files, .. }
         if text == "a file" && files == [*draft]));
+}
+
+#[test]
+fn a_trial_says_what_a_plugin_does() {
+    let rig = Rig::new();
+    let without = TOML
+        .replace("files = \"To test it\"\n", "")
+        .replace(", \"files\"", "");
+    let path = rig.pack(&without, Some(code()), &rig.author);
+    let trial = trial::run(&path).unwrap();
+    println!("{trial:#?}");
+    assert_eq!(trial.version, "0.8.0");
+    // One of its models never comes back, and another one crashes.
+    for name in ["late", "bad"] {
+        let faults = &trial.faults;
+        assert!(
+            faults.iter().any(|fault| fault.starts_with(name)),
+            "{faults:?}"
+        );
+        assert!(!trial.voices.get(name).is_some_and(|share| *share > 1.0));
+    }
+    assert!(trial.voices["half"] < 0.5);
+    assert_eq!(trial.drawn["panel"], trial.drawn["page"]);
+    assert!(trial.calls["window.redraw"] >= 1, "{:?}", trial.calls);
+    assert!(trial.used.contains(&Need::Read) && trial.unused.contains(&Need::Groups));
+    assert!(trial.worked > 0 && trial.memory > 0 && trial.size > 10_000);
+
+    // Whoever does not even start says why.
+    let crowded = TOML.replace("memory = 32", "memory = 1");
+    let path = rig.pack(&crowded, Some(code()), &rig.author);
+    let trial = trial::run(&path).unwrap();
+    assert!(!trial.is_fine() && trial.calls.is_empty(), "{trial:?}");
+    // And whatever is no plugin is not tried at all.
+    fs::write(&path, "hello").unwrap();
+    trial::run(&path).unwrap_err();
+}
+
+/// Everything that LANlah brings along: whether it can be packed, starts, draws and works on
+/// voices. Compile it first:
+///
+/// ```sh
+/// cd plugins && cargo build --release --target wasm32-wasip2
+/// ```
+#[test]
+#[ignore = "needs the folder `plugins` compiled"]
+fn everything_that_comes_along_works() {
+    let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins"));
+    let mut folders: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.join("plugin.toml").exists() && !path.ends_with("tester"))
+        .collect();
+    folders.sort();
+    assert!(folders.len() >= 9, "{folders:?}");
+    let mut rig = Rig::new();
+    for folder in folders {
+        let name = folder.file_name().unwrap().to_string_lossy().into_owned();
+        let bytes = Package::pack(&folder, &rig.author).unwrap();
+        let path = rig.folder.path().join("some.lanlah");
+        fs::write(&path, &bytes).unwrap();
+        let id = rig.open(path, Grants::of(Need::ALL));
+        let begin = Instant::now();
+        let mood = rig.until(&name, |rig| match rig.mood(&id)? {
+            Mood::Off | Mood::Busy => None,
+            mood => Some(mood),
+        });
+        assert!(!matches!(mood, Mood::Broken(_)), "{name}: {mood:?}");
+        println!("{name}: {} bytes, {:?}", bytes.len(), begin.elapsed());
+        let manifest = Arc::clone(&rig.resident(&id).unwrap().manifest);
+        for language in ["en", "ar"] {
+            rig.house().style(language, true);
+            for panel in manifest.panel.iter().chain(&manifest.page) {
+                rig.said.clear();
+                rig.house().draw(id.clone(), panel.name.clone());
+                let view = rig.until(&panel.name, |rig| {
+                    rig.said.iter().find_map(|news| match news {
+                        News::Drawn(_, _, view) => Some(Arc::clone(view)),
+                        _ => None,
+                    })
+                });
+                assert!(!view.parts.is_empty(), "{name}, {}", panel.name);
+            }
+        }
+        for (model, is_noise) in manifest
+            .noise
+            .iter()
+            .map(|model| (model, true))
+            .chain(manifest.effect.iter().map(|model| (model, false)))
+        {
+            let made = Some(Made {
+                plugin: id.clone(),
+                name: model.name.clone(),
+            });
+            let mut wish = settings();
+            if is_noise {
+                (wish.voice.noise, wish.voice.model) = (Noise::Added, made);
+            } else {
+                wish.voice.effect = made;
+            }
+            rig.house().configure(&wish);
+            let mut machine = rig.until(&model.name, |rig| match rig.commands.try_recv().ok()? {
+                // The first ones may still be those that somebody has just taken away.
+                Command::Fit(machines) => {
+                    let machines = machines.open()?;
+                    machines.noise.or(machines.effect)
+                }
+                _ => None,
+            });
+            let mut noise = 1_u32;
+            let begin = Instant::now();
+            for _ in 0..200 {
+                let mut block = [0.0; BLOCK].map(|_: f32| {
+                    noise = noise.wrapping_mul(48_271) % 0x7fff_ffff;
+                    (noise as f32 / 0x4000_0000 as f32 - 1.0) * 0.1
+                });
+                assert!(machine.run(&mut block), "{name}, {}", model.name);
+                assert!(block.iter().all(|sample| sample.is_finite()));
+            }
+            println!("  {}: {:?} for 2 s", model.name, begin.elapsed());
+        }
+        // Nobody else should be there for the next one.
+        rig.house().remove(id.clone());
+        rig.until("the end", |rig| rig.resident(&id).is_none().then_some(()));
+
+        let path = rig.folder.path().join("again.lanlah");
+        fs::write(&path, &bytes).unwrap();
+        let trial = trial::run(&path).unwrap();
+        println!("{trial:#?}");
+        assert!(
+            trial.is_fine() && trial.unused.is_empty(),
+            "{name}: {trial:#?}"
+        );
+    }
 }

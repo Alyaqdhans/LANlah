@@ -221,6 +221,7 @@ pub(super) fn open(
         clock: ready.clock.clone(),
         settings: settings.clone(),
         wording: wording(ready.me),
+        is_trial: false,
     };
     match House::open(surroundings) {
         Ok((house, news)) => {
@@ -1039,7 +1040,7 @@ impl App {
     fn press(&mut self, house: &House, stage: &Stage, name: String, value: Option<String>) {
         match stage {
             Stage::Panel(plugin, panel) | Stage::Page(plugin, panel) => {
-                let spot = Spot::Panel(panel.clone());
+                let spot = Spot::Panel((panel.clone(), self.open.map(|chat| chat.to_string())));
                 house.act(plugin.clone(), Deed { name, spot, value });
                 // Whatever that has changed is drawn after it.
                 self.plugins.stale(|other| other == stage);
@@ -1086,7 +1087,8 @@ impl App {
 
     /// The user has pressed the keys for something of a plugin, wherever they are.
     pub(super) fn press_key(&mut self, made: Made) -> Task<Message> {
-        self.handle_plugins(Action::Act(made.plugin, made.name, Spot::Window))
+        let spot = Spot::Key(self.open.map(|chat| chat.to_string()));
+        self.handle_plugins(Action::Act(made.plugin, made.name, spot))
     }
 
     // --- Commands -----------------------------------------------------------------------------------

@@ -71,7 +71,7 @@ macro_rules! calls {
             $( $(
                 if method == concat!($interface, ".", $name) {
                     let mut answer = || {
-                        visitor.status.count($interface);
+                        visitor.status.count(concat!($interface, ".", $name));
                         $( let $argument = calls!(@take arguments $label $type $(<$inside>)?); )*
                         if let Some(odd) = arguments.keys().next() {
                             return Err(Fault::wrong(format!("there is no argument {odd}")));
@@ -109,8 +109,9 @@ macro_rules! calls {
         $place.func_wrap(
             $name,
             |store: StoreContextMut<'_, Guest>, ($($argument,)*): ($($type $(<$inside>)?,)*)| {
+                let call = concat!($interface, ".", $name);
                 let result: $result =
-                    store.data().ask($interface, |visitor| visitor.$method($($argument),*));
+                    store.data().ask(call, |visitor| visitor.$method($($argument),*));
                 Ok((result,))
             },
         )?
@@ -120,7 +121,8 @@ macro_rules! calls {
         $place.func_wrap(
             $name,
             |store: StoreContextMut<'_, Guest>, ($($argument,)*): ($($type $(<$inside>)?,)*)| {
-                store.data().ask($interface, |visitor| visitor.$method($($argument),*));
+                let call = concat!($interface, ".", $name);
+                store.data().ask(call, |visitor| visitor.$method($($argument),*));
                 Ok(())
             },
         )?
