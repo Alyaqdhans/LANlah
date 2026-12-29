@@ -6,7 +6,7 @@
  * page is shown there as well.
  */
 
-/** @typedef {{ en: string, ar?: string }} Source Where the documents are, from the root of the repository. */
+/** @typedef {{ en: string, ar?: string | undefined }} Source Where the documents are, from the root of the repository. */
 /** @typedef {{ of: Source, part?: string, slug?: string, isWhole?: boolean }} Page */
 /** @typedef {{ label: string, ar: string, folder: string, pages: Page[] }} Group */
 
