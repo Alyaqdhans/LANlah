@@ -179,6 +179,20 @@ function Assert-Gone([string] $Folder) {
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 $ui = [System.Windows.Automation.AutomationElement]
 $pictures = New-Item -ItemType Directory -Force (Join-Path ([IO.Path]::GetTempPath()) 'wizard')
+# Pressing something works like this for every button. Asking it for what it can do does not.
+Add-Type -Namespace Lanlah -Name Window -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+'@
+
+function Push-Button($Part) {
+    $clicked = [Lanlah.Window]::PostMessage($Part.Current.NativeWindowHandle, 0x00F5, 0, 0)
+    Assert-That $clicked "'$($Part.Current.Name)' cannot be pressed"
+}
+
+function Test-Tick($Box) {
+    [Lanlah.Window]::SendMessage($Box.Current.NativeWindowHandle, 0x00F0, 0, 0) -eq 1
+}
 
 function Get-Condition($Property, $Value) {
     [System.Windows.Automation.PropertyCondition]::new($Property, $Value)
@@ -225,20 +239,18 @@ function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Fol
         $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Folder)
     }
     foreach ($name in $Boxes.Keys) {
-        $box = (Get-Part $page $name).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-        if (($box.Current.ToggleState -eq 'On') -ne $Boxes[$name]) { $box.Toggle() }
+        $box = Get-Part $page $name
+        if ((Test-Tick $box) -ne $Boxes[$name]) { Push-Button $box }
     }
     Start-Sleep -Milliseconds 300
     Save-Screen "$('{0:00}' -f (Get-ChildItem $pictures).Count) $Text" $page
-    (Get-Part $page $Button).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Push-Button (Get-Part $page $Button)
 }
 
 # Which boxes of a page are on.
 function Get-Boxes([string] $Text) {
     $boxes = (Get-Page $Text).FindAll('Descendants', (Get-Condition $ui::ControlTypeProperty ([System.Windows.Automation.ControlType]::CheckBox)))
-    $boxes | Where-Object {
-        -not $_.Current.IsOffscreen -and $_.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On'
-    } | ForEach-Object { $_.Current.Name }
+    $boxes | Where-Object { -not $_.Current.IsOffscreen -and (Test-Tick $_) } | ForEach-Object { $_.Current.Name }
 }
 
 # Opens the wizard. What is given back ends when somebody has pressed the last button.
