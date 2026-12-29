@@ -72,7 +72,9 @@ class Page:
             conditions = [IS_ARABIC[language]] if is_shared else []
             conditions += [only] if only else []
             if is_mirrored and is_text:
-                attributes = {**attributes, "RightToLeft": "yes", "RightAligned": "yes"}
+                attributes["RightToLeft"] = "yes"
+                # What is on a button is always in its middle.
+                attributes["RightAligned"] = "yes" if kind != "PushButton" else None
             if kind == "CheckBox" and attributes.get("Property") in self.boxes:
                 attributes["CheckBoxPropertyRef"] = attributes.pop("Property")
             elif kind == "CheckBox":

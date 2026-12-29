@@ -95,7 +95,7 @@
             <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\LANlah">
               <RegistryValue Name="DisplayName" Type="string" Value="LANlah" KeyPath="yes" />
               <RegistryValue Name="DisplayVersion" Type="string" Value="[ProductVersion]" />
-              <RegistryValue Name="DisplayIcon" Type="string" Value="[#Program],0" />
+              <RegistryValue Name="DisplayIcon" Type="string" Value="[INSTALLFOLDER]lanlah.exe,0" />
               <RegistryValue Name="Publisher" Type="string" Value="[Manufacturer]" />
               <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
               <RegistryValue Name="EstimatedSize" Type="integer" Value="$(var.Kilobytes)" />
