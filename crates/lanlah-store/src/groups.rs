@@ -190,6 +190,12 @@ impl Decree {
 }
 
 impl Store {
+    /// Forgets what was found out about groups, because somebody else writes into the same
+    /// database.
+    pub fn forget_groups(&self) {
+        self.groups.forget();
+    }
+
     /// A group, or nothing if it is a private conversation or does not exist.
     pub(crate) fn group(&self, conversation: ConversationId) -> Result<Option<Arc<Group>>> {
         match conversation_row(&self.db, conversation)? {
@@ -264,7 +270,7 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn owners_heard(&self, conversation: ConversationId) -> Result<Option<Timestamp>> {
         let owners = self.charter(conversation)?;
-        let owners = owners.map(|charter| charter.owners()).unwrap_or_default();
+        let owners = owners.map_or_default(|charter| charter.owners());
         let row = conversation_row(&self.db, conversation)?;
         let mut latest: Option<i64> = None;
         for owner in owners {

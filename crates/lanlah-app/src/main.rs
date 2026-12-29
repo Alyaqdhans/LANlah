@@ -265,7 +265,7 @@ fn answer(text: &str, code: ExitCode) -> ExitCode {
 
 /// The language that the user has chosen.
 fn language(paths: Option<&Paths>) -> Lang {
-    let settings = paths.map(load_settings).unwrap_or_default();
+    let settings = paths.map_or_default(load_settings);
     Lang::resolve(settings.appearance.language)
 }
 

@@ -663,6 +663,9 @@ impl Actor {
             }
             Command::PressToTalk(is_held) => self.voices.audio().press(is_held),
             Command::TryMicrophone(is_trying) => self.voices.audio().test(is_trying),
+            Command::Fit(machines) => {
+                self.voices.audio().fit(machines.open().unwrap_or_default());
+            }
             Command::ListDevices => self.voices.audio().list(),
             Command::StartShow(target) => self.start_show(target)?,
             Command::EndShow => self.end_show()?,
@@ -1464,7 +1467,7 @@ impl Actor {
 
     fn members(&self, conversation: ConversationId) -> Result<Vec<PeerId>, StoreError> {
         let conversation = self.store.conversation(conversation)?;
-        Ok(conversation.map(|c| c.members).unwrap_or_default())
+        Ok(conversation.map_or_default(|c| c.members))
     }
 
     fn tell_everybody(&self, message: &Control) {

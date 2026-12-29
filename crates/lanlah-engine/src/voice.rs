@@ -809,6 +809,7 @@ fn report(audience: &Audience, heard: Heard) -> Option<Event> {
                 .collect(),
         ),
         Heard::Effort(effort) => Event::Effort(effort),
+        Heard::EffectEffort(effort) => Event::EffectEffort(effort),
         Heard::Devices(devices) => Event::Devices(devices),
         Heard::Trouble(side, trouble) => Event::SoundTrouble(side, trouble),
         _ => return None,

@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use lanlah_audio::Crate;
 use lanlah_files::PartSet;
 use lanlah_pictures::Raw;
 use lanlah_seal::Password;
@@ -273,6 +274,8 @@ pub enum Command {
     PressToTalk(bool),
     /// Start or stop hearing oneself, to try the microphone.
     TryMicrophone(bool),
+    /// Let these work on the own voice, instead of whatever does so at the moment.
+    Fit(Crate),
     /// Look for microphones and speakers.
     ListDevices,
     /// Show something to everybody in the voice of the user, instead of whatever

@@ -7,3 +7,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 __pycache__/
+
+# Of the plugins, which are built on their own.
+/plugins/target

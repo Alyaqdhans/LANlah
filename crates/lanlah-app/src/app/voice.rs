@@ -141,7 +141,7 @@ impl State {
 
     /// How long the user has been there.
     pub(crate) fn duration(&self) -> Duration {
-        self.since.map(|since| since.elapsed()).unwrap_or_default()
+        self.since.map_or_default(|since| since.elapsed())
     }
 }
 

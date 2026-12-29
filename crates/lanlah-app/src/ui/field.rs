@@ -269,7 +269,7 @@ fn styles(
             let ink = letter.map_or(*first, |at| {
                 let at = place.start + at;
                 let ink = own.iter().find(|(range, _)| range.contains(&at));
-                ink.map(|(_, ink)| *ink).unwrap_or_default()
+                ink.map_or_default(|(_, ink)| *ink)
             });
             let letters = letters(ink, word, text_size);
             styles.add_span(place.start - start..place.end - start, &letters);

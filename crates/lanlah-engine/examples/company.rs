@@ -626,9 +626,7 @@ async fn send_files(
             println!("{name} could not be written: {error}");
         }
         let first = Path::new(name).components().next();
-        let path = first
-            .map(|first| actor.desk.join(first))
-            .unwrap_or_default();
+        let path = first.map_or_default(|first| actor.desk.join(first));
         if !paths.contains(&path) {
             paths.push(path);
         }

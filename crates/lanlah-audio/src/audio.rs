@@ -15,6 +15,7 @@ use crate::desk::{Desk, Settings};
 use crate::devices::{
     Attendant, Choice, Devices, Hardware, News, Order, Side, Sink, Source, Trouble, Wish,
 };
+use crate::machine::Machines;
 use crate::resample::Resampler;
 use crate::weight::{Weight, Weights};
 use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who};
@@ -52,6 +53,8 @@ pub enum Event {
     Receptions(Vec<(Who, Reception)>),
     /// What it took in the last second to remove noise.
     Effort(Effort),
+    /// What it took in the last second to change the own voice, if something does that.
+    EffectEffort(Effort),
     /// The devices of this computer, as asked for.
     Devices(Devices),
     /// A device does not work, or it works again.
@@ -60,6 +63,7 @@ pub enum Event {
 
 enum Message {
     Settings(Box<Settings>),
+    Fit(Machines),
     Talk(bool),
     Mute(bool),
     Deafen(bool),
@@ -164,6 +168,11 @@ impl Audio {
     /// Changes how voices are recorded and played.
     pub fn configure(&self, settings: Settings) {
         self.tell(Message::Settings(Box::new(settings)));
+    }
+
+    /// Lets something else work on the own voice, instead of whatever does so at the moment.
+    pub fn fit(&self, machines: Machines) {
+        self.tell(Message::Fit(machines));
     }
 
     /// Starts or stops to record the own voice and to play those of others.
@@ -326,6 +335,7 @@ impl Worker {
         let desk = &mut self.desk;
         match message {
             Message::Settings(settings) => desk.configure(*settings),
+            Message::Fit(machines) => desk.fit(machines),
             Message::Talk(is_talking) => {
                 desk.hush(&mut send);
                 desk.set_sending(is_talking);
@@ -467,6 +477,9 @@ impl Worker {
             }
             if let Some(effort) = self.desk.effort() {
                 (self.report)(Event::Effort(effort));
+            }
+            if let Some(effort) = self.desk.effect_effort() {
+                (self.report)(Event::EffectEffort(effort));
             }
         }
     }

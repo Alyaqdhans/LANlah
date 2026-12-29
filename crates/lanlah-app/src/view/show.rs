@@ -285,7 +285,7 @@ fn making(app: &App) -> Vec<(Option<Phrase>, Facts)> {
     let count = app.show.shows.audience.len();
     let viewers = (Phrase::PictureViewers, i18n::number(count as u64));
     let makings = app.show.shows.makings.as_ref();
-    let makings = makings.map(Makings::read).unwrap_or_default();
+    let makings = makings.map_or_default(Makings::read);
     let is_shared = makings.len() < 2;
     let layers = makings.iter().map(|making| {
         let title = if making.layer == 0 {

@@ -10,6 +10,7 @@ use crate::cleaner::{Cleaner, Cleaning, Effort};
 use crate::encoder::{Kind, Rack};
 use crate::gate::Gate;
 use crate::limiter::Limiter;
+use crate::machine::Machines;
 use crate::meter::{Meter, decibels};
 use crate::speaker::{Speaker, Track, Who};
 use crate::weight::{Shape, Weight, Weights};
@@ -162,9 +163,19 @@ impl Desk {
         self.is_sending = is_sending;
     }
 
+    /// Lets something else work on the own voice.
+    pub(crate) fn fit(&mut self, machines: Machines) {
+        self.cleaner.fit(machines);
+    }
+
     /// What it takes at the moment to remove noise.
     pub(crate) fn effort(&self) -> Option<Effort> {
         self.cleaner.effort()
+    }
+
+    /// What it takes at the moment to change the own voice.
+    pub(crate) fn effect_effort(&self) -> Option<Effort> {
+        self.cleaner.effect_effort()
     }
 
     pub(crate) fn is_testing(&self) -> bool {

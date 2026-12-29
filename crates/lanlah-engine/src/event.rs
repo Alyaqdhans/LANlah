@@ -449,6 +449,8 @@ pub enum Event {
     /// What it takes at the moment to remove everything from the own voice that does not belong
     /// to it.
     Effort(Effort),
+    /// What it takes at the moment to change the own voice, if a plugin does that.
+    EffectEffort(Effort),
     /// What everybody in the same voice gets to hear from the user, whenever that changes.
     Servings(Vec<(PeerId, Serving)>),
     /// Who raises a hand because they would like to do something that they may not do, whoever has

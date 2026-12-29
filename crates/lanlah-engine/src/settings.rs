@@ -5,6 +5,7 @@
 //! resets its own table.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
 use lanlah_store::Keep;
 use lanlah_video::Fidelity;
+use lanlah_wire::card::{BadPluginId, PluginId, is_plugin_name};
 pub use lanlah_wire::control::Style;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -46,6 +48,44 @@ pub struct Settings {
     pub desktop: Desktop,
     /// How the user learns about newer versions.
     pub versions: Versions,
+}
+
+/// Something out of a plugin that takes the place of what LANlah brings along, such as a model
+/// that removes noise.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Made {
+    /// Where it comes from.
+    pub plugin: PluginId,
+    /// What the plugin calls it.
+    pub name: String,
+}
+
+impl fmt::Display for Made {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.plugin, self.name)
+    }
+}
+
+impl From<Made> for String {
+    fn from(made: Made) -> Self {
+        made.to_string()
+    }
+}
+
+impl TryFrom<String> for Made {
+    type Error = BadPluginId;
+
+    fn try_from(text: String) -> Result<Self, BadPluginId> {
+        let (plugin, name) = text.split_once('/').ok_or(BadPluginId)?;
+        let plugin = plugin.parse()?;
+        is_plugin_name(name)
+            .then(|| Self {
+                plugin,
+                name: name.to_owned(),
+            })
+            .ok_or(BadPluginId)
+    }
 }
 
 /// How the user presents themselves.
@@ -429,6 +469,9 @@ pub enum Noise {
     #[default]
     #[serde(alias = "steady")]
     Everything,
+    /// Whatever the [model](Voice::model) of a plugin removes. If it does not get along,
+    /// LANlah removes everything by itself.
+    Added,
 }
 
 /// When others hear the microphone.
@@ -469,6 +512,10 @@ pub struct Voice {
     pub noise: Noise,
     /// Which noise is removed once the user does not want to keep it any more.
     pub usual_noise: Noise,
+    /// The model of a plugin that removes it for [`Noise::Added`].
+    pub model: Option<Made>,
+    /// What a plugin does to the voice of the user once the noise is gone.
+    pub effect: Option<Made>,
     /// Even out how loud the user is.
     pub level: bool,
     /// Kilobits per second of the own voice.
@@ -543,6 +590,7 @@ impl Voice {
                     Noise::Steady => lanlah_audio::Noise::Steady,
                     Noise::Most => lanlah_audio::Noise::Most,
                     Noise::Everything => lanlah_audio::Noise::Everything,
+                    Noise::Added => lanlah_audio::Noise::Added,
                 },
                 level: self.level,
             },
@@ -576,6 +624,8 @@ impl Default for Voice {
             echo: true,
             noise: Noise::default(),
             usual_noise: Noise::default(),
+            model: None,
+            effect: None,
             level: true,
             bitrate: 64,
             adapts: true,
@@ -912,6 +962,8 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    use lanlah_wire::id::PeerId;
+
     use super::*;
 
     #[test]
@@ -929,6 +981,14 @@ mod tests {
         settings.voice.threshold = Some(-45);
         settings.voice.activation = Activation::Key;
         settings.voice.key = "Control+KeyT".parse().unwrap();
+        settings.voice.noise = Noise::Added;
+        settings.voice.model = Some(Made {
+            plugin: PluginId {
+                author: PeerId::from_bytes([3; 32]),
+                name: "noise-lab".to_owned(),
+            },
+            name: "small".to_owned(),
+        });
         settings.keys.mute = "Control+Shift+KeyM".parse().ok();
         settings.show.height = 0;
         settings.show.focus = Focus::Text;

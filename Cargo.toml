@@ -7,7 +7,7 @@ default-members = ["crates/lanlah-app"]
 [workspace.package]
 version = "0.8.0"
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.98"
 license = "GPL-3.0-or-later"
 authors = ["Alyaqdhans"]
 repository = "https://github.com/Alyaqdhans/LANlah"
@@ -32,6 +32,7 @@ lanlah-video = { path = "crates/lanlah-video", version = "0.8.0" }
 lanlah-pictures = { path = "crates/lanlah-pictures", version = "0.8.0" }
 lanlah-seal = { path = "crates/lanlah-seal", version = "0.8.0" }
 lanlah-engine = { path = "crates/lanlah-engine", version = "0.8.0" }
+lanlah-plugins = { path = "crates/lanlah-plugins", version = "0.8.0" }
 
 # Foundations
 anyhow = "1.0.105"
@@ -41,6 +42,7 @@ blake3 = "1.8.9"
 bytes = { version = "1.12.2", features = ["serde"] }
 data-encoding = "2.9"
 directories = "6.0"
+flate2 = "1.1"
 postcard = { version = "1.2", default-features = false, features = ["use-std"] }
 scrypt = { version = "0.12", default-features = false }
 serde = { version = "1.0.230", features = ["derive", "rc"] }
@@ -108,6 +110,9 @@ x11rb = "0.13.2"
 yuv = "0.8.23"
 zbus = { version = "6.9", default-features = false, features = ["proxy", "tokio"] }
 
+# Plugins
+wasmtime = { version = "52.0.1", default-features = false, features = ["component-model", "cranelift", "parallel-compilation", "runtime", "std"] }
+
 # Persistence
 rusqlite = { version = "0.44", features = ["bundled"] }
 
@@ -141,6 +146,7 @@ winresource = { version = "0.1.34", default-features = false }
 miniz_oxide = { version = "0.9", features = ["with-alloc"] }
 proptest = "1.12"
 tempfile = "3.20"
+wit-parser = "0.264"
 
 [workspace.lints.rust]
 ambiguous_negative_literals = "warn"

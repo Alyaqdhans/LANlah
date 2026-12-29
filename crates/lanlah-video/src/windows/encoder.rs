@@ -686,7 +686,7 @@ impl Inner {
 
         // SAFETY: A plain call.
         let kind = unsafe { transform.GetOutputCurrentType(output) };
-        let known = kind.as_ref().map(tuning::description).unwrap_or_default();
+        let known = kind.as_ref().map_or_default(tuning::description);
         let shared = Arc::<Shared>::default();
         let exit = Exit {
             transform: transform.clone(),

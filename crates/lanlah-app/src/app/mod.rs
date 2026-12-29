@@ -1884,7 +1884,7 @@ impl App {
             Action::RenameRole(group, role) => {
                 let charter = self.charter(group);
                 let name = charter.and_then(|(charter, _)| charter.role(role));
-                let name = name.map(|role| role.name.clone()).unwrap_or_default();
+                let name = name.map_or_default(|role| role.name.clone());
                 self.dialog = Some(Dialog::name_role(group, Some(role), &name));
             }
             Action::Kind(chosen) => {
