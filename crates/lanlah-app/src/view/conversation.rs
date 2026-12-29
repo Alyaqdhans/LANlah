@@ -333,7 +333,8 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             .fill(ui.start());
         container(text).center_y(SEND.1).into()
     };
-    let content = container(content).padding(ui.pad(0.0, EDGE, 0.0, INDENT));
+    let content = container(content).width(Fill).align_x(ui.start());
+    let content = content.padding(ui.pad(0.0, EDGE, 0.0, INDENT));
     // The line is drawn over the last pixels of what stands on it.
     Column::new().push(content).push(activity(app, chat)).into()
 }

@@ -213,8 +213,15 @@ fn a_vote_brings_somebody_in_who_learns_everything() {
     let mut carol = Client::new("Carol");
     anna.meet(&bob);
     anna.meet(&carol);
-    anna.online(bob.me);
-    anna.online(carol.me);
+    // Either of them can be the first one.
+    let mut there = HashSet::new();
+    anna.wait("both coming online", |event| match event {
+        Event::Person(person) if person.connection.is_some() => {
+            there.insert(person.id);
+            (there.len() == 2).then_some(())
+        }
+        _ => None,
+    });
     anna.send(Command::CreateGroup {
         name: "Chess".into(),
         emblem: String::new(),
