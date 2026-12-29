@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use iced::keyboard::{self, key::Physical};
 use iced::{Event as Input, Subscription, Task, event, mouse};
 use lanlah_engine::Command;
-use lanlah_engine::settings::{Activation, Chord, Key, Modifiers, Settings};
+use lanlah_engine::settings::{Activation, Chord, Key, Made, Modifiers, Settings};
 use lanlah_keys::{Reach, Watch};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
@@ -15,7 +15,7 @@ use super::{App, Message, Tone, voice};
 use crate::ui::i18n::Phrase;
 
 /// What a key can do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Act {
     /// Others hear the user while it is held.
     Talk,
@@ -27,6 +27,8 @@ pub(crate) enum Act {
     Answer,
     /// Declines a call, or leaves the voice.
     Leave,
+    /// Something of a plugin.
+    Added(Made),
 }
 
 impl Act {
@@ -40,7 +42,7 @@ impl Act {
     ];
 
     /// The keys that the user has chosen for it.
-    pub(crate) const fn chord(self, settings: &Settings) -> Option<Chord> {
+    pub(crate) fn chord(&self, settings: &Settings) -> Option<Chord> {
         match self {
             Self::Talk => Some(settings.voice.key),
             Self::Mute => settings.keys.mute,
@@ -48,11 +50,12 @@ impl Act {
             Self::Noise => settings.keys.noise,
             Self::Answer => settings.keys.answer,
             Self::Leave => settings.keys.leave,
+            Self::Added(made) => settings.keys.added.get(&made.to_string()).copied(),
         }
     }
 
     /// Changes them. Whatever they did before loses them. There is always a key to talk.
-    pub(crate) fn choose(self, settings: &mut Settings, chord: Option<Chord>) {
+    pub(crate) fn choose(&self, settings: &mut Settings, chord: Option<Chord>) {
         let keys = &mut settings.keys;
         let places = [
             (Self::Mute, &mut keys.mute),
@@ -62,28 +65,39 @@ impl Act {
             (Self::Leave, &mut keys.leave),
         ];
         for (act, place) in places {
-            if act == self {
+            if act == *self {
                 *place = chord;
             } else if *place == chord {
                 *place = None;
             }
         }
-        if self == Self::Talk {
-            settings.voice.key = chord.unwrap_or_default();
+        keys.added.retain(|_, other| Some(*other) != chord);
+        match self {
+            Self::Talk => settings.voice.key = chord.unwrap_or_default(),
+            Self::Added(made) => {
+                let made = made.to_string();
+                match chord {
+                    Some(chord) => drop(keys.added.insert(made, chord)),
+                    None => drop(keys.added.remove(&made)),
+                }
+            }
+            _ => {}
         }
     }
 
     /// The name by which a desktop knows it.
     #[cfg(target_os = "linux")]
-    const fn name(self) -> &'static str {
-        match self {
+    fn name(&self) -> String {
+        let name = match self {
             Self::Talk => "talk",
             Self::Mute => "mute",
             Self::Deafen => "deafen",
             Self::Noise => "noise",
             Self::Answer => "answer",
             Self::Leave => "leave",
-        }
+            Self::Added(made) => return made.to_string(),
+        };
+        name.to_owned()
     }
 }
 
@@ -144,6 +158,9 @@ pub(crate) struct State {
     watched: Vec<(Act, Chord)>,
     #[cfg(target_os = "linux")]
     portal: Option<lanlah_keys::Portal>,
+    /// What the desktop was asked to listen to.
+    #[cfg(target_os = "linux")]
+    asked: Vec<String>,
     news: UnboundedSender<Action>,
 }
 
@@ -159,6 +176,8 @@ impl State {
             watched: Vec::new(),
             #[cfg(target_os = "linux")]
             portal: None,
+            #[cfg(target_os = "linux")]
+            asked: Vec::new(),
             news,
         };
         (this, list)
@@ -175,8 +194,13 @@ impl App {
             Act::Mute | Act::Deafen | Act::Noise => voices.own.is_some(),
             Act::Answer => !voices.calls.is_empty(),
             Act::Leave => voices.own.is_some() || !voices.calls.is_empty(),
+            Act::Added(_) => true,
         });
-        let chords = acts.filter_map(|act| Some((act, act.chord(&self.settings)?)));
+        let added = self.plugins.keys().map(|(made, _)| Act::Added(made));
+        let chords = acts.chain(added).filter_map(|act| {
+            let chord = act.chord(&self.settings)?;
+            Some((act, chord))
+        });
         chords.collect()
     }
 
@@ -199,11 +223,11 @@ impl App {
         self.keys.watch = None;
         if !wanted.is_empty() {
             let news = self.keys.news.clone();
-            let acts: Vec<Act> = wanted.iter().map(|(act, _)| *act).collect();
+            let acts: Vec<Act> = wanted.iter().map(|(act, _)| act.clone()).collect();
             let chords = wanted.iter().map(|(_, chord)| *chord).collect();
             let watch = Watch::new(chords, move |index, is_held| {
                 // Nobody listens any more while quitting.
-                drop(news.send(Action::Held(acts[index], is_held)));
+                drop(news.send(Action::Held(acts[index].clone(), is_held)));
             });
             let watch = watch.map_err(|error| tracing::warn!(%error, "nobody looks at keys"));
             self.keys.watch = watch.ok();
@@ -224,17 +248,31 @@ impl App {
             self.keys.portal = None;
             return;
         }
-        if self.keys.portal.is_some() {
+        let own = Act::ALL.map(|act| (self.ui.say(act.title()).to_owned(), act));
+        let added = self.plugins.keys().map(|(made, key)| {
+            let label = key.label.say(self.ui.lang.code()).to_owned();
+            (label, Act::Added(made))
+        });
+        let acts: Vec<(String, Act)> = own.into_iter().chain(added).collect();
+        let ids: Vec<String> = acts.iter().map(|(_, act)| act.name()).collect();
+        if self.keys.portal.is_some() && self.keys.asked == ids {
             return;
         }
-        let wishes = Act::ALL.map(|act| Wish {
-            id: act.name().to_owned(),
-            text: self.ui.say(act.title()).to_owned(),
+        // A desktop only takes all of them at once.
+        self.keys.portal = None;
+        self.keys.asked.clone_from(&ids);
+        let wishes = acts.iter().map(|(text, act)| Wish {
+            id: act.name(),
+            text: text.clone(),
             chord: act.chord(&self.settings),
         });
-        let act = |id: &str| Act::ALL.into_iter().find(|act| act.name() == id);
+        let wishes = wishes.collect();
+        let act = move |id: &str| {
+            let place = ids.iter().position(|known| known == id)?;
+            Some(acts[place].1.clone())
+        };
         let news = self.keys.news.clone();
-        let portal = Portal::open(wishes.into(), move |heard| {
+        let portal = Portal::open(wishes, move |heard| {
             let action = match heard {
                 News::Known { keys, can_choose } => {
                     let keys = keys.into_iter();
@@ -258,11 +296,11 @@ impl App {
     pub(super) fn handle_keys(&mut self, action: Action) -> Task<Message> {
         match action {
             Action::Catch(act) => {
-                let is_same = self.keys.catching == Some(act);
+                let is_same = self.keys.catching.as_ref() == Some(&act);
                 self.keys.catching = (!is_same).then_some(act);
             }
             Action::Caught(chord) => {
-                let Some(act) = self.keys.catching else {
+                let Some(act) = self.keys.catching.clone() else {
                     return Task::none();
                 };
                 let voice = &self.settings.voice;
@@ -287,6 +325,7 @@ impl App {
                 let is_called = !self.voice.voices.calls.is_empty();
                 let choice = match act {
                     Act::Talk => return Task::none(),
+                    Act::Added(made) => return self.press_key(made),
                     Act::Noise => return self.handle_voice(voice::Action::Noise),
                     Act::Mute => Choice::Mute,
                     Act::Deafen => Choice::Deafen,
@@ -465,6 +504,18 @@ mod tests {
         Act::Talk.choose(&mut settings, Some(other));
         assert_eq!(Act::Talk.chord(&settings), Some(other));
         assert_eq!(Act::Answer.chord(&settings), None);
+        // The same goes for plugins.
+        let author = lanlah_engine::wire::id::PeerId::from_bytes([1; 32]);
+        let plugin = lanlah_engine::wire::card::PluginId {
+            author,
+            name: "dice".to_owned(),
+        };
+        let name = "roll".to_owned();
+        let roll = Act::Added(Made { plugin, name });
+        roll.choose(&mut settings, Some(one));
+        assert_eq!(Act::Deafen.chord(&settings), None);
+        Act::Deafen.choose(&mut settings, Some(one));
+        assert_eq!(roll.chord(&settings), None);
         // Nothing else loses anything when something has none any more.
         Act::Deafen.choose(&mut settings, None);
         Act::Talk.choose(&mut settings, None);

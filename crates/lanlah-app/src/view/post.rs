@@ -5,11 +5,13 @@ use iced::{Bottom, Fill, Shrink, Top};
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::op::Body;
 use lanlah_engine::wire::order::Right;
-use lanlah_engine::{Content, Quote, Reaction};
+use lanlah_engine::{Content, Dealt, Quote, Reaction};
 
+use super::drawn::Drawn;
 use super::text::Hand;
 use super::{INDENT, file, origin, proposal};
 use crate::app::chat::{Chat, Post, gist};
+use crate::app::plugins::Stage;
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::floating::Place as Spot;
@@ -31,6 +33,8 @@ pub(super) const QUICK: [&str; 3] = ["👍", "❤️", "😂"];
 const JUMBO: f32 = 38.0;
 /// Longest line of text.
 const MEASURE: f32 = 640.0;
+/// The widest card of a plugin.
+const CARD: f32 = 440.0;
 /// People whose letter is shown at the message they have read last.
 const READERS: usize = 6;
 /// Size of buttons in the toolbar.
@@ -94,7 +98,9 @@ fn body<'a>(
             if let Some(reply) = reply {
                 body = body.push(quote(app, reply));
             }
-            if !post.blocks.is_empty() || *edited {
+            if let Some(card) = post.card() {
+                body = body.push(self::card(app, post, card));
+            } else if !post.blocks.is_empty() || *edited {
                 body = body.push(words(app, post, *edited));
             }
             if !post.attachments().is_empty() {
@@ -207,11 +213,59 @@ fn words<'a>(app: &App, post: &'a Post, edited: bool) -> Element<'a, Message> {
     let is_mine = post.entry.author == app.me;
     let hand = Hand {
         text_size: if post.is_jumbo { JUMBO } else { size::BODY },
-        remark: edited.then(|| ui.say(Phrase::Edited)),
+        remark: if post.is_altered {
+            Some(ui.say(Phrase::ChangedByPlugin))
+        } else {
+            edited.then(|| ui.say(Phrase::Edited))
+        },
         ticks: is_mine.then_some(post.entry.id),
         ..Hand::new(ui)
     };
     hand.write(&post.blocks)
+}
+
+/// What a plugin has drawn instead of a text, and where it comes from. Whoever does not have
+/// that plugin sees the text.
+fn card<'a>(app: &'a App, post: &'a Post, dealt: &'a Dealt) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let plugin = &dealt.card.plugin;
+    let name = app.plugin_name(plugin);
+    let small = |text: String| {
+        let icon = icons::PUZZLE.view(13.0, ui.colors.muted);
+        let text = ui.paragraph(text, size::TINY + 0.5, ui.colors.muted);
+        ui.row([icon.into(), text.into()]).spacing(7.0)
+    };
+    if !app.plugins.can_draw(plugin) {
+        let text = i18n::tell(ui.lang, Phrase::CardOf, &i18n::embed(&name), "");
+        return Column::new()
+            .push(words(app, post, false))
+            .push(small(text))
+            .spacing(5.0)
+            .align_x(ui.start())
+            .into();
+    }
+    let group = post.entry.conversation;
+    let is_open = app.may(group, app.me, Right::React)
+        && app.chats.get(&group).is_some_and(|chat| chat.info.joined);
+    let stage = Stage::Card(plugin.clone(), post.entry.id);
+    let drawn = app.plugins.stage(&stage).and_then(|(stage, canvas)| {
+        let drawn = Drawn {
+            app,
+            stage,
+            canvas,
+            is_open,
+        };
+        drawn.show()
+    });
+    // A plugin answers within a moment.
+    let drawn = drawn.unwrap_or_else(|| Space::new().height(60.0).into());
+    let content = Column::new()
+        .push(drawn)
+        .push(small(name))
+        .spacing(12.0)
+        .align_x(ui.start());
+    let card = raised(ui, content).padding([14.0, 18.0]);
+    card.max_width(CARD).into()
 }
 
 /// Something that takes the place of a message.
@@ -410,7 +464,7 @@ pub(super) fn toolbar<'a>(
         buttons.push(tip(ui, more, ui.say(Phrase::React), Side::Top));
     }
     if may(Right::Write) {
-        if post.entry.author == app.me && post.text().is_some_and(|text| !text.is_empty()) {
+        if post.entry.author == app.me && post.can_be_corrected() {
             let correct = Message::Talk(Talk::Correct(id));
             buttons.push(act(icons::PENCIL, Phrase::Edit, correct));
         }

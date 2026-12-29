@@ -339,15 +339,13 @@ async fn perform(mut company: Vec<Actor>) {
                     Event::Entries {
                         conversation,
                         added,
-                        ..
+                        changed,
                     } => {
                         agree(&company[index], index, &everybody, &added);
-                        let wish = added.iter().find_map(|entry| match &entry.content {
-                            Content::Message { text, .. } if !everybody.contains(&entry.author) => {
-                                Some((Wish::of(text), entry.author))
-                            }
-                            _ => None,
-                        });
+                        for entry in added.iter().chain(&changed) {
+                            play_along(&company[index], index, entry).await;
+                        }
+                        let wish = added.iter().find_map(|entry| wish(&everybody, entry));
                         turn += 1;
                         let Some((wish, reader)) = wish else {
                             continue;
@@ -454,6 +452,18 @@ async fn fulfil(
     }
 }
 
+/// What somebody else wants with a message, and who that is.
+fn wish(everybody: &HashSet<PeerId>, entry: &Entry) -> Option<(Wish, PeerId)> {
+    let Content::Message {
+        text, card: None, ..
+    } = &entry.content
+    else {
+        return None;
+    };
+    let is_theirs = everybody.contains(&entry.author);
+    (!is_theirs).then(|| (Wish::of(text), entry.author))
+}
+
 /// Two of them agree with whatever the newcomer proposes.
 fn agree(actor: &Actor, index: usize, everybody: &HashSet<PeerId>, added: &[Entry]) {
     for entry in added {
@@ -469,6 +479,39 @@ fn agree(actor: &Actor, index: usize, everybody: &HashSet<PeerId>, added: &[Entr
             });
         }
     }
+}
+
+/// Some of them do something with the card of a plugin. None of them has any plugins, so they
+/// only know by heart what `dice`, `four` and `list` understand.
+async fn play_along(actor: &Actor, index: usize, entry: &Entry) {
+    let Content::Message {
+        card: Some(dealt), ..
+    } = &entry.content
+    else {
+        return;
+    };
+    let is_direct = entry.conversation == ConversationId::direct(actor.me, entry.author);
+    let own = dealt.moves.iter().filter(|step| step.author == actor.me);
+    let own = own.count();
+    let has_moved = dealt
+        .moves
+        .last()
+        .is_some_and(|step| step.author == actor.me);
+    let who = if is_direct { 1 } else { index };
+    let step: Vec<u8> = match (dealt.card.plugin.name.as_str(), who, own) {
+        ("dice", 1, 0) => vec![5; dealt.card.data.len() - 1],
+        ("dice", 2, 0) => vec![2; dealt.card.data.len() - 1],
+        ("four", 1, _) if !has_moved => vec![[3, 3, 2, 4, 5, 1, 0][own % 7]],
+        ("list", 1, 0) => b"x0".to_vec(),
+        ("list", 2, 0) => "+🍉".into(),
+        _ => return,
+    };
+    sleep(Duration::from_millis(500)).await;
+    actor.engine.send(Command::Move {
+        conversation: entry.conversation,
+        message: entry.id,
+        data: step,
+    });
 }
 
 /// Lets everybody do what they raise a hand for, if that is up to this one.

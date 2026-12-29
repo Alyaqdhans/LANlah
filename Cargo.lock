@@ -2545,6 +2545,7 @@ dependencies = [
  "lanlah-desktop",
  "lanlah-engine",
  "lanlah-keys",
+ "lanlah-plugins",
  "lanlah-shield",
  "lexopt",
  "mimalloc",

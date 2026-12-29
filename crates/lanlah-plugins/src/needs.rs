@@ -142,6 +142,12 @@ impl Grants {
         self.0.get(&need).unwrap_or(&Extent::Everywhere(false))
     }
 
+    /// Whether the user has ever decided about it.
+    #[must_use]
+    pub fn is_known(&self, need: Need) -> bool {
+        self.0.contains_key(&need)
+    }
+
     /// Whether it is allowed at least somewhere.
     #[must_use]
     pub fn has(&self, need: Need) -> bool {

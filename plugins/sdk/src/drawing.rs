@@ -249,9 +249,10 @@ impl Drawing {
     pub fn each<T>(
         self,
         all: impl IntoIterator<Item = T>,
-        mut draw: impl FnMut(Self, T) -> Self,
+        draw: impl FnMut(Self, T) -> Self,
     ) -> Self {
-        all.into_iter().fold(self, |drawing, one| draw(drawing, one))
+        all.into_iter()
+            .fold(self, draw)
     }
 
     /// Draws something only if that is so.

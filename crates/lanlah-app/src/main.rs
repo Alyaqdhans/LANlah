@@ -4,6 +4,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod caller;
+mod errands;
 mod logging;
 mod options;
 mod releases;
@@ -27,6 +29,7 @@ use mimalloc::MiMalloc;
 use tokio::sync::mpsc;
 
 use app::{App, Start};
+use errands::Errand;
 use options::{HELP, Options, Request};
 use ui::i18n::{Lang, Phrase};
 use ui::{fonts, theme};
@@ -53,6 +56,7 @@ fn main() -> ExitCode {
             };
         }
         Ok(Request::RemoveData(options)) => return remove_data(&options),
+        Ok(Request::Errand(errand, options)) => return go(&errand, &options),
         Ok(Request::Version) => return answer(&format!("lanlah {VERSION}"), ExitCode::SUCCESS),
         Ok(Request::Help) => return answer(HELP, ExitCode::SUCCESS),
         Err(error) => return answer(&format!("{error}\n\n{HELP}"), ExitCode::from(2)),
@@ -68,6 +72,21 @@ fn main() -> ExitCode {
     tracing::error!("could not start: {error:#}");
     complain(&error, paths.as_ref());
     ExitCode::FAILURE
+}
+
+/// Does something without a window, and says how that went.
+#[expect(clippy::print_stdout, reason = "this is what was asked for")]
+fn go(errand: &Errand, options: &Options) -> ExitCode {
+    let paths = options.paths().ok_or(StartError::NoHome);
+    attach();
+    let mut say = |text: &str| println!("{text}");
+    let result = paths
+        .map_err(Into::into)
+        .and_then(|paths| errands::run(errand, &paths, &mut say));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => answer(&format!("{error:#}"), ExitCode::FAILURE),
+    }
 }
 
 /// Removes everything that LANlah has kept, and says how that went.
@@ -135,10 +154,8 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     let lock = match claim(&paths, patience) {
         // The user was faster than the system.
         Err(StartError::AlreadyRunning) if options.is_hidden => return Ok(()),
-        // Whoever starts it once more wants to see its window.
-        Err(StartError::AlreadyRunning) if lanlah_desktop::knock(paths.data()).is_ok() => {
-            return Ok(());
-        }
+        // Whoever starts it once more wants to see its window, or has opened a file.
+        Err(StartError::AlreadyRunning) if pass_on(&options, &paths).is_ok() => return Ok(()),
         lock => lock?,
     };
     logging::start(&paths.logs())?;
@@ -214,6 +231,14 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     .context("the window could not be opened")
 }
 
+/// Tells the one that is running why somebody has started another one.
+fn pass_on(options: &Options, paths: &Paths) -> std::io::Result<()> {
+    if let Some(file) = &options.file {
+        lanlah_desktop::hand_over(paths.data(), file)?;
+    }
+    lanlah_desktop::knock(paths.data())
+}
+
 /// Claims the data folder. After a restart, the previous client may still be
 /// saying goodbye.
 fn claim(paths: &Paths, patience: Duration) -> Result<Lock, StartError> {
@@ -252,6 +277,13 @@ fn window() -> window::Settings {
 /// Prints something for whoever started the application from a terminal.
 #[expect(clippy::print_stdout, reason = "this is what was asked for")]
 fn answer(text: &str, code: ExitCode) -> ExitCode {
+    attach();
+    println!("{text}");
+    code
+}
+
+/// Makes sure that whoever has started this program from a terminal sees what it prints.
+fn attach() {
     #[cfg(windows)]
     // SAFETY: Has no preconditions. It fails without consequences when there is
     // no terminal, or when the output already goes somewhere.
@@ -259,8 +291,6 @@ fn answer(text: &str, code: ExitCode) -> ExitCode {
         use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
         AttachConsole(ATTACH_PARENT_PROCESS)
     };
-    println!("{text}");
-    code
 }
 
 /// The language that the user has chosen.

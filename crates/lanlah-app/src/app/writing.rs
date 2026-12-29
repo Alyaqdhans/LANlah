@@ -63,7 +63,10 @@ impl App {
         };
         let failure = self.ui.say(Phrase::NotWritten).to_owned();
         Task::perform(written, move |place| match place {
-            Some(place) => Message::Engine(vec![Event::Notice(Notice::FileSaved(place))]),
+            Some(place) => {
+                let saved = Event::Notice(Notice::FileSaved(place));
+                Message::Engine(vec![saved], Vec::new())
+            }
             None => Message::Say(Tone::Bad, failure.clone()),
         })
     }

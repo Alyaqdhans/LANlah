@@ -1,7 +1,9 @@
 //! What a plugin says about itself, in its `plugin.toml`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
+use lanlah_engine::settings::Chord;
 use lanlah_engine::wire::card::is_plugin_name;
 use serde::{Deserialize, Serialize};
 
@@ -124,9 +126,10 @@ pub struct Key {
     pub name: String,
     /// What it does.
     pub label: Words,
-    /// What it is until the user chooses another one, for example `ctrl+shift+d`.
+    /// What it suggests, for example `Control+Shift+KeyD`. Nothing listens to that until the
+    /// user takes it, because it would hear of it no matter what they do.
     #[serde(default)]
-    pub usual: Option<String>,
+    pub usual: Option<Chord>,
 }
 
 /// A new kind of messages.
@@ -164,6 +167,17 @@ pub struct Look {
     pub file: String,
 }
 
+/// How the code of a plugin is made. Only whoever writes it needs that.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Build {
+    /// Where the result is, seen from the folder of the plugin.
+    pub code: String,
+    /// What to run in there for that.
+    #[serde(default)]
+    pub run: Option<String>,
+}
+
 /// What a plugin says about itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
@@ -185,6 +199,9 @@ pub struct Manifest {
     /// Where its source is.
     #[serde(default)]
     pub source: Option<String>,
+    /// How its code is made, if it is not `plugin.wasm` in the same folder.
+    #[serde(default)]
+    pub build: Option<Build>,
     /// How much memory it may have, in MiB.
     #[serde(default)]
     pub memory: Option<u32>,
@@ -344,6 +361,14 @@ impl Manifest {
             self.memory
                 .is_none_or(|memory| (1..=MAX_MEMORY).contains(&memory)),
             "memory: between 1 and 512",
+        )?;
+        let is_near = |build: &Build| {
+            let path = Path::new(&build.code);
+            !build.code.is_empty() && path.is_relative()
+        };
+        ensure(
+            self.build.as_ref().is_none_or(is_near),
+            "build.code: a path from the folder of the plugin",
         )?;
         for (need, why) in &self.needs {
             why.check(&format!("needs.{need}"), MAX_ABOUT)?;

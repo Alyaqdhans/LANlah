@@ -38,6 +38,8 @@ const MANIFEST: &str = "plugin.toml";
 const SIGNATURE: &str = "signature.toml";
 /// What runs, if anything does.
 pub(crate) const CODE: &str = "plugin.wasm";
+/// Everything in these belongs to a plugin.
+const FOLDERS: [&str; 3] = ["looks", "sounds", "languages"];
 /// Keeps signatures of plugins apart from those of everything else.
 const CONTEXT: &[u8] = b"LANlah plugin, version 1\n";
 
@@ -57,6 +59,9 @@ pub enum PackageError {
     /// Its `plugin.toml` says something that does not make sense.
     #[error("{0}")]
     Manifest(String),
+    /// Something that should be packed is not there.
+    #[error("{0} cannot be read: {1}")]
+    Missing(PathBuf, io::Error),
     /// Somebody has changed it since its author has signed it.
     #[error("the signature does not fit")]
     Forged,
@@ -204,15 +209,40 @@ impl Package {
         Ok(package)
     }
 
-    /// Makes such a file out of a folder. Whatever begins with a dot is left out.
+    /// Makes such a file out of a folder. Only what belongs to a plugin is taken: what
+    /// `plugin.toml` names, `README.md`, licences, and the folders for looks, sounds and
+    /// languages. Everything else, such as its source, stays where it is.
     ///
     /// # Errors
     ///
     /// Fails if something is missing in the folder, or if LANlah would not accept the result.
     pub fn pack(folder: &Path, author: &Identity) -> Result<Vec<u8>, PackageError> {
-        let mut files = BTreeMap::new();
-        collect(folder, "", &mut files)?;
-        files.remove(SIGNATURE);
+        let text = fs::read_to_string(folder.join(MANIFEST))?;
+        let manifest = Manifest::read(&text).map_err(PackageError::Manifest)?;
+        let mut files = BTreeMap::from([(MANIFEST.to_owned(), text.into_bytes())]);
+        let code = match &manifest.build {
+            Some(build) => folder.join(&build.code),
+            None => folder.join(CODE),
+        };
+        if !manifest.is_plain() {
+            let missing = |error| PackageError::Missing(code.clone(), error);
+            files.insert(CODE.to_owned(), fs::read(&code).map_err(missing)?);
+        }
+        for name in FOLDERS {
+            let inside = folder.join(name);
+            if inside.is_dir() {
+                collect(&inside, &format!("{name}/"), &mut files)?;
+            }
+        }
+        for entry in fs::read_dir(folder)? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let upper = name.to_uppercase();
+            let belongs = upper.starts_with("README") || upper.starts_with("LICEN");
+            if belongs && path.is_file() && is_file_name(&name) {
+                files.insert(name.into_owned(), fs::read(&path)?);
+            }
+        }
         Self::seal(files, author)
     }
 
@@ -402,7 +432,10 @@ file = "looks/sea.toml"
         for (name, content) in files() {
             fs::write(folder.path().join(name), content).unwrap();
         }
-        fs::write(folder.path().join(".secret"), "key").unwrap();
+        fs::write(folder.path().join("looks/.secret"), "key").unwrap();
+        fs::write(folder.path().join("notes.txt"), "mine").unwrap();
+        fs::create_dir(folder.path().join("src")).unwrap();
+        fs::write(folder.path().join("src/lib.rs"), "code").unwrap();
         fs::write(folder.path().join(SIGNATURE), "old").unwrap();
         assert_eq!(Package::pack(folder.path(), &author).unwrap(), bytes);
         let path = folder.path().join("sea.lanlah");
@@ -511,6 +544,31 @@ file = "looks/sea.toml"
             Package::read(&zip(&many)),
             Err(PackageError::TooLarge)
         ));
+    }
+
+    #[test]
+    fn code_can_come_from_somewhere_else() {
+        let author = Identity::generate().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let plugin = folder.path().join("dive");
+        fs::create_dir(&plugin).unwrap();
+        let text = format!(
+            "{}\n[build]\ncode = '../target/dive.wasm'\n[[command]]\nname = 'dive'\nabout = 'x'\n",
+            PLAIN.replace(
+                "[[colours]]\nname = \"sea\"\nlabel = \"Sea\"\nfile = \"looks/sea.toml\"\n",
+                ""
+            )
+        );
+        fs::write(plugin.join(MANIFEST), text).unwrap();
+        fs::write(plugin.join("LICENSE"), "free").unwrap();
+        let missing = Package::pack(&plugin, &author);
+        assert!(matches!(missing, Err(PackageError::Missing(..))));
+        fs::create_dir(folder.path().join("target")).unwrap();
+        fs::write(folder.path().join("target/dive.wasm"), "code").unwrap();
+        let package = Package::read(&Package::pack(&plugin, &author).unwrap()).unwrap();
+        assert_eq!(package.code(), Some(&b"code"[..]));
+        let names: Vec<_> = package.files().map(|(name, _)| name).collect();
+        assert_eq!(names, ["LICENSE", MANIFEST, CODE, SIGNATURE]);
     }
 
     #[test]

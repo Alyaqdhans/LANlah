@@ -4,7 +4,7 @@
 //! Each table is read on its own: a value this version does not understand only
 //! resets its own table.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -332,6 +332,8 @@ pub struct Desktop {
     pub icon: bool,
     /// Whether there is no window at first when LANlah starts together with the computer.
     pub hidden: bool,
+    /// Whether other programs on this computer can ask for something.
+    pub programs: bool,
 }
 
 impl Default for Desktop {
@@ -340,6 +342,7 @@ impl Default for Desktop {
             stays: None,
             icon: true,
             hidden: true,
+            programs: false,
         }
     }
 }
@@ -652,6 +655,8 @@ pub struct Keys {
     pub noise: Option<Chord>,
     /// Whether a desktop that listens to keys by itself is asked to do so.
     pub asks: bool,
+    /// What the user has chosen for something of a plugin, by what [`Made`] is written like.
+    pub added: BTreeMap<String, Chord>,
 }
 
 /// What a show has to be good at.

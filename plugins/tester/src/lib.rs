@@ -185,7 +185,9 @@ impl Plugin for Tester {
         let sum: u32 = card.steps.iter().map(|step| u32::from(step.data[0])).sum();
         Drawing::new()
             .text(format!("{} and {sum}", card.card.data[0]))
-            .when(card.is_open, |drawing| drawing.main_button("more", "One more"))
+            .when(card.is_open, |drawing| {
+                drawing.main_button("more", "One more")
+            })
     }
 
     fn press(&mut self, card: &Dealt, name: &str, value: Option<&str>) -> Option<Vec<u8>> {
@@ -206,7 +208,10 @@ impl Plugin for Tester {
     }
 
     fn before_showing(&mut self, message: &Shown) -> Option<String> {
-        message.text.starts_with("shout ").then(|| message.text.to_uppercase())
+        message
+            .text
+            .starts_with("shout ")
+            .then(|| message.text.to_uppercase())
     }
 
     fn noise(model: &str) -> Option<Box<dyn Sound>> {

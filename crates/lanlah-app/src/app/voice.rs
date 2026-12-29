@@ -51,6 +51,8 @@ pub(crate) struct State {
     pub(crate) receptions: HashMap<PeerId, Reception>,
     /// What it takes to remove the noise around the user.
     pub(crate) effort: Option<Effort>,
+    /// What it takes to change the own voice, if a plugin does that.
+    pub(crate) effect_effort: Option<Effort>,
     /// What everybody in the voice of the user gets to hear from them.
     pub(crate) servings: HashMap<PeerId, Serving>,
     pub(crate) devices: Option<Devices>,
@@ -124,6 +126,13 @@ pub(crate) struct Participant {
 }
 
 impl State {
+    pub(super) fn new(ears: Arc<Ears>) -> Self {
+        Self {
+            ears,
+            ..Self::default()
+        }
+    }
+
     /// Where the user takes part.
     pub(crate) fn place(&self) -> Option<ConversationId> {
         self.voices.own.map(|own| own.conversation)
@@ -271,6 +280,7 @@ impl App {
                 state.receptions = receptions.into_iter().collect();
             }
             Event::Effort(effort) => state.effort = Some(effort),
+            Event::EffectEffort(effort) => state.effect_effort = Some(effort),
             Event::Servings(servings) => state.servings = servings.into_iter().collect(),
             Event::Devices(devices) => state.devices = Some(devices),
             Event::SoundTrouble(side, Some(trouble)) => {

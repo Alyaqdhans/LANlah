@@ -404,6 +404,17 @@ impl App {
         self.tell(topic, notice, target);
     }
 
+    /// Tells something that a plugin or a program wants the user to know.
+    pub(super) fn tell_from(&mut self, title: String, text: String) {
+        let notice = Notice {
+            title,
+            text,
+            ..Notice::default()
+        };
+        let topic = Topic::Other(self.notices.next);
+        self.tell(topic, notice, None);
+    }
+
     /// Tells that everything goes on without the window.
     pub(super) fn tell_that_it_stays(&mut self) {
         let phrase = match self.desktop.has_place {

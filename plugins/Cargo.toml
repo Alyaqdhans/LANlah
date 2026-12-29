@@ -2,7 +2,7 @@
 # LANlah, not on this computer, so they are apart from everything else.
 [workspace]
 resolver = "3"
-members = ["sdk", "tester"]
+members = ["dice", "four", "list", "noise-lab", "reminder", "sdk", "shortcuts", "tester", "voices"]
 
 [workspace.package]
 version = "0.8.0"
@@ -20,3 +20,12 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+# Whoever works on voices has to be fast.
+[profile.release.package.nnnoiseless]
+opt-level = 3
+
+[profile.release.package.noise-lab]
+opt-level = 3
+
+[profile.release.package.voices]
+opt-level = 3

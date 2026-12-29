@@ -1,0 +1,29 @@
+id = "four"
+version = "1.0.0"
+interface = "0.8"
+name = { en = "Four in a row", ar = "أربعة في صف" }
+about = { en = "A game for two in any conversation. Whoever answers first plays, and everybody else watches.", ar = "لعبة لشخصين في أي محادثة. من يردّ أولًا يلعب، والبقية يشاهدون." }
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/four"
+
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/four.wasm"
+
+[needs]
+write = { en = "To begin a game", ar = "لبدء لعبة" }
+
+[[command]]
+name = "four"
+about = { en = "Begins a game of four in a row", ar = "بدء لعبة أربعة في صف" }
+
+[[button]]
+name = "four"
+label = { en = "Four in a row", ar = "أربعة في صف" }
+at = "writing"
+icon = "gamepad-2"
+
+[[card]]
+name = "game"
+label = { en = "A game", ar = "لعبة" }

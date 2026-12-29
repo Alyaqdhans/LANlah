@@ -3,11 +3,14 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Rule};
 use lanlah_engine::wire::order::{GroupKind, RoleId};
 use lanlah_engine::{Catalogue, Command, Keep, Offer};
+use lanlah_plugins::needs::Grants;
+use lanlah_plugins::{Candidate, Request};
 
 use super::moving::{self, Step};
 use super::rights::Span;
@@ -76,6 +79,16 @@ pub(crate) enum Dialog {
         is_shown: bool,
         step: Step,
     },
+    /// Add a plugin, or another version of one.
+    AddPlugin {
+        candidate: Box<Candidate>,
+        /// What it may do.
+        grants: Grants,
+    },
+    /// Let another program in.
+    LetIn { request: Request, grants: Grants },
+    /// Remove a plugin.
+    RemovePlugin(PluginId),
     /// Make sure.
     Confirm(Question),
 }
@@ -224,6 +237,8 @@ pub(crate) enum Action {
     Propose(ConversationId, Topic),
     /// Asks how a new role is called.
     NewRole(ConversationId),
+    /// Asks whether a plugin should go.
+    RemovePlugin(PluginId),
     /// Asks how a role should be called instead.
     RenameRole(ConversationId, RoleId),
     Ask(Question),
@@ -302,6 +317,9 @@ impl Dialog {
             | Self::Propose { .. }
             | Self::Show { .. }
             | Self::MoveIn { .. }
+            | Self::AddPlugin { .. }
+            | Self::LetIn { .. }
+            | Self::RemovePlugin(_)
             | Self::Confirm(_) => None,
         }
     }
@@ -338,7 +356,11 @@ impl Dialog {
                 Step::Opening => false,
                 Step::Ready(_) => true,
             },
-            Self::Nickname { .. } | Self::Confirm(_) => true,
+            Self::Nickname { .. }
+            | Self::AddPlugin { .. }
+            | Self::LetIn { .. }
+            | Self::RemovePlugin(_)
+            | Self::Confirm(_) => true,
             Self::Show { .. } => false,
         }
     }

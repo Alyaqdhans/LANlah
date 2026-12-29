@@ -17,7 +17,7 @@ use lanlah_engine::{Command, Draft, Event, FileDetails, FileInfo, FileNote, File
 use lanlah_engine::{FileTrouble, Notice, Pick, Refusal, Way, Whereabouts};
 
 use super::dialog::{self, Question};
-use super::{App, Message, Tone};
+use super::{App, Message, Tone, plugins};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::{list, orders};
 
@@ -156,9 +156,13 @@ impl Attached {
 /// A message that is sent as soon as its files are ready.
 #[derive(Clone, Debug)]
 pub(crate) struct Outgoing {
+    /// Tells them apart.
+    pub(crate) number: u64,
     pub(crate) text: String,
     pub(crate) reply_to: Option<OpId>,
     pub(crate) files: Vec<Attached>,
+    /// Whether every plugin has looked at it that wants to.
+    pub(crate) is_checked: bool,
 }
 
 /// What the interface knows about files.
@@ -187,6 +191,14 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// Everything that is on its way.
+    pub(crate) fn arriving(&self) -> impl Iterator<Item = AttachmentId> {
+        let infos = self.infos.iter().filter(|(_, info)| {
+            matches!(info.state, FileState::Arriving(_) | FileState::Waiting(_))
+        });
+        infos.map(|(of, _)| *of)
+    }
+
     /// Takes in what is new. Returns whether something has begun to come by itself.
     fn hear(&mut self, news: Vec<(AttachmentId, FileInfo)>) -> bool {
         let mut has_begun = false;
@@ -346,6 +358,10 @@ impl App {
                 self.files.is_hovered = is_hovered;
                 return Task::none();
             }
+            Action::Drop(path) if plugins::is_plugin(&path) && !self.is_talking() => {
+                self.files.is_hovered = false;
+                return self.look_at_plugin(path);
+            }
             Action::Drop(path) => {
                 self.files.is_hovered = false;
                 if let Some(conversation) = self.open.filter(|_| self.is_talking()) {
@@ -393,6 +409,9 @@ impl App {
                     .is_some_and(|(file, _)| is_picture(file))
                 {
                     return self.handle_files(Action::Look(Some(of)));
+                }
+                if plugins::is_plugin(&path) {
+                    return self.look_at_plugin(path);
                 }
                 let is_own = self
                     .attachment(of)

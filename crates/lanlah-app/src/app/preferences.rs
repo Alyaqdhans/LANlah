@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use lanlah_engine::settings::{
     Activation, Adapter, Appearance, Backend, Chord, Clock, Density, EncodedBy, Fetch, Focus,
-    Language, Noise, Settings, Sheet, Style, Theme, Wire, Wording,
+    Language, Made, Noise, Settings, Sheet, Style, Theme, Wire, Wording,
 };
+use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
 
@@ -30,11 +31,12 @@ pub(crate) enum Page {
     Network,
     Storage,
     Desktop,
+    Plugins,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
@@ -47,6 +49,7 @@ impl Page {
         Self::Network,
         Self::Storage,
         Self::Desktop,
+        Self::Plugins,
         Self::About,
     ];
 
@@ -64,6 +67,7 @@ impl Page {
             Self::Network => Phrase::PageNetwork,
             Self::Storage => Phrase::PageStorage,
             Self::Desktop => Phrase::PageDesktop,
+            Self::Plugins => Phrase::PagePlugins,
             Self::About => Phrase::PageAbout,
         }
     }
@@ -86,6 +90,8 @@ pub(crate) struct Form {
 #[derive(Clone, Debug)]
 pub(crate) enum Action {
     Open(Page),
+    /// Shows everything about a plugin.
+    About(PluginId),
     /// Goes back to the list of pages, where there is no room for both.
     Leave,
     Close,
@@ -143,6 +149,10 @@ pub(crate) enum Change {
     Keys(Act, Option<Chord>),
     Echo(bool),
     Noise(Noise),
+    /// Lets the model of a plugin remove noise.
+    Model(Made),
+    /// Lets a plugin change the voice of the user, or nobody.
+    Effect(Option<Made>),
     EvenVoice(bool),
     /// In kilobits per second.
     Bitrate(u16),
@@ -234,6 +244,11 @@ impl Change {
             Self::Keys(act, chord) => act.choose(settings, chord),
             Self::Echo(on) => settings.voice.echo = on,
             Self::Noise(noise) => settings.voice.set_noise(noise),
+            Self::Model(made) => {
+                settings.voice.model = Some(made);
+                settings.voice.set_noise(Noise::Added);
+            }
+            Self::Effect(made) => settings.voice.effect = made,
             Self::EvenVoice(on) => settings.voice.level = on,
             Self::Bitrate(kilobits) => settings.voice.bitrate = kilobits,
             Self::AdaptVoice(on) => settings.voice.adapts = on,

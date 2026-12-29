@@ -15,7 +15,7 @@ use lanlah_engine::{Network, VERSION};
 
 use super::{
     HEAD, INDENT, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
-    network_label, showing, sound,
+    network_label, plugins, showing, sound,
 };
 use crate::app::news::Answer;
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
@@ -147,6 +147,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Network => network(app, form),
         Page::Storage => keeping::page(app),
         Page::Desktop => desktop::desktop(app),
+        Page::Plugins => plugins::page(app),
         Page::About => about(app),
     };
     let sections = Column::with_children(sections).max_width(720.0);

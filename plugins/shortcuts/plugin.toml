@@ -1,0 +1,19 @@
+id = "shortcuts"
+version = "1.0.0"
+interface = "0.8"
+name = { en = "Shortcuts", ar = "اختصارات" }
+about = { en = "Writes out short words before you send them, such as :shrug: or whatever you choose.", ar = "تكتب الكلمات المختصرة كاملة قبل أن ترسلها، مثل :shrug: أو أي شيء تختاره." }
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/shortcuts"
+
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/shortcuts.wasm"
+
+[needs]
+change-sent = { en = "To find your short words in what you write. It keeps nothing of that.", ar = "للعثور على كلماتك المختصرة فيما تكتبه، ولا تحتفظ بشيء منه." }
+
+[page]
+name = "words"
+label = { en = "Your short words", ar = "كلماتك المختصرة" }

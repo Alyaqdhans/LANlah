@@ -8,6 +8,7 @@ mod conversation;
 mod desktop;
 mod details;
 mod dialogs;
+mod drawn;
 mod file;
 mod filing;
 mod home;
@@ -18,6 +19,7 @@ mod menus;
 mod origin;
 mod passing;
 mod picture;
+mod plugins;
 mod post;
 mod proposal;
 mod rights;
@@ -220,6 +222,12 @@ fn toasts(app: &App) -> Element<'_, Message> {
         let note = Note::new(tile, colors.raised, color, ui.rtl());
         (toast.id, note.into())
     });
+    // What stands above the text that is being written can be read as well.
+    let above = if app.is_talking() {
+        conversation::room_for_commands(app)
+    } else {
+        0.0
+    };
     let toasts = keyed::Column::with_children(toasts)
         .spacing(8.0)
         .align_items(ui.end().into());
@@ -228,7 +236,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .align_x(ui.end())
         .align_y(iced::Bottom)
-        .padding(ui.pad(20.0, 28.0, FOOT + 72.0, 20.0))
+        .padding(ui.pad(20.0, 28.0, FOOT + 72.0 + above, 20.0))
         .into()
 }
 

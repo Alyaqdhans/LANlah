@@ -8,16 +8,17 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::order::{GroupKind, Right, Rights, Until};
 use lanlah_engine::{Content, Exception, Kind, Progress, Reason, Refusal};
+use lanlah_plugins::{Resident, manifest};
 
 use super::{
     INDENT, conversation_letter, details, field, file, origin, post, show, sidebar, text, voice,
 };
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
-use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, rights};
+use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, plugins, rights};
 use crate::ui::block::Block;
 use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::desk::Desk;
-use crate::ui::field::{Enter, Frame};
+use crate::ui::field::{Choosing, Enter, Frame};
 use crate::ui::floating::Place;
 use crate::ui::format::Format;
 use crate::ui::i18n::{self, Counted, Phrase};
@@ -44,6 +45,8 @@ const SEND: (f32, f32) = (64.0, 56.0);
 const BELOW: f32 = FOOT - WIDTH / 2.0;
 /// Size of a control above the text.
 const CONTROL: f32 = 32.0;
+/// Height of a command above the text.
+const COMMAND: f32 = 38.0;
 /// In a window that is narrower, the controls need two rows.
 const NARROW_CONTROLS: f32 = 560.0;
 /// What sends a text with many lines.
@@ -498,6 +501,18 @@ fn composer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
                 resting: None,
                 focused: None,
             });
+        let marked = app.plugins.marked;
+        if !app.offered_commands().is_empty() {
+            field = field.on_choose(move |choosing| {
+                Message::Plugins(match choosing {
+                    Choosing::Above => plugins::Action::Mark(-1),
+                    Choosing::Below => plugins::Action::Mark(1),
+                    Choosing::Take => plugins::Action::Take(marked, false),
+                    Choosing::Submit => plugins::Action::Take(marked, true),
+                    Choosing::Leave => plugins::Action::Forget,
+                })
+            });
+        }
         if is_large {
             field = field.on_escape(Message::Talk(Talk::Enlarge(false)));
         } else {
@@ -700,12 +715,64 @@ fn result<'a>(ui: &Ui, preview: &'a Preview) -> Element<'a, Message> {
 /// What has to be said above the text: what it is going to be, and what is sent along.
 fn notes<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
     let notes = [
+        commands(app),
         banner(app, chat),
         waiting(app, chat),
         file::drafts(app, chat),
     ];
     let notes: Vec<_> = notes.into_iter().flatten().collect();
     (!notes.is_empty()).then(|| Column::with_children(notes).into())
+}
+
+/// How much room the list of commands takes, or the one that was chosen from it.
+pub(super) fn room_for_commands(app: &App) -> f32 {
+    let count = if app.begun_command().is_some() {
+        1
+    } else {
+        app.offered_commands().len()
+    };
+    count as f32 * COMMAND
+}
+
+/// What plugins can do with what the user is writing, as soon as it begins with a `/`.
+fn commands(app: &App) -> Option<Element<'_, Message>> {
+    let ui = &app.ui;
+    let lang = ui.lang.code();
+    let row = |resident: &Resident, command: &manifest::Command| {
+        let name = Line::new(i18n::isolate(&format!("/{}", command.name)));
+        let takes = command.takes.as_ref().map(|takes| {
+            let takes = Line::new(takes.say(lang)).size(size::SMALL + 0.5);
+            takes.color(ui.colors.muted).into()
+        });
+        let about = Line::new(command.about.say(lang)).size(size::SMALL + 0.5);
+        let about = about.color(ui.colors.muted).fill(ui.start());
+        let from = resident.manifest.name.say(lang);
+        let from = Line::new(from).size(size::TINY).color(ui.colors.muted);
+        let parts = [name.font(MEDIUM).into()].into_iter().chain(takes);
+        ui.row(parts.chain([about.into(), from.into()]))
+            .spacing(12.0)
+    };
+    if let Some((resident, command)) = app.begun_command() {
+        // This one is chosen already. What stands behind it is still missing.
+        let row = row(resident, command).height(COMMAND - 4.0);
+        return Some(row.padding(ui.pad(6.0, 16.0, 0.0, 0.0)).into());
+    }
+    let offered = app.offered_commands();
+    if offered.is_empty() {
+        return None;
+    }
+    let rows = offered.into_iter().enumerate();
+    let rows = rows.map(|(place, (resident, command))| {
+        Tile::new(row(resident, command), Look::row(&ui.colors))
+            .height(COMMAND)
+            .padding([0.0, 12.0])
+            .width(Fill)
+            .selected(place == app.plugins.marked)
+            .on_press(Message::Plugins(plugins::Action::Take(place, false)))
+            .into()
+    });
+    let rows = Column::with_children(rows);
+    Some(container(rows).padding(ui.pad(8.0, 16.0, 0.0, 0.0)).into())
 }
 
 /// How many seconds the user has to wait before the next message.

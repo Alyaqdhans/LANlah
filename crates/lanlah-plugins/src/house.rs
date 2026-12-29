@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -246,7 +246,7 @@ pub struct House {
     filters: Filters,
     /// How many other programs have been here.
     called: AtomicU64,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl std::fmt::Debug for House {
@@ -281,7 +281,7 @@ impl House {
             is_awake,
             filters,
             called: AtomicU64::new(1),
-            thread: Some(thread),
+            thread: Mutex::new(Some(thread)),
         };
         Ok((house, letters))
     }
@@ -492,10 +492,12 @@ impl House {
         self.order(Order::Visit(Visit::Dismiss(name)));
     }
 
-    /// Ends all plugins and waits a moment for them.
-    pub fn close(mut self) {
+    /// Ends all plugins and waits a moment for them. After that, nobody is here any more.
+    pub fn close(&self) {
         self.order(Order::Quit);
-        if let Some(thread) = self.thread.take() {
+        let thread = self.thread.lock();
+        let thread = thread.unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(thread) = thread {
             drop(thread.join());
         }
     }

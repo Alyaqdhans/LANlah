@@ -14,10 +14,8 @@
 //!
 //!     fn act(&mut self, deed: Deed) {
 //!         if let (Some(chat), "roll") = (deed.chat(), deed.name.as_str()) {
-//!             let number = clock::now() % 6 + 1;
-//!             if let Err(fault) = messages::send(chat, &format!("🎲 {number}"), None) {
-//!                 window::say(&fault.explain(), window::Tone::Bad);
-//!             }
+//!             let number = random(6) + 1;
+//!             complain(messages::send(chat, &format!("🎲 {number}"), None));
 //!         }
 //!     }
 //! }
@@ -38,6 +36,8 @@
 
 mod bridge;
 mod drawing;
+
+use std::hash::{BuildHasher, RandomState};
 
 /// What the interface consists of, exactly as it is described in WIT. The rest of this crate
 /// makes it easier to use.
@@ -141,6 +141,38 @@ pub trait Sound {
     fn run(&mut self, block: &mut [f32]);
 }
 
+/// Says something in the language of the user, or in English if nobody has translated it.
+///
+/// ```no_run
+/// let title = lanlah_plugin::say(&[("en", "Dice"), ("ar", "نرد")]);
+/// ```
+#[must_use]
+pub fn say<'a>(words: &[(&str, &'a str)]) -> &'a str {
+    let language = window::language();
+    let of = |wanted: &str| {
+        let mut words = words.iter();
+        words
+            .find(|(language, _)| *language == wanted)
+            .map(|(_, text)| *text)
+    };
+    of(&language).or_else(|| of("en")).unwrap_or_default()
+}
+
+/// A random number from 0 up to, but not including, `below`.
+#[must_use]
+pub fn random(below: u32) -> u32 {
+    // Every one of them gets another key, and the first one is really random.
+    let number = RandomState::new().hash_one(clock::now());
+    (number % u64::from(below.max(1))) as u32
+}
+
+/// Shows a short note if something did not work.
+pub fn complain<T>(result: Result<T, Fault>) -> Option<T> {
+    result
+        .inspect_err(|fault| window::say(&fault.explain(), window::Tone::Bad))
+        .ok()
+}
+
 /// Hands a [`Plugin`] over to LANlah.
 #[macro_export]
 macro_rules! export {
@@ -165,7 +197,7 @@ macro_rules! export {
 
             type Component = $crate::Bridge<Here>;
 
-            $crate::bindings::export!(Component with_types_in $crate::bindings);
+    $crate::bindings::export!(Component with_types_in $crate::bindings);
         };
     };
 }

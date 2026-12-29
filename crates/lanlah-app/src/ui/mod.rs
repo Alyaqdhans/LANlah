@@ -28,7 +28,6 @@ pub(crate) mod grid;
 pub(crate) mod hook;
 pub(crate) mod i18n;
 pub(crate) mod icon;
-#[expect(dead_code, reason = "generated for all planned features")]
 pub(crate) mod icons;
 pub(crate) mod letter;
 pub(crate) mod line;

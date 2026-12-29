@@ -9,10 +9,12 @@ use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
 use lanlah_engine::{Content, Interest, Kind, Person};
+use lanlah_plugins::manifest::Where;
+use lanlah_plugins::types::Spot;
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, proposal, rights, show, standing,
+    inside, keeping, nothing, origin, plugins, proposal, rights, show, standing,
 };
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog, Question};
@@ -84,10 +86,13 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         }
         Menu::Attach => {
             let look = |folder| Message::Files(files::Action::Search { folder });
-            vec![
+            let mut items = vec![
                 Deed::new(icons::FILES, Phrase::AttachFiles, look(false)).in_menu(ui),
                 Deed::new(icons::FOLDER, Phrase::AttachFolder, look(true)).in_menu(ui),
-            ]
+            ];
+            let spot = app.open.map(|open| Spot::Chat(open.to_string()));
+            items.extend(added(app, Where::Writing, spot));
+            items
         }
         Menu::File(of) => file::deeds(app, *of),
         Menu::Inside(place) => inside::deeds(app, *place),
@@ -107,6 +112,8 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Role(group, peer) => rights::roles(app, *group, *peer),
         Menu::Wish(group) => rights::wishes(app, *group),
         Menu::Hands(group) => vec![rights::hands(app, *group)],
+        Menu::Extent(plugin, need) => plugins::extents(app, plugin, *need),
+        Menu::Panel(plugin, name) => vec![plugins::panel(app, plugin, name)],
     };
     let width = match menu {
         Menu::Emoji(_)
@@ -122,6 +129,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         | Menu::Show(_)
         | Menu::Hands(_) => None,
         Menu::Wish(_) => Some(WISH),
+        Menu::Panel(..) => Some(plugins::PANEL.min(app.width() - 40.0)),
         _ => Some(WIDTH),
     };
     let padding = iced::Padding::ZERO.top(8.0).bottom(14.0);
@@ -139,6 +147,17 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         .key(format!("{menu:?}"))
         .on_dismiss(Message::CloseMenu)
         .into()
+}
+
+/// What plugins have added to a menu, apart from everything else.
+fn added<'a>(app: &App, at: Where, spot: Option<Spot>) -> Items<'a> {
+    let buttons = app.plugins.buttons(at);
+    let Some(spot) = spot.filter(|_| !buttons.is_empty()) else {
+        return Vec::new();
+    };
+    let buttons = buttons.into_iter();
+    let deeds = buttons.map(|(plugin, button)| plugins::deed(app, plugin, button, spot.clone()));
+    [space()].into_iter().chain(deeds).collect()
 }
 
 /// Room between things that do not belong together.
@@ -182,7 +201,7 @@ fn message(app: &App, id: OpId) -> Items<'_> {
             icons::REPLY
         };
         items.push(Deed::new(reply, Phrase::Reply, talk(Talk::Answer(id))).in_menu(ui));
-        if is_mine && post.text().is_some_and(|text| !text.is_empty()) {
+        if is_mine && post.can_be_corrected() {
             let edit = Deed::new(icons::PENCIL, Phrase::Edit, talk(Talk::Correct(id)));
             items.push(edit.in_menu(ui));
         }
@@ -211,6 +230,8 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     }
     let origin = Message::OpenMenu(Menu::Origin(id), place);
     items.push(Deed::new(icons::INFO, Phrase::Details, origin).in_menu(ui));
+    let spot = Spot::Message((group.to_string(), id.to_string()));
+    items.extend(added(app, Where::Message, Some(spot)));
     if may_delete && chat.info.joined {
         let ask = dialog::Action::Ask(Question::DeleteMessage(chat.info.id, id));
         let delete = Deed::bad(icons::TRASH_2, Phrase::Delete, Message::Dialog(ask));
@@ -289,6 +310,9 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     let copy = Message::Copy(peer.to_string());
     items.push(Deed::new(icons::KEY_ROUND, Phrase::CopyId, copy).in_menu(ui));
     items.extend(group.into_iter().flat_map(|chat| in_group(app, chat, peer)));
+    let open = app.open.map(|open| open.to_string());
+    let spot = Spot::Person((peer.to_string(), open));
+    items.extend(added(app, Where::Person, Some(spot)));
     items.push(space());
     if let Some(ask) = group.and_then(|chat| app.ask_to_remove(chat.info.id, peer)) {
         let remove = Deed::bad(icons::USER_MINUS, Phrase::RemoveFromGroup, ask);
@@ -467,6 +491,8 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
     items.push(details::mute(info).in_menu(ui));
     let write = Message::WriteDown(id, None);
     items.push(Deed::new(icons::SAVE, Phrase::SaveConversation, write).in_menu(ui));
+    let spot = Spot::Chat(id.to_string());
+    items.extend(added(app, Where::Chat, Some(spot)));
     items.push(space());
     items.push(details::clear(info).in_menu(ui));
     match info.kind {

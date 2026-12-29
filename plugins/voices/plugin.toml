@@ -1,0 +1,35 @@
+id = "voices"
+version = "1.0.0"
+interface = "0.8"
+name = { en = "Voices", ar = "أصوات" }
+about = { en = "Makes you sound like somebody or something else: deeper, higher, a robot, an old radio, or in a large hall.", ar = "يجعلك تبدو كشخص آخر أو شيء آخر: أعمق أو أعلى أو روبوتًا أو مذياعًا قديمًا أو في قاعة كبيرة." }
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/voices"
+
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/voices.wasm"
+
+[needs]
+own-voice = { en = "To change how you sound", ar = "لتغيير ما يبدو عليه صوتك" }
+
+[[effect]]
+name = "deep"
+label = { en = "Deep", ar = "عميق" }
+
+[[effect]]
+name = "high"
+label = { en = "High", ar = "عالٍ" }
+
+[[effect]]
+name = "robot"
+label = { en = "Robot", ar = "روبوت" }
+
+[[effect]]
+name = "radio"
+label = { en = "Old radio", ar = "مذياع قديم" }
+
+[[effect]]
+name = "hall"
+label = { en = "Large hall", ar = "قاعة كبيرة" }

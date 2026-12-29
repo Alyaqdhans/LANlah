@@ -11,7 +11,7 @@ use lanlah_engine::Person;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{GroupKind, Right};
 
-use super::{availability_text, field, keeping, nothing, showing, standing};
+use super::{availability_text, field, keeping, nothing, plugins, showing, standing};
 use crate::app::dialog::{Action, Dialog, Question, Topic};
 use crate::app::moving::{self, Step};
 use crate::app::rights::{Span, Way};
@@ -177,6 +177,27 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                 (Phrase::GoesOnHere, body, Phrase::RestartNow)
             }
         },
+        Dialog::AddPlugin { candidate, grants } => {
+            let warning = plugins::warning(ui, Phrase::NobodyHasChecked);
+            let body = body
+                .push(tall(app, plugins::candidate(app, candidate, grants)))
+                .push(Space::new().height(12.0))
+                .push(inset(warning));
+            (Phrase::AddPlugin, body, Phrase::Add)
+        }
+        Dialog::LetIn { request, grants } => {
+            let warning = plugins::warning(ui, Phrase::OnlyKnownPrograms);
+            let body = body
+                .push(tall(app, plugins::request(app, request, grants)))
+                .push(Space::new().height(12.0))
+                .push(inset(warning));
+            (Phrase::ProgramAsks, body, Phrase::LetProgram)
+        }
+        Dialog::RemovePlugin(_) => {
+            let text = ui.say(Phrase::RemovePluginText);
+            let body = body.push(inset(ui.paragraph(text, size::BODY, ui.colors.muted)));
+            (Phrase::RemovePluginTitle, body, Phrase::Remove)
+        }
         Dialog::Confirm(question) => {
             let (title, text, submit) = question.phrases();
             let text = match question {
@@ -217,7 +238,7 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
     };
 
     // A question is small and stays close to what it is about.
-    let is_question = matches!(dialog, Dialog::Confirm(_));
+    let is_question = matches!(dialog, Dialog::Confirm(_) | Dialog::RemovePlugin(_));
     let (title_size, width) = if is_question {
         (size::TITLE, 340.0)
     } else {
@@ -228,6 +249,12 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
             step: Step::Ready(guest),
             ..
         } => i18n::tell(ui.lang, title, &i18n::embed(&guest.name), ""),
+        Dialog::AddPlugin { candidate, .. } => {
+            candidate.manifest.name.say(ui.lang.code()).to_owned()
+        }
+        Dialog::LetIn { request, .. } => {
+            i18n::tell(ui.lang, title, &i18n::embed(&request.name), "")
+        }
         _ => ui.say(title).to_owned(),
     };
     let title = ui
@@ -335,6 +362,14 @@ fn coming_back<'a>(
 /// Keeps something away from the sides.
 fn inset<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content).padding([0.0, SIDE]).into()
+}
+
+/// Something that may be too tall for a small window.
+fn tall<'a>(app: &App, content: Element<'a, Message>) -> Element<'a, Message> {
+    let list = List::page(&app.ui, 0, inset(content)).shrink();
+    container(list)
+        .max_height((app.height() - AROUND).max(ONE * 3.0))
+        .into()
 }
 
 /// The text field of the dialog.

@@ -1061,6 +1061,8 @@ impl Visitor {
         *place = serde_json::from_str(&value).map_err(|error| Fault::wrong(error.to_string()))?;
         let settings: Settings =
             serde_json::from_value(all).map_err(|error| Fault::wrong(error.to_string()))?;
+        // Whatever makes no sense is put back into its limits there.
+        let (settings, _) = Settings::from_toml(&settings.to_toml());
         self.shared.tell(News::Configure(Box::new(settings)));
         Ok(())
     }

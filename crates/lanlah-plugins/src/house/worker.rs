@@ -327,6 +327,7 @@ impl Worker {
                 self.lodgers.insert(id.clone(), lodger);
                 self.start(&id);
                 self.renew(&id);
+                self.publish();
                 self.shared.tell(News::Added(id));
             }
             Err(error) => {

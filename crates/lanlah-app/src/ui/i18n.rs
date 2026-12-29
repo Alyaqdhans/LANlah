@@ -38,6 +38,14 @@ impl Lang {
         matches!(self, Self::Ar)
     }
 
+    /// How everybody else calls it.
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Ar => "ar",
+        }
+    }
+
     /// Picks one of two texts.
     pub(crate) const fn pick<T: Copy>(self, en: T, ar: T) -> T {
         match self {
@@ -112,6 +120,77 @@ phrases! {
         "ينتقل ما هو موجود هنا الآن إلى مجلد خاص به، فلا يضيع شيء.";
     NoticeTwin: "LANlah is also running on your other computer, {a}. Close one of them, or others cannot rely on reaching you",
         "يعمل LANlah أيضًا على حاسوبك الآخر {a}. أغلق أحدهما، وإلا تعذر على الآخرين الوصول إليك دائمًا";
+
+    // Plugins
+    PagePlugins: "Plugins", "الإضافات";
+    PluginsHint: "Plugins add something to LANlah or change it. Each one runs in a closed box and only gets what you allow. You can take that back at any time.",
+        "تضيف الإضافات شيئًا إلى LANlah أو تغيّره. تعمل كل واحدة منها داخل صندوق مغلق ولا تحصل إلا على ما تسمح به، ويمكنك التراجع عن ذلك متى شئت.";
+    AddPlugin: "Add a plugin", "تثبيت إضافة";
+    NoPlugins: "There are none yet", "لا توجد إضافات بعد";
+    NoPluginsHint: "A plugin is a file that ends in .lanlah. You can open it here, drop it into this window, or add one that somebody sends you.",
+        "الإضافة ملف ينتهي بـ \u{2066}.lanlah\u{2069}. يمكنك فتحه من هنا، أو إسقاطه في هذه النافذة، أو تثبيت ما يرسله إليك أحدهم.";
+    PluginRuns: "Runs", "تعمل";
+    PluginReady: "Ready", "جاهزة";
+    PluginBusy: "Just a moment", "لحظة من فضلك";
+    PluginOff: "Off", "متوقفة";
+    PluginBroken: "Has stopped by itself", "توقفت من تلقاء نفسها";
+    PluginStopped: "{a} has stopped", "توقفت إضافة {a}";
+    PluginAdded: "{a} is here now", "أصبحت إضافة {a} هنا";
+    PluginRefuses: "Not sent: {a}", "لم تُرسل: {a}";
+    NoPlugin: "{a} cannot be added: {b}", "تعذر تثبيت {a}: {b}";
+    StartAgain: "Start it again", "تشغيلها من جديد";
+    MadeBy: "By {a}", "من صنع {a}";
+    MayDo: "What you allow", "ما تسمح به";
+    WantsTo: "It would like to", "تطلب السماح لها بما يلي";
+    NeedsNothing: "It does not need anything from you.", "لا تحتاج إلى شيء منك.";
+    IsNew: "new", "جديد";
+    NobodyHasChecked: "Nobody has checked this plugin. Only add what you got from somebody you trust.",
+        "لم يفحص أحد هذه الإضافة. لا تثبّت إلا ما حصلت عليه ممن تثق به.";
+    Everywhere: "Everywhere", "في كل مكان";
+    NeedPeople: "See who is there and what they call themselves", "معرفة من هو موجود وما اسمه";
+    NeedChats: "See your conversations and who is in them", "رؤية محادثاتك ومن فيها";
+    NeedGroups: "Start and change groups, and add or remove people", "إنشاء المجموعات وتغييرها، وإضافة أشخاص أو إزالتهم";
+    NeedRead: "Read messages", "قراءة الرسائل";
+    NeedWrite: "Write, change and delete messages as you", "كتابة الرسائل وتعديلها وحذفها باسمك";
+    NeedVoice: "See who talks, join, leave and mute you", "معرفة من يتحدث، والانضمام والمغادرة وكتم صوتك";
+    NeedShows: "See and watch what others show, and end what you show", "رؤية ما يعرضه الآخرون ومشاهدته، وإنهاء ما تعرضه";
+    NeedFiles: "Read files that were sent, and send some", "قراءة الملفات المرسلة، وإرسال ملفات";
+    NeedNotify: "Tell you something while you do something else", "تنبيهك وأنت منشغل بشيء آخر";
+    NeedClipboard: "Put something onto the clipboard, but never read it", "وضع شيء في الحافظة، دون قراءتها أبدًا";
+    NeedSettings: "See and change all settings", "رؤية كل الإعدادات وتغييرها";
+    NeedWeb: "Talk to {a}", "الاتصال بـ {a}";
+    NeedChangeSent: "Look at what you are about to send, change it or stop it", "الاطلاع على ما توشك على إرساله، وتغييره أو منعه";
+    NeedChangeShown: "Change how messages of others look to you", "تغيير مظهر رسائل الآخرين لديك";
+    NeedOwnVoice: "Work on your voice", "معالجة صوتك";
+    LessDetails: "Fewer details", "تفاصيل أقل";
+    PluginAuthorKey: "Key of its author", "مفتاح صاحبها";
+    PluginHash: "Fingerprint", "البصمة";
+    PluginSize: "Size", "الحجم";
+    PluginSource: "Comes from", "المصدر";
+    PluginSince: "Here since", "هنا منذ";
+    PluginWorked: "Has worked for", "مدة عملها";
+    PluginCalls: "Has asked for", "ما طلبته";
+    PluginNotes: "What it has written down", "ما دوّنته";
+    FromFile: "A file", "ملف";
+    FromList: "The public list", "القائمة العامة";
+    ForAuthors: "For whoever writes plugins", "لمن يكتب الإضافات";
+    ForAuthorsHint: "LANlah can follow a folder and start the plugin in it again as soon as something changes there.",
+        "يستطيع LANlah متابعة مجلد وإعادة تشغيل الإضافة التي فيه كلما تغيّر شيء.";
+    FollowFolder: "Follow a folder", "متابعة مجلد";
+    HowToWrite: "How to write one", "كيف تكتب إضافة";
+    OtherPrograms: "Other programs", "البرامج الأخرى";
+    LetProgramsIn: "Let programs on this computer ask", "السماح لبرامج هذا الجهاز بالسؤال";
+    LetProgramsInHint: "Scripts, bots, a keyboard with buttons, or the command line. Each of them has to ask you once and only gets what you allow. Nobody gets in from outside.",
+        "نصوص برمجية أو روبوتات أو لوحة أزرار أو سطر الأوامر. على كل منها أن يسألك مرة واحدة، ولا يحصل إلا على ما تسمح به. ولا يدخل أحد من الخارج.";
+    ForgetProgram: "Send it away. It has to ask again.", "إخراجه، وعليه أن يسأل من جديد.";
+    ProgramAsks: "{a} would like to use LANlah", "يطلب {a} استخدام LANlah";
+    LetProgram: "Let it in", "السماح له";
+    OnlyKnownPrograms: "Only let in what you have started yourself.", "لا تسمح إلا لما شغّلته بنفسك.";
+    RemovePluginTitle: "Remove this plugin?", "إزالة هذه الإضافة؟";
+    RemovePluginText: "Everything that it has kept is removed as well. Messages that it has sent stay.",
+        "يُزال معها كل ما احتفظت به، أما الرسائل التي أرسلتها فتبقى.";
+    CardOf: "This comes from the plugin {a}. Whoever has it sees more.", "هذه الرسالة من الإضافة {a}، ومن يملكها يرى المزيد.";
+    ChangedByPlugin: "changed by a plugin", "غيّرتها إضافة";
 
     // The icon next to the clock
     OpenLanlah: "Open LANlah", "فتح LANlah";
@@ -851,6 +930,19 @@ phrases! {
         "يستهلك هذا الآن {a} من نواة واحدة في المعالج.";
     NoiseTooMuch: "This computer is too slow to remove everything, so most of it is removed.",
         "هذا الجهاز أبطأ من أن يزيل كل شيء، لذلك يُزال معظمه.";
+    MachineUnusable: "It cannot be used: {a}. LANlah does the work by itself.",
+        "لا يمكن استخدامه: {a}. يتولى LANlah العمل بنفسه.";
+    MachineForbidden: "Its plugin is not allowed to work on your voice. You can change that on the page about plugins.",
+        "لا يُسمح لإضافته بمعالجة صوتك. يمكنك تغيير ذلك في صفحة الإضافات.";
+    MachineFailed: "It has stopped working, so LANlah does the work by itself.",
+        "توقف عن العمل، لذلك يتولى LANlah العمل بنفسه.";
+    MachineTooMuch: "This computer is too slow for it, so LANlah does the work by itself.",
+        "هذا الجهاز أبطأ من أن يشغّله، لذلك يتولى LANlah العمل بنفسه.";
+    EffectTitle: "Effect", "المؤثر";
+    EffectHint: "Others hear you like this. Try it with the microphone.",
+        "هكذا يسمعك الآخرون. جرّبه مع الميكروفون.";
+    NoEffect: "None", "بلا مؤثر";
+    TakeKey: "Use {a}", "استخدام {a}";
     EvenVoice: "Even out your volume", "موازنة قوة صوتك";
     EvenVoiceHint: "Quiet words become louder and loud ones quieter.",
         "ترتفع الكلمات الخافتة وتنخفض العالية.";
@@ -1292,6 +1384,8 @@ pub(crate) enum Counted {
     /// What the user is about to change.
     Changes,
     Hands,
+    /// Where a plugin may do something.
+    InConversations,
     /// How far two clocks are apart. Longer times are said as below.
     ApartSeconds,
     ApartMinutes,
@@ -1392,6 +1486,16 @@ impl Counted {
                     "{} تغييرات",
                     "{} تغييرًا",
                     "{} تغيير",
+                ],
+            ),
+            Self::InConversations => (
+                ["In 1 conversation", "In {} conversations"],
+                [
+                    "في محادثة واحدة",
+                    "في محادثتين",
+                    "في {} محادثات",
+                    "في {} محادثة",
+                    "في {} محادثة",
                 ],
             ),
             Self::Hands => (

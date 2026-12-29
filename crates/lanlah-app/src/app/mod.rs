@@ -14,6 +14,7 @@ pub(crate) mod load;
 pub(crate) mod moving;
 pub(crate) mod news;
 pub(crate) mod notices;
+pub(crate) mod plugins;
 pub(crate) mod preferences;
 pub(crate) mod rights;
 pub(crate) mod show;
@@ -36,6 +37,7 @@ use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
 use lanlah_desktop::{Answer, Curfew, Door, Knock, Touch};
 use lanlah_engine::settings::{Density, Graphics, Key as KeyName, Theme};
+use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::clock::Clock;
 use lanlah_engine::wire::control::{Availability, Presence, clean};
 use lanlah_engine::wire::file::AttachmentId;
@@ -45,6 +47,8 @@ use lanlah_engine::{
     Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
     Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Refusal, Settings,
 };
+use lanlah_plugins::House;
+use lanlah_plugins::needs::Need;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::options::Options;
@@ -93,12 +97,15 @@ pub(crate) enum FieldName {
     Address,
     Port,
     DiscoveryPort,
+    /// Something that a plugin has drawn, by its number.
+    Line(u32),
 }
 
 impl FieldName {
     /// Its identity among the widgets.
-    pub(crate) const fn id(self) -> Id {
+    pub(crate) fn id(self) -> Id {
         Id::new(match self {
+            Self::Line(number) => return Id::from(format!("line {number}")),
             Self::Composer => "composer",
             Self::Search => "search",
             Self::Dialog => "dialog",
@@ -163,6 +170,10 @@ pub(crate) enum Menu {
     Wish(ConversationId),
     /// Everybody who raises a hand in a group.
     Hands(ConversationId),
+    /// In which conversations a plugin may do something.
+    Extent(PluginId, Need),
+    /// A panel of a plugin.
+    Panel(PluginId, String),
 }
 
 /// What an emoji is picked for.
@@ -242,8 +253,8 @@ pub(crate) enum WindowEvent {
 /// Everything that can happen.
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
-    /// The engine has news.
-    Engine(Vec<Event>),
+    /// The engine has news, and plugins have changed how some messages look.
+    Engine(Vec<Event>, Vec<(OpId, String)>),
     /// The project has answered which version is the newest one. The number is that of the
     /// question.
     Released(u64, Option<Version>),
@@ -284,6 +295,8 @@ pub(crate) enum Message {
     /// Texts look different, because of the fonts of the system.
     Lettered,
     Submitted(FieldName),
+    /// The user goes on somewhere else.
+    Left(FieldName),
     Editing(FieldName, Editing),
     Pasted(FieldName, Option<String>),
 
@@ -302,6 +315,7 @@ pub(crate) enum Message {
     Files(files::Action),
     Inside(inside::Action),
     Rights(rights::Action),
+    Plugins(plugins::Action),
     Moving(moving::Action),
     /// Looks for a place for a conversation as a file, and writes it there.
     WriteDown(ConversationId, Option<PathBuf>),
@@ -410,6 +424,7 @@ pub(crate) struct App {
     pub(crate) news: news::State,
     pub(crate) notices: notices::State,
     pub(crate) keys: keys::State,
+    pub(crate) plugins: plugins::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -489,7 +504,7 @@ impl App {
     /// The application as it is when the window opens.
     pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
         let Start {
-            options,
+            mut options,
             is_hidden,
             paths,
             lock,
@@ -501,7 +516,6 @@ impl App {
             farewells,
         } = start;
         let ears = Arc::<voice::Ears>::default();
-        let arrivals = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system_theme();
         let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
         let (window, open) = if is_hidden {
@@ -520,10 +534,16 @@ impl App {
         let (keys, list) = keys::State::new();
         let presses = Task::run(desktop::arrivals(list), Message::Keys);
         let picture = picture_of(window, options.screenshot.clone());
-        let chats = ready
-            .conversations
-            .into_iter()
-            .map(|info| (info.id, Chat::new(info)));
+        let (house, wishes) = plugins::open(&ready, engine.commander(), &paths, &settings);
+        let plugins = plugins::State::new(house.clone(), options.file.take());
+        let batches = batches(events, Arc::clone(&ears), house, ready.me);
+        let arrivals = Task::run(batches, |(events, altered)| {
+            Message::Engine(events, altered)
+        });
+        let chats = ready.conversations.into_iter();
+        let chats = chats.map(|info| (info.id, Chat::new(info)));
+        let people = ready.people.into_iter();
+        let people = people.map(|person| (person.id, person));
         let news = news::State::new(desktop::told_version(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
@@ -538,18 +558,11 @@ impl App {
             me: ready.me,
             port: ready.port,
             availability: Availability::Online,
-            people: ready
-                .people
-                .into_iter()
-                .map(|person| (person.id, person))
-                .collect(),
+            people: people.collect(),
             chats: chats.collect(),
             networks: Vec::new(),
             adapters: None,
-            voice: voice::State {
-                ears,
-                ..voice::State::default()
-            },
+            voice: voice::State::new(ears),
             show: show::State::default(),
             keeping: keeping::State::default(),
             files: files::State::default(),
@@ -558,6 +571,7 @@ impl App {
             news,
             notices,
             keys,
+            plugins,
             open: None,
             shows_details: false,
             sent: 0,
@@ -585,7 +599,7 @@ impl App {
         let release = app.ask_for_release();
         let tasks = [
             open, arrivals, theme, knocks, touches, farewells, answers, letters, presses, picture,
-            release,
+            release, wishes,
         ];
         tracing::info!(after = ?crate::logging::uptime(), "everything is open");
         (app, Task::batch(tasks))
@@ -719,6 +733,7 @@ impl App {
             FieldName::Address => self.form.as_ref().map(|form| &form.address),
             FieldName::Port => self.form.as_ref().map(|form| &form.port),
             FieldName::DiscoveryPort => self.form.as_ref().map(|form| &form.discovery_port),
+            FieldName::Line(number) => self.plugins.draft(number),
         }
     }
 
@@ -777,6 +792,7 @@ impl App {
         self.follow_window();
         self.follow_notices();
         self.follow_keys();
+        self.follow_plugins();
         let dyed = self.follow_shade();
         #[cfg(feature = "remote")]
         {
@@ -793,12 +809,16 @@ impl App {
     )]
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Engine(events) => Task::batch(
-                events
-                    .into_iter()
-                    .map(|event| self.hear(event))
-                    .collect::<Vec<_>>(),
-            ),
+            Message::Engine(events, altered) => {
+                let events = events.into_iter().map(|event| self.hear(event));
+                let tasks = events.collect::<Vec<_>>();
+                for (message, text) in &altered {
+                    for chat in self.chats.values_mut() {
+                        chat.alter(*message, text);
+                    }
+                }
+                Task::batch(tasks)
+            }
             Message::Released(round, version) => self.hear_release(round, version),
             Message::AskForRelease(round) => self.ask_again(round),
             Message::Window(id, event) => {
@@ -809,6 +829,7 @@ impl App {
                 Task::batch([self.handle_window(id, event), dyed])
             }
             Message::Knocked(Knock::Show(token)) => self.raise(token),
+            Message::Knocked(Knock::Open(path)) => self.look_at_plugin(path),
             Message::Knocked(Knock::Quit) => {
                 tracing::info!("somebody needs the data");
                 self.make_way()
@@ -898,6 +919,8 @@ impl App {
             Message::Edited(field) => self.edited(field),
             Message::Moved | Message::Lettered => Task::none(),
             Message::Submitted(field) => self.submitted(field),
+            Message::Left(FieldName::Line(number)) => self.leave_line(number),
+            Message::Left(_) => Task::none(),
             Message::Editing(field, editing) => self.edit(field, editing),
             Message::Pasted(field, text) => {
                 if let (Some(draft), Some(text)) = (self.draft(field), text) {
@@ -937,6 +960,7 @@ impl App {
             Message::Files(action) => self.handle_files(action),
             Message::Inside(action) => self.handle_inside(action),
             Message::Rights(action) => self.handle_rights(action),
+            Message::Plugins(action) => self.handle_plugins(action),
             Message::Opened(true) => Task::none(),
             Message::Opened(false) => self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen)),
             Message::Offers(list) => {
@@ -1141,6 +1165,9 @@ impl App {
         motion::allow(self.settings.appearance.motion);
         self.dress(true);
         self.send(Command::Configure(Box::new(self.settings.clone())));
+        if let Some(house) = &self.plugins.house {
+            house.configure(&self.settings);
+        }
     }
 
     /// Lets everything look as the user has chosen. If somebody can see it, colours change from
@@ -1313,6 +1340,7 @@ impl App {
 
     /// Says goodbye and closes the window.
     fn quit(&mut self) -> Task<Message> {
+        self.close_house();
         if let Some(engine) = self.engine.take() {
             engine.quit();
         }
@@ -1323,6 +1351,7 @@ impl App {
     /// Quits because somebody else is waiting for the data. Nothing is written any more, and the
     /// lock is only given up at the very end.
     fn make_way(&mut self) -> Task<Message> {
+        self.close_house();
         if let Some(engine) = self.engine.take() {
             engine.quit();
         }
@@ -1360,6 +1389,9 @@ impl App {
     // --- News from the engine -------------------------------------------------
 
     fn hear(&mut self, event: Event) -> Task<Message> {
+        if let Some(house) = &self.plugins.house {
+            house.hear(&event);
+        }
         let event = match self.hear_voice(event) {
             Ok(task) => return task,
             Err(event) => event,
@@ -1525,6 +1557,7 @@ impl App {
         });
         let decisions = self.announce_decisions(&changed);
         self.note_entries(conversation, &added, &changed);
+        self.note_cards(&changed);
         let Some(chat) = self.chats.get_mut(&conversation) else {
             return decisions;
         };
@@ -1636,6 +1669,23 @@ impl App {
             Purpose::Correct(id) => chat.post(id).and_then(chat::Post::text) == Some(&text),
             _ => false,
         };
+        let is_command = purpose == Purpose::Say && self.give_command(conversation, &text);
+        let number = self.sent;
+        let check = match purpose {
+            Purpose::Correct(message) if !is_unchanged => {
+                self.check(conversation, &text, move |checked| {
+                    plugins::Action::CheckedEdit(conversation, message, checked)
+                })
+            }
+            Purpose::Correct(_) => None,
+            _ if is_command => None,
+            _ => self.check(conversation, &text, move |checked| {
+                plugins::Action::Checked(conversation, number, checked)
+            }),
+        };
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Task::none();
+        };
         if !is_correction {
             chat.draft.set("");
         }
@@ -1645,12 +1695,18 @@ impl App {
         let mut newest = None;
         match purpose {
             Purpose::Correct(_) if is_unchanged => {}
+            // They have to look at it first.
+            Purpose::Correct(_) if check.is_some() => {}
             Purpose::Correct(message) => self.send(Command::Edit(conversation, message, text)),
+            // A plugin does something about it.
+            Purpose::Say if is_command => {}
             Purpose::Say | Purpose::Answer(_) => {
                 self.sent += 1;
                 newest = chat.go_to_newest();
                 // Usually that means at once, but a large file may still have to be read.
                 chat.outgoing.push(files::Outgoing {
+                    number,
+                    is_checked: check.is_none(),
                     text,
                     reply_to: match purpose {
                         Purpose::Answer(message) => Some(message),
@@ -1662,7 +1718,8 @@ impl App {
             }
         }
         self.load(conversation, newest);
-        self.refocus()
+        let check = check.unwrap_or_else(Task::none);
+        Task::batch([check, self.refocus()])
     }
 
     // --- Text fields ----------------------------------------------------------
@@ -1694,6 +1751,8 @@ impl App {
     fn edited(&mut self, field: FieldName) -> Task<Message> {
         match field {
             FieldName::Composer => {
+                // Other commands fit to it now.
+                self.plugins.marked = 0;
                 let tells = self.settings.chat.typing_notices;
                 let now = time::Instant::now();
                 if let Some(chat) = self.current_mut() {
@@ -1763,6 +1822,7 @@ impl App {
                 }
             }
             FieldName::Search | FieldName::Inside => Task::none(),
+            FieldName::Line(number) => self.submit_line(number),
         }
     }
 
@@ -1887,6 +1947,7 @@ impl App {
                 let name = name.map_or_default(|role| role.name.clone());
                 self.dialog = Some(Dialog::name_role(group, Some(role), &name));
             }
+            Action::RemovePlugin(plugin) => self.dialog = Some(Dialog::RemovePlugin(plugin)),
             Action::Kind(chosen) => {
                 if let Some(Dialog::NewGroup { kind, .. }) = &mut self.dialog {
                     *kind = chosen;
@@ -1908,11 +1969,11 @@ impl App {
                 }
             }
             Action::Submit => return self.finish_dialog(),
-            Action::Close => {
-                if let Some(Dialog::MoveIn { .. }) = self.dialog.take() {
-                    self.stay();
-                }
-            }
+            Action::Close => match self.dialog.take() {
+                Some(Dialog::MoveIn { .. }) => self.stay(),
+                Some(Dialog::LetIn { request, .. }) => self.answer_program(&request, None),
+                _ => {}
+            },
         }
         self.refocus()
     }
@@ -1983,6 +2044,13 @@ impl App {
                     task = self.talk(Talk::GoToNewest);
                 }
             }
+            Some(Dialog::AddPlugin { candidate, grants }) => self.add_plugin(candidate, grants),
+            Some(Dialog::LetIn { request, grants }) => {
+                self.answer_program(&request, Some(grants));
+            }
+            Some(Dialog::RemovePlugin(plugin)) => {
+                task = self.handle_plugins(plugins::Action::Remove(plugin));
+            }
             Some(Dialog::Confirm(Question::RemoveEverything)) => return self.leave_for_good(),
             Some(Dialog::Confirm(question)) => task = self.go_ahead(question),
             // Something to show is chosen without a button at the end.
@@ -2047,7 +2115,15 @@ impl App {
         use preferences::Action;
 
         self.menu = None;
+        let action = match action {
+            Action::About(plugin) => {
+                self.plugins.unfolded = Some(plugin);
+                Action::Open(Page::Plugins)
+            }
+            other => other,
+        };
         match action {
+            Action::About(_) => {}
             Action::Open(page) => {
                 if page == Page::Voice {
                     self.send(Command::ListDevices);
@@ -2192,19 +2268,28 @@ impl App {
 fn batches(
     events: UnboundedReceiver<Event>,
     ears: Arc<voice::Ears>,
-) -> impl stream::Stream<Item = Vec<Event>> {
-    stream::unfold((events, ears), |(mut events, ears)| async move {
-        let mut batch = Vec::new();
-        loop {
-            if events.recv_many(&mut batch, 256).await == 0 {
-                return None;
+    house: Option<Arc<House>>,
+    me: PeerId,
+) -> impl stream::Stream<Item = (Vec<Event>, Vec<(OpId, String)>)> {
+    stream::unfold(
+        (events, ears, house),
+        move |(mut events, ears, house)| async move {
+            let mut batch = Vec::new();
+            loop {
+                if events.recv_many(&mut batch, 256).await == 0 {
+                    return None;
+                }
+                batch.retain(|event| !ears.hear(event));
+                if !batch.is_empty() {
+                    let altered = match &house {
+                        Some(house) => plugins::alter(house, &batch, me).await,
+                        None => Vec::new(),
+                    };
+                    return Some(((batch, altered), (events, ears, house)));
+                }
             }
-            batch.retain(|event| !ears.hear(event));
-            if !batch.is_empty() {
-                return Some((batch, (events, ears)));
-            }
-        }
-    })
+        },
+    )
 }
 
 /// Everybody who knocks, because they want to see the window or need the data.

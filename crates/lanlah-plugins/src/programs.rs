@@ -228,6 +228,9 @@ where
         lines,
         answers,
     };
+    // Its thread may still wait for the user, and ends with this. Whoever does not want to
+    // speak with it any more may just stop to wait for this function.
+    let _goodbye = Goodbye(number, orders.clone());
     if orders.send(Order::Visit(Visit::Meet(newcomer))).is_err() {
         return;
     }
@@ -262,8 +265,15 @@ where
         () = hears => {}
         () = says => {}
     }
-    // Its thread may still wait for the user, and ends with this.
-    drop(orders.send(Order::Visit(Visit::Leave(number))));
+}
+
+/// Says that a program is not here any more.
+struct Goodbye(u64, Sender<Order>);
+
+impl Drop for Goodbye {
+    fn drop(&mut self) {
+        drop(self.1.send(Order::Visit(Visit::Leave(self.0))));
+    }
 }
 
 /// Listens to a program, on a thread of its own, because its wishes can take a while.

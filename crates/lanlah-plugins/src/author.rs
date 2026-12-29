@@ -8,6 +8,7 @@ use std::path::Path;
 use lanlah_engine::Paths;
 use lanlah_engine::wire::identity::Identity;
 
+use crate::manifest::Manifest;
 use crate::package::write_whole;
 
 /// The key of the user for plugins. It is made when it is needed for the first time, and has
@@ -36,33 +37,49 @@ pub fn key(paths: &Paths) -> io::Result<Identity> {
 pub(crate) struct Stamp(u64);
 
 impl Stamp {
+    /// Looks at everything that ends up in the package of a plugin, and nowhere else. Whoever
+    /// writes one has a lot more in there.
     pub(crate) fn of(folder: &Path) -> Self {
-        fn walk(folder: &Path, depth: usize, hasher: &mut DefaultHasher) {
-            let Ok(entries) = fs::read_dir(folder) else {
-                return;
-            };
-            let mut entries: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-            entries.sort();
-            for path in entries {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                // Those do not end up in the package either.
-                if name.starts_with('.') {
-                    continue;
-                }
-                path.hash(hasher);
-                if let Ok(about) = path.metadata() {
-                    if about.is_dir() && depth > 0 {
-                        walk(&path, depth - 1, hasher);
-                    } else {
-                        about.len().hash(hasher);
-                        about.modified().ok().hash(hasher);
-                    }
-                }
+        let text = fs::read_to_string(folder.join("plugin.toml")).unwrap_or_default();
+        let build = Manifest::read(&text)
+            .ok()
+            .and_then(|manifest| manifest.build);
+        let code = build.map_or_else(|| "plugin.wasm".to_owned(), |build| build.code);
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        if let Ok(about) = folder.join(code).metadata() {
+            about.len().hash(&mut hasher);
+            about.modified().ok().hash(&mut hasher);
+        }
+        for inside in ["looks", "sounds", "languages"] {
+            walk(&folder.join(inside), 4, &mut hasher);
+        }
+        Self(hasher.finish())
+    }
+}
+
+/// Looks at everything in a folder, whose names and times matter.
+fn walk(folder: &Path, depth: usize, hasher: &mut DefaultHasher) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // Those do not end up in the package either.
+        if name.starts_with('.') {
+            continue;
+        }
+        path.hash(hasher);
+        if let Ok(about) = path.metadata() {
+            if about.is_dir() && depth > 0 {
+                walk(&path, depth - 1, hasher);
+            } else {
+                about.len().hash(hasher);
+                about.modified().ok().hash(hasher);
             }
         }
-        let mut hasher = DefaultHasher::new();
-        walk(folder, 4, &mut hasher);
-        Self(hasher.finish())
     }
 }
 
@@ -88,7 +105,7 @@ mod tests {
         fs::write(folder.path().join("plugin.toml"), "a").unwrap();
         let before = Stamp::of(folder.path());
         assert_eq!(Stamp::of(folder.path()), before);
-        fs::write(folder.path().join(".git"), "x").unwrap();
+        fs::write(folder.path().join("notes.txt"), "x").unwrap();
         assert_eq!(Stamp::of(folder.path()), before);
         fs::create_dir(folder.path().join("looks")).unwrap();
         fs::write(folder.path().join("looks/sea.toml"), "x").unwrap();
