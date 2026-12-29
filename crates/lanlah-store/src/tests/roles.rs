@@ -125,6 +125,8 @@ fn admins_look_after_a_group_but_not_after_its_owner() {
     assert!(carol.charter(chat).is_above(bob.id(), carol.id()));
 
     let noise = carol.say(chat, "noise");
+    // Without this, both would be written in the same moment, and either could come first.
+    alice.pull(&carol, chat);
     let news = alice.say(chat, "important");
     bob.pull(&carol, chat);
     bob.pull(&alice, chat);
