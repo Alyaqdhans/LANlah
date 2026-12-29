@@ -15,6 +15,7 @@ The final release: polished from the first screen to the last.
 - Files you can download and screens you can watch are hard to miss now
 - Leaving a call has a red button of its own, so nobody takes it for a switch anymore
 - The dot that shows a message on its way waits a moment and takes its time, so you can see it
+- When several people changed the rights in a group at the same moment, two members could end up seeing different rights. That can't happen anymore
 
 ## 0.9.0 (2026-12-30)
 

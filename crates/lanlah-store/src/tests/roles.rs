@@ -1286,3 +1286,49 @@ fn a_long_history_is_read_quickly() {
     println!("written in {written:?}, read in {read:?}");
     assert!(read < Duration::from_secs(2), "{read:?}");
 }
+
+/// Something that was found by chance on 30 December 2026. An admin loses their power several times
+/// while they still use it. Whoever had heard of it bit by bit came to another result than those
+/// who heard everything at once.
+#[test]
+fn what_was_in_doubt_once_is_not_forgotten() {
+    use Deed::{Remove, Say};
+    use OrderPlan::{Allow, Give, Hold};
+    use Step::{Gather, Meet};
+
+    let one = |who, plan| Step::Do(who, Deed::Order(vec![plan]), Manner::Honest);
+    let honest = |who, deed| Step::Do(who, deed, Manner::Honest);
+    let steps = [
+        one(1, Give(3, 3)),
+        one(0, Give(1, 2)),
+        honest(3, Say),
+        Gather(4),
+        one(0, Hold(1, 0)),
+        one(0, Give(1, 1)),
+        Gather(4),
+        honest(1, Remove(3)),
+        one(1, Allow(2, Right::DeleteOthers, false)),
+        one(0, Give(1, 3)),
+        honest(3, Say),
+        Gather(2),
+        one(0, Give(1, 1)),
+        Gather(4),
+        one(1, Give(4, 3)),
+        one(1, Give(0, 3)),
+        one(0, Give(1, 2)),
+        honest(3, Say),
+        one(0, Give(1, 1)),
+        Gather(4),
+        one(1, Allow(2, Right::Write, false)),
+        honest(1, Deed::Delete(8)),
+        one(0, Give(1, 3)),
+        honest(3, Say),
+        Meet(0, 4),
+        one(0, Give(1, 1)),
+        Gather(4),
+    ];
+    // Whether it went wrong depended on who has which identity.
+    for seed in 0..12 {
+        agree(&ranks(), &steps, [seed, seed + 100, seed + 200]).unwrap();
+    }
+}
