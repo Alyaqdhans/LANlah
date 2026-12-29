@@ -64,10 +64,6 @@ pub fn unregister() -> std::io::Result<()> {
 /// # Errors
 ///
 /// Fails when the system does not allow it.
-#[cfg_attr(
-    not(windows),
-    expect(clippy::unnecessary_wraps, reason = "it can fail on Windows")
-)]
 pub fn forget_crashes() -> std::io::Result<()> {
     #[cfg(windows)]
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
