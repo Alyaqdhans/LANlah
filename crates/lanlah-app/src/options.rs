@@ -327,10 +327,11 @@ mod tests {
             Request::parse(bad).unwrap_err();
         }
         // Desktops start it with the file that was opened.
-        let Ok(Request::Run(options)) = Request::parse(["C:/x/dice.LANLAH"]) else {
+        let file = std::path::absolute("dice.LANLAH").unwrap();
+        let Ok(Request::Run(options)) = Request::parse([file.as_os_str()]) else {
             panic!("this is a plugin");
         };
-        assert_eq!(options.file, Some("C:/x/dice.LANLAH".into()));
+        assert_eq!(options.file, Some(file));
     }
 
     #[test]
