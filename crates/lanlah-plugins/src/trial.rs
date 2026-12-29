@@ -251,6 +251,8 @@ impl Stage {
                 News::Residents(all) => {
                     let resident = all.into_iter().next();
                     if let Some(Mood::Broken(why)) = resident.as_ref().map(|one| &one.mood) {
+                        // A crash says that itself.
+                        let why = why.strip_prefix("it has stopped: ").unwrap_or(why);
                         self.fault(format!("it has stopped: {why}"));
                     }
                     self.resident = resident;
@@ -692,7 +694,7 @@ impl Stage {
         trial.log = lines
             .map(|line| match line.level {
                 LogLevel::Info => line.text,
-                level => format!("{level:?}: {}", line.text).to_lowercase(),
+                level => format!("{}: {}", format!("{level:?}").to_lowercase(), line.text),
             })
             .collect();
         for need in self.trial.undeclared.clone() {

@@ -14,6 +14,9 @@ const INTERFACE: [(&str, &str); 3] = [
 /// What a plugin offers at first.
 const WORLD: &str = include_str!("../../../plugins/starters/world.wit");
 const README: &str = include_str!("../../../plugins/starters/README.md");
+/// What others may do with it. The public list wants to know that from everybody.
+const MIT: &str = include_str!("../../../plugins/starters/MIT.txt");
+const CC0: &str = include_str!("../../../plugins/starters/CC0-1.0.txt");
 
 /// How a plugin can be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +82,14 @@ impl Kind {
         }
     }
 
+    /// The licence that stands in its `plugin.toml`.
+    const fn licence(self) -> &'static str {
+        match self {
+            Self::Rust | Self::JavaScript | Self::Python | Self::Go => MIT,
+            Self::Look => CC0,
+        }
+    }
+
     /// Whether it needs the interface next to it. Rust gets it with its kit.
     const fn needs_interface(self) -> bool {
         matches!(self, Self::JavaScript | Self::Python | Self::Go)
@@ -99,7 +110,7 @@ impl Kind {
             Self::Go => {
                 "You need [Go](https://go.dev) 1.27 or newer, and \
                  [componentize-go](https://github.com/bytecodealliance/componentize-go/releases) \
-                 0.5 in your PATH."
+                 0.5 in your PATH. On Linux and macOS, `chmod +x componentize-go` lets it run."
             }
             Self::Look => "You need nothing but LANlah.",
         }
@@ -180,6 +191,7 @@ pub fn create(kind: Kind, folder: &Path) -> io::Result<Vec<PathBuf>> {
         .replace("{tools}", kind.tools())
         .replace("{files}", kind.about_files());
     files.push(("README.md".to_owned(), readme));
+    files.push(("LICENSE".to_owned(), kind.licence().to_owned()));
     if kind.needs_interface() {
         files.push(("wit/world.wit".to_owned(), WORLD.to_owned()));
         files.extend(
@@ -233,6 +245,9 @@ mod tests {
                 );
                 assert!(!text.contains('\u{2014}'), "{}", path.display());
             }
+            let licence = fs::read_to_string(folder.join("LICENSE")).unwrap();
+            let name = manifest.license.split('-').next().unwrap();
+            assert!(licence.contains(name), "{licence}");
             // Nobody loses what they have written.
             create(kind, &folder).unwrap_err();
         }

@@ -35,7 +35,7 @@ Then open **Settings → Plugins → Follow a folder** in LANlah and choose the 
 | Language | What you need | Size | Ready after |
 |---|---|---|---|
 | `rust` | [Rust](https://rustup.rs) and `rustup target add wasm32-wasip2` | 34 KB | 0.06 s |
-| `go` | [Go](https://go.dev) 1.27 and [componentize-go](https://github.com/bytecodealliance/componentize-go/releases) | 0.8 MB | 0.5 s |
+| `go` | [Go](https://go.dev) 1.27 and [componentize-go](https://github.com/bytecodealliance/componentize-go/releases), with `chmod +x` on Linux and macOS | 0.8 MB | 0.5 s |
 | `javascript` | [Node.js](https://nodejs.org) 22, also for TypeScript | 4.2 MB | 2.7 s |
 | `python` | [Python](https://www.python.org) 3.10 and `pip install -r requirements.txt` | 5.9 MB | 2.3 s |
 | `look` | Nothing. For colours, fonts, sounds and languages | 2 KB | at once |
@@ -409,7 +409,7 @@ If something is wrong, it says so and ends with an error, so this also works on 
 
 **With everybody,** there is [a public list](https://github.com/Alyaqdhans/LANlah-plugins). LANlah shows it in **Settings → Plugins → Find more**, and it is [on the website](https://alyaqdhans.github.io/LANlah/plugins/) as well:
 
-1. Put the source into a public repository on GitHub, GitLab or Codeberg, together with a licence.
+1. Put the source into a public repository on GitHub, GitLab or Codeberg, together with a file such as `LICENSE`. `lanlah plugin new` brings one, you only write your name into it.
 2. Run `lanlah plugin try .` once more.
 3. [Fill in the form](https://github.com/Alyaqdhans/LANlah-plugins/issues/new?template=add.yml). All it needs is the address of the source.
 

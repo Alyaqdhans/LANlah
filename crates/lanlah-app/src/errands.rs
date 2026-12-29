@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::fs::{DirEntry, read_dir};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -152,9 +153,24 @@ fn attempt(
         say(&serde_json::to_string_pretty(&trial)?);
     } else {
         say(&report(&trial));
+        if what.is_dir() && !has_licence(what) {
+            say("missing  a file with the licence, such as LICENSE. The public list wants one");
+        }
     }
     ensure!(trial.is_fine(), "not everything works");
     Ok(())
+}
+
+/// Whether there is a file with the licence, next to the plugin or at the top of its repository.
+fn has_licence(folder: &Path) -> bool {
+    let is_licence = |entry: std::io::Result<DirEntry>| {
+        let name = entry.map(|entry| entry.file_name().to_string_lossy().to_uppercase());
+        name.is_ok_and(|name| name.starts_with("LICEN") || name.starts_with("COPYING"))
+    };
+    let is_in = |place: &Path| read_dir(place).is_ok_and(|mut files| files.any(is_licence));
+    let whole = std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned());
+    let top = whole.ancestors().find(|place| place.join(".git").exists());
+    is_in(&whole) || top.is_some_and(is_in)
 }
 
 /// What there is to know about a trial, for whoever has made the plugin.
@@ -296,4 +312,27 @@ fn describe(package: &Package) -> String {
         let _ = write!(text, "\ncontains {name}, {size} bytes");
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_licence_is_next_to_the_plugin_or_at_the_top() {
+        let place = tempfile::tempdir().unwrap();
+        let plugin = place.path().join("plugins/dice");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::create_dir(place.path().join(".git")).unwrap();
+        // Somewhere in between, it could belong to something else.
+        std::fs::write(place.path().join("plugins/LICENSE"), "").unwrap();
+        assert!(!has_licence(&plugin));
+        for name in ["Copying.txt", "LICENCE", "license.md"] {
+            for folder in [place.path(), &plugin] {
+                std::fs::write(folder.join(name), "").unwrap();
+                assert!(has_licence(&plugin), "{name}");
+                std::fs::remove_file(folder.join(name)).unwrap();
+            }
+        }
+    }
 }

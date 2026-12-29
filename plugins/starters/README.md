@@ -24,6 +24,7 @@ Open Settings, Plugins, Follow a folder in LANlah and choose this one. The plugi
 
 ## Where to go from here
 
+- Put your name into `plugin.toml` and `LICENSE`. Any other free licence is fine as well.
 - `plugin.toml` says what the plugin adds to LANlah and what it needs. Whatever stands there and is not in the code, or the other way round, is what `lanlah plugin try` tells you.
 {files}
 - [Everything that a plugin can do](https://alyaqdhans.github.io/LANlah/make/your-first-plugin/), and [how others find it](https://alyaqdhans.github.io/LANlah/make/share-it/).
