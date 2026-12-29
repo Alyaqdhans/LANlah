@@ -250,10 +250,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<State>().is_held {
-            mouse::Interaction::Grabbing
-        } else if cursor.is_over(layout.bounds()) {
-            mouse::Interaction::Grab
+        // Windows shows a hand that grabs something as arrows in all four directions.
+        if tree.state.downcast_ref::<State>().is_held || cursor.is_over(layout.bounds()) {
+            mouse::Interaction::ResizingHorizontally
         } else {
             mouse::Interaction::None
         }

@@ -3,6 +3,7 @@
 //! Views only read the [`App`] and describe what the user did with a
 //! [`Message`]. [`App::update`] is the single place where anything happens.
 
+pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
@@ -267,6 +268,8 @@ pub(crate) enum Message {
     Released(u64, Option<Version>),
     /// It is time to ask the project once more, unless somebody has done that already.
     AskForRelease(u64),
+    /// Newer versions, and what is new in all of them.
+    News(news::Action),
     Window(window::Id, WindowEvent),
     /// Somebody has started LANlah once more to see its window.
     Knocked(Knock),
@@ -559,7 +562,7 @@ impl App {
         });
         let chats = ready.conversations.into_iter().map(Chat::new);
         let people = ready.people.into_iter();
-        let news = news::State::new(desktop::told_version(&paths));
+        let news = news::State::new(desktop::told_version(&paths), desktop::is_updated(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
         let fade = Fade::at(colors(&settings, &worn, None));
@@ -842,6 +845,7 @@ impl App {
             }
             Message::Released(round, version) => self.hear_release(round, version),
             Message::AskForRelease(round) => self.ask_again(round),
+            Message::News(action) => self.handle_news(action),
             Message::Window(id, event) => {
                 let dyed = match event {
                     WindowEvent::Opened(_) => {
@@ -1088,6 +1092,7 @@ impl App {
                     self.handle_files(files::Action::Paste(open, Arc::new(picture)))
                 }
                 crate::remote::Order::List(file) => self.imagine_market(&file),
+                crate::remote::Order::Release(file) => self.imagine_release(&file),
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
@@ -1289,7 +1294,7 @@ impl App {
                 } else {
                     self.refocus()
                 };
-                Task::batch([density, focus])
+                Task::batch([density, focus, self.tell_update()])
             }
             WindowEvent::Resized(size) => {
                 self.full_size = size * self.scale();
@@ -2118,6 +2123,7 @@ impl App {
             // Something to show is chosen without a button at the end.
             Some(
                 Dialog::Show { .. }
+                | Dialog::Changes
                 | Dialog::Propose { .. }
                 | Dialog::TakeAlong { .. }
                 | Dialog::MoveIn { .. },
