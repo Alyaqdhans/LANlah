@@ -322,10 +322,18 @@ fn write_counted(file: &mut String, known: &Tongue) -> fmt::Result {
 mod tests {
     use lanlah_engine::settings::Clock;
 
+    use std::sync::{Mutex, MutexGuard};
+
     use super::*;
 
     fn read(text: &str) -> Tongue {
         Tongue::read(text.as_bytes()).unwrap()
+    }
+
+    /// Everybody speaks the language that was learned last, so only one test at a time does.
+    fn alone() -> MutexGuard<'static, ()> {
+        static SPEAKING: Mutex<()> = Mutex::new(());
+        SPEAKING.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A language in which everything stands between brackets.
@@ -345,6 +353,7 @@ mod tests {
 
     #[test]
     fn everything_can_be_translated() {
+        let _alone = alone();
         let empty = read(&template(&Tongue::new("fr")));
         assert_eq!(empty.phrases.len(), Phrase::ALL.len());
         let (english, gaps) = Translation::new(&empty);
@@ -398,6 +407,7 @@ mod tests {
 
     #[test]
     fn what_does_not_fit_stays_english() {
+        let _alone = alone();
         let mut tongue = brackets("ur");
         // The name of somebody would be missing in the first one, and nobody knows a {d}.
         let added = Phrase::Added.get(Lang::En).replace("{a}", "");
@@ -418,6 +428,7 @@ mod tests {
 
     #[test]
     fn every_language_counts_in_its_own_way() {
+        let _alone = alone();
         for (code, expected) in [
             ("ru", ["many", "one", "few", "many", "many", "one", "few"]),
             ("ar", ["zero", "one", "two", "many", "many", "many", "many"]),
@@ -455,6 +466,7 @@ mod tests {
 
     #[test]
     fn dates_look_like_they_do_there() {
+        let _alone = alone();
         let mut tongue = brackets("en-US");
         tongue.day = Some("{weekday}, {month} {day}".to_owned());
         tongue.date = Some("{month} {day}, {year}".to_owned());
