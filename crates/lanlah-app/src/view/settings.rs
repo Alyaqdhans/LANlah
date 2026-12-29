@@ -99,7 +99,8 @@ fn navigation(app: &App, current: Page, socket: Socket) -> Element<'_, Message> 
         let is_current = page == current && !is_small;
         let label = Line::new(ui.say(page.title())).font(DISPLAY);
         let (label, height) = if is_current {
-            (label.size(size::LARGE + 4.0), 66.0)
+            // Not every language has a short word for everything.
+            (label.size(size::LARGE + 4.0).at_least(size::TITLE), 66.0)
         } else {
             (label.size(size::TITLE - 1.0), 46.0)
         };

@@ -10,7 +10,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Plugin for LANlah</string>
+			<string>LANlah plugin</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -64,9 +64,9 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright (c) 2026 Alyaqdhans</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LANlah finds people on your networks and talks to them directly.</string>
+	<string>LANlah finds the people on your network and connects to them directly.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Others hear you when you join a voice or call somebody.</string>
+	<string>LANlah uses the microphone in calls, so that others can hear you.</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 	<key>UTExportedTypeDeclarations</key>
@@ -77,7 +77,7 @@
 				<string>public.data</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Plugin for LANlah</string>
+			<string>LANlah plugin</string>
 			<key>UTTypeIconFile</key>
 			<string>lanlah</string>
 			<key>UTTypeIdentifier</key>

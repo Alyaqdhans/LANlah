@@ -23,7 +23,7 @@
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <MajorUpgrade Schedule="afterInstallInitialize"
-                  DowngradeErrorMessage="A newer version of LANlah is installed already.&#13;&#10;توجد نسخة أحدث من LANlah على هذا الجهاز." />
+                  DowngradeErrorMessage="A newer version of LANlah is already installed.&#13;&#10;توجد نسخة أحدث من LANlah على هذا الجهاز." />
 
     <!-- Windows tells packages that it is version 6.3, so the number of its build has to do. -->
     <Property Id="BUILD">
@@ -37,7 +37,7 @@
       <RegistrySearch Id="SetupForOne" Root="HKCU" Key="$(var.Setup)" Name="DisplayVersion" Type="raw" />
       <RegistrySearch Id="SetupForAll" Root="HKLM" Key="$(var.Setup)" Name="DisplayVersion" Type="raw" Win64="yes" />
     </Property>
-    <Condition Message="LANlah was installed with its setup. Update it with the setup, or uninstall it first. Your messages stay.&#13;&#10;ثُبّت LANlah ببرنامج الإعداد. حدّثه ببرنامج الإعداد، أو أزله أولًا. ستبقى رسائلك.">Installed OR NOT SETUP</Condition>
+    <Condition Message="LANlah was installed with its setup program. Use the new setup to update it, or uninstall LANlah first. Your messages stay either way.&#13;&#10;سبق تثبيت LANlah ببرنامج الإعداد. استخدم برنامج الإعداد الجديد لتحديثه، أو أزله أولًا. وفي الحالتين تبقى رسائلك.">Installed OR NOT SETUP</Condition>
 
     <Icon Id="lanlah.ico" SourceFile="..\..\assets\icon\lanlah.ico" />
     <Property Id="ARPPRODUCTICON" Value="lanlah.ico" />
@@ -55,7 +55,7 @@
                                       Scope="any" IgnoreFailure="yes" />
             </File>
             <!-- Files with plugins, and links that begin with lanlah:, open LANlah. -->
-            <ProgId Id="LANlah.Plugin" Description="Plugin for LANlah" Icon="Program" IconIndex="0">
+            <ProgId Id="LANlah.Plugin" Description="LANlah plugin" Icon="Program" IconIndex="0">
               <Extension Id="lanlah">
                 <Verb Id="open" Command="Open" TargetFile="Program" Argument="&quot;%1&quot;" />
               </Extension>

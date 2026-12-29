@@ -205,7 +205,7 @@ impl Question {
             Self::RemoveFiles => (
                 Phrase::RemoveFilesTitle,
                 Phrase::RemoveFilesText,
-                Phrase::Remove,
+                Phrase::Delete,
             ),
             Self::RemoveEverything => (
                 Phrase::RemoveAllTitle,

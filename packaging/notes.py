@@ -17,7 +17,7 @@ DOWNLOADS = """
 | Linux, x86-64 | [AppImage]({base}/LANlah-{v}-linux-x86_64.AppImage), [Debian and Ubuntu]({base}/lanlah_{v}_amd64.deb), [Fedora, RHEL and openSUSE]({base}/lanlah-{v}-1.x86_64.rpm) or [archive]({base}/LANlah-{v}-linux-x86_64.tar.gz) |
 | Linux, ARM | [AppImage]({base}/LANlah-{v}-linux-aarch64.AppImage), [Debian and Ubuntu]({base}/lanlah_{v}_arm64.deb), [Fedora, RHEL and openSUSE]({base}/lanlah-{v}-1.aarch64.rpm) or [archive]({base}/LANlah-{v}-linux-aarch64.tar.gz) |
 
-The files are not signed with a paid certificate, so Windows and macOS ask before they open them for the first time. [How to install LANlah]({home}#install) says what to click. `gh attestation verify <file> --repo Alyaqdhans/LANlah` proves that a file was built from this code.
+LANlah isn't signed with a paid certificate, so Windows and macOS warn you the first time you open it. [How to install LANlah]({home}#install) shows what to click. To check that a file was really built from this code, run `gh attestation verify <file> --repo Alyaqdhans/LANlah`.
 """
 HOME = "https://github.com/Alyaqdhans/LANlah"
 

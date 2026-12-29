@@ -1062,6 +1062,20 @@ impl App {
                 }
                 crate::remote::Order::Notice(what) => self.answer_latest(&what),
                 crate::remote::Order::Shot(path) => self.handle(Message::TakePicture(id, path)),
+                crate::remote::Order::Open(name) => {
+                    // Only what it is called. The rest is nobody's business.
+                    let name_of = |what: String| {
+                        let end = what.find(|c: char| !c.is_alphanumeric());
+                        what[..end.unwrap_or(what.len())].to_owned()
+                    };
+                    let menu = self.menu.as_ref().map(|(menu, _)| format!("{menu:?}"));
+                    let dialog = self.dialog.as_ref().map(|dialog| format!("{dialog:?}"));
+                    let open: Vec<_> = menu.into_iter().chain(dialog).map(name_of).collect();
+                    if !open.contains(&name) {
+                        tracing::error!(name, ?open, "that is not open");
+                    }
+                    Task::none()
+                }
                 crate::remote::Order::Resize(size) => window::resize(id, size),
                 crate::remote::Order::Paste(path) => {
                     let picture = lanlah_engine::pictures::unpack(&path);

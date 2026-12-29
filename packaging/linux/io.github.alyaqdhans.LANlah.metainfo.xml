@@ -2,18 +2,18 @@
 <component type="desktop-application">
   <id>io.github.alyaqdhans.LANlah</id>
   <name>LANlah</name>
-  <summary>Talk, chat and show your screen on your own network</summary>
-  <summary xml:lang="ar">تحدث ودردش واعرض شاشتك على شبكتك</summary>
+  <summary>Voice calls, screen sharing, files and chat on your own network</summary>
+  <summary xml:lang="ar">مكالمات صوتية ومشاركة شاشة وملفات ودردشة على شبكتك</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.alyaqdhans">
     <name>Alyaqdhans</name>
   </developer>
   <description>
-    <p>LANlah connects people on the same network directly, without a server and without an account. It also works over virtual networks such as Radmin VPN, Tailscale and ZeroTier.</p>
-    <p xml:lang="ar">يصل LANlah بين من على الشبكة نفسها مباشرة، دون خادم ودون حساب. ويعمل أيضًا على الشبكات الافتراضية مثل Radmin VPN وTailscale وZeroTier.</p>
-    <p>Every group has a voice to join and leave, and everybody in it can show a screen or a window to the others. Voices stay clear no matter what else uses the network.</p>
-    <p xml:lang="ar">لكل مجموعة محادثة صوتية ينضم إليها من يشاء، ويمكن لكل من فيها أن يعرض شاشته أو نافذة على الآخرين. ويبقى الصوت واضحًا مهما ازدحمت الشبكة.</p>
+    <p>LANlah connects the people on your network directly, with no server and no account. It also works over virtual networks such as Radmin VPN, Tailscale, NetBird and ZeroTier.</p>
+    <p xml:lang="ar">يصلك LANlah بالموجودين على شبكتك مباشرة، بلا خادم وبلا حساب. ويعمل أيضًا على الشبكات الافتراضية مثل Radmin VPN وTailscale وNetBird وZeroTier.</p>
+    <p>Every group has a voice chat that you can join and leave whenever you like, and everyone in it can share their screen or a window. Voices stay clear no matter what else is using the network.</p>
+    <p xml:lang="ar">لكل مجموعة محادثة صوتية تدخلها وتخرج منها متى شئت، ويستطيع كل من فيها أن يشارك شاشته أو نافذة منها. ويبقى الصوت واضحًا مهما ازدحمت الشبكة.</p>
   </description>
   <launchable type="desktop-id">lanlah.desktop</launchable>
   <provides>

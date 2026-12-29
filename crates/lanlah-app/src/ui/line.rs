@@ -19,6 +19,8 @@ pub(crate) struct Line {
     content: String,
     font: Font,
     text_size: f32,
+    /// How small the text may become before something is left out.
+    least_size: f32,
     /// The height, relative to the size of the text.
     leading: f32,
     color: Option<Color>,
@@ -35,6 +37,7 @@ impl Line {
             content: content.into(),
             font: SANS,
             text_size: size::BODY,
+            least_size: f32::INFINITY,
             leading: 1.4,
             color: None,
             align: Horizontal::Left,
@@ -62,6 +65,12 @@ impl Line {
         self
     }
 
+    /// Lets the text become smaller, down to this size, before something is left out.
+    pub(crate) fn at_least(mut self, least_size: f32) -> Self {
+        self.least_size = least_size;
+        self
+    }
+
     /// Changes the height, relative to the size of the text.
     pub(super) fn leading(mut self, leading: f32) -> Self {
         self.leading = leading;
@@ -81,11 +90,12 @@ impl Line {
         self
     }
 
-    fn shape(&self, content: &str) -> Paragraph {
+    fn shape(&self, content: &str, text_size: f32) -> Paragraph {
         Paragraph::with_text(Text {
-            content,
+            // A line break would hide everything after it.
+            content: &content.replace('\n', " "),
             bounds: Size::INFINITE,
-            size: Pixels(self.text_size),
+            size: Pixels(text_size),
             line_height: LineHeight::Relative(self.leading),
             font: self.font,
             align_x: Alignment::Default,
@@ -95,9 +105,23 @@ impl Line {
         })
     }
 
+    /// The text in less than the `wanted` width.
+    fn squeeze(&self, width: f32, wanted: f32) -> Paragraph {
+        // Smaller letters are not narrower to the same extent, but almost.
+        let smaller = self.text_size * width / wanted * 0.99;
+        let text_size = smaller.max(self.least_size).min(self.text_size);
+        if text_size < self.text_size {
+            let all = self.shape(&self.content, text_size);
+            if all.min_width() <= width {
+                return all;
+            }
+        }
+        self.shorten(width, text_size)
+    }
+
     /// The longest beginning of the text that fits together with an ellipsis, and the end if
     /// that has to be shown as well.
-    fn shorten(&self, width: f32) -> Paragraph {
+    fn shorten(&self, width: f32, text_size: f32) -> Paragraph {
         let ends: Vec<usize> = self
             .content
             .grapheme_indices(true)
@@ -112,11 +136,11 @@ impl Line {
         let tail = ends.len() - tail;
         let end = ends.get(tail).map_or("", |start| &self.content[*start..]);
         let (mut fits, mut too_long) = (0, tail);
-        let mut best = self.shape("…");
+        let mut best = self.shape("…", text_size);
         while fits + 1 < too_long {
             let middle = usize::midpoint(fits, too_long);
             let beginning = self.content[..ends[middle]].trim_end();
-            let candidate = self.shape(&format!("{beginning}…{end}"));
+            let candidate = self.shape(&format!("{beginning}…{end}"), text_size);
             if candidate.min_width() <= width {
                 fits = middle;
                 best = candidate;
@@ -136,7 +160,7 @@ pub(super) struct State {
     look: Option<(Font, f32, u32)>,
     coverage: Coverage,
     full: Paragraph,
-    /// The shortened text and the width it was shortened to.
+    /// The smaller or shortened text, and the width it was made for.
     short: Option<(f32, Paragraph)>,
 }
 
@@ -149,8 +173,7 @@ impl State {
     pub(super) fn arrange(&mut self, line: &Line, available: f32) -> Size {
         let look = Some((line.font, line.text_size, fonts::edition()));
         if self.look != look || self.content != line.content {
-            // A line break would hide everything after it.
-            self.full = line.shape(&line.content.replace('\n', " "));
+            self.full = line.shape(&line.content, line.text_size);
             self.coverage = Coverage::of(self.full.buffer());
             self.content.clone_from(&line.content);
             self.look = look;
@@ -163,7 +186,8 @@ impl State {
             .as_ref()
             .is_none_or(|(width, _)| (width - available).abs() > 0.5)
         {
-            self.short = Some((available, line.shorten(available)));
+            let squeezed = line.squeeze(available, self.full.min_width());
+            self.short = Some((available, squeezed));
         }
         self.shown().min_bounds()
     }
@@ -259,6 +283,13 @@ mod tests {
             assert!(text.starts_with(start) && start.len() > 8, "{part}");
             assert!(width <= room, "{part}: {width} of {room}");
             assert_eq!(shown(&line, room * 2.0).0, text);
+            // Whatever may become smaller does that first, and is only cut below its limit.
+            let line = Line::new(text).at_least(size::BODY * 0.6);
+            let (all, width) = shown(&line, room);
+            assert_eq!(all, text);
+            assert!(width <= room && width > room * 0.9, "{width} of {room}");
+            let (part, width) = shown(&line, room / 2.0);
+            assert!(part.ends_with('…') && width <= room / 2.0, "{part}");
         }
         // The end of a name says what it is.
         let line = Line::new("holiday in the mountains.jpeg").middle();

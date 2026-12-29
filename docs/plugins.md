@@ -449,7 +449,7 @@ Every plugin runs in [Wasmtime](https://wasmtime.dev), in its own thread. If it 
 
 ## API for other programs
 
-Other programs on the same computer can use the same calls as plugins: scripts, bots, or a macro keypad. The user turns this on in **Settings → Plugins → Let programs on this computer ask**, and has to approve every program once.
+Other programs on the same computer can use the same calls as plugins: scripts, bots, or a macro keypad. The user turns this on in **Settings → Plugins → Allow other programs to use LANlah**, and has to approve every program once.
 
 The easiest way is the command line, which you can start from any language:
 

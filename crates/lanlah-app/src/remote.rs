@@ -21,6 +21,7 @@
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
+//! open NAME         complain unless this menu or dialog is open, for instance Votes
 //! weather           pretend that the connections to others are better and worse ones
 //! list FILE         pretend that this is the list of plugins that others have shared
 //! away PERCENT      pretend that the open conversation has caught up that far
@@ -147,6 +148,8 @@ impl Pretence {
 #[derive(Clone, Debug)]
 pub(crate) enum Order {
     Shot(PathBuf),
+    /// The menu or dialog that has to be open by now.
+    Open(String),
     Weather,
     /// The list of plugins.
     List(PathBuf),
@@ -401,6 +404,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
                 Step::Wait(Duration::from_millis(150)),
             ]
         }
+        "open" => vec![Step::Order(Order::Open(rest.to_owned()))],
         "paste" => vec![Step::Order(Order::Paste(rest.into()))],
         "weather" => vec![Step::Order(Order::Weather)],
         "list" => vec![Step::Order(Order::List(rest.into()))],

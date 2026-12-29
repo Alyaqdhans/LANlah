@@ -651,8 +651,8 @@ Files pay very little for this. In the third situation they arrive at 67 Mbit/s 
 | **Notifications** | What you're notified about, how much is shown, sounds |
 | **Files** | What downloads by itself, space for small and for large files, what counts as large, the download folder, speed limits, whether details start open |
 | **Voice** | Microphone, speakers, volumes, a test, when you're heard and how loud you have to be, echo, noise, automatic volume, quality, bitrate, packet length, buffer |
-| **Showing** | Text or movement, resolution, frame rate, bitrate, pointer, sound and its bitrate, whether windows stay on top, whether streams you can't see are paused |
-| **Keys** | Global hotkeys, and a list of all other shortcuts |
+| **Screen sharing** | Text or movement, resolution, frame rate, bitrate, pointer, sound and its bitrate, whether windows stay on top, whether streams you can't see are paused |
+| **Shortcuts** | Global hotkeys, and a list of all other shortcuts |
 | **Graphics** | The graphics card, the graphics interface, vertical sync |
 | **Network** | Visibility, which networks to use, addresses, ports, whether to go by the clocks of the others |
 | **Storage** | How much space messages and files take, how long messages are kept, the same for every single chat, and the folder with all your data |
@@ -679,7 +679,7 @@ lanlah --version             Print the version
 lanlah --help                Print everything there is
 ```
 
-And these talk to the LANlah that is already running, once you've turned on **Settings → Plugins → Let programs on this computer ask**:
+And these talk to the LANlah that is already running, once you've turned on **Settings → Plugins → Allow other programs to use LANlah**:
 
 ```
 lanlah who                                  Who is online
