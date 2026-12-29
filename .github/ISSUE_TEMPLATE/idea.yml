@@ -6,7 +6,7 @@ body:
     id: why
     attributes:
       label: What are you trying to do?
-      description: Tell us about the situation, not only about the button you miss. English and Arabic are both fine.
+      description: Describe the situation, not only the button you're missing. You can write in English or Arabic.
     validations:
       required: true
   - type: textarea
@@ -16,4 +16,4 @@ body:
   - type: textarea
     id: now
     attributes:
-      label: How do you get by today?
+      label: What do you do instead right now?
