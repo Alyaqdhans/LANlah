@@ -226,8 +226,10 @@ impl Desktop {
 /// A window on such a desktop.
 struct Stage {
     connection: Connection,
-    hands: Option<Sender<Hand>>,
+    hands: Sender<Hand>,
     said: Receiver<Said>,
+    /// Whether the desktop can go.
+    is_over: Arc<AtomicBool>,
     desktop: Option<JoinHandle<()>>,
 }
 
@@ -255,6 +257,8 @@ impl Stage {
         let (here, there) = UnixStream::pair().unwrap();
         let (tell, said) = mpsc::channel();
         let (hands, orders) = mpsc::channel::<Hand>();
+        let is_over = Arc::new(AtomicBool::new(false));
+        let closes = Arc::clone(&is_over);
         let desktop = thread::spawn(move || {
             let mut display = Display::<Desktop>::new().unwrap();
             let mut handle = display.handle();
@@ -270,23 +274,20 @@ impl Stage {
                 list,
                 waiting: Vec::new(),
             };
-            loop {
+            while !closes.load(Ordering::Relaxed) {
                 display.dispatch_clients(&mut desktop).unwrap();
+                // Nobody can carry anything over a window that does not listen yet.
                 let is_ready = desktop.surface.is_some() && !desktop.devices.is_empty();
-                match if is_ready {
-                    orders.try_recv()
-                } else {
-                    Err(mpsc::TryRecvError::Empty)
-                } {
-                    Ok(hand) => desktop.follow(&hand, &handle),
-                    Err(mpsc::TryRecvError::Disconnected) => return,
-                    Err(mpsc::TryRecvError::Empty) => thread::sleep(Duration::from_millis(1)),
+                match is_ready.then(|| orders.try_recv()) {
+                    Some(Ok(hand)) => desktop.follow(&hand, &handle),
+                    _ => thread::sleep(Duration::from_millis(1)),
                 }
                 display.flush_clients().unwrap();
             }
         });
         let Ok(connection) = Connection::from_socket(here) else {
             println!("libwayland-client is not here, so nothing was tried");
+            is_over.store(true, Ordering::Relaxed);
             return None;
         };
         let (globals, queue) = registry_queue_init::<Opener>(&connection).unwrap();
@@ -296,14 +297,15 @@ impl Stage {
         connection.flush().unwrap();
         Some(Self {
             connection,
-            hands: Some(hands),
+            hands,
             said,
+            is_over,
             desktop: Some(desktop),
         })
     }
 
     fn does(&self, hand: Hand) {
-        self.hands.as_ref().unwrap().send(hand).unwrap();
+        self.hands.send(hand).unwrap();
     }
 
     fn watch(&self) -> (Watch, Receiver<Carrying>) {
@@ -322,7 +324,7 @@ impl Stage {
 
 impl Drop for Stage {
     fn drop(&mut self) {
-        self.hands = None;
+        self.is_over.store(true, Ordering::Relaxed);
         let result = self.desktop.take().unwrap().join();
         if !thread::panicking() {
             result.unwrap();
