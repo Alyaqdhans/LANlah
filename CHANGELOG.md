@@ -12,7 +12,7 @@ Easier to set up, easier to read, and better on real connections.
 - **What's new in every version,** in a popup you can scroll through, even without internet: **Settings → About → What's new**. After an update, LANlah offers to show it once
 - **Check now** in **Settings → About** looks for a newer version right away. If there is one, you can read what's new in it before you download it
 - **A setup wizard for the MSI package,** in English and Arabic. You choose the folder, the shortcuts, and whether LANlah is allowed in Windows Firewall. Updates keep your choices, and you can change them later in the Windows settings
-- **Uninstalling asks whether to delete your data,** no matter how you installed LANlah. Nothing stays behind in the registry anymore, not even what Windows remembers by itself
+- **Uninstalling asks whether to delete your data,** no matter how you installed LANlah. LANlah also clears what Windows has noted about it in the registry
 - **The buttons in a call show what's on and off** right now, instead of what pressing them would do, and so does the menu of the icon next to the clock. You also hear a short sound when you switch something. One setting turns these sounds off
 - **Screens and files are up to five times as fast on restless connections,** for example over Wi-Fi and a VPN. LANlah used to take every short pause of such a network for a traffic jam and slowed down
 - In texts that mix Arabic and English, a word at the end of a line is no longer cut off
