@@ -2,12 +2,13 @@
 //! is closed, and how it opens again where it was.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use iced::futures::stream;
 use iced::window::{self, Mode};
 use iced::{Size, Task};
 use lanlah_desktop::{
-    Autostart, Curfew, Face, Item, Picture, Placement, Shade, Token, Touch, Tray,
+    Autostart, Carrying, Curfew, Face, Item, Picture, Placement, Shade, Token, Touch, Tray, Watch,
 };
 use lanlah_engine::settings::Theme;
 use lanlah_engine::wire::control::Availability;
@@ -16,6 +17,7 @@ use lanlah_engine::{Paths, Settings};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
+use super::files::Action;
 use super::preferences::{self, Page};
 use super::{App, Message, SIZE, Tone, plugins, scale, voice};
 use crate::releases::Version;
@@ -216,6 +218,8 @@ pub(crate) struct State {
     left: Option<ConversationId>,
     /// Whether the window opens when somebody has updated LANlah.
     comes_back: Option<bool>,
+    /// Hears of files that somebody carries over the window, where nobody else does.
+    pub(super) watch: Option<Arc<Watch>>,
     /// Hears when it is time to go. The system waits for as long as this exists.
     _curfew: Option<Curfew>,
 }
@@ -245,6 +249,7 @@ impl State {
             touches,
             left: None,
             comes_back: None,
+            watch: None,
             _curfew: curfew,
         };
         (this, list)
@@ -282,6 +287,24 @@ pub(super) fn arrivals<T: Send + 'static>(
     stream::unfold(list, |mut list| async {
         list.recv().await.map(|one| (one, list))
     })
+}
+
+/// Hears of files that somebody carries over a window, where the library for windows does not say
+/// so. The newest window is the one that counts, see [`Watch::begin`].
+pub(super) fn hear_of_files(id: window::Id) -> Task<Message> {
+    let (tell, list) = mpsc::unbounded_channel();
+    let watch = window::run(id, move |window| {
+        let watch = Watch::begin(window, move |what| tell.send(what).is_ok());
+        Message::Watched(watch.map(Arc::new))
+    });
+    let carried = Task::run(arrivals(list), |what| {
+        Message::Files(match what {
+            Carrying::Above => Action::Hover(true),
+            Carrying::Gone => Action::Hover(false),
+            Carrying::Dropped(path) => Action::Drop(path),
+        })
+    });
+    Task::batch([watch, carried])
 }
 
 impl App {

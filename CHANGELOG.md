@@ -19,6 +19,7 @@ Your own.
 - **@everybody** tells everybody, even those who only want to know what is about them. A group can say who may do that
 - Limits for a role: how much time has to pass between two messages, and how large a file may be
 - Whoever is not blocked any more is on the line again at once. That could take five minutes
+- Files can be dropped into the window on Linux with Wayland, too
 - The bar next to a list leaves room for the line where it passes
 
 ## 0.7.1

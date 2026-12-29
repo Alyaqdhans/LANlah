@@ -37,7 +37,7 @@ use iced::theme::Mode;
 use iced::widget::operation;
 use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
-use lanlah_desktop::{Answer, Curfew, Door, Knock, Touch};
+use lanlah_desktop::{Answer, Curfew, Door, Knock, Touch, Watch};
 use lanlah_engine::settings::{Density, Graphics, Key as KeyName, Theme};
 use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::clock::Clock;
@@ -301,6 +301,8 @@ pub(crate) enum Message {
     Moved,
     /// Texts look different, because of the fonts of the system.
     Lettered(Lettering),
+    /// Somebody listens for files above the window now, if that is needed here.
+    Watched(Option<Arc<Watch>>),
     Submitted(FieldName),
     /// The user goes on somewhere else.
     Left(FieldName),
@@ -839,7 +841,9 @@ impl App {
             Message::AskForRelease(round) => self.ask_again(round),
             Message::Window(id, event) => {
                 let dyed = match event {
-                    WindowEvent::Opened(_) => self.dye(id),
+                    WindowEvent::Opened(_) => {
+                        Task::batch([self.dye(id), desktop::hear_of_files(id)])
+                    }
                     _ => Task::none(),
                 };
                 Task::batch([self.handle_window(id, event), dyed])
@@ -937,6 +941,10 @@ impl App {
             Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
             Message::Moved | Message::Lettered(Lettering::Changed) => Task::none(),
+            Message::Watched(watch) => {
+                self.desktop.watch = watch;
+                Task::none()
+            }
             Message::Lettered(Lettering::Refused(why)) => {
                 tracing::warn!(why, "these fonts cannot be used");
                 self.configure(|settings| settings.appearance.fonts = None);
@@ -1373,6 +1381,8 @@ impl App {
 
     /// Says goodbye and closes the window.
     fn quit(&mut self) -> Task<Message> {
+        // It has to end before the connection of the window does.
+        self.desktop.watch = None;
         self.close_house();
         if let Some(engine) = self.engine.take() {
             engine.quit();
@@ -1384,6 +1394,7 @@ impl App {
     /// Quits because somebody else is waiting for the data. Nothing is written any more, and the
     /// lock is only given up at the very end.
     fn make_way(&mut self) -> Task<Message> {
+        self.desktop.watch = None;
         self.close_house();
         if let Some(engine) = self.engine.take() {
             engine.quit();

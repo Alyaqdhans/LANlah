@@ -392,6 +392,8 @@ The window can be closed while everything else goes on, so the application does 
 
 **Leaving for good.** Nothing can remove files that it still uses, so LANlah starts itself once more for that, and the second one waits until the first one is gone ([`farewell.rs`](../crates/lanlah-engine/src/farewell.rs)). Everything goes by its name, because the data can lie in a folder that somebody has chosen, with other things in it. Who the user is goes last. If something gets in the way, they are still themselves, and can try again.
 
+**Files that somebody drops.** On Windows, macOS and X11, the library for windows says when files are carried over the window. On Wayland it does not yet. So LANlah listens for itself there, on the connection of the window but in a thread of its own ([`carrying.rs`](../crates/lanlah-desktop/src/carrying.rs)). It only reads the names, and only after somebody has let go.
+
 **Keys.** A key has to work while a game is in front, and the game has to notice it as well. So LANlah does not ask for messages about pressed keys, but asks the system every 15 ms whether those that the user has chosen are held ([`watch.rs`](../crates/lanlah-keys/src/watch.rs)). No other key is ever looked at. On Wayland nobody may do that. There, the desktop listens to them after the user has agreed ([`portal.rs`](../crates/lanlah-keys/src/portal.rs)).
 
 ## Tests

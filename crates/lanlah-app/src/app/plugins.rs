@@ -1243,29 +1243,14 @@ pub(crate) fn opened(word: &OsStr) -> Option<PathBuf> {
     if text.starts_with(LINK) {
         return Some(word.into());
     }
-    let path = match text.strip_prefix("file://") {
-        Some(address) => PathBuf::from(unescape(address)?),
-        None => PathBuf::from(word),
+    let path = if text.starts_with("file:") {
+        lanlah_desktop::path_of(text)?
+    } else {
+        PathBuf::from(word)
     };
     // The LANlah that is running already is in another folder.
     let path = std::path::absolute(path).ok()?;
     is_plugin(&path).then_some(path)
-}
-
-/// Puts letters back that were written as `%20` and the like. Nothing if that leads nowhere.
-fn unescape(address: &str) -> Option<String> {
-    let mut bytes = Vec::with_capacity(address.len());
-    let mut rest = address.bytes();
-    while let Some(byte) = rest.next() {
-        if byte == b'%' {
-            let digits = [rest.next()?, rest.next()?];
-            let digits = std::str::from_utf8(&digits).ok()?;
-            bytes.push(u8::from_str_radix(digits, 16).ok()?);
-        } else {
-            bytes.push(byte);
-        }
-    }
-    String::from_utf8(bytes).ok()
 }
 
 /// Leads to everything about a plugin.

@@ -6,6 +6,7 @@
 mod activation;
 mod autostart;
 mod badge;
+mod carrying;
 mod curfew;
 #[cfg(target_os = "linux")]
 mod daylight;
@@ -25,6 +26,7 @@ mod tray;
 pub use crate::activation::activate;
 pub use crate::autostart::Autostart;
 pub use crate::badge::wear;
+pub use crate::carrying::{Carrying, Watch, path_of};
 pub use crate::curfew::{Curfew, come_back};
 #[cfg(target_os = "linux")]
 pub use crate::daylight::daylight;

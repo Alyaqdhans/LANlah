@@ -617,8 +617,6 @@ None of this needs a restart. Everybody who uses the same computer with an accou
 
 **A file does not arrive.** The line of text below it says what it is waiting for. Somebody who has it must be on the line, and for a large file that is usually only its sender. If their computer says that the original is gone, they have moved it. When all of it has arrived, Windows still checks large files for viruses, which takes a few seconds.
 
-**Dropping files does not work on Linux.** With Wayland, use the paper clip for now.
-
 **It says that LANlah is already running.** Usually, starting it once more brings its window to the front. If you see this instead, the one that runs does not answer. It may be about to quit, so try again after a moment, and otherwise end it with the task manager of your system.
 
 **I am not told about messages.** Press **Show** in **Settings → Notifications**. If nothing shows up, the notifications of LANlah are switched off in the settings of your system, or you have asked your system not to disturb you. On Linux, the desktop needs a service for notifications, which nearly all of them have.
