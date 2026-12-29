@@ -22,7 +22,7 @@ use windows_core::{GUID, HSTRING};
 
 use self::callback::Factory;
 use super::{Answer, Answered, Notice, Urgency};
-use crate::{escaped, registry};
+use crate::{escaped, registry, traces};
 
 /// How Windows knows LANlah.
 const NAME: &str = "Alyaqdhans.LANlah";
@@ -49,7 +49,7 @@ fn introduce(icon: &Path) -> io::Result<()> {
     registry::set_text(&key, Some("CustomActivator"), &format!("{{{CALLBACK:?}}}"))
 }
 
-/// Removes what is still shown, and what is written down.
+/// Removes what is still shown, and what is written down, also by Windows itself.
 pub(super) fn forget() -> io::Result<()> {
     let history = ToastNotificationManager::History();
     let cleared = history.and_then(|history| history.ClearWithId(&HSTRING::from(NAME)));
@@ -57,7 +57,8 @@ pub(super) fn forget() -> io::Result<()> {
         // Windows does not know anything about LANlah, or there is nobody to show anything to.
         tracing::debug!(%error, "there are no notices to remove");
     }
-    registry::remove_all(&entry())
+    registry::remove_all(&entry())?;
+    traces::remove(&std::env::current_exe()?, NAME)
 }
 
 /// What comes back when somebody presses something. It cannot contain control characters,
