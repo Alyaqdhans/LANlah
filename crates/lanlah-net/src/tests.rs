@@ -216,7 +216,7 @@ async fn blocked_people_stay_out() {
 }
 
 #[tokio::test]
-async fn blocking_somebody_disconnects_them() {
+async fn blocking_somebody_disconnects_them_for_as_long_as_it_lasts() {
     let (first, second) = pair();
     let (mut a, mut b) = (Person::start(&first), Person::start(&second));
     a.learn(&b);
@@ -228,6 +228,10 @@ async fn blocking_somebody_disconnects_them() {
     });
     assert_eq!(a.down().await, Farewell::Refused);
     assert_eq!(b.down().await, Farewell::Refused);
+    // As soon as that is over, they are together again.
+    b.mesh.configure(Config::default());
+    assert_eq!(a.up().await.peer(), b.id);
+    assert_eq!(b.up().await.peer(), a.id);
 }
 
 #[tokio::test]
