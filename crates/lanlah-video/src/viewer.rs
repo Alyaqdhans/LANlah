@@ -196,7 +196,7 @@ impl Viewer {
                     report: Box::new(report),
                     decoder: None,
                     failures: 0,
-                    market: Vec::new(),
+                    shelf: Vec::new(),
                     last: None,
                     anchor: None,
                     kept: VecDeque::new(),
@@ -347,7 +347,7 @@ struct Worker {
     /// How many starts have failed since the last one that was fine.
     failures: u32,
     /// Pictures that have arrived too early.
-    market: Vec<Arrival>,
+    shelf: Vec<Arrival>,
     /// Layer, number and time of the last picture that had its turn, and the number of the last
     /// one that was not spare. The next one usually builds on that.
     last: Option<(u8, u32, Duration)>,
@@ -424,7 +424,7 @@ impl Worker {
             asked.max(since + self.patience_for_missing())
         });
         let next = self.next();
-        let turn = next.and_then(|place| self.turn(self.market[place].time));
+        let turn = next.and_then(|place| self.turn(self.shelf[place].time));
         // The figures have to say so when nothing comes any more.
         let still = self.history.back().map(|mark| mark.arrived + WINDOW);
         let shared = self.shared();
@@ -446,7 +446,7 @@ impl Worker {
         (!hold.is_zero()).then_some(self.quickest.due(time)? + hold)
     }
 
-    /// Whether it is the turn of a picture on the market, or was already.
+    /// Whether it is the turn of a picture on the shelf, or was already.
     fn is_due(&self, arrival: &Arrival) -> bool {
         self.turn(arrival.time)
             .is_none_or(|turn| turn <= Instant::now())
@@ -516,13 +516,13 @@ impl Worker {
         self.trip = arrival.trip;
         let is_late = self.last.is_some_and(|(_, _, time)| arrival.time <= time);
         if !is_late {
-            self.market.push(arrival);
+            self.shelf.push(arrival);
         }
     }
 
-    /// The place of the picture on the market that comes next.
+    /// The place of the picture on the shelf that comes next.
     fn next(&self) -> Option<usize> {
-        let waiting = self.market.iter().enumerate();
+        let waiting = self.shelf.iter().enumerate();
         // A fresh start makes everything before it pointless, as soon as it is its turn.
         let starts = waiting
             .clone()
@@ -543,7 +543,7 @@ impl Worker {
 
     /// The same if there is no fresh start.
     fn next_in_line(&self) -> Option<usize> {
-        let waiting = self.market.iter().enumerate();
+        let waiting = self.shelf.iter().enumerate();
         let (layer, last, _) = self.last?;
         let is_there = |base: u32| self.anchor == Some(base) || self.kept.contains(&base);
         let ready = waiting.filter(|(_, arrival)| {
@@ -558,13 +558,13 @@ impl Worker {
     fn forget(&mut self) {
         (self.last, self.anchor) = (None, None);
         self.kept.clear();
-        self.market.clear();
+        self.shelf.clear();
     }
 
     /// How many pictures are waiting although it is their turn, and how much newer than a certain
     /// one they are.
     fn overdue(&self, time: Duration) -> (u32, Duration) {
-        let due = self.market.iter().filter(|other| self.is_due(other));
+        let due = self.shelf.iter().filter(|other| self.is_due(other));
         due.fold((0, Duration::ZERO), |(count, age), other| {
             (count + 1, age.max(other.time.saturating_sub(time)))
         })
@@ -577,10 +577,10 @@ impl Worker {
         age > BEHIND && self.effort * count > EFFORT
     }
 
-    /// The number of the first picture on the market that cannot be decoded, not even when all
+    /// The number of the first picture on the shelf that cannot be decoded, not even when all
     /// others before it were.
     fn gap(&self) -> Option<u32> {
-        let mut waiting: Vec<&Arrival> = self.market.iter().collect();
+        let mut waiting: Vec<&Arrival> = self.shelf.iter().collect();
         waiting.sort_unstable_by_key(|arrival| arrival.time);
         let mut layer = self.last.map(|(layer, ..)| layer);
         let mut anchor = self.anchor;
@@ -610,17 +610,17 @@ impl Worker {
     fn catch_up(&mut self) -> bool {
         let mut painted = Instant::now();
         while let Some(place) = self.next() {
-            if !self.is_due(&self.market[place]) {
+            if !self.is_due(&self.shelf[place]) {
                 break;
             }
-            let arrival = self.market.swap_remove(place);
+            let arrival = self.shelf.swap_remove(place);
             if arrival.base.is_some() && self.is_behind(&arrival) {
                 tracing::debug!("this computer cannot keep up with a show");
                 self.forget();
                 self.lose(Instant::now());
                 break;
             }
-            self.market.retain(|other| other.time > arrival.time);
+            self.shelf.retain(|other| other.time > arrival.time);
             let last = self.last;
             self.last = Some((arrival.layer, arrival.number, arrival.time));
             let anchor = self.anchor;
@@ -648,9 +648,7 @@ impl Worker {
             if arrival.is_spare && self.effort * waiting > BUSY {
                 continue;
             }
-            let next = self
-                .next()
-                .filter(|place| self.is_due(&self.market[*place]));
+            let next = self.next().filter(|place| self.is_due(&self.shelf[*place]));
             let is_wanted = next.is_none() || painted.elapsed() >= PAUSE;
             if self.decode(&arrival, is_wanted) {
                 painted = Instant::now();
@@ -673,14 +671,14 @@ impl Worker {
             .take_if(|(number, _)| *number == gap)
             .get_or_insert((gap, now));
         self.missing = Some((gap, since));
-        let weight: usize = self.market.iter().map(|arrival| arrival.data.len()).sum();
-        let is_full = self.market.len() > SHELF || weight > WEIGHT;
+        let weight: usize = self.shelf.iter().map(|arrival| arrival.data.len()).sum();
+        let is_full = self.shelf.len() > SHELF || weight > WEIGHT;
         let is_overdue = now - since >= self.patience_for_missing() || is_full;
         if is_overdue && self.asked.is_none_or(|asked| now - asked >= AGAIN) {
             self.lose(now);
         }
         if is_full {
-            self.market.clear();
+            self.shelf.clear();
         }
         true
     }
@@ -1207,7 +1205,7 @@ mod tests {
         assert_eq!(worker.gap(), Some(3));
         // It is not the turn of any of them, and what is missing may still come.
         assert!(worker.catch_up());
-        assert_eq!(worker.market.len(), 3);
+        assert_eq!(worker.shelf.len(), 3);
         assert_eq!(worker.missing.map(|(number, _)| number), Some(3));
         worker.shelve(arrival(2));
         assert!(worker.catch_up());
@@ -1229,7 +1227,7 @@ mod tests {
             report: Box::new(report),
             decoder: None,
             failures: 0,
-            market: Vec::new(),
+            shelf: Vec::new(),
             last: None,
             anchor: None,
             kept: VecDeque::new(),
@@ -1290,7 +1288,7 @@ mod tests {
         let mut worker = worker(|_| {});
         worker.effort = Duration::from_millis(3);
         // The network has stood still for a second. That is made up for quickly.
-        worker.market = (1..60).map(arrival).collect();
+        worker.shelf = (1..60).map(arrival).collect();
         assert!(!worker.is_behind(&arrival(0)));
         // This computer would need more than a second for it.
         worker.effort = Duration::from_millis(20);

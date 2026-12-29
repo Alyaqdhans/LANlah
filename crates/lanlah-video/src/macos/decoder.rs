@@ -41,7 +41,7 @@ struct Inner {
     session: CFRetained<VTDecompressionSession>,
     description: CFRetained<CMFormatDescription>,
     /// Where the decoder leaves a picture. The session knows the address of this.
-    market: Box<Mutex<Option<Surface>>>,
+    shelf: Box<Mutex<Option<Surface>>>,
 }
 
 /// What a unit is good for.
@@ -145,15 +145,15 @@ impl Decode for Decoder {
 impl Inner {
     fn new(format: Format, sets: &[Vec<u8>]) -> Result<Self, VideoError> {
         let description = describe(format, sets)?;
-        let market = Box::<Mutex<Option<Surface>>>::default();
+        let shelf = Box::<Mutex<Option<Surface>>>::default();
         let exit = VTDecompressionOutputCallbackRecord {
             decompressionOutputCallback: Some(finished),
-            decompressionOutputRefCon: std::ptr::from_ref(&*market).cast_mut().cast(),
+            decompressionOutputRefCon: std::ptr::from_ref(&*shelf).cast_mut().cast(),
         };
         let nothing = CFDictionary::<CFString, CFType>::empty();
         let kind = CFNumber::new_i32(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange.cast_signed());
         let mut session = null_mut();
-        // SAFETY: Everything outlives the calls, and the market outlives the session.
+        // SAFETY: Everything outlives the calls, and the shelf outlives the session.
         unsafe {
             let wish = CFDictionary::<CFString, CFType>::from_slices(
                 &[
@@ -182,7 +182,7 @@ impl Inner {
             Ok(Self {
                 session,
                 description,
-                market,
+                shelf,
             })
         }
     }
@@ -235,21 +235,21 @@ impl Inner {
             );
             check(status, "decoding")?;
         }
-        let mut place = self.market.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut place = self.shelf.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(place.take())
     }
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        // SAFETY: A plain call. After that, nobody uses the market any more.
+        // SAFETY: A plain call. After that, nobody uses the shelf any more.
         unsafe { self.session.invalidate() };
     }
 }
 
 /// Is called by the decoder with every picture.
 unsafe extern "C-unwind" fn finished(
-    market: *mut c_void,
+    shelf: *mut c_void,
     _source: *mut c_void,
     status: i32,
     _flags: VTDecodeInfoFlags,
@@ -261,13 +261,13 @@ unsafe extern "C-unwind" fn finished(
         tracing::debug!(status, "a picture could not be decoded");
         return;
     };
-    // SAFETY: The market is what the session was made with, and it outlives the session.
+    // SAFETY: The shelf is what the session was made with, and it outlives the session.
     // The picture exists until this returns, so it is kept from here on.
-    let (market, picture) = unsafe {
-        let market = &*market.cast_const().cast::<Mutex<Option<Surface>>>();
-        (market, Surface::new(CFRetained::retain(picture)))
+    let (shelf, picture) = unsafe {
+        let shelf = &*shelf.cast_const().cast::<Mutex<Option<Surface>>>();
+        (shelf, Surface::new(CFRetained::retain(picture)))
     };
-    *market.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
+    *shelf.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
 }
 
 /// Describes pictures the way the system wants it.
