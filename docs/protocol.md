@@ -19,7 +19,7 @@ Beacons are UDP datagrams of 42 bytes on port 47101:
 | 2 | Port for connections, little-endian |
 | 32 | ID |
 
-A client sends calls on every network it's connected to: to the broadcast address, to the multicast group 239.255.76.65, and directly to addresses from Tailscale and addresses the user has entered. After a change, it calls after 1, 2 and 4 seconds, and then every 10. A client that receives a call answers the sender directly, so it's enough if one of two people can receive broadcasts.
+A client sends calls on every network it's connected to: to the broadcast address, to the multicast group 239.255.76.65, and directly to addresses from Tailscale and NetBird and to addresses the user has entered. After a change, it calls after 1, 2 and 4 seconds, and then every 10. A client that receives a call answers the sender directly, so it's enough if one of two people can receive broadcasts.
 
 A beacon is only a hint. Forging one just leads to a handshake that fails.
 

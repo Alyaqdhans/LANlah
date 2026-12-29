@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::networks::{self, Network, NetworkKind};
-use crate::{Config, tailscale};
+use crate::{Config, netbird, tailscale};
 
 /// Multicast group for beacons, from the range reserved for private use.
 const GROUP: Ipv4Addr = Ipv4Addr::new(239, 255, 76, 65);
@@ -330,19 +330,26 @@ impl Discovery {
     /// Finds out in the background which addresses to call directly.
     fn look_up(&self) {
         let config = Arc::clone(&self.config.borrow());
-        let on_tailscale = config.visible
-            && self
-                .stations
-                .iter()
-                .any(|(network, _)| network.kind == NetworkKind::Tailscale);
+        let is_on = |kind| {
+            let mut networks = self.stations.iter().map(|(network, _)| network.kind);
+            config.visible && networks.any(|other| other == kind)
+        };
+        let on_tailscale = is_on(NetworkKind::Tailscale);
+        let on_netbird = is_on(NetworkKind::NetBird);
         let direct = self.direct.clone();
         tokio::spawn(async move {
-            let mut addresses = Vec::new();
+            let mut peers = Vec::new();
             if on_tailscale {
-                let peers = tailscale::peers().await;
-                let port = config.discovery_port;
-                addresses.extend(peers.into_iter().map(|peer| SocketAddrV4::new(peer, port)));
+                peers.extend(tailscale::peers().await);
             }
+            if on_netbird {
+                peers.extend(netbird::peers().await);
+            }
+            let port = config.discovery_port;
+            let mut addresses: Vec<_> = peers
+                .into_iter()
+                .map(|peer| SocketAddrV4::new(peer, port))
+                .collect();
             for entry in &config.manual {
                 addresses.extend(resolve(entry, config.discovery_port).await);
             }

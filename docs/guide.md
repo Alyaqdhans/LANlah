@@ -62,9 +62,9 @@ LANlah remembers the last address of everyone you've met, so it finds them again
 
 **Radmin VPN, Hamachi and ZeroTier** behave like a local network. Join the same network there, open LANlah, and you'll see each other. On Windows, let LANlah through the firewall on public networks as well, because Windows treats these adapters as public.
 
-**Tailscale** doesn't carry announcements, so LANlah asks the Tailscale app which computers are online and calls them directly. There's nothing to set up.
+**Tailscale and NetBird** don't carry announcements, so LANlah asks their apps which computers are in the network and calls them directly. There's nothing to set up in LANlah. Both computers have to be in the same account, because two accounts are two separate networks. With NetBird, the second computer doesn't need an account of its own: create a setup key at `app.netbird.io` under **Settings → Setup Keys**, and join with `netbird up --setup-key KEY`.
 
-**WireGuard, OpenVPN and others** usually don't carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They can find it in LANlah under **Settings → Network**. Only one of you has to do this. Once two people are connected, they introduce the others they know, so in the end everyone finds everyone.
+**WireGuard, OpenVPN, Cloudflare Mesh and others** usually don't carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They can find it in LANlah under **Settings → Network**. Only one of you has to do this. Once two people are connected, they introduce the others they know, so in the end everyone finds everyone.
 
 You can turn off any network you don't want to use in **Settings → Network**.
 

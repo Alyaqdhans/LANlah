@@ -2,12 +2,10 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::Path;
-use std::process::Stdio;
-use std::time::Duration;
 
 use serde::Deserialize;
-use tokio::process::Command;
+
+use crate::tools;
 
 /// Places the command line tool is installed to, besides `PATH`.
 const TOOLS: &[&str] = if cfg!(windows) {
@@ -21,9 +19,6 @@ const TOOLS: &[&str] = if cfg!(windows) {
 } else {
     &["/usr/bin/tailscale", "/usr/sbin/tailscale"]
 };
-
-/// How long the tool may take to answer.
-const PATIENCE: Duration = Duration::from_secs(5);
 
 #[derive(Deserialize)]
 struct Status {
@@ -41,31 +36,7 @@ struct Node {
 
 /// Addresses of the other computers in the tailnet that are online.
 pub(crate) async fn peers() -> Vec<Ipv4Addr> {
-    let tool = TOOLS
-        .iter()
-        .find(|path| Path::new(path).exists())
-        .copied()
-        .unwrap_or("tailscale");
-    let mut command = Command::new(tool);
-    command
-        .args(["status", "--json"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        /// Keeps a console window from flashing up.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW)
-    };
-    match tokio::time::timeout(PATIENCE, command.output()).await {
-        Ok(Ok(output)) => online(&output.stdout),
-        Ok(Err(error)) => {
-            tracing::debug!(%error, "tailscale could not be asked for its peers");
-            Vec::new()
-        }
-        Err(_elapsed) => Vec::new(),
-    }
+    online(&tools::status("tailscale", TOOLS).await)
 }
 
 fn online(status: &[u8]) -> Vec<Ipv4Addr> {

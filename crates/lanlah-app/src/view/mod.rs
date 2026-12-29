@@ -284,6 +284,7 @@ fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
         NetworkKind::Loopback => ui.say(Phrase::KindLoopback),
         NetworkKind::Local => ui.say(Phrase::KindLocal),
         NetworkKind::Tailscale => "Tailscale",
+        NetworkKind::NetBird => "NetBird",
         NetworkKind::ZeroTier => "ZeroTier",
         NetworkKind::Tunnel => ui.say(Phrase::KindTunnel),
         NetworkKind::Radmin => "Radmin VPN",

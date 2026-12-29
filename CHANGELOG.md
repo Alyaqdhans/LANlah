@@ -2,6 +2,11 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **Find people over NetBird by itself,** without typing an address, just like over Tailscale. LANlah asks the NetBird app which computers are in the network
+- On a Mac, LANlah recognises Tailscale now, so it finds people there by itself too
+
 ## 0.8.0
 
 Plugins, roles and permissions.

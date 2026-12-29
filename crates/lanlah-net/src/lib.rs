@@ -13,11 +13,13 @@ mod flow;
 mod line;
 mod link;
 mod mesh;
+mod netbird;
 mod networks;
 mod question;
 mod record;
 mod tailscale;
 mod tls;
+mod tools;
 
 #[cfg(test)]
 mod tests;

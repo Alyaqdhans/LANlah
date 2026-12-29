@@ -341,7 +341,7 @@ For friends who live somewhere else. A virtual network makes your computers beha
 | Network | What to do |
 |---|---|
 | Radmin VPN, Hamachi, ZeroTier | Join the same network there and open LANlah. That's all |
-| Tailscale | Nothing. LANlah asks Tailscale who is online |
+| Tailscale, NetBird | Nothing. LANlah asks their apps who is online. Both computers have to be in the same account |
 | WireGuard, OpenVPN and others | Add your friend's address with the plus sign. Only one of you has to |
 
 You can switch off any network you don't want LANlah to use. There's more in the [user guide](docs/guide.md#virtual-networks).
@@ -395,7 +395,7 @@ sequenceDiagram
     A-->>B: Other people I know on this network
 ```
 
-- LANlah calls out by broadcast and multicast, to every computer that Tailscale knows, and to the addresses you've entered.
+- LANlah calls out by broadcast and multicast, to every computer that Tailscale or NetBird knows, and to the addresses you've entered.
 - Such a call is only a hint. Who someone really is, is proven by their key: your identity *is* an Ed25519 key pair. Nobody has to vouch for you, and nobody can hand out your name to someone else.
 - There is exactly one connection between two people. If both dial at the same moment, they agree on which one stays.
 
@@ -539,7 +539,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 | **Settings** | TOML | You can read and change them with any editor |
 | **Moving to another computer, backups** | [age](https://c2sp.org/age) with a password, containing a tar | scrypt with 256 MB, ChaCha20-Poly1305. Other programs can open it, too |
 | **Exported chats** | HTML, Markdown or JSON | The web page has no scripts and doesn't allow any |
-| **Discovery** | Its own beacon of 42 bytes | Broadcast, multicast, Tailscale, or an address |
+| **Discovery** | Its own beacon of 42 bytes | Broadcast, multicast, Tailscale, NetBird, or an address |
 
 **Why JPEG XL?** It keeps every pixel of a copied picture and is written in a few hundredths of a second. [Chrome](https://developer.chrome.com/blog/jpeg-xl-in-chrome) and [Firefox](https://www.neowin.net/news/google-chrome-155-brings-support-for-jpeg-xl-jxl) support it by now, with the same decoder. For programs that don't, **Save as** turns it into a PNG.
 
