@@ -83,7 +83,7 @@ def chain(walk):
     """What holds the group together, in its details."""
     walk.click(140, 118)
     walk.wait(600)
-    walk.click(140, 558)
+    walk.click(140, 598)
     walk.wait(1200)
     walk.hover(-300, -10)
     walk.picture("chain")
@@ -315,7 +315,7 @@ def take_small(options, language, theme):
     walk.picture("chat-small")
     walk.click(200, 40)
     walk.wait(900)
-    walk.click(200, 493)
+    walk.click(200, 530)
     walk.wait(1200)
     walk.hover(-20, -10)
     walk.picture("chain-small")
