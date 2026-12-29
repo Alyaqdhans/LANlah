@@ -214,7 +214,7 @@ impl Actor {
             let is_asked = matches!(self.bridges.pairs.get(&pair), Some(State::Asked));
             match self.consent(pair) {
                 Some(true) if is_there && is_asked => self.open_bridge(pair),
-                Some(true) | None if is_there => continue,
+                Some(true) | None if is_there => {}
                 _ => self.close_bridge(pair),
             }
         }
@@ -285,7 +285,9 @@ impl Actor {
             }
             if !self.are_companions(self.me, to)? {
                 // The group may still be on its way.
-                offers.iter_mut().for_each(|offer| offer.from = None);
+                for offer in &mut offers {
+                    offer.from = None;
+                }
                 self.bridges.offers.insert(to, offers);
                 continue;
             }

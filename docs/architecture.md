@@ -57,6 +57,8 @@ This doesn't need any special rights. On Linux, it comes from [RealtimeKit](http
 | 12 | 0.2 to 0.3 s late, 90 % of it heard | 61 ms, all of it | 28 | 30 |
 | 24 | 0.3 s late, 5 to 10 % heard | 57 ms, all of it | 9 | 30 |
 
+**People in different networks** reach each other [through someone who is in both](protocol.md#through-someone-else). Nothing above the network has to know about that: [`detour.rs`](../crates/lanlah-net/src/detour.rs) looks like a socket to QUIC, where everyone who's reached that way has an address that exists nowhere else, and the connection on top of it is an ordinary one. Packets that are passed on for others wait for one's own calls, screens and files, and for a limit if there is one. As soon as there's a direct way, it takes over. Who asks whom, and that nobody passes anything on without having agreed, is up to [`bridges.rs`](../crates/lanlah-engine/src/actor/bridges.rs).
+
 ## Message history
 
 A conversation isn't stored as a list of messages but as a log of operations: *posted*, *edited*, *reacted*, *member added*. Every author numbers and signs their own operations. This has three consequences:

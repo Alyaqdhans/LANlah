@@ -835,6 +835,27 @@ phrases! {
     TrafficPictures: "Pictures", "الصور";
     TrafficMessages: "Messages", "الرسائل";
     TrafficFiles: "Files", "الملفات";
+    TrafficPassed: "For others", "لآخرين";
+    Through: "Through {a}", "عبر {a}";
+    ThroughHint: "You're in different networks. Everything goes through {a}, but nobody can hear or read it there.",
+        "أنتما في شبكتين مختلفتين. يمر كل شيء عبر {a}، ولا يمكن سماعه أو قراءته هناك.";
+    BridgeTitle: "{a} and {b} can't reach each other", "{a} و{b} لا يصل أحدهما إلى الآخر";
+    BridgeHint: "You're in both of their networks. Connect them through your computer? You can't hear or read what they send.",
+        "أنت في شبكة كل منهما. هل تصلهما عبر جهازك؟ لن تسمع ما يرسلانه ولن تقرأه.";
+    BridgeConnect: "Connect", "وصل";
+    BridgeOnce: "Once", "هذه المرة";
+    BridgeOnceHint: "Until you quit LANlah", "حتى تُنهي LANlah";
+    BridgeNo: "No", "لا";
+    BridgeOpen: "{a} and {b} are connected through you", "{a} و{b} متصلان عبر جهازك";
+    BridgeStop: "Stop", "إيقاف";
+    Bridging: "Connect others through you", "وصل الآخرين عبر جهازك";
+    BridgingHint: "When two people from your groups are in different networks and you're in both, they can reach each other through your computer. You can't hear or read what they send.",
+        "إذا كان شخصان من مجموعاتك في شبكتين مختلفتين وأنت فيهما معًا، فيمكنهما التواصل عبر جهازك. لن تسمع ما يرسلانه ولن تقرأه.";
+    BridgingAsk: "Ask me", "اسألني";
+    BridgeLimit: "Maximum megabits per second for them", "أقصى ميغابت في الثانية لهما";
+    BridgeLimitHint: "Your own calls, screens and files always go first.",
+        "لمكالماتك وشاشاتك وملفاتك الأولوية دائمًا.";
+    BridgePair: "{a} and {b}", "{a} و{b}";
     HeldBack: "Delayed", "تأخير";
     MadeUp: "Filled in", "معوَّض";
     VoiceFormat: "Voice", "الصوت";

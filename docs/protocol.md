@@ -29,6 +29,28 @@ Connections use QUIC with TLS 1.3 and the application protocol `lanlah/1`, on th
 
 There's one connection per pair. The side with the lower ID dials first, and the other one follows 1.5 seconds later in case a firewall only lets its own calls through. If both succeed, one connection is closed.
 
+### Through someone else
+
+Two people who have no network in common can't connect. Someone who is connected to both can pass their packets on. The connection between the two is the same QUIC connection as always, encrypted from end to end, so the one in the middle can't read or change anything.
+
+They agree on it with `Bridge`, which always names the third person:
+
+1. Whoever is connected to two people from the same group, and hasn't introduced them to each other with `Contacts`, sends `Possible` to the one with the lower ID. It says whether their user has already agreed.
+2. That person waits a few seconds, in case the two find each other after all, and then sends `Wanted` to one of those who could help: someone who has agreed rather than someone who has to be asked, and among those the closest one. If nobody answers for a minute, they ask the next one as well. If introducing them hasn't helped after 15 seconds, that counts as an offer too.
+3. The one in the middle asks their user, unless they've already decided, and sends `Open` to both. `Closed` means that they don't pass anything on, or have stopped.
+4. `Unwanted` ends it from the other side, for example as soon as the two have found a direct way.
+
+From then on, each of the two dials the other as usual. Their packets travel as datagrams in the connections to the one in the middle, behind a header of 12 bytes:
+
+| Bytes | Content |
+|---|---|
+| 1 | 3, which tells it apart from [sound](#voice) |
+| 1 | 0 for a whole packet, or 1 and 2 for its halves if it doesn't fit |
+| 2 | Number of the packet, little-endian, the same for both halves |
+| 8 | Beginning of an ID: on the way to the middle that of the receiver, and after it that of the sender |
+
+These connections use packets of 1200 bytes and don't look for larger ones. Nothing is passed on twice: a connection that leads through someone can't carry others.
+
 ## Control messages
 
 Each side opens one stream for control messages and sends its number, 0. After that come frames: the length as a little-endian `u32`, at most 4 MiB, and then a message.
@@ -62,6 +84,7 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Catalogue` | Which list of [plugins](#plugins) the sender has, a request for a newer one, or the list itself. Since version 0.8.0 |
 | `Known` | Everyone in the groups that both are in, and when each of them wrote the [name](#names) that the sender knows. Since version 1.0.0 |
 | `Names` | Names, signed by the people they belong to. Since version 1.0.0 |
+| `Bridge` | Something about a way to a third person, through [someone in the middle](#through-someone-else). Since version 1.0.0 |
 
 `Contacts` turns a network without broadcasts into a full mesh: it's enough to know one person. Only people who have agreed to be found are introduced.
 

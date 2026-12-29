@@ -8,13 +8,13 @@
 use iced::widget::{Column, container};
 use iced::{Center, Fill};
 use jiff::ZonedDateTime;
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
 
 use super::conversation::with_keys;
 use super::{
-    COLUMN, HEAD, availability_phrase, conversation_letter, details, field, is_narrow, nothing,
-    settings, standing, voice,
+    COLUMN, HEAD, availability_phrase, bridge, conversation_letter, details, field, is_narrow,
+    nothing, settings, standing, voice,
 };
 use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
@@ -43,6 +43,8 @@ const DETAILS: Key = Key::MAX - 7;
 const NEARBY: Key = Key::MAX - 8;
 const GROUPS: Key = Key::MAX - 9;
 const PEOPLE: Key = Key::MAX - 10;
+/// What there is to say about two people who can only reach each other through the user.
+const BRIDGE: Key = Key::MAX - 11;
 
 pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
     let ui = &app.ui;
@@ -203,7 +205,30 @@ fn everything(app: &App) -> Vec<Row<'_>> {
             .into_iter()
             .map(|person| (list::key(person.id.as_bytes()), nearby(app, person))),
     );
+    unfold_bridge(app, &mut rows);
     rows
+}
+
+/// Puts the question about two people below the letter of the first one who is in the list, or
+/// above everything if neither of them is.
+fn unfold_bridge<'a>(app: &'a App, rows: &mut Vec<Row<'a>>) {
+    let Some(shown) = app.bridges.shown else {
+        return;
+    };
+    let Some(bubble) = bridge::bubble(app, shown) else {
+        return;
+    };
+    let is_theirs = |key: Key| {
+        [shown.between.0, shown.between.1].into_iter().any(|peer| {
+            let conversation = ConversationId::direct(app.me, peer);
+            key == list::key(peer.as_bytes()) || key == list::key(conversation.as_bytes())
+        })
+    };
+    let place = rows.iter().position(|(key, _)| is_theirs(*key));
+    let place = place.map_or(0, |place| place + 1);
+    // Everything about an open conversation belongs to its name.
+    let place = place + usize::from(rows.get(place).is_some_and(|(key, _)| *key == DETAILS));
+    rows.insert(place, (BRIDGE, bubble));
 }
 
 /// The name of a part of the list, which can be folded up. Then it says how much is unread.
@@ -303,8 +328,12 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
         .on_press(Message::Talk(Talk::ToggleDetails))
         .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)));
     let talk = voice::start(app, chat);
+    let way = match info.kind {
+        Kind::Direct(peer) => way(app, peer),
+        Kind::Group { .. } => None,
+    };
     let row = ui
-        .row([row.into()].into_iter().chain(talk))
+        .row([row.into()].into_iter().chain(way).chain(talk))
         .padding(ui.pad(0.0, 14.0, 0.0, 0.0));
     if !leads_back {
         return row.into();
@@ -343,19 +372,23 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         name: app.conversation_name(info),
         text,
         is_live: is_somebody_writing || chat.catching_up.is_some(),
-        end: None,
+        end: Vec::new(),
     };
+    if let Kind::Direct(peer) = info.kind {
+        parts.end.extend(way(app, peer));
+    }
     let id = info.id;
     let talks = !app.participants(id).is_empty();
     let tile = if is_loud {
-        parts.end = talks.then(|| voice::gathering(app, id));
+        parts.end.extend(talks.then(|| voice::gathering(app, id)));
         loud(app, parts, info.unread)
     } else {
         if talks {
             parts.text = String::new();
-            parts.end = Some(voice::gathering(app, id));
+            parts.end.push(voice::gathering(app, id));
         } else if info.interest == Interest::Nothing {
-            parts.end = Some(icons::BELL_OFF.view(15.0, ui.colors.muted).into());
+            let mark = icons::BELL_OFF.view(15.0, ui.colors.muted);
+            parts.end.push(mark.into());
         }
         quiet(app, parts)
     };
@@ -375,7 +408,13 @@ struct Parts<'a> {
     text: String,
     /// Whether the text says what is happening right now.
     is_live: bool,
-    end: Option<Element<'a, Message>>,
+    end: Vec<Element<'a, Message>>,
+}
+
+/// Whether the way to somebody leads through somebody else, or that of somebody else to them
+/// through the user.
+fn way<'a>(app: &App, peer: PeerId) -> Option<Element<'a, Message>> {
+    bridge::mark(app, peer).or_else(|| bridge::passed_on(app, peer, Side::Top))
 }
 
 /// Something that wants attention.
@@ -465,6 +504,7 @@ fn summary(app: &App, chat: &Chat) -> String {
 fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
     let ui = &app.ui;
     let is_favorite = person.preferences.favorite;
+    let star = is_favorite.then(|| icons::STAR.view(15.0, ui.colors.muted).into());
     let parts = Parts {
         letter: standing(app, person.id, letter_size(false)),
         name: person.name(),
@@ -472,7 +512,7 @@ fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
             .say(availability_phrase(person.availability()))
             .to_owned(),
         is_live: false,
-        end: is_favorite.then(|| icons::STAR.view(15.0, ui.colors.muted).into()),
+        end: way(app, person.id).into_iter().chain(star).collect(),
     };
     let id = person.id;
     quiet(app, parts)

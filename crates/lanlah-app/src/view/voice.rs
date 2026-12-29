@@ -11,7 +11,7 @@ use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
 
-use super::{COLUMN, INDENT, is_narrow};
+use super::{COLUMN, INDENT, bridge, is_narrow};
 use crate::app::chat::Chat;
 use crate::app::voice::{Action, Participant};
 use crate::app::{App, Menu, Message, rights};
@@ -153,7 +153,9 @@ fn somebody<'a>(
         (13.0, colors.muted)
     };
     let mark = mark.map(|icon: Icon| icon.view(mark_size, mark_color).into());
-    let caption = ui.row(mark.into_iter().chain([label.into()])).spacing(5.0);
+    let way = bridge::passed_on(app, one.peer, Side::Bottom);
+    let caption = ui.row(mark.into_iter().chain([label.into()]).chain(way));
+    let caption = caption.spacing(5.0);
     let content = Column::new()
         .push(picture)
         .push(Space::new().height(WIDTH + 11.0))

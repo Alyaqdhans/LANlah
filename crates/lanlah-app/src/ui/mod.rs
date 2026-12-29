@@ -8,6 +8,7 @@ pub(crate) mod ballot;
 pub(crate) mod block;
 pub(crate) mod bowstring;
 pub(crate) mod braid;
+pub(crate) mod bubble;
 pub(crate) mod choices;
 pub(crate) mod cinema;
 pub(crate) mod controls;

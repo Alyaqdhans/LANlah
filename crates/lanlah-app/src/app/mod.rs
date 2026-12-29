@@ -3,6 +3,7 @@
 //! Views only read the [`App`] and describe what the user did with a
 //! [`Message`]. [`App::update`] is the single place where anything happens.
 
+pub(crate) mod bridges;
 pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod desktop;
@@ -307,6 +308,8 @@ pub(crate) enum Message {
     /// Folds a part of the list up, or unfolds it.
     FoldUp(Section),
     Talk(Talk),
+    /// Something about two people who can only reach each other through this computer.
+    Bridge(bridges::Action),
     /// The user may write again in a conversation, where something may be waiting for that.
     SendArmed(ConversationId),
     SetAvailability(Availability),
@@ -457,6 +460,7 @@ pub(crate) struct App {
     pub(crate) notices: notices::State,
     pub(crate) keys: keys::State,
     pub(crate) plugins: plugins::State,
+    pub(crate) bridges: bridges::Bridges,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -578,7 +582,6 @@ impl App {
             Message::Engine(events, altered)
         });
         let chats = ready.conversations.into_iter().map(Chat::new);
-        let people = ready.people.into_iter();
         let news = news::State::new(desktop::told_version(&paths), desktop::is_updated(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
@@ -593,7 +596,7 @@ impl App {
             me: ready.me,
             port: ready.port,
             availability: Availability::Online,
-            people: people.map(|person| (person.id, person)).collect(),
+            people: ready.people.into_iter().map(|one| (one.id, one)).collect(),
             chats: chats.map(|chat| (chat.info.id, chat)).collect(),
             networks: Vec::new(),
             adapters: None,
@@ -607,6 +610,7 @@ impl App {
             notices,
             keys,
             plugins,
+            bridges: bridges::Bridges::default(),
             open: None,
             shows_details: false,
             sent: 0,
@@ -785,6 +789,7 @@ impl App {
         let shows_connection = matches!(menu, Some(Menu::Connection(_) | Menu::Show(_)));
         let shows_seconds = self.voice.voices.own.is_some()
             || self.shows_details
+            || self.bridges.shown.is_some()
             || shows_connection
             || self.watches_storage()
             || self.has_to_wait()
@@ -937,6 +942,7 @@ impl App {
                 Task::none()
             }
             Message::Talk(talk) => self.talk(talk),
+            Message::Bridge(action) => self.cross(action),
             Message::SendArmed(conversation) => {
                 let chat = self.chats.get_mut(&conversation);
                 // They may have thought better of it.
@@ -1144,6 +1150,7 @@ impl App {
                     }
                     Task::none()
                 }
+                crate::remote::Order::Apart(what) => self.imagine_apart(&what),
                 crate::remote::Order::Clock(ahead) => {
                     self.ui.time.imagine(ahead);
                     // The engine looks at the clock whenever it hears something.
@@ -1522,6 +1529,7 @@ impl App {
                 self.people.insert(person.id, *person);
                 return self.tell_news();
             }
+            Event::Bridges(bridges) => return self.hear_bridges(bridges),
             Event::Conversation(info) => return self.hear_conversation(*info),
             Event::Opened(conversation) => return self.show(conversation),
             Event::History {

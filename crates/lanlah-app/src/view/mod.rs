@@ -3,6 +3,7 @@
 //! Every function in here turns a part of the [`App`] into widgets. Nothing in
 //! here changes anything.
 
+mod bridge;
 mod changes;
 mod connections;
 mod conversation;
@@ -292,6 +293,8 @@ fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
         NetworkKind::Radmin => "Radmin VPN",
         NetworkKind::Hamachi => "Hamachi",
         NetworkKind::Virtual => ui.say(Phrase::KindVirtual),
+        // Whoever that is stands next to it.
+        NetworkKind::Detour => "",
     }
 }
 

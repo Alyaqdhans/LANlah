@@ -66,7 +66,14 @@ LANlah remembers the last address of everyone you've met, so it finds them again
 
 **WireGuard, OpenVPN, Cloudflare Mesh and others** usually don't carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They can find it in LANlah under **Settings → Network**. Only one of you has to do this. Once two people are connected, they introduce the others they know, so in the end everyone finds everyone.
 
-**Everyone needs a network in common.** If one friend is only on NetBird and another one only on Radmin VPN, they can't see each other, even if you're in both. In a group, written messages still reach everyone, because the members pass them on. But in a call, those two don't hear each other. So it's best to agree on one network.
+**Friends in different networks.** If one friend is only on NetBird and another one only on Radmin VPN, they can't see each other. If you're in both networks, they can still talk, call and share through your computer:
+
+- LANlah asks you first. A question appears below the letter of one of the two: **Connect**, **Once** until you quit LANlah, or **No**. It goes away by itself after a while, and the small mark next to their names brings it back.
+- You can't hear or read what they send. It's encrypted from one end to the other.
+- It uses some of your upload, but your own calls, screens and files always go first. You can set a limit.
+- Press the mark to see how much it is right now, or to stop it. Everything you've decided is in **Settings → Network → Connect others through you**, where you can also choose to always or never allow it.
+
+The other two see the same mark next to each other's names, and through whom they're connected. All three have to be in the same group and use LANlah 1.0 or later. Written messages reach everyone in a group in any case, because the members pass them on.
 
 You can turn off any network you don't want to use in **Settings → Network**.
 

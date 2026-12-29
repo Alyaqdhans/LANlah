@@ -25,6 +25,8 @@
 //! shot FILE         save a picture (PPM)
 //! open NAME         complain unless this menu or dialog is open, for instance Votes
 //! weather           pretend that the connections to others are better and worse ones
+//! apart WHAT        pretend that two others cannot reach each other and `ask`, that they do it
+//!                   through the user (`open`), or that one is reached `through` the other
 //! list FILE         pretend that this is the list of plugins that others have shared
 //! release FILE      pretend that this is what is new in versions that are newer than this one
 //! away PERCENT      pretend that the open conversation has caught up that far
@@ -170,6 +172,8 @@ pub(crate) enum Order {
     /// The menu or dialog that has to be open by now.
     Open(String),
     Weather,
+    /// What to pretend about two people in different networks.
+    Apart(String),
     /// The list of plugins.
     List(PathBuf),
     /// What is new in newer versions.
@@ -451,6 +455,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             vec![Step::Order(Order::Touch(choice))]
         }
         "notice" => vec![Step::Order(Order::Notice(rest.to_owned()))],
+        "apart" => vec![Step::Order(Order::Apart(rest.to_owned()))],
         "quit" => vec![Step::Order(Order::Quit)],
         _ => return None,
     })

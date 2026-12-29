@@ -10,7 +10,7 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::order::{Right, RoleId};
 use lanlah_engine::{Conversation, Interest, Kind, Person};
 
-use super::{COLUMN, Deed, connections, keeping, listed, network_label, slow, standing};
+use super::{COLUMN, Deed, bridge, connections, keeping, listed, slow, standing};
 use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
 use crate::app::rights::{self, About};
@@ -67,9 +67,7 @@ fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
             content = content.push(labelled(ui, Phrase::About, about));
         }
         if let Some(connection) = &person.connection {
-            let mut parts = vec![network_label(ui, connection.kind).to_owned()];
-            let address = connection.address.ip().to_canonical().to_string();
-            parts.push(i18n::isolate(&address));
+            let mut parts = vec![connections::network(app, peer, connection)];
             parts.extend(connections::ping_of(app, peer));
             let line = ui.paragraph(parts.join(" · "), size::BODY, ui.colors.ink);
             let line = labelled(ui, Phrase::Connection, line);
@@ -329,6 +327,7 @@ fn member<'a>(app: &'a App, chat: &Chat, peer: PeerId, is_outdated: bool) -> Til
         let text = i18n::tell(ui.lang, Phrase::OlderVersion, &app.name(peer), "");
         parts.push(tip(ui, mark, text, Side::Top));
     }
+    parts.extend(bridge::passed_on(app, peer, Side::Top));
     if let Some(role) = app.special_role(chat, peer) {
         let role = Line::new(role).size(size::SMALL).color(ui.colors.muted);
         parts.push(role.into());

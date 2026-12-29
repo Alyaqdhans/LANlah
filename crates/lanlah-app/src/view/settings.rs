@@ -10,17 +10,17 @@ use std::sync::OnceLock;
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, Stack, container};
 use iced::{Bottom, Fill, Size};
-use lanlah_engine::settings::{Clock, Density, Language, Made, Sheet, Theme, Wire};
+use lanlah_engine::settings::{Bridging, Clock, Density, Language, Made, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
 use super::{
-    HEAD, INDENT, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
+    HEAD, INDENT, bridge, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
     network_label, plugins, showing, sound,
 };
 use crate::app::looks::Offered;
 use crate::app::news::{self, Answer};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
-use crate::app::{App, FieldName, Menu, Message, moving};
+use crate::app::{App, FieldName, Menu, Message, bridges, moving};
 use crate::releases;
 use crate::render::{self, Gpu, GpuKind};
 use crate::ui::block::HEIGHT;
@@ -883,6 +883,8 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
         segmented(ui, limits),
     ));
 
+    sections.extend(others(app));
+
     sections.push(heading(ui, Phrase::Ports, None));
     sections.push(ports(app));
 
@@ -898,6 +900,61 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
         let text = ui.paragraph(own_clock(ui), size::SMALL + 0.5, ui.colors.muted);
         sections.push(text.into());
     }
+    sections
+}
+
+/// Whether people in different networks can reach each other through this computer, and what has
+/// been decided about some of them.
+fn others(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let settings = &app.settings.network;
+    let ways = [
+        (Bridging::Ask, Phrase::BridgingAsk),
+        (Bridging::Always, Phrase::Always),
+        (Bridging::Never, Phrase::Never),
+    ];
+    let ways = ways.map(|(way, phrase)| {
+        let message = change(Change::Bridging(way));
+        (ui.say(phrase), settings.bridging == way, message)
+    });
+    let mut sections = vec![
+        heading(ui, Phrase::Bridging, Some(Phrase::BridgingHint)),
+        spaced(segmented(ui, ways)),
+    ];
+    if settings.bridging == Bridging::Never {
+        return sections;
+    }
+    let limits = [0, 1, 2, 5, 10, 20].map(|megabits| {
+        let name = if megabits == 0 {
+            ui.say(Phrase::NoLimit).to_owned()
+        } else {
+            megabits.to_string()
+        };
+        let message = change(Change::BridgeLimit(megabits));
+        (name, settings.bridge_limit == megabits, message)
+    });
+    sections.push(setting(
+        app,
+        Phrase::BridgeLimit,
+        Some(Phrase::BridgeLimitHint),
+        segmented(ui, limits),
+    ));
+    let decided = settings.decided_bridges();
+    sections.extend(decided.map(|(between, allows)| {
+        let act = |action| Message::Bridge(action);
+        let names = Line::new(bridge::say(app, Phrase::BridgePair, between));
+        let decide = act(bridges::Action::Decide(between, !allows));
+        let remove = icon_button(ui, icons::TRASH_2, 32.0);
+        let remove = remove.on_press(act(bridges::Action::Forget(between)));
+        ui.row([
+            names.font(MEDIUM).fill(ui.start()).into(),
+            Toggle::new(ui, allows, decide).into(),
+            tip(ui, remove, ui.say(Phrase::Remove), Side::Top),
+        ])
+        .spacing(18.0)
+        .height(44.0)
+        .into()
+    }));
     sections
 }
 

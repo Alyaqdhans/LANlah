@@ -6,6 +6,7 @@ Every version of LANlah and what's new in it. You can also read this in LANlah i
 
 The final release: polished from the first screen to the last.
 
+- **Talk to friends in another network,** through someone who is in both. One friend is on Radmin VPN, another on NetBird, and you're in both? Then they can call each other and share screens and files through your computer. LANlah asks you first, and you can't hear or read what they send
 - **Slow mode for groups.** Choose how long everyone has to wait between two messages, from 5 seconds to an hour. A timer shows when you can write again, and what you've written is sent by itself as soon as the time is up
 - **Names of everyone in your groups,** even if you've never been connected to them. Friends pass names on, and because everyone signs their own, nobody can change one on the way. Until now, you only saw a code
 - **Groups and people are two separate parts of the list,** and you can fold up either of them. Online, away and do not disturb have their own colours

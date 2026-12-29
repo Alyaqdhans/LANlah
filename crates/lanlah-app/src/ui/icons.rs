@@ -239,6 +239,7 @@ pub(crate) const VOLUME_2: Icon = Icon('\u{e1ab}');
 pub(crate) const VOLUME_X: Icon = Icon('\u{e1ac}');
 pub(crate) const VOTE: Icon = Icon('\u{e3ad}');
 pub(crate) const WAND_SPARKLES: Icon = Icon('\u{e357}');
+pub(crate) const WAYPOINTS: Icon = Icon('\u{e542}');
 pub(crate) const WEBHOOK: Icon = Icon('\u{e374}');
 pub(crate) const WIFI: Icon = Icon('\u{e1ae}');
 pub(crate) const WIFI_OFF: Icon = Icon('\u{e1af}');
@@ -255,7 +256,7 @@ pub(crate) fn named(name: &str) -> Option<Icon> {
     Some(NAMES[place].1)
 }
 
-const NAMES: [(&str, Icon); 239] = [
+const NAMES: [(&str, Icon); 240] = [
     ("a-large-small", A_LARGE_SMALL),
     ("activity", ACTIVITY),
     ("alarm-clock", ALARM_CLOCK),
@@ -488,6 +489,7 @@ const NAMES: [(&str, Icon); 239] = [
     ("volume-x", VOLUME_X),
     ("vote", VOTE),
     ("wand-sparkles", WAND_SPARKLES),
+    ("waypoints", WAYPOINTS),
     ("webhook", WEBHOOK),
     ("wifi", WIFI),
     ("wifi-off", WIFI_OFF),
