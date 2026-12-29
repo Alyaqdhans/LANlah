@@ -325,7 +325,10 @@ mod tests {
             assert!(text.contains(&call), "{call} is missing");
         }
         for need in crate::needs::Need::ALL {
-            assert!(text.contains(&format!("\n| `{need}` |")), "{need} is missing");
+            assert!(
+                text.contains(&format!("\n| `{need}` |")),
+                "{need} is missing"
+            );
         }
     }
 

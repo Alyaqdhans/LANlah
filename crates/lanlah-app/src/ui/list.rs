@@ -45,6 +45,8 @@ pub(crate) fn key_of(what: impl Hash) -> Key {
 const BAR: f32 = 12.0;
 /// Shortest length of the scrollbar's handle.
 const HANDLE: f32 = 32.0;
+/// Room that the handle leaves for the line, above and below it.
+const PASSAGE: f32 = 6.0;
 /// How far one notch of a mouse wheel scrolls.
 const NOTCH: f32 = 64.0;
 /// How long a row is highlighted after jumping to it.
@@ -93,6 +95,21 @@ struct Shades {
     flash: Color,
     bar: Color,
     used_bar: Color,
+}
+
+/// The parts of the scrollbar's handle that are drawn. Nothing ever lies on the line, so there is a
+/// gap where it passes.
+fn around(handle: Rectangle, line: Option<f32>) -> impl Iterator<Item = Rectangle> {
+    let end = handle.y + handle.height;
+    let (above, below) = line.map_or((end, end), |line| (line - PASSAGE, line + PASSAGE));
+    let parts = [(handle.y, end.min(above)), (handle.y.max(below), end)];
+    let parts = parts.into_iter().map(move |(from, to)| Rectangle {
+        y: from,
+        height: to - from,
+        ..handle
+    });
+    // Whatever is not even as long as it is wide looks like dirt.
+    parts.filter(|part| part.height >= part.width)
 }
 
 type Toolbar<'a, Message> = Box<dyn Fn(usize) -> Option<Element<'a, Message>> + 'a>;
@@ -1248,13 +1265,20 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             } else {
                 self.shades.bar
             };
+            let line = self
+                .plug
+                .as_ref()
+                .and_then(|_| state.plug_height(self.kept));
+            let line = line.map(|height| bounds.y + height);
             renderer.with_layer(clip, |renderer| {
-                let quad = renderer::Quad {
-                    bounds: area,
-                    border: border::rounded(width / 2.0),
-                    ..renderer::Quad::default()
-                };
-                renderer.fill_quad(quad, color);
+                for part in around(area, line) {
+                    let quad = renderer::Quad {
+                        bounds: part,
+                        border: border::rounded(width / 2.0),
+                        ..renderer::Quad::default()
+                    };
+                    renderer.fill_quad(quad, color);
+                }
             });
         }
     }
@@ -1335,6 +1359,22 @@ mod tests {
             .collect();
         state.content = y;
         state.viewport = 100.0;
+    }
+
+    #[test]
+    fn the_scrollbar_leaves_room_for_the_line() {
+        let handle = Rectangle::new(Point::new(5.0, 10.0), Size::new(4.0, 100.0));
+        let drawn = |line| -> Vec<(f32, f32)> {
+            let parts = around(handle, line);
+            parts.map(|part| (part.y, part.y + part.height)).collect()
+        };
+        assert_eq!(drawn(None), [(10.0, 110.0)]);
+        assert_eq!(drawn(Some(50.0)), [(10.0, 44.0), (56.0, 110.0)]);
+        // It passes somewhere else, or right at an end.
+        assert_eq!(drawn(Some(0.0)), [(10.0, 110.0)]);
+        assert_eq!(drawn(Some(200.0)), [(10.0, 110.0)]);
+        assert_eq!(drawn(Some(12.0)), [(18.0, 110.0)]);
+        assert_eq!(drawn(Some(114.0)), [(10.0, 108.0)]);
     }
 
     #[test]

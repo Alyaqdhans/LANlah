@@ -168,7 +168,7 @@ phrases! {
     AddPlugin: "Add a plugin", "تثبيت إضافة";
     NoPlugins: "There are none yet", "لا توجد إضافات بعد";
     NoPluginsHint: "A plugin is a file that ends in .lanlah. You can open it here, drop it into this window, or add one that somebody sends you.",
-        "الإضافة ملف ينتهي بـ \u{2066}.lanlah\u{2069}. يمكنك فتحه من هنا، أو إسقاطه في هذه النافذة، أو تثبيت ما يرسله إليك أحدهم.";
+        "الإضافة ملف ينتهي بـ \u{2066}.lanlah\u{2069}، ويمكنك فتحه من هنا، أو إسقاطه في هذه النافذة، أو تثبيت ما يرسله إليك أحدهم.";
     PluginRuns: "Runs", "تعمل";
     PluginReady: "Ready", "جاهزة";
     PluginBusy: "Just a moment", "لحظة من فضلك";

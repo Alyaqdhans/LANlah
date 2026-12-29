@@ -43,6 +43,8 @@ BUSY = "removing everything takes too long"
 PATIENCE = 420
 # Something to send that is there everywhere.
 OWN = Path(__file__).resolve()
+# The public list of plugins as it was once, so that nobody has to be asked for it.
+LIST = OWN.with_name("plugins.json")
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
                 "group": "Weekend", "search": "friday", "emoji": "cat"},
@@ -111,7 +113,7 @@ class Walk:
         self.say(f"shot {len(self.pictures):02}-{name}.ppm")
 
 
-def tour(walk, texts):
+def tour(walk, texts, packed):
     """Every screen once."""
     walk.wait(1200)
     walk.size(walk.width, walk.height)
@@ -235,7 +237,7 @@ def tour(walk, texts):
     walk.click(278, -42)
     walk.picture("settings-you")
     pages = ["look", "chat", "notifications", "files", "voice", "showing", "keys", "graphics",
-             "network", "storage", "desktop", "about"]
+             "network", "storage", "desktop", "plugins", "about"]
     for index, page in enumerate(pages):
         if page == "desktop":
             # There are more than fit into a small window.
@@ -253,12 +255,16 @@ def tour(walk, texts):
             walk.picture("leaving-for-good")
             walk.key("Escape")
             walk.wait()
+        if page == "plugins":
+            plugins(walk, packed)
     # Once the line has arrived, nothing happens here, so nothing may be drawn.
     walk.wait(1000)
     walk.say("count")
     walk.wait(1500)
     walk.say("count")
     walk.key("Escape")
+    if "dice" in packed:
+        roll(walk)
 
     walk.click(140, 197)
     walk.type(texts["message"])
@@ -379,6 +385,46 @@ def tour(walk, texts):
     walk.click(34, 40)
     walk.picture("small-window-list")
     walk.say("quit")
+
+
+def plugins(walk, packed):
+    """What others have made for LANlah, and what comes of adding it."""
+    walk.click(455, 104)
+    walk.picture("plugins-question")
+    walk.say(f"list {LIST.as_posix()}")
+    walk.wait(700)
+    walk.picture("plugins-list")
+    walk.click(500, 345)
+    walk.wait()
+    walk.picture("plugin-offered")
+    walk.click(370, 104)
+    for name, path in packed.items():
+        # The question appears where the pointer is.
+        walk.hover(100, 560)
+        walk.say(f"drop {path.as_posix()}")
+        walk.wait(900)
+        walk.picture(f"adding-{name}")
+        walk.click(501, 535)
+        walk.wait(1300)
+        walk.picture(f"added-{name}")
+
+
+def roll(walk):
+    """Dice in a conversation, which others roll along with."""
+    walk.wait()
+    walk.type("/ro")
+    walk.picture("commands")
+    walk.key("Enter")
+    walk.type("3d6")
+    walk.key("Enter")
+    walk.wait(1200)
+    walk.picture("card")
+    walk.click(-168, -63)
+    walk.click(700, 520)
+    walk.wait(700)
+    walk.picture("panel")
+    walk.key("Escape")
+    walk.wait()
 
 
 def student(walk):
@@ -538,6 +584,19 @@ def inside(walk):
     walk.wait()
 
 
+def pack(lanlah, folder):
+    """Packs some of the plugins next to this folder. Without the target for them nobody can build
+    those that have code, and then the walk does without them."""
+    packed = {}
+    for name in "shore", "dice":
+        target = folder / f"{name}.lanlah"
+        command = [lanlah, "plugin", "pack", OWN.parents[1] / "plugins" / name, target]
+        done = subprocess.run([*command, "--data", folder], capture_output=True, check=False)
+        if done.returncode == 0:
+            packed[name] = target
+    return packed
+
+
 def read_ppm(path):
     """Width, height and pixels of a picture."""
     data = path.read_bytes()
@@ -628,12 +687,14 @@ def main():
     options = parser.parse_args()
     pictures = options.pictures.resolve()
     walk = Walk(options.language == "arabic", options.size)
-    tour(walk, TEXTS[options.language])
-    # That is not enough to send a show to four people, so they have to help.
-    log, application, took = go(walk, options, options.language, options.theme, has_name=False,
-                                upload=10, opening=True)
+    with tempfile.TemporaryDirectory(prefix="lanlah-plugins-") as folder:
+        packed = pack(options.lanlah.resolve(), Path(folder))
+        tour(walk, TEXTS[options.language], packed)
+        # That is not enough to send a show to four people, so they have to help.
+        log, application, took = go(walk, options, options.language, options.theme,
+                                    has_name=False, upload=10, opening=True)
 
-    problems = []
+    problems = [] if "shore" in packed else ["a plugin could not be packed"]
     if application.returncode != 0:
         problems.append(f"the application ended with {application.returncode}\n{application.stderr}")
     met = len(set(re.findall(r"connected peer=(\S+)", log)))
