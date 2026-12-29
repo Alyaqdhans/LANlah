@@ -46,7 +46,7 @@ pub use crate::audit::Audit;
 pub use crate::charter::{
     Charter, Exception, Exile, Moment, Office, Reason, Refusal, Role, SILENCE, Verdict,
 };
-pub use crate::copy::Brought;
+pub use crate::copy::{Brought, duplicate};
 pub use crate::dates::ClockNote;
 pub use crate::files::{Attached, Holding, Picked, Sought, Standing, Whereabouts};
 pub use crate::groups::{Decree, Effect};

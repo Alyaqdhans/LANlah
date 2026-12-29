@@ -64,6 +64,27 @@ fn drop_unfinished(paths: &Paths) {
     }
 }
 
+/// Removes all plugins with everything that they have kept. Other things can be in a folder with
+/// this name as well, so only those go that contain a plugin.
+fn clear_plugins(folder: &Path) -> io::Result<()> {
+    for name in names_in(folder)? {
+        let path = folder.join(&name);
+        let is_plugin = ["plugin.lanlah", "state.toml", "gone"]
+            .iter()
+            .any(|file| path.join(file).is_file());
+        // Files on their way out or in, and pictures that somebody has looked at.
+        let is_passage = ["outbox", "coming", "pictures"].contains(&&*name) && path.is_dir();
+        if is_plugin || is_passage {
+            insist(|| fs::remove_dir_all(&path))?;
+        }
+    }
+    for name in ["author.key", "programs.toml", "list.json", "list.sig"] {
+        remove(&folder.join(name))?;
+        remove(&folder.join(name).with_extension("new"))?;
+    }
+    leave(folder)
+}
+
 /// Removes what LANlah has written into its folders. Who the user is goes last, so that they
 /// are still themselves if this is interrupted.
 fn clear(paths: &Paths) -> io::Result<()> {
@@ -76,6 +97,10 @@ fn clear(paths: &Paths) -> io::Result<()> {
         }
     }
     leave(&logs)?;
+    clear_plugins(&paths.plugins())?;
+    for name in ["command-line.key", "door.txt"] {
+        remove(&paths.data().join(name))?;
+    }
     let history = paths.history();
     for ending in ["-wal", "-shm", "-journal", ".copy", ".copy-journal"] {
         remove(&beside(&history, ending))?;
@@ -160,6 +185,19 @@ mod tests {
             "files/19b64f1a2c0001/notes/one.txt".to_owned(),
             format!("files/listings/{hash}"),
             format!("files/listings/{hash}.new"),
+            "command-line.key".to_owned(),
+            "door.txt".to_owned(),
+            "plugins/author.key".to_owned(),
+            "plugins/programs.toml".to_owned(),
+            "plugins/list.json".to_owned(),
+            "plugins/list.sig".to_owned(),
+            "plugins/outbox/7/map.png".to_owned(),
+            "plugins/coming/dice.lanlah".to_owned(),
+            "plugins/pictures/1.png".to_owned(),
+            "plugins/dice-zfqv4akv/plugin.lanlah".to_owned(),
+            "plugins/dice-zfqv4akv/state.toml".to_owned(),
+            "plugins/dice-zfqv4akv/keep.db-wal".to_owned(),
+            "plugins/four-zfqv4akv/gone".to_owned(),
         ];
         for name in names {
             write(folder, &name);
@@ -199,6 +237,7 @@ mod tests {
             "logs/ship.log",
             "before/school.txt",
             "downloads/film.mkv",
+            "plugins/drill/holes.txt",
         ];
         for name in own {
             write(root, name);
@@ -210,8 +249,8 @@ mod tests {
         }
         let left = |folder: &str| fs::read_dir(root.join(folder)).unwrap().count();
         assert_eq!(
-            ["", "files", "files/listings", "logs"].map(left),
-            [5, 2, 1, 1]
+            ["", "files", "files/listings", "logs", "plugins"].map(left),
+            [6, 2, 1, 1, 1]
         );
     }
 }

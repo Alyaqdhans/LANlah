@@ -16,7 +16,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::callers::Caller;
 use super::fitting::Voices;
 use super::lodgers::{
-    GONE, HOME, Life, Lodger, PACKAGE, State, Then, clear, folder_name, open, read_code,
+    GONE, Life, Lodger, PACKAGE, State, Then, clear, folder_name, open, read_code,
 };
 use super::{Candidate, Filter, Filters, News, Order, Resident, Source, Surroundings};
 use crate::author::{self, Stamp};
@@ -56,7 +56,7 @@ impl Worker {
         is_awake: Arc<AtomicBool>,
         filters: Filters,
     ) -> Self {
-        let folder = surroundings.paths.data().join(HOME);
+        let folder = surroundings.paths.plugins();
         let settings = surroundings.settings.clone();
         Self {
             programs: Programs::load(&folder),

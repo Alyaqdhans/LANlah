@@ -107,7 +107,7 @@ pub type Files = Arc<BTreeMap<String, Vec<u8>>>;
 /// Nothing if the plugin is not there, is switched off, or cannot be read.
 #[must_use]
 pub fn peek(paths: &Paths, plugin: &PluginId) -> Option<(Arc<Manifest>, [u8; 32], Files)> {
-    let folder = paths.data().join(lodgers::HOME);
+    let folder = paths.plugins();
     let (id, lodger) = lodgers::open(&folder.join(lodgers::folder_name(plugin))).ok()?;
     let is_there = id == *plugin && lodger.state.is_on;
     is_there.then_some((lodger.manifest, lodger.hash, lodger.files))

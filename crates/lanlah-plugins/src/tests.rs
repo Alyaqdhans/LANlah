@@ -80,6 +80,8 @@ struct Rig {
     residents: Vec<Resident>,
     /// Everything else that was said.
     said: Vec<News>,
+    /// Whether it has asked for what holds.
+    is_awake: bool,
 }
 
 fn wording() -> crate::visitor::Wording {
@@ -122,6 +124,7 @@ impl Rig {
             commands,
             residents: Vec::new(),
             said: Vec::new(),
+            is_awake: false,
         }
     }
 
@@ -130,6 +133,7 @@ impl Rig {
         self.house.take().unwrap().close();
         self.residents.clear();
         self.said.clear();
+        self.is_awake = false;
         let (house, news, commands) = open(&self.paths, self.me.peer(), &self.clock);
         (self.house, self.news, self.commands) = (Some(house), news, commands);
     }
@@ -155,7 +159,10 @@ impl Rig {
         loop {
             while let Ok(news) = self.news.try_recv() {
                 match news {
-                    News::Wanted => self.house().wake(self.mirror()),
+                    News::Wanted => {
+                        self.house().wake(self.mirror());
+                        self.is_awake = true;
+                    }
                     News::Residents(all) => self.residents = all,
                     other => self.said.push(other),
                 }
@@ -1216,12 +1223,7 @@ fn another_program_has_to_ask_once() {
     );
     rig.house()
         .answer(request.number, Some(Grants::of([Need::People, Need::Read])));
-    rig.until("the mirror", |rig| {
-        rig.said
-            .iter()
-            .any(|news| matches!(news, News::Programs(_)))
-            .then_some(())
-    });
+    rig.until("the mirror", |rig| rig.is_awake.then_some(()));
     let answer = deck.hear(&rig);
     let key = answer["result"]["key"].as_str().unwrap().to_owned();
     // It only gets what it has asked for.
@@ -1300,7 +1302,7 @@ fn another_program_hears_what_happens() {
     let request = asks(&mut rig);
     rig.house()
         .answer(request.number, Some(Grants::of([Need::Read, Need::Write])));
-    rig.until("the mirror", |rig| (!rig.said.is_empty()).then_some(()));
+    rig.until("the mirror", |rig| rig.is_awake.then_some(()));
     bot.hear(&rig);
     bot.get(&rig, "listen", json!({ "to": ["messages"] }));
     let said = rig.write(false, text("roll please")).id();

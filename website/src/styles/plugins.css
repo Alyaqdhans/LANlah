@@ -1,0 +1,329 @@
+/* Plugins, as LANlah lists them: an icon, words, and at the end how safe they are. */
+
+.mark {
+    display: block;
+    width: 1.625rem;
+    height: 1.625rem;
+    flex: none;
+}
+
+/* It says what the numbers below it are, so that nobody takes them for how much people like it. */
+.over {
+    max-width: 52rem;
+    margin-block: 1.5rem 0.25rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+    text-align: end;
+}
+
+.shelf {
+    max-width: 52rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#change .shelf {
+    margin-block-start: 2.5rem;
+}
+
+.shelf a {
+    display: grid;
+    grid-template-columns: 1.625rem minmax(0, 1fr) 5.5rem;
+    column-gap: 1.25rem;
+    align-items: center;
+    padding-block: 0.85rem;
+    text-decoration: none;
+}
+
+.shelf .mark {
+    color: var(--muted);
+}
+
+.shelf .name {
+    display: block;
+    font: 500 1.375rem/1.3 var(--display);
+}
+
+.shelf .about {
+    display: block;
+    color: var(--muted);
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    text-align: start;
+    text-wrap: pretty;
+}
+
+/* Only the one that is looked at has the colour of the line. */
+.shelf a:hover {
+    color: inherit;
+}
+
+.shelf a:is(:hover, :focus-visible) :is(.name, .mark) {
+    color: var(--line);
+}
+
+.points {
+    display: grid;
+    justify-items: end;
+    gap: 0.2rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.points b {
+    color: var(--ink);
+    font: 500 1.375rem/1.1 var(--display);
+}
+
+/* Solid as far as it is safe. */
+.scale {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 3px;
+}
+
+.scale::before,
+.scale::after {
+    content: '';
+    position: absolute;
+    inset-block: 1px;
+    inset-inline: 0;
+    background: var(--faint);
+    opacity: 0.6;
+}
+
+.scale::after {
+    inset-block: 0;
+    width: calc(100% * var(--share));
+    background: var(--muted);
+    opacity: 1;
+    /* From where one begins to read, as in LANlah. */
+    inset-inline-end: auto;
+}
+
+.shelf a:is(:hover, :focus-visible) .scale::after {
+    background: var(--line);
+}
+
+/* --- All of them ------------------------------------------------------------------------- */
+
+.kinds,
+.others-too {
+    padding-block-start: 1.9rem;
+}
+
+.plain {
+    display: block;
+}
+
+.plain h1 {
+    font-size: clamp(2.6rem, 0.6rem + 5.7vw, 6rem);
+}
+
+main > .kind {
+    padding-block-start: clamp(3.5rem, 8vh, 6rem);
+}
+
+.kind h2 {
+    max-width: none;
+    font-size: clamp(1.75rem, 1rem + 1.8vw, 2.5rem);
+}
+
+.kind .over {
+    margin-block-start: -0.4rem;
+}
+
+.weighed {
+    max-width: 48rem;
+    margin-block-start: 1.75rem;
+}
+
+.order {
+    width: fit-content;
+    max-width: 100%;
+    margin: 2rem 0 0;
+    padding: 0.9rem 1.25rem;
+    overflow-x: auto;
+    background: var(--raised);
+    font-size: 0.9375rem;
+}
+
+.order + .more {
+    margin-block-start: 1.75rem;
+}
+
+/* --- One of them -------------------------------------------------------------------------- */
+
+.others-too a {
+    padding-block: 0.3rem;
+}
+
+.others-too .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The icon stands above the first letter, and is as heavy as that. */
+.one > .mark {
+    width: clamp(3rem, 2rem + 3vw, 4.75rem);
+    height: clamp(3rem, 2rem + 3vw, 4.75rem);
+    margin-block-end: 1.1rem;
+    margin-inline-start: -0.2rem;
+}
+
+.one h1 {
+    max-width: none;
+    font-size: clamp(2.6rem, 1rem + 4.4vw, 5rem);
+    overflow-wrap: break-word;
+}
+
+.one h1:dir(rtl) {
+    text-align: right;
+}
+
+[dir='ltr'] .one :is(h1, .lead) {
+    text-align: left;
+}
+
+[dir='rtl'] .one :is(h1, .lead) {
+    text-align: right;
+}
+
+.one .facts a {
+    color: var(--ink);
+}
+
+.weigh {
+    display: grid;
+    gap: 3.5rem clamp(2.5rem, 6vw, 6rem);
+    max-width: 62rem;
+    padding-block-start: clamp(3.5rem, 8vh, 5.5rem);
+}
+
+@media (width >= 76rem) {
+    .weigh {
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    }
+}
+
+.weigh h2,
+.rest h2 {
+    max-width: none;
+    font-size: 1.75rem;
+}
+
+/* A number is as large as what it says. */
+.sum {
+    width: fit-content;
+    margin-block: 0.7rem 1.4rem;
+    color: var(--muted);
+    font: 400 1.25rem/1 var(--display);
+}
+
+.sum strong {
+    color: var(--ink);
+    font-size: clamp(3.5rem, 2.5rem + 3vw, 5rem);
+    font-weight: 400;
+}
+
+.reasons,
+.wants {
+    display: grid;
+    gap: 1.1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.reasons li {
+    display: grid;
+    grid-template-columns: 3.4rem minmax(0, 1fr);
+    column-gap: 1.25rem;
+    align-items: start;
+    line-height: 1.5;
+}
+
+.reasons .points b {
+    font: 500 1rem/1.35 var(--sans);
+}
+
+.reasons .points {
+    justify-items: start;
+    padding-block-start: 0.1rem;
+}
+
+.wants {
+    gap: 0.6rem;
+    margin-block-start: 1.1rem;
+}
+
+.wants + p,
+#wants > p {
+    margin-block-start: 1.1rem;
+}
+
+.wants bdi {
+    color: var(--muted);
+}
+
+.rest {
+    max-width: 62rem;
+    padding-block-start: 3.5rem;
+}
+
+.ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 2rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.known {
+    padding-block: 0.4rem;
+}
+
+.known > div {
+    display: grid;
+    grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr);
+    gap: 0.1rem 1.5rem;
+    padding-block: 0.35rem;
+}
+
+.known dt {
+    color: var(--muted);
+}
+
+.known dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+@media (width < 40rem) {
+    .shelf a {
+        grid-template-columns: 1.5rem minmax(0, 1fr) 3.6rem;
+        column-gap: 0.9rem;
+        align-items: start;
+    }
+
+    .shelf .mark {
+        margin-block-start: 0.15rem;
+    }
+
+    .points b {
+        font-size: 1.2rem;
+    }
+
+    .points {
+        font-size: 0.8125rem;
+    }
+
+    .known > div {
+        grid-template-columns: 1fr;
+    }
+}

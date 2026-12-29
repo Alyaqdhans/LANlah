@@ -97,6 +97,12 @@ impl Paths {
         self.data.join("icon.png")
     }
 
+    /// The folder with everything about plugins.
+    #[must_use]
+    pub fn plugins(&self) -> PathBuf {
+        self.data.join("plugins")
+    }
+
     /// The folder for log files.
     #[must_use]
     pub fn logs(&self) -> PathBuf {

@@ -19,7 +19,7 @@ use crate::package::{FOLDERS, write_whole};
 /// Fails when it cannot be read or written. A damaged one is never replaced, because nobody
 /// could update their plugins with another one.
 pub fn key(paths: &Paths) -> io::Result<Identity> {
-    let path = paths.data().join("plugins").join("author.key");
+    let path = paths.plugins().join("author.key");
     match fs::read(&path) {
         Ok(pkcs8) => Identity::from_pkcs8(&pkcs8).map_err(io::Error::other),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {

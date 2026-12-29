@@ -321,7 +321,7 @@ impl Signed {
     }
 
     fn places(paths: &Paths) -> [PathBuf; 2] {
-        let folder = paths.data().join("plugins");
+        let folder = paths.plugins();
         [folder.join("list.json"), folder.join("list.sig")]
     }
 

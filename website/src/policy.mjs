@@ -8,6 +8,8 @@ export const POLICY = [
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
+    // Only to call LANlah itself, see `scripts/add.ts`.
+    'frame-src lanlah:',
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

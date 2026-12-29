@@ -1,0 +1,33 @@
+---
+/** Plugins below each other, as LANlah lists them. */
+import Mark from './Mark.astro';
+import Points from './Points.astro';
+import { say, type Plugin } from '../plugins/list';
+import { address, type Language } from '../words';
+
+interface Props {
+    language: Language;
+    plugins: Plugin[];
+}
+
+const { language, plugins } = Astro.props;
+---
+
+<ul class="shelf">
+    {plugins.map((plugin) => (
+        <li>
+            <a href={address(language, `plugins/${plugin.id}/`)}>
+                <Mark name={plugin.icon} />
+                <span class="said">
+                    <span class="name" dir="auto">
+                        {say(plugin.name, language)}
+                    </span>
+                    <span class="about" dir="auto">
+                        {say(plugin.about, language)}
+                    </span>
+                </span>
+                <Points language={language} points={plugin.rating.points} />
+            </a>
+        </li>
+    ))}
+</ul>

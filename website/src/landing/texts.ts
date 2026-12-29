@@ -9,7 +9,7 @@
 import type { Language } from '../words';
 
 export type Part =
-    'talk' | 'show' | 'write' | 'send' | 'decide' | 'numbers' | 'between' | 'get' | 'questions';
+    'talk' | 'show' | 'write' | 'send' | 'decide' | 'change' | 'numbers' | 'between' | 'get' | 'questions';
 
 interface Texts {
     title: string;
@@ -61,6 +61,7 @@ interface Texts {
     /** Takes its place once a file is on its way. */
     coming: string;
     everything: string;
+    plugins: string;
     end: string;
     license: string;
 }
@@ -122,6 +123,15 @@ const en: Texts = {
             text: [
                 'Everybody signs what they write and names what was there before it. So a conversation holds together like a chain, and whoever changes or removes something breaks it for all to see. There are no coins and no mining.',
                 'A group votes on how long it keeps its messages. Not even whoever started it can decide that alone.',
+            ],
+        },
+        change: {
+            name: 'Change it',
+            hint: 'plugins, rated for safety',
+            headline: 'Make it yours.',
+            text: [
+                'Other colours and letters, another way to remove noise, dice, reminders, or a whole language: plugins add what you miss. Anybody can make one and share it with everybody else.',
+                'Each of them runs in a closed box and gets only what you allow. GitHub builds them from public sources and tries them, and every one has points for its safety, with a reason for each.',
             ],
         },
         numbers: {
@@ -253,6 +263,7 @@ const en: Texts = {
     hope: 'nothing else to install',
     coming: 'It is on its way.',
     everything: 'Read the guide',
+    plugins: 'All plugins, and how to make one',
     end: 'This page sets no cookies, counts nobody, and loads nothing from anywhere else.',
     license: 'LANlah is free software under the GPL, version 3 or later.',
 };
@@ -314,6 +325,15 @@ const ar: Texts = {
             text: [
                 'يوقّع كل شخص ما يكتبه ويذكر ما سبقه. فتتماسك المحادثة كالسلسلة، ومن غيّر شيئًا أو حذفه كسرها أمام الجميع. ولا عملات هنا ولا تعدين.',
                 'وتصوّت المجموعة على مدة الاحتفاظ برسائلها. ولا يستطيع حتى من أنشأها أن يقرر ذلك وحده.',
+            ],
+        },
+        change: {
+            name: 'غيّروا',
+            hint: 'إضافات بتقييم لأمانها',
+            headline: 'اجعله كما تحب.',
+            text: [
+                'ألوان وحروف أخرى، أو طريقة أخرى لإزالة الضجيج، أو نرد أو تذكيرات أو لغة كاملة: تضيف الإضافات ما ينقصك. ويستطيع أي شخص أن يصنع واحدة ويشاركها مع الجميع.',
+                'تعمل كل واحدة داخل صندوق مغلق ولا تحصل إلا على ما تسمح به. يبنيها GitHub من شيفرة منشورة ويجرّبها، ولكل واحدة نقاط لأمانها، ولكل نقطة سبب.',
             ],
         },
         numbers: {
@@ -439,6 +459,7 @@ const ar: Texts = {
     hope: 'ولا شيء آخر تثبّته',
     coming: 'إنه في الطريق إليك.',
     everything: 'اقرأ الدليل',
+    plugins: 'كل الإضافات، وكيف تصنع واحدة',
     end: 'لا تستخدم هذه الصفحة ملفات تعريف الارتباط، ولا تحصي أحدًا، ولا تحمّل شيئًا من أي مكان آخر.',
     license: 'LANlah برنامج حر برخصة GPL، الإصدار 3 أو أحدث.',
 };

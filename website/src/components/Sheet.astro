@@ -1,0 +1,74 @@
+---
+/**
+ * A page that is not one of the documentation: what browsers and search engines get to know about
+ * it, and the window around it.
+ *
+ * Slots: `list` and `foot` as in `Frame.astro`, and the page itself.
+ */
+import Frame from './Frame.astro';
+import Links from './Links.astro';
+import ThemeScript from './ThemeScript.astro';
+import { POLICY } from '../policy.mjs';
+import { address, languages, words, type Language } from '../words';
+import '../styles/base.css';
+import '../styles/frame.css';
+import '../styles/landing.css';
+
+interface Props {
+    language: Language;
+    /** Its address, without the language. */
+    path?: string;
+    title: string;
+    description: string;
+    /** What the list beside it is about. */
+    list: string;
+    /** Where the name leads, if that is not the first page. */
+    home?: string;
+}
+
+const { language, path = '', title, description, list, home = address(Astro.props.language) } = Astro.props;
+const here = new URL(address(language, path), Astro.site);
+const card = new URL(address('en', `card-${language}.png`), Astro.site);
+---
+
+<!doctype html>
+<html lang={language} dir={languages[language].dir}>
+    <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="Content-Security-Policy" content={POLICY} />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+        />
+        <title>{title}</title>
+        <meta name="description" content={description} />
+        <link rel="canonical" href={here} />
+        {Object.keys(languages).map((other) => (
+            <link
+                rel="alternate"
+                hreflang={other}
+                href={new URL(address(other as Language, path), Astro.site)}
+            />
+        ))}
+        <link rel="icon" href={address('en', 'icon.svg')} type="image/svg+xml" />
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:url" content={here} />
+        <meta property="og:image" content={card} />
+        <meta property="og:locale" content={language} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <ThemeScript />
+    </head>
+    <body>
+        <a class="skip" href="#content">
+            {words[language].skip}
+        </a>
+        <Frame language={language} label={list} home={home}>
+            <slot name="list" slot="list" />
+            <Links language={language} path={path} />
+            <slot />
+            <slot name="foot" slot="foot" />
+        </Frame>
+    </body>
+</html>

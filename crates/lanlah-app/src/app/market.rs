@@ -441,7 +441,7 @@ impl App {
         if !self.market.coming.insert(id.clone()) {
             return Task::none();
         }
-        let folder = self.paths.data().join("plugins").join("coming");
+        let folder = self.paths.plugins().join("coming");
         let work = move || market::get(&offer, &folder).map_err(|error| error.to_string());
         aside(work, move |result| {
             let nothing = || Err("nobody has asked".to_owned());

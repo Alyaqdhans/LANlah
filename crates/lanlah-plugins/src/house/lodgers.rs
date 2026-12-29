@@ -16,9 +16,8 @@ use crate::needs::{Grants, Need};
 use crate::package::{Package, write_whole};
 use crate::status::Status;
 
-/// Where all plugins are, among everything else that LANlah keeps.
-pub(super) const HOME: &str = "plugins";
-/// Where everything of a plugin is.
+/// Where everything of a plugin is. The engine knows these names as well, because they go along to
+/// another computer and are removed together with LANlah.
 pub(super) const PACKAGE: &str = "plugin.lanlah";
 const STATE: &str = "state.toml";
 /// Marks what could not be removed yet.

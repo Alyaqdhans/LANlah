@@ -706,6 +706,7 @@ impl Actor {
             identity: self.identity.as_pkcs8().to_vec(),
             settings: self.settings.to_toml(),
             history: self.paths.history(),
+            plugins: self.paths.plugins(),
             password,
             to,
         };

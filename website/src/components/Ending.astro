@@ -1,0 +1,18 @@
+---
+/** What stands below a page: that all of it is free, and that nobody is counted. */
+import { texts } from '../landing/texts';
+import { GITHUB, words, type Language } from '../words';
+
+interface Props {
+    language: Language;
+}
+
+const { language } = Astro.props;
+---
+
+<footer>
+    <p>
+        {texts[language].license} <a href={GITHUB}>{words[language].source}</a>
+    </p>
+    <p>{texts[language].end}</p>
+</footer>

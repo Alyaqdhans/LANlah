@@ -750,7 +750,7 @@ impl App {
                 self.menu = None;
                 if candidate.source == Source::List {
                     // The house has all of it now.
-                    let coming = self.paths.data().join("plugins").join("coming");
+                    let coming = self.paths.plugins().join("coming");
                     drop(std::fs::remove_dir_all(coming));
                 }
                 self.dialog = Some(Dialog::add_plugin(*candidate));
@@ -817,7 +817,7 @@ impl App {
             return Task::none();
         }
         self.plugins.take(stage, Arc::clone(view));
-        let folder = self.paths.data().join("plugins").join("pictures");
+        let folder = self.paths.plugins().join("pictures");
         let pictures = view.parts.iter().enumerate();
         let pictures = pictures.filter(|(_, part)| matches!(part, Part::Picture(_)));
         let tasks = pictures.map(|(number, _)| {

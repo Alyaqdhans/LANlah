@@ -26,6 +26,8 @@ const LONGEST: u64 = 4096;
 const HEARD: u8 = 1;
 /// What stands behind the name of the hatch.
 const HATCH: &str = "-programs";
+/// Where it stands how the hatch is called, in the data folder. Nobody could work that out easily.
+const NOTE: &str = "door.txt";
 /// Asks the one inside to quit. No desktop gives away a token like that.
 const QUIT: &str = "\u{1}quit";
 /// Asks the one inside to open a file, whose path follows.
@@ -59,7 +61,11 @@ fn name(folder: &Path, what: &str) -> String {
 
 /// Where other programs on this computer come in.
 #[derive(Debug)]
-pub struct Hatch(system::Door);
+pub struct Hatch {
+    door: system::Door,
+    /// Says where it is, for as long as it is open.
+    note: PathBuf,
+}
 
 /// The way to a program that has come in.
 pub type Line = system::Line;
@@ -72,7 +78,11 @@ impl Hatch {
     ///
     /// Fails when the system does not allow it.
     pub fn open(folder: &Path) -> io::Result<Self> {
-        system::Door::open(&name(folder, HATCH)).map(Self)
+        let name = name(folder, HATCH);
+        let door = system::Door::open(&name)?;
+        let note = folder.join(NOTE);
+        std::fs::write(&note, format!("{}\n", system::place(&name).display()))?;
+        Ok(Self { door, note })
     }
 
     /// Waits until somebody comes in, and says which program that is, as far as the system knows.
@@ -82,9 +92,15 @@ impl Hatch {
     ///
     /// Fails when the hatch cannot be used any more.
     pub async fn next(&mut self) -> io::Result<(Line, Option<PathBuf>)> {
-        let line = self.0.next().await?;
+        let line = self.door.next().await?;
         let program = system::who(&line);
         Ok((line, program))
+    }
+}
+
+impl Drop for Hatch {
+    fn drop(&mut self) {
+        drop(std::fs::remove_file(&self.note));
     }
 }
 
@@ -232,8 +248,8 @@ mod system {
 
     pub(super) type Line = NamedPipeServer;
 
-    fn full(name: &str) -> String {
-        format!(r"\\.\pipe\{name}")
+    pub(super) fn place(name: &str) -> PathBuf {
+        PathBuf::from(format!(r"\\.\pipe\{name}"))
     }
 
     /// The program at the other end.
@@ -268,13 +284,13 @@ mod system {
 
     #[derive(Debug)]
     pub(super) struct Door {
-        name: String,
+        name: PathBuf,
         next: NamedPipeServer,
     }
 
     impl Door {
         pub(super) fn open(name: &str) -> io::Result<Self> {
-            let name = full(name);
+            let name = place(name);
             let next = options().first_pipe_instance(true).create(&name)?;
             Ok(Self { name, next })
         }
@@ -288,7 +304,7 @@ mod system {
     }
 
     pub(super) fn reach(name: &str) -> io::Result<File> {
-        let name = full(name);
+        let name = place(name);
         let mut tries = 0;
         let pipe = loop {
             match OpenOptions::new().read(true).write(true).open(&name) {
@@ -325,7 +341,7 @@ mod system {
 
     /// A folder for things that only matter while the user is logged in. The path of a socket
     /// has to be short.
-    fn place(name: &str) -> PathBuf {
+    pub(super) fn place(name: &str) -> PathBuf {
         let own = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
         let folder = own.filter(|folder| folder.is_absolute());
         let folder = folder.unwrap_or_else(std::env::temp_dir);
@@ -433,6 +449,13 @@ mod tests {
         assert!(closed.await.unwrap());
         let _door = Door::open(home.path()).unwrap();
         let mut hatch = Hatch::open(home.path()).unwrap();
+        // Whoever is no LANlah reads where it is.
+        let note = home.path().join(NOTE);
+        let address = std::fs::read_to_string(&note).unwrap();
+        assert_eq!(
+            Path::new(address.trim()),
+            system::place(&name(home.path(), HATCH))
+        );
         let coming = tokio::task::spawn_blocking(move || {
             let mut line = come_in(&folder).unwrap();
             line.write_all(b"hello").unwrap();
@@ -450,6 +473,8 @@ mod tests {
         line.write_all(b"hi").await.unwrap();
         line.flush().await.unwrap();
         assert_eq!(&coming.await.unwrap(), b"hi");
+        drop(hatch);
+        assert!(!note.exists());
     }
 
     #[tokio::test(flavor = "multi_thread")]
