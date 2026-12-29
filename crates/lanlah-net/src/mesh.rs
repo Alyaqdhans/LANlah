@@ -413,8 +413,16 @@ impl Actor {
     }
 
     async fn configure(&mut self, config: Config) {
-        self.config.send_replace(Arc::new(config));
+        let before = self.config.send_replace(Arc::new(config));
         let config = Arc::clone(&self.config.borrow());
+        let now = Instant::now();
+        for (peer, route) in &mut self.routes {
+            // The user did not want to have anything to do with them until now. They have been
+            // told so, and do not try again for a while.
+            if !before.admits(*peer) && config.admits(*peer) {
+                route.due = Some(now);
+            }
+        }
         let unwanted: Vec<Link> = self
             .routes
             .values()
@@ -424,6 +432,10 @@ impl Actor {
             })
             .collect();
         for link in unwanted {
+            // If they are welcome again later, this is where they can be found.
+            if let Some(route) = self.routes.get_mut(&link.peer()) {
+                route.learn(link.address(), link.kind());
+            }
             link.close(Closing::Refused);
             self.lose(link.peer(), link.id(), Farewell::Refused).await;
         }

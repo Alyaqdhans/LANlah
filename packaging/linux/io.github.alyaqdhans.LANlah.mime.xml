@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.lanlah.plugin+gzip">
+    <comment>Plugin for LANlah</comment>
+    <comment xml:lang="ar">إضافة لبرنامج LANlah</comment>
+    <sub-class-of type="application/gzip"/>
+    <icon name="lanlah"/>
+    <glob pattern="*.lanlah" weight="80"/>
+  </mime-type>
+</mime-info>

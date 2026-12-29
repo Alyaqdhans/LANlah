@@ -1,0 +1,21 @@
+---
+/** How safe a plugin is: a number, and a line that is solid as far as that goes. */
+import { texts } from '../plugins/texts';
+import type { Language } from '../words';
+
+interface Props {
+    language: Language;
+    points: number;
+    most?: number;
+}
+
+const { language, points, most = 10 } = Astro.props;
+---
+
+<span class="points">
+    {most === 10 && <span class="hidden">{texts[language].points(points)}</span>}
+    <span dir="ltr" aria-hidden={most === 10 ? 'true' : undefined}>
+        <b>{points}</b> / {most}
+    </span>
+    <span class="scale" style={`--share: ${points / most}`}></span>
+</span>

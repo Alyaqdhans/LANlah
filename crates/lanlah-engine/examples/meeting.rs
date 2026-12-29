@@ -26,6 +26,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use lanlah_engine::settings::{Activation, Noise};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
+use lanlah_engine::wire::order::GroupKind;
 use lanlah_engine::{Command, Draft, Engine, Event, FileState, Format};
 use lanlah_engine::{Hardware, Kind, Label, Passing, Paths, Planes};
 use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
@@ -397,6 +398,7 @@ impl Participant {
                         name: "Meeting".to_owned(),
                         emblem: String::new(),
                         members: self.people.keys().copied().collect(),
+                        kind: GroupKind::Friends,
                     });
                 }
             }

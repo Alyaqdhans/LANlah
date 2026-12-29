@@ -2,29 +2,29 @@
 
 ## Reporting a problem
 
-Please report security problems in private: open the [Security tab](https://github.com/Alyaqdhans/LANlah/security/advisories/new) and choose **Report a vulnerability**. You will get an answer within a week. Please give us the time to publish a fix before you talk about it in public.
+Please report security problems privately: open the [Security tab](https://github.com/Alyaqdhans/LANlah/security/advisories/new) and choose **Report a vulnerability**. You'll get an answer within a week. Please wait until a fix is published before you talk about it in public.
 
-The latest release is the only one that gets fixes.
+Only the latest release gets security fixes.
 
-## What LANlah protects, and what it does not
+## What LANlah protects, and what it doesn't
 
 | Protected | How |
 |---|---|
-| Content on the way | QUIC with TLS 1.3 and a key exchange that is meant to resist quantum computers |
-| Who you talk to | Everybody proves that they own the key that is their ID. Compare IDs in person if it matters |
-| History in groups | Every message is signed by its author, so members who pass it on cannot change it |
-| Files | Every part is checked against what the sender has signed, no matter who hands it over. Only members get a file, and only what was sent while they were there |
-| The past | Every message also names those before it, so whatever is changed, left out or slipped in later does not fit any more. [How that works](docs/protocol.md#the-chain) |
-| What you take along to another computer | The file only opens with your password. It has the format of [age](https://c2sp.org/age), and finding out the password takes 256 MB of memory for every guess |
-| What you do in other programs | For keys that work whatever is in front, LANlah asks the system about those that you have chosen, and never about any other |
+| Everything on its way | QUIC with TLS 1.3, and a key exchange that's designed to resist quantum computers |
+| Who you're talking to | Everyone proves that they own the key behind their ID. If it matters, compare your IDs in person |
+| Group history | Every message is signed by its author, so members who pass it on can't change it |
+| Files | Every part is checked against what the sender signed, no matter who delivers it. Only members can get a file, and only if it was sent while they were in the group |
+| The past | Every message also names the ones before it, so anything that's changed, left out or slipped in later no longer fits. [How that works](docs/protocol.md#the-chain) |
+| What you move to another computer | The file only opens with your password. It uses the [age](https://c2sp.org/age) format, and every guess at the password takes 256 MB of memory |
+| What you do in other programs | For shortcuts that work in any program, LANlah asks the system about the keys you've chosen, and never about any others |
 
 | Not protected | Why |
 |---|---|
-| Against what is in a file | A program that somebody sends you can do whatever programs can do. LANlah asks before it opens one, and tells the system that it comes from somebody else |
-| History and files on your disk | They are not encrypted. Use the encryption of your system if you need that. **Check everything** in the details of a conversation finds out whether somebody has changed a message |
-| Conversations that you have saved as a file | Anybody can open them, that is what they are for |
-| That you use LANlah | Others on the network can see its beacons with your ID. Switch off "Visible to people nearby" to stop them |
-| Your address | Whoever is connected to you knows it, that is how direct connections work. GitHub learns it as well if you let LANlah ask for new versions, which it does not do by itself |
-| Against members of a group | Whoever may read a message can copy it. Deleting asks other clients to forget it, but cannot force them |
+| What's inside a file | A program that someone sends you can do whatever programs can do. LANlah asks before it opens one, and tells the system that it came from someone else |
+| History and files on your disk | They aren't encrypted. If you need that, use the disk encryption of your system. **Check everything** in the details of a conversation shows you whether a message has been changed |
+| Conversations you've exported | Anyone can open them. That's what they're for |
+| That you use LANlah | Others on the network can see its announcements with your ID. Turn off "Visible to people nearby" to stop them |
+| Your address | Everyone who's connected to you knows it, because that's how direct connections work. GitHub sees it too if you let LANlah check for new versions, which is off at first |
+| Members of a group | Anyone who can read a message can copy it. Deleting a message asks the other clients to forget it, but can't force them |
 
-Anything that breaks the first table is a vulnerability, and so is every way to run code on or crash somebody else's client.
+Anything that breaks the first table is a vulnerability, and so is every way to run code on someone else's client or to crash it.

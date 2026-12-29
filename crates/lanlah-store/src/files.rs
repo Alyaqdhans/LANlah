@@ -11,7 +11,7 @@ use lanlah_wire::op::{Attachment, Body, Message, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::log::peer_row;
-use crate::{Result, Store, StoreError, votes};
+use crate::{Result, Store, StoreError};
 
 /// Where the content of a file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -494,7 +494,8 @@ impl Store {
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         let room = |group| {
-            let room = votes::rules(&self.db, group)?.room;
+            let group_of = self.groups.get(&self.db, group)?;
+            let room = group_of.and_then(|group| group.rules().room);
             Ok((
                 group,
                 room.map_or(usual, |mebibytes| u64::from(mebibytes) << 20),

@@ -6,6 +6,7 @@
 mod activation;
 mod autostart;
 mod badge;
+mod carrying;
 mod curfew;
 #[cfg(target_os = "linux")]
 mod daylight;
@@ -25,12 +26,13 @@ mod tray;
 pub use crate::activation::activate;
 pub use crate::autostart::Autostart;
 pub use crate::badge::wear;
+pub use crate::carrying::{Carrying, Watch, path_of};
 pub use crate::curfew::{Curfew, come_back};
 #[cfg(target_os = "linux")]
 pub use crate::daylight::daylight;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
-pub use crate::door::{Door, Knock, ask_to_quit, knock};
+pub use crate::door::{Door, Hatch, Knock, Line, ask_to_quit, come_in, hand_over, knock};
 pub use crate::load::Load;
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
 pub use crate::placement::Placement;

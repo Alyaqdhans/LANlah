@@ -1,0 +1,17 @@
+[light]
+sheet = "#ffffff"
+raised = "#f2f2f2"
+ink = "#000000"
+muted = "#3c3c3c"
+line = "#0036b8"
+good = "#00501f"
+bad = "#9c0020"
+
+[dark]
+sheet = "#000000"
+raised = "#161616"
+ink = "#ffffff"
+muted = "#c9c9c9"
+line = "#ffd23f"
+good = "#7dffb0"
+bad = "#ff9aa5"

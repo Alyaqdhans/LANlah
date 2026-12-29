@@ -1,0 +1,76 @@
+id = "tester"
+version = "0.8.0"
+interface = "0.8"
+name = "Tester"
+about = "Does everything that a plugin can do"
+author = "LANlah"
+license = "GPL-3.0-or-later"
+hears = ["messages", "people", "chats", "voice", "shows", "files", "settings"]
+web = ["example.org"]
+memory = 32
+
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/tester.wasm"
+
+[needs]
+people = "To test it"
+chats = "To test it"
+groups = "To test it"
+read = "To test it"
+write = "To test it"
+voice = "To test it"
+shows = "To test it"
+files = "To test it"
+notify = "To test it"
+clipboard = "To test it"
+settings = "To test it"
+web = "To test it"
+change-sent = "To test it"
+change-shown = "To test it"
+own-voice = "To test it"
+
+[[command]]
+name = "roll"
+about = "Rolls dice"
+
+[[button]]
+name = "again"
+label = "Roll again"
+at = "message"
+
+[[panel]]
+name = "panel"
+label = "Panel"
+
+[page]
+name = "page"
+label = "Page"
+
+[[key]]
+name = "press"
+label = "Presses"
+
+[[card]]
+name = "counter"
+label = "Counter"
+
+[[noise]]
+name = "half"
+label = "Half as loud"
+
+[[noise]]
+name = "late"
+label = "Never comes back"
+
+[[noise]]
+name = "bad"
+label = "Crashes"
+
+[[noise]]
+name = "missing"
+label = "Does not exist"
+
+[[effect]]
+name = "upside-down"
+label = "Upside down"

@@ -1,0 +1,62 @@
+/// Everything that a plugin can ask for. It only gets what it really uses.
+world base {
+    import people;
+    import chats;
+    import messages;
+    import votes;
+    import voice;
+    import shows;
+    import files;
+    import window;
+    import settings;
+    import keep;
+    import clock;
+    import web;
+    import log;
+}
+
+/// A plugin with code. The worlds below add something to it, and one can have several of them.
+world plugin {
+    include base;
+    export guest;
+}
+
+world with-panels {
+    include base;
+    export panels;
+}
+
+world with-cards {
+    include base;
+    export cards;
+}
+
+world with-filters {
+    include base;
+    export filters;
+}
+
+/// Works on voices. This has an instance of its own. All that it knows of the others is what they
+/// have put into `keep`, and it can only read that while the model or the effect is being made.
+world with-noise {
+    import keep;
+    import log;
+    export noise;
+}
+
+world with-effects {
+    import keep;
+    import log;
+    export effects;
+}
+
+/// Everything that a plugin can offer. This is what the kit for Rust uses, which has an answer for
+/// whatever a plugin leaves out.
+world everything {
+    include plugin;
+    include with-panels;
+    include with-cards;
+    include with-filters;
+    include with-noise;
+    include with-effects;
+}

@@ -1,0 +1,12 @@
+{
+  "name": "hello",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "jco componentize plugin.js --wit wit --world-name mine --disable all --out plugin.wasm"
+  },
+  "devDependencies": {
+    "@bytecodealliance/componentize-js": "0.25.1",
+    "@bytecodealliance/jco": "1.44.0"
+  }
+}

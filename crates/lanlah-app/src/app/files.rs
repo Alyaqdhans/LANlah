@@ -12,13 +12,14 @@ use lanlah_engine::pictures::{self, Raw};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Glimpse, MAX_ATTACHMENTS, Media, Timestamp};
+use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Command, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
-use lanlah_engine::{FileTrouble, Notice, Pick, Way, Whereabouts};
+use lanlah_engine::{FileTrouble, Notice, Pick, Refusal, Way, Whereabouts};
 
 use super::dialog::{self, Question};
-use super::{App, Message, Tone};
+use super::{App, Message, Tone, plugins};
 use crate::ui::i18n::{self, Phrase};
-use crate::ui::list;
+use crate::ui::{list, orders};
 
 /// Endings of files that do something as soon as they are opened. They are only opened after
 /// the user has thought about it.
@@ -155,9 +156,13 @@ impl Attached {
 /// A message that is sent as soon as its files are ready.
 #[derive(Clone, Debug)]
 pub(crate) struct Outgoing {
+    /// Tells them apart.
+    pub(crate) number: u64,
     pub(crate) text: String,
     pub(crate) reply_to: Option<OpId>,
     pub(crate) files: Vec<Attached>,
+    /// Whether every plugin has looked at it that wants to.
+    pub(crate) is_checked: bool,
 }
 
 /// What the interface knows about files.
@@ -186,6 +191,14 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// Everything that is on its way.
+    pub(crate) fn arriving(&self) -> impl Iterator<Item = AttachmentId> {
+        let infos = self.infos.iter().filter(|(_, info)| {
+            matches!(info.state, FileState::Arriving(_) | FileState::Waiting(_))
+        });
+        infos.map(|(of, _)| *of)
+    }
+
     /// Takes in what is new. Returns whether something has begun to come by itself.
     fn hear(&mut self, news: Vec<(AttachmentId, FileInfo)>) -> bool {
         let mut has_begun = false;
@@ -311,6 +324,16 @@ impl App {
     )]
     pub(super) fn handle_files(&mut self, action: Action) -> Task<Message> {
         self.menu = None;
+        let place = match &action {
+            Action::Attach(place, _) | Action::Paste(place, _) => Some(*place),
+            Action::Drop(_) => self.open.filter(|_| self.is_talking()),
+            _ => None,
+        };
+        if place.is_some_and(|place| !self.can_send_files(place)) {
+            self.files.is_hovered = false;
+            let refusal = Refusal::Lacks(Right::SendFiles);
+            return self.toast(Tone::Bad, orders::refusal(self.ui.lang, refusal));
+        }
         match action {
             Action::Search { folder } => {
                 let Some(conversation) = self.open else {
@@ -334,6 +357,10 @@ impl App {
             Action::Hover(is_hovered) => {
                 self.files.is_hovered = is_hovered;
                 return Task::none();
+            }
+            Action::Drop(path) if plugins::is_plugin(&path) && !self.is_talking() => {
+                self.files.is_hovered = false;
+                return self.look_at_plugin(path);
             }
             Action::Drop(path) => {
                 self.files.is_hovered = false;
@@ -382,6 +409,9 @@ impl App {
                     .is_some_and(|(file, _)| is_picture(file))
                 {
                     return self.handle_files(Action::Look(Some(of)));
+                }
+                if plugins::is_plugin(&path) {
+                    return self.look_at_plugin(path);
                 }
                 let is_own = self
                     .attachment(of)
@@ -687,9 +717,28 @@ impl App {
             self.dispatch(conversation);
             return self.toast(Tone::Bad, format!("{name}: {reason}"));
         }
+        if let (Draft::Ready(ready, _), Some(most)) = (&draft, self.largest(conversation))
+            && ready.size > u64::from(most) << 20
+        {
+            // Nobody would accept it.
+            self.send(Command::Detach(number));
+            if let Some(chat) = self.chats.get_mut(&conversation) {
+                chat.take_back(number);
+            }
+            self.dispatch(conversation);
+            let refusal = Refusal::TooLarge(most);
+            return self.toast(Tone::Bad, orders::refusal(self.ui.lang, refusal));
+        }
+        let Some(file) = self.attached(conversation, number) else {
+            return Task::none();
+        };
         file.draft = draft;
         self.dispatch(conversation);
         Task::none()
+    }
+
+    fn attached(&mut self, conversation: ConversationId, number: u64) -> Option<&mut Attached> {
+        self.chats.get_mut(&conversation)?.attached(number)
     }
 
     fn hear_file_notice(&mut self, notice: Notice) -> Result<Task<Message>, Event> {

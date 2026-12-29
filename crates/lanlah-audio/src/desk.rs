@@ -10,10 +10,11 @@ use crate::cleaner::{Cleaner, Cleaning, Effort};
 use crate::encoder::{Kind, Rack};
 use crate::gate::Gate;
 use crate::limiter::Limiter;
+use crate::machine::Machines;
 use crate::meter::{Meter, decibels};
 use crate::speaker::{Speaker, Track, Who};
 use crate::weight::{Shape, Weight, Weights};
-use crate::{Activation, BLOCK, Level, Mix, Packet, Reception, SILENCE, Sound};
+use crate::{Activation, BLOCK, Level, Mix, Packet, Reception, Recording, SILENCE, Sound};
 
 /// Blocks that are remembered while nobody talks. A voice is only recognised
 /// after it has begun, and nobody should miss that.
@@ -162,9 +163,19 @@ impl Desk {
         self.is_sending = is_sending;
     }
 
+    /// Lets something else work on the own voice.
+    pub(crate) fn fit(&mut self, machines: Machines) {
+        self.cleaner.fit(machines);
+    }
+
     /// What it takes at the moment to remove noise.
     pub(crate) fn effort(&self) -> Option<Effort> {
         self.cleaner.effort()
+    }
+
+    /// What it takes at the moment to change the own voice.
+    pub(crate) fn effect_effort(&self) -> Option<Effort> {
+        self.cleaner.effect_effort()
     }
 
     pub(crate) fn is_testing(&self) -> bool {
@@ -202,6 +213,20 @@ impl Desk {
 
     pub(crate) fn stop(&mut self, sound: Sound) {
         self.playing.retain(|(playing, _)| *playing != sound);
+    }
+
+    /// Plays these from now on, and our own sounds for everything that is not among them.
+    pub(crate) fn dub(&mut self, recordings: &HashMap<Sound, Recording>) {
+        let recordings = recordings.iter();
+        self.sounds = recordings
+            .map(|(sound, recording)| (*sound, recording.samples()))
+            .collect();
+        for (sound, position) in &mut self.playing {
+            // Somebody may be calling right now.
+            let samples = self.sounds.entry(*sound);
+            let samples = samples.or_insert_with(|| sound.render().into());
+            *position %= samples.len();
+        }
     }
 
     /// Whether anything is heard or about to be heard.
@@ -734,6 +759,40 @@ mod tests {
         for _ in 0..40 {
             assert!(left(&to.play()).iter().all(|sample| sample.abs() <= 0.96));
         }
+    }
+
+    #[test]
+    fn sounds_can_be_others() {
+        // A quarter of a second, always on the same side.
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0".to_vec();
+        wav.extend([1, 0, 1, 0, 0x80, 0xbb, 0, 0, 0, 0x77, 1, 0, 2, 0, 16, 0]);
+        wav.extend(b"data\xff\xff\xff\xff");
+        wav.extend([0, 0x40].repeat(12_000));
+        let recording = Recording::read(&wav).unwrap();
+        let mut desk = desk(plain());
+        // In the middle of our own.
+        desk.start(Sound::Ring);
+        for _ in 0..100 {
+            desk.play();
+        }
+        desk.dub(&HashMap::from([(Sound::Ring, recording)]));
+        // What the limiter still holds is from before.
+        desk.play();
+        for _ in 0..200 {
+            let block = left(&desk.play());
+            assert!(block.iter().all(|sample| *sample >= -0.001));
+        }
+        assert!(desk.is_playing(), "it goes on like ours");
+        // Whatever is not among them is ours.
+        desk.stop(Sound::Ring);
+        desk.start(Sound::Join);
+        let blocks: Vec<_> = (0..20).flat_map(|_| left(&desk.play())).collect();
+        assert!(blocks.iter().any(|sample| *sample < -0.05));
+        desk.dub(&HashMap::new());
+        desk.stop(Sound::Join);
+        desk.start(Sound::Ring);
+        let blocks: Vec<_> = (0..20).flat_map(|_| left(&desk.play())).collect();
+        assert!(blocks.iter().any(|sample| *sample < -0.05));
     }
 
     #[test]

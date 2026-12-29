@@ -40,16 +40,19 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::sync::mpsc;
 
 pub use lanlah_audio::{
-    Device, Devices, Effort, Hardware, Level, Reception, Shape, Side, Trouble, babble,
+    BLOCK, Crate, Device, Devices, Effort, Hardware, Level, Machine, Machines, RATE, Reception,
+    Recording, RecordingError, Shape, Side, Sound, Trouble, babble,
 };
 pub use lanlah_files::{PartSet, Places, clean_name, free_path};
 pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffic};
 pub use lanlah_pictures as pictures;
 pub use lanlah_seal::{Password, SealError};
 pub use lanlah_store::{
-    Arrival, Audit, Brought, Chain, Content, Conversation, Doubt, Entry, Flaw, Interest, Keep,
-    Kind, Knot, Origin, Original, Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction,
-    Rules, Standing, StoreError, Tie, Tied, Usage, Version, Vote, Whereabouts, fold,
+    Arrival, Audit, Brought, Chain, Charter, Content, Conversation, Dealt, Decree, Doubt, Effect,
+    Entry, Exception, Exile, Flaw, Interest, Keep, Kind, Knot, Matter, Moment, Move, Office,
+    Origin, Original, Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Reason,
+    Refusal, Role, Rules, SILENCE, Standing, StoreError, Tie, Tied, Usage, Verdict, Version, Vote,
+    Whereabouts, fold,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Maker, Making, Makings, Offer, Planes,
@@ -59,7 +62,7 @@ pub use lanlah_wire as wire;
 
 pub use crate::archive::Archive;
 pub use crate::backlog::{Giver, Progress};
-pub use crate::command::{Command, Part, Pick};
+pub use crate::command::{Command, Packed, Part, Pick};
 pub use crate::depot::{FileTrouble, Way};
 pub use crate::event::Stored;
 pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
@@ -135,6 +138,25 @@ fn runtime() -> io::Result<Runtime> {
         .on_thread_unpark(Turn::follow)
         .enable_all()
         .build()
+}
+
+/// Asks an [`Engine`] to do something, from wherever that is wanted.
+#[derive(Clone, Debug)]
+pub struct Commander(mpsc::UnboundedSender<Command>);
+
+impl Commander {
+    /// The same as [`Engine::send`]. Nothing happens if the engine has stopped.
+    pub fn send(&self, command: Command) {
+        // Whoever still wants something then is about to stop as well.
+        drop(self.0.send(command));
+    }
+
+    /// One that nobody listens to, but the receiver.
+    #[must_use]
+    pub fn detached() -> (Self, mpsc::UnboundedReceiver<Command>) {
+        let (commands, queue) = mpsc::unbounded_channel();
+        (Self(commands), queue)
+    }
 }
 
 /// A running client.
@@ -233,6 +255,12 @@ impl Engine {
         if self.commands.send(command).is_err() {
             tracing::error!("the engine has stopped");
         }
+    }
+
+    /// Lets others ask for something as well.
+    #[must_use]
+    pub fn commander(&self) -> Commander {
+        Commander(self.commands.clone())
     }
 
     /// Says goodbye to everybody and waits until all data is written.

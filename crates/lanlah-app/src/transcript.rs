@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use jiff::ZonedDateTime;
 use lanlah_engine::pictures::{PictureError, to_png};
@@ -20,9 +21,11 @@ use lanlah_engine::settings::Clock;
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Media};
-use lanlah_engine::{Archive, Content, Entry, Paths, StoreError, clean_name, free_path};
+use lanlah_engine::{Archive, Charter, Content, Entry, Paths, StoreError, clean_name, free_path};
 
+use crate::app::keeping;
 use crate::ui::i18n::{self, Lang, Phrase};
+use crate::ui::orders::Teller;
 use crate::ui::theme::Colors;
 
 /// Everything that is necessary to put a conversation into words.
@@ -34,6 +37,8 @@ pub(crate) struct Transcript {
     pub(crate) name: String,
     /// Everybody in it.
     pub(crate) members: Vec<PeerId>,
+    /// What holds in it, if it is a group.
+    pub(crate) charter: Option<Arc<Charter>>,
     /// What the user calls everybody they know.
     pub(crate) names: HashMap<PeerId, String>,
     pub(crate) lang: Lang,
@@ -216,23 +221,34 @@ impl Transcript {
         phrase.get(self.lang)
     }
 
+    /// Lets `use_it` put into words what was decided in a group.
+    fn tell<T>(&self, said: &Said<'_>, use_it: impl FnOnce(&Teller<'_>) -> T) -> T {
+        use_it(&Teller {
+            lang: self.lang,
+            clock: self.clock,
+            now: said.time.clone(),
+            me: self.me,
+            name: &|peer| self.name_of(peer),
+            charter: self.charter.as_deref(),
+        })
+    }
+
     /// What has happened, if nobody has said anything.
     fn event(&self, said: &Said<'_>) -> Option<String> {
         match &said.entry.content {
             Content::Event(event) => {
-                let name = |peer| self.name_of(peer);
-                let words =
-                    crate::view::describe(self.lang, self.me, &name, event, said.entry.author);
-                Some(words.1).filter(|words| !words.is_empty())
+                let lines = self.tell(said, |teller| {
+                    crate::view::describe(teller, event, said.entry.author)
+                });
+                let lines: Vec<String> = lines.into_iter().map(|(_, text)| text).collect();
+                let text = keeping::one_line(self.lang, &lines.join("\n"));
+                Some(text).filter(|text| !text.is_empty())
             }
             Content::Proposal(proposal) => {
-                let who = if proposal.author == self.me {
-                    self.say(Phrase::ProposedByYou).to_owned()
-                } else {
-                    i18n::tell(self.lang, Phrase::Proposes, &said.author, "")
-                };
-                let rule = crate::app::keeping::rule(self.lang, proposal.rule);
-                Some(format!("{who}: {rule}"))
+                let who = keeping::proposer(self.lang, proposal, self.me, &said.author);
+                let matter = self.tell(said, |teller| teller.matter(&proposal.matter));
+                let matter = keeping::one_line(self.lang, &matter);
+                Some(format!("{who}: {matter}"))
             }
             Content::Deleted => Some(self.say(Phrase::MessageDeleted).to_owned()),
             Content::Message { .. } => None,
@@ -327,6 +343,7 @@ mod tests {
             conversation: ConversationId::from_bytes([1; 16]),
             name: "Friday <script>".to_owned(),
             members: vec![peer(1), peer(2)],
+            charter: None,
             names: names.map(|(peer, name)| (peer, name.to_owned())).into(),
             lang,
             clock: Clock::TwentyFourHours,
@@ -356,6 +373,7 @@ mod tests {
             reply: None,
             attachments: Vec::new(),
             edited: false,
+            card: None,
         }
     }
 
@@ -415,6 +433,7 @@ mod tests {
                 }),
                 attachments: vec![picture],
                 edited: true,
+                card: None,
             },
         );
         answer.reactions = vec![Reaction {

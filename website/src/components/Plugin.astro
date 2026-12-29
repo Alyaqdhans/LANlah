@@ -1,0 +1,260 @@
+---
+/** One plugin: how safe it is, what it wants, and how one gets it. */
+import Ending from './Ending.astro';
+import Icon from './Icon.astro';
+import Logo from './Logo.astro';
+import Mark from './Mark.astro';
+import Palette from './Palette.astro';
+import Points from './Points.astro';
+import Sheet from './Sheet.astro';
+import Stays from './Stays.astro';
+import { LIST, nameOf, plugins, say, type Plugin } from '../plugins/list';
+import { texts } from '../plugins/texts';
+import { address, type Language } from '../words';
+import '../styles/plugins.css';
+
+interface Props {
+    language: Language;
+    plugin: Plugin;
+}
+
+const { language, plugin } = Astro.props;
+const t = texts[language];
+const name = say(plugin.name, language);
+const about = say(plugin.about, language);
+const { pictures = [], palettes = [], versions = [] } = plugin;
+const bytes = (size: number) =>
+    size < 1e6 ? `${Math.max(Math.round(size / 1e3), 1)} KB` : `${(size / 1e6).toFixed(1)} MB`;
+const size = bytes(plugin.size);
+const day = (time: number) =>
+    new Date(time).toLocaleDateString(language === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB', {
+        dateStyle: 'long',
+        timeZone: 'UTC',
+    });
+// `web` is told together with the servers.
+const wants = plugin.needs.map((need) => ({
+    text: t.needs[need] ?? need,
+    servers: need === 'web' ? plugin.web : [],
+}));
+---
+
+<Sheet
+    language={language}
+    path={`plugins/${plugin.id}/`}
+    title={`${name} · LANlah`}
+    description={about}
+    list={t.all}
+>
+    <Fragment slot="list">
+        <a class="brand" href={address(language)}>
+            <Logo />
+            LANlah
+        </a>
+        <ul class="parts others-too">
+            <li>
+                <a href={address(language, 'plugins/')}>
+                    <span class="name">{t.all}</span>
+                </a>
+            </li>
+            {plugins.map((other) => (
+                <li>
+                    <a
+                        href={address(language, `plugins/${other.id}/`)}
+                        aria-current={other.id === plugin.id ? 'page' : undefined}
+                    >
+                        <span class="name">
+                            <bdi>{say(other.name, language)}</bdi>
+                        </span>
+                    </a>
+                </li>
+            ))}
+        </ul>
+        <Stays />
+    </Fragment>
+
+    <main id="content" data-pagefind-body data-pagefind-filter="kind:plugin">
+        <section class="first plain one">
+            <Mark name={plugin.icon} />
+            <h1>
+                <bdi>{name}</bdi>
+            </h1>
+            <p class="lead">
+                <bdi>{about}</bdi>
+            </p>
+            <ul class="facts" data-pagefind-ignore>
+                <li>
+                    {t.facts.author} <bdi>{plugin.author}</bdi>
+                </li>
+                {plugin.stars > 0 && <li>{t.likes(plugin.stars)}</li>}
+                <li>
+                    <a href={plugin.file}>{t.file}</a> <bdi>{size}</bdi>
+                </li>
+            </ul>
+        </section>
+
+        {palettes.length > 0 && (
+            <section class="palettes" aria-labelledby="colours">
+                <h2 id="colours">{t.colours}</h2>
+                <ul>
+                    {palettes.map((palette) => (
+                        <li>
+                            <Palette language={language} palette={palette} />
+                        </li>
+                    ))}
+                </ul>
+            </section>
+        )}
+
+        {pictures.length > 0 && (
+            <div class="pictures">
+                {pictures.map((picture, index) => (
+                    <figure class="show">
+                        <div class:list={['blind', { comes: index > 0 }]}>
+                            <img
+                                src={address('en', `plugins/${plugin.id}/${nameOf(picture)}`)}
+                                width={picture.width}
+                                height={picture.height}
+                                alt=""
+                                loading={index > 0 ? 'lazy' : 'eager'}
+                                decoding="async"
+                            />
+                            <span class="rod" />
+                        </div>
+                        <figcaption>
+                            <bdi>{say(picture.about, language)}</bdi>
+                        </figcaption>
+                    </figure>
+                ))}
+            </div>
+        )}
+
+        <div class="weigh">
+            <section id="safety">
+                <h2>{t.safe}</h2>
+                <p class="sum" dir="ltr">
+                    <strong>{plugin.rating.points}</strong> / 10
+                </p>
+                <ul class="reasons">
+                    {plugin.rating.reasons.map(({ points, most, why }) => (
+                        <li>
+                            <Points language={language} points={points} most={most} />
+                            <span>{say(why, language)}</span>
+                        </li>
+                    ))}
+                </ul>
+                <p class="note">
+                    <a href={address(language, 'plugins/#safety')}>{t.more}</a>
+                </p>
+            </section>
+            <section id="wants">
+                <h2>{wants.length > 0 ? t.wants : t.wantsNothing.headline}</h2>
+                {wants.length > 0 ? (
+                    <ul class="wants">
+                        {wants.map(({ text, servers }) => (
+                            <li>
+                                {text}{' '}
+                                {servers.map((server, index) => (
+                                    <>
+                                        {index > 0 && (language === 'ar' ? '، ' : ', ')}
+                                        <bdi>{server}</bdi>
+                                    </>
+                                ))}
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <p>{t.wantsNothing.text}</p>
+                )}
+            </section>
+        </div>
+
+        <section class="rest" data-pagefind-ignore>
+            <ul class="ways">
+                <li>
+                    <a href={plugin.source}>{t.source}</a>
+                </li>
+                {plugin.talk && (
+                    <li>
+                        <a href={`${LIST}/issues/${plugin.talk}`}>{t.talk}</a>
+                    </li>
+                )}
+                <li>
+                    <a href={`${LIST}/issues/new?template=report.yml&plugin=${plugin.id}`}>{t.report}</a>
+                </li>
+            </ul>
+            <details class="others">
+                <summary>{t.details}</summary>
+                <dl class="known">
+                    {[
+                        [t.facts.version, plugin.version],
+                        [t.facts.size, size],
+                        [t.facts.license, plugin.license],
+                        [t.facts.since, day(plugin.added)],
+                        [t.facts.hash, plugin.hash],
+                    ].map(([what, value]) => (
+                        <div>
+                            <dt>{what}</dt>
+                            <dd>
+                                <bdi>{value}</bdi>
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            </details>
+            {versions.length > 0 && (
+                <details class="others">
+                    <summary>{t.versions}</summary>
+                    <dl class="known">
+                        {versions.map((one) => (
+                            <div>
+                                <dt>{day(one.listed)}</dt>
+                                <dd>
+                                    <a href={one.file}>
+                                        <bdi>{one.version}</bdi>
+                                    </a>{' '}
+                                    <bdi>{bytes(one.size)}</bdi>
+                                </dd>
+                            </div>
+                        ))}
+                    </dl>
+                </details>
+            )}
+        </section>
+        <Ending language={language} />
+    </main>
+
+    <Fragment slot="foot">
+        <div class="hope">
+            <p>
+                {plugin.rests ? (
+                    <>
+                        {t.rests} <bdi>{say(plugin.rests, language)}</bdi>
+                    </>
+                ) : (
+                    t.asks
+                )}
+            </p>
+            <p data-coming role="status">
+                <span hidden>
+                    {t.called} <a href={address(language, '#get')}>{t.get}</a>
+                </span>
+            </p>
+        </div>
+        {!plugin.rests && (
+            <a
+                class="block"
+                href={`lanlah:plugin/${plugin.id}`}
+                data-add
+                data-get
+                data-elsewhere={address(language, '#get')}
+                data-elsewhere-name={t.get}
+            >
+                <span data-name>{t.add}</span>
+                <Icon name="down" />
+            </a>
+        )}
+    </Fragment>
+</Sheet>
+<script>
+    import '../scripts/add';
+</script>

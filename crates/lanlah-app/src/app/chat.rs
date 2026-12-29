@@ -38,6 +38,9 @@ pub(crate) struct Post {
     pub(crate) blocks: Vec<Block>,
     /// Whether it is nothing but a few emoji.
     pub(crate) is_jumbo: bool,
+    /// Whether a plugin has changed how it looks. Everything else is still about what was
+    /// written.
+    pub(crate) is_altered: bool,
 }
 
 impl Post {
@@ -50,9 +53,15 @@ impl Post {
         Self {
             at: i18n::local(entry.time),
             is_jumbo: markup::is_emoji_only(&blocks),
+            is_altered: false,
             blocks,
             entry,
         }
+    }
+
+    /// Whether its author can write something else instead. A plugin would not notice that.
+    pub(crate) fn can_be_corrected(&self) -> bool {
+        self.card().is_none() && self.text().is_some_and(|text| !text.is_empty())
     }
 
     /// The text as it was written, if it is a message.
@@ -237,6 +246,24 @@ impl Chat {
             check: None,
             is_meant: false,
         }
+    }
+
+    /// Lets a message look different, because a plugin wants that.
+    pub(crate) fn alter(&mut self, message: OpId, text: &str) {
+        let pinned = self.pinned.iter_mut().flatten();
+        for post in self.posts.iter_mut().chain(pinned) {
+            if post.entry.id == message && post.text().is_some() {
+                post.blocks = markup::parse(text);
+                post.is_jumbo = markup::is_emoji_only(&post.blocks);
+                post.is_altered = true;
+            }
+        }
+    }
+
+    /// Whether anybody has ever decided something about roles or rights in this group.
+    pub(crate) fn has_roles(&self) -> bool {
+        let charter = self.info.kind.charter();
+        charter.is_some_and(|charter| charter.is_special())
     }
 
     /// The conversation comes on screen. Returns what has to be loaded.
@@ -618,7 +645,9 @@ impl Chat {
 
     /// Takes all messages out that can be sent by now. None of them overtakes another one.
     pub(crate) fn ready_to_go(&mut self) -> Vec<Outgoing> {
-        let is_ready = |message: &&Outgoing| message.files.iter().all(Attached::is_ready);
+        let is_ready = |message: &&Outgoing| {
+            message.is_checked && message.files.iter().all(Attached::is_ready)
+        };
         let count = self.outgoing.iter().take_while(is_ready).count();
         let ready = self.outgoing.drain(..count);
         // Nothing may be left of it.
@@ -630,8 +659,7 @@ impl Chat {
     /// The newest message by the user, which the up key corrects.
     pub(crate) fn latest_by(&self, author: PeerId) -> Option<OpId> {
         let mut posts = self.posts.iter().rev();
-        let has_text = |post: &Post| post.text().is_some_and(|text| !text.is_empty());
-        let latest = posts.find(|p| p.entry.author == author && has_text(p))?;
+        let latest = posts.find(|p| p.entry.author == author && p.can_be_corrected())?;
         Some(latest.entry.id)
     }
 
@@ -773,6 +801,7 @@ mod tests {
                 reply: None,
                 attachments: Vec::new(),
                 edited: false,
+                card: None,
             },
             pinned: false,
             reactions: Vec::new(),
@@ -795,6 +824,7 @@ mod tests {
             latest: Timestamp::default(),
             has_forgotten: false,
             flaws: 0,
+            waits_until: None,
         })
     }
 

@@ -240,7 +240,12 @@ fn blocks(blocks: &[Block], out: &mut String) {
 
 impl Pen for Page {
     fn begin(&mut self, transcript: &Transcript, to: &mut dyn Write) -> io::Result<()> {
-        let (lang, direction) = transcript.lang.pick(("en", "ltr"), ("ar", "rtl"));
+        let lang = transcript.lang.code();
+        let direction = if transcript.lang.is_rtl() {
+            "rtl"
+        } else {
+            "ltr"
+        };
         let name = plain(&transcript.name);
         let members = transcript.members.iter();
         let members: Vec<String> = members.map(|peer| transcript.name_of(*peer)).collect();

@@ -260,11 +260,13 @@ mod tests {
             println!("a window after {:?}", wait(&mut *capture, (100, 60), wish));
         }
         assert_eq!(capture.size(), Size::new(200, 120));
-        // Nothing happens, so there is nothing new.
-        while capture.next(Duration::from_millis(500)).unwrap() {}
-        let start = Instant::now();
-        assert_eq!(capture.next(Duration::from_millis(100)), Ok(false));
-        assert!(start.elapsed() >= Duration::from_millis(90));
+        // Nothing happens, so there is nothing new. The last pictures may still be on their way.
+        let is_calm = (0..30).any(|_| {
+            let start = Instant::now();
+            let is_new = capture.next(Duration::from_millis(100)).unwrap();
+            !is_new && start.elapsed() >= Duration::from_millis(90)
+        });
+        assert!(is_calm);
 
         drop(stage);
         let end = (0..50).find_map(|_| capture.next(Duration::from_millis(50)).err());

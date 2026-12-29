@@ -7,18 +7,19 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, Once, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use emojis::{Emoji, EmojiVersion};
-use iced::advanced::graphics::text::cosmic_text::fontdb::{Database, Source};
+use iced::advanced::graphics::text::cosmic_text::fontdb::{Database, FaceInfo, ID, Source};
 use iced::advanced::graphics::text::cosmic_text::{
     Attrs, Buffer, CacheKeyFlags, Fallback, Family, FontSystem, Metrics, PlatformFallback, Shaping,
-    Style,
+    Style, SwashCache,
 };
+use lanlah_shield::shielded;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use unicode_script::Script;
 
@@ -41,6 +42,9 @@ const FILES: [&[u8]; 13] = [
 ];
 /// The family for everything that is read.
 const SANS: &str = "LANlah Sans";
+/// What ours are called while others take their place. They still know letters that those lack.
+const OWN: &str = " Own";
+const OWN_SANS: &str = "LANlah Sans Own";
 /// The family with all emoji.
 pub(super) const EMOJI: &str = "LANlah Emoji";
 /// The family with emoji in the colour of the text.
@@ -62,37 +66,226 @@ const THERE: u8 = 3;
 
 /// How far the fonts of the system are.
 static SYSTEM: AtomicU8 = AtomicU8::new(UNREAD);
+/// Goes up whenever texts have to be shaped again, because there are other fonts now.
+static EDITION: AtomicU32 = AtomicU32::new(0);
+/// Fonts that take the place of ours.
+static WORN: Mutex<Vec<ID>> = Mutex::new(Vec::new());
+/// Whether the font for everything that is read comes with italic letters.
+static HAS_ITALIC: AtomicBool = AtomicBool::new(true);
 /// Who hears about that.
-static LISTENER: OnceLock<UnboundedSender<()>> = OnceLock::new();
+static LISTENER: OnceLock<UnboundedSender<Lettering>> = OnceLock::new();
 
 /// Makes the fonts available. Call it before any text is shown.
 pub(crate) fn install() {
     static ONCE: Once = Once::new();
 
-    let work = |fonts: &mut FontSystem| {
-        let nothing = FontSystem::new_with_locale_and_db(String::new(), Database::new());
-        let (locale, mut known) = std::mem::replace(fonts, nothing).into_locale_and_db();
-        for file in FILES {
-            known.load_font_source(Source::Binary(Arc::new(file)));
-        }
-        let fallback = OwnFirst::new();
-        *fonts = FontSystem::new_with_locale_and_db_and_fallback(locale, known, fallback);
-    };
-    ONCE.call_once(|| with_raw_fonts(work));
+    ONCE.call_once(|| with_raw_fonts(add_ours));
 }
 
-/// Hears whenever texts look different, because the fonts of the system are there or because
-/// they take too long.
-pub(crate) fn news() -> UnboundedReceiver<()> {
+/// Adds our own fonts to those that are there.
+fn add_ours(fonts: &mut FontSystem) {
+    let nothing = FontSystem::new_with_locale_and_db(String::new(), Database::new());
+    let (locale, mut known) = std::mem::replace(fonts, nothing).into_locale_and_db();
+    for file in FILES {
+        known.load_font_source(Source::Binary(Arc::new(file)));
+    }
+    let fallback = OwnFirst::new();
+    *fonts = FontSystem::new_with_locale_and_db_and_fallback(locale, known, fallback);
+}
+
+/// Something about fonts that the window has to know.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Lettering {
+    /// Texts look different, because the fonts of the system are there or take too long, or
+    /// because the user has chosen others.
+    Changed,
+    /// The fonts that the user has chosen cannot be used, and this is why.
+    Refused(String),
+}
+
+/// Hears of everything about fonts.
+pub(crate) fn news() -> UnboundedReceiver<Lettering> {
     let (tell, list) = unbounded_channel();
     drop(LISTENER.set(tell));
     list
 }
 
-/// Whether the fonts of the system are there as well. Everything that was shaped before has
-/// to be shaped again.
+/// Whether the fonts of the system are there as well.
 pub(super) fn are_complete() -> bool {
     SYSTEM.load(Ordering::Acquire) == THERE
+}
+
+/// Which fonts there are. Everything that was shaped with others has to be shaped again.
+pub(super) fn edition() -> u32 {
+    EDITION.load(Ordering::Acquire)
+}
+
+/// What a font of somebody else is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    /// Everything that is read.
+    Text,
+    /// Names and titles.
+    Display,
+    /// Code.
+    Code,
+}
+
+impl Role {
+    const ALL: [Self; 3] = [Self::Text, Self::Display, Self::Code];
+
+    /// The family that everything is written with that asks for it.
+    const fn family(self) -> &'static str {
+        match self {
+            Self::Text => SANS,
+            Self::Display => "LANlah Display",
+            Self::Code => "LANlah Mono",
+        }
+    }
+}
+
+/// Fonts of somebody else, and what they are for.
+pub(crate) type Wardrobe = Vec<(Role, Arc<Vec<u8>>)>;
+
+/// Everything in a file, as if it were ours.
+fn faces(role: Role, file: &Arc<Vec<u8>>) -> Vec<FaceInfo> {
+    let mut found = Database::new();
+    let file = Arc::<Vec<u8>>::clone(file);
+    found.load_font_source(Source::Binary(file));
+    let faces = found.faces().cloned().map(|mut face| {
+        for (name, _) in &mut face.families {
+            role.family().clone_into(name);
+        }
+        face
+    });
+    faces.collect()
+}
+
+/// Gives a family another name.
+fn rename(known: &mut Database, from: &str, to: &str) {
+    let is_it = |face: &&FaceInfo| face.families.iter().any(|(name, _)| name == from);
+    let found: Vec<_> = known.faces().filter(is_it).cloned().collect();
+    for mut face in found {
+        known.remove_face(face.id);
+        for (name, _) in &mut face.families {
+            to.clone_into(name);
+        }
+        known.push_face_info(face);
+    }
+}
+
+/// Takes everything back that was `worn`, and puts these on instead. Returns whether there are
+/// italic letters for everything that is read.
+fn swap(known: &mut Database, worn: &mut Vec<ID>, wardrobe: &Wardrobe) -> bool {
+    for face in worn.drain(..) {
+        known.remove_face(face);
+    }
+    for family in Role::ALL.map(Role::family) {
+        rename(known, &format!("{family}{OWN}"), family);
+    }
+    let mut has_italic = true;
+    for role in Role::ALL {
+        let files = wardrobe.iter().filter(|(for_what, _)| *for_what == role);
+        let found: Vec<_> = files.flat_map(|(role, file)| faces(*role, file)).collect();
+        if found.is_empty() {
+            continue;
+        }
+        if role == Role::Text {
+            has_italic = found.iter().any(|face| face.style != Style::Normal);
+        }
+        rename(known, role.family(), &format!("{}{OWN}", role.family()));
+        worn.extend(found.into_iter().map(|face| known.push_face_info(face)));
+    }
+    has_italic
+}
+
+/// Writes everything with these fonts from now on, and whatever they do not have with ours.
+/// Without any, everything is written with ours again.
+pub(crate) fn wear(wardrobe: &Wardrobe) {
+    let mut worn = WORN.lock().unwrap_or_else(PoisonError::into_inner);
+    let has_italic = with_fonts(|fonts| swap(fonts.db_mut(), &mut worn, wardrobe));
+    HAS_ITALIC.store(has_italic, Ordering::Relaxed);
+    EDITION.fetch_add(1, Ordering::Release);
+    say(Lettering::Changed);
+}
+
+/// Tries fonts on in the background, and wears them after that. The last ones win.
+pub(crate) fn change(wardrobe: Wardrobe) {
+    static WISH: AtomicU32 = AtomicU32::new(0);
+
+    let wish = WISH.fetch_add(1, Ordering::Relaxed) + 1;
+    let work = move || {
+        let result = if wardrobe.is_empty() {
+            Ok(())
+        } else {
+            try_on(&wardrobe)
+        };
+        if WISH.load(Ordering::Relaxed) != wish {
+            return;
+        }
+        match result {
+            Ok(()) => wear(&wardrobe),
+            Err(why) => say(Lettering::Refused(why)),
+        }
+    };
+    if let Err(error) = thread::Builder::new().name("fonts".to_owned()).spawn(work) {
+        tracing::warn!(%error, "nobody can try these fonts on");
+    }
+}
+
+/// Finds out whether letters can be drawn with fonts of somebody else, in a place of their own.
+/// Whatever goes wrong with them does so here, and not in the window. This takes a moment.
+pub(crate) fn try_on(wardrobe: &Wardrobe) -> Result<(), String> {
+    /// Letters of the scripts that LANlah and most of its languages are written in.
+    const LETTERS: [std::ops::RangeInclusive<char>; 5] = [
+        '\u{21}'..='\u{7e}',
+        '\u{a1}'..='\u{17f}',
+        '\u{391}'..='\u{45f}',
+        '\u{620}'..='\u{6d3}',
+        '\u{1ea0}'..='\u{1ef9}',
+    ];
+
+    let look = || {
+        let mut known = Database::new();
+        let mut families = Vec::new();
+        for (role, file) in wardrobe {
+            let found = faces(*role, file);
+            if found.is_empty() {
+                return Err("this font cannot be read".to_owned());
+            }
+            families.push(role.family());
+            for face in found {
+                known.push_face_info(face);
+            }
+        }
+        let mut fonts = FontSystem::new_with_locale_and_db("en".to_owned(), known);
+        let mut brush = SwashCache::new();
+        let mut drawn = 0;
+        for family in families {
+            for letters in LETTERS {
+                // In words, because letters change next to each other.
+                let letters: Vec<char> = letters.collect();
+                let text: Vec<String> = letters.chunks(5).map(String::from_iter).collect();
+                let attrs = Attrs::new().family(Family::Name(family));
+                let mut buffer = Buffer::new(&mut fonts, Metrics::new(24.0, 32.0));
+                buffer.set_text(&mut fonts, &text.join(" "), &attrs, Shaping::Advanced, None);
+                buffer.shape_until_scroll(&mut fonts, false);
+                let runs = buffer.layout_runs();
+                let glyphs: Vec<_> = runs.flat_map(|run| run.glyphs.to_vec()).collect();
+                for glyph in glyphs {
+                    let key = glyph.physical((0.0, 0.0), 1.0).cache_key;
+                    let picture = brush.get_image_uncached(&mut fonts, key);
+                    let is_seen = picture.is_some_and(|picture| !picture.data.is_empty());
+                    drawn += usize::from(is_seen && glyph.glyph_id != 0);
+                }
+            }
+        }
+        if drawn < 26 {
+            return Err("there are hardly any letters in this font".to_owned());
+        }
+        Ok(())
+    };
+    shielded(look).unwrap_or_else(|| Err("this font is damaged".to_owned()))
 }
 
 /// Whether a text has all of its letters.
@@ -171,9 +364,14 @@ fn add() {
 /// Says how far the fonts of the system are now.
 fn tell(state: u8) {
     SYSTEM.store(state, Ordering::Release);
+    EDITION.fetch_add(1, Ordering::Release);
+    say(Lettering::Changed);
+}
+
+fn say(news: Lettering) {
     if let Some(listener) = LISTENER.get() {
         // Nobody looks at texts any more.
-        let _ = listener.send(());
+        let _ = listener.send(news);
     }
 }
 
@@ -189,7 +387,7 @@ fn has_italic(text: &str) -> bool {
 /// Leans the letters of a word to the side. `has_own` says whether the font they are
 /// written with comes with an italic.
 pub(super) fn slanted<'a>(attrs: Attrs<'a>, word: &str, has_own: bool) -> Attrs<'a> {
-    if has_own && has_italic(word) {
+    if has_own && HAS_ITALIC.load(Ordering::Relaxed) && has_italic(word) {
         attrs.style(Style::Italic)
     } else {
         attrs.cache_key_flags(CacheKeyFlags::FAKE_ITALIC)
@@ -238,7 +436,8 @@ struct OwnFirst(Vec<&'static str>);
 impl OwnFirst {
     fn new() -> Self {
         let others = PlatformFallback.common_fallback();
-        Self([SANS, EMOJI].iter().chain(others).copied().collect())
+        let own = [SANS, OWN_SANS, EMOJI];
+        Self(own.iter().chain(others).copied().collect())
     }
 }
 
@@ -270,25 +469,103 @@ mod tests {
 
     /// The same with the style of the letters.
     fn faces(attrs: &Attrs<'_>, text: &str) -> Vec<Option<(String, Style)>> {
-        with_fonts(|fonts| {
-            let mut buffer = Buffer::new(fonts, Metrics::new(14.0, 20.0));
-            buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
-            buffer.shape_until_scroll(fonts, false);
-            let runs = buffer.layout_runs();
-            let glyphs = runs
-                .flat_map(|run| run.glyphs)
-                .filter(|glyph| glyph.w > 0.0);
-            glyphs
-                .map(|glyph| {
-                    let face = fonts
-                        .db()
-                        .face(glyph.font_id)
-                        .filter(|_| glyph.glyph_id != 0)?;
-                    let name = face.families.first().map(|(name, _)| name.clone());
-                    name.map(|name| (name, face.style))
-                })
-                .collect()
-        })
+        let found = with_fonts(|fonts| faces_in(fonts, attrs, text)).into_iter();
+        let about = |face: FaceInfo| Some((face.families.first()?.0.clone(), face.style));
+        found.map(|face| face.and_then(about)).collect()
+    }
+
+    /// Everything about the fonts of these letters.
+    fn faces_in(fonts: &mut FontSystem, attrs: &Attrs<'_>, text: &str) -> Vec<Option<FaceInfo>> {
+        let mut buffer = Buffer::new(fonts, Metrics::new(14.0, 20.0));
+        buffer.set_text(fonts, text, attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(fonts, false);
+        let runs = buffer.layout_runs();
+        let glyphs = runs.flat_map(|run| run.glyphs);
+        let glyphs = glyphs.filter(|glyph| glyph.w > 0.0);
+        glyphs
+            .map(|glyph| {
+                let face = fonts.db().face(glyph.font_id);
+                face.filter(|_| glyph.glyph_id != 0).cloned()
+            })
+            .collect()
+    }
+
+    /// One of our own files, as if somebody else had sent it.
+    fn sent(place: usize) -> Arc<Vec<u8>> {
+        Arc::new(FILES[place].to_vec())
+    }
+
+    #[test]
+    fn others_take_the_place_of_ours_and_give_it_back() {
+        let nothing = Database::new();
+        let mut fonts = FontSystem::new_with_locale_and_db("en".to_owned(), nothing);
+        add_ours(&mut fonts);
+        let ours = fonts.db().len();
+        // What a face is really called, whatever it pretends to be.
+        let mut real = |family: &str, text: &str| {
+            let attrs = Attrs::new().family(Family::Name(family));
+            let faces = faces_in(&mut fonts, &attrs, text).into_iter();
+            let mut names: Vec<_> = faces.map(|face| face.unwrap().post_script_name).collect();
+            names.dedup();
+            names
+        };
+        let before = [real(SANS, "abc"), real(SANS, "سلام"), real(SANS, "👋")];
+        let mono = real("LANlah Mono", "abc");
+        let display = real("LANlah Display", "Ali");
+        assert_ne!(before[0], mono);
+
+        // Everything that is read is written like code now, and names as before.
+        let mut worn = Vec::new();
+        let wardrobe = vec![(Role::Text, sent(9))];
+        assert!(!swap(fonts.db_mut(), &mut worn, &wardrobe));
+        assert_eq!(worn.len(), 1);
+        let mut real = |family: &str, text: &str| {
+            let attrs = Attrs::new().family(Family::Name(family));
+            let faces = faces_in(&mut fonts, &attrs, text).into_iter();
+            let mut names: Vec<_> = faces.map(|face| face.unwrap().post_script_name).collect();
+            names.dedup();
+            names
+        };
+        assert_eq!(real(SANS, "abc"), mono);
+        assert_eq!(real(SANS, "👋"), before[2]);
+        assert_eq!(real("LANlah Display", "Ali"), display);
+        // Letters that it does not have are still ours.
+        assert_eq!(real(SANS, "سلام"), before[1]);
+
+        // Something else after that, and then ours again.
+        let wardrobe = vec![(Role::Display, sent(0)), (Role::Text, sent(4))];
+        assert!(swap(fonts.db_mut(), &mut worn, &wardrobe));
+        assert!(swap(fonts.db_mut(), &mut worn, &Vec::new()));
+        assert_eq!((worn.len(), fonts.db().len()), (0, ours));
+        let attrs = Attrs::new().family(Family::Name(SANS));
+        let after = faces_in(&mut fonts, &attrs, "abc").remove(0).unwrap();
+        assert_eq!([after.post_script_name], *before[0]);
+    }
+
+    #[test]
+    fn fonts_are_tried_on_first() {
+        try_on(&vec![(Role::Text, sent(0)), (Role::Display, sent(6))]).unwrap();
+        for (file, why) in [
+            (Vec::new(), "cannot be read"),
+            (
+                b"\0\x01\0\0 and nothing behind it".to_vec(),
+                "cannot be read",
+            ),
+            // Only pictures.
+            (FILES[12].to_vec(), "hardly any letters"),
+        ] {
+            let error = try_on(&vec![(Role::Text, Arc::new(file))]).unwrap_err();
+            assert!(error.contains(why), "{error}");
+        }
+        // Damaged in many places. It may work or not, but nothing else happens.
+        for place in (200..FILES[7].len()).step_by(FILES[7].len() / 24) {
+            let mut file = FILES[7].to_vec();
+            file[place..]
+                .iter_mut()
+                .step_by(97)
+                .for_each(|byte| *byte ^= 0x5a);
+            drop(try_on(&vec![(Role::Text, Arc::new(file))]));
+        }
     }
 
     /// How a text of these letters is covered.

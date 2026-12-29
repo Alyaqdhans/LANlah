@@ -19,8 +19,9 @@ LANlah is one program without a server. This page explains how it is put togethe
 | [`lanlah-shield`](../crates/lanlah-shield) | Ends the program when something is wrong with it, except where a decoder stumbles over what somebody else has sent | nothing |
 | [`lanlah-punctual`](../crates/lanlah-punctual) | Threads that have their turn in time, and timers that go off when they should | nothing |
 | [`lanlah-engine`](../crates/lanlah-engine) | Everything LANlah does, without a window | all of the above |
+| [`lanlah-plugins`](../crates/lanlah-plugins) | Runs what people add to LANlah, lets it do only what the user allows, and knows the public list | engine |
 | [`lanlah-desktop`](../crates/lanlah-desktop) | What a desktop offers besides a window: the icon next to the clock, notifications, starting with the computer | nothing |
-| [`lanlah-app`](../crates/lanlah-app) | The window | engine, desktop, keys |
+| [`lanlah-app`](../crates/lanlah-app) | The window | engine, plugins, desktop, keys |
 
 The arrows only point one way. The engine can run without a window, which is what the tests and the simulated people in [`company.rs`](../crates/lanlah-engine/examples/company.rs) do.
 
@@ -76,7 +77,17 @@ Times are hybrid logical clocks. They look like normal time but never run backwa
 
 **Forgetting.** Old messages go in small portions while nothing else happens ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). What is left has to stay provable, so a gap is always followed by an operation that names the last one of it. The newest operation of everybody is therefore never removed, only hidden. The index for searching and the file are tidied up in small portions as well, because doing that at once would keep everything else waiting for seconds. And since what is forgotten is lost, the clock of the computer has to be believable first, and whatever is about to be forgotten has to be too old by every clock that anybody knows of.
 
-**Votes** are operations like all others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them whenever somebody wants to know, and everybody who has the same operations comes to the same result.
+**Votes** are operations like all others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them, and everybody who has the same operations comes to the same result.
+
+**Who may do what.** A group can have roles, exceptions and things that need a vote, and there is nobody who watches over that. So everybody goes through all decisions in the same order and applies the same rules. [`charter.rs`](../crates/lanlah-store/src/charter.rs) knows what holds at some moment and who may decide what, and nothing about a database. [`govern.rs`](../crates/lanlah-store/src/govern.rs) goes through all decisions, one after the other, and [`judge.rs`](../crates/lanlah-store/src/judge.rs) says of everything else whether it counts. The difficult part is what several people do at the same moment without knowing about each other:
+
+- Somebody who loses a power could pretend to have used it before. So every decision also says how much of everybody its author had seen, and what was done with that power and not seen does not count. If two people take something away from each other, the one who stands higher counts. That is found out from the top down: first what the highest decision undoes, then what the next one does without all of that, until nothing is in doubt any more.
+- A decision can arrive late and stand before others that are here already. Then what comes after it is judged again, which can hide messages that were shown or bring back some that were hidden. What does not count is kept, marked as such, because the chain needs it and because it may count tomorrow.
+- [Random groups](../crates/lanlah-store/src/tests/roles.rs) decide random things, their members hear of it in a random order, and everybody has to come to the same result in the end. Most of them hardly ever reach the cases that matter, so three of these tests begin right there: with somebody who loses a power, with votes, and with everything together.
+
+Reading 600 decisions of a group takes 8 ms, once per start. After that, each new one is added to what is known.
+
+Voices and shows leave nothing behind that could be judged later. There, the engine decides at the moment itself ([`rights.rs`](../crates/lanlah-engine/src/actor/rights.rs)): the way to somebody who may not hear is closed, and whatever comes from somebody who may not speak is thrown away. It looks again after every event that could change something, and at the moment at which something ends that was only allowed until then.
 
 Messages take little room: people and conversations are numbers in the database, the header of an operation is spread over columns, and the index for searching does not contain the text. A short message takes about 360 bytes with everything around it.
 
@@ -337,6 +348,33 @@ Every phrase is declared once with its English and Arabic text in [`i18n.rs`](..
 
 **A list of a million files** is ordered once in the background, which takes about a second, and searched there as well in 0.2 seconds. A choice is one bit for each file, so choosing all of them takes a tenth of a millisecond. The window only makes the rows in sight ([`rows.rs`](../crates/lanlah-app/src/ui/rows.rs)).
 
+## Plugins
+
+[Plugins for LANlah](plugins.md) says what they can do. This is how it is done.
+
+**One file for every computer.** A plugin is a [WebAssembly component](https://component-model.bytecodealliance.org). It cannot reach anything outside of its own memory, so there is nothing to forbid. It only has what LANlah hands to it, call by call. [Wasmtime](https://wasmtime.dev) compiles it for the processor when it starts for the first time. The result is kept next to the plugin with its hash, so that happens only once. [`sandbox.rs`](../crates/lanlah-plugins/src/sandbox.rs) looks after the two things that are left:
+
+- **Time.** Every function that is called has some, and [a small thread](../crates/lanlah-plugins/src/sandbox.rs) looks every 10 ms whether it is over. What a plugin waits for does not count. While nothing runs, that thread sleeps.
+- **Memory.** The limit stands in `plugin.toml`, and the user sees it. Whoever asks for more does not get it.
+
+LANlah brings its own part of WASI ([`wasi.rs`](../crates/lanlah-plugins/src/wasi.rs)): the time, random numbers and somewhere to write to, because the libraries of many languages do not start without that. Everything else is missing on purpose, and there are no files.
+
+**A house of its own.** All plugins live in a [`House`](../crates/lanlah-plugins/src/house.rs), which has a thread and a mirror of what the engine knows. Every plugin has a thread as well. So the window and the engine never wait for one of them, with one exception: a plugin that looks at messages before they are sent or shown has 200 ms for it. As long as nobody has a plugin, that is one thread that sleeps, and nothing of the sandbox is there.
+
+**What it costs.** Without any plugin, LANlah opens as quickly as the version before that knew none, and needs as much memory. Only its packages are 4 to 6 MB larger. Dice is compiled in 27 ms, once, and then needs 6 MB. All nine plugins of LANlah together need 32 MB. Nobody waits for them when LANlah starts, and they take no time of the processor while nothing happens.
+
+**Two doors, one list.** Plugins call functions, and other programs send JSON. [`calls.rs`](../crates/lanlah-plugins/src/calls.rs) says once for both what there is, and a [`Visitor`](../crates/lanlah-plugins/src/visitor.rs) does it, after a look at what the user has allowed. A test compares that list with the interface in [`wit`](../crates/lanlah-plugins/wit) and with the document about it.
+
+**Voices** have a hundred turns a second and must never be late. So a model for noise has an instance of its own in the thread that all voices depend on, without a way to anything else, and nobody waits for it: whoever takes too long is replaced by the model of LANlah in the middle of the sentence. RNNoise as a plugin takes 0.14 ms for every 10 ms.
+
+**Cards** have to look the same for everybody, although nobody can say who is right. The engine only stores them and puts what people have done with them into one order. See [the protocol](protocol.md#plugins).
+
+**Colours, fonts, sounds and languages** are only files, and are checked before anybody can add them. A font is opened in a place of its own first, because everything would be gone if it was a bad one.
+
+**Trying one** ([`trial.rs`](../crates/lanlah-plugins/src/trial.rs)) needs no window and no people. The same house stands next to an engine that is only imagined and that writes down what it is asked for. Then everything is pressed once, and a day passes in a second.
+
+**The public list** is a repository of [its own](https://github.com/Alyaqdhans/LANlah-plugins). GitHub builds every plugin in it from its source, in a place without any secrets, tries it in a second one, and signs it in a third. LANlah only believes what has this signature, so it does not matter where a list comes from. Its points are worked out by [a short script](https://github.com/Alyaqdhans/LANlah-plugins/blob/main/tools/rate.py) that everybody can run again.
+
 ## The desktop
 
 The window can be closed while everything else goes on, so the application does not depend on it: iced runs as a daemon, and [`desktop.rs`](../crates/lanlah-app/src/app/desktop.rs) opens and closes windows as they are needed. Everything a desktop offers besides is in [`lanlah-desktop`](../crates/lanlah-desktop), which knows nothing about conversations or voices:
@@ -353,6 +391,8 @@ The window can be closed while everything else goes on, so the application does 
 **Time to go.** The user signs out, or an installer needs the files. Windows gives a program a few seconds then, and LANlah uses them to say goodbye to everybody and to write everything down ([`curfew.rs`](../crates/lanlah-desktop/src/curfew.rs)). It also says how it wants to be started again. So the setup and the MSI package can replace a LANlah that runs, and it comes back as it was, without anybody having to restart the computer. That is what the [Restart Manager](https://learn.microsoft.com/windows/win32/rstmgr/guidelines-for-applications) of Windows is for. An uninstaller lets `lanlah --unregister` take back what the system was told, or `lanlah --remove-data` if everything should go.
 
 **Leaving for good.** Nothing can remove files that it still uses, so LANlah starts itself once more for that, and the second one waits until the first one is gone ([`farewell.rs`](../crates/lanlah-engine/src/farewell.rs)). Everything goes by its name, because the data can lie in a folder that somebody has chosen, with other things in it. Who the user is goes last. If something gets in the way, they are still themselves, and can try again.
+
+**Files that somebody drops.** On Windows, macOS and X11, the library for windows says when files are carried over the window. On Wayland it does not yet. So LANlah listens for itself there, on the connection of the window but in a thread of its own ([`carrying.rs`](../crates/lanlah-desktop/src/carrying.rs)). It only reads the names, and only after somebody has let go.
 
 **Keys.** A key has to work while a game is in front, and the game has to notice it as well. So LANlah does not ask for messages about pressed keys, but asks the system every 15 ms whether those that the user has chosen are held ([`watch.rs`](../crates/lanlah-keys/src/watch.rs)). No other key is ever looked at. On Wayland nobody may do that. There, the desktop listens to them after the user has agreed ([`portal.rs`](../crates/lanlah-keys/src/portal.rs)).
 

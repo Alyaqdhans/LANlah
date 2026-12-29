@@ -8,8 +8,9 @@ use lanlah_wire::op::{Rule, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde::{Deserialize, Serialize};
 
+use crate::groups::Groups;
 use crate::log::{self, Hole, Place, kind};
-use crate::{Outcome, Result, Store, StoreError, apply, files, votes};
+use crate::{Outcome, Result, Store, StoreError, apply, files};
 
 /// For how long messages are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -124,7 +125,12 @@ const OVERHEAD: u64 = 240;
 /// For how long messages of a conversation are kept, by what counts first: the choice of the
 /// user for this conversation, the one for all of them, what the group has agreed on, and
 /// otherwise a year.
-pub(crate) fn keep(db: &Connection, conversation: i64, usual: Option<Keep>) -> Result<Keep> {
+pub(crate) fn keep(
+    db: &Connection,
+    groups: &Groups,
+    conversation: i64,
+    usual: Option<Keep>,
+) -> Result<Keep> {
     let own: Option<i64> = db
         .prepare_cached("SELECT keep FROM conversation WHERE n = ?1")?
         .query_row([conversation], |row| row.get(0))
@@ -133,8 +139,9 @@ pub(crate) fn keep(db: &Connection, conversation: i64, usual: Option<Keep>) -> R
     if let Some(keep) = own.map(Keep::from_code).or(usual) {
         return Ok(keep);
     }
-    let rules = votes::rules(db, conversation)?;
-    Ok(rules.keep.unwrap_or(Keep::USUAL))
+    let group = groups.get(db, conversation)?;
+    let keep = group.and_then(|group| group.rules().keep);
+    Ok(keep.unwrap_or(Keep::USUAL))
 }
 
 /// Whether the clock of this computer is good enough to decide what is too old. Some people
@@ -179,12 +186,13 @@ fn forget_view(db: &Connection, row: i64) -> Result<()> {
 }
 
 /// What can be forgotten once it is old enough. Whatever says who is in a group and what its
-/// rules are stays, and so do pinned messages with everything about them.
-const FORGETTABLE: &str = "(kind IN (0, 1, 3, 4, -4) OR kind < -50)
+/// rules are stays, and so do pinned messages with everything about them. What does not count
+/// goes in any case.
+const FORGETTABLE: &str = "(kind < -50 OR kind IN (0, 1, 3, 4, -4, -7, -9)
     AND NOT EXISTS (SELECT 1 FROM state WHERE message = op.n AND pinned = 1)
     AND (target IS NULL OR NOT EXISTS (
         SELECT 1 FROM op AS other JOIN state ON message = other.n
-        WHERE other.id = op.target AND pinned = 1))";
+        WHERE other.id = op.target AND other.kind = 1 AND pinned = 1)))";
 
 /// What is forgotten of a conversation.
 #[derive(Clone, Copy, Debug)]
@@ -291,7 +299,8 @@ impl Store {
 
     /// The oldest time that is kept of a conversation.
     pub(crate) fn horizon(&self, conversation: i64) -> Result<Timestamp> {
-        Ok(keep(&self.db, conversation, self.usual)?.horizon(self.clock.now()))
+        let keep = keep(&self.db, &self.groups, conversation, self.usual)?;
+        Ok(keep.horizon(self.clock.now()))
     }
 
     /// For how long messages of a conversation are kept at the moment.
@@ -301,7 +310,7 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn keep(&self, conversation: ConversationId) -> Result<Keep> {
         match log::conversation_row(&self.db, conversation)? {
-            Some(row) => keep(&self.db, row, self.usual),
+            Some(row) => keep(&self.db, &self.groups, row, self.usual),
             None => Ok(self.usual.unwrap_or(Keep::USUAL)),
         }
     }
@@ -360,7 +369,7 @@ impl Store {
                 break;
             }
             let old = Old {
-                before: keep(&tx, row, usual)?.horizon(now),
+                before: keep(&tx, &self.groups, row, usual)?.horizon(now),
                 // What has been cleared does not come back either.
                 up_to: Timestamp::from_raw(cleared as u64),
             };
@@ -441,7 +450,9 @@ impl Store {
     fn describe(&self, conversation: ConversationId, counted: Counted) -> Result<Usage> {
         let (row, count, messages, bytes, since) = counted;
         let is_open = |_, outcome| outcome == Outcome::Open;
-        let votes = votes::count(&self.db, row, self.clock.now(), is_open)?;
+        let group = self.groups.get(&self.db, row)?;
+        let now = self.clock.now();
+        let has_vote = group.is_some_and(|group| !group.proposals(now, is_open).is_empty());
         let files: i64 = self
             .db
             .prepare_cached(
@@ -457,8 +468,8 @@ impl Store {
             bytes: bytes as u64 + count as u64 * OVERHEAD,
             files: files as u64,
             since: since.map(|time| Timestamp::from_raw(time as u64)),
-            keep: keep(&self.db, row, self.usual)?,
-            has_vote: !votes.is_empty(),
+            keep: keep(&self.db, &self.groups, row, self.usual)?,
+            has_vote,
         })
     }
 

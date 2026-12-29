@@ -4,10 +4,11 @@ use iced::widget::Space;
 use lanlah_engine::settings::{Activation, Key};
 use lanlah_keys::Reach;
 
-use super::settings::{Sections, heading, spaced, texts};
+use super::settings::{Sections, change, heading, spaced, texts};
 use crate::app::keys::{Act, Action};
+use crate::app::preferences::Change;
 use crate::app::{App, Message};
-use crate::ui::controls::{Side, button, icon_button, tip};
+use crate::ui::controls::{Side, button, icon_button, tip, word};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::theme::MEDIUM;
@@ -17,7 +18,7 @@ use crate::ui::{Element, Ui, icons};
 
 impl Act {
     /// What it does, in a few words.
-    pub(crate) const fn title(self) -> Phrase {
+    pub(crate) const fn title(&self) -> Phrase {
         match self {
             Self::Talk => Phrase::KeyTalk,
             Self::Mute => Phrase::KeyMute,
@@ -25,10 +26,12 @@ impl Act {
             Self::Noise => Phrase::KeyNoise,
             Self::Answer => Phrase::KeyAnswer,
             Self::Leave => Phrase::KeyLeave,
+            // Those have names of their own.
+            Self::Added(_) => Phrase::PagePlugins,
         }
     }
 
-    const fn hint(self) -> Option<Phrase> {
+    const fn hint(&self) -> Option<Phrase> {
         match self {
             Self::Leave => Some(Phrase::KeyLeaveHint),
             _ => None,
@@ -37,10 +40,10 @@ impl Act {
 }
 
 /// The keys for something, which can be pressed to choose others unless the desktop has chosen.
-pub(super) fn chooser(app: &App, act: Act) -> Element<'_, Message> {
+pub(super) fn chooser<'a>(app: &'a App, act: &Act) -> Element<'a, Message> {
     let ui = &app.ui;
     if let Some(known) = &app.keys.known {
-        let keys = known.keys.get(&act).filter(|keys| !keys.is_empty());
+        let keys = known.keys.get(act).filter(|keys| !keys.is_empty());
         let color = if keys.is_some() {
             ui.colors.line
         } else {
@@ -50,14 +53,14 @@ pub(super) fn chooser(app: &App, act: Act) -> Element<'_, Message> {
         return keys.font(MEDIUM).color(color).into();
     }
     let chord = act.chord(&app.settings);
-    let label = if app.keys.catching == Some(act) {
+    let label = if app.keys.catching.as_ref() == Some(act) {
         Line::new(ui.say(Phrase::PressAnyKey))
     } else if let Some(chord) = chord {
         Line::new(i18n::isolate(&chord.label()))
     } else {
         Line::new(ui.say(Phrase::ChooseKeys))
     };
-    let has_some = chord.is_some() || app.keys.catching == Some(act);
+    let has_some = chord.is_some() || app.keys.catching.as_ref() == Some(act);
     let look = Look {
         text: Some(if has_some {
             ui.colors.line
@@ -70,19 +73,52 @@ pub(super) fn chooser(app: &App, act: Act) -> Element<'_, Message> {
     let keys = Tile::new(label.font(MEDIUM), look)
         .height(36.0)
         .centered()
-        .on_press(Message::Keys(Action::Catch(act)));
-    if chord.is_none() || act == Act::Talk {
+        .on_press(Message::Keys(Action::Catch(act.clone())));
+    if chord.is_none() || *act == Act::Talk {
         return keys.into();
     }
-    let forget = icon_button(ui, icons::X, 32.0).on_press(Message::Keys(Action::Forget(act)));
+    let forget =
+        icon_button(ui, icons::X, 32.0).on_press(Message::Keys(Action::Forget(act.clone())));
     let forget = tip(ui, forget, ui.say(Phrase::Remove), Side::Top);
     ui.row([keys.into(), forget]).spacing(6.0).into()
 }
 
-fn row<'a>(ui: &Ui, act: Act, end: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+fn row<'a>(ui: &Ui, act: &Act, end: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     let hint = act.hint().map(|hint| ui.say(hint));
     let texts = texts(ui, ui.say(act.title()), hint);
     spaced(ui.row([texts, end.into()]).spacing(24.0))
+}
+
+/// What plugins can do with a key. They may suggest one, but the user has to take it.
+fn added(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let lang = ui.lang.code();
+    let mut rows: Sections<'_> = app
+        .plugins
+        .keys()
+        .map(|(made, key)| {
+            let from = app.plugin_name(&made.plugin);
+            let act = Act::Added(made);
+            let texts = texts(ui, key.label.say(lang), Some(&i18n::embed(&from)));
+            let is_free = act.chord(&app.settings).is_none();
+            let is_waiting = app.keys.catching.as_ref() == Some(&act);
+            let usual = key.usual.filter(|_| is_free && !is_waiting);
+            let usual = usual.filter(|_| app.keys.known.is_none());
+            let usual = usual.map(|chord| {
+                let label = i18n::isolate(&chord.label());
+                let label = i18n::tell(ui.lang, Phrase::TakeKey, &label, "");
+                let take = Change::Keys(act.clone(), Some(chord));
+                word(ui, label, Some(change(take))).into()
+            });
+            let end = usual.into_iter().chain([chooser(app, &act)]);
+            let end = ui.row(end).spacing(20.0);
+            spaced(ui.row([texts, end.into()]).spacing(24.0))
+        })
+        .collect();
+    if !rows.is_empty() {
+        rows.insert(0, heading(ui, Phrase::PagePlugins, None));
+    }
+    rows
 }
 
 /// What can be done while something else is in front.
@@ -93,9 +129,10 @@ fn everywhere(app: &App) -> Sections<'_> {
     let acts = acts.filter(|act| *act != Act::Talk || talks);
     match app.keys.reach {
         Reach::Everywhere => {
-            let rows = acts.map(|act| row(ui, act, chooser(app, act)));
+            let rows = acts.map(|act| row(ui, &act, chooser(app, &act)));
             let hint = heading(ui, Phrase::KeysEverywhere, Some(Phrase::KeysEverywhereHint));
-            std::iter::once(hint).chain(rows).collect()
+            let rows = std::iter::once(hint).chain(rows);
+            rows.chain(added(app)).collect()
         }
         Reach::Asking => {
             let asks = app.settings.keys.asks;
@@ -105,7 +142,8 @@ fn everywhere(app: &App) -> Sections<'_> {
             let bead = Toggle::new(ui, asks, message);
             let mut sections = vec![hint, spaced(ui.row([allow, bead.into()]).spacing(24.0))];
             if let Some(known) = app.keys.known.as_ref().filter(|_| asks) {
-                sections.extend(acts.map(|act| row(ui, act, chooser(app, act))));
+                sections.extend(acts.map(|act| row(ui, &act, chooser(app, &act))));
+                sections.extend(added(app));
                 sections.push(Space::new().height(12.0).into());
                 sections.push(if known.can_choose {
                     let choose = Some(Message::Keys(Action::Configure));
@@ -118,7 +156,7 @@ fn everywhere(app: &App) -> Sections<'_> {
         }
         Reach::Here => {
             let hint = heading(ui, Phrase::KeysEverywhere, Some(Phrase::KeysHereHint));
-            let talk = talks.then(|| row(ui, Act::Talk, chooser(app, Act::Talk)));
+            let talk = talks.then(|| row(ui, &Act::Talk, chooser(app, &Act::Talk)));
             std::iter::once(hint).chain(talk).collect()
         }
     }

@@ -171,6 +171,7 @@ fn friends<const COUNT: usize>(mut clients: [Client; COUNT]) -> ([Client; COUNT]
         name: "Friends".to_owned(),
         emblem: String::new(),
         members,
+        kind: GroupKind::Friends,
     });
     let chat = clients[0].opened();
     for client in &mut clients[1..] {
@@ -248,6 +249,7 @@ fn large_files_are_for_those_who_are_there() {
         name: "Games".to_owned(),
         emblem: String::new(),
         members: vec![bob.me, carol.me],
+        kind: GroupKind::Friends,
     });
     let chat = alice.opened();
     let desk = tempfile::tempdir().unwrap();
@@ -473,9 +475,8 @@ fn files_are_asked_for_gently_next_to_a_show() {
             is_once: false,
         };
         let body = Body::Posted(Message {
-            text: String::new(),
-            reply_to: None,
             attachments: vec![file],
+            ..Message::default()
         });
         let op = Op::sign(header, body, Links::default(), &identity).unwrap();
         let ops = vec![op.signed().clone()];

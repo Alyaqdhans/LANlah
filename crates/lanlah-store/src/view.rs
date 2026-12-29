@@ -1,13 +1,17 @@
 //! Read models: conversations and timelines as an interface wants to show them.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use lanlah_wire::card::Card;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
-use lanlah_wire::op::{Attachment, Body, Message, Rule, Timestamp};
+use lanlah_wire::op::{Attachment, Body, Message, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::log::{conversation_row, kind, known_peer, own_number};
-use crate::{Arrival, Proposal, Result, Store, StoreError, search, votes};
+use crate::govern::Group;
+use crate::log::kind::{self, SHOWN};
+use crate::log::{conversation_row, known_peer, own_number};
+use crate::{Arrival, Charter, Matter, Proposal, Result, Store, StoreError, search};
 
 /// Characters kept of a message when it is quoted or previewed.
 const EXCERPT: usize = 120;
@@ -20,7 +24,7 @@ const ENTRY: &str = concat!(
     own_number!(),
     ", op.arrived, via.id"
 );
-/// Where they come from. Everything that is shown is of a kind above zero.
+/// Where they come from.
 const FROM: &str = "op JOIN conversation ON conversation.n = op.conversation
     JOIN peer ON peer.n = op.author LEFT JOIN state ON state.message = op.n
     LEFT JOIN op AS edit ON edit.n = state.edit LEFT JOIN peer AS via ON via.n = op.via";
@@ -38,7 +42,20 @@ pub enum Kind {
         name: String,
         /// Emoji shown as its picture, possibly empty.
         emblem: String,
+        /// Who may do what in it.
+        charter: Arc<Charter>,
     },
+}
+
+impl Kind {
+    /// Who may do what, if it is a group.
+    #[must_use]
+    pub const fn charter(&self) -> Option<&Arc<Charter>> {
+        match self {
+            Self::Direct(_) => None,
+            Self::Group { charter, .. } => Some(charter),
+        }
+    }
 }
 
 /// How much of a conversation somebody may be given.
@@ -106,8 +123,8 @@ pub struct Preview {
     pub text: String,
     /// Names of the files sent along.
     pub files: Vec<String>,
-    /// The rule that they have proposed, if it is no message.
-    pub rule: Option<Rule>,
+    /// What they have proposed, if it is no message.
+    pub matter: Option<Matter>,
 }
 
 /// A conversation as listed in the sidebar.
@@ -138,6 +155,8 @@ pub struct Conversation {
     pub has_forgotten: bool,
     /// How many times something in it did not fit together, see [`crate::Chain::flaws`].
     pub flaws: u32,
+    /// When this user can write the next message, if they have to wait for that.
+    pub waits_until: Option<Timestamp>,
 }
 
 /// The message another message answers.
@@ -171,6 +190,27 @@ pub struct Reaction {
     pub peers: Vec<PeerId>,
 }
 
+/// Something that somebody has done with a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Move {
+    /// Who it was.
+    pub author: PeerId,
+    /// When.
+    pub time: Timestamp,
+    /// What they have done. Only the plugin of the card can read that.
+    pub data: Vec<u8>,
+}
+
+/// A card, and everything that was done with it. Going through all of that in this order leads
+/// everybody to the same result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dealt {
+    /// The card as it was sent.
+    pub card: Card,
+    /// What has happened since, oldest first.
+    pub moves: Vec<Move>,
+}
+
 /// What a timeline entry shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Content {
@@ -184,12 +224,14 @@ pub enum Content {
         attachments: Vec<Attachment>,
         /// Whether the text was changed after sending.
         edited: bool,
+        /// What a plugin draws instead of the text, and what was done with it.
+        card: Option<Dealt>,
     },
     /// A message that was removed.
     Deleted,
     /// Something that happened to the group.
     Event(Body),
-    /// Somebody proposed a rule, and this is how the vote is going.
+    /// Somebody proposed something, and this is how the vote is going.
     Proposal(Proposal),
 }
 
@@ -377,10 +419,13 @@ impl Store {
             }
             (None, Some(owner)) => {
                 let owner = PeerId::from_bytes(owner);
+                let group = self.groups.get(&self.db, row)?;
+                let charter = group.as_deref().and_then(Group::charter);
                 let kind = Kind::Group {
                     owner,
                     name,
                     emblem,
+                    charter: Arc::clone(charter.ok_or(StoreError::Damaged)?),
                 };
                 (kind, self.members(row)?)
             }
@@ -391,7 +436,7 @@ impl Store {
             .db
             .prepare_cached(
                 "SELECT COUNT(*) FROM op LEFT JOIN state ON message = n
-                 WHERE conversation = ?1 AND time > ?2 AND kind > 0 AND kind IN (1, 3, 5)
+                 WHERE conversation = ?1 AND time > ?2 AND kind IN (1, 3, 5, -6)
                    AND author <> COALESCE(?3, 0) AND COALESCE(deleted, 0) = 0",
             )?
             .query_row(
@@ -410,12 +455,38 @@ impl Store {
             interest: Interest::from_raw(interest),
             hidden,
             latest: Timestamp::from_raw(active.max(created) as u64),
+            waits_until: self.waits_until(row)?,
             has_forgotten: self.has_forgotten(row)?,
             flaws: self
                 .db
                 .prepare_cached("SELECT COUNT(*) FROM flaw WHERE conversation = ?1")?
                 .query_row([row], |row| row.get(0))?,
         }))
+    }
+
+    /// When this user can write the next message, if their role is not supposed to write that
+    /// often.
+    fn waits_until(&self, conversation: i64) -> Result<Option<Timestamp>> {
+        let group = self.groups.get(&self.db, conversation)?;
+        let charter = group.as_deref().and_then(Group::charter);
+        let role = charter.and_then(|charter| charter.role(charter.role_of(self.me)));
+        let Some(pause) = role.map(|role| role.pause).filter(|pause| *pause > 0) else {
+            return Ok(None);
+        };
+        let last: Option<i64> = self
+            .db
+            .prepare_cached(
+                "SELECT COALESCE(date, time) FROM op
+                 WHERE conversation = ?1 AND author = ?2 AND kind = 1 ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row(
+                params![conversation, known_peer(&self.db, self.me)?],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let next =
+            last.map(|last| Timestamp::from_raw(last as u64).shifted(i64::from(pause) * 1000));
+        Ok(next.filter(|next| *next > self.clock.now()))
     }
 
     /// Whether a part of a conversation is missing before the first message that is there.
@@ -451,7 +522,7 @@ impl Store {
             .db
             .prepare_cached(&format!(
                 "SELECT {ENTRY} FROM {FROM}
-                 WHERE op.conversation = ?1 AND op.kind > 0 AND op.kind IN (1, 5)
+                 WHERE op.conversation = ?1 AND op.kind IN (1, 5, -6)
                    AND op.time > ?2 AND COALESCE(state.deleted, 0) = 0
                  ORDER BY op.time DESC LIMIT 1"
             ))?
@@ -460,8 +531,9 @@ impl Store {
         let Some(raw) = newest else {
             return Ok(None);
         };
-        let rule = match Body::read(&raw.tail) {
-            Some(Body::Proposed { rule }) => Some(rule),
+        let matter = match Body::read(&raw.tail) {
+            Some(Body::Proposed { rule }) => Some(Matter::Rule(rule)),
+            Some(Body::Suggested { orders }) => Some(Matter::Orders(orders)),
             _ => None,
         };
         let message = raw.message().unwrap_or_default();
@@ -470,7 +542,7 @@ impl Store {
             time: Timestamp::from_raw(raw.time as u64),
             text: excerpt(&message.text),
             files: names(&message),
-            rule,
+            matter,
         }))
     }
 
@@ -543,12 +615,14 @@ impl Store {
         let before = before.map_or(i64::MAX, |time| time.as_raw() as i64);
         let row = conversation_row(&self.db, conversation)?;
         let mut entries = self.select(
-            "op.conversation = ?1 AND op.kind > 0
-             AND op.time < ?2 AND op.time > conversation.cleared
-             AND op.time >= COALESCE((SELECT time FROM op
-                 WHERE conversation = ?1 AND kind > 0 AND time < ?2
-                 ORDER BY time DESC LIMIT 1 OFFSET ?3), 0)
-             ORDER BY op.time DESC, op.id DESC",
+            &format!(
+                "op.conversation = ?1 AND {SHOWN}
+                 AND op.time < ?2 AND op.time > conversation.cleared
+                 AND op.time >= COALESCE((SELECT time FROM op
+                     WHERE conversation = ?1 AND {SHOWN} AND time < ?2
+                     ORDER BY time DESC LIMIT 1 OFFSET ?3), 0)
+                 ORDER BY op.time DESC, op.id DESC"
+            ),
             params![row, before, limit.saturating_sub(1) as i64],
         )?;
         entries.reverse();
@@ -576,11 +650,13 @@ impl Store {
             return Ok(Vec::new());
         };
         self.select(
-            "op.conversation = ?1 AND op.kind > 0 AND op.time > ?2
-             AND op.time <= COALESCE((SELECT time FROM op
-                 WHERE conversation = ?1 AND kind > 0 AND time > ?2
-                 ORDER BY time LIMIT 1 OFFSET ?3), ?4)
-             ORDER BY op.time, op.id",
+            &format!(
+                "op.conversation = ?1 AND {SHOWN} AND op.time > ?2
+                 AND op.time <= COALESCE((SELECT time FROM op
+                     WHERE conversation = ?1 AND {SHOWN} AND time > ?2
+                     ORDER BY time LIMIT 1 OFFSET ?3), ?4)
+                 ORDER BY op.time, op.id"
+            ),
             params![
                 row,
                 cleared.max(after.as_raw() as i64),
@@ -606,7 +682,7 @@ impl Store {
                 .db
                 .prepare_cached(&format!(
                     "SELECT 1 FROM op JOIN conversation ON conversation.n = op.conversation
-                     WHERE conversation.id = ?1 AND kind > 0 AND time > cleared AND {condition}"
+                     WHERE conversation.id = ?1 AND {SHOWN} AND time > cleared AND {condition}"
                 ))?
                 .exists(params![conversation.as_bytes(), time.as_raw() as i64])?)
         };
@@ -622,7 +698,7 @@ impl Store {
     ///
     /// Fails when the database cannot be read.
     pub fn entry(&self, id: OpId) -> Result<Option<Entry>> {
-        let found = self.select("op.id = ?1 AND op.kind > 0", [id.as_bytes()])?;
+        let found = self.select(&format!("op.id = ?1 AND {SHOWN}"), [id.as_bytes()])?;
         Ok(found.into_iter().next())
     }
 
@@ -663,7 +739,8 @@ impl Store {
     /// Fails when the database cannot be read.
     pub fn pinned(&self, conversation: ConversationId) -> Result<Vec<Entry>> {
         self.select(
-            "conversation.id = ?1 AND op.n IN (SELECT message FROM state WHERE pinned = 1)
+            "conversation.id = ?1 AND op.kind = 1
+             AND op.n IN (SELECT message FROM state WHERE pinned = 1)
              ORDER BY state.pin_time DESC",
             [conversation.as_bytes()],
         )
@@ -694,7 +771,7 @@ impl Store {
         };
         let mut statement = self.db.prepare_cached(&format!(
             "SELECT {ENTRY} FROM {FROM}
-             WHERE {candidates} AND op.kind > 0 AND op.kind = 1
+             WHERE {candidates} AND op.kind = 1
                AND COALESCE(state.deleted, 0) = 0
                AND (?2 IS NULL OR conversation.id = ?2) AND op.time > conversation.cleared
              ORDER BY COALESCE(op.date, op.time) DESC"
@@ -735,11 +812,14 @@ impl Store {
         let mut proposals: HashMap<i64, Vec<Proposal>> = HashMap::new();
         let shown: HashSet<OpId> = all.iter().map(|raw| OpId::from_bytes(raw.id)).collect();
         for raw in all {
-            if raw.kind == kind::PROPOSAL && !proposals.contains_key(&raw.conversation_row) {
+            let is_proposal = matches!(raw.kind, kind::PROPOSAL | kind::MOTION);
+            if is_proposal && !proposals.contains_key(&raw.conversation_row) {
                 let row = raw.conversation_row;
                 let is_shown = |id, _| shown.contains(&id);
-                let votes = votes::count(&self.db, row, self.clock.now(), is_shown)?;
-                proposals.insert(row, votes);
+                let now = self.clock.now();
+                let group = self.groups.get(&self.db, row)?;
+                let votes = group.map(|group| group.proposals(now, is_shown));
+                proposals.insert(row, votes.unwrap_or_default());
             }
         }
         all.iter()
@@ -764,6 +844,13 @@ impl Store {
                 },
                 attachments: message.attachments,
                 edited: raw.edit.is_some(),
+                card: match message.card {
+                    Some(card) => Some(Dealt {
+                        card,
+                        moves: self.moves(raw.conversation_row, id)?,
+                    }),
+                    None => None,
+                },
             }
         } else {
             let mut own = proposals.iter();
@@ -784,6 +871,32 @@ impl Store {
             seq: raw.seq as u64,
             arrival: Arrival::read(raw.arrived, raw.via),
         })
+    }
+
+    /// Everything that was done with a card.
+    fn moves(&self, conversation: i64, card: OpId) -> Result<Vec<Move>> {
+        type Fields = ([u8; 32], i64, Vec<u8>);
+        let found: Vec<Fields> = self
+            .db
+            .prepare_cached(
+                "SELECT peer.id, COALESCE(op.date, op.time), op.tail
+                 FROM op JOIN peer ON peer.n = op.author
+                 WHERE op.target = ?1 AND +op.conversation = ?2 AND op.kind = -9
+                 ORDER BY op.time, op.id",
+            )?
+            .query_map(params![card.as_bytes(), conversation], |row| row.try_into())?
+            .collect::<Result<_, _>>()?;
+        let moves = found.into_iter().filter_map(|(author, time, tail)| {
+            let Some(Body::Moved { data, .. }) = Body::read(&tail) else {
+                return None;
+            };
+            Some(Move {
+                author: PeerId::from_bytes(author),
+                time: Timestamp::from_raw(time as u64),
+                data,
+            })
+        });
+        Ok(moves.collect())
     }
 
     /// The quoted message, which must not come from another conversation.

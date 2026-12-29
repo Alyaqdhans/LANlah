@@ -1,11 +1,11 @@
 # Code of conduct
 
-Everybody who takes part in LANlah, whether with code, reports, translations or questions, should feel welcome, no matter who they are, where they come from, what they believe, or how much they already know.
+Everyone who takes part in LANlah should feel welcome, whether they bring code, bug reports, translations or questions, and no matter who they are, where they come from, what they believe, or how much they already know.
 
-**We expect** that you are friendly and patient, assume good intentions, accept criticism of your work and give it in a way that helps, and say sorry when you got something wrong.
+**Please** be friendly and patient, assume good intentions, give criticism in a way that helps and accept it for your own work, and say sorry when you get something wrong.
 
-**We do not accept** insults, harassment, discrimination, sexual advances, threats, or publishing private information about others.
+**Not acceptable** are insults, harassment, discrimination, sexual advances, threats, and publishing private information about others.
 
-This applies wherever people meet about the project: issues, pull requests, discussions, and anywhere somebody speaks for it.
+This applies wherever people talk about the project: in issues, pull requests and discussions, and wherever someone speaks for it.
 
-If something happens, write to the maintainer in private through a [report on the Security tab](https://github.com/Alyaqdhans/LANlah/security/advisories/new) or, if it happened on GitHub, [report it to GitHub](https://docs.github.com/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam). Reports are treated confidentially. Depending on what happened, the answer can be a private word, a warning, or being excluded for a while or for good.
+If something happens, write to the maintainer privately through a [report on the Security tab](https://github.com/Alyaqdhans/LANlah/security/advisories/new). If it happened on GitHub, you can also [report it to GitHub](https://docs.github.com/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam). Reports are confidential. Depending on what happened, the answer can be a private word, a warning, or a temporary or permanent ban.

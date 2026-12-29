@@ -1,7 +1,8 @@
 //! English and Arabic.
 //!
 //! Every phrase is declared once with both translations, so a missing one is a
-//! compile error rather than something a user finds.
+//! compile error rather than something a user finds. Other languages come from plugins, see
+//! [`super::tongue`].
 
 use jiff::civil::Weekday;
 use jiff::{Timestamp as Instant, ZonedDateTime, tz::TimeZone};
@@ -9,13 +10,29 @@ use lanlah_engine::settings::{Clock, Language};
 use lanlah_engine::wire::clock::DRIFT;
 use lanlah_engine::wire::op::Timestamp;
 
+use super::tongue::Translation;
+
 /// A language of the interface.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum Lang {
     #[default]
     En,
     Ar,
+    /// One that a plugin brings.
+    Other(&'static Translation),
 }
+
+impl PartialEq for Lang {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Self::En, Self::En) | (Self::Ar, Self::Ar) => true,
+            (Self::Other(one), Self::Other(other)) => std::ptr::eq(one, other),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Lang {}
 
 impl Lang {
     /// Resolves the setting, asking the operating system if necessary.
@@ -35,40 +52,71 @@ impl Lang {
 
     /// Whether the language is written from right to left.
     pub(crate) const fn is_rtl(self) -> bool {
-        matches!(self, Self::Ar)
+        match self {
+            Self::En => false,
+            Self::Ar => true,
+            Self::Other(other) => other.is_rtl,
+        }
     }
 
-    /// Picks one of two texts.
-    pub(crate) const fn pick<T: Copy>(self, en: T, ar: T) -> T {
+    /// How everybody else calls it.
+    pub(crate) fn code(self) -> &'static str {
         match self {
-            Self::En => en,
-            Self::Ar => ar,
+            Self::En => "en",
+            Self::Ar => "ar",
+            Self::Other(other) => &other.code,
         }
+    }
+
+    /// What stands between two names.
+    pub(crate) fn comma(self) -> &'static str {
+        match self {
+            Self::En => ",",
+            Self::Ar => "،",
+            Self::Other(other) => &other.comma,
+        }
+    }
+
+    /// What stands between two sentences.
+    pub(crate) fn semicolon(self) -> &'static str {
+        match self {
+            Self::En => ";",
+            Self::Ar => "؛",
+            Self::Other(other) => &other.semicolon,
+        }
+    }
+
+    /// Several things in a row.
+    pub(crate) fn join(self, parts: &[String]) -> String {
+        parts.join(&format!("{} ", self.comma()))
     }
 }
 
 macro_rules! phrases {
-    ($($name:ident: $en:literal, $ar:literal;)*) => {
+    ($($(#[doc = $about:literal])* $name:ident: $en:literal, $ar:literal;)*) => {
         /// A phrase of the interface.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub(crate) enum Phrase { $($name),* }
 
         impl Phrase {
+            /// All of them, and what those are about that begin here.
+            #[expect(clippy::large_stack_arrays, reason = "it is a part of the program")]
+            pub(crate) const ALL: &'static [(Self, &'static str)] =
+                &[$((Self::$name, concat!($($about)*))),*];
+
             /// The phrase in a language.
-            pub(crate) const fn get(self, lang: Lang) -> &'static str {
+            pub(crate) fn get(self, lang: Lang) -> &'static str {
                 match (lang, self) {
+                    (Lang::Other(other), _) => other.phrase(self),
                     $((Lang::En, Self::$name) => $en, (Lang::Ar, Self::$name) => $ar,)*
                 }
             }
-
-            #[cfg(test)]
-            const ALL: &'static [Self] = &[$(Self::$name),*];
         }
     };
 }
 
 phrases! {
-    // Welcome
+    /// Welcome
     WelcomeTitle: "Get on the line", "ادخل على الخط";
     WelcomeText: "One line between you and everyone on your network. No account, no server.",
         "خط واحد بينك وبين كل من على شبكتك، دون حساب ودون خادم.";
@@ -76,14 +124,14 @@ phrases! {
     YourNameHint: "What should people call you?", "بماذا يناديك الآخرون؟";
     GetStarted: "Start", "ابدأ";
 
-    // Conversations as files
+    /// Conversations as files
     SaveConversation: "Save as a file", "حفظ في ملف";
     WebPage: "Web page", "صفحة ويب";
     ForPrograms: "JSON, for programs", "JSON للبرامج";
     FilesOf: "{a} files", "ملفات {a}";
     NotWritten: "This conversation could not be saved", "تعذر حفظ هذه المحادثة";
 
-    // Another computer
+    /// Another computer
     IAmElsewhere: "I use LANlah on another computer", "أستخدم LANlah على حاسوب آخر";
     AnotherComputer: "On another computer", "على حاسوب آخر";
     AnotherComputerHint: "Go on there as the same person, with your settings, the people you know, your groups and all messages. Everything is in one file that only opens with a password.",
@@ -113,7 +161,115 @@ phrases! {
     NoticeTwin: "LANlah is also running on your other computer, {a}. Close one of them, or others cannot rely on reaching you",
         "يعمل LANlah أيضًا على حاسوبك الآخر {a}. أغلق أحدهما، وإلا تعذر على الآخرين الوصول إليك دائمًا";
 
-    // The icon next to the clock
+    /// Plugins
+    PagePlugins: "Plugins", "الإضافات";
+    PluginsHint: "Plugins add something to LANlah or change it. Each one runs in a closed box and only gets what you allow. You can take that back at any time.",
+        "تضيف الإضافات شيئًا إلى LANlah أو تغيّره. تعمل كل واحدة منها داخل صندوق مغلق ولا تحصل إلا على ما تسمح به، ويمكنك التراجع عن ذلك متى شئت.";
+    AddPlugin: "Add a plugin", "تثبيت إضافة";
+    NoPlugins: "There are none yet", "لا توجد إضافات بعد";
+    NoPluginsHint: "A plugin is a file that ends in .lanlah. You can open it here, drop it into this window, or add one that somebody sends you.",
+        "الإضافة ملف ينتهي بـ \u{2066}.lanlah\u{2069}، ويمكنك فتحه من هنا، أو إسقاطه في هذه النافذة، أو تثبيت ما يرسله إليك أحدهم.";
+    PluginRuns: "Runs", "تعمل";
+    PluginReady: "Ready", "جاهزة";
+    PluginBusy: "Just a moment", "لحظة من فضلك";
+    PluginOff: "Off", "متوقفة";
+    PluginBroken: "Has stopped by itself", "توقفت من تلقاء نفسها";
+    PluginStopped: "{a} has stopped", "توقفت إضافة {a}";
+    PluginAdded: "{a} is here now", "أصبحت إضافة {a} هنا";
+    PluginRefuses: "Not sent: {a}", "لم تُرسل: {a}";
+    NoPlugin: "{a} cannot be added: {b}", "تعذر تثبيت {a}: {b}";
+    StartAgain: "Start it again", "تشغيلها من جديد";
+    MadeBy: "By {a}", "من صنع {a}";
+    MayDo: "What you allow", "ما تسمح به";
+    WantsTo: "It would like to", "تطلب السماح لها بما يلي";
+    NeedsNothing: "It does not need anything from you.", "لا تحتاج إلى شيء منك.";
+    PluginsYours: "Yours", "إضافاتك";
+    FindPlugins: "Find more", "اكتشاف المزيد";
+    MarketTitle: "A list that everybody can add to", "قائمة يستطيع الجميع الإضافة إليها";
+    MarketHint: "GitHub builds every plugin in it from its public source, tries it, and says how safe it is. LANlah asks for the list once a day and when you look at it. Nothing about you is part of that, but GitHub sees where the question comes from.",
+        "يبني GitHub كل إضافة فيها من شيفرتها المنشورة، ويجرّبها، ويبيّن مدى أمانها. يطلب LANlah القائمة مرة كل يوم وعندما تنظر فيها. لا يتضمن ذلك شيئًا عنك، لكن GitHub يرى من أين يأتي الطلب.";
+    ShowMarket: "Show the list", "عرض القائمة";
+    MarketComing: "The list is on its way", "القائمة في الطريق";
+    MarketSilent: "Nobody answers: {a}", "لا أحد يجيب: {a}";
+    MarketFrom: "This one is from {a}", "هذه القائمة من {a}";
+    AskForMarket: "Ask for a newer list every day", "طلب قائمة أحدث كل يوم";
+    PassListOn: "Pass it on to people nearby", "تمريرها إلى من حولك";
+    PassListOnHint: "And take a newer one from them. LANlah only believes a list that its keeper has signed.",
+        "وأخذ الأحدث منهم. لا يصدّق LANlah إلا قائمة موقعة من القائم عليها.";
+    ShareYours: "Share yours", "شارك إضافتك";
+    OnTheWebsite: "On the website", "على الموقع";
+    EveryKind: "All", "الكل";
+    KindThings: "Things to do", "أشياء لتفعلها";
+    KindVoice: "Voice", "الصوت";
+    KindLooks: "Looks and words", "المظهر والكلمات";
+    PluginIsHere: "You have it", "لديك";
+    NewerIsThere: "Version {a} is there", "صدر الإصدار {a}";
+    HowSafe: "How safe it is", "مدى أمانها";
+    Safety: "Safety", "الأمان";
+    PluginRests: "Nobody can add it for now: {a}", "لا يمكن إضافتها حاليًا: {a}";
+    UpdateTo: "Update to {a}", "التحديث إلى {a}";
+    PluginComing: "On its way", "في الطريق";
+    ReportPlugin: "Report", "إبلاغ";
+    PluginHarmful: "{a} does harm, so LANlah has stopped it: {b}", "إضافة {a} ضارة، لذلك أوقفها LANlah: {b}";
+    PluginIsNewer: "There is a new version of {a}: {b}", "صدر إصدار جديد من {a}: {b}";
+    PluginDidNotCome: "The plugin did not come: {a}", "لم تصل الإضافة: {a}";
+    BuiltByList: "GitHub has built it from its public source and has tried it. It has {a} of 10 points for safety.",
+        "بناها GitHub من شيفرتها المنشورة وجرّبها. حصلت على {a} من 10 نقاط للأمان.";
+    OnlyLooks: "Nothing in it runs. There are only colours, fonts, sounds or words in it.",
+        "لا شيء فيها يعمل، فليس فيها إلا ألوان أو خطوط أو أصوات أو كلمات.";
+    Brings: "What it brings", "ما تأتي به";
+    IsNew: "new", "جديد";
+    NobodyHasChecked: "Nobody has checked this plugin. Only add what you got from somebody you trust.",
+        "لم يفحص أحد هذه الإضافة. لا تثبّت إلا ما حصلت عليه ممن تثق به.";
+    Everywhere: "Everywhere", "في كل مكان";
+    NeedPeople: "See who is there and what they call themselves", "معرفة من هو موجود وما اسمه";
+    NeedChats: "See your conversations and who is in them", "رؤية محادثاتك ومن فيها";
+    NeedGroups: "Start and change groups, and add or remove people", "إنشاء المجموعات وتغييرها، وإضافة أشخاص أو إزالتهم";
+    NeedRead: "Read messages", "قراءة الرسائل";
+    NeedWrite: "Write, change and delete messages as you", "كتابة الرسائل وتعديلها وحذفها باسمك";
+    NeedVoice: "See who talks, join, leave and mute you", "معرفة من يتحدث، والانضمام والمغادرة وكتم صوتك";
+    NeedShows: "See and watch what others show, and end what you show", "رؤية ما يعرضه الآخرون ومشاهدته، وإنهاء ما تعرضه";
+    NeedFiles: "Read files that were sent, and send some", "قراءة الملفات المرسلة، وإرسال ملفات";
+    NeedNotify: "Tell you something while you do something else", "تنبيهك وأنت منشغل بشيء آخر";
+    NeedClipboard: "Put something onto the clipboard, but never read it", "وضع شيء في الحافظة، دون قراءتها أبدًا";
+    NeedSettings: "See and change all settings", "رؤية كل الإعدادات وتغييرها";
+    NeedWeb: "Talk to {a}", "الاتصال بـ {a}";
+    NeedChangeSent: "Look at what you are about to send, change it or stop it", "الاطلاع على ما توشك على إرساله، وتغييره أو منعه";
+    NeedChangeShown: "Change how messages of others look to you", "تغيير مظهر رسائل الآخرين لديك";
+    NeedOwnVoice: "Work on your voice", "معالجة صوتك";
+    LessDetails: "Fewer details", "تفاصيل أقل";
+    PluginAuthorKey: "Key of its author", "مفتاح صاحبها";
+    PluginHash: "Fingerprint", "البصمة";
+    PluginSize: "Size", "الحجم";
+    PluginSource: "Comes from", "المصدر";
+    PluginSince: "Here since", "هنا منذ";
+    PluginLicense: "License", "الترخيص";
+    PluginWorked: "Has worked for", "مدة عملها";
+    PluginCalls: "Has asked for", "ما طلبته";
+    PluginServers: "Has wanted to reach", "ما أرادت الاتصال به";
+    PluginNotes: "What it has written down", "ما دوّنته";
+    FromFile: "A file", "ملف";
+    FromList: "The public list", "القائمة العامة";
+    ForAuthors: "For whoever writes plugins", "لمن يكتب الإضافات";
+    ForAuthorsHint: "LANlah can follow a folder and start the plugin in it again as soon as something changes there.",
+        "يستطيع LANlah متابعة مجلد وإعادة تشغيل الإضافة التي فيه كلما تغيّر شيء.";
+    FollowFolder: "Follow a folder", "متابعة مجلد";
+    HowToWrite: "How to write one", "كيف تكتب إضافة";
+    OtherPrograms: "Other programs", "البرامج الأخرى";
+    LetProgramsIn: "Let programs on this computer ask", "السماح لبرامج هذا الجهاز بالسؤال";
+    LetProgramsInHint: "Scripts, bots, a keyboard with buttons, or the command line. Each of them has to ask you once and only gets what you allow. Nobody gets in from outside.",
+        "نصوص برمجية أو روبوتات أو لوحة أزرار أو سطر الأوامر. على كل منها أن يسألك مرة واحدة، ولا يحصل إلا على ما تسمح به. ولا يدخل أحد من الخارج.";
+    ForgetProgram: "Send it away. It has to ask again.", "إخراجه، وعليه أن يسأل من جديد.";
+    ProgramAsks: "{a} would like to use LANlah", "يطلب {a} استخدام LANlah";
+    LetProgram: "Let it in", "السماح له";
+    OnlyKnownPrograms: "Only let in what you have started yourself.", "لا تسمح إلا لما شغّلته بنفسك.";
+    RemovePluginTitle: "Remove this plugin?", "إزالة هذه الإضافة؟";
+    RemovePluginText: "Everything that it has kept is removed as well. Messages that it has sent stay.",
+        "يُزال معها كل ما احتفظت به، أما الرسائل التي أرسلتها فتبقى.";
+    CardOf: "This comes from the plugin {a}. Whoever has it sees more.", "هذه الرسالة من الإضافة {a}، ومن يملكها يرى المزيد.";
+    ChangedByPlugin: "changed by a plugin", "غيّرتها إضافة";
+
+    /// The icon next to the clock
     OpenLanlah: "Open LANlah", "فتح LANlah";
     QuitLanlah: "Quit LANlah", "إنهاء LANlah";
     HowYouAppear: "How you appear", "كيف تظهر للآخرين";
@@ -125,7 +281,7 @@ phrases! {
     StaysTextWithoutIcon: "Messages and calls still reach you. Start LANlah again to see its window.",
         "ما زالت الرسائل والمكالمات تصلك. شغّل LANlah من جديد لرؤية نافذته.";
 
-    // Notices
+    /// Notices
     PageNotices: "Notifications", "الإشعارات";
     VoiceBegan: "In the voice: {a}", "في المحادثة الصوتية: {a}";
     InterestPersonal: "What is meant for me", "ما يخصني";
@@ -155,7 +311,7 @@ phrases! {
     ShowNotice: "Show", "إظهار";
     NoticeTrial: "This is what it looks like when something arrives.", "هكذا يبدو الأمر عندما يصلك شيء.";
 
-    // Keys
+    /// Keys
     PageKeys: "Keys", "المفاتيح";
     KeysEverywhere: "Whatever is in front", "أيًّا كان ما في المقدمة";
     KeysEverywhereHint: "They work during a game as well, and the game still notices them. LANlah asks the system about these keys only, and never looks at any other.",
@@ -187,7 +343,7 @@ phrases! {
     KeyCorrect: "Correct what you have just written", "تصحيح آخر ما كتبته";
     KeySize: "Everything larger, smaller or as usual", "تكبير كل شيء أو تصغيره أو إعادته";
 
-    // The desktop
+    /// The desktop
     PageDesktop: "Desktop", "سطح المكتب";
     WindowTitle: "Window", "النافذة";
     WhenClosed: "When it is closed", "عند إغلاقها";
@@ -210,14 +366,14 @@ phrases! {
     AutostartFailed: "The system does not allow LANlah to start by itself",
         "لا يسمح النظام لـ LANlah بأن يبدأ من تلقاء نفسه";
 
-    // Home
+    /// Home
     OnTheLineNow: "on the line right now", "على الخط الآن";
     NobodyNearby: "Nobody else is on the line yet", "لا أحد غيرك على الخط بعد";
     NobodyNearbyHint: "Whoever opens LANlah on one of your networks shows up here.",
         "كل من يفتح LANlah على إحدى شبكاتك يظهر هنا.";
     NotNow: "Not on the line", "ليسوا على الخط";
 
-    // Sidebar
+    /// Sidebar
     Search: "Search", "بحث";
     Nearby: "Nearby", "بالقرب منك";
     NewGroup: "New group", "مجموعة جديدة";
@@ -225,7 +381,7 @@ phrases! {
     Settings: "Settings", "الإعدادات";
     You: "You", "أنت";
 
-    // Availability
+    /// Availability
     Online: "On the line", "على الخط";
     Idle: "Stepped away", "ابتعد قليلًا";
     Busy: "Do not disturb", "عدم الإزعاج";
@@ -233,7 +389,7 @@ phrases! {
     Offline: "Off the line", "خارج الخط";
     LastSeen: "Last here", "آخر ظهور";
 
-    // Conversation
+    /// Conversation
     WriteTo: "Write to", "اكتب إلى";
     EmptyChat: "Nothing here yet. Say hello!", "لا شيء هنا بعد، ألقِ التحية!";
     NotMember: "You are no longer in this group", "لم تعد عضوًا في هذه المجموعة";
@@ -252,7 +408,7 @@ phrases! {
     ReplyingTo: "Replying to", "رد على";
     EditingMessage: "Editing message", "تعديل الرسالة";
 
-    // Files
+    /// Files
     Attach: "Send files", "إرسال ملفات";
     AttachFiles: "Files", "ملفات";
     AttachFolder: "A whole folder", "مجلد كامل";
@@ -345,7 +501,7 @@ phrases! {
     FetchAnywayText: "Large files already take {a} of the {b} you have given them.",
         "تشغل الملفات الكبيرة {a} من أصل {b} خصصتها لها.";
 
-    // Formats
+    /// Formats
     Formatting: "Formatting", "التنسيق";
     Bold: "Bold", "عريض";
     Italic: "Italic", "مائل";
@@ -376,7 +532,7 @@ phrases! {
     Writing: "writing…", "يكتب…";
     SeenBy: "Seen by {a}", "شاهدها {a}";
 
-    // Voices
+    /// Voices
     Call: "Call", "اتصال";
     TalkWithGroup: "Talk with everybody", "تحدث مع الجميع";
     JoinVoice: "Join", "انضم";
@@ -407,7 +563,7 @@ phrases! {
     MicrophoneTrouble: "The microphone does not work", "الميكروفون لا يعمل";
     SpeakersTrouble: "The speakers do not work", "السماعات لا تعمل";
 
-    // Shows
+    /// Shows
     Watch: "Watch", "شاهد";
     StopWatching: "Stop watching", "إيقاف المشاهدة";
     WhatToShow: "What do you want to show?", "ماذا تريد أن تعرض؟";
@@ -435,7 +591,7 @@ phrases! {
     PerSecond: "{a} per second", "{a} في الثانية";
     ShowFailed: "This cannot be shown any more", "لم يعد عرض هذا ممكنًا";
 
-    // What happened in a group
+    /// What happened in a group
     CreatedByYou: "You created the group", "أنشأت المجموعة";
     CreatedBy: "{a} created the group", "أنشأ {a} المجموعة";
     AddedByYou: "You added {b}", "أضفت إلى المجموعة: {b}";
@@ -451,9 +607,11 @@ phrases! {
     NewEmblemByYou: "You changed the group picture", "غيّرت صورة المجموعة";
     NewEmblem: "{a} changed the group picture", "غيّر {a} صورة المجموعة";
 
-    // What a group decides together
+    /// What a group decides together
     Proposes: "{a} proposes a rule", "يقترح {a} قاعدة";
     ProposedByYou: "You have proposed a rule", "اقترحت قاعدة";
+    Suggests: "{a} proposes", "يقترح {a}";
+    SuggestedByYou: "You propose", "تقترح";
     VoteBegan: "A vote has begun", "بدأ تصويت";
     RuleKeep: "Keep messages {a}", "الاحتفاظ بالرسائل {a}";
     RuleRoom: "Give files {a} on every computer", "تخصيص {a} للملفات على كل جهاز";
@@ -470,7 +628,7 @@ phrases! {
     GroupAccepted: "{a} has agreed: {b}", "اتفقت مجموعة {a}: {b}";
     GroupRejected: "{a} has rejected: {b}", "رفضت مجموعة {a}: {b}";
 
-    // How a conversation is kept
+    /// How a conversation is kept
     KeepMessages: "Keep messages", "الاحتفاظ بالرسائل";
     AsInSettings: "As in the settings", "كما في الإعدادات";
     AsUsual: "As usual", "كالمعتاد";
@@ -589,7 +747,7 @@ phrases! {
     AuditBroken: "Something on this computer was changed or is missing. Places: {a}",
         "تغيّر شيء على هذا الجهاز أو فُقد. عدد المواضع: {a}";
 
-    // Message actions
+    /// Message actions
     Reply: "Reply", "رد";
     React: "React", "تفاعل";
     Edit: "Edit", "تعديل";
@@ -607,7 +765,7 @@ phrases! {
     OpenLink: "Open link", "فتح الرابط";
     CopyLink: "Copy link", "نسخ الرابط";
 
-    // Conversation details
+    /// Conversation details
     PinnedMessages: "Pinned messages", "الرسائل المثبتة";
     NothingPinned: "Nothing is pinned here", "لا توجد رسائل مثبتة";
     Owner: "Owner", "المالك";
@@ -635,7 +793,7 @@ phrases! {
     Identity: "ID", "المعرّف";
     Connection: "Connection", "الاتصال";
 
-    // Connections
+    /// Connections
     Connections: "Connections", "الاتصالات";
     SeeConnections: "How the connections are doing", "حال الاتصالات";
     ThereAndBack: "There and back", "ذهابًا وإيابًا";
@@ -683,7 +841,7 @@ phrases! {
     SomebodyAffected: "Only the connection to {a} has trouble, so yours is probably fine.",
         "المشكلة في الاتصال مع {a} فقط، فاتصالك سليم غالبًا.";
 
-    // Dialogs
+    /// Dialogs
     GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
     NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
     Create: "Create", "إنشاء";
@@ -709,11 +867,11 @@ phrases! {
     RemoveMemberTitle: "Remove this person from the group?", "إزالة هذا الشخص من المجموعة؟";
     RemoveMemberText: "They keep the messages they already have.", "يحتفظ بالرسائل التي وصلته.";
 
-    // Search
+    /// Search
     NoResults: "Nothing found", "لا توجد نتائج";
     Messages: "Messages", "الرسائل";
 
-    // Settings
+    /// Settings
     PageProfile: "You", "أنت";
     PageAppearance: "Look", "المظهر";
     PageChat: "Chat", "الدردشة";
@@ -724,7 +882,7 @@ phrases! {
     PageStorage: "Storage", "التخزين";
     PageAbout: "About", "حول";
 
-    // How files are sent and kept
+    /// How files are sent and kept
     SmallFiles: "Small files", "الملفات الصغيرة";
     SmallFilesHint: "Everybody in a conversation gets them, and can hand them on to those who come back later. LANlah keeps them by itself.",
         "تصل إلى كل من في المحادثة، ويستطيع كلٌّ منهم إيصالها إلى من يعود لاحقًا. يحتفظ بها LANlah من تلقاء نفسه.";
@@ -766,7 +924,7 @@ phrases! {
     RemoveFilesText: "They disappear from this computer. As long as somebody else has them, they can be downloaded again.",
         "تختفي من هذا الجهاز، ويمكن تنزيلها مجددًا ما دامت لدى شخص آخر.";
 
-    // How others see the own screen
+    /// How others see the own screen
     ShowFocus: "Good for", "الأنسب لـ";
     ShowFocusHint: "Automatic keeps every letter sharp, and changes over when everything moves, as in games",
         "الوضع التلقائي يُبقي كل حرف واضحًا، ويتحول عندما يتحرك كل شيء كما في الألعاب";
@@ -849,6 +1007,21 @@ phrases! {
         "يستهلك هذا الآن {a} من نواة واحدة في المعالج.";
     NoiseTooMuch: "This computer is too slow to remove everything, so most of it is removed.",
         "هذا الجهاز أبطأ من أن يزيل كل شيء، لذلك يُزال معظمه.";
+    MachineUnusable: "It cannot be used: {a}. LANlah does the work by itself.",
+        "لا يمكن استخدامه: {a}. يتولى LANlah العمل بنفسه.";
+    MachineForbidden: "Its plugin is not allowed to work on your voice. You can change that on the page about plugins.",
+        "لا يُسمح لإضافته بمعالجة صوتك. يمكنك تغيير ذلك في صفحة الإضافات.";
+    MachineFailed: "It has stopped working, so LANlah does the work by itself.",
+        "توقف عن العمل، لذلك يتولى LANlah العمل بنفسه.";
+    MachineTooMuch: "This computer is too slow for it, so LANlah does the work by itself.",
+        "هذا الجهاز أبطأ من أن يشغّله، لذلك يتولى LANlah العمل بنفسه.";
+    EffectTitle: "Effect", "المؤثر";
+    EffectHint: "Others hear you like this. Try it with the microphone.",
+        "هكذا يسمعك الآخرون. جرّبه مع الميكروفون.";
+    NoEffect: "None", "بلا مؤثر";
+    SoundsTitle: "Sounds", "الأصوات";
+    SoundsHint: "For calls, and for whoever comes and goes", "للمكالمات، ولمن يدخل أو يخرج";
+    TakeKey: "Use {a}", "استخدام {a}";
     EvenVoice: "Even out your volume", "موازنة قوة صوتك";
     EvenVoiceHint: "Quiet words become louder and loud ones quieter.",
         "ترتفع الكلمات الخافتة وتنخفض العالية.";
@@ -876,6 +1049,9 @@ phrases! {
     ThemeLight: "Light", "فاتح";
     ThemeDark: "Dark", "داكن";
     SheetColor: "Background", "الخلفية";
+    Colours: "Colours", "الألوان";
+    Fonts: "Fonts", "الخطوط";
+    FontsUnusable: "These fonts cannot be used: {a}", "لا يمكن استخدام هذه الخطوط: {a}";
     SheetVerdigris: "Verdigris", "زنجار";
     SheetNight: "Night", "ليل";
     SheetUmber: "Umber", "تراب";
@@ -1013,7 +1189,224 @@ phrases! {
     OpenFolder: "Open", "فتح";
     Thanks: "Made with", "صُنع بمساعدة";
 
-    // Toasts
+    /// Who may do what in a group
+    RightsTitle: "Rights", "الصلاحيات";
+    RightWrite: "Write messages", "كتابة الرسائل";
+    RightSendFiles: "Send files", "إرسال الملفات";
+    RightReact: "React to messages", "التفاعل مع الرسائل";
+    RightMentionAll: "Call everybody with @everybody", "مناداة الكل بـ @الجميع";
+    RightPin: "Pin messages", "تثبيت الرسائل";
+    RightDeleteOthers: "Delete what others have written", "حذف ما كتبه الآخرون";
+    RightAdd: "Add people", "إضافة أشخاص";
+    RightRemove: "Remove people", "إزالة أشخاص";
+    RightRestrict: "Keep somebody out, or from writing", "منع شخص من الدخول أو من الكتابة";
+    RightLook: "Change the name and the picture", "تغيير الاسم والصورة";
+    RightRoles: "Change roles and rights", "تغيير الأدوار والصلاحيات";
+    RightPropose: "Propose something", "تقديم اقتراح";
+    RightVote: "Vote", "التصويت";
+    RightJoin: "Join the voice", "دخول المحادثة الصوتية";
+    RightSpeak: "Speak", "التحدث";
+    RightHear: "Hear the others", "سماع الآخرين";
+    RightMute: "Decide who speaks", "تحديد من يتحدث";
+    RightDeafen: "Decide who hears the others", "تحديد من يسمع الآخرين";
+    RightWatch: "Watch what others show", "مشاهدة ما يعرضه الآخرون";
+    RightShow: "Show something", "عرض شيء";
+    RightEndShows: "Decide who shows something", "تحديد من يعرض شيئًا";
+    RightPlugins: "Bring plugins that write here", "استخدام إضافات تكتب هنا";
+    SectionPeople: "People", "الأشخاص";
+    SectionGroup: "The group", "المجموعة";
+    SectionShows: "Shows", "العروض";
+
+    /// Roles
+    RoleAdmin: "Admin", "مشرف";
+    RoleMember: "Member", "عضو";
+    RoleTeacher: "Teacher", "المعلّم";
+    RoleAssistant: "Assistant", "مساعد";
+    RoleStudent: "Student", "طالب";
+    RolePublisher: "Publisher", "الناشر";
+    RoleEditor: "Editor", "محرّر";
+    RoleReader: "Reader", "قارئ";
+    Role: "Role", "الدور";
+    NewRole: "New role", "دور جديد";
+    NewRoleHint: "Helper", "معاون";
+    NameOfRole: "Name of the role", "اسم الدور";
+    RenameRole: "Rename", "إعادة التسمية";
+    WhoHasIt: "Who has it", "أصحاب هذا الدور";
+    RemoveRole: "Remove this role", "إزالة هذا الدور";
+    RemoveRoleTitle: "Remove this role?", "إزالة هذا الدور؟";
+    RemoveRoleText: "Whoever has it is a member like all others then.", "من كان لديه يصبح عضوًا كالبقية.";
+    RoleHigher: "Move up", "إلى أعلى";
+    RoleLower: "Move down", "إلى أسفل";
+    Nobody: "Nobody yet", "لا أحد بعد";
+
+    /// Kinds of groups
+    KindOfGroup: "What kind of group is it?", "ما نوع هذه المجموعة؟";
+    AsFriends: "Friends", "أصدقاء";
+    AsFriendsHint: "Everybody may do the same, and you look after the group.",
+        "الجميع سواء، وأنت تعتني بالمجموعة.";
+    AsEquals: "Equals", "أنداد";
+    AsEqualsHint: "Nobody stands above the others. Whoever wants to remove somebody or change the rights needs a vote.",
+        "لا أحد فوق الآخرين. من يريد إزالة شخص أو تغيير الصلاحيات يحتاج إلى تصويت.";
+    AsClass: "Class", "صف";
+    AsClassHint: "Only you write, speak and show something. Everybody else can raise a hand.",
+        "أنت وحدك تكتب وتتحدث وتعرض. ويمكن للبقية رفع أيديهم.";
+    AsNews: "News", "أخبار";
+    AsNewsHint: "Only you write, and everybody else reads.", "أنت وحدك تكتب، والبقية يقرؤون.";
+
+    /// What somebody has decided
+    DeedKind: "{a} has set up the group as: {c}", "جهّز {a} المجموعة على أنها: {c}";
+    DeedKindByYou: "You have set up the group as: {c}", "جهّزت المجموعة على أنها: {c}";
+    DeedGive: "{a} gave {b} the role: {c}", "أعطى {a} الدور إلى {b}: {c}";
+    DeedGiveByYou: "You gave {b} the role: {c}", "أعطيت الدور إلى {b}: {c}";
+    DeedGiveYou: "{a} gave you the role: {c}", "أعطاك {a} الدور: {c}";
+    DeedStep: "{a} took the role: {c}", "أخذ {a} الدور: {c}";
+    DeedStepByYou: "You took the role: {c}", "أخذت الدور: {c}";
+    DeedAllow: "{a} allows {b}: {c}", "سمح {a} لـ {b}: {c}";
+    DeedAllowByYou: "You allow {b}: {c}", "سمحت لـ {b}: {c}";
+    DeedAllowYou: "{a} allows you: {c}", "سمح لك {a}: {c}";
+    DeedForbid: "{a} does not allow {b}: {c}", "لا يسمح {a} لـ {b}: {c}";
+    DeedForbidByYou: "You do not allow {b}: {c}", "لا تسمح لـ {b}: {c}";
+    DeedForbidYou: "{a} does not allow you: {c}", "لا يسمح لك {a}: {c}";
+    DeedAllowRole: "{a} allows the role {b}: {c}", "سمح {a} لأصحاب الدور {b}: {c}";
+    DeedAllowRoleByYou: "You allow the role {b}: {c}", "سمحت لأصحاب الدور {b}: {c}";
+    DeedForbidRole: "{a} does not allow the role {b}: {c}", "لا يسمح {a} لأصحاب الدور {b}: {c}";
+    DeedForbidRoleByYou: "You do not allow the role {b}: {c}", "لا تسمح لأصحاب الدور {b}: {c}";
+    DeedUsual: "{a} leaves this to the role of {b} again: {c}", "أعاد {a} هذا إلى دور {b}: {c}";
+    DeedUsualByYou: "You leave this to the role of {b} again: {c}", "أعدت هذا إلى دور {b}: {c}";
+    DeedUsualYou: "{a} leaves this to your role again: {c}", "أعاد {a} هذا إلى دورك: {c}";
+    DeedKeepOut: "{a} keeps {b} out", "منع {a} دخول {b}";
+    DeedKeepOutByYou: "You keep {b} out", "منعت دخول {b}";
+    DeedKeepOutYou: "{a} keeps you out", "منعك {a} من الدخول";
+    DeedLetIn: "{a} lets {b} come back", "سمح {a} بعودة {b}";
+    DeedLetInByYou: "You let {b} come back", "سمحت بعودة {b}";
+    DeedVote: "{a} wants a vote on this from now on: {c}", "يشترط {a} التصويت من الآن على: {c}";
+    DeedVoteByYou: "You want a vote on this from now on: {c}", "تشترط التصويت من الآن على: {c}";
+    DeedNoVote: "{a} does not want a vote on this any more: {c}", "لم يعد {a} يشترط التصويت على: {c}";
+    DeedNoVoteByYou: "You do not want a vote on this any more: {c}", "لم تعد تشترط التصويت على: {c}";
+    DeedRole: "{a} named a role: {c}", "سمّى {a} دورًا: {c}";
+    DeedRoleByYou: "You named a role: {c}", "سمّيت دورًا: {c}";
+    DeedRoleGone: "{a} removed a role", "أزال {a} دورًا";
+    DeedRoleGoneByYou: "You removed a role", "أزلت دورًا";
+    DeedRank: "{a} changed the order of the roles", "غيّر {a} ترتيب الأدوار";
+    DeedRankByYou: "You changed the order of the roles", "غيّرت ترتيب الأدوار";
+    DeedLimit: "{a} set a limit for the role {b}: {c}", "وضع {a} حدًا لأصحاب الدور {b}: {c}";
+    DeedLimitByYou: "You set a limit for the role {b}: {c}", "وضعت حدًا لأصحاب الدور {b}: {c}";
+    DeedHold: "{a} says that this holds after all: what {b} has done", "أقرّ {a} ما فعله {b}";
+    DeedHoldByYou: "You say that this holds after all: what {b} has done", "أقررت ما فعله {b}";
+    LimitPause: "one message every {a}", "رسالة واحدة كل {a}";
+    LimitNoPause: "as many messages as they like", "رسائل بلا حد";
+    LimitSize: "files up to {a}", "ملفات حتى {a}";
+    LimitNoSize: "files of any size", "ملفات بأي حجم";
+
+    /// What a group votes on
+    WishKind: "Set up the group as: {c}", "تجهيز المجموعة على أنها: {c}";
+    WishGive: "Give {b} the role: {c}", "إعطاء الدور إلى {b}: {c}";
+    WishAllow: "Allow {b}: {c}", "السماح لـ {b}: {c}";
+    WishForbid: "Do not allow {b}: {c}", "عدم السماح لـ {b}: {c}";
+    WishAllowRole: "Allow the role {b}: {c}", "السماح لأصحاب الدور {b}: {c}";
+    WishForbidRole: "Do not allow the role {b}: {c}", "عدم السماح لأصحاب الدور {b}: {c}";
+    WishUsual: "Leave this to the role of {b} again: {c}", "إعادة هذا إلى دور {b}: {c}";
+    WishKeepOut: "Keep {b} out", "منع دخول {b}";
+    WishLetIn: "Let {b} come back", "السماح بعودة {b}";
+    WishVote: "Vote on this from now on: {c}", "التصويت من الآن على: {c}";
+    WishNoVote: "No vote on this any more: {c}", "دون تصويت بعد الآن على: {c}";
+    WishRole: "A role with the name {c}", "دور باسم {c}";
+    WishRoleGone: "Remove a role", "إزالة دور";
+    WishRank: "Change the order of the roles", "تغيير ترتيب الأدوار";
+    WishLimit: "Set a limit for the role {b}: {c}", "وضع حد لأصحاب الدور {b}: {c}";
+    WishAdd: "Add {b}", "إضافة {b}";
+    WishRemove: "Remove {b}", "إزالة {b}";
+    WishName: "Call the group {c}", "تسمية المجموعة {c}";
+    WishEmblem: "Give the group the picture {c}", "إعطاء المجموعة الصورة {c}";
+    WishElect: "Make {b} the owner, because no owner has been here since {c}",
+        "جعل {b} مالكًا، فلا أحد من المالكين كان هنا منذ {c}";
+
+    /// Why something does not work
+    RefusedLacks: "Your role does not allow that: {a}", "دورك لا يسمح بهذا: {a}";
+    RefusedVote: "The group has to vote on that: {a}", "هذا يحتاج إلى تصويت المجموعة: {a}";
+    RefusedTooHigh: "Only somebody with a higher role can decide that", "لا يقرر ذلك إلا من كان دوره أعلى";
+    RefusedGenerous: "You cannot give away what you may not do yourself", "لا يمكنك منح ما لا يُسمح لك به";
+    RefusedExiled: "This person is kept out", "هذا الشخص ممنوع من الدخول";
+    RefusedSoon: "You can write again in {a}", "يمكنك الكتابة مجددًا بعد {a}";
+    RefusedLarge: "Files may have {a} at most here", "أقصى حجم للملف هنا {a}";
+    RefusedPointless: "That would not change anything", "هذا لن يغيّر شيئًا";
+    MayNotWrite: "You may not write here", "لا يُسمح لك بالكتابة هنا";
+    MayNotWriteUntil: "You may not write here until {a}", "لا يُسمح لك بالكتابة هنا حتى {a}";
+    OnlySomeWrite: "Only some people write here", "بعض الأشخاص فقط يكتبون هنا";
+
+    /// Raised hands
+    HandToSpeak: "Raise a hand to speak", "ارفع يدك لتتحدث";
+    HandToShow: "Raise a hand to show something", "ارفع يدك لتعرض شيئًا";
+    HandToWrite: "Raise a hand", "ارفع يدك";
+    HandDown: "Put your hand down", "أنزل يدك";
+    HandsTitle: "Raised hands", "الأيدي المرفوعة";
+    NoHands: "Nobody raises a hand", "لا أحد يرفع يده";
+    WantsToSpeak: "would like to speak", "يريد التحدث";
+    WantsToShow: "would like to show something", "يريد عرض شيء";
+    WantsToWrite: "would like to write", "يريد الكتابة";
+    WantsMore: "would like to do more", "يريد المزيد";
+    AllowIt: "Allow", "السماح";
+    NotAtTheMoment: "Not now", "ليس الآن";
+    SaysNotNow: "{a} has seen your hand, but not now", "رأى {a} يدك، لكن ليس الآن";
+    LetSpeak: "Let them speak", "السماح بالتحدث";
+    StopSpeaking: "Mute for everybody", "كتم عن الجميع";
+    LetShow: "Let them show something", "السماح بالعرض";
+    LetShowNothing: "Let them show nothing", "منع العرض";
+    LetHear: "Let them hear the others", "السماح بسماع الآخرين";
+    LetWrite: "Let them write", "السماح بالكتابة";
+    LetMore: "Allow what they ask for", "السماح بما يطلبه";
+    StopHearing: "Let them hear nobody", "منع سماع الآخرين";
+    MaySpeakNow: "You may speak now", "يمكنك التحدث الآن";
+    MayShowNow: "You may show something now", "يمكنك عرض شيء الآن";
+    MayDoNow: "You may do this now: {a}", "يُسمح لك الآن: {a}";
+    NoLongerSpeak: "The group does not hear you any more", "لم تعد المجموعة تسمعك";
+    NoLongerHear: "The group does not let you hear the others any more", "لم تعد المجموعة تسمح لك بسماع الآخرين";
+    NoLonger: "You may not do this any more: {a}", "لم يعد يُسمح لك: {a}";
+
+    /// The page about rights
+    RightsOf: "What {a} may do", "ما يُسمح به لـ {a}";
+    FromPerson: "decided by {a}", "بقرار من {a}";
+    FromVote: "needs a vote", "يحتاج إلى تصويت";
+    OnlyAbove: "Only somebody with a higher role can change this", "لا يغيّر هذا إلا من كان دوره أعلى";
+    OnlyLook: "You can only look at this", "يمكنك الاطلاع على هذا فقط";
+    AsTheirRole: "as their role", "حسب الدور";
+    HowLong: "For how long?", "إلى متى؟";
+    ForGood: "For good", "دائمًا";
+    ForThisVoice: "For this voice", "لهذه المحادثة الصوتية";
+    LetIn: "Let them come back", "السماح بالعودة";
+    KeptOut: "kept out", "ممنوع من الدخول";
+    ComeBackTitle: "When can they come back?", "متى يمكن العودة؟";
+    AnyTime: "Any time", "في أي وقت";
+    AfterTime: "After {a}", "بعد {a}";
+    Never: "Never", "أبدًا";
+    Limits: "Limits", "الحدود";
+    PauseTitle: "Between two messages", "بين رسالتين";
+    SizeTitle: "Largest file", "أكبر ملف";
+    VotesTab: "Votes", "التصويت";
+    VoteHint: "Nobody can do that alone then, not even an owner. More than half of you have to agree within three days.",
+        "عندها لا يستطيع أحد فعل ذلك وحده، ولا حتى المالك. ويجب أن يوافق أكثر من نصفكم خلال ثلاثة أيام.";
+    DecidedTitle: "What was decided", "ما تقرر";
+    WithoutEffect: "without effect", "بلا أثر";
+    NothingDecided: "Nobody has decided anything yet.", "لم يقرر أحد شيئًا بعد.";
+    OlderVersion: "{a} has an older LANlah that does not know about rights yet.",
+        "لدى {a} إصدار أقدم من LANlah لا يعرف الصلاحيات بعد.";
+    OverruledTitle: "It does not hold any more", "لم يعد ساريًا";
+    OverruledText: "{a} did this before you took a right away, but you had not heard of it yet.",
+        "فعل {a} هذا قبل أن تسحب منه صلاحية، ولم تكن قد علمت به.";
+    LetHold: "Let it hold", "اعتماده";
+    HandOver: "Hand the group over", "تسليم المجموعة";
+    HandOverTitle: "Hand the group over?", "تسليم المجموعة؟";
+    HandOverText: "This person becomes the owner, and you become an admin. Only they can give it back.",
+        "يصبح هذا الشخص المالك وتصبح أنت مشرفًا. ولا يستطيع إعادتها سواه.";
+    NoOwner: "Nobody owns this group.", "لا مالك لهذه المجموعة.";
+    OwnerSilent: "No owner has been here since {a}.", "لا أحد من المالكين كان هنا منذ {a}.";
+    ElectHint: "You can propose somebody: open their menu and choose a role.",
+        "يمكنك اقتراح شخص: افتح قائمته واختر دورًا.";
+    LastOwnerTitle: "You are the only owner", "أنت المالك الوحيد";
+    LastOwnerText: "If you leave, nobody can look after the group until the others have voted for somebody. You can hand it over first.",
+        "إن غادرت فلن يعتني أحد بالمجموعة حتى يصوّت البقية لشخص. يمكنك تسليمها أولًا.";
+
+    /// Toasts
     Copied: "Copied", "تم النسخ";
     Saved: "Saved", "تم الحفظ";
     AddressAdded: "LANlah looks for that address now", "يبحث LANlah عن هذا العنوان الآن";
@@ -1029,11 +1422,11 @@ phrases! {
     NoticeClocksDiffer: "Your clock and the one of {a} are {b} apart. Nobody can say which of them is right.",
         "تختلف ساعتك عن ساعة {a} بفارق {b}، ولا أحد يعرف أيهما الصحيحة.";
 
-    // Start
+    /// Start
     AlreadyRunning: "LANlah is already running", "برنامج LANlah يعمل بالفعل";
     CannotStart: "LANlah could not start", "تعذر تشغيل LANlah";
 
-    // Dates
+    /// Dates
     Today: "Today", "اليوم";
     Yesterday: "Yesterday", "أمس";
     Tomorrow: "Tomorrow", "غدًا";
@@ -1050,176 +1443,115 @@ pub(crate) fn duration(seconds: u64) -> String {
     })
 }
 
-/// Something that is counted.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Counted {
-    Members,
-    Online,
-    Viewers,
-    NewMessages,
-    Messages,
+macro_rules! counted {
+    ($($(#[$doc:meta])* $name:ident: $en:expr, $ar:expr;)*) => {
+        /// Something that is counted.
+        #[derive(Clone, Copy, Debug)]
+        pub(crate) enum Counted { $($(#[$doc])* $name),* }
+
+        impl Counted {
+            /// All of them.
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$name),*];
+
+            /// The forms English and Arabic need: one, many; and one, two, few (3 to 10), many
+            /// (11 to 99), other (100 and up).
+            const fn forms(self) -> ([&'static str; 2], [&'static str; 5]) {
+                match self { $(Self::$name => ($en, $ar)),* }
+            }
+        }
+    };
+}
+
+counted! {
+    Members:
+        ["1 member", "{} members"],
+        ["عضو واحد", "عضوان", "{} أعضاء", "{} عضوًا", "{} عضو"];
+    Online:
+        ["1 on the line", "{} on the line"],
+        ["واحد على الخط", "اثنان على الخط", "{} على الخط", "{} على الخط", "{} على الخط"];
+    Viewers:
+        ["1 watches", "{} watch"],
+        ["شخص واحد يشاهد", "شخصان يشاهدان", "{} أشخاص يشاهدون", "{} شخصًا يشاهدون", "{} شخص يشاهدون"];
+    NewMessages:
+        ["1 new message", "{} new messages"],
+        ["رسالة جديدة", "رسالتان جديدتان", "{} رسائل جديدة", "{} رسالة جديدة", "{} رسالة جديدة"];
+    Messages:
+        ["1 message", "{} messages"],
+        ["رسالة واحدة", "رسالتان", "{} رسائل", "{} رسالة", "{} رسالة"];
     /// Messages and everything else that happens in a conversation.
-    Entries,
-    Files,
+    Entries:
+        ["1 entry", "{} entries"],
+        ["مدخل واحد", "مدخلان", "{} مدخلات", "{} مدخلًا", "{} مدخل"];
+    Files:
+        ["1 file", "{} files"],
+        ["ملف واحد", "ملفان", "{} ملفات", "{} ملفًا", "{} ملف"];
     /// People that something comes from.
-    Sources,
+    Sources:
+        ["from 1 person", "from {} people"],
+        ["من شخص واحد", "من شخصين", "من {} أشخاص", "من {} شخصًا", "من {} شخص"];
     /// Others besides those who were named.
-    Others,
+    Others:
+        ["and 1 more", "and {} more"],
+        ["وشخص آخر", "وشخصان آخران", "و{} أشخاص آخرين", "و{} شخصًا آخر", "و{} شخص آخر"];
     /// Votes that are missing until something is accepted.
-    MoreVotes,
-    Minutes,
-    Hours,
-    Days,
+    MoreVotes:
+        ["one more is enough", "{} more are needed"],
+        ["يكفي صوت واحد", "ينقص صوتان", "تنقص {} أصوات", "ينقص {} صوتًا", "ينقص {} صوت"];
+    Minutes:
+        ["1 minute ago", "{} minutes ago"],
+        ["قبل دقيقة", "قبل دقيقتين", "قبل {} دقائق", "قبل {} دقيقة", "قبل {} دقيقة"];
+    Hours:
+        ["1 hour ago", "{} hours ago"],
+        ["قبل ساعة", "قبل ساعتين", "قبل {} ساعات", "قبل {} ساعة", "قبل {} ساعة"];
+    Days:
+        ["1 day ago", "{} days ago"],
+        ["قبل يوم", "قبل يومين", "قبل {} أيام", "قبل {} يومًا", "قبل {} يوم"];
+    /// What the user is about to change.
+    Changes:
+        ["1 change", "{} changes"],
+        ["تغيير واحد", "تغييران", "{} تغييرات", "{} تغييرًا", "{} تغيير"];
+    Hands:
+        ["1 hand is raised", "{} hands are raised"],
+        ["يد واحدة مرفوعة", "يدان مرفوعتان", "{} أيدٍ مرفوعة", "{} يدًا مرفوعة", "{} يد مرفوعة"];
+    /// Where a plugin may do something.
+    InConversations:
+        ["In 1 conversation", "In {} conversations"],
+        ["في محادثة واحدة", "في محادثتين", "في {} محادثات", "في {} محادثة", "في {} محادثة"];
     /// How far two clocks are apart. Longer times are said as below.
-    ApartMinutes,
-    ApartHours,
+    ApartSeconds:
+        ["1 second", "{} seconds"],
+        ["ثانية واحدة", "ثانيتين", "{} ثوانٍ", "{} ثانية", "{} ثانية"];
+    ApartMinutes:
+        ["1 minute", "{} minutes"],
+        ["دقيقة واحدة", "دقيقتين", "{} دقائق", "{} دقيقة", "{} دقيقة"];
+    ApartHours:
+        ["1 hour", "{} hours"],
+        ["ساعة واحدة", "ساعتين", "{} ساعات", "{} ساعة", "{} ساعة"];
     /// How long something is kept.
-    KeptDays,
-    KeptMonths,
-    KeptYears,
+    KeptDays:
+        ["1 day", "{} days"],
+        ["يوم واحد", "يومين", "{} أيام", "{} يومًا", "{} يوم"];
+    KeptMonths:
+        ["1 month", "{} months"],
+        ["شهر واحد", "شهرين", "{} أشهر", "{} شهرًا", "{} شهر"];
+    KeptYears:
+        ["1 year", "{} years"],
+        ["سنة واحدة", "سنتين", "{} سنوات", "{} سنة", "{} سنة"];
 }
 
 impl Counted {
-    /// The forms English and Arabic need: one, many; and one, two, few (3 to
-    /// 10), many (11 to 99), other (100 and up).
-    #[expect(clippy::too_many_lines, reason = "it is a table")]
-    const fn forms(self) -> ([&'static str; 2], [&'static str; 5]) {
-        match self {
-            Self::Members => (
-                ["1 member", "{} members"],
-                ["عضو واحد", "عضوان", "{} أعضاء", "{} عضوًا", "{} عضو"],
-            ),
-            Self::Online => (
-                ["1 on the line", "{} on the line"],
-                [
-                    "واحد على الخط",
-                    "اثنان على الخط",
-                    "{} على الخط",
-                    "{} على الخط",
-                    "{} على الخط",
-                ],
-            ),
-            Self::Viewers => (
-                ["1 watches", "{} watch"],
-                [
-                    "شخص واحد يشاهد",
-                    "شخصان يشاهدان",
-                    "{} أشخاص يشاهدون",
-                    "{} شخصًا يشاهدون",
-                    "{} شخص يشاهدون",
-                ],
-            ),
-            Self::NewMessages => (
-                ["1 new message", "{} new messages"],
-                [
-                    "رسالة جديدة",
-                    "رسالتان جديدتان",
-                    "{} رسائل جديدة",
-                    "{} رسالة جديدة",
-                    "{} رسالة جديدة",
-                ],
-            ),
-            Self::Messages => (
-                ["1 message", "{} messages"],
-                ["رسالة واحدة", "رسالتان", "{} رسائل", "{} رسالة", "{} رسالة"],
-            ),
-            Self::Entries => (
-                ["1 entry", "{} entries"],
-                ["مدخل واحد", "مدخلان", "{} مدخلات", "{} مدخلًا", "{} مدخل"],
-            ),
-            Self::Files => (
-                ["1 file", "{} files"],
-                ["ملف واحد", "ملفان", "{} ملفات", "{} ملفًا", "{} ملف"],
-            ),
-            Self::Sources => (
-                ["from 1 person", "from {} people"],
-                [
-                    "من شخص واحد",
-                    "من شخصين",
-                    "من {} أشخاص",
-                    "من {} شخصًا",
-                    "من {} شخص",
-                ],
-            ),
-            Self::Others => (
-                ["and 1 more", "and {} more"],
-                [
-                    "وشخص آخر",
-                    "وشخصان آخران",
-                    "و{} أشخاص آخرين",
-                    "و{} شخصًا آخر",
-                    "و{} شخص آخر",
-                ],
-            ),
-            Self::MoreVotes => (
-                ["one more is enough", "{} more are needed"],
-                [
-                    "يكفي صوت واحد",
-                    "ينقص صوتان",
-                    "تنقص {} أصوات",
-                    "ينقص {} صوتًا",
-                    "ينقص {} صوت",
-                ],
-            ),
-            Self::ApartMinutes => (
-                ["1 minute", "{} minutes"],
-                ["دقيقة واحدة", "دقيقتين", "{} دقائق", "{} دقيقة", "{} دقيقة"],
-            ),
-            Self::ApartHours => (
-                ["1 hour", "{} hours"],
-                ["ساعة واحدة", "ساعتين", "{} ساعات", "{} ساعة", "{} ساعة"],
-            ),
-            Self::KeptDays => (
-                ["1 day", "{} days"],
-                ["يوم واحد", "يومين", "{} أيام", "{} يومًا", "{} يوم"],
-            ),
-            Self::KeptMonths => (
-                ["1 month", "{} months"],
-                ["شهر واحد", "شهرين", "{} أشهر", "{} شهرًا", "{} شهر"],
-            ),
-            Self::KeptYears => (
-                ["1 year", "{} years"],
-                ["سنة واحدة", "سنتين", "{} سنوات", "{} سنة", "{} سنة"],
-            ),
-            Self::Minutes => (
-                ["1 minute ago", "{} minutes ago"],
-                [
-                    "قبل دقيقة",
-                    "قبل دقيقتين",
-                    "قبل {} دقائق",
-                    "قبل {} دقيقة",
-                    "قبل {} دقيقة",
-                ],
-            ),
-            Self::Hours => (
-                ["1 hour ago", "{} hours ago"],
-                [
-                    "قبل ساعة",
-                    "قبل ساعتين",
-                    "قبل {} ساعات",
-                    "قبل {} ساعة",
-                    "قبل {} ساعة",
-                ],
-            ),
-            Self::Days => (
-                ["1 day ago", "{} days ago"],
-                [
-                    "قبل يوم",
-                    "قبل يومين",
-                    "قبل {} أيام",
-                    "قبل {} يومًا",
-                    "قبل {} يوم",
-                ],
-            ),
-        }
+    /// What it is in English, for one and for several.
+    pub(super) const fn english(self) -> [&'static str; 2] {
+        self.forms().0
     }
 
     /// The number together with what is counted.
     pub(crate) fn say(self, lang: Lang, n: usize) -> String {
         let (en, ar) = self.forms();
         let form = match (lang, n) {
-            (Lang::En, 1) => en[0],
-            (Lang::En, _) => en[1],
+            (Lang::Other(other), _) if let Some(form) = other.counted(self, n) => form,
+            (Lang::En | Lang::Other(_), 1) => en[0],
+            (Lang::En | Lang::Other(_), _) => en[1],
             (Lang::Ar, 1) => ar[0],
             (Lang::Ar, 2) => ar[1],
             (Lang::Ar, _) => match n % 100 {
@@ -1279,7 +1611,7 @@ pub(crate) fn embed(text: &str) -> String {
 pub(crate) fn attribute(lang: Lang, name: &str, text: &str) -> String {
     let is_rtl = reads_rtl(text)
         .or_else(|| reads_rtl(name))
-        .unwrap_or(lang == Lang::Ar);
+        .unwrap_or(lang.is_rtl());
     let mark = if is_rtl { '\u{200f}' } else { '\u{200e}' };
     format!("{mark}{}: {}", embed(name), embed(text))
 }
@@ -1295,13 +1627,18 @@ fn reads_rtl(text: &str) -> Option<bool> {
 /// Names in a row, separated like in the language of the interface.
 pub(crate) fn list(lang: Lang, names: &[String]) -> String {
     let names: Vec<String> = names.iter().map(|name| embed(name)).collect();
-    names.join(lang.pick(", ", "، "))
+    lang.join(&names)
 }
 
 /// Several things in a row, in the reading order of the interface, whatever language they
 /// are in.
 pub(crate) fn in_order(lang: Lang, text: &str) -> String {
-    format!("{}{text}", lang.pick('\u{200e}', '\u{200f}'))
+    let mark = if lang.is_rtl() {
+        '\u{200f}'
+    } else {
+        '\u{200e}'
+    };
+    format!("{mark}{text}")
 }
 
 /// Keeps a value such as `192.168.1.5` or `25 MB` in left-to-right order inside
@@ -1310,7 +1647,8 @@ pub(crate) fn isolate(text: &str) -> String {
     format!("\u{2066}{text}\u{2069}")
 }
 
-const MONTHS: ([&str; 12], [&str; 12]) = (
+/// In English and in Arabic.
+pub(super) const MONTHS: ([&str; 12], [&str; 12]) = (
     [
         "January",
         "February",
@@ -1341,29 +1679,81 @@ const MONTHS: ([&str; 12], [&str; 12]) = (
     ],
 );
 
+/// In English and in Arabic, beginning with Monday.
+pub(super) const WEEKDAYS: ([&str; 7], [&str; 7]) = (
+    [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ],
+    [
+        "الاثنين",
+        "الثلاثاء",
+        "الأربعاء",
+        "الخميس",
+        "الجمعة",
+        "السبت",
+        "الأحد",
+    ],
+);
+
 fn weekday(lang: Lang, day: Weekday) -> &'static str {
     let index = day.to_monday_zero_offset() as usize;
-    let names = lang.pick(
-        [
-            "Monday",
-            "Tuesday",
-            "Wednesday",
-            "Thursday",
-            "Friday",
-            "Saturday",
-            "Sunday",
+    match lang {
+        Lang::Ar => WEEKDAYS.1[index],
+        Lang::Other(other) if let Some(name) = other.weekdays.get(index) => name,
+        _ => WEEKDAYS.0[index],
+    }
+}
+
+fn month(lang: Lang, month: i8) -> &'static str {
+    let index = usize::from(month.unsigned_abs()) - 1;
+    match lang {
+        Lang::Ar => MONTHS.1[index],
+        Lang::Other(other) if let Some(name) = other.months.get(index) => name,
+        _ => MONTHS.0[index],
+    }
+}
+
+/// The way a date is written, with its parts in it. The year only has two digits in the short
+/// one.
+fn write_date(pattern: &str, lang: Lang, date: jiff::civil::Date, is_short: bool) -> String {
+    let number = |number: i32| number.to_string();
+    let (month, year) = if is_short {
+        let year = i32::from(date.year()) % 100;
+        (number(date.month().into()), number(year))
+    } else {
+        (
+            month(lang, date.month()).to_owned(),
+            number(date.year().into()),
+        )
+    };
+    pattern
+        .replace("{weekday}", weekday(lang, date.weekday()))
+        .replace("{day}", &number(date.day().into()))
+        .replace("{month}", &month)
+        .replace("{year}", &year)
+}
+
+/// A day of this year, one of another year, and one of numbers only.
+pub(super) fn dates(lang: Lang) -> [&'static str; 3] {
+    match lang {
+        Lang::En => [
+            "{weekday}, {day} {month}",
+            "{day} {month} {year}",
+            "{day}/{month}/{year}",
         ],
-        [
-            "الاثنين",
-            "الثلاثاء",
-            "الأربعاء",
-            "الخميس",
-            "الجمعة",
-            "السبت",
-            "الأحد",
+        Lang::Ar => [
+            "{weekday}، {day} {month}",
+            "{day} {month} {year}",
+            "{day}/{month}/{year}",
         ],
-    );
-    names[index]
+        Lang::Other(other) => other.dates(),
+    }
 }
 
 /// A point in time in the user's time zone.
@@ -1384,11 +1774,14 @@ pub(crate) fn time_of_day(lang: Lang, clock: Clock, time: &ZonedDateTime) -> Str
                 0 => 12,
                 other => other,
             };
-            let half = match (lang, hour < 12) {
-                (Lang::En, true) => "AM",
-                (Lang::En, false) => "PM",
-                (Lang::Ar, true) => "ص",
-                (Lang::Ar, false) => "م",
+            let half = match (lang, hour / 12) {
+                (Lang::Other(other), half) if let Some(name) = other.halves.get(half as usize) => {
+                    name
+                }
+                (Lang::Ar, 0) => "ص",
+                (Lang::Ar, _) => "م",
+                (_, 0) => "AM",
+                (_, _) => "PM",
             };
             format!("{shown}:{minute:02} {half}")
         }
@@ -1405,25 +1798,24 @@ pub(crate) fn day(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> Stri
         return Phrase::Yesterday.get(lang).to_owned();
     }
     let days = (today - date).get_days();
-    let name = weekday(lang, date.weekday());
     if (0..7).contains(&days) {
-        return name.to_owned();
+        return weekday(lang, date.weekday()).to_owned();
     }
-    let month = lang.pick(MONTHS.0, MONTHS.1)[usize::from(date.month().unsigned_abs()) - 1];
-    let comma = lang.pick(",", "،");
-    if date.year() == today.year() {
-        format!("{name}{comma} {} {month}", date.day())
+    let [this_year, another_year, _] = dates(lang);
+    let is_this_year = date.year() == today.year();
+    let pattern = if is_this_year {
+        this_year
     } else {
-        format!("{} {month} {}", date.day(), date.year())
-    }
+        another_year
+    };
+    write_date(pattern, lang, date, false)
 }
 
 /// The day with its name and the year, for whoever reads it much later.
 pub(crate) fn full_day(lang: Lang, time: &ZonedDateTime) -> String {
     let name = weekday(lang, time.weekday());
-    let month = lang.pick(MONTHS.0, MONTHS.1)[usize::from(time.month().unsigned_abs()) - 1];
-    let comma = lang.pick(",", "،");
-    format!("{name}{comma} {} {month} {}", time.day(), time.year())
+    let date = write_date(dates(lang)[1], lang, time.date(), false);
+    format!("{name}{} {date}", lang.comma())
 }
 
 /// The same for the middle of a sentence.
@@ -1454,7 +1846,7 @@ pub(crate) fn moment(
         -6..0 => weekday(lang, date.weekday()).to_owned(),
         _ => day_within(lang, time, now),
     };
-    format!("{day}{} {}", lang.pick(",", "،"), embed(&of_day))
+    format!("{day}{} {}", lang.comma(), embed(&of_day))
 }
 
 /// The time of day as exactly as anybody knows it. It looks the same everywhere.
@@ -1469,7 +1861,7 @@ pub(crate) fn to_the_millisecond(time: &ZonedDateTime) -> String {
 /// When something happened, with the day.
 pub(crate) fn exactly(lang: Lang, time: &ZonedDateTime, now: &ZonedDateTime) -> String {
     let of_day = isolate(&to_the_millisecond(time));
-    format!("{}{} {of_day}", day(lang, time, now), lang.pick(",", "،"))
+    format!("{}{} {of_day}", day(lang, time, now), lang.comma())
 }
 
 /// When something happened, as short as possible: the time today, otherwise the
@@ -1487,7 +1879,7 @@ pub(crate) fn short_time(
     } else if (1..7).contains(&days) {
         day(lang, time, now)
     } else {
-        format!("{}/{}/{}", date.day(), date.month(), date.year() % 100)
+        write_date(dates(lang)[2], lang, date, true)
     }
 }
 
@@ -1502,6 +1894,24 @@ pub(crate) fn span(lang: Lang, millis: u64) -> String {
         (_, _, ..60) => (Counted::KeptDays, days),
         (_, _, ..350) => (Counted::KeptMonths, (days + 15) / 30),
         _ => (Counted::KeptYears, (days + 182) / 365),
+    };
+    what.say(lang, count as usize)
+}
+
+/// So many seconds, in the unit in which people would say it. It is never less than that.
+pub(crate) fn seconds(lang: Lang, seconds: u32) -> String {
+    let (what, count) = match seconds {
+        ..120 => (Counted::ApartSeconds, seconds),
+        120..7200 => (Counted::ApartMinutes, seconds.div_ceil(60)),
+        7200..172_800 => (Counted::ApartHours, seconds.div_ceil(3600)),
+        _ => (Counted::KeptDays, seconds.div_ceil(86_400)),
+    };
+    // A single minute, hour or day is that, and not so many of the smaller ones.
+    let (what, count) = match (what, count) {
+        (Counted::ApartSeconds, 60) => (Counted::ApartMinutes, 1),
+        (Counted::ApartMinutes, 60) => (Counted::ApartHours, 1),
+        (Counted::ApartHours, 24) => (Counted::KeptDays, 1),
+        other => other,
     };
     what.say(lang, count as usize)
 }
@@ -1537,7 +1947,7 @@ mod tests {
 
     #[test]
     fn every_phrase_is_translated() {
-        for phrase in Phrase::ALL {
+        for (phrase, _) in Phrase::ALL {
             let (en, ar) = (phrase.get(Lang::En), phrase.get(Lang::Ar));
             assert!(
                 !en.trim().is_empty() && !ar.trim().is_empty(),
@@ -1601,6 +2011,25 @@ mod tests {
     }
 
     #[test]
+    fn short_times_are_said_as_people_do() {
+        for (count, english, arabic) in [
+            (1, "1 second", "ثانية واحدة"),
+            (45, "45 seconds", "45 ثانية"),
+            (60, "1 minute", "دقيقة واحدة"),
+            (90, "90 seconds", "90 ثانية"),
+            (300, "5 minutes", "5 دقائق"),
+            (301, "6 minutes", "6 دقائق"),
+            (3600, "1 hour", "ساعة واحدة"),
+            (2 * 3600, "2 hours", "ساعتين"),
+            (86_400, "1 day", "يوم واحد"),
+            (7 * 86_400, "7 days", "7 أيام"),
+        ] {
+            assert_eq!(seconds(Lang::En, count), english);
+            assert_eq!(seconds(Lang::Ar, count), arabic);
+        }
+    }
+
+    #[test]
     fn it_is_clear_how_far_a_clock_is_off() {
         const MINUTE: u64 = 60_000;
         const DAY: u64 = 24 * 60 * MINUTE;
@@ -1636,9 +2065,9 @@ mod tests {
 
     #[test]
     fn placeholders_are_the_same_in_both_languages() {
-        for phrase in Phrase::ALL {
+        for (phrase, _) in Phrase::ALL {
             let (en, ar) = (phrase.get(Lang::En), phrase.get(Lang::Ar));
-            for name in ["{a}", "{b}"] {
+            for name in ["{a}", "{b}", "{c}"] {
                 assert_eq!(en.contains(name), ar.contains(name), "{phrase:?} {name}");
             }
         }

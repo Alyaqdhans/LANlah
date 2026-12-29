@@ -4,12 +4,17 @@
 
 Each font is cut into the letters that most pages need, the Arabic ones, and the rest,
 so that a browser only loads what a page really has. `src/styles/fonts.css` is made as
-well, because it has to list the same letters.
+well, because it has to list the same letters. The icons that a plugin can have become
+`src/plugins/icons.json`, and a page only gets those that it shows.
 """
 
+import json
+import re
 from pathlib import Path
 
 from fontTools import subset
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parents[1]
@@ -62,7 +67,25 @@ def heights(file):
             "line-gap-override": lines.lineGap / unit}
 
 
+def draw_icons():
+    """The outline of every icon by the name that Lucide has for it, in a square of 1000."""
+    font = TTFont(FONTS / "LANlahIcons.ttf")
+    glyphs, letters = font.getGlyphSet(), font.getBestCmap()
+    source = (HERE.parent / "crates/lanlah-app/src/ui/icons.rs").read_text("utf-8")
+    places = dict(re.findall(r"const (\w+): Icon = Icon\('\\u\{(\w+)\}'\)", source))
+    icons = {}
+    for name, constant in re.findall(r'\("([a-z0-9-]+)", (\w+)\)', source):
+        pen = SVGPathPen(glyphs, ntos=lambda number: str(round(number)))
+        glyphs[letters[int(places[constant], 16)]].draw(TransformPen(pen, (1, 0, 0, -1, 0, 1000)))
+        icons[name] = pen.getCommands()
+    (HERE / "src/plugins").mkdir(exist_ok=True)
+    lines = ",\n".join(f"  {json.dumps(name)}: {json.dumps(path)}" for name, path in icons.items())
+    (HERE / "src/plugins/icons.json").write_text(f"{{\n{lines}\n}}\n", "utf-8", newline="\n")
+    print(f"{len(icons)} icons")
+
+
 def main():
+    draw_icons()
     rules = ["/* Made by scripts/fonts.py. */"]
     folder = HERE / "src/fonts"
     for old in folder.glob("*.woff2"):

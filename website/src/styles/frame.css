@@ -168,6 +168,8 @@ lan-line .rest {
 }
 
 .links a {
+    /* As high as a finger needs it. */
+    padding-block: 0.15rem;
     text-decoration: none;
 }
 

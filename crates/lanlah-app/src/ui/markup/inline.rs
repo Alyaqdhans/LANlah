@@ -23,7 +23,13 @@ const DEEPEST: usize = 8;
 pub(crate) fn inline(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
     style(text, &Span::default(), &mut spans);
-    close_words(spans)
+    let mut spans = close_words(spans);
+    for span in &mut spans {
+        // With the rest of its word, the name of a link can say something else than before.
+        let pretends = |address: &mut String| is_misleading(&span.text, address);
+        span.link.take_if(pretends);
+    }
+    spans
 }
 
 /// Whoever wants to know what is in a text, part by part.
@@ -65,22 +71,58 @@ impl<'a> Reader<'a> for Vec<Span> {
 /// layout puts the pieces of such a word in the wrong order otherwise, for
 /// instance a comma right behind a bold word. Letters are joined there, so a
 /// style for half a word would not look right anyway.
+///
+/// The longer part of a word decides. In Arabic, "and" is a single letter that is
+/// part of the next word, and it should not take the style of that word away.
 fn close_words(spans: Vec<Span>) -> Vec<Span> {
     let mut closed: Vec<Span> = Vec::with_capacity(spans.len());
+    // Where the last word begins in the last span, and how many letters it has.
+    let mut word = (0, 0);
     for mut span in spans {
-        if let Some(previous) = closed.last_mut()
-            && previous.text.chars().next_back().is_some_and(is_rtl)
+        if let Some(last) = closed.last_mut()
+            && last.text.ends_with(is_rtl)
         {
-            let end = span.text.find(char::is_whitespace);
-            let rest = span.text.split_off(end.unwrap_or(span.text.len()));
-            previous.text.push_str(&span.text);
-            span.text = rest;
+            let (start, length) = word;
+            let end = span.text.find(ends_word).unwrap_or(span.text.len());
+            let own = letters(&span.text[..end]);
+            // Nothing becomes code that was not meant to be.
+            if own > length && !span.code && !last.code {
+                span.text.insert_str(0, &last.text[start..]);
+                last.text.truncate(start);
+                if last.text.is_empty() {
+                    closed.pop();
+                }
+            } else {
+                last.text.push_str(&span.text[..end]);
+                span.text.drain(..end);
+                word.1 += own;
+                if span.text.is_empty() {
+                    continue;
+                }
+            }
         }
-        if !span.text.is_empty() {
-            closed.push(span);
+        let before = span.text.char_indices().rfind(|(_, c)| ends_word(*c));
+        let start = before.map_or(0, |(index, c)| index + c.len_utf8());
+        word = (start, letters(&span.text[start..]));
+        match closed.last_mut() {
+            Some(last) if last.is_like(&span) => {
+                word.0 += last.text.len();
+                last.text.push_str(&span.text);
+            }
+            _ => closed.push(span),
         }
     }
     closed
+}
+
+/// Whether a word that is written from right to left ends before this character. Latin
+/// letters and numbers have an order of their own, even without a space in between.
+fn ends_word(c: char) -> bool {
+    c.is_whitespace() || (c.is_alphanumeric() && !is_rtl(c))
+}
+
+fn letters(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphabetic()).count()
 }
 
 /// Whether a character belongs to a script that is written from right to left.
@@ -486,22 +528,14 @@ fn push(text: &str, style: &Span, spans: &mut Vec<Span>) {
 }
 
 /// Adds a span, or makes the last one longer if both have the same style.
-fn join(mut span: Span, spans: &mut Vec<Span>) {
+fn join(span: Span, spans: &mut Vec<Span>) {
     if span.text.is_empty() {
         return;
     }
-    if let Some(last) = spans.last_mut() {
-        let text = std::mem::take(&mut span.text);
-        let before = std::mem::take(&mut last.text);
-        let is_alike = *last == span;
-        last.text = before;
-        if is_alike {
-            last.text.push_str(&text);
-            return;
-        }
-        span.text = text;
+    match spans.last_mut() {
+        Some(last) if last.is_like(&span) => last.text.push_str(&span.text),
+        _ => spans.push(span),
     }
-    spans.push(span);
 }
 
 /// Length of the link at the start of `text`, without punctuation that belongs

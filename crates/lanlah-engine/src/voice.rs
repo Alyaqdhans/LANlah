@@ -4,7 +4,7 @@
 //! Everybody sends their voice to everybody else who is there. In a direct
 //! conversation, being there alone means calling the other one.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
@@ -44,6 +44,28 @@ pub struct Voices {
     pub others: Vec<(PeerId, Participation, bool)>,
     /// Who is calling, in the order they started.
     pub calls: Vec<PeerId>,
+    /// Who is not heard in the voice of the user because the group does not allow it, whether or
+    /// not their microphone is on. The user can be among them.
+    pub silenced: Vec<PeerId>,
+    /// Who hears nobody there because the group does not allow it.
+    pub deafened: Vec<PeerId>,
+    /// For every voice of a group, since when somebody takes part who may decide about it. What
+    /// was decided since then for as long as the voice goes on still holds.
+    pub guarded: Vec<(ConversationId, Timestamp)>,
+}
+
+/// What somebody may do in a voice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Permit {
+    pub(crate) speaks: bool,
+    pub(crate) hears: bool,
+}
+
+impl Permit {
+    pub(crate) const EVERYTHING: Self = Self {
+        speaks: true,
+        hears: true,
+    };
 }
 
 /// Everybody who hears the user and whom the user hears. The threads that work
@@ -70,8 +92,9 @@ impl Audience {
             .unwrap_or_else(PoisonError::into_inner))
     }
 
+    /// Whether the user hears somebody.
     fn includes(&self, peer: PeerId) -> bool {
-        self.with(|listeners| listeners.contains_key(&peer))
+        self.with(|listeners| listeners.get(&peer).is_some_and(Route::is_heard))
     }
 
     /// Sends a piece of the own voice to everybody who gets this weight.
@@ -176,6 +199,9 @@ pub(crate) struct Switchboard {
     /// Who is calling, and whether it still rings.
     calls: Vec<(PeerId, bool)>,
     is_ringing: bool,
+    /// What everybody may do in the voice of the user, if that is not everything.
+    permits: HashMap<PeerId, Permit>,
+    guarded: Vec<(ConversationId, Timestamp)>,
 }
 
 impl Switchboard {
@@ -233,6 +259,8 @@ impl Switchboard {
             others: HashMap::new(),
             calls: Vec::new(),
             is_ringing: false,
+            permits: HashMap::new(),
+            guarded: Vec::new(),
         })
     }
 
@@ -263,6 +291,74 @@ impl Switchboard {
         let here = self.own.as_ref().map(|own| own.participation.conversation);
         let there = self.others.get(&peer).map(|o| o.participation.conversation);
         here.is_some() && here == there
+    }
+
+    /// Everybody who takes part in the voice of a conversation, and since when.
+    pub(crate) fn participants(
+        &self,
+        conversation: ConversationId,
+    ) -> impl Iterator<Item = (PeerId, Timestamp)> {
+        let own = self.own.as_ref().map(|own| (self.me, own.participation));
+        let others = self.others.iter();
+        let all = own
+            .into_iter()
+            .chain(others.map(|(peer, other)| (*peer, other.participation)));
+        all.filter(move |(_, participation)| participation.conversation == conversation)
+            .map(|(peer, participation)| (peer, participation.since))
+    }
+
+    /// Every conversation in whose voice somebody takes part.
+    pub(crate) fn places(&self) -> BTreeSet<ConversationId> {
+        let others = self.others.values().map(|other| other.participation);
+        let all = others.chain(self.participation());
+        all.map(|participation| participation.conversation)
+            .collect()
+    }
+
+    /// Changes who may speak and who may hear the others in the voice of the user. Whoever is
+    /// missing may do both. `guarded` says since when somebody is in every voice who may decide
+    /// about it.
+    pub(crate) fn permit(
+        &mut self,
+        permits: HashMap<PeerId, Permit>,
+        guarded: Vec<(ConversationId, Timestamp)>,
+    ) {
+        if permits == self.permits && guarded == self.guarded {
+            return;
+        }
+        self.permits = permits;
+        self.guarded = guarded;
+        let silent: Vec<PeerId> = self.audience.with(|listeners| {
+            let changed = listeners.iter().filter(|(peer, route)| {
+                let was_heard = route.is_heard();
+                self.open(**peer, route);
+                was_heard && !route.is_heard()
+            });
+            changed.map(|(peer, _)| *peer).collect()
+        });
+        for peer in silent {
+            self.audio.remove(Track::Voice(who(peer)));
+        }
+        self.quieten();
+        self.settle();
+    }
+
+    fn permit_of(&self, peer: PeerId) -> Permit {
+        let permit = self.permits.get(&peer).copied();
+        permit.unwrap_or(Permit::EVERYTHING)
+    }
+
+    /// Says what goes along a way and back.
+    fn open(&self, peer: PeerId, route: &Route) {
+        let (own, theirs) = (self.permit_of(self.me), self.permit_of(peer));
+        route.open(own.speaks && theirs.hears, own.hears && theirs.speaks);
+    }
+
+    /// The microphone is off if the user or the group wants that, and so are the speakers.
+    fn quieten(&self) {
+        let own = self.permit_of(self.me);
+        self.audio.mute(self.is_muted || !own.speaks);
+        self.audio.deafen(self.is_deafened || !own.hears);
     }
 
     /// Whether anybody in the same voice has said something within this time, apart from one
@@ -377,6 +473,8 @@ impl Switchboard {
         let Some(own) = self.own.take() else {
             return Vec::new();
         };
+        self.permits.clear();
+        self.quieten();
         let gone: Vec<PeerId> = self
             .audience
             .change(|listeners| listeners.drain().map(|(peer, _)| peer).collect());
@@ -421,7 +519,7 @@ impl Switchboard {
             return Vec::new();
         }
         self.is_muted = is_muted;
-        self.audio.mute(is_muted);
+        self.quieten();
         if self.own.is_some() {
             self.audio
                 .play(if is_muted { Sound::Mute } else { Sound::Unmute });
@@ -434,7 +532,7 @@ impl Switchboard {
             return Vec::new();
         }
         self.is_deafened = is_deafened;
-        self.audio.deafen(is_deafened);
+        self.quieten();
         if self.own.is_some() {
             self.audio.play(if is_deafened {
                 Sound::Deafen
@@ -579,6 +677,7 @@ impl Switchboard {
         // Nothing that is known about an old connection matters any more.
         self.ears.insert(peer, Ear::new(Instant::now().into_std()));
         let route = Route::new(link);
+        self.open(peer, &route);
         let before = self.audience.change(|all| all.insert(peer, route));
         before.is_none()
     }
@@ -659,12 +758,21 @@ impl Switchboard {
             .collect();
         // Whoever came first stands first.
         others.sort_by_key(|(peer, participation, _)| (participation.since, *peer));
+        let without = |is_free: fn(&Permit) -> bool| {
+            let bound = self.permits.iter().filter(|(_, permit)| !is_free(permit));
+            let mut bound: Vec<PeerId> = bound.map(|(peer, _)| *peer).collect();
+            bound.sort_unstable();
+            bound
+        };
         let voices = Voices {
             own: self.participation(),
             is_muted: self.is_muted,
             is_deafened: self.is_deafened,
             others,
             calls: self.calls.iter().map(|(peer, _)| *peer).collect(),
+            silenced: without(|permit| permit.speaks),
+            deafened: without(|permit| permit.hears),
+            guarded: self.guarded.clone(),
         };
         // The interface may already be gone while quitting.
         drop(self.events.send(Event::Voices(Box::new(voices))));
@@ -701,6 +809,7 @@ fn report(audience: &Audience, heard: Heard) -> Option<Event> {
                 .collect(),
         ),
         Heard::Effort(effort) => Event::Effort(effort),
+        Heard::EffectEffort(effort) => Event::EffectEffort(effort),
         Heard::Devices(devices) => Event::Devices(devices),
         Heard::Trouble(side, trouble) => Event::SoundTrouble(side, trouble),
         _ => return None,

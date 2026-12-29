@@ -1,0 +1,14 @@
+---
+/** The icon of a plugin, the same as in LANlah. */
+import icons from '../plugins/icons.json';
+
+interface Props {
+    name: string | null;
+}
+
+const outline = (icons as Record<string, string>)[Astro.props.name ?? ''] ?? icons.puzzle;
+---
+
+<svg class="mark" viewBox="0 0 1000 1000" fill="currentColor" aria-hidden="true">
+    <path d={outline}></path>
+</svg>

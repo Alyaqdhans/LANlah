@@ -6,21 +6,34 @@ use super::icon::Icon;
 
 pub(crate) const A_LARGE_SMALL: Icon = Icon('\u{e587}');
 pub(crate) const ACTIVITY: Icon = Icon('\u{e038}');
+pub(crate) const ALARM_CLOCK: Icon = Icon('\u{e03a}');
 pub(crate) const APP_WINDOW: Icon = Icon('\u{e426}');
 pub(crate) const ARROW_DOWN: Icon = Icon('\u{e042}');
 pub(crate) const ARROW_LEFT: Icon = Icon('\u{e048}');
 pub(crate) const ARROW_RIGHT: Icon = Icon('\u{e049}');
+pub(crate) const ARROW_UP: Icon = Icon('\u{e04a}');
 pub(crate) const AT_SIGN: Icon = Icon('\u{e04e}');
 pub(crate) const AUDIO_LINES: Icon = Icon('\u{e55a}');
+pub(crate) const AWARD: Icon = Icon('\u{e04f}');
 pub(crate) const BAN: Icon = Icon('\u{e051}');
+pub(crate) const BANKNOTE: Icon = Icon('\u{e052}');
 pub(crate) const BATTERY: Icon = Icon('\u{e053}');
 pub(crate) const BELL: Icon = Icon('\u{e059}');
 pub(crate) const BELL_OFF: Icon = Icon('\u{e05a}');
 pub(crate) const BOLD: Icon = Icon('\u{e05d}');
+pub(crate) const BOOK_OPEN: Icon = Icon('\u{e05f}');
+pub(crate) const BOOKMARK: Icon = Icon('\u{e060}');
+pub(crate) const BOT: Icon = Icon('\u{e1bb}');
+pub(crate) const BRAIN: Icon = Icon('\u{e3c6}');
+pub(crate) const BRIEFCASE: Icon = Icon('\u{e062}');
 pub(crate) const BUG: Icon = Icon('\u{e20c}');
+pub(crate) const CALCULATOR: Icon = Icon('\u{e1bc}');
 pub(crate) const CALENDAR: Icon = Icon('\u{e063}');
 pub(crate) const CAMERA: Icon = Icon('\u{e064}');
 pub(crate) const CAST: Icon = Icon('\u{e066}');
+pub(crate) const CHART_COLUMN: Icon = Icon('\u{e2a3}');
+pub(crate) const CHART_LINE: Icon = Icon('\u{e2a5}');
+pub(crate) const CHART_PIE: Icon = Icon('\u{e06b}');
 pub(crate) const CHECK: Icon = Icon('\u{e06c}');
 pub(crate) const CHEVRON_DOWN: Icon = Icon('\u{e06d}');
 pub(crate) const CHEVRON_LEFT: Icon = Icon('\u{e06e}');
@@ -31,18 +44,25 @@ pub(crate) const CIRCLE_ALERT: Icon = Icon('\u{e077}');
 pub(crate) const CIRCLE_CHECK: Icon = Icon('\u{e226}');
 pub(crate) const CIRCLE_DOT: Icon = Icon('\u{e345}');
 pub(crate) const CIRCLE_MINUS: Icon = Icon('\u{e07e}');
+pub(crate) const CIRCLE_PLAY: Icon = Icon('\u{e080}');
 pub(crate) const CIRCLE_QUESTION_MARK: Icon = Icon('\u{e082}');
 pub(crate) const CIRCLE_STOP: Icon = Icon('\u{e083}');
 pub(crate) const CIRCLE_X: Icon = Icon('\u{e084}');
 pub(crate) const CLIPBOARD: Icon = Icon('\u{e085}');
 pub(crate) const CLOCK: Icon = Icon('\u{e087}');
 pub(crate) const CLOCK_FADING: Icon = Icon('\u{e64a}');
+pub(crate) const CLOUD: Icon = Icon('\u{e088}');
 pub(crate) const CODE: Icon = Icon('\u{e093}');
+pub(crate) const COFFEE: Icon = Icon('\u{e096}');
+pub(crate) const COMPASS: Icon = Icon('\u{e09b}');
 pub(crate) const COPY: Icon = Icon('\u{e09e}');
 pub(crate) const CORNER_DOWN_LEFT: Icon = Icon('\u{e0a1}');
 pub(crate) const CPU: Icon = Icon('\u{e0a9}');
 pub(crate) const CROWN: Icon = Icon('\u{e1d6}');
+pub(crate) const DICE_5: Icon = Icon('\u{e28b}');
+pub(crate) const DICES: Icon = Icon('\u{e2c5}');
 pub(crate) const DOWNLOAD: Icon = Icon('\u{e0b2}');
+pub(crate) const DUMBBELL: Icon = Icon('\u{e3a1}');
 pub(crate) const ELLIPSIS: Icon = Icon('\u{e0b6}');
 pub(crate) const ELLIPSIS_VERTICAL: Icon = Icon('\u{e0b7}');
 pub(crate) const ETHERNET_PORT: Icon = Icon('\u{e620}');
@@ -55,15 +75,23 @@ pub(crate) const FILE_CODE: Icon = Icon('\u{e0c3}');
 pub(crate) const FILE_HEADPHONE: Icon = Icon('\u{e31a}');
 pub(crate) const FILE_IMAGE: Icon = Icon('\u{e31c}');
 pub(crate) const FILE_PLAY: Icon = Icon('\u{e321}');
+pub(crate) const FILE_PLUS: Icon = Icon('\u{e0c9}');
 pub(crate) const FILE_TEXT: Icon = Icon('\u{e0cc}');
 pub(crate) const FILES: Icon = Icon('\u{e0cf}');
+pub(crate) const FILM: Icon = Icon('\u{e0d0}');
 pub(crate) const FLAG: Icon = Icon('\u{e0d1}');
 pub(crate) const FOLDER: Icon = Icon('\u{e0d7}');
 pub(crate) const FOLDER_OPEN: Icon = Icon('\u{e247}');
+pub(crate) const GAMEPAD_2: Icon = Icon('\u{e0df}');
 pub(crate) const GAUGE: Icon = Icon('\u{e1bf}');
+pub(crate) const GIFT: Icon = Icon('\u{e0e1}');
 pub(crate) const GLOBE: Icon = Icon('\u{e0e8}');
 pub(crate) const GPU: Icon = Icon('\u{e66a}');
+pub(crate) const GRADUATION_CAP: Icon = Icon('\u{e234}');
 pub(crate) const GRID_2X2: Icon = Icon('\u{e4ff}');
+pub(crate) const GRID_3X3: Icon = Icon('\u{e0e9}');
+pub(crate) const GUITAR: Icon = Icon('\u{e55f}');
+pub(crate) const HAND: Icon = Icon('\u{e1d7}');
 pub(crate) const HARD_DRIVE: Icon = Icon('\u{e0ed}');
 pub(crate) const HASH: Icon = Icon('\u{e0ef}');
 pub(crate) const HEADING: Icon = Icon('\u{e384}');
@@ -71,6 +99,7 @@ pub(crate) const HEADPHONE_OFF: Icon = Icon('\u{e629}');
 pub(crate) const HEADPHONES: Icon = Icon('\u{e0f1}');
 pub(crate) const HEART: Icon = Icon('\u{e0f2}');
 pub(crate) const HISTORY: Icon = Icon('\u{e1f5}');
+pub(crate) const HOURGLASS: Icon = Icon('\u{e296}');
 pub(crate) const HOUSE: Icon = Icon('\u{e0f5}');
 pub(crate) const IMAGE: Icon = Icon('\u{e0f6}');
 pub(crate) const INBOX: Icon = Icon('\u{e0f7}');
@@ -81,8 +110,11 @@ pub(crate) const KEYBOARD: Icon = Icon('\u{e284}');
 pub(crate) const LANGUAGES: Icon = Icon('\u{e0fe}');
 pub(crate) const LAYOUT_GRID: Icon = Icon('\u{e0ff}');
 pub(crate) const LEAF: Icon = Icon('\u{e2de}');
+pub(crate) const LIGHTBULB: Icon = Icon('\u{e1c2}');
 pub(crate) const LINK: Icon = Icon('\u{e102}');
+pub(crate) const LINK_2: Icon = Icon('\u{e103}');
 pub(crate) const LIST: Icon = Icon('\u{e106}');
+pub(crate) const LIST_CHECKS: Icon = Icon('\u{e1d0}');
 pub(crate) const LIST_ORDERED: Icon = Icon('\u{e1d1}');
 pub(crate) const LIST_ORDERED_RTL: Icon = Icon('\u{f01d1}');
 pub(crate) const LIST_RTL: Icon = Icon('\u{f0106}');
@@ -90,9 +122,12 @@ pub(crate) const LIST_TODO: Icon = Icon('\u{e4c3}');
 pub(crate) const LIST_TODO_RTL: Icon = Icon('\u{f04c3}');
 pub(crate) const LOCK: Icon = Icon('\u{e10b}');
 pub(crate) const LOG_OUT: Icon = Icon('\u{e10e}');
+pub(crate) const MAIL: Icon = Icon('\u{e10f}');
+pub(crate) const MAP: Icon = Icon('\u{e110}');
 pub(crate) const MAP_PIN: Icon = Icon('\u{e111}');
 pub(crate) const MAXIMIZE: Icon = Icon('\u{e112}');
 pub(crate) const MAXIMIZE_2: Icon = Icon('\u{e113}');
+pub(crate) const MEGAPHONE: Icon = Icon('\u{e235}');
 pub(crate) const MENU: Icon = Icon('\u{e115}');
 pub(crate) const MESSAGE_CIRCLE: Icon = Icon('\u{e116}');
 pub(crate) const MESSAGE_SQUARE: Icon = Icon('\u{e117}');
@@ -107,38 +142,56 @@ pub(crate) const MONITOR_UP: Icon = Icon('\u{e422}');
 pub(crate) const MOON: Icon = Icon('\u{e11e}');
 pub(crate) const MOUSE_POINTER_2: Icon = Icon('\u{e1c3}');
 pub(crate) const NETWORK: Icon = Icon('\u{e125}');
+pub(crate) const NEWSPAPER: Icon = Icon('\u{e348}');
+pub(crate) const NOTEBOOK_PEN: Icon = Icon('\u{e596}');
+pub(crate) const PACKAGE: Icon = Icon('\u{e129}');
 pub(crate) const PALETTE: Icon = Icon('\u{e1dd}');
 pub(crate) const PANEL_LEFT: Icon = Icon('\u{e12a}');
 pub(crate) const PANEL_RIGHT: Icon = Icon('\u{e431}');
 pub(crate) const PAPERCLIP: Icon = Icon('\u{e12d}');
 pub(crate) const PAUSE: Icon = Icon('\u{e12e}');
+pub(crate) const PEN_TOOL: Icon = Icon('\u{e131}');
 pub(crate) const PENCIL: Icon = Icon('\u{e1f9}');
+pub(crate) const PERCENT: Icon = Icon('\u{e132}');
 pub(crate) const PHONE: Icon = Icon('\u{e133}');
 pub(crate) const PHONE_CALL: Icon = Icon('\u{e134}');
 pub(crate) const PHONE_INCOMING: Icon = Icon('\u{e136}');
 pub(crate) const PHONE_OFF: Icon = Icon('\u{e138}');
+pub(crate) const PIANO: Icon = Icon('\u{e561}');
 pub(crate) const PICTURE_IN_PICTURE_2: Icon = Icon('\u{e3af}');
 pub(crate) const PIN: Icon = Icon('\u{e259}');
 pub(crate) const PIN_OFF: Icon = Icon('\u{e2b6}');
 pub(crate) const PLAY: Icon = Icon('\u{e13c}');
+pub(crate) const PLUG: Icon = Icon('\u{e37f}');
+pub(crate) const PLUG_ZAP: Icon = Icon('\u{e45c}');
 pub(crate) const PLUS: Icon = Icon('\u{e13d}');
 pub(crate) const POWER: Icon = Icon('\u{e140}');
+pub(crate) const PUZZLE: Icon = Icon('\u{e29c}');
 pub(crate) const QUOTE: Icon = Icon('\u{e239}');
 pub(crate) const RADIO: Icon = Icon('\u{e142}');
+pub(crate) const RADIO_TOWER: Icon = Icon('\u{e404}');
 pub(crate) const REFRESH_CW: Icon = Icon('\u{e145}');
 pub(crate) const REPLY: Icon = Icon('\u{e22a}');
+pub(crate) const ROCKET: Icon = Icon('\u{e286}');
 pub(crate) const ROTATE_CCW: Icon = Icon('\u{e148}');
 pub(crate) const ROUTER: Icon = Icon('\u{e3bf}');
+pub(crate) const RULER: Icon = Icon('\u{e14b}');
 pub(crate) const SAVE: Icon = Icon('\u{e14d}');
+pub(crate) const SCALE: Icon = Icon('\u{e212}');
+pub(crate) const SCAN_TEXT: Icon = Icon('\u{e538}');
 pub(crate) const SCISSORS: Icon = Icon('\u{e14e}');
 pub(crate) const SCREEN_SHARE: Icon = Icon('\u{e14f}');
 pub(crate) const SCREEN_SHARE_OFF: Icon = Icon('\u{e150}');
 pub(crate) const SEARCH: Icon = Icon('\u{e151}');
 pub(crate) const SEND_HORIZONTAL: Icon = Icon('\u{e4f2}');
 pub(crate) const SETTINGS: Icon = Icon('\u{e154}');
+pub(crate) const SHAPES: Icon = Icon('\u{e4b3}');
 pub(crate) const SHARE_2: Icon = Icon('\u{e156}');
 pub(crate) const SHIELD: Icon = Icon('\u{e158}');
+pub(crate) const SHIELD_ALERT: Icon = Icon('\u{e1fe}');
 pub(crate) const SHIELD_CHECK: Icon = Icon('\u{e1ff}');
+pub(crate) const SHOPPING_CART: Icon = Icon('\u{e15c}');
+pub(crate) const SHUFFLE: Icon = Icon('\u{e15e}');
 pub(crate) const SIGNAL: Icon = Icon('\u{e25f}');
 pub(crate) const SIGNAL_HIGH: Icon = Icon('\u{e260}');
 pub(crate) const SIGNAL_LOW: Icon = Icon('\u{e261}');
@@ -148,20 +201,33 @@ pub(crate) const SLIDERS_HORIZONTAL: Icon = Icon('\u{e29a}');
 pub(crate) const SMILE: Icon = Icon('\u{e164}');
 pub(crate) const SMILE_PLUS: Icon = Icon('\u{e301}');
 pub(crate) const SPARKLES: Icon = Icon('\u{e412}');
+pub(crate) const SPELL_CHECK: Icon = Icon('\u{e49a}');
 pub(crate) const SQUARE: Icon = Icon('\u{e167}');
 pub(crate) const SQUARE_CODE: Icon = Icon('\u{e16b}');
 pub(crate) const STAR: Icon = Icon('\u{e176}');
 pub(crate) const STAR_OFF: Icon = Icon('\u{e2b0}');
+pub(crate) const STICKY_NOTE: Icon = Icon('\u{e303}');
+pub(crate) const STORE: Icon = Icon('\u{e3e4}');
 pub(crate) const STRIKETHROUGH: Icon = Icon('\u{e177}');
 pub(crate) const SUN: Icon = Icon('\u{e178}');
 pub(crate) const SUN_MOON: Icon = Icon('\u{e2b2}');
+pub(crate) const SWORDS: Icon = Icon('\u{e2b4}');
 pub(crate) const TABLE: Icon = Icon('\u{e17d}');
+pub(crate) const TAG: Icon = Icon('\u{e17f}');
+pub(crate) const TARGET: Icon = Icon('\u{e180}');
+pub(crate) const TELESCOPE: Icon = Icon('\u{e5c5}');
+pub(crate) const TERMINAL: Icon = Icon('\u{e181}');
+pub(crate) const THERMOMETER: Icon = Icon('\u{e186}');
+pub(crate) const TIMER: Icon = Icon('\u{e1e0}');
 pub(crate) const TRASH_2: Icon = Icon('\u{e18e}');
 pub(crate) const TRIANGLE_ALERT: Icon = Icon('\u{e193}');
+pub(crate) const TROPHY: Icon = Icon('\u{e373}');
 pub(crate) const TYPE: Icon = Icon('\u{e198}');
 pub(crate) const UNDO_2: Icon = Icon('\u{e2a1}');
 pub(crate) const UPLOAD: Icon = Icon('\u{e19e}');
 pub(crate) const USER: Icon = Icon('\u{e19f}');
+pub(crate) const USER_COG: Icon = Icon('\u{e342}');
+pub(crate) const USER_LOCK: Icon = Icon('\u{e660}');
 pub(crate) const USER_MINUS: Icon = Icon('\u{e1a1}');
 pub(crate) const USER_PLUS: Icon = Icon('\u{e1a2}');
 pub(crate) const USER_X: Icon = Icon('\u{e1a3}');
@@ -172,9 +238,261 @@ pub(crate) const VOLUME_1: Icon = Icon('\u{e1aa}');
 pub(crate) const VOLUME_2: Icon = Icon('\u{e1ab}');
 pub(crate) const VOLUME_X: Icon = Icon('\u{e1ac}');
 pub(crate) const VOTE: Icon = Icon('\u{e3ad}');
+pub(crate) const WAND_SPARKLES: Icon = Icon('\u{e357}');
+pub(crate) const WEBHOOK: Icon = Icon('\u{e374}');
 pub(crate) const WIFI: Icon = Icon('\u{e1ae}');
 pub(crate) const WIFI_OFF: Icon = Icon('\u{e1af}');
 pub(crate) const WIND: Icon = Icon('\u{e1b0}');
 pub(crate) const WIND_OFF: Icon = Icon('\u{f01b0}');
+pub(crate) const WORM: Icon = Icon('\u{e5da}');
 pub(crate) const X: Icon = Icon('\u{e1b2}');
 pub(crate) const ZAP: Icon = Icon('\u{e1b4}');
+
+/// The icon that Lucide knows by this name, for plugins. Those that are needed twice are
+/// left out.
+pub(crate) fn named(name: &str) -> Option<Icon> {
+    let place = NAMES.binary_search_by_key(&name, |(name, _)| name).ok()?;
+    Some(NAMES[place].1)
+}
+
+const NAMES: [(&str, Icon); 239] = [
+    ("a-large-small", A_LARGE_SMALL),
+    ("activity", ACTIVITY),
+    ("alarm-clock", ALARM_CLOCK),
+    ("app-window", APP_WINDOW),
+    ("arrow-down", ARROW_DOWN),
+    ("arrow-left", ARROW_LEFT),
+    ("arrow-right", ARROW_RIGHT),
+    ("arrow-up", ARROW_UP),
+    ("at-sign", AT_SIGN),
+    ("audio-lines", AUDIO_LINES),
+    ("award", AWARD),
+    ("ban", BAN),
+    ("banknote", BANKNOTE),
+    ("battery", BATTERY),
+    ("bell", BELL),
+    ("bell-off", BELL_OFF),
+    ("bold", BOLD),
+    ("book-open", BOOK_OPEN),
+    ("bookmark", BOOKMARK),
+    ("bot", BOT),
+    ("brain", BRAIN),
+    ("briefcase", BRIEFCASE),
+    ("bug", BUG),
+    ("calculator", CALCULATOR),
+    ("calendar", CALENDAR),
+    ("camera", CAMERA),
+    ("cast", CAST),
+    ("chart-column", CHART_COLUMN),
+    ("chart-line", CHART_LINE),
+    ("chart-pie", CHART_PIE),
+    ("check", CHECK),
+    ("chevron-down", CHEVRON_DOWN),
+    ("chevron-left", CHEVRON_LEFT),
+    ("chevron-right", CHEVRON_RIGHT),
+    ("chevron-up", CHEVRON_UP),
+    ("circle", CIRCLE),
+    ("circle-alert", CIRCLE_ALERT),
+    ("circle-check", CIRCLE_CHECK),
+    ("circle-dot", CIRCLE_DOT),
+    ("circle-minus", CIRCLE_MINUS),
+    ("circle-play", CIRCLE_PLAY),
+    ("circle-question-mark", CIRCLE_QUESTION_MARK),
+    ("circle-stop", CIRCLE_STOP),
+    ("circle-x", CIRCLE_X),
+    ("clipboard", CLIPBOARD),
+    ("clock", CLOCK),
+    ("clock-fading", CLOCK_FADING),
+    ("cloud", CLOUD),
+    ("code", CODE),
+    ("coffee", COFFEE),
+    ("compass", COMPASS),
+    ("copy", COPY),
+    ("corner-down-left", CORNER_DOWN_LEFT),
+    ("cpu", CPU),
+    ("crown", CROWN),
+    ("dice-5", DICE_5),
+    ("dices", DICES),
+    ("download", DOWNLOAD),
+    ("dumbbell", DUMBBELL),
+    ("ellipsis", ELLIPSIS),
+    ("ellipsis-vertical", ELLIPSIS_VERTICAL),
+    ("ethernet-port", ETHERNET_PORT),
+    ("external-link", EXTERNAL_LINK),
+    ("eye", EYE),
+    ("eye-off", EYE_OFF),
+    ("file", FILE),
+    ("file-archive", FILE_ARCHIVE),
+    ("file-code", FILE_CODE),
+    ("file-headphone", FILE_HEADPHONE),
+    ("file-image", FILE_IMAGE),
+    ("file-play", FILE_PLAY),
+    ("file-plus", FILE_PLUS),
+    ("file-text", FILE_TEXT),
+    ("files", FILES),
+    ("film", FILM),
+    ("flag", FLAG),
+    ("folder", FOLDER),
+    ("folder-open", FOLDER_OPEN),
+    ("gamepad-2", GAMEPAD_2),
+    ("gauge", GAUGE),
+    ("gift", GIFT),
+    ("globe", GLOBE),
+    ("gpu", GPU),
+    ("graduation-cap", GRADUATION_CAP),
+    ("grid-2x2", GRID_2X2),
+    ("grid-3x3", GRID_3X3),
+    ("guitar", GUITAR),
+    ("hand", HAND),
+    ("hard-drive", HARD_DRIVE),
+    ("hash", HASH),
+    ("heading", HEADING),
+    ("headphone-off", HEADPHONE_OFF),
+    ("headphones", HEADPHONES),
+    ("heart", HEART),
+    ("history", HISTORY),
+    ("hourglass", HOURGLASS),
+    ("house", HOUSE),
+    ("image", IMAGE),
+    ("inbox", INBOX),
+    ("info", INFO),
+    ("italic", ITALIC),
+    ("key-round", KEY_ROUND),
+    ("keyboard", KEYBOARD),
+    ("languages", LANGUAGES),
+    ("layout-grid", LAYOUT_GRID),
+    ("leaf", LEAF),
+    ("lightbulb", LIGHTBULB),
+    ("link", LINK),
+    ("link-2", LINK_2),
+    ("list", LIST),
+    ("list-checks", LIST_CHECKS),
+    ("list-ordered", LIST_ORDERED),
+    ("list-todo", LIST_TODO),
+    ("lock", LOCK),
+    ("log-out", LOG_OUT),
+    ("mail", MAIL),
+    ("map", MAP),
+    ("map-pin", MAP_PIN),
+    ("maximize", MAXIMIZE),
+    ("maximize-2", MAXIMIZE_2),
+    ("megaphone", MEGAPHONE),
+    ("menu", MENU),
+    ("message-circle", MESSAGE_CIRCLE),
+    ("message-square", MESSAGE_SQUARE),
+    ("mic", MIC),
+    ("mic-off", MIC_OFF),
+    ("minimize", MINIMIZE),
+    ("minimize-2", MINIMIZE_2),
+    ("minus", MINUS),
+    ("monitor", MONITOR),
+    ("monitor-off", MONITOR_OFF),
+    ("monitor-up", MONITOR_UP),
+    ("moon", MOON),
+    ("mouse-pointer-2", MOUSE_POINTER_2),
+    ("network", NETWORK),
+    ("newspaper", NEWSPAPER),
+    ("notebook-pen", NOTEBOOK_PEN),
+    ("package", PACKAGE),
+    ("palette", PALETTE),
+    ("panel-left", PANEL_LEFT),
+    ("panel-right", PANEL_RIGHT),
+    ("paperclip", PAPERCLIP),
+    ("pause", PAUSE),
+    ("pen-tool", PEN_TOOL),
+    ("pencil", PENCIL),
+    ("percent", PERCENT),
+    ("phone", PHONE),
+    ("phone-call", PHONE_CALL),
+    ("phone-incoming", PHONE_INCOMING),
+    ("phone-off", PHONE_OFF),
+    ("piano", PIANO),
+    ("picture-in-picture-2", PICTURE_IN_PICTURE_2),
+    ("pin", PIN),
+    ("pin-off", PIN_OFF),
+    ("play", PLAY),
+    ("plug", PLUG),
+    ("plug-zap", PLUG_ZAP),
+    ("plus", PLUS),
+    ("power", POWER),
+    ("puzzle", PUZZLE),
+    ("quote", QUOTE),
+    ("radio", RADIO),
+    ("radio-tower", RADIO_TOWER),
+    ("refresh-cw", REFRESH_CW),
+    ("reply", REPLY),
+    ("rocket", ROCKET),
+    ("rotate-ccw", ROTATE_CCW),
+    ("router", ROUTER),
+    ("ruler", RULER),
+    ("save", SAVE),
+    ("scale", SCALE),
+    ("scan-text", SCAN_TEXT),
+    ("scissors", SCISSORS),
+    ("screen-share", SCREEN_SHARE),
+    ("screen-share-off", SCREEN_SHARE_OFF),
+    ("search", SEARCH),
+    ("send-horizontal", SEND_HORIZONTAL),
+    ("settings", SETTINGS),
+    ("shapes", SHAPES),
+    ("share-2", SHARE_2),
+    ("shield", SHIELD),
+    ("shield-alert", SHIELD_ALERT),
+    ("shield-check", SHIELD_CHECK),
+    ("shopping-cart", SHOPPING_CART),
+    ("shuffle", SHUFFLE),
+    ("signal", SIGNAL),
+    ("signal-high", SIGNAL_HIGH),
+    ("signal-low", SIGNAL_LOW),
+    ("signal-medium", SIGNAL_MEDIUM),
+    ("signal-zero", SIGNAL_ZERO),
+    ("sliders-horizontal", SLIDERS_HORIZONTAL),
+    ("smile", SMILE),
+    ("smile-plus", SMILE_PLUS),
+    ("sparkles", SPARKLES),
+    ("spell-check", SPELL_CHECK),
+    ("square", SQUARE),
+    ("square-code", SQUARE_CODE),
+    ("star", STAR),
+    ("star-off", STAR_OFF),
+    ("sticky-note", STICKY_NOTE),
+    ("store", STORE),
+    ("strikethrough", STRIKETHROUGH),
+    ("sun", SUN),
+    ("sun-moon", SUN_MOON),
+    ("swords", SWORDS),
+    ("table", TABLE),
+    ("tag", TAG),
+    ("target", TARGET),
+    ("telescope", TELESCOPE),
+    ("terminal", TERMINAL),
+    ("thermometer", THERMOMETER),
+    ("timer", TIMER),
+    ("trash-2", TRASH_2),
+    ("triangle-alert", TRIANGLE_ALERT),
+    ("trophy", TROPHY),
+    ("type", TYPE),
+    ("undo-2", UNDO_2),
+    ("upload", UPLOAD),
+    ("user", USER),
+    ("user-cog", USER_COG),
+    ("user-lock", USER_LOCK),
+    ("user-minus", USER_MINUS),
+    ("user-plus", USER_PLUS),
+    ("user-x", USER_X),
+    ("users", USERS),
+    ("video", VIDEO),
+    ("video-off", VIDEO_OFF),
+    ("volume-1", VOLUME_1),
+    ("volume-2", VOLUME_2),
+    ("volume-x", VOLUME_X),
+    ("vote", VOTE),
+    ("wand-sparkles", WAND_SPARKLES),
+    ("webhook", WEBHOOK),
+    ("wifi", WIFI),
+    ("wifi-off", WIFI_OFF),
+    ("wind", WIND),
+    ("worm", WORM),
+    ("x", X),
+    ("zap", ZAP),
+];

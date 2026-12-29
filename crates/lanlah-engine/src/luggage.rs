@@ -1,5 +1,5 @@
 //! What somebody takes along to another computer: who they are, what they have chosen, whom
-//! they know, and everything that was said.
+//! they know, everything that was said, and their plugins with what these keep.
 //!
 //! All of it is in one file that only opens with a password, see `lanlah-seal`. In there is an
 //! ordinary archive (tar) with the same files as in the folder of LANlah. So whoever knows the
@@ -30,6 +30,14 @@ use crate::settings::Settings;
 const IDENTITY: &str = "identity.key";
 const SETTINGS: &str = "settings.toml";
 const HISTORY: &str = "history.db";
+/// The folder with all plugins. In there, each of them has a folder of its own.
+const PLUGINS: &str = "plugins";
+/// What signs plugins that the user writes. Without it, nobody could update them any more.
+const AUTHOR: &str = "author.key";
+/// What a plugin consists of, and what it keeps.
+const PACKAGE: &str = "plugin.lanlah";
+const STATE: &str = "state.toml";
+const KEEP: &str = "keep.db";
 /// Says that everything in the folder should take its place, and which folder is for what is
 /// there now. Nobody needs that if it is empty.
 pub(crate) const READY: &str = "ready";
@@ -37,6 +45,8 @@ pub(crate) const READY: &str = "ready";
 pub(crate) const BEFORE: &str = "before";
 /// Bytes of the key and the settings at most.
 const SMALL: u64 = 1 << 20;
+/// Bytes of a plugin at most, and of what it keeps.
+const LARGE: u64 = 64 << 20;
 /// How often a file is moved when something else is just looking at it, and the pause between.
 const TRIES: u32 = 30;
 const PAUSE: Duration = Duration::from_millis(100);
@@ -70,6 +80,8 @@ pub(crate) struct Packing {
     pub(crate) settings: String,
     /// The database, which may be in use.
     pub(crate) history: PathBuf,
+    /// The folder with all plugins, if there is one.
+    pub(crate) plugins: PathBuf,
     pub(crate) password: Password,
     pub(crate) to: PathBuf,
 }
@@ -115,9 +127,33 @@ pub(crate) fn pack(packing: &Packing) -> Result<u64, LuggageError> {
     for (name, mut content) in small {
         add(name, content.len() as u64, &mut content)?;
     }
-    let mut history = File::open(&copy.0)?;
-    let size = history.metadata()?.len();
-    add(HISTORY, size, &mut history)?;
+    let mut add_file = |name: &str, path: &Path| {
+        let mut file = File::open(path)?;
+        let size = file.metadata()?.len();
+        add(name, size, &mut file)
+    };
+    add_file(HISTORY, &copy.0)?;
+    let author = packing.plugins.join(AUTHOR);
+    if author.is_file() {
+        add_file(&format!("{PLUGINS}/{AUTHOR}"), &author)?;
+    }
+    for plugin in fs::read_dir(&packing.plugins).into_iter().flatten() {
+        let folder = plugin?.path();
+        let name = folder.file_name().and_then(|name| name.to_str());
+        let Some(name) = name.filter(|_| folder.join(PACKAGE).is_file()) else {
+            continue;
+        };
+        for file in [PACKAGE, STATE] {
+            add_file(&format!("{PLUGINS}/{name}/{file}"), &folder.join(file))?;
+        }
+        let keep = folder.join(KEEP);
+        if keep.is_file() {
+            let copy = Scrap(beside(&keep, ".copy"));
+            drop(fs::remove_file(&copy.0));
+            lanlah_store::duplicate(&keep, &copy.0)?;
+            add_file(&format!("{PLUGINS}/{name}/{KEEP}"), &copy.0)?;
+        }
+    }
     let file = archive.into_inner()?.finish()?;
     let file = file.into_inner().map_err(io::IntoInnerError::into_error)?;
     file.sync_all()?;
@@ -157,6 +193,24 @@ pub fn unpack(from: &Path, password: &Password, paths: &Paths) -> Result<Guest, 
     opened
 }
 
+/// Where something of a plugin goes. Nothing if it is none of what can come along.
+fn place_of_plugin(name: &[u8]) -> Option<PathBuf> {
+    let name = std::str::from_utf8(name).ok()?;
+    let mut parts = name.strip_prefix(PLUGINS)?.strip_prefix('/')?.split('/');
+    let place = match (parts.next()?, parts.next(), parts.next()) {
+        (AUTHOR, None, _) => Path::new(PLUGINS).join(AUTHOR),
+        (plugin, Some(file @ (PACKAGE | STATE | KEEP)), None) => {
+            let is_name = (1..=60).contains(&plugin.len())
+                && plugin
+                    .bytes()
+                    .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'));
+            is_name.then(|| Path::new(PLUGINS).join(plugin).join(file))?
+        }
+        _ => return None,
+    };
+    Some(place)
+}
+
 fn open(
     from: &Path,
     password: &Password,
@@ -166,6 +220,8 @@ fn open(
     let opener = Opener::new(BufReader::new(File::open(from)?), password)?;
     let mut archive = tar::Archive::new(opener);
     let (mut identity, mut settings, mut has_history) = (None, None, false);
+    // Those of whoever is here now have to go, even if nobody brings any.
+    fs::create_dir(folder.join(PLUGINS))?;
     for entry in archive.entries()? {
         let mut entry = entry?;
         // Newer versions may have more, and nothing gets to choose where it goes.
@@ -186,7 +242,17 @@ fn open(
                 history.sync_all()?;
                 has_history = true;
             }
-            _ => {}
+            name => {
+                if let Some(place) = place_of_plugin(name) {
+                    let place = folder.join(place);
+                    if let Some(around) = place.parent() {
+                        fs::create_dir_all(around)?;
+                    }
+                    let mut file = File::create(place)?;
+                    io::copy(&mut entry.by_ref().take(LARGE), &mut file)?;
+                    file.sync_all()?;
+                }
+            }
         }
     }
     // Only the end proves that nothing was cut off.
@@ -260,6 +326,7 @@ pub fn move_in(paths: &Paths) -> io::Result<bool> {
         (beside(&history, "-wal"), None),
         (beside(&history, "-shm"), None),
         (files, None),
+        (paths.plugins(), Some(PLUGINS)),
         (history, Some(HISTORY)),
         (paths.settings(), Some(SETTINGS)),
         (paths.identity(), Some(IDENTITY)),
@@ -343,9 +410,22 @@ mod tests {
             identity: identity.as_pkcs8().to_vec(),
             settings: fs::read_to_string(paths.settings()).unwrap(),
             history: paths.history(),
+            plugins: paths.plugins(),
             password: Password::new("word"),
             to,
         }
+    }
+
+    /// Adds a plugin that keeps something, and may be running.
+    fn add_plugin(paths: &Paths, name: &str) -> Store {
+        let folder = paths.plugins().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        for file in [PACKAGE, STATE, "code-1.ready"] {
+            fs::write(folder.join(file), name).unwrap();
+        }
+        fs::write(paths.plugins().join(AUTHOR), "key").unwrap();
+        // Any database will do.
+        Store::open(&folder.join(KEEP), PeerId::from_bytes([7; 32])).unwrap()
     }
 
     fn count(paths: &Paths, me: PeerId) -> usize {
@@ -362,12 +442,16 @@ mod tests {
         let mut busy = Store::open(&old_paths.history(), anna.peer()).unwrap();
         say(&mut busy, &anna, "one more");
         assert!(beside(&old_paths.history(), "-wal").exists());
+        let _busy = add_plugin(&old_paths, "dice-abcdefgh");
+        drop(add_plugin(&new_paths, "four-abcdefgh"));
         let file = new.path().join("Anna.lanlah");
         let size = pack(&packing(&old_paths, &anna, file.clone())).unwrap();
         assert_eq!(size, fs::metadata(&file).unwrap().len());
         // Nothing else is left behind.
         assert!(!beside(&file, ".part").exists());
         assert!(!beside(&old_paths.history(), ".copy").exists());
+        let dice = old_paths.plugins().join("dice-abcdefgh");
+        assert!(!dice.join("keep.db.copy").exists());
 
         let wrong = unpack(&file, &Password::new("wrong"), &new_paths);
         assert!(matches!(
@@ -396,6 +480,16 @@ mod tests {
             (&*settings.profile.name, settings.voice.volume),
             ("Anna", 80)
         );
+        // What was compiled there is of no use here.
+        let dice = new_paths.plugins().join("dice-abcdefgh");
+        let mut brought: Vec<_> = fs::read_dir(&dice)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        brought.sort();
+        assert_eq!(brought, [KEEP, PACKAGE, STATE]);
+        assert!(new_paths.plugins().join(AUTHOR).exists());
+        assert!(!new_paths.plugins().join("four-abcdefgh").exists());
         // Her microphone is somewhere else.
         assert_eq!(settings.voice.microphone.as_deref(), Some("that of Bob"));
 
@@ -404,6 +498,34 @@ mod tests {
         assert_eq!(fs::read(before.identity()).unwrap(), bob.as_pkcs8());
         assert_eq!(count(&before, bob.peer()), 2);
         assert!(before.files().join("1a").exists());
+        assert!(before.plugins().join("four-abcdefgh").exists());
+    }
+
+    #[test]
+    fn nothing_of_a_plugin_chooses_where_it_goes() {
+        let place = |name: &str| place_of_plugin(name.as_bytes());
+        let dice = Path::new(PLUGINS).join("dice-abc").join(PACKAGE);
+        assert_eq!(place("plugins/dice-abc/plugin.lanlah"), Some(dice));
+        assert_eq!(
+            place("plugins/author.key"),
+            Some(Path::new(PLUGINS).join(AUTHOR))
+        );
+        for odd in [
+            "plugins",
+            "plugins/",
+            "plugins/../identity.key",
+            "plugins/../plugin.lanlah",
+            "plugins/dice/../plugin.lanlah",
+            "plugins/dice/other.txt",
+            "plugins/dice/deep/keep.db",
+            "plugins/C:/keep.db",
+            "plugins/a\\b/keep.db",
+            "plugins/author.key/keep.db",
+            "/plugins/dice/keep.db",
+            "pluginsdice/keep.db",
+        ] {
+            assert_eq!(place(odd), None, "{odd}");
+        }
     }
 
     #[test]

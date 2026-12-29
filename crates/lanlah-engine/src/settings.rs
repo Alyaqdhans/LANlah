@@ -4,7 +4,8 @@
 //! Each table is read on its own: a value this version does not understand only
 //! resets its own table.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
 use lanlah_store::Keep;
 use lanlah_video::Fidelity;
+use lanlah_wire::card::{BadPluginId, PluginId, is_plugin_name};
 pub use lanlah_wire::control::Style;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -46,6 +48,46 @@ pub struct Settings {
     pub desktop: Desktop,
     /// How the user learns about newer versions.
     pub versions: Versions,
+    /// Where plugins come from.
+    pub plugins: Plugins,
+}
+
+/// Something out of a plugin that takes the place of what LANlah brings along, such as a model
+/// that removes noise.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Made {
+    /// Where it comes from.
+    pub plugin: PluginId,
+    /// What the plugin calls it.
+    pub name: String,
+}
+
+impl fmt::Display for Made {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.plugin, self.name)
+    }
+}
+
+impl From<Made> for String {
+    fn from(made: Made) -> Self {
+        made.to_string()
+    }
+}
+
+impl TryFrom<String> for Made {
+    type Error = BadPluginId;
+
+    fn try_from(text: String) -> Result<Self, BadPluginId> {
+        let (plugin, name) = text.split_once('/').ok_or(BadPluginId)?;
+        let plugin = plugin.parse()?;
+        is_plugin_name(name)
+            .then(|| Self {
+                plugin,
+                name: name.to_owned(),
+            })
+            .ok_or(BadPluginId)
+    }
 }
 
 /// How the user presents themselves.
@@ -108,10 +150,12 @@ pub enum Wire {
     Jade,
     /// Red, with some blue.
     Rose,
+    /// The one that belongs to [`Appearance::colours`].
+    Added,
 }
 
 impl Wire {
-    /// All colours, in the order they are offered.
+    /// All of our own colours, in the order they are offered.
     pub const ALL: [Self; 6] = [
         Self::Copper,
         Self::Silver,
@@ -167,8 +211,14 @@ pub struct Appearance {
     pub sheet: Sheet,
     /// The colour of the line.
     pub wire: Wire,
+    /// Colours of a plugin, which take the place of `sheet`.
+    pub colours: Option<Made>,
+    /// Fonts of a plugin.
+    pub fonts: Option<Made>,
     /// Language of the interface.
     pub language: Language,
+    /// A language of a plugin, which takes the place of `language`.
+    pub translation: Option<Made>,
     /// Size of everything, in percent.
     pub scale: u16,
     /// How much space messages take.
@@ -194,7 +244,10 @@ impl Default for Appearance {
             theme: Theme::default(),
             sheet: Sheet::default(),
             wire: Wire::default(),
+            colours: None,
+            fonts: None,
             language: Language::default(),
+            translation: None,
             scale: 100,
             density: Density::default(),
             clock: Clock::default(),
@@ -292,6 +345,8 @@ pub struct Desktop {
     pub icon: bool,
     /// Whether there is no window at first when LANlah starts together with the computer.
     pub hidden: bool,
+    /// Whether other programs on this computer can ask for something.
+    pub programs: bool,
 }
 
 impl Default for Desktop {
@@ -300,6 +355,28 @@ impl Default for Desktop {
             stays: None,
             icon: true,
             hidden: true,
+            programs: false,
+        }
+    }
+}
+
+/// Where plugins come from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Plugins {
+    /// Whether to ask the website of the project for the list of plugins, once a day and when the
+    /// user looks at it.
+    pub online: bool,
+    /// Whether to take that list from people nearby, and to pass it on to them.
+    pub nearby: bool,
+}
+
+impl Default for Plugins {
+    fn default() -> Self {
+        Self {
+            // LANlah asks nobody on the internet for anything by itself.
+            online: false,
+            nearby: true,
         }
     }
 }
@@ -429,6 +506,9 @@ pub enum Noise {
     #[default]
     #[serde(alias = "steady")]
     Everything,
+    /// Whatever the [model](Voice::model) of a plugin removes. If it does not get along,
+    /// LANlah removes everything by itself.
+    Added,
 }
 
 /// When others hear the microphone.
@@ -469,6 +549,12 @@ pub struct Voice {
     pub noise: Noise,
     /// Which noise is removed once the user does not want to keep it any more.
     pub usual_noise: Noise,
+    /// The model of a plugin that removes it for [`Noise::Added`].
+    pub model: Option<Made>,
+    /// What a plugin does to the voice of the user once the noise is gone.
+    pub effect: Option<Made>,
+    /// Sounds of a plugin, for calls and for whoever comes and goes.
+    pub sounds: Option<Made>,
     /// Even out how loud the user is.
     pub level: bool,
     /// Kilobits per second of the own voice.
@@ -543,6 +629,7 @@ impl Voice {
                     Noise::Steady => lanlah_audio::Noise::Steady,
                     Noise::Most => lanlah_audio::Noise::Most,
                     Noise::Everything => lanlah_audio::Noise::Everything,
+                    Noise::Added => lanlah_audio::Noise::Added,
                 },
                 level: self.level,
             },
@@ -576,6 +663,9 @@ impl Default for Voice {
             echo: true,
             noise: Noise::default(),
             usual_noise: Noise::default(),
+            model: None,
+            effect: None,
+            sounds: None,
             level: true,
             bitrate: 64,
             adapts: true,
@@ -602,6 +692,8 @@ pub struct Keys {
     pub noise: Option<Chord>,
     /// Whether a desktop that listens to keys by itself is asked to do so.
     pub asks: bool,
+    /// What the user has chosen for something of a plugin, by what [`Made`] is written like.
+    pub added: BTreeMap<String, Chord>,
 }
 
 /// What a show has to be good at.
@@ -864,6 +956,7 @@ impl Settings {
             storage: table(&mut root, "storage", &mut is_damaged),
             desktop: table(&mut root, "desktop", &mut is_damaged),
             versions: table(&mut root, "versions", &mut is_damaged),
+            plugins: table(&mut root, "plugins", &mut is_damaged),
         };
         let scales = Appearance::SCALES;
         settings.appearance.scale = settings
@@ -912,6 +1005,8 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    use lanlah_wire::id::PeerId;
+
     use super::*;
 
     #[test]
@@ -929,6 +1024,14 @@ mod tests {
         settings.voice.threshold = Some(-45);
         settings.voice.activation = Activation::Key;
         settings.voice.key = "Control+KeyT".parse().unwrap();
+        settings.voice.noise = Noise::Added;
+        settings.voice.model = Some(Made {
+            plugin: PluginId {
+                author: PeerId::from_bytes([3; 32]),
+                name: "noise-lab".to_owned(),
+            },
+            name: "small".to_owned(),
+        });
         settings.keys.mute = "Control+Shift+KeyM".parse().ok();
         settings.show.height = 0;
         settings.show.focus = Focus::Text;

@@ -47,6 +47,42 @@ function Assert-Installed([string] $Expected, [string] $Folder) {
     Assert-That ($said -eq "lanlah $Version") "it says '$said'"
 }
 
+# Files with plugins and links open this LANlah, and terminals find it.
+function Assert-Known([string] $Folder) {
+    $kind = (Get-ItemProperty 'Registry::HKEY_CLASSES_ROOT\.lanlah').'(default)'
+    Assert-That ($kind -eq 'LANlah.Plugin') "files with plugins are of the kind '$kind'"
+    foreach ($name in $kind, 'lanlah') {
+        $command = (Get-ItemProperty "Registry::HKEY_CLASSES_ROOT\$name\shell\open\command").'(default)'
+        Assert-That ($command -like '"*\LANlah\lanlah.exe" "%1"') "$name is opened with $command"
+    }
+    $path = Get-WindowsPath
+    Assert-That ($path -match '\\LANlah\\?(;|$)') "PATH is $path"
+    Assert-That ($path -match 'System32') "the rest of PATH is gone: $path"
+    $said = (& "$Folder\lanlah.com" --version | Out-String).Trim()
+    Assert-That ($said -eq "lanlah $Version") "a terminal gets to see '$said'"
+}
+
+# What new terminals get, for everybody and for the current user.
+function Get-WindowsPath {
+    'Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) } | Join-String -Separator ';'
+}
+
+# Opens a plugin like somebody who has found it in a folder.
+function Assert-Opening([string] $Folder) {
+    $place = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New-Guid))
+    & "$Folder\lanlah.com" plugin new look "$place\mine" | Out-Null
+    & "$Folder\lanlah.com" plugin pack "$place\mine" "$place\my colours.lanlah" --data "$place\data" | Out-Null
+    Start-Process "$place\my colours.lanlah"
+    for ($seconds = 0; $seconds -lt 30; $seconds++) {
+        $found = @(Get-CimInstance Win32_Process -Filter 'Name = "lanlah.exe"' | Where-Object CommandLine -Match 'my colours\.lanlah')
+        if ($found) { break }
+        Start-Sleep 1
+    }
+    Assert-That ($found.Count -eq 1) "$($found.Count) of them have opened the plugin"
+    Stop-Process -Id $found[0].ProcessId -Force
+    Remove-Item -Recurse -Force $place
+}
+
 # What LANlah tells Windows about itself.
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $notices = 'HKCU:\Software\Classes\AppUserModelId\Alyaqdhans.LANlah'
@@ -122,6 +158,10 @@ function Assert-Gone([string] $Folder) {
     $left += @((Get-ItemProperty $run).PSObject.Properties | Where-Object Name -EQ LANlah | ForEach-Object Value)
     $later = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' PendingFileRenameOperations -ErrorAction Ignore
     $left += @($later.PendingFileRenameOperations) -match 'lanlah'
+    $left += @('.lanlah', 'lanlah', 'LANlah.Plugin' | Where-Object { Test-Path "Registry::HKEY_CLASSES_ROOT\$_" })
+    $path = Get-WindowsPath
+    $left += @($path -split ';') -match '\\LANlah\\?$'
+    Assert-That ($path -match 'System32') "the rest of PATH is gone: $path"
     Assert-That (-not $left) "this is still there: $left"
 }
 
@@ -132,12 +172,15 @@ $setups, $msis = '*-setup.exe', '*.msi' | ForEach-Object { , ($older, $Packages 
 'The MSI package'
 $folder = "$env:ProgramFiles\LANlah"
 $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\LANlah.lnk"
-Assert-That ((Invoke-Msi i $msis[0]) -eq 0) 'an older version cannot be installed'
+Assert-That ((Invoke-Msi i $msis[0] 'ADDPATH=1') -eq 0) 'an older version cannot be installed'
 Assert-Installed 0.0.1 $folder
+Assert-Known $folder
+Assert-Opening $folder
 $process = Start-Lanlah $folder
 Assert-That ((Invoke-Msi i $msis[1]) -eq 0) 'it cannot be updated'
 $process = Assert-Back $process
 Assert-Installed ($Version -replace '-.*') $folder
+Assert-Known $folder
 Assert-That (Test-Path $shortcut) 'it is not in the start menu'
 $rules = @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
 Assert-That ($rules.Count -eq 1 -and $rules[0].Action -eq 'Allow') "there are $($rules.Count) rules in the firewall"
@@ -160,12 +203,14 @@ Assert-That (-not $left) "this is still there: $left"
 'The setup'
 $folder = Join-Path ([IO.Path]::GetTempPath()) 'LANlah'
 $quietly = "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /DIR=`"$folder`""
-Assert-That ((Invoke-Installer $setups[0] $quietly) -eq 0) 'an older version cannot be installed'
+Assert-That ((Invoke-Installer $setups[0] "$quietly /MERGETASKS=path") -eq 0) 'an older version cannot be installed'
 Assert-Installed 0.0.1 $folder
+Assert-Known $folder
 $process = Start-Lanlah $folder
 Assert-That ((Invoke-Installer $setups[1] $quietly) -eq 0) 'it cannot be updated'
 $process = Assert-Back $process
 Assert-Installed $Version $folder
+Assert-Known $folder
 Assert-That ((Invoke-Msi i $msis[1]) -ne 0) 'the MSI package has installed it a second time'
 Assert-Installed $Version $folder
 New-Data

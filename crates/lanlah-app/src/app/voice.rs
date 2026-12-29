@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use iced::Task;
 use iced::window::{self, UserAttention};
 use lanlah_engine::settings::Noise;
-use lanlah_engine::wire::control::Participation;
+use lanlah_engine::wire::control::{Hand, Participation};
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{
     Command, Devices, Effort, Event, Level, Reception, Serving, Side, Trouble, Voices,
@@ -51,12 +51,16 @@ pub(crate) struct State {
     pub(crate) receptions: HashMap<PeerId, Reception>,
     /// What it takes to remove the noise around the user.
     pub(crate) effort: Option<Effort>,
+    /// What it takes to change the own voice, if a plugin does that.
+    pub(crate) effect_effort: Option<Effort>,
     /// What everybody in the voice of the user gets to hear from them.
     pub(crate) servings: HashMap<PeerId, Serving>,
     pub(crate) devices: Option<Devices>,
     pub(crate) troubles: HashMap<Side, Trouble>,
     /// Whether the user hears themselves.
     pub(crate) is_trying: bool,
+    /// Who raises a hand anywhere, whoever has done so first at the beginning.
+    pub(crate) hands: Vec<(PeerId, Hand)>,
 }
 
 /// How loud everybody is. It changes many times a second, so whoever receives
@@ -122,6 +126,13 @@ pub(crate) struct Participant {
 }
 
 impl State {
+    pub(super) fn new(ears: Arc<Ears>) -> Self {
+        Self {
+            ears,
+            ..Self::default()
+        }
+    }
+
     /// Where the user takes part.
     pub(crate) fn place(&self) -> Option<ConversationId> {
         self.voices.own.map(|own| own.conversation)
@@ -139,7 +150,7 @@ impl State {
 
     /// How long the user has been there.
     pub(crate) fn duration(&self) -> Duration {
-        self.since.map(|since| since.elapsed()).unwrap_or_default()
+        self.since.map_or_default(|since| since.elapsed())
     }
 }
 
@@ -269,6 +280,7 @@ impl App {
                 state.receptions = receptions.into_iter().collect();
             }
             Event::Effort(effort) => state.effort = Some(effort),
+            Event::EffectEffort(effort) => state.effect_effort = Some(effort),
             Event::Servings(servings) => state.servings = servings.into_iter().collect(),
             Event::Devices(devices) => state.devices = Some(devices),
             Event::SoundTrouble(side, Some(trouble)) => {

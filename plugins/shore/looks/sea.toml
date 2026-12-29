@@ -1,0 +1,9 @@
+[light]
+sheet = "#dfe9ec"
+ink = "#0e2027"
+line = "#a63d26"
+
+[dark]
+sheet = "#0f1e24"
+ink = "#dfebef"
+line = "#f39a7c"

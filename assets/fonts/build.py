@@ -65,24 +65,32 @@ INVISIBLE = [0x200B, 0x200C, 0x200D, 0x200E, 0x200F, *range(0x202A, 0x202F),
              0x2060, *range(0x2066, 0x206A), 0xFEFF]
 
 ICONS = """
-a-large-small activity app-window arrow-down arrow-left arrow-right at-sign audio-lines ban
-battery bell bell-off bold bug calendar camera cast check chevron-down chevron-left
-chevron-right chevron-up circle circle-alert circle-check circle-dot circle-minus
-circle-question-mark circle-stop circle-x clipboard clock clock-fading code copy
-corner-down-left cpu crown download ellipsis ellipsis-vertical ethernet-port external-link eye
-eye-off file file-archive file-code file-headphone file-image file-play file-text files flag
-folder folder-open gauge globe gpu grid-2x2 hard-drive hash heading headphone-off headphones
-heart history house image inbox info italic key-round keyboard languages layout-grid leaf link list
-list-ordered list-todo lock log-out map-pin maximize maximize-2 menu message-circle
-message-square mic mic-off minimize minimize-2 minus monitor monitor-off monitor-up moon
-mouse-pointer-2 network palette panel-left panel-right paperclip pause pencil phone
-phone-call phone-incoming phone-off picture-in-picture-2 pin pin-off play plus power quote
-radio refresh-cw reply rotate-ccw router save scissors screen-share screen-share-off search
-send-horizontal settings share-2 shield shield-check signal signal-high signal-low
-signal-medium signal-zero sliders-horizontal smile smile-plus sparkles square square-code
-star star-off strikethrough sun sun-moon table trash-2 triangle-alert type undo-2 upload user
-user-minus user-plus user-x users video video-off volume-1 volume-2 volume-x vote wifi wifi-off
-wind x zap
+a-large-small activity alarm-clock app-window arrow-down arrow-left arrow-right arrow-up
+at-sign audio-lines award ban banknote battery bell bell-off bold book-open bookmark bot
+brain briefcase bug calculator calendar camera cast chart-column chart-line chart-pie
+check chevron-down chevron-left chevron-right chevron-up circle circle-alert
+circle-check circle-dot circle-minus circle-play circle-question-mark circle-stop
+circle-x clipboard clock clock-fading cloud code coffee compass copy corner-down-left
+cpu crown dice-5 dices download dumbbell ellipsis ellipsis-vertical ethernet-port
+external-link eye eye-off file file-archive file-code file-headphone file-image
+file-play file-plus file-text files film flag folder folder-open gamepad-2 gauge gift
+globe gpu graduation-cap grid-2x2 grid-3x3 guitar hand hard-drive hash heading
+headphone-off headphones heart history hourglass house image inbox info italic key-round
+keyboard languages layout-grid leaf lightbulb link link-2 list list-checks list-ordered
+list-todo lock log-out mail map map-pin maximize maximize-2 megaphone menu
+message-circle message-square mic mic-off minimize minimize-2 minus monitor monitor-off
+monitor-up moon mouse-pointer-2 network newspaper notebook-pen package palette
+panel-left panel-right paperclip pause pen-tool pencil percent phone phone-call
+phone-incoming phone-off piano picture-in-picture-2 pin pin-off play plug plug-zap plus
+power puzzle quote radio radio-tower refresh-cw reply rocket rotate-ccw router ruler
+save scale scan-text scissors screen-share screen-share-off search send-horizontal
+settings shapes share-2 shield shield-alert shield-check shopping-cart shuffle signal
+signal-high signal-low signal-medium signal-zero sliders-horizontal smile smile-plus
+sparkles spell-check square square-code star star-off sticky-note store strikethrough
+sun sun-moon swords table tag target telescope terminal thermometer timer trash-2
+triangle-alert trophy type undo-2 upload user user-cog user-lock user-minus user-plus
+user-x users video video-off volume-1 volume-2 volume-x vote wand-sparkles webhook wifi
+wifi-off wind worm x zap
 """.split()
 # Icons with something in front of lines of text. In Arabic, that is on the right.
 SIDED = ["list", "list-ordered", "list-todo"]
@@ -288,6 +296,19 @@ def build_icons(source):
     for name in sorted([*ICONS, *more]):
         constant = name.replace("-", "_").upper()
         lines.append(f"pub(crate) const {constant}: Icon = Icon('\\u{{{codepoints[name]:x}}}');")
+    lines += [
+        "",
+        "/// The icon that Lucide knows by this name, for plugins. Those that are needed twice are",
+        "/// left out.",
+        "pub(crate) fn named(name: &str) -> Option<Icon> {",
+        "    let place = NAMES.binary_search_by_key(&name, |(name, _)| name).ok()?;",
+        "    Some(NAMES[place].1)",
+        "}",
+        "",
+        f"const NAMES: [(&str, Icon); {len(ICONS)}] = [",
+        *(f'    ("{name}", {name.replace("-", "_").upper()}),' for name in sorted(ICONS)),
+        "];",
+    ]
     ICONS_RS.parent.mkdir(parents=True, exist_ok=True)
     ICONS_RS.write_text("\n".join(lines) + "\n", "utf-8", newline="\n")
 

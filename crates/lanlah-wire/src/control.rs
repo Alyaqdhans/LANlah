@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::file::{AttachmentId, Held};
 use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
+use crate::order::Rights;
 use crate::show::Codecs;
 
 /// Longest "about me" text and status note, in characters.
@@ -263,6 +264,17 @@ impl Watching {
     }
 }
 
+/// Somebody would like to do something that they may not do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hand {
+    /// Where.
+    pub conversation: ConversationId,
+    /// What they would like to do. Nothing if they do not want that any more.
+    pub wants: Rights,
+    /// Since when. Whoever has been waiting for the longest time comes first.
+    pub since: Timestamp,
+}
+
 /// Those who watch a show and can hand [pieces](crate::piece) of its pictures to each other.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Circle {
@@ -452,6 +464,35 @@ pub enum Control {
         /// Milliseconds. Zero as soon as everything is seen at once again.
         wait: u16,
     },
+    /// The sender raises a hand, or puts it down again. Every member hears about it, and whoever
+    /// may decide about it can allow it. That is an [order](crate::order::Order) like any other.
+    /// Since 0.8.0.
+    Hand(Hand),
+    /// The sender may decide about it, and does not want to allow it now. So this hand goes down
+    /// for everybody. Since 0.8.0.
+    Lower {
+        /// Where.
+        conversation: ConversationId,
+        /// Who has raised it.
+        peer: PeerId,
+    },
+    /// Something about the list of plugins that people share. Since 0.8.0.
+    Catalogue(Catalogue),
+}
+
+/// The largest list of plugins that anybody passes on, packed.
+pub const MAX_CATALOGUE: usize = 1024 * 1024;
+
+/// What somebody says about the list of plugins. Whoever keeps that list has signed it, so it does
+/// not matter who passes it on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Catalogue {
+    /// They have one that was made at this time, in milliseconds since 1970.
+    Have(u64),
+    /// They would like to have the one of the receiver.
+    Want,
+    /// This is theirs, packed together with its signature. Up to [`MAX_CATALOGUE`] bytes.
+    Here(#[serde(with = "serde_bytes")] Vec<u8>),
 }
 
 /// Strips control characters, trims and shortens user-provided text.

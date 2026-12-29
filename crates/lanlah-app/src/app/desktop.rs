@@ -2,12 +2,13 @@
 //! is closed, and how it opens again where it was.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use iced::futures::stream;
 use iced::window::{self, Mode};
 use iced::{Size, Task};
 use lanlah_desktop::{
-    Autostart, Curfew, Face, Item, Picture, Placement, Shade, Token, Touch, Tray,
+    Autostart, Carrying, Curfew, Face, Item, Picture, Placement, Shade, Token, Touch, Tray, Watch,
 };
 use lanlah_engine::settings::Theme;
 use lanlah_engine::wire::control::Availability;
@@ -16,13 +17,13 @@ use lanlah_engine::{Paths, Settings};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
+use super::files::Action;
 use super::preferences::{self, Page};
-use super::{App, Message, SIZE, Tone, scale, voice};
+use super::{App, Message, SIZE, Tone, plugins, scale, voice};
 use crate::releases::Version;
 use crate::ui::i18n::{Counted, Phrase};
 use crate::ui::opening;
 use crate::ui::sign::{self, Mood, Paint};
-use crate::ui::theme::Colors;
 
 /// What can be chosen in the menu of the icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,13 +214,12 @@ pub(crate) struct State {
     /// What the system shows of the windows.
     worn: Option<(Shade, Paint)>,
     touches: UnboundedSender<Touch>,
-    /// Whether somebody knows when the icon in the Dock is pressed.
-    #[cfg(target_os = "macos")]
-    watches_dock: bool,
     /// What was open when the window was closed.
     left: Option<ConversationId>,
     /// Whether the window opens when somebody has updated LANlah.
     comes_back: Option<bool>,
+    /// Hears of files that somebody carries over the window, where nobody else does.
+    pub(super) watch: Option<Arc<Watch>>,
     /// Hears when it is time to go. The system waits for as long as this exists.
     _curfew: Option<Curfew>,
 }
@@ -231,6 +231,14 @@ impl State {
         curfew: Option<Curfew>,
     ) -> (Self, UnboundedReceiver<Touch>) {
         let (touches, list) = mpsc::unbounded_channel();
+        #[cfg(target_os = "macos")]
+        if !cfg!(feature = "remote") {
+            let touches = touches.clone();
+            lanlah_desktop::watch_dock(move |touch| {
+                // Nobody listens any more while quitting.
+                let _ = touches.send(touch);
+            });
+        }
         let this = Self {
             has_window,
             has_place: false,
@@ -239,10 +247,9 @@ impl State {
             look: None,
             worn: None,
             touches,
-            #[cfg(target_os = "macos")]
-            watches_dock: false,
             left: None,
             comes_back: None,
+            watch: None,
             _curfew: curfew,
         };
         (this, list)
@@ -282,6 +289,24 @@ pub(super) fn arrivals<T: Send + 'static>(
     })
 }
 
+/// Hears of files that somebody carries over a window, where the library for windows does not say
+/// so. The newest window is the one that counts, see [`Watch::begin`].
+pub(super) fn hear_of_files(id: window::Id) -> Task<Message> {
+    let (tell, list) = mpsc::unbounded_channel();
+    let watch = window::run(id, move |window| {
+        let watch = Watch::begin(window, move |what| tell.send(what).is_ok());
+        Message::Watched(watch.map(Arc::new))
+    });
+    let carried = Task::run(arrivals(list), |what| {
+        Message::Files(match what {
+            Carrying::Above => Action::Hover(true),
+            Carrying::Gone => Action::Hover(false),
+            Carrying::Dropped(path) => Action::Drop(path),
+        })
+    });
+    Task::batch([watch, carried])
+}
+
 impl App {
     // --- The icon ---------------------------------------------------------------
 
@@ -300,8 +325,7 @@ impl App {
     /// What the sign of LANlah is drawn with. The colours are those that the user has chosen,
     /// but always for the night, like the icon of the application.
     fn paint(&self) -> Paint {
-        let look = &self.settings.appearance;
-        let colors = Colors::new(true, look.sheet, look.wire);
+        let colors = self.worn.colors(true, &self.settings.appearance);
         Paint {
             plate: colors.sheet,
             line: colors.line,
@@ -451,14 +475,6 @@ impl App {
 
     /// Lets the icon say how things are now.
     pub(super) fn show_icon(&mut self) {
-        #[cfg(target_os = "macos")]
-        if !std::mem::replace(&mut self.desktop.watches_dock, true) && !cfg!(feature = "remote") {
-            let touches = self.desktop.touches.clone();
-            lanlah_desktop::watch_dock(move |touch| {
-                // Nobody listens any more while quitting.
-                let _ = touches.send(touch);
-            });
-        }
         if !self.settings.desktop.icon || self.engine.is_none() {
             self.desktop.tray = None;
             self.desktop.look = None;
@@ -511,6 +527,12 @@ impl App {
             Touch::Quit => {
                 tracing::info!("it is time to go");
                 self.quit()
+            }
+            Touch::Open(what) => {
+                if let Some(what) = plugins::opened(what.as_os_str()) {
+                    self.open_from_outside(what);
+                }
+                self.raise(None)
             }
             _ => Task::none(),
         }

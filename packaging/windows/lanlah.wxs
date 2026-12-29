@@ -54,6 +54,27 @@
               <fire:FirewallException Id="Firewall" Name="LANlah" Protocol="udp" Profile="all"
                                       Scope="any" IgnoreFailure="yes" />
             </File>
+            <!-- Files with plugins, and links that begin with lanlah:, open LANlah. -->
+            <ProgId Id="LANlah.Plugin" Description="Plugin for LANlah" Icon="Program" IconIndex="0">
+              <Extension Id="lanlah">
+                <Verb Id="open" Command="Open" TargetFile="Program" Argument="&quot;%1&quot;" />
+              </Extension>
+            </ProgId>
+            <RegistryKey Root="HKLM" Key="Software\Classes\lanlah">
+              <RegistryValue Type="string" Value="URL:LANlah" />
+              <RegistryValue Type="string" Name="URL Protocol" Value="" />
+              <RegistryValue Type="string" Key="DefaultIcon" Value="[#Program],0" />
+              <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[#Program]&quot; &quot;%1&quot;" />
+            </RegistryKey>
+          </Component>
+          <Component Id="Console" Guid="*" Win64="yes">
+            <File Id="Console" Source="$(var.Source)\lanlah.com" KeyPath="yes" />
+          </Component>
+          <!-- With `msiexec /i LANlah.msi ADDPATH=1`, terminals find the command lanlah. -->
+          <Component Id="Path" Guid="{0C5B7E0B-3C66-4F0C-9B58-6D1C2A7E4F13}" Win64="yes">
+            <Condition>ADDPATH</Condition>
+            <RegistryValue Root="HKLM" Key="Software\LANlah" Name="InPath" Type="integer" Value="1" KeyPath="yes" />
+            <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" System="yes" Part="last" Action="set" Permanent="no" />
           </Component>
           <Component Id="Licence" Guid="*" Win64="yes">
             <File Id="Licence" Source="..\..\LICENSE" Name="LICENSE.txt" KeyPath="yes" />
@@ -71,6 +92,11 @@
       </Directory>
     </Directory>
 
+    <!-- An update leaves that as it was. -->
+    <Property Id="ADDPATH" Secure="yes">
+      <RegistrySearch Id="InPath" Root="HKLM" Key="Software\LANlah" Name="InPath" Type="raw" Win64="yes" />
+    </Property>
+
     <!-- Takes back what LANlah has told Windows, for the user who removes it. With
          `msiexec /x LANlah.msi REMOVEDATA=1`, everything that it has kept for them goes as
          well. A package that nobody sees cannot ask. -->
@@ -86,6 +112,8 @@
 
     <Feature Id="Everything" Title="LANlah" Level="1">
       <ComponentRef Id="Program" />
+      <ComponentRef Id="Console" />
+      <ComponentRef Id="Path" />
       <ComponentRef Id="Licence" />
       <ComponentRef Id="Licences" />
       <ComponentRef Id="Start" />

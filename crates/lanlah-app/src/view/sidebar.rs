@@ -384,7 +384,7 @@ fn summary(app: &App, chat: &Chat) -> String {
             Kind::Group { .. } => Counted::Members.say(ui.lang, info.members.len()),
         };
     };
-    if preview.rule.is_some() {
+    if preview.matter.is_some() {
         return ui.say(Phrase::VoteBegan).to_owned();
     }
     let text = gist(ui.lang, &preview.text, &preview.files);

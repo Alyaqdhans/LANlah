@@ -1,0 +1,34 @@
+id = "noise-lab"
+version = "1.0.1"
+interface = "0.8"
+name = { en = "Noise lab", ar = "مختبر الضجيج" }
+about = { en = "Two more ways to remove noise from your voice: the original RNNoise, and a gentle one with adjustable strength.", ar = "طريقتان إضافيتان لإزالة الضجيج من صوتك: RNNoise الأصلية، وأخرى لطيفة تضبط قوتها بنفسك." }
+icon = "audio-lines"
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/noise-lab"
+
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/noise_lab.wasm"
+
+[needs]
+own-voice = { en = "To remove noise from it", ar = "لإزالة الضجيج منه" }
+
+[page]
+name = "strength"
+label = { en = "Strength of the gentle one", ar = "قوة الطريقة اللطيفة" }
+
+[[noise]]
+name = "rnnoise"
+label = "RNNoise"
+about = { en = "Small and very fast", ar = "صغيرة وسريعة جدًا" }
+
+[[noise]]
+name = "gentle"
+label = { en = "Gentle", ar = "لطيفة" }
+about = { en = "Keeps a little of the sounds around you", ar = "تُبقي قليلًا من الأصوات التي حولك" }
+
+[[picture]]
+file = "pictures/voice.png"
+about = { en = "You'll find both next to LANlah's own", ar = "تجدهما بجانب ما في LANlah أصلًا" }

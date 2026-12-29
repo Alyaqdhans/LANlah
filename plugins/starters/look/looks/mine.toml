@@ -1,0 +1,17 @@
+# The background, the text and the line. LANlah mixes all other colours from these three. If
+# something would be hard to read, it's moved towards black or white until it isn't.
+[light]
+sheet = "#e9e6f0"
+ink = "#1b1724"
+line = "#5a3fae"
+
+# These are optional: menus and dialogs, quiet text, and the colours for good and bad news.
+# raised = "#f7f5fb"
+# muted = "#57516a"
+# good = "#146b47"
+# bad = "#ab1235"
+
+[dark]
+sheet = "#1a1722"
+ink = "#ebe8f2"
+line = "#b59cff"

@@ -129,9 +129,7 @@ impl Backlog {
     /// Operations that have been waiting for others.
     pub(crate) fn take_waiting(&mut self, conversation: ConversationId) -> Vec<Handed> {
         let catching = self.0.get_mut(&conversation);
-        catching
-            .map(|catching| std::mem::take(&mut catching.waiting))
-            .unwrap_or_default()
+        catching.map_or_default(|catching| std::mem::take(&mut catching.waiting))
     }
 
     /// Keeps operations that do not fit yet.

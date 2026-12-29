@@ -8,7 +8,10 @@ export const POLICY = [
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
+    // Only to call LANlah itself, see `scripts/add.ts`.
+    'frame-src lanlah:',
     "object-src 'none'",
     "base-uri 'none'",
-    "form-action 'none'",
+    // A plugin is added with a form on GitHub, and this site only fills in the first line of it.
+    'form-action https://github.com',
 ].join('; ');

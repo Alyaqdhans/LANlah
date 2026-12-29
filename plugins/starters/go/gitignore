@@ -1,0 +1,5 @@
+# Made from wit/ whenever the plugin is built.
+/lanlah_plugin_*/
+/wit_exports.go
+/plugin.wasm
+/*.lanlah

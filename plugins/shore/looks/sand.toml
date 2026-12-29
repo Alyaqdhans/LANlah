@@ -1,0 +1,11 @@
+# What everything is written on, what it is written with, and the line. LANlah mixes all other
+# colours from these three. Whoever wants to can also set `raised`, `muted`, `good` and `bad`.
+[light]
+sheet = "#f0e9da"
+ink = "#211c13"
+line = "#0f6a70"
+
+[dark]
+sheet = "#221d15"
+ink = "#efe8d9"
+line = "#74c3c0"

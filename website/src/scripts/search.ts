@@ -97,7 +97,8 @@ class Search extends HTMLElement {
         if (!list || !remark || !status) return;
         if (text === '') return show(false);
         const index = await this.#load().catch(() => undefined);
-        const answer = await index?.debouncedSearch(text, {}, 90);
+        const { only } = this.dataset;
+        const answer = await index?.debouncedSearch(text, only ? { filters: { kind: only } } : {}, 90);
         // Somebody has gone on typing.
         if (!answer) return;
         const pages = await Promise.all(answer.results.slice(0, MOST).map((result) => result.data()));

@@ -30,6 +30,8 @@ OPENINGS = {
     "CC0-1.0": "creative commons legal code cc0 1.0 universal",
     "Apache-2.0": "apache license version 2.0, january 2004",
 }
+# Some add this at the end of the last one, and it has a name of its own.
+EXCEPTION = "llvm exceptions to the apache 2.0 license"
 # Only this one begins with a name that somebody else would not fit.
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -103,8 +105,11 @@ def substitute(package, known, families):
     if "MIT" in license:
         people = ", ".join(re.sub(r"\s*<.*?>", "", person) for person in package["authors"])
         return [f"Copyright (c) {people or 'the authors of ' + package['name']}\n\n{MIT}"]
+    name, _, exception = license.partition(" WITH ")
     for text in known:
-        if plain(text).startswith(OPENINGS.get(license, "nothing")):
+        words = plain(text)
+        is_whole = (exception == "LLVM-exception") == (EXCEPTION in words)
+        if is_whole and words.startswith(OPENINGS.get(name, "nothing")):
             return [text]
     sys.exit(f"{package['name']} does not come with its license, {license}")
 

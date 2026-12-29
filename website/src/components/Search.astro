@@ -9,9 +9,13 @@ import { words, type Language } from '../words';
 
 interface Props {
     language: Language;
+    /** What it says, if that is not the guide. */
+    label?: string;
+    /** Finds only pages of this kind. */
+    only?: string;
 }
 
-const { language } = Astro.props;
+const { language, only, label = words[Astro.props.language].search } = Astro.props;
 const say = words[language];
 ---
 
@@ -19,6 +23,7 @@ const say = words[language];
     class="veil"
     data-nothing={say.nothing}
     data-results={say.results}
+    data-only={only}
     data-index={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/pagefind/`}
 >
     <div class="found" id="found" hidden>
@@ -30,10 +35,10 @@ const say = words[language];
     <span class="hidden" role="status"></span>
     <label>
         <Icon name="search" />
-        <span class="hidden">{say.search}</span>
+        <span class="hidden">{label}</span>
         <input
             type="search"
-            placeholder={say.search}
+            placeholder={label}
             autocomplete="off"
             autocapitalize="off"
             spellcheck="false"
@@ -91,6 +96,11 @@ const say = words[language];
     lan-search input::placeholder {
         color: var(--muted);
         opacity: 1;
+    }
+
+    /* Next to a long title there may be no room for all of it. */
+    lan-search input:placeholder-shown {
+        text-overflow: ellipsis;
     }
 
     lan-search input::-webkit-search-cancel-button {

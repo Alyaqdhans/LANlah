@@ -1,0 +1,35 @@
+id = "hello"
+version = "0.1.0"
+interface = "0.8"
+name = { en = "Hello", ar = "أهلًا" }
+about = { en = "Says hello and counts how often you press a button.", ar = "تقول أهلًا وتعدّ الضغطات." }
+# The name of an icon from https://lucide.dev. LANlah has the ones that are useful in a chat.
+icon = "smile"
+author = "Your name"
+license = "MIT"
+# Where people can read the code. You need this to share it in the list of plugins.
+# source = "https://github.com/you/hello"
+
+[build]
+run = "componentize-go --ignore-toml-files --wit-path wit --world mine bindings && go mod tidy && componentize-go --wit-path wit --world mine build --output plugin.wasm"
+code = "plugin.wasm"
+
+# The permissions it needs. The user sees the reason before allowing one, for example:
+# [needs]
+# write = { en = "To send your count", ar = "لإرسال العدد الذي وصلت إليه" }
+
+[[command]]
+name = "hello"
+about = { en = "Says hello", ar = "تقول أهلًا" }
+takes = { en = "World", ar = "يا عالم" }
+
+[[button]]
+name = "open"
+label = { en = "Count", ar = "عدّ" }
+at = "writing"
+icon = "smile"
+
+[[panel]]
+name = "counter"
+label = { en = "Counter", ar = "العدّاد" }
+icon = "smile"

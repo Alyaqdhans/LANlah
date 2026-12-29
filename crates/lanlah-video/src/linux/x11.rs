@@ -152,7 +152,7 @@ impl Desk {
         let server = &self.server;
         let reply = server.get_property(false, window, name, AtomEnum::ANY, 0, 4096)?;
         let reply = reply.reply()?;
-        Ok(reply.value32().map(Iterator::collect).unwrap_or_default())
+        Ok(reply.value32().map_or_default(Iterator::collect))
     }
 
     fn title(&self, window: Window) -> Result<String, VideoError> {

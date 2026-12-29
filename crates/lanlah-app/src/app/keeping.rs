@@ -4,10 +4,10 @@ use std::collections::HashSet;
 
 use iced::Task;
 use lanlah_engine::settings::Files;
-use lanlah_engine::wire::id::{ConversationId, OpId};
+use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{
-    Command, Content, Entry, Event, Keep, Origin, Outcome, Rules, Stored, Version,
+    Command, Content, Entry, Event, Keep, Matter, Origin, Outcome, Proposal, Rules, Stored, Version,
 };
 
 use super::chat::Check;
@@ -138,6 +138,7 @@ impl App {
                 Menu::Chain(conversation) | Menu::Keep(conversation) | Menu::Files(conversation),
                 _,
             )) => Some(conversation),
+            _ if self.rights.is_some() => self.rights.as_ref().map(|page| page.group),
             _ => self.open.filter(|_| self.shows_details),
         }
     }
@@ -230,8 +231,9 @@ impl App {
             let is_own = side.last() == Some(&self.me);
             if self.keeping.announced.insert(proposal.id) && !is_own {
                 let name = self.conversation_name(&chat.info);
-                let rule = rule(self.ui.lang, proposal.rule);
-                decisions.push((tone, i18n::tell(self.ui.lang, phrase, &name, &rule)));
+                let matter = self.matter(entry.conversation, &proposal.matter);
+                let matter = one_line(self.ui.lang, &matter);
+                decisions.push((tone, i18n::tell(self.ui.lang, phrase, &name, &matter)));
             }
         }
         let toasts = decisions.into_iter();
@@ -263,6 +265,23 @@ pub(crate) fn keep_for(lang: i18n::Lang, time: Keep) -> String {
         Keep::Forever => Phrase::ForEver.get(lang).to_owned(),
         Keep::Days(_) => Phrase::For.get(lang).replace("{a}", &keep(lang, time)),
     }
+}
+
+/// Says whose proposal it is.
+pub(crate) fn proposer(lang: i18n::Lang, proposal: &Proposal, me: PeerId, name: &str) -> String {
+    let is_rule = matches!(proposal.matter, Matter::Rule(_));
+    let phrase = match (is_rule, proposal.author == me) {
+        (true, true) => Phrase::ProposedByYou,
+        (true, false) => Phrase::Proposes,
+        (false, true) => Phrase::SuggestedByYou,
+        (false, false) => Phrase::Suggests,
+    };
+    i18n::tell(lang, phrase, name, "")
+}
+
+/// Something that stands on several lines, in a single one.
+pub(crate) fn one_line(lang: i18n::Lang, text: &str) -> String {
+    text.replace('\n', &format!("{} ", lang.semicolon()))
 }
 
 /// A rule in a few words.

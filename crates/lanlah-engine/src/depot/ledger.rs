@@ -159,7 +159,7 @@ impl Ledger {
     pub(crate) fn read(&self, peer: PeerId, course: Course) -> Handover {
         let book = self.book();
         let account = book.accounts.get(&(peer, course));
-        account.map(Account::read).unwrap_or_default()
+        account.map_or_default(Account::read)
     }
 }
 

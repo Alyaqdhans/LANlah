@@ -2,12 +2,15 @@
 //!
 //! Only one client can use a data folder at a time. Whoever starts another one wants to see
 //! the window of the one that is running, so the second one knocks at its door and leaves.
-//! It can also ask the first one to quit.
+//! It can also ask the first one to quit, or to open a file.
 //! The door is a named pipe on Windows and a socket everywhere else, and its name depends on
 //! the data folder.
+//!
+//! Next to it, there is a [`Hatch`] for other programs. It is only open if the user wants that,
+//! and what is said there is not decided here.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -21,14 +24,22 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const LONGEST: u64 = 4096;
 /// What the one inside answers.
 const HEARD: u8 = 1;
+/// What stands behind the name of the hatch.
+const HATCH: &str = "-programs";
+/// Where it stands how the hatch is called, in the data folder. Nobody could work that out easily.
+const NOTE: &str = "door.txt";
 /// Asks the one inside to quit. No desktop gives away a token like that.
 const QUIT: &str = "\u{1}quit";
+/// Asks the one inside to open a file, whose path follows.
+const OPEN: &str = "\u{1}open ";
 
 /// Somebody is at the door.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Knock {
     /// They want to see the window. The token allows LANlah to show it.
     Show(Token),
+    /// They have opened a file that belongs to LANlah.
+    Open(PathBuf),
     /// LANlah should quit, because somebody needs its data.
     Quit,
 }
@@ -43,6 +54,65 @@ fn number(folder: &Path) -> u64 {
     })
 }
 
+/// What the door for a folder is called, or something next to it.
+fn name(folder: &Path, what: &str) -> String {
+    format!("lanlah-{:016x}{what}", number(folder))
+}
+
+/// Where other programs on this computer come in.
+#[derive(Debug)]
+pub struct Hatch {
+    door: system::Door,
+    /// Says where it is, for as long as it is open.
+    note: PathBuf,
+}
+
+/// The way to a program that has come in.
+pub type Line = system::Line;
+
+impl Hatch {
+    /// Opens it for the client that keeps everything in this folder. Must be called within a
+    /// Tokio runtime, and only by whoever has claimed the folder.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the system does not allow it.
+    pub fn open(folder: &Path) -> io::Result<Self> {
+        let name = name(folder, HATCH);
+        let door = system::Door::open(&name)?;
+        let note = folder.join(NOTE);
+        std::fs::write(&note, format!("{}\n", system::place(&name).display()))?;
+        Ok(Self { door, note })
+    }
+
+    /// Waits until somebody comes in, and says which program that is, as far as the system knows.
+    /// May be interrupted.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the hatch cannot be used any more.
+    pub async fn next(&mut self) -> io::Result<(Line, Option<PathBuf>)> {
+        let line = self.door.next().await?;
+        let program = system::who(&line);
+        Ok((line, program))
+    }
+}
+
+impl Drop for Hatch {
+    fn drop(&mut self) {
+        drop(std::fs::remove_file(&self.note));
+    }
+}
+
+/// Comes in through the hatch of the client that keeps everything in this folder.
+///
+/// # Errors
+///
+/// Fails when it is closed, or if nobody is there.
+pub fn come_in(folder: &Path) -> io::Result<impl io::Read + io::Write + Send + 'static> {
+    system::reach(&name(folder, HATCH))
+}
+
 /// Hears what somebody at the door wants, and tells them that they were heard.
 async fn listen(mut stream: impl AsyncReadExt + AsyncWriteExt + Unpin) -> io::Result<Knock> {
     let length = stream.read_u16().await?;
@@ -52,9 +122,12 @@ async fn listen(mut stream: impl AsyncReadExt + AsyncWriteExt + Unpin) -> io::Re
     stream.write_u8(HEARD).await?;
     stream.flush().await?;
     let token = String::from_utf8(token).ok();
-    Ok(match token.filter(|token| !token.is_empty()) {
-        Some(token) if token == QUIT => Knock::Quit,
-        token => Knock::Show(token),
+    let token = token.filter(|token| !token.is_empty());
+    let path = token.as_ref().and_then(|token| token.strip_prefix(OPEN));
+    Ok(match (path, token.as_deref()) {
+        (Some(path), _) => Knock::Open(PathBuf::from(path)),
+        (None, Some(QUIT)) => Knock::Quit,
+        (None, _) => Knock::Show(token),
     })
 }
 
@@ -81,7 +154,7 @@ impl Door {
     ///
     /// Fails when the system does not allow it.
     pub fn open(folder: &Path) -> io::Result<Self> {
-        system::Door::open(number(folder)).map(Self)
+        system::Door::open(&name(folder, "")).map(Self)
     }
 
     /// Waits until somebody knocks. May be interrupted.
@@ -114,6 +187,17 @@ pub fn knock(folder: &Path) -> io::Result<()> {
     say(folder, token.unwrap_or_default())
 }
 
+/// Asks the client that keeps everything in this folder to open a file, by its whole path, or a
+/// link.
+///
+/// # Errors
+///
+/// Fails when nobody opens, or if it is no text.
+pub fn hand_over(folder: &Path, what: &Path) -> io::Result<()> {
+    let what = what.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    say(folder, format!("{OPEN}{what}"))
+}
+
 /// Asks the client that keeps everything in this folder to quit. That takes a moment after it
 /// has heard that.
 ///
@@ -126,10 +210,10 @@ pub fn ask_to_quit(folder: &Path) -> io::Result<()> {
 
 /// Says something at the door, and waits until somebody has heard that.
 fn say(folder: &Path, token: String) -> io::Result<()> {
-    let number = number(folder);
+    let name = name(folder, "");
     let (done, wait) = mpsc::channel();
     std::thread::spawn(move || {
-        let spoken = system::reach(number).and_then(|stream| speak(stream, &token));
+        let spoken = system::reach(&name).and_then(|stream| speak(stream, &token));
         // Nobody waits any more if that has taken too long.
         drop(done.send(spoken));
     });
@@ -139,21 +223,57 @@ fn say(folder: &Path, token: String) -> io::Result<()> {
 
 #[cfg(windows)]
 mod system {
+    use std::ffi::OsString;
     use std::fs::{File, OpenOptions};
     use std::io;
+    use std::os::windows::ffi::OsStringExt;
     use std::os::windows::io::AsRawHandle;
+    use std::path::PathBuf;
     use std::time::Duration;
 
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
-    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
-    use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_PIPE_BUSY};
+    use windows_sys::Win32::System::Pipes::{
+        GetNamedPipeClientProcessId, GetNamedPipeServerProcessId,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
     /// Somebody else may be at the door for a moment.
     const TRIES: usize = 20;
+    /// Longest path of a program, in units of 16 bits.
+    const PATH: usize = 1024;
 
-    fn name(number: u64) -> String {
-        format!(r"\\.\pipe\lanlah-{number:016x}")
+    pub(super) type Line = NamedPipeServer;
+
+    pub(super) fn place(name: &str) -> PathBuf {
+        PathBuf::from(format!(r"\\.\pipe\{name}"))
+    }
+
+    /// The program at the other end.
+    pub(super) fn who(line: &Line) -> Option<PathBuf> {
+        let mut process = 0;
+        let mut path = [0; PATH];
+        let mut length = PATH as u32;
+        // SAFETY: The handle of the pipe is open, everything that is written has a place with the
+        // size that is given, and the handle of the process is closed again.
+        let is_known = unsafe {
+            if GetNamedPipeClientProcessId(line.as_raw_handle(), &raw mut process) == 0 {
+                return None;
+            }
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+            if process.is_null() {
+                return None;
+            }
+            let place = path.as_mut_ptr();
+            let done = QueryFullProcessImageNameW(process, 0, place, &raw mut length);
+            CloseHandle(process);
+            done != 0
+        };
+        let path = path.get(..length as usize).filter(|_| is_known)?;
+        Some(OsString::from_wide(path).into())
     }
 
     fn options() -> ServerOptions {
@@ -164,18 +284,18 @@ mod system {
 
     #[derive(Debug)]
     pub(super) struct Door {
-        name: String,
+        name: PathBuf,
         next: NamedPipeServer,
     }
 
     impl Door {
-        pub(super) fn open(number: u64) -> io::Result<Self> {
-            let name = name(number);
+        pub(super) fn open(name: &str) -> io::Result<Self> {
+            let name = place(name);
             let next = options().first_pipe_instance(true).create(&name)?;
             Ok(Self { name, next })
         }
 
-        pub(super) async fn next(&mut self) -> io::Result<NamedPipeServer> {
+        pub(super) async fn next(&mut self) -> io::Result<Line> {
             self.next.connect().await?;
             // The next one can come while this one is being heard.
             let next = options().create(&self.name)?;
@@ -183,8 +303,8 @@ mod system {
         }
     }
 
-    pub(super) fn reach(number: u64) -> io::Result<File> {
-        let name = name(number);
+    pub(super) fn reach(name: &str) -> io::Result<File> {
+        let name = place(name);
         let mut tries = 0;
         let pipe = loop {
             match OpenOptions::new().read(true).write(true).open(&name) {
@@ -221,11 +341,32 @@ mod system {
 
     /// A folder for things that only matter while the user is logged in. The path of a socket
     /// has to be short.
-    fn place(number: u64) -> PathBuf {
+    pub(super) fn place(name: &str) -> PathBuf {
         let own = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
         let folder = own.filter(|folder| folder.is_absolute());
         let folder = folder.unwrap_or_else(std::env::temp_dir);
-        folder.join(format!("lanlah-{number:016x}.sock"))
+        folder.join(format!("{name}.sock"))
+    }
+
+    pub(super) type Line = UnixStream;
+
+    /// The program at the other end.
+    pub(super) fn who(line: &Line) -> Option<PathBuf> {
+        let process = line.peer_cred().ok()?.pid()?;
+        #[cfg(target_os = "linux")]
+        return fs::read_link(format!("/proc/{process}/exe")).ok();
+        #[cfg(target_os = "macos")]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt;
+
+            let mut path = vec![0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+            // SAFETY: There is as much room as is said.
+            let length =
+                unsafe { libc::proc_pidpath(process, path.as_mut_ptr().cast(), path.len() as u32) };
+            path.truncate(usize::try_from(length).ok().filter(|length| *length > 0)?);
+            Some(OsString::from_vec(path).into())
+        }
     }
 
     #[derive(Debug)]
@@ -235,8 +376,8 @@ mod system {
     }
 
     impl Door {
-        pub(super) fn open(number: u64) -> io::Result<Self> {
-            let place = place(number);
+        pub(super) fn open(name: &str) -> io::Result<Self> {
+            let place = place(name);
             // A client that has crashed leaves it behind.
             match fs::remove_file(&place) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -247,7 +388,7 @@ mod system {
             Ok(Self { place, listener })
         }
 
-        pub(super) async fn next(&mut self) -> io::Result<UnixStream> {
+        pub(super) async fn next(&mut self) -> io::Result<Line> {
             Ok(self.listener.accept().await?.0)
         }
     }
@@ -258,8 +399,8 @@ mod system {
         }
     }
 
-    pub(super) fn reach(number: u64) -> io::Result<Stream> {
-        Stream::connect(place(number))
+    pub(super) fn reach(name: &str) -> io::Result<Stream> {
+        Stream::connect(place(name))
     }
 }
 
@@ -285,14 +426,63 @@ mod tests {
         let asking = tokio::task::spawn_blocking(move || ask_to_quit(&folder));
         assert_eq!(door.knocked().await.unwrap(), Knock::Quit);
         asking.await.unwrap().unwrap();
+        let folder = one.path().to_owned();
+        let file = folder.join("نرد.lanlah");
+        let opening = {
+            let file = file.clone();
+            tokio::task::spawn_blocking(move || hand_over(&folder, &file))
+        };
+        assert_eq!(door.knocked().await.unwrap(), Knock::Open(file));
+        opening.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn other_programs_have_a_hatch_of_their_own() {
+        use std::io::{Read, Write};
+
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().to_owned();
+        let closed = tokio::task::spawn_blocking({
+            let folder = folder.clone();
+            move || come_in(&folder).is_err()
+        });
+        assert!(closed.await.unwrap());
+        let _door = Door::open(home.path()).unwrap();
+        let mut hatch = Hatch::open(home.path()).unwrap();
+        // Whoever is no LANlah reads where it is.
+        let note = home.path().join(NOTE);
+        let address = std::fs::read_to_string(&note).unwrap();
+        assert_eq!(
+            Path::new(address.trim()),
+            system::place(&name(home.path(), HATCH))
+        );
+        let coming = tokio::task::spawn_blocking(move || {
+            let mut line = come_in(&folder).unwrap();
+            line.write_all(b"hello").unwrap();
+            let mut answer = [0; 2];
+            line.read_exact(&mut answer).unwrap();
+            answer
+        });
+        let (mut line, program) = hatch.next().await.unwrap();
+        // This is this test itself.
+        let own = std::env::current_exe().unwrap();
+        assert_eq!(program.unwrap().file_name(), own.file_name());
+        let mut heard = [0; 5];
+        line.read_exact(&mut heard).await.unwrap();
+        assert_eq!(&heard, b"hello");
+        line.write_all(b"hi").await.unwrap();
+        line.flush().await.unwrap();
+        assert_eq!(&coming.await.unwrap(), b"hi");
+        drop(hatch);
+        assert!(!note.exists());
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn somebody_who_says_nothing_does_not_block_the_door() {
         let home = tempfile::tempdir().unwrap();
         let mut door = Door::open(home.path()).unwrap();
-        let number = number(home.path());
-        let silent = tokio::task::spawn_blocking(move || drop(system::reach(number).unwrap()));
+        let name = name(home.path(), "");
+        let silent = tokio::task::spawn_blocking(move || drop(system::reach(&name).unwrap()));
         let folder = home.path().to_owned();
         let knocking = tokio::task::spawn_blocking(move || {
             std::thread::sleep(Duration::from_millis(100));

@@ -1,12 +1,14 @@
 //! Complete clients talking to each other over the loopback interface.
 
 mod calm;
+mod catalogue;
 mod clocks;
 mod files;
 mod keeping;
 mod moving;
 mod narrow;
 mod passing;
+mod roles;
 
 use std::collections::HashSet;
 use std::f32::consts::TAU;
@@ -17,6 +19,7 @@ use std::time::{Duration, Instant};
 use lanlah_wire::clock::Clock;
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{Body, Timestamp};
+use lanlah_wire::order::GroupKind;
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -414,6 +417,7 @@ fn a_group_reaches_members_that_never_meet_the_author() {
         name: "Weekend".to_owned(),
         emblem: "🏕".to_owned(),
         members: vec![bob.me, carol.me],
+        kind: GroupKind::Friends,
     });
     let group = alice.opened();
     alice.meet(&bob);
@@ -438,6 +442,7 @@ fn newcomers_get_the_whole_history_and_leavers_learn_about_it() {
         name: "Club".to_owned(),
         emblem: String::new(),
         members: vec![],
+        kind: GroupKind::Friends,
     });
     let group = owner.opened();
     owner.post(group, "nobody else is here yet");
@@ -752,6 +757,7 @@ fn a_group_has_a_voice_to_join_and_leave() {
         name: "Band".to_owned(),
         emblem: String::new(),
         members: vec![bob.me],
+        kind: GroupKind::Friends,
     });
     let group = anna.opened();
     bob.conversation(|conversation| conversation.id == group);
@@ -870,6 +876,15 @@ fn gather_by(
     people: &mut [Client],
     port: impl Fn(&Client, &Client) -> Option<u16>,
 ) -> ConversationId {
+    gather_as(people, GroupKind::Friends, port)
+}
+
+/// The same for any kind of group.
+fn gather_as(
+    people: &mut [Client],
+    kind: GroupKind,
+    port: impl Fn(&Client, &Client) -> Option<u16>,
+) -> ConversationId {
     let others = people.len() - 1;
     let pairs = (0..=others).flat_map(|one| (one + 1..=others).map(move |other| (one, other)));
     let (special, usual): (Vec<_>, Vec<_>) =
@@ -896,6 +911,7 @@ fn gather_by(
         name: "Band".to_owned(),
         emblem: String::new(),
         members: people[1..].iter().map(|one| one.me).collect(),
+        kind,
     });
     let group = people[0].opened();
     for one in &mut people[1..] {

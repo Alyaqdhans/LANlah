@@ -2,6 +2,7 @@ import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import starlightLinksValidator from 'starlight-links-validator';
 import { build } from './src/docs/build.mjs';
+import { moved } from './src/docs/pages.mjs';
 import { POLICY } from './src/policy.mjs';
 
 const site = 'https://alyaqdhans.github.io';
@@ -10,12 +11,20 @@ const base = '/LANlah';
 // The documents of the repository become pages before anything else happens.
 const menu = await build(base);
 
+// Whoever has saved an address from before still gets there, in both languages.
+const redirects = Object.fromEntries(
+    Object.entries(moved).flatMap(([from, to]) =>
+        ['', 'ar/'].map((language) => [`/${language}${from}`, `${base}/${language}${to}/`]),
+    ),
+);
+
 const own = (/** @type {string} */ name) => `./src/components/starlight/${name}.astro`;
 
 export default defineConfig({
     site,
     base,
     trailingSlash: 'always',
+    redirects,
     devToolbar: { enabled: false },
     markdown: { shikiConfig: { theme: 'css-variables' } },
     integrations: [

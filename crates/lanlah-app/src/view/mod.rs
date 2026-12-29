@@ -8,18 +8,22 @@ mod conversation;
 mod desktop;
 mod details;
 mod dialogs;
+mod drawn;
 mod file;
 mod filing;
 mod home;
 mod inside;
 mod keeping;
 mod keys;
+mod market;
 mod menus;
 mod origin;
 mod passing;
 mod picture;
+mod plugins;
 mod post;
 mod proposal;
+mod rights;
 mod settings;
 mod show;
 mod showing;
@@ -107,6 +111,7 @@ fn everything(app: &App) -> Element<'_, Message> {
             viewed.map(|shown| opaque(picture::viewer(app, &shown))),
             app.form.as_ref().map(|form| settings::view(app, form)),
             inside.and_then(|inside| inside::view(app, inside)),
+            app.rights.as_ref().and_then(|page| rights::view(app, page)),
             calls,
             // Whatever has just gone lies below what has come instead.
             Some(Ghosts.into()),
@@ -218,6 +223,12 @@ fn toasts(app: &App) -> Element<'_, Message> {
         let note = Note::new(tile, colors.raised, color, ui.rtl());
         (toast.id, note.into())
     });
+    // What stands above the text that is being written can be read as well.
+    let above = if app.is_talking() {
+        conversation::room_for_commands(app)
+    } else {
+        0.0
+    };
     let toasts = keyed::Column::with_children(toasts)
         .spacing(8.0)
         .align_items(ui.end().into());
@@ -226,7 +237,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .align_x(ui.end())
         .align_y(iced::Bottom)
-        .padding(ui.pad(20.0, 28.0, FOOT + 72.0, 20.0))
+        .padding(ui.pad(20.0, 28.0, FOOT + 72.0 + above, 20.0))
         .into()
 }
 
@@ -268,7 +279,7 @@ fn availability_text(ui: &Ui, person: Option<&Person>) -> String {
 }
 
 /// What a kind of network is called.
-const fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
+fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
     match kind {
         NetworkKind::Loopback => ui.say(Phrase::KindLoopback),
         NetworkKind::Local => ui.say(Phrase::KindLocal),

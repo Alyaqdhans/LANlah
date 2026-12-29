@@ -101,7 +101,7 @@ struct State {
     content: String,
     /// The font, size, leading and width the text was laid out with, and whether all fonts
     /// were there.
-    look: Option<(Font, f32, f32, f32, bool)>,
+    look: Option<(Font, f32, f32, f32, u32)>,
     coverage: Coverage,
     paragraph: Paragraph,
 }
@@ -127,8 +127,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
     ) -> layout::Node {
         let width = limits.max().width;
         let state = tree.state.downcast_mut::<State>();
-        let is_complete = fonts::are_complete();
-        let look = Some((self.font, self.text_size, self.leading, width, is_complete));
+        let edition = fonts::edition();
+        let look = Some((self.font, self.text_size, self.leading, width, edition));
         if state.look != look || state.content != self.content {
             state.paragraph = self.fit(width);
             state.coverage = Coverage::of(state.paragraph.buffer());

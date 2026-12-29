@@ -2,6 +2,28 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.8.0
+
+Plugins, roles and permissions.
+
+- **Plugins.** Add what LANlah doesn't have: dice, games, shared to-do lists, reminders, voice effects or another way to remove noise. Each plugin runs in a sandbox and asks for every permission it wants, and for messages you can even choose the chats it may see
+- **A place to find and share them,** in **Settings → Plugins** and on [the website](https://alyaqdhans.github.io/LANlah/plugins/). GitHub builds every plugin in the list from its public source, tries it out and gives it a safety score from 0 to 10, with a reason for each point. LANlah tells you when there's a new version and stops plugins that turn out to be harmful. It only downloads the list if you allow it, and people nearby can pass it on, so this works without internet, too
+- **Write your own** in Rust, JavaScript, Python, Go or anything else that compiles to WebAssembly. `lanlah plugin new` gives you a working project to start from
+- **Your own colours, fonts, sounds and languages,** without writing any code. LANlah makes sure that everything stays readable, and `lanlah plugin words` creates a file with every text that needs translating
+- **Roles and permissions in groups.** Decide who can write, talk, share a screen, add people and more. There are 22 permissions, for a role or for one person, for good, for an hour, or until the voice chat ends. No server is needed: every decision is signed, and every LANlah applies the same rules
+- **Classes.** One person teaches, everyone else listens and watches. If you'd like to say something, raise your hand, and the teacher lets you speak with one click. There are also announcement groups, and groups where everyone is equal and nobody can be removed without a vote
+- **Votes about people.** A group can require a vote before someone is added, removed or given other permissions. If its owner has been away for a month, the group can vote for a new one
+- **Remove someone for a while:** for an hour, a day, a week or for good
+- **Limits for each role:** how long to wait between two messages, and how large files can be
+- **Use LANlah from the command line,** from scripts or bots, for example `lanlah send Maya "On my way"`. It's off until you turn it on, and every program has to ask you first
+- **@everybody** notifies the whole group, even people who only want to hear about messages for them. You decide who may use it
+- `.lanlah` files and `lanlah:` links open in LANlah, and the Windows setup can add `lanlah` to your command line
+- On Linux with Wayland, you can now drag files into the window
+- Someone you unblock is back online right away. That used to take up to five minutes
+- In Arabic, a word after "and" keeps its style. Bold, italics, code and links used to get lost there
+- The scroll bar next to a list leaves room for the line that passes it
+- The user guide, the README and the website have been rewritten in plain language, in English and Arabic
+
 ## 0.7.1
 
 Movement that says something.

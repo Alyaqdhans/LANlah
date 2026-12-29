@@ -1,0 +1,129 @@
+---
+/** Everything that others have made for LANlah. */
+import { getEntry, render } from 'astro:content';
+import Ending from './Ending.astro';
+import Icon from './Icon.astro';
+import Logo from './Logo.astro';
+import Search from './Search.astro';
+import Sheet from './Sheet.astro';
+import Shelf from './Shelf.astro';
+import { groupOf, LIST, plugins, type Group } from '../plugins/list';
+import { texts } from '../plugins/texts';
+import { address, type Language } from '../words';
+import '../styles/plugins.css';
+
+interface Props {
+    language: Language;
+}
+
+const { language } = Astro.props;
+const t = texts[language];
+const groups = (Object.keys(t.groups) as Group[])
+    .map((group) => ({ group, ...t.groups[group], plugins: plugins.filter((one) => groupOf(one) === group) }))
+    .filter((group) => group.plugins.length > 0);
+
+// What the points mean stands in the guide already.
+const entry = await getEntry('docs', `${language === 'en' ? '' : `${language}/`}guide/plugin-safety`);
+if (!entry) throw new Error('the guide does not say how safe a plugin is');
+const { Content: Safety } = await render(entry);
+---
+
+<Sheet language={language} path="plugins/" title={t.title} description={t.description} list={t.list}>
+    <Fragment slot="list">
+        <a class="brand" href={address(language)}>
+            <Logo />
+            LANlah
+        </a>
+        <ul class="parts kinds">
+            <li>
+                <a href="#top" aria-current="true">
+                    <span class="name">{t.all}</span>
+                    <span class="hint">{t.count(plugins.length)}</span>
+                </a>
+            </li>
+            {groups.map(({ group, name, hint }) => (
+                <li>
+                    <a href={`#${group}`}>
+                        <span class="name">{name}</span>
+                        <span class="hint">{hint}</span>
+                    </a>
+                </li>
+            ))}
+            {[['safety', t.rating] as const, ['make', t.make] as const].map(([part, { name, hint }]) => (
+                <li>
+                    <a href={`#${part}`}>
+                        <span class="name">{name}</span>
+                        <span class="hint">{hint}</span>
+                    </a>
+                </li>
+            ))}
+        </ul>
+    </Fragment>
+
+    <main id="content">
+        <section id="top" class="first plain">
+            <h1>{t.headline}</h1>
+            <p class="lead">{plugins.length > 0 ? t.lead : t.nothing}</p>
+        </section>
+
+        {groups.map(({ group, name, plugins }) => (
+            <section id={group} class="kind">
+                <h2>{name}</h2>
+                <p class="over">{t.safety}</p>
+                <Shelf language={language} plugins={plugins} />
+            </section>
+        ))}
+
+        <section id="safety">
+            <h2>{t.rating.headline}</h2>
+            <div class="borrowed weighed">
+                <Safety />
+            </div>
+        </section>
+
+        <section id="make">
+            <h2>{t.make.headline}</h2>
+            <div class="text">
+                {t.make.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <pre class="order"><code>lanlah plugin new rust dice</code></pre>
+            <p class="more">
+                <a href={address(language, 'make/your-first-plugin/')}>{t.make.how}</a>
+            </p>
+            <form class="ask" action={`${LIST}/issues/new`}>
+                <input type="hidden" name="template" value="add.yml" />
+                <label for="source">{t.make.ask}</label>
+                <div class="field">
+                    <input
+                        id="source"
+                        name="source"
+                        type="url"
+                        required
+                        dir="ltr"
+                        placeholder="https://github.com/you/dice"
+                        autocomplete="off"
+                        spellcheck="false"
+                    />
+                    <button>
+                        {t.make.send}
+                        <Icon name="next" />
+                    </button>
+                </div>
+            </form>
+        </section>
+        <Ending language={language} />
+    </main>
+
+    <Fragment slot="foot">
+        <Search language={language} only="plugin" label={t.search} />
+        <a class="block" href="#make">
+            {t.make.add}
+            <Icon name="down" />
+        </a>
+    </Fragment>
+</Sheet>
+<script>
+    import '../scripts/parts';
+</script>

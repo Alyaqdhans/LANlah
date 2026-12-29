@@ -1,0 +1,24 @@
+id = "shortcuts"
+version = "1.0.1"
+interface = "0.8"
+name = { en = "Text shortcuts", ar = "اختصارات النص" }
+about = { en = "Turns abbreviations into the full text before you send them, such as :shrug: or your own.", ar = "تحوّل الاختصارات إلى النص الكامل قبل أن ترسله، مثل :shrug: أو اختصاراتك الخاصة." }
+icon = "zap"
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/shortcuts"
+
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/shortcuts.wasm"
+
+[needs]
+change-sent = { en = "To find your abbreviations in what you write. It doesn't save any of it.", ar = "للعثور على اختصاراتك فيما تكتبه، ولا تحفظ منه شيئًا." }
+
+[page]
+name = "words"
+label = { en = "Your abbreviations", ar = "اختصاراتك" }
+
+[[picture]]
+file = "pictures/words.png"
+about = { en = "Your abbreviations, and what they turn into", ar = "اختصاراتك وما تتحول إليه" }

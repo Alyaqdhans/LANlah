@@ -1,26 +1,26 @@
-name: Something does not work
-description: LANlah crashes, looks wrong or does something you did not expect
+name: Something isn't working
+description: LANlah crashes, looks wrong or does something you didn't expect
 labels: [bug]
 body:
   - type: textarea
     id: what
     attributes:
       label: What happens?
-      description: And what did you expect instead? Pictures help. English and Arabic are both fine.
+      description: What did you expect instead? Pictures help. You can write in English or Arabic.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: How can it be repeated?
+      label: How can it be reproduced?
       placeholder: |
         1. Open ...
-        2. Click on ...
+        2. Click ...
   - type: input
     id: version
     attributes:
       label: Version
-      description: You find it in Settings, About.
+      description: You'll find it in LANlah under Settings → About.
       placeholder: 0.1.0
     validations:
       required: true
@@ -42,5 +42,5 @@ body:
     attributes:
       label: Log
       description: |
-        Settings, About, Data folder, then `logs`. The newest file is enough. It contains addresses of your networks but no messages. Remove what you do not want to share.
+        In LANlah, open Settings → Storage → Data folder, and then the folder `logs`. The newest file is enough. It contains the addresses of your networks but no messages. Remove anything you don't want to share.
       render: text

@@ -3,6 +3,7 @@
 //! What is here stands on a line, like everybody who can be reached. While something is on
 //! its way, its line shows how far it has come.
 
+use std::path::Path;
 use std::time::Duration;
 
 use iced::alignment::Horizontal;
@@ -16,6 +17,7 @@ use lanlah_engine::{Draft, FileInfo, FileState, Kind, Portion, Standing, Way};
 use super::{Deed, picture, spread};
 use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
+use crate::app::plugins::is_plugin;
 use crate::app::{App, Menu, Message, inside};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
@@ -62,6 +64,7 @@ pub(super) fn icon(file: &str, media: Option<&Media>) -> Icon {
         }
         "txt" | "md" | "pdf" | "doc" | "docx" | "odt" | "rtf" | "tex" | "csv" | "xls" | "xlsx"
         | "ods" | "ppt" | "pptx" | "odp" | "epub" => icons::FILE_TEXT,
+        "lanlah" => icons::PUZZLE,
         _ => icons::FILE,
     }
 }
@@ -455,11 +458,13 @@ pub(super) fn deeds(app: &App, of: AttachmentId) -> Items<'_> {
             let is_picture =
                 attachment.is_some_and(|(file, _)| matches!(file.media, Media::Image { .. }));
             let copy = || act(icons::COPY, Phrase::CopyPicture, Action::CopyPicture(of));
-            let mut items = vec![act(
-                icons::EXTERNAL_LINK,
-                Phrase::OpenFolder,
-                Action::Open(of),
-            )];
+            let is_plugin = attachment.is_some_and(|(file, _)| is_plugin(Path::new(&file.name)));
+            let (icon, phrase) = if is_plugin {
+                (icons::PUZZLE, Phrase::AddPlugin)
+            } else {
+                (icons::EXTERNAL_LINK, Phrase::OpenFolder)
+            };
+            let mut items = vec![act(icon, phrase, Action::Open(of))];
             items.extend(is_picture.then(copy));
             items.extend([
                 act(icons::FOLDER_OPEN, Phrase::ShowInFolder, Action::Reveal(of)),

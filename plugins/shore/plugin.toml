@@ -1,0 +1,32 @@
+id = "shore"
+version = "1.0.1"
+interface = "0.8"
+name = { en = "Shore", ar = "الشاطئ" }
+about = { en = "The colours of sand and sea, and water drops as the sounds for calls.", ar = "ألوان الرمل والبحر، وصوت قطرات الماء للمكالمات." }
+icon = "palette"
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/shore"
+
+[[colours]]
+name = "sand"
+label = { en = "Sand", ar = "رمل" }
+file = "looks/sand.toml"
+
+[[colours]]
+name = "sea"
+label = { en = "Sea", ar = "بحر" }
+file = "looks/sea.toml"
+
+[[sounds]]
+name = "drops"
+label = { en = "Drops", ar = "قطرات" }
+file = "sounds/drops"
+
+[[picture]]
+file = "pictures/sand.png"
+about = { en = "Sand in the light theme", ar = "رمل في الوضع الفاتح" }
+
+[[picture]]
+file = "pictures/sea.png"
+about = { en = "Sea in the dark theme", ar = "بحر في الوضع الداكن" }

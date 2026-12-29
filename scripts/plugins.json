@@ -1,0 +1,679 @@
+{
+ "format": 1,
+ "made": 1798538689368,
+ "plugins": [
+  {
+   "id": "clear",
+   "version": "1.0.1",
+   "name": {
+    "en": "Easy to read",
+    "ar": "سهل القراءة"
+   },
+   "about": {
+    "en": "Black on white or white on black, with letters that are easy to tell apart. For poor eyesight, bright sunlight and bad screens.",
+    "ar": "أسود على أبيض أو أبيض على أسود، مع حروف لاتينية يسهل التمييز بينها. لضعف النظر والشمس الساطعة والشاشات الرديئة."
+   },
+   "icon": "eye",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later AND OFL-1.1",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/clear",
+   "size": 196143,
+   "hash": "6e71ec71591e3556833f5848e513a639e4cdc9e860786afd87e14bd9dc35d0c9",
+   "needs": [],
+   "web": [],
+   "kinds": [
+    "colours",
+    "fonts"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/clear-1.0.1/clear.lanlah",
+   "rating": {
+    "points": 9,
+    "reasons": [
+     {
+      "points": 4,
+      "most": 4,
+      "why": {
+       "en": "It contains no code. It only changes how LANlah looks or sounds.",
+       "ar": "لا تحتوي على شيفرة. تغيّر مظهر LANlah أو أصواته فقط."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "You can look at everything it contains.",
+       "ar": "يمكنك الاطلاع على كل ما فيها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "It was tested, and nothing went wrong.",
+       "ar": "اختُبرت ولم يحدث أي خطأ."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538444000,
+   "stars": 0,
+   "talk": 1
+  },
+  {
+   "id": "dice",
+   "version": "1.0.1",
+   "name": {
+    "en": "Dice",
+    "ar": "نرد"
+   },
+   "about": {
+    "en": "Roll dice that everyone can see. Others can join in with one press.",
+    "ar": "ارمِ النرد أمام الجميع، ويستطيع الآخرون أن يرموا معك بضغطة."
+   },
+   "icon": "dices",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/dice",
+   "size": 47780,
+   "hash": "3cd9608f6117df8a7ded4cb0dae711a0aab233f6c6f020e310bb8ddb9037aa17",
+   "needs": [
+    "write"
+   ],
+   "web": [],
+   "kinds": [
+    "button",
+    "command",
+    "panel",
+    "card"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/dice-1.0.1/dice.lanlah",
+   "rating": {
+    "points": 7,
+    "reasons": [
+     {
+      "points": 2,
+      "most": 4,
+      "why": {
+       "en": "It can write as you, but can't see what others write.",
+       "ar": "تستطيع الكتابة باسمك، لكنها لا ترى ما يكتبه الآخرون."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538509000,
+   "stars": 0,
+   "talk": 6
+  },
+  {
+   "id": "four",
+   "version": "1.0.1",
+   "name": {
+    "en": "Four in a row",
+    "ar": "أربعة في صف"
+   },
+   "about": {
+    "en": "A game for two in any conversation. The first person to answer plays, and everyone else can watch.",
+    "ar": "لعبة لشخصين في أي محادثة. أول من يرد يلعب معك، ويشاهد البقية."
+   },
+   "icon": "grid-3x3",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/four",
+   "size": 33897,
+   "hash": "98e173d84cc3ced1a0b0ea3b45d6189bde4d9a76c7594d822249f2a280543718",
+   "needs": [
+    "write"
+   ],
+   "web": [],
+   "kinds": [
+    "button",
+    "command",
+    "card"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/four-1.0.1/four.lanlah",
+   "rating": {
+    "points": 7,
+    "reasons": [
+     {
+      "points": 2,
+      "most": 4,
+      "why": {
+       "en": "It can write as you, but can't see what others write.",
+       "ar": "تستطيع الكتابة باسمك، لكنها لا ترى ما يكتبه الآخرون."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538503000,
+   "stars": 0,
+   "talk": 5
+  },
+  {
+   "id": "list",
+   "version": "1.0.1",
+   "name": {
+    "en": "Lists",
+    "ar": "قوائم"
+   },
+   "about": {
+    "en": "A shared list for shopping, chores or anything else. Everyone in the conversation can tick things off and add more.",
+    "ar": "قائمة مشتركة للتسوق أو المهام أو غيرها. يستطيع كل من في المحادثة أن ينجز بنودها ويضيف إليها."
+   },
+   "icon": "list-checks",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/list",
+   "size": 42703,
+   "hash": "0c1e3fa1827fefdb3d2f447ea4d6405dd3119caf5ca87ea3dac96f3f4adf743c",
+   "needs": [
+    "write"
+   ],
+   "web": [],
+   "kinds": [
+    "button",
+    "command",
+    "panel",
+    "card"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/list-1.0.1/list.lanlah",
+   "rating": {
+    "points": 7,
+    "reasons": [
+     {
+      "points": 2,
+      "most": 4,
+      "why": {
+       "en": "It can write as you, but can't see what others write.",
+       "ar": "تستطيع الكتابة باسمك، لكنها لا ترى ما يكتبه الآخرون."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538500000,
+   "stars": 0,
+   "talk": 4
+  },
+  {
+   "id": "noise-lab",
+   "version": "1.0.1",
+   "name": {
+    "en": "Noise lab",
+    "ar": "مختبر الضجيج"
+   },
+   "about": {
+    "en": "Two more ways to remove noise from your voice: the original RNNoise, and a gentle one with adjustable strength.",
+    "ar": "طريقتان إضافيتان لإزالة الضجيج من صوتك: RNNoise الأصلية، وأخرى لطيفة تضبط قوتها بنفسك."
+   },
+   "icon": "audio-lines",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/noise-lab",
+   "size": 245270,
+   "hash": "626463b06a0624098daca430b25339c98c15b135dc217f10de44224db29da9c0",
+   "needs": [
+    "own-voice"
+   ],
+   "web": [],
+   "kinds": [
+    "noise"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/noise-lab-1.0.1/noise-lab.lanlah",
+   "rating": {
+    "points": 8,
+    "reasons": [
+     {
+      "points": 3,
+      "most": 4,
+      "why": {
+       "en": "It processes your voice, but has no way to pass it on.",
+       "ar": "تعالج صوتك، لكنها لا تملك طريقة لنقله."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538523000,
+   "stars": 0,
+   "talk": 7
+  },
+  {
+   "id": "reminder",
+   "version": "1.0.1",
+   "name": {
+    "en": "Reminder",
+    "ar": "تذكير"
+   },
+   "about": {
+    "en": "Reminds you of something later, even if you close LANlah in the meantime.",
+    "ar": "يذكّرك بشيء لاحقًا، حتى لو أغلقت LANlah في هذه الأثناء."
+   },
+   "icon": "alarm-clock",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/reminder",
+   "size": 43708,
+   "hash": "6785d309468d24b1d4ef0ef19a5274e4bf64e53d48eeb32d081f6cb7dd2ca77e",
+   "needs": [
+    "notify"
+   ],
+   "web": [],
+   "kinds": [
+    "button",
+    "command",
+    "panel"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/reminder-1.0.1/reminder.lanlah",
+   "rating": {
+    "points": 8,
+    "reasons": [
+     {
+      "points": 3,
+      "most": 4,
+      "why": {
+       "en": "The worst it could do is annoy you, with notifications for example.",
+       "ar": "أسوأ ما قد تفعله أن تزعجك، بالإشعارات مثلًا."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538476000,
+   "stars": 0,
+   "talk": 3
+  },
+  {
+   "id": "shore",
+   "version": "1.0.1",
+   "name": {
+    "en": "Shore",
+    "ar": "الشاطئ"
+   },
+   "about": {
+    "en": "The colours of sand and sea, and water drops as the sounds for calls.",
+    "ar": "ألوان الرمل والبحر، وصوت قطرات الماء للمكالمات."
+   },
+   "icon": "palette",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/shore",
+   "size": 234875,
+   "hash": "40a8122c7f24af32d969ac5c20235f2a2e8bc00484a21e898e36a1e24e48e2ce",
+   "needs": [],
+   "web": [],
+   "kinds": [
+    "colours",
+    "sounds"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/shore-1.0.1/shore.lanlah",
+   "rating": {
+    "points": 9,
+    "reasons": [
+     {
+      "points": 4,
+      "most": 4,
+      "why": {
+       "en": "It contains no code. It only changes how LANlah looks or sounds.",
+       "ar": "لا تحتوي على شيفرة. تغيّر مظهر LANlah أو أصواته فقط."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "You can look at everything it contains.",
+       "ar": "يمكنك الاطلاع على كل ما فيها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "It was tested, and nothing went wrong.",
+       "ar": "اختُبرت ولم يحدث أي خطأ."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538556000,
+   "stars": 0,
+   "talk": 2
+  },
+  {
+   "id": "shortcuts",
+   "version": "1.0.1",
+   "name": {
+    "en": "Text shortcuts",
+    "ar": "اختصارات النص"
+   },
+   "about": {
+    "en": "Turns abbreviations into the full text before you send them, such as :shrug: or your own.",
+    "ar": "تحوّل الاختصارات إلى النص الكامل قبل أن ترسله، مثل :shrug: أو اختصاراتك الخاصة."
+   },
+   "icon": "zap",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/shortcuts",
+   "size": 39978,
+   "hash": "6ef671129573d04b57c78e9bc013832e005b465303e3d0627885b0a9b2604cd9",
+   "needs": [
+    "change-sent"
+   ],
+   "web": [],
+   "kinds": [],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/shortcuts-1.0.1/shortcuts.lanlah",
+   "rating": {
+    "points": 7,
+    "reasons": [
+     {
+      "points": 2,
+      "most": 4,
+      "why": {
+       "en": "It can see messages, but has no way to pass them on.",
+       "ar": "ترى الرسائل، لكنها لا تملك طريقة لنقلها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538604000,
+   "stars": 0,
+   "talk": 8
+  },
+  {
+   "id": "voices",
+   "version": "1.0.1",
+   "name": {
+    "en": "Voice changer",
+    "ar": "مغيّر الصوت"
+   },
+   "about": {
+    "en": "Changes how you sound: deeper, higher, like a robot, like an old radio, or like you're in a large hall.",
+    "ar": "يغيّر صوتك: أعمق أو أحدّ، أو كروبوت، أو كمذياع قديم، أو كأنك في قاعة كبيرة."
+   },
+   "icon": "mic",
+   "author": "LANlah",
+   "license": "GPL-3.0-or-later",
+   "source": "https://github.com/Alyaqdhans/LANlah/tree/0dfff6f0707b7f566284e407998f72074015af53/plugins/voices",
+   "size": 36779,
+   "hash": "7af9b8a5550370586ada095326c1b5e8360cd3c3258b9a4b211beed486dc9d81",
+   "needs": [
+    "own-voice"
+   ],
+   "web": [],
+   "kinds": [
+    "effect"
+   ],
+   "file": "https://github.com/Alyaqdhans/LANlah-plugins/releases/download/voices-1.0.1/voices.lanlah",
+   "rating": {
+    "points": 8,
+    "reasons": [
+     {
+      "points": 3,
+      "most": 4,
+      "why": {
+       "en": "It processes your voice, but has no way to pass it on.",
+       "ar": "تعالج صوتك، لكنها لا تملك طريقة لنقله."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "GitHub built it from exactly the source code you can read.",
+       "ar": "بناها GitHub من الشيفرة نفسها التي يمكنك قراءتها."
+      }
+     },
+     {
+      "points": 2,
+      "most": 2,
+      "why": {
+       "en": "When it was tested, it used only the permissions it asks for.",
+       "ar": "أثناء الاختبار لم تستخدم إلا الصلاحيات التي تطلبها."
+      }
+     },
+     {
+      "points": 1,
+      "most": 1,
+      "why": {
+       "en": "It's made by the LANlah project itself.",
+       "ar": "من صنع مشروع LANlah نفسه."
+      }
+     },
+     {
+      "points": 0,
+      "most": 1,
+      "why": {
+       "en": "It's new in the list.",
+       "ar": "جديدة في القائمة."
+      }
+     }
+    ]
+   },
+   "added": 1798538634000,
+   "stars": 0,
+   "talk": 9
+  }
+ ],
+ "harmful": []
+}

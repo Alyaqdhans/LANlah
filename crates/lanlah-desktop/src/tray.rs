@@ -6,6 +6,7 @@
 
 use std::fmt;
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::{Shade, Token};
@@ -84,6 +85,9 @@ pub enum Touch {
     Place(bool),
     /// They want to quit. The icon itself never says that, but the one in the Dock of macOS does.
     Quit,
+    /// They have opened a file that belongs to LANlah, or a link to it. Only macOS says that here,
+    /// everywhere else somebody [knocks](crate::Knock::Open).
+    Open(PathBuf),
 }
 
 type Touched = Arc<dyn Fn(Touch) + Send + Sync>;

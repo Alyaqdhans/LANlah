@@ -36,7 +36,7 @@ pub struct ClockNote {
     pub is_proven: bool,
 }
 
-impl Scope {
+impl Scope<'_> {
     /// Whether nobody can have written something at this time yet. As long as nobody knows
     /// what time it is, everything can be right.
     pub(crate) fn is_to_come(&self, time: Timestamp) -> bool {
@@ -45,7 +45,7 @@ impl Scope {
 }
 
 /// Finds out when an operation was written that is about to be applied.
-pub(crate) fn find(db: &Connection, scope: &Scope, op: &Op) -> Result<Date> {
+pub(crate) fn find(db: &Connection, scope: &Scope<'_>, op: &Op) -> Result<Date> {
     let said = op.date();
     if !scope.is_to_come(said) {
         return Ok(Date {
@@ -116,12 +116,12 @@ impl Store {
     ///
     /// Fails when the database cannot be written.
     pub fn correct_dates(&mut self) -> Result<Vec<ConversationId>> {
-        let scope = self.scope();
-        if !scope.is_sure {
+        if !self.clock.is_sure() {
             return Ok(Vec::new());
         }
-        let now = scope.now.as_raw() as i64;
-        let limit = scope.now.shifted(DRIFT.as_millis() as i64).as_raw() as i64;
+        let time = self.clock.now();
+        let now = time.as_raw() as i64;
+        let limit = time.shifted(DRIFT.as_millis() as i64).as_raw() as i64;
         let tx = self.db.transaction()?;
         let ahead: Vec<(i64, [u8; 16])> = tx
             .prepare_cached(

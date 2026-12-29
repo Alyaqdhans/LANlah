@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use lanlah_engine::settings::{
     Activation, Adapter, Appearance, Backend, Chord, Clock, Density, EncodedBy, Fetch, Focus,
-    Language, Noise, Settings, Sheet, Style, Theme, Wire, Wording,
+    Language, Made, Noise, Settings, Sheet, Style, Theme, Wire, Wording,
 };
+use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
 
@@ -30,11 +31,12 @@ pub(crate) enum Page {
     Network,
     Storage,
     Desktop,
+    Plugins,
     About,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Profile,
         Self::Appearance,
         Self::Chat,
@@ -47,6 +49,7 @@ impl Page {
         Self::Network,
         Self::Storage,
         Self::Desktop,
+        Self::Plugins,
         Self::About,
     ];
 
@@ -64,6 +67,7 @@ impl Page {
             Self::Network => Phrase::PageNetwork,
             Self::Storage => Phrase::PageStorage,
             Self::Desktop => Phrase::PageDesktop,
+            Self::Plugins => Phrase::PagePlugins,
             Self::About => Phrase::PageAbout,
         }
     }
@@ -86,6 +90,8 @@ pub(crate) struct Form {
 #[derive(Clone, Debug)]
 pub(crate) enum Action {
     Open(Page),
+    /// Shows everything about a plugin.
+    About(PluginId),
     /// Goes back to the list of pages, where there is no room for both.
     Leave,
     Close,
@@ -103,8 +109,14 @@ pub(crate) enum Action {
 pub(crate) enum Change {
     Theme(Theme),
     Sheet(Sheet),
+    /// Colours of a plugin.
+    Colours(Made),
     Wire(Wire),
+    /// Fonts of a plugin, or ours.
+    Fonts(Option<Made>),
     Language(Language),
+    /// A language of a plugin.
+    Translation(Made),
     Scale(u16),
     Density(Density),
     Clock(Clock),
@@ -143,6 +155,12 @@ pub(crate) enum Change {
     Keys(Act, Option<Chord>),
     Echo(bool),
     Noise(Noise),
+    /// Lets the model of a plugin remove noise.
+    Model(Made),
+    /// Lets a plugin change the voice of the user, or nobody.
+    Effect(Option<Made>),
+    /// Sounds of a plugin, or ours.
+    Sounds(Option<Made>),
     EvenVoice(bool),
     /// In kilobits per second.
     Bitrate(u16),
@@ -201,9 +219,24 @@ impl Change {
     pub(crate) fn apply(self, settings: &mut Settings) {
         match self {
             Self::Theme(theme) => settings.appearance.theme = theme,
-            Self::Sheet(sheet) => settings.appearance.sheet = sheet,
+            Self::Sheet(sheet) => {
+                settings.appearance.sheet = sheet;
+                settings.appearance.colours = None;
+                if settings.appearance.wire == Wire::Added {
+                    settings.appearance.wire = Wire::default();
+                }
+            }
+            Self::Colours(made) => {
+                settings.appearance.colours = Some(made);
+                settings.appearance.wire = Wire::Added;
+            }
             Self::Wire(wire) => settings.appearance.wire = wire,
-            Self::Language(language) => settings.appearance.language = language,
+            Self::Fonts(made) => settings.appearance.fonts = made,
+            Self::Language(language) => {
+                settings.appearance.language = language;
+                settings.appearance.translation = None;
+            }
+            Self::Translation(made) => settings.appearance.translation = Some(made),
             Self::Scale(scale) => settings.appearance.scale = scale,
             Self::Density(density) => settings.appearance.density = density,
             Self::Clock(clock) => settings.appearance.clock = clock,
@@ -234,6 +267,12 @@ impl Change {
             Self::Keys(act, chord) => act.choose(settings, chord),
             Self::Echo(on) => settings.voice.echo = on,
             Self::Noise(noise) => settings.voice.set_noise(noise),
+            Self::Model(made) => {
+                settings.voice.model = Some(made);
+                settings.voice.set_noise(Noise::Added);
+            }
+            Self::Effect(made) => settings.voice.effect = made,
+            Self::Sounds(made) => settings.voice.sounds = made,
             Self::EvenVoice(on) => settings.voice.level = on,
             Self::Bitrate(kilobits) => settings.voice.bitrate = kilobits,
             Self::AdaptVoice(on) => settings.voice.adapts = on,

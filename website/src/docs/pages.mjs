@@ -12,6 +12,7 @@
 
 const README = { en: 'README.md', ar: 'README.ar.md' };
 const GUIDE = { en: 'docs/guide.md', ar: 'docs/guide.ar.md' };
+const PLUGINS = { en: 'docs/plugins.md' };
 const ARCHITECTURE = { en: 'docs/architecture.md' };
 
 /** @param {Source} of @param {string[]} parts */
@@ -22,26 +23,26 @@ const whole = (en, slug) => ({ of: { en }, slug, isWhole: true });
 /** @type {Group[]} */
 export const groups = [
     {
-        label: 'Begin',
-        ar: 'البداية',
+        label: 'Get started',
+        ar: 'ابدأ من هنا',
         folder: 'begin',
         pages: [
             ...parts(README, 'Install', 'First steps'),
-            ...parts(GUIDE, 'Finding people', 'Virtual networks', 'When something does not work'),
+            ...parts(GUIDE, 'Finding people', 'Virtual networks', 'Troubleshooting'),
             ...parts(README, 'Questions'),
         ],
     },
     {
-        label: 'Talk and show',
-        ar: 'التحدث والعرض',
+        label: 'Calls and screens',
+        ar: 'المكالمات والشاشات',
         folder: 'guide',
-        pages: parts(GUIDE, 'The line', 'Talking', 'How the connection is doing', 'Showing something'),
+        pages: parts(GUIDE, 'The line', 'Voice calls', 'Connection quality', 'Sharing your screen'),
     },
     {
-        label: 'Write and send',
-        ar: 'الكتابة والإرسال',
+        label: 'Messages and files',
+        ar: 'الرسائل والملفات',
         folder: 'guide',
-        pages: parts(GUIDE, 'Writing', 'Sending files', 'Pictures'),
+        pages: parts(GUIDE, 'Writing messages', 'Sending files', 'Pictures'),
     },
     {
         label: 'Groups',
@@ -50,26 +51,33 @@ export const groups = [
         pages: parts(
             GUIDE,
             'Groups',
-            'Deciding together',
-            'When you were away',
-            'What nobody can change',
-            'When a clock is wrong',
+            'Roles and rights',
+            'Votes',
+            'Catching up',
+            'The message chain',
+            'Wrong clocks',
         ),
     },
     {
-        label: 'Your computer',
-        ar: 'حاسوبك',
+        label: 'Plugins',
+        ar: 'الإضافات',
+        folder: 'guide',
+        pages: parts(GUIDE, 'Plugins', 'Plugin safety', 'Scripts and other programs'),
+    },
+    {
+        label: 'On your computer',
+        ar: 'على جهازك',
         folder: 'guide',
         pages: parts(
             GUIDE,
-            'Without the window',
-            'Keys',
-            'Everything there is to know',
+            'Running in the background',
+            'Keyboard shortcuts',
+            'Technical details',
             'Settings',
             'Your data',
-            'On another computer',
-            'New versions',
-            'Removing LANlah',
+            'Moving to another computer',
+            'Updates',
+            'Uninstalling LANlah',
         ),
     },
     {
@@ -89,8 +97,30 @@ export const groups = [
         ],
     },
     {
-        label: 'For whoever builds on it',
-        ar: 'لمن يبني عليه',
+        label: 'Make a plugin',
+        ar: 'اصنع إضافة',
+        folder: 'make',
+        pages: parts(
+            PLUGINS,
+            'Your first plugin',
+            'The plugin.toml file',
+            'Actions and events',
+            'Panels and pages',
+            'Cards',
+            'Voice effects and noise removal',
+            'Filtering messages',
+            'Permissions',
+            'API reference',
+            'Themes, sounds and languages',
+            'Testing',
+            'Share it',
+            'Limits',
+            'API for other programs',
+        ),
+    },
+    {
+        label: 'For developers',
+        ar: 'للمطوّرين',
         folder: 'inside',
         pages: [
             ...parts(README, 'Build it yourself'),
@@ -113,3 +143,25 @@ export const groups = [
         ],
     },
 ];
+
+/**
+ * Pages that had another address before. Links to them still work.
+ * @type {Record<string, string>}
+ */
+export const moved = {
+    'begin/when-something-does-not-work': 'begin/troubleshooting',
+    'guide/talking': 'guide/voice-calls',
+    'guide/how-the-connection-is-doing': 'guide/connection-quality',
+    'guide/showing-something': 'guide/sharing-your-screen',
+    'guide/writing': 'guide/writing-messages',
+    'guide/deciding-together': 'guide/votes',
+    'guide/when-you-were-away': 'guide/catching-up',
+    'guide/what-nobody-can-change': 'guide/the-message-chain',
+    'guide/when-a-clock-is-wrong': 'guide/wrong-clocks',
+    'guide/without-the-window': 'guide/running-in-the-background',
+    'guide/keys': 'guide/keyboard-shortcuts',
+    'guide/everything-there-is-to-know': 'guide/technical-details',
+    'guide/on-another-computer': 'guide/moving-to-another-computer',
+    'guide/new-versions': 'guide/updates',
+    'guide/removing-lanlah': 'guide/uninstalling-lanlah',
+};

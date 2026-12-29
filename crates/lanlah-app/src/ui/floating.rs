@@ -4,7 +4,7 @@
 //! pressed, unrolls the block behind it like a blind and curls under it.
 
 use std::cell::RefCell;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::Hash;
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -160,9 +160,7 @@ impl<'a, Message> Floating<'a, Message> {
 
     /// Says what is shown, so that something else unrolls anew.
     pub(crate) fn key(mut self, identity: impl Hash) -> Self {
-        let mut hasher = DefaultHasher::new();
-        identity.hash(&mut hasher);
-        self.key = hasher.finish();
+        self.key = super::list::key_of(identity);
         self
     }
 

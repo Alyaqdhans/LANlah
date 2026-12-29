@@ -1,0 +1,12 @@
+[package]
+name = "lanlah-plugin"
+description = "Write plugins for LANlah in Rust"
+version.workspace = true
+edition.workspace = true
+# Whoever writes a plugin can use it for whatever they like.
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+wit-bindgen = "0.64.1"

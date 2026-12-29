@@ -1,0 +1,40 @@
+id = "dice"
+version = "1.0.1"
+interface = "0.8"
+name = { en = "Dice", ar = "نرد" }
+about = { en = "Roll dice that everyone can see. Others can join in with one press.", ar = "ارمِ النرد أمام الجميع، ويستطيع الآخرون أن يرموا معك بضغطة." }
+icon = "dices"
+author = "LANlah"
+license = "GPL-3.0-or-later"
+source = "https://github.com/Alyaqdhans/LANlah/tree/main/plugins/dice"
+
+[build]
+run = "cargo build --release --target wasm32-wasip2"
+code = "../target/wasm32-wasip2/release/dice.wasm"
+
+[needs]
+write = { en = "To show everyone what you rolled", ar = "ليرى الجميع نتيجتك" }
+
+[[command]]
+name = "roll"
+about = { en = "Rolls dice", ar = "يرمي النرد" }
+takes = { en = "2d6", ar = "2d6" }
+
+[[button]]
+name = "roll"
+label = { en = "Roll dice", ar = "رمي النرد" }
+at = "writing"
+icon = "dices"
+
+[[panel]]
+name = "cup"
+label = { en = "Dice", ar = "نرد" }
+icon = "dices"
+
+[[card]]
+name = "roll"
+label = { en = "A roll", ar = "رمية" }
+
+[[picture]]
+file = "pictures/roll.png"
+about = { en = "A roll that others have joined", ar = "رمية شارك فيها آخرون" }

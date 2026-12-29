@@ -1,0 +1,13 @@
+---
+import Plugin from '../../../components/Plugin.astro';
+import { plugins, type Plugin as One } from '../../../plugins/list';
+
+export const getStaticPaths = () =>
+    plugins.map((plugin) => ({ params: { id: plugin.id }, props: { plugin } }));
+
+interface Props {
+    plugin: One;
+}
+---
+
+<Plugin language="ar" plugin={Astro.props.plugin} />

@@ -10,7 +10,6 @@ use lanlah_engine::{Event, Notice, Person, clean_name};
 use super::{App, Message, Tone};
 use crate::transcript::Transcript;
 use crate::ui::i18n::Phrase;
-use crate::ui::theme::Colors;
 
 impl App {
     /// Writes a conversation into a file. Without a place, the user is asked for one.
@@ -41,10 +40,11 @@ impl App {
             conversation,
             name,
             members: chat.info.members.clone(),
+            charter: chat.info.kind.charter().cloned(),
             names,
             lang: self.ui.lang,
             clock: look.clock,
-            colors: [false, true].map(|dark| Colors::new(dark, look.sheet, look.wire)),
+            colors: [false, true].map(|dark| self.worn.colors(dark, look)),
         };
         let work = tokio::task::spawn_blocking(move || {
             let written = transcript.write(&place);
@@ -62,7 +62,10 @@ impl App {
         };
         let failure = self.ui.say(Phrase::NotWritten).to_owned();
         Task::perform(written, move |place| match place {
-            Some(place) => Message::Engine(vec![Event::Notice(Notice::FileSaved(place))]),
+            Some(place) => {
+                let saved = Event::Notice(Notice::FileSaved(place));
+                Message::Engine(vec![saved], Vec::new())
+            }
             None => Message::Say(Tone::Bad, failure.clone()),
         })
     }

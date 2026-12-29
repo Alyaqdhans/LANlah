@@ -1,7 +1,8 @@
 name: Website
 
 # Every change builds the site and follows its links. What is in `main` is published. The files of
-# a release are on the site as well, so it is built once more after each of them.
+# a release are on the site as well, so it is built once more after each of them. And plugins come
+# from a list of their own, so somebody looks a few times a day whether that has changed.
 on:
   push:
     branches: [main]
@@ -17,6 +18,8 @@ on:
   workflow_run:
     workflows: [Release]
     types: [completed]
+  schedule:
+    - cron: "47 */3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -27,12 +30,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plugins:
+    name: Look for new plugins
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.look.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        run: node website/scripts/changed.mjs | tee --append "$GITHUB_OUTPUT"
+
   build:
     name: Build and check
+    needs: plugins
     # The packages are also built without a release, to try them.
     if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+      !cancelled() &&
+      (github.event_name != 'schedule' || needs.plugins.outputs.changed == 'true') &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -62,7 +82,9 @@ jobs:
   publish:
     name: Publish
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -47,6 +47,19 @@ const G4: f32 = 392.0;
 const A4: f32 = 440.0;
 
 impl Sound {
+    /// All of them, and what they are called in the files of others.
+    pub const ALL: [(Self, &'static str); 9] = [
+        (Self::Join, "join"),
+        (Self::Leave, "leave"),
+        (Self::Mute, "mute"),
+        (Self::Unmute, "unmute"),
+        (Self::Deafen, "deafen"),
+        (Self::Undeafen, "undeafen"),
+        (Self::Ring, "ring"),
+        (Self::Wait, "wait"),
+        (Self::End, "end"),
+    ];
+
     /// The tones, and the seconds until everything starts again.
     const fn score(self) -> (&'static [Tone], Option<f32>) {
         match self {
@@ -91,19 +104,23 @@ impl Sound {
                 }
             }
         }
-        // As loud as a quiet voice, and without a click at the end.
-        let peak = samples.iter().fold(0.001_f32, |peak, s| peak.max(s.abs()));
-        let last = samples.len() - BLOCK;
-        for (position, sample) in samples.iter_mut().enumerate() {
-            let fade = 1.0 - position.saturating_sub(last) as f32 / BLOCK as f32;
-            *sample *= 0.22 / peak * fade;
-        }
+        settle(&mut samples);
         samples
     }
 
     /// Whether the sound goes on until it is stopped.
     pub(crate) const fn goes_on(self) -> bool {
         self.score().1.is_some()
+    }
+}
+
+/// Makes a sound as loud as a quiet voice, and lets it end without a click.
+pub(crate) fn settle(samples: &mut [f32]) {
+    let peak = samples.iter().fold(0.001_f32, |peak, s| peak.max(s.abs()));
+    let last = samples.len().saturating_sub(BLOCK);
+    for (position, sample) in samples.iter_mut().enumerate() {
+        let fade = 1.0 - position.saturating_sub(last) as f32 / BLOCK as f32;
+        *sample *= 0.22 / peak * fade;
     }
 }
 
@@ -174,21 +191,9 @@ impl Strand {
 mod tests {
     use super::*;
 
-    const ALL: [Sound; 9] = [
-        Sound::Join,
-        Sound::Leave,
-        Sound::Mute,
-        Sound::Unmute,
-        Sound::Deafen,
-        Sound::Undeafen,
-        Sound::Ring,
-        Sound::Wait,
-        Sound::End,
-    ];
-
     #[test]
     fn sounds_are_neither_loud_nor_empty() {
-        for sound in ALL {
+        for (sound, _) in Sound::ALL {
             let samples = sound.render();
             let peak = samples.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
             assert!((0.15..=0.23).contains(&peak), "{sound:?}: {peak}");

@@ -9,23 +9,26 @@ use std::sync::OnceLock;
 
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, Stack, container};
-use iced::{Bottom, Fill};
-use lanlah_engine::settings::{Clock, Density, Language, Sheet, Theme, Wire};
+use iced::{Bottom, Fill, Size};
+use lanlah_engine::settings::{Clock, Density, Language, Made, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
 use super::{
     HEAD, INDENT, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
-    network_label, showing, sound,
+    network_label, plugins, showing, sound,
 };
+use crate::app::looks::Offered;
 use crate::app::news::Answer;
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message, moving};
 use crate::releases;
 use crate::render::{self, Gpu, GpuKind};
 use crate::ui::block::HEIGHT;
+use crate::ui::choices::Choices;
 use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word};
 use crate::ui::field::{Draft, Enter};
 use crate::ui::floating::{Floating, Place};
+use crate::ui::flow::Flow;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
@@ -147,6 +150,7 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Network => network(app, form),
         Page::Storage => keeping::page(app),
         Page::Desktop => desktop::desktop(app),
+        Page::Plugins => plugins::page(app),
         Page::About => about(app),
     };
     let sections = Column::with_children(sections).max_width(720.0);
@@ -236,7 +240,18 @@ pub(super) fn setting<'a>(
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
-    let texts = texts(ui, ui.say(title), hint.map(|hint| ui.say(hint)));
+    beside(app, ui.say(title), hint.map(|hint| ui.say(hint)), control)
+}
+
+/// The same for texts that are not among ours.
+fn beside<'a>(
+    app: &App,
+    title: &str,
+    hint: Option<&str>,
+    control: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let texts = texts(ui, title, hint);
     if is_narrow(app) {
         let content = Column::new()
             .push(texts)
@@ -246,6 +261,54 @@ pub(super) fn setting<'a>(
         return spaced(content);
     }
     spaced(ui.row([texts, control.into()]).spacing(24.0))
+}
+
+/// One of several things. A few of them stand next to the title, and more of them below it, on as
+/// many lines as they need.
+pub(super) fn choice<'a>(
+    app: &App,
+    title: Phrase,
+    hint: Option<Phrase>,
+    choices: impl IntoIterator<Item = (String, bool, Message)>,
+) -> Element<'a, Message> {
+    /// Letters that fit next to a title.
+    const FEW: usize = 36;
+
+    let ui = &app.ui;
+    let choices: Vec<_> = choices.into_iter().collect();
+    let letters = choices.iter().map(|(label, ..)| label.chars().count());
+    if letters.sum::<usize>() <= FEW && !is_narrow(app) {
+        return setting(app, title, hint, segmented(ui, choices));
+    }
+    let content = Column::new()
+        .push(texts(ui, ui.say(title), hint.map(|hint| ui.say(hint))))
+        .push(many(ui, choices))
+        .spacing(2.0)
+        .align_x(ui.start());
+    spaced(content)
+}
+
+/// Choices on as many lines as they need.
+pub(super) fn many<'a>(
+    ui: &Ui,
+    choices: impl IntoIterator<Item = (String, bool, Message)>,
+) -> Element<'a, Message> {
+    let mut chosen = None;
+    let words = choices.into_iter().enumerate();
+    let words = words.map(|(number, (label, is_chosen, message))| {
+        if is_chosen {
+            chosen = Some(number);
+        }
+        Tile::new(Line::new(label).font(MEDIUM), Look::word(&ui.colors))
+            .height(36.0)
+            .centered()
+            .selected(is_chosen)
+            .on_press(message)
+            .into()
+    });
+    let words = words.collect();
+    let words = Flow::new(ui, words, Size::new(24.0, 2.0));
+    Choices::new(words, chosen, ui.colors.line).into()
 }
 
 pub(super) fn change(change: Change) -> Message {
@@ -365,6 +428,7 @@ fn appearance(app: &App) -> Sections<'_> {
             change(Change::Theme(theme)),
         )
     });
+    let others = app.offered_languages();
     // A language is always written in itself, so that everybody finds theirs.
     let languages = [
         (ui.say(Phrase::LanguageSystem), Language::System),
@@ -401,16 +465,26 @@ fn appearance(app: &App) -> Sections<'_> {
         )
     });
 
-    vec![
-        setting(app, Phrase::Language, None, segmented(ui, languages)),
-        setting(app, Phrase::Theme, None, segmented(ui, themes)),
-        setting(app, Phrase::SheetColor, None, sheets(app)),
-        setting(
+    let languages = languages.map(|(label, is_chosen, message)| {
+        let is_chosen = is_chosen && !others.iter().any(|(_, _, is_worn)| *is_worn);
+        (label.to_owned(), is_chosen, message)
+    });
+    let others = others
+        .into_iter()
+        .map(|(made, label, is_worn)| (label, is_worn, change(Change::Translation(made))));
+    let mut sections = vec![
+        choice(
             app,
-            Phrase::WireColor,
-            Some(wire_name(look.wire)),
-            wires(app),
+            Phrase::Language,
+            None,
+            languages.into_iter().chain(others),
         ),
+        setting(app, Phrase::Theme, None, segmented(ui, themes)),
+        choice(app, Phrase::SheetColor, None, sheets(app)),
+        wires(app),
+    ];
+    sections.extend(fonts(app));
+    sections.extend([
         Space::new().height(18.0).into(),
         setting(app, Phrase::Size, Some(Phrase::SizeHint), stepper(app)),
         setting(app, Phrase::Density, None, segmented(ui, densities)),
@@ -436,36 +510,84 @@ fn appearance(app: &App) -> Sections<'_> {
             look.details,
             Change::Everything,
         ),
-    ]
+    ]);
+    sections
 }
 
-const fn wire_name(wire: Wire) -> Phrase {
-    match wire {
+/// What a colour of the line is called.
+fn wire_name(app: &App, wire: Wire) -> String {
+    let phrase = match wire {
+        Wire::Added => {
+            // It has the name of the colours that it belongs to.
+            let mut colours = app.offered_colours().into_iter();
+            let worn = colours.find(|(_, _, is_worn)| *is_worn);
+            return worn.map_or_else(String::new, |(_, label, _)| label);
+        }
         Wire::Copper => Phrase::WireCopper,
         Wire::Silver => Phrase::WireSilver,
         Wire::Brass => Phrase::WireBrass,
         Wire::Cobalt => Phrase::WireCobalt,
         Wire::Jade => Phrase::WireJade,
         Wire::Rose => Phrase::WireRose,
-    }
+    };
+    app.ui.say(phrase).to_owned()
 }
 
 /// A piece of every colour the line can have.
 fn wires(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
-    let pieces = Wire::ALL.map(|wire| {
-        let is_chosen = app.settings.appearance.wire == wire;
-        let piece = Sample::new(ui.colors.wire(wire), is_chosen);
+    let added = app.worn.line(ui.colors.is_dark());
+    // Without the colours that it belongs to, the line is the usual one.
+    let chosen = match app.settings.appearance.wire {
+        Wire::Added if added.is_none() => Wire::default(),
+        chosen => chosen,
+    };
+    let own = Wire::ALL.map(|wire| (wire, ui.colors.wire(wire)));
+    let all = added
+        .map(|color| (Wire::Added, color))
+        .into_iter()
+        .chain(own);
+    let pieces = all.map(|(wire, color)| {
+        let piece = Sample::new(color, wire == chosen);
         let tile = Tile::new(piece, Look::default()).on_press(change(Change::Wire(wire)));
         // Below them there is nothing that could be covered.
-        tip(ui, tile, ui.say(wire_name(wire)), Side::Bottom)
+        tip(ui, tile, wire_name(app, wire), Side::Bottom)
     });
-    ui.row(pieces).spacing(10.0).into()
+    let pieces = ui.row(pieces).spacing(10.0);
+    let name = wire_name(app, chosen);
+    beside(app, ui.say(Phrase::WireColor), Some(&name), pieces)
+}
+
+/// Fonts that plugins offer, or ours. Without any, there is nothing to choose.
+fn fonts(app: &App) -> Option<Element<'_, Message>> {
+    let offered = app.offered_fonts();
+    if offered.is_empty() {
+        return None;
+    }
+    let choices = with_ours(app, offered, Change::Fonts);
+    Some(choice(app, Phrase::Fonts, None, choices))
+}
+
+/// Everything of a kind that plugins offer, behind what LANlah brings along.
+pub(super) fn with_ours(
+    app: &App,
+    offered: Vec<Offered>,
+    choose: fn(Option<Made>) -> Change,
+) -> impl Iterator<Item = (String, bool, Message)> {
+    let is_worn = offered.iter().any(|(_, _, is_worn)| *is_worn);
+    let usual = app.ui.say(Phrase::AsUsual).to_owned();
+    let ours = (usual, !is_worn, change(choose(None)));
+    let offered = offered
+        .into_iter()
+        .map(move |(made, label, is_worn)| (label, is_worn, change(choose(Some(made)))));
+    std::iter::once(ours).chain(offered)
 }
 
 /// The sheets are too much alike for samples, so they are chosen by name.
-fn sheets(app: &App) -> Element<'_, Message> {
+fn sheets(app: &App) -> impl Iterator<Item = (String, bool, Message)> {
     let ui = &app.ui;
+    let offered = app.offered_colours();
+    let is_added = offered.iter().any(|(_, _, is_worn)| *is_worn);
     let names = Sheet::ALL.map(|sheet| {
         let name = match sheet {
             Sheet::Verdigris => Phrase::SheetVerdigris,
@@ -473,10 +595,17 @@ fn sheets(app: &App) -> Element<'_, Message> {
             Sheet::Umber => Phrase::SheetUmber,
             Sheet::Graphite => Phrase::SheetGraphite,
         };
-        let is_chosen = app.settings.appearance.sheet == sheet;
-        (ui.say(name), is_chosen, change(Change::Sheet(sheet)))
+        let is_chosen = app.settings.appearance.sheet == sheet && !is_added;
+        (
+            ui.say(name).to_owned(),
+            is_chosen,
+            change(Change::Sheet(sheet)),
+        )
     });
-    segmented(ui, names)
+    let offered = offered
+        .into_iter()
+        .map(|(made, label, is_worn)| (label, is_worn, change(Change::Colours(made))));
+    names.into_iter().chain(offered)
 }
 
 /// Makes everything larger or smaller.

@@ -1,20 +1,33 @@
 //! What an interface can ask for.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use lanlah_audio::{Crate, Recording, Sound};
 use lanlah_files::PartSet;
 use lanlah_pictures::Raw;
 use lanlah_seal::Password;
 use lanlah_store::{Interest, Keep, PeerPreferences};
+use lanlah_wire::card::Card;
 use lanlah_wire::control::Presence;
 use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Rule, Timestamp};
+use lanlah_wire::order::{GroupKind, Order, Rights, Until};
 
 use crate::settings::Settings;
 use crate::{Size, Target};
+
+/// The list of plugins, as people pass it on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packed {
+    /// When it was made, in milliseconds since 1970.
+    pub made: u64,
+    /// All of it, with its signature.
+    pub content: Arc<[u8]>,
+}
 
 /// Which part of a conversation to load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +76,8 @@ pub enum Command {
         emblem: String,
         /// Everybody besides the user.
         members: Vec<PeerId>,
+        /// What everybody may do in it at first.
+        kind: GroupKind,
     },
     /// Change how a group looks.
     ChangeGroup {
@@ -87,6 +102,24 @@ pub enum Command {
         reply_to: Option<OpId>,
         /// Files that were [attached](Self::Attach) and are ready.
         files: Vec<u64>,
+    },
+    /// Send a message that a plugin draws. Whoever does not have it sees the text.
+    Deal {
+        /// Where.
+        conversation: ConversationId,
+        /// What stands there instead.
+        text: String,
+        /// What the plugin draws.
+        card: Card,
+    },
+    /// Do something with a card.
+    Move {
+        /// Where it is.
+        conversation: ConversationId,
+        /// The message with the card.
+        message: OpId,
+        /// What is done, as its plugin writes it.
+        data: Vec<u8>,
     },
     /// Get a file or folder ready to be sent.
     Attach {
@@ -193,6 +226,25 @@ pub enum Command {
     /// Decide how long messages of a conversation are kept on this device, or leave that to
     /// the settings and the group.
     SetKeep(ConversationId, Option<Keep>),
+    /// Decide something about the people in a group: all of it or nothing.
+    Order(ConversationId, Vec<Order>),
+    /// Let the group vote on something about its people.
+    Suggest(ConversationId, Vec<Order>),
+    /// Remove somebody from a group, and make sure that nobody adds them again. Without a word
+    /// about how long, they can come back.
+    KeepOut {
+        /// The group.
+        conversation: ConversationId,
+        /// Who it is.
+        peer: PeerId,
+        /// For how long.
+        until: Option<Until>,
+    },
+    /// Raise a hand, because the user would like to do something that they may not do, or put it
+    /// down again if there is nothing.
+    RaiseHand(ConversationId, Rights),
+    /// Say to somebody who raises a hand that this is not the time for it.
+    LowerHand(ConversationId, PeerId),
     /// Propose a rule to a group.
     Propose(ConversationId, Rule),
     /// Vote on a proposal.
@@ -232,6 +284,14 @@ pub enum Command {
     PressToTalk(bool),
     /// Start or stop hearing oneself, to try the microphone.
     TryMicrophone(bool),
+    /// Let these work on the own voice, instead of whatever does so at the moment.
+    Fit(Crate),
+    /// Play these instead of the usual sounds. Without any, all of them are the usual ones.
+    Dub(HashMap<Sound, Recording>),
+    /// Let the user hear one of the sounds.
+    Chime(Sound),
+    /// Pass this list of plugins on to people nearby who would like to have it.
+    Catalogue(Option<Packed>),
     /// Look for microphones and speakers.
     ListDevices,
     /// Show something to everybody in the voice of the user, instead of whatever

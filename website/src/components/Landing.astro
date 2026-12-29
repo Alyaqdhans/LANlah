@@ -3,21 +3,19 @@
 import { getEntry, render } from 'astro:content';
 import Compare from './Compare.astro';
 import Downloads from './Downloads.astro';
-import Frame from './Frame.astro';
+import Ending from './Ending.astro';
 import Icon from './Icon.astro';
-import Links from './Links.astro';
 import Logo from './Logo.astro';
 import Scene from './Scene.astro';
+import Sheet from './Sheet.astro';
+import Shelf from './Shelf.astro';
 import Show from './Show.astro';
 import Strings from './Strings.astro';
-import ThemeScript from './ThemeScript.astro';
 import { release } from '../landing/release';
 import { texts, type Part } from '../landing/texts';
-import { POLICY } from '../policy.mjs';
-import { address, GITHUB, languages, words, type Language } from '../words';
-import '../styles/base.css';
-import '../styles/frame.css';
-import '../styles/landing.css';
+import { plugins } from '../plugins/list';
+import { address, type Language } from '../words';
+import '../styles/plugins.css';
 
 interface Props {
     language: Language;
@@ -25,7 +23,6 @@ interface Props {
 
 const { language } = Astro.props;
 const t = texts[language];
-const { dir } = languages[language];
 const order = Object.keys(t.parts) as Part[];
 
 /** A part of the documentation, for what is said there already. */
@@ -50,293 +47,261 @@ const DELAYS: [number, number][] = [
     [26, 221],
     [34, 106],
 ];
-const here = new URL(address(language), Astro.site);
-const card = new URL(address('en', `card-${language}.png`), Astro.site);
 const setup = release?.files.find((file) => file.kind === 'setup');
 ---
 
-<!doctype html>
-<html lang={language} dir={dir}>
-    <head>
-        <meta charset="utf-8" />
-        <meta http-equiv="Content-Security-Policy" content={POLICY} />
-        <meta
-            name="viewport"
-            content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
-        />
-        <title>{t.title}</title>
-        <meta name="description" content={t.description} />
-        <link rel="canonical" href={here} />
-        {Object.keys(languages).map((other) => (
-            <link rel="alternate" hreflang={other} href={new URL(address(other as Language), Astro.site)} />
-        ))}
-        <link rel="icon" href={address('en', 'icon.svg')} type="image/svg+xml" />
-        <meta property="og:type" content="website" />
-        <meta property="og:title" content={t.title} />
-        <meta property="og:description" content={t.description} />
-        <meta property="og:url" content={here} />
-        <meta property="og:image" content={card} />
-        <meta property="og:locale" content={language} />
-        <meta name="twitter:card" content="summary_large_image" />
-        <ThemeScript />
-    </head>
-    <body>
-        <a class="skip" href="#content">
-            {words[language].skip}
-        </a>
-        <Frame language={language} label={t.list} home="#top">
-            <Fragment slot="list">
-                <ul class="parts">
-                    <li>
-                        <a class="brand" href="#top" aria-current="true">
-                            <Logo />
-                            <span class="name">LANlah</span>
-                        </a>
-                    </li>
-                    {order.map((part) => (
-                        <li>
-                            <a href={`#${part}`}>
-                                <span class="name">{t.parts[part].name}</span>
-                                <span class="hint">{t.parts[part].hint}</span>
-                            </a>
-                        </li>
+<Sheet language={language} title={t.title} description={t.description} list={t.list} home="#top">
+    <Fragment slot="list">
+        <ul class="parts">
+            <li>
+                <a class="brand" href="#top" aria-current="true">
+                    <Logo />
+                    <span class="name">LANlah</span>
+                </a>
+            </li>
+            {order.map((part) => (
+                <li>
+                    <a href={`#${part}`}>
+                        <span class="name">{t.parts[part].name}</span>
+                        <span class="hint">{t.parts[part].hint}</span>
+                    </a>
+                </li>
+            ))}
+        </ul>
+    </Fragment>
+
+    <main id="content">
+        <section id="top" class="first">
+            <div>
+                <h1>{t.headline}</h1>
+                <p class="lead">{t.lead}</p>
+                <ul class="facts">
+                    {t.facts.map((fact) => (
+                        <li>{fact}</li>
                     ))}
                 </ul>
-            </Fragment>
+            </div>
+            <Scene language={language} {...t.scene} />
+            <Show name="chat" language={language} alt={t.pictures.chat} isFirst />
+        </section>
 
-            <Links language={language} />
-            <main id="content">
-                <section id="top" class="first">
+        <section id="talk">
+            <h2>{t.parts.talk.headline}</h2>
+            <div class="text">
+                {t.parts.talk.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <Strings people={t.strings.people} hint={t.strings.hint} />
+            <dl class="figures">
+                {t.voice.map(({ value, unit, text }) => (
                     <div>
-                        <h1>{t.headline}</h1>
-                        <p class="lead">{t.lead}</p>
-                        <ul class="facts">
-                            {t.facts.map((fact) => (
-                                <li>{fact}</li>
-                            ))}
-                        </ul>
+                        <dt>{text}</dt>
+                        <dd>
+                            <strong>{value}</strong> {unit}
+                        </dd>
                     </div>
-                    <Scene language={language} {...t.scene} />
-                    <Show name="chat" language={language} alt={t.pictures.chat} isFirst />
-                </section>
+                ))}
+            </dl>
+        </section>
 
-                <section id="talk">
-                    <h2>{t.parts.talk.headline}</h2>
-                    <div class="text">
-                        {t.parts.talk.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <Strings people={t.strings.people} hint={t.strings.hint} />
-                    <dl class="figures">
-                        {t.voice.map(({ value, unit, text }) => (
-                            <div>
-                                <dt>{text}</dt>
-                                <dd>
-                                    <strong>{value}</strong> {unit}
-                                </dd>
-                            </div>
-                        ))}
-                    </dl>
-                </section>
-
-                <section id="show">
-                    <h2>{t.parts.show.headline}</h2>
-                    <div class="text">
-                        {t.parts.show.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <Show name="show" language={language} alt={t.pictures.show}>
-                        <figcaption>{t.captions.show}</figcaption>
-                    </Show>
-                    <div class="measured">
-                        <Compare
-                            title={t.viewers.title}
-                            unit={t.viewers.unit}
-                            ways={[t.viewers.helped, t.viewers.alone]}
-                            rows={VIEWERS.map(([count, helped, alone]) => ({
-                                name: t.viewers.row(count),
-                                values: [helped, alone],
-                            }))}
-                        />
-                        <p class="note">
-                            {t.viewers.note}{' '}
-                            <a
-                                href={address(
-                                    language,
-                                    'inside/showing-something/#when-one-line-is-not-enough',
-                                )}
-                            >
-                                {t.viewers.more}
-                            </a>
-                        </p>
-                    </div>
-                </section>
-
-                <section id="write">
-                    <h2>{t.parts.write.headline}</h2>
-                    <div class="text">
-                        {t.parts.write.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <Show name="writing" language={language} alt={t.pictures.writing} />
-                </section>
-
-                <section id="send">
-                    <h2>{t.parts.send.headline}</h2>
-                    <div class="text">
-                        {t.parts.send.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <Show name="file-details" language={language} alt={t.pictures['file-details']}>
-                        <figcaption>{t.captions['file-details']}</figcaption>
-                    </Show>
-                </section>
-
-                <section id="decide">
-                    <h2>{t.parts.decide.headline}</h2>
-                    <div class="text">
-                        {t.parts.decide.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <Show name="chain" language={language} alt={t.pictures.chain}>
-                        <figcaption>{t.captions.chain}</figcaption>
-                    </Show>
-                </section>
-
-                <section id="numbers">
-                    <h2>{t.parts.numbers.headline}</h2>
-                    <div class="text">
-                        {t.parts.numbers.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <div class="measured">
-                        <Compare
-                            title={t.delay.title}
-                            unit={t.delay.unit}
-                            ways={[t.delay.ours, t.delay.usual]}
-                            rows={DELAYS.map((values, index) => ({
-                                name: t.delay.rows[index] ?? '',
-                                values,
-                            }))}
-                        />
-                        <p class="note">
-                            {t.delay.note}{' '}
-                            <a href={address(language, 'inside/in-numbers/')}>{t.delay.more}</a>
-                        </p>
-                    </div>
-                    <dl class="figures">
-                        {t.costs.map(({ value, unit, text }) => (
-                            <div>
-                                <dt>{text}</dt>
-                                <dd>
-                                    <strong>{value}</strong> {unit}
-                                </dd>
-                            </div>
-                        ))}
-                    </dl>
-                </section>
-
-                <section id="between">
-                    <h2>{t.parts.between.headline}</h2>
-                    <div class="text">
-                        {t.parts.between.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <dl class="none">
-                        {t.none.map(({ what, value, text }) => (
-                            <div>
-                                <dt>{what}</dt>
-                                <dd>
-                                    <strong>{value}</strong>
-                                    <span>{text}</span>
-                                </dd>
-                            </div>
-                        ))}
-                    </dl>
-                    <details class="others">
-                        <summary>{t.compare}</summary>
-                        <div class="borrowed">
-                            <Others />
-                        </div>
-                    </details>
-                </section>
-
-                <section id="get">
-                    <h2>{t.parts.get.headline}</h2>
-                    <div class="text">
-                        {t.parts.get.text.map((line) => (
-                            <p>{line}</p>
-                        ))}
-                    </div>
-                    <Downloads language={language} />
-                </section>
-
-                <section id="questions">
-                    <h2>{t.parts.questions.headline}</h2>
-                    <div class="borrowed asked">
-                        <Questions />
-                    </div>
-                    <p class="more">
-                        <a href={address(language, 'guide/the-line/')}>{t.everything}</a>
-                    </p>
-                </section>
-            </main>
-            <footer>
-                <p>
-                    {t.license} <a href={GITHUB}>{words[language].source}</a>
+        <section id="show">
+            <h2>{t.parts.show.headline}</h2>
+            <div class="text">
+                {t.parts.show.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <Show name="show" language={language} alt={t.pictures.show}>
+                <figcaption>{t.captions.show}</figcaption>
+            </Show>
+            <div class="measured">
+                <Compare
+                    title={t.viewers.title}
+                    unit={t.viewers.unit}
+                    ways={[t.viewers.helped, t.viewers.alone]}
+                    rows={VIEWERS.map(([count, helped, alone]) => ({
+                        name: t.viewers.row(count),
+                        values: [helped, alone],
+                    }))}
+                />
+                <p class="note">
+                    {t.viewers.note}{' '}
+                    <a href={address(language, 'inside/showing-something/#when-one-line-is-not-enough')}>
+                        {t.viewers.more}
+                    </a>
                 </p>
-                <p>{t.end}</p>
-            </footer>
+            </div>
+        </section>
 
-            <Fragment slot="foot">
-                <div class="hope">
-                    <p>
-                        {release ? (
-                            <>
-                                <bdi>{release.version}</bdi> · <bdi data-size>{setup?.size}</bdi> · {t.hope}
-                            </>
-                        ) : (
-                            t.hope
-                        )}
-                    </p>
-                    <p data-coming role="status">
-                        <span hidden>
-                            {t.coming} <a href={address(language, 'begin/install/')}>{t.download.how}</a>
-                        </span>
-                    </p>
+        <section id="write">
+            <h2>{t.parts.write.headline}</h2>
+            <div class="text">
+                {t.parts.write.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <Show name="writing" language={language} alt={t.pictures.writing} />
+        </section>
+
+        <section id="send">
+            <h2>{t.parts.send.headline}</h2>
+            <div class="text">
+                {t.parts.send.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <Show name="file-details" language={language} alt={t.pictures['file-details']}>
+                <figcaption>{t.captions['file-details']}</figcaption>
+            </Show>
+        </section>
+
+        <section id="decide">
+            <h2>{t.parts.decide.headline}</h2>
+            <div class="text">
+                {t.parts.decide.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <Show name="chain" language={language} alt={t.pictures.chain}>
+                <figcaption>{t.captions.chain}</figcaption>
+            </Show>
+        </section>
+
+        <section id="change">
+            <h2>{t.parts.change.headline}</h2>
+            <div class="text">
+                {t.parts.change.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <Shelf language={language} plugins={plugins.slice(0, 4)} />
+            <p class="more">
+                <a href={address(language, 'plugins/')}>{t.plugins}</a>
+            </p>
+        </section>
+
+        <section id="numbers">
+            <h2>{t.parts.numbers.headline}</h2>
+            <div class="text">
+                {t.parts.numbers.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <div class="measured">
+                <Compare
+                    title={t.delay.title}
+                    unit={t.delay.unit}
+                    ways={[t.delay.ours, t.delay.usual]}
+                    rows={DELAYS.map((values, index) => ({
+                        name: t.delay.rows[index] ?? '',
+                        values,
+                    }))}
+                />
+                <p class="note">
+                    {t.delay.note} <a href={address(language, 'inside/in-numbers/')}>{t.delay.more}</a>
+                </p>
+            </div>
+            <dl class="figures">
+                {t.costs.map(({ value, unit, text }) => (
+                    <div>
+                        <dt>{text}</dt>
+                        <dd>
+                            <strong>{value}</strong> {unit}
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+        </section>
+
+        <section id="between">
+            <h2>{t.parts.between.headline}</h2>
+            <div class="text">
+                {t.parts.between.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <dl class="none">
+                {t.none.map(({ what, value, text }) => (
+                    <div>
+                        <dt>{what}</dt>
+                        <dd>
+                            <strong>{value}</strong>
+                            <span>{text}</span>
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+            <details class="others">
+                <summary>{t.compare}</summary>
+                <div class="borrowed">
+                    <Others />
                 </div>
-                <a
-                    class="block"
-                    href="#get"
-                    data-get
-                    data-windows={setup?.link}
-                    data-macos={release?.files.find((file) => file.kind === 'dmg')?.link}
-                    data-linux="#get"
-                    data-names={JSON.stringify(t.download.button)}
-                    data-sizes={JSON.stringify(
-                        Object.fromEntries(
-                            ['setup', 'dmg', 'appimage'].flatMap((kind) => {
-                                const file = release?.files.find((one) => one.kind === kind);
-                                return file ? [[file.system, file.size]] : [];
-                            }),
-                        ),
-                    )}
-                >
-                    <span data-name>{t.download.button.other}</span>
-                    <Icon name="down" />
-                </a>
-            </Fragment>
-        </Frame>
-        <script>
-            import '../scripts/parts';
-            import '../scripts/get';
-        </script>
-    </body>
-</html>
+            </details>
+        </section>
+
+        <section id="get">
+            <h2>{t.parts.get.headline}</h2>
+            <div class="text">
+                {t.parts.get.text.map((line) => (
+                    <p>{line}</p>
+                ))}
+            </div>
+            <Downloads language={language} />
+        </section>
+
+        <section id="questions">
+            <h2>{t.parts.questions.headline}</h2>
+            <div class="borrowed asked">
+                <Questions />
+            </div>
+            <p class="more">
+                <a href={address(language, 'guide/the-line/')}>{t.everything}</a>
+            </p>
+        </section>
+    </main>
+    <Ending language={language} />
+
+    <Fragment slot="foot">
+        <div class="hope">
+            <p>
+                {release ? (
+                    <>
+                        <bdi>{release.version}</bdi> · <bdi data-size>{setup?.size}</bdi> · {t.hope}
+                    </>
+                ) : (
+                    t.hope
+                )}
+            </p>
+            <p data-coming role="status">
+                <span hidden>
+                    {t.coming} <a href={address(language, 'begin/install/')}>{t.download.how}</a>
+                </span>
+            </p>
+        </div>
+        <a
+            class="block"
+            href="#get"
+            data-get
+            data-windows={setup?.link}
+            data-macos={release?.files.find((file) => file.kind === 'dmg')?.link}
+            data-linux="#get"
+            data-names={JSON.stringify(t.download.button)}
+            data-sizes={JSON.stringify(
+                Object.fromEntries(
+                    ['setup', 'dmg', 'appimage'].flatMap((kind) => {
+                        const file = release?.files.find((one) => one.kind === kind);
+                        return file ? [[file.system, file.size]] : [];
+                    }),
+                ),
+            )}
+        >
+            <span data-name>{t.download.button.other}</span>
+            <Icon name="down" />
+        </a>
+    </Fragment>
+</Sheet>
+<script>
+    import '../scripts/parts';
+    import '../scripts/get';
+</script>

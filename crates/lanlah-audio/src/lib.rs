@@ -16,7 +16,9 @@ mod devices;
 mod encoder;
 mod gate;
 mod limiter;
+mod machine;
 mod meter;
+mod recording;
 mod resample;
 mod rests;
 mod sounds;
@@ -32,7 +34,9 @@ pub use desk::Settings;
 pub use devices::{Device, Devices, Ear, Hardware, Side, Trouble, Voice};
 pub use encoder::Packet;
 pub use gate::Activation;
+pub use machine::{Crate, Machine, Machines};
 pub use meter::Level;
+pub use recording::{Recording, RecordingError};
 pub use sounds::Sound;
 pub use soundtrack::Soundtrack;
 pub use speaker::{Reception, Track, Who};
@@ -42,11 +46,13 @@ pub use tap::Origin;
 pub use weight::{Shape, Weight, Weights};
 
 /// Samples per second, everywhere except in the devices.
-const RATE: u32 = 48_000;
+pub const RATE: u32 = 48_000;
 /// Samples in ten milliseconds.
-const BLOCK: usize = 480;
+pub const BLOCK: usize = 480;
 
 /// Ten milliseconds for the speakers, left and right.
 type Mix = [[f32; 2]; BLOCK];
 /// Ten milliseconds in which nothing is heard.
 const SILENCE: Mix = [[0.0; 2]; BLOCK];
+/// Ten milliseconds in which nobody says anything.
+const SILENCE_BLOCK: [f32; BLOCK] = [0.0; BLOCK];

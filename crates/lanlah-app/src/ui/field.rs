@@ -73,8 +73,8 @@ struct Inner {
     blank: f32,
     /// With which colours and in which size the text was painted, unless it has changed.
     painted: Option<(Colors, f32)>,
-    /// Whether all fonts were there when the text was shaped.
-    is_complete: bool,
+    /// Which fonts there were when the text was shaped.
+    edition: u32,
 }
 
 impl Default for Draft {
@@ -116,7 +116,7 @@ impl Draft {
             goal: None,
             blank: 0.0,
             painted: None,
-            is_complete: fonts::are_complete(),
+            edition: fonts::edition(),
         }));
         this.set("");
         this
@@ -269,7 +269,7 @@ fn styles(
             let ink = letter.map_or(*first, |at| {
                 let at = place.start + at;
                 let ink = own.iter().find(|(range, _)| range.contains(&at));
-                ink.map(|(_, ink)| *ink).unwrap_or_default()
+                ink.map_or_default(|(_, ink)| *ink)
             });
             let letters = letters(ink, word, text_size);
             styles.add_span(place.start - start..place.end - start, &letters);
@@ -597,14 +597,14 @@ impl Inner {
             Wrap::None
         };
         let metrics = Metrics::new(text_size, (text_size * LEADING).round());
-        if fonts::are_complete() {
-            if !std::mem::replace(&mut self.is_complete, true) {
-                self.editor.with_buffer_mut(|buffer| {
-                    let lines = buffer.lines.iter_mut();
-                    lines.for_each(BufferLine::reset_shaping);
-                });
-            }
-        } else {
+        let edition = fonts::edition();
+        if std::mem::replace(&mut self.edition, edition) != edition {
+            self.editor.with_buffer_mut(|buffer| {
+                let lines = buffer.lines.iter_mut();
+                lines.for_each(BufferLine::reset_shaping);
+            });
+        }
+        if !fonts::are_complete() {
             // Letters that are missing are shown as boxes here, or nobody would know what
             // they are doing.
             self.editor.with_buffer(Coverage::of);
@@ -663,6 +663,35 @@ pub(crate) enum Enter {
     Breaks,
 }
 
+/// What the user does with a list next to a field, without leaving the field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Choosing {
+    Above,
+    Below,
+    /// Takes the one that is marked.
+    Take,
+    /// The same, and goes on with it if nothing is missing.
+    Submit,
+    /// Does not want any of them.
+    Leave,
+}
+
+impl Choosing {
+    fn of(key: &Key, modifiers: Modifiers) -> Option<Self> {
+        if !modifiers.is_empty() {
+            return None;
+        }
+        match key.as_ref() {
+            Key::Named(Named::ArrowUp) => Some(Self::Above),
+            Key::Named(Named::ArrowDown) => Some(Self::Below),
+            Key::Named(Named::Tab) => Some(Self::Take),
+            Key::Named(Named::Enter) => Some(Self::Submit),
+            Key::Named(Named::Escape) => Some(Self::Leave),
+            _ => None,
+        }
+    }
+}
+
 /// Shows a [`Draft`] and lets the user edit it.
 pub(crate) struct Field<'a, Message> {
     draft: &'a Draft,
@@ -683,6 +712,8 @@ pub(crate) struct Field<'a, Message> {
     on_submit: Option<Message>,
     on_escape: Option<Message>,
     on_up: Option<Message>,
+    on_leave: Option<Message>,
+    on_choose: Option<Box<dyn Fn(Choosing) -> Message + 'a>>,
     on_menu: Option<Box<dyn Fn(Point) -> Message + 'a>>,
     on_paste: Option<Box<dyn Fn() -> Option<Message> + 'a>>,
 }
@@ -728,6 +759,8 @@ impl<'a, Message> Field<'a, Message> {
             on_submit: None,
             on_escape: None,
             on_up: None,
+            on_leave: None,
+            on_choose: None,
             on_menu: None,
             on_paste: None,
         }
@@ -810,6 +843,18 @@ impl<'a, Message> Field<'a, Message> {
         self
     }
 
+    /// Sent when the user goes on somewhere else.
+    pub(crate) fn on_leave(mut self, message: Message) -> Self {
+        self.on_leave = Some(message);
+        self
+    }
+
+    /// Lets the keys that would do something here choose from a list instead.
+    pub(crate) fn on_choose(mut self, message: impl Fn(Choosing) -> Message + 'a) -> Self {
+        self.on_choose = Some(Box::new(message));
+        self
+    }
+
     /// Sent with the pointer position when the user asks for a context menu.
     pub(crate) fn on_menu(mut self, message: impl Fn(Point) -> Message + 'a) -> Self {
         self.on_menu = Some(Box::new(message));
@@ -861,6 +906,12 @@ impl<'a, Message> Field<'a, Message> {
     where
         Message: Clone,
     {
+        if let Some(choose) = &self.on_choose
+            && let Some(choice) = Choosing::of(key, modifiers)
+        {
+            shell.publish(choose(choice));
+            return Reaction::Moved;
+        }
         let mut inner = self.draft.0.borrow_mut();
         let extend = modifiers.shift();
         let by_word = modifiers.jump();
@@ -1242,6 +1293,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Field<'_, Message> {
             Event::Mouse(mouse::Event::ButtonPressed(button)) => {
                 let Some(position) = cursor.position_over(layout.bounds()) else {
                     if state.focus.take().is_some() {
+                        if let Some(message) = &self.on_leave {
+                            shell.publish(message.clone());
+                        }
                         shell.request_redraw();
                     }
                     return;

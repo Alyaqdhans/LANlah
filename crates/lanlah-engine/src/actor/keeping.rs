@@ -60,6 +60,9 @@ impl Actor {
             own_keep: self.store.own_keep(conversation)?,
             rules: self.store.rules(conversation)?,
             open: self.store.open_proposals(conversation)?,
+            decrees: self.store.decrees(conversation)?,
+            overruled: self.store.overruled(conversation)?,
+            owners_heard: self.store.owners_heard(conversation)?,
         })));
         Ok(())
     }

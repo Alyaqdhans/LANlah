@@ -1,0 +1,43 @@
+id = "hello"
+version = "0.1.0"
+interface = "0.8"
+name = { en = "Hello", ar = "أهلًا" }
+about = { en = "My favourite colours.", ar = "ألواني المفضلة." }
+# The name of an icon from https://lucide.dev. LANlah has the ones that are useful in a chat.
+icon = "palette"
+author = "Your name"
+license = "CC0-1.0"
+# Where people can look at it. You need this to share it in the list of plugins.
+# source = "https://github.com/you/hello"
+
+# You can have several of everything in here.
+[[colours]]
+name = "mine"
+label = { en = "Mine", ar = "ألواني" }
+file = "looks/mine.toml"
+
+# Fonts as .ttf or .otf, with one file for each weight. Everything you leave out stays as it is, and
+# so do letters that these fonts don't have.
+#
+# [[fonts]]
+# name = "mine"
+# label = "Mine"
+# text = ["fonts/Mine-Regular.ttf", "fonts/Mine-Medium.ttf", "fonts/Mine-Bold.ttf"]
+# display = ["fonts/Mine-Regular.ttf"]
+# code = ["fonts/MineMono-Regular.ttf"]
+
+# A folder with join.wav, leave.wav, mute.wav, unmute.wav, deafen.wav, undeafen.wav, ring.wav,
+# wait.wav and end.wav, or only some of them, up to ten seconds each.
+#
+# [[sounds]]
+# name = "mine"
+# label = "Mine"
+# file = "sounds/mine"
+
+# Every text in LANlah. `lanlah plugin words languages/fr.toml` creates this file, and adds the new
+# texts when there's a new version of LANlah.
+#
+# [[language]]
+# name = "fr"
+# label = "Français"
+# file = "languages/fr.toml"

@@ -9,14 +9,15 @@ use lanlah_audio::{Devices, Effort, Level, Reception, Side, Trouble};
 use lanlah_files::{PartSet, Places};
 use lanlah_net::{Network, NetworkKind, Record};
 use lanlah_store::{
-    Audit, Chain, Conversation, Entry, Keep, Origin, PeerPreferences, PeerRecord, Proposal, Rules,
-    Standing, Usage, Version, Whereabouts,
+    Audit, Chain, Conversation, Decree, Entry, Keep, Origin, PeerPreferences, PeerRecord, Proposal,
+    Refusal, Rules, Standing, Usage, Version, Whereabouts,
 };
 use lanlah_wire::clock::Clock;
-use lanlah_wire::control::{Availability, Presence, Profile};
+use lanlah_wire::control::{Availability, Hand, Presence, Profile};
 use lanlah_wire::file::{AttachmentId, Held, Listing};
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
+use lanlah_wire::order::Rights;
 
 use crate::{FileTrouble, Part, Progress, Serving, Shows, VideoError, Voices, Way};
 
@@ -140,6 +141,13 @@ pub struct Insight {
     pub rules: Rules,
     /// What can be voted on at the moment, oldest first.
     pub open: Vec<Proposal>,
+    /// Everything that was decided about the people in a group, newest first.
+    pub decrees: Vec<Decree>,
+    /// What does not count because the user has taken a power away from somebody and had not
+    /// heard of it yet. They can say that it holds after all.
+    pub overruled: Vec<Decree>,
+    /// When an owner of the group has written something there for the last time.
+    pub owners_heard: Option<Timestamp>,
 }
 
 /// How much room everything takes.
@@ -290,6 +298,20 @@ pub struct FileNote {
 pub enum Notice {
     /// The user is not a member of the conversation (any more).
     NotMember,
+    /// The user may not do that in this group.
+    Refused(Refusal),
+    /// The group lets the user do something in the voice that they could not do before, or does
+    /// not any more.
+    Rights {
+        /// The group.
+        conversation: ConversationId,
+        /// What they can do now.
+        gained: Rights,
+        /// What they cannot do any more.
+        lost: Rights,
+    },
+    /// Somebody has seen that the user raises a hand, but does not want to allow it now.
+    NotNow(ConversationId, PeerId),
     /// The text is empty or too long.
     OutOfLimits,
     /// The database reported an error.
@@ -427,14 +449,22 @@ pub enum Event {
     /// What it takes at the moment to remove everything from the own voice that does not belong
     /// to it.
     Effort(Effort),
+    /// What it takes at the moment to change the own voice, if a plugin does that.
+    EffectEffort(Effort),
     /// What everybody in the same voice gets to hear from the user, whenever that changes.
     Servings(Vec<(PeerId, Serving)>),
+    /// Who raises a hand because they would like to do something that they may not do, whoever has
+    /// done so first at the beginning. The user can be among them.
+    Hands(Vec<(PeerId, Hand)>),
     /// The microphones and speakers of this computer.
     Devices(Devices),
     /// A microphone or speakers do not work, or work again.
     SoundTrouble(Side, Option<Trouble>),
     /// Somebody shows something or watches it, or does not any more.
     Shows(Box<Shows>),
+    /// Somebody has passed on a newer list of plugins. Nobody has looked at it yet, so its
+    /// signature may be wrong.
+    Catalogue(PeerId, Vec<u8>),
     /// Something worth telling the user in passing.
     Notice(Notice),
 }

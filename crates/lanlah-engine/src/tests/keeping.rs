@@ -52,6 +52,7 @@ fn group(owner: &mut Client, members: &[PeerId]) -> ConversationId {
         name: "Friends".to_owned(),
         emblem: String::new(),
         members: members.to_vec(),
+        kind: GroupKind::Friends,
     });
     owner.opened()
 }

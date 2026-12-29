@@ -10,6 +10,7 @@ use lanlah_wire::clock::Clock;
 use lanlah_wire::id::{OpId, PeerId};
 use rusqlite::{Connection, OpenFlags};
 
+use crate::groups::Groups;
 use crate::keep::Tidying;
 use crate::{PATIENCE, Result, SCHEMA_VERSION, Store, StoreError, migrate};
 
@@ -49,6 +50,19 @@ pub(crate) fn settle(db: &Connection, taken_over: &mut Vec<OpId>) -> Result<bool
     Ok(true)
 }
 
+/// Writes a copy of any database, while somebody may be using it.
+///
+/// # Errors
+///
+/// Fails when it cannot be read, when there is something at `to` already, or when there is no
+/// room for it.
+pub fn duplicate(from: &Path, to: &Path) -> Result<()> {
+    let db = open_to_read(from)?;
+    let to = to.to_str().ok_or(StoreError::Damaged)?;
+    db.execute("VACUUM INTO ?1", [to])?;
+    Ok(())
+}
+
 impl Store {
     /// The user takes their identity to another computer. Whatever they write there arrives
     /// here as long as this goes on, but maybe not after the next start.
@@ -72,9 +86,7 @@ impl Store {
     /// Fails when it cannot be read, when there is something at `to` already, or when there is
     /// no room for it.
     pub fn copy(from: &Path, to: &Path) -> Result<()> {
-        let db = open_to_read(from)?;
-        let to = to.to_str().ok_or(StoreError::Damaged)?;
-        db.execute("VACUUM INTO ?1", [to])?;
+        duplicate(from, to)?;
         let copy = Connection::open(to)?;
         copy.execute_batch(&format!(
             "BEGIN; DELETE FROM content; DELETE FROM clock;
@@ -100,6 +112,7 @@ impl Store {
             me,
             usual: None,
             clock: Clock::default(),
+            groups: Groups::default(),
             tidying: Tidying::default(),
             taken_over: Vec::new(),
             is_shared: false,

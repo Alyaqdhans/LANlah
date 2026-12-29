@@ -1,20 +1,24 @@
 //! Everything about the open conversation besides its messages. It unrolls below
 //! its name.
 
+use std::cmp::Reverse;
 use std::time::Duration;
 
 use iced::Fill;
 use iced::widget::{Column, Space, container};
 use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::order::{Right, RoleId};
 use lanlah_engine::{Conversation, Interest, Kind, Person};
 
 use super::{COLUMN, Deed, connections, keeping, listed, network_label, standing};
 use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
+use crate::app::rights::{self, About};
 use crate::app::{App, Menu, Message};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Phrase};
+use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::theme::{MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -26,7 +30,7 @@ pub(super) fn view<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let info = &chat.info;
     let content = match info.kind {
         Kind::Direct(peer) => person(app, chat, peer),
-        Kind::Group { owner, .. } => group(app, chat, owner),
+        Kind::Group { .. } => group(app, chat),
     };
     content.push(Space::new().height(10.0)).width(Fill).into()
 }
@@ -179,55 +183,136 @@ pub(super) fn block(app: &App, peer: PeerId) -> Deed {
     }
 }
 
-/// Asks whether to leave a group.
-pub(super) fn leave(info: &Conversation) -> Deed {
-    let ask = Message::Dialog(dialog::Action::Ask(Question::Leave(info.id)));
+/// Asks whether to leave a group. Whoever looks after it alone should know what that means.
+pub(super) fn leave(app: &App, info: &Conversation) -> Deed {
+    let question = if app.is_last_owner(info.id) {
+        Question::LeaveAlone(info.id)
+    } else {
+        Question::Leave(info.id)
+    };
+    let ask = Message::Dialog(dialog::Action::Ask(question));
     Deed::bad(icons::LOG_OUT, Phrase::LeaveGroup, ask)
 }
 
-/// What the members of a group can change about it.
-pub(super) fn change(info: &Conversation) -> [Deed; 2] {
-    let edit = Message::Dialog(dialog::Action::EditGroup(info.id));
-    let add = Message::Dialog(dialog::Action::AddPeople(info.id));
-    [
-        Deed::new(icons::PENCIL, Phrase::EditGroup, edit),
-        Deed::new(icons::USER_PLUS, Phrase::AddPeople, add),
-    ]
+/// What the user can change about a group, alone or with a vote.
+pub(super) fn change(app: &App, info: &Conversation) -> Vec<Deed> {
+    let group = info.id;
+    let can = |right| info.joined && app.way_to(group, right).is_some();
+    let edit = Message::Dialog(dialog::Action::EditGroup(group));
+    let edit = Deed::new(icons::PENCIL, Phrase::EditGroup, edit);
+    let add = Message::Dialog(dialog::Action::AddPeople(group));
+    let add = Deed::new(icons::USER_PLUS, Phrase::AddPeople, add);
+    let edit = can(Right::Look).then_some(edit);
+    let add = can(Right::Add).then_some(add);
+    edit.into_iter().chain(add).collect()
 }
 
-fn group<'a>(app: &'a App, chat: &Chat, owner: PeerId) -> Content<'a> {
+/// Shows who may do what.
+pub(super) const fn rights(info: &Conversation) -> Deed {
+    let about = About::Role(RoleId::MEMBER);
+    let open = Message::Rights(rights::Action::Open(info.id, about));
+    Deed::new(icons::USER_LOCK, Phrase::RightsTitle, open)
+}
+
+fn group<'a>(app: &'a App, chat: &Chat) -> Content<'a> {
     let ui = &app.ui;
     let info = &chat.info;
-    let mut content = Column::new();
-    if info.joined {
-        content = content.extend(change(info).map(|deed| deed.in_list(ui)));
-    }
-    content = content
+    let mut content = Column::new()
+        .extend(change(app, info).into_iter().map(|deed| deed.in_list(ui)))
+        .push(rights(info).in_list(ui))
         .push(pinned(app))
         .push(interest(app, info))
         .push(Space::new().height(8.0));
 
+    let charter = info.kind.charter();
+    let rank = |peer: PeerId| {
+        let role = charter.and_then(|charter| charter.role(charter.role_of(peer)));
+        role.map_or(0, |role| role.rank)
+    };
     let mut members: Vec<PeerId> = info.members.clone();
     members.sort_by_cached_key(|peer| {
         let is_away = app.availability_of(*peer).is_none();
-        (is_away, app.name(*peer).to_lowercase(), *peer)
+        let name = app.name(*peer).to_lowercase();
+        (is_away, Reverse(rank(*peer)), name, *peer)
+    });
+    let outdated = if chat.has_roles() {
+        app.outdated(chat)
+    } else {
+        Vec::new()
+    };
+    let members = members.into_iter().map(|peer| {
+        let is_outdated = outdated.contains(&peer);
+        member(app, chat, peer, is_outdated).into()
     });
     content = content
-        .extend(
-            members
-                .into_iter()
-                .map(|peer| member(app, peer, peer == owner).into()),
-        )
+        .extend(members)
+        .push(orphans(app, chat))
+        .extend(exiles(app, chat))
         .push(Space::new().height(8.0))
         .extend(keeping::rows(app, chat))
         .push(clear(info).in_list(ui));
     if info.joined {
-        content = content.push(leave(info).in_list(ui));
+        content = content.push(leave(app, info).in_list(ui));
     }
     content
 }
 
-fn member(app: &App, peer: PeerId, is_owner: bool) -> Tile<'_, Message> {
+/// Says that nobody looks after the group any more, and what can be done about it.
+fn orphans<'a>(app: &App, chat: &Chat) -> Option<Element<'a, Message>> {
+    let ui = &app.ui;
+    let since = app.orphaned_since(chat)?;
+    let since = i18n::day_within(ui.lang, &i18n::local(since), &ui.now());
+    let has_owners = chat.info.kind.charter()?.owners().is_empty();
+    let text = if has_owners {
+        ui.say(Phrase::NoOwner).to_owned()
+    } else {
+        ui.say(Phrase::OwnerSilent).replace("{a}", &since)
+    };
+    let text = format!("{text} {}", ui.say(Phrase::ElectHint));
+    let text = ui.paragraph(text, size::SMALL, ui.colors.muted);
+    let padding = ui.pad(6.0, 22.0, 6.0, 18.0 + COLUMN + 14.0);
+    Some(container(text).padding(padding).into())
+}
+
+/// Everybody who is kept out of a group, and until when.
+fn exiles<'a>(app: &App, chat: &Chat) -> Vec<Element<'a, Message>> {
+    let ui = &app.ui;
+    let group = chat.info.id;
+    let Some((charter, moment)) = app.charter(group) else {
+        return Vec::new();
+    };
+    let exiled = charter
+        .offices()
+        .filter(|(_, office)| office.is_exiled(moment));
+    let mut exiled: Vec<_> = exiled
+        .filter_map(|(peer, office)| Some((app.name(peer), peer, office.exile?)))
+        .collect();
+    exiled.sort_by_cached_key(|(name, peer, _)| (name.to_lowercase(), *peer));
+    let rows = exiled.into_iter().map(|(name, peer, exile)| {
+        let until = app.tell_orders(group, |teller| teller.until(exile.until));
+        let until = until.unwrap_or_else(|| ui.say(Phrase::KeptOut).to_owned());
+        let until = Line::new(until).size(size::SMALL).color(ui.colors.muted);
+        let letter = Letter::person(ui, &name, 23.0).width(COLUMN);
+        let name = Line::new(name).font(NAME).color(ui.colors.muted);
+        let back = app.way_with(group, peer, Right::Restrict).map(|_| {
+            let action = rights::Action::LetIn(group, peer);
+            let back = icon_button(ui, icons::USER_PLUS, 32.0).on_press(Message::Rights(action));
+            tip(ui, back, ui.say(Phrase::LetIn), Side::Top)
+        });
+        let parts = [
+            letter.color(ui.colors.faint).into(),
+            name.fill(ui.start()).into(),
+            until.into(),
+        ];
+        let row = ui.row(parts.into_iter().chain(back)).spacing(14.0);
+        row.height(42.0)
+            .padding(ui.pad(0.0, 22.0, 0.0, 18.0))
+            .into()
+    });
+    rows.collect()
+}
+
+fn member<'a>(app: &'a App, chat: &Chat, peer: PeerId, is_outdated: bool) -> Tile<'a, Message> {
     let ui = &app.ui;
     let name = if peer == app.me {
         format!("{} ({})", i18n::embed(&app.name(peer)), ui.say(Phrase::You))
@@ -238,9 +323,14 @@ fn member(app: &App, peer: PeerId, is_owner: bool) -> Tile<'_, Message> {
         standing(app, peer, 23.0).width(COLUMN).into(),
         Line::new(name).font(NAME).fill(ui.start()).into(),
     ];
-    if is_owner {
-        let crown = icons::CROWN.view(16.0, ui.colors.muted);
-        parts.push(tip(ui, crown, ui.say(Phrase::Owner), Side::Top));
+    if is_outdated {
+        let mark = icons::SHIELD_ALERT.view(16.0, ui.colors.muted);
+        let text = i18n::tell(ui.lang, Phrase::OlderVersion, &app.name(peer), "");
+        parts.push(tip(ui, mark, text, Side::Top));
+    }
+    if let Some(role) = app.special_role(chat, peer) {
+        let role = Line::new(role).size(size::SMALL).color(ui.colors.muted);
+        parts.push(role.into());
     }
     if let Some(time) = connections::ping_of(app, peer) {
         let time = Line::new(time).size(size::SMALL).color(ui.colors.muted);

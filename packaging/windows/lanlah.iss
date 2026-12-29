@@ -48,6 +48,9 @@ SolidCompression=yes
 ; A LANlah that runs says goodbye, and is there again after an update.
 CloseApplications=yes
 RestartApplications=yes
+; Tells everybody else right away.
+ChangesAssociations=yes
+ChangesEnvironment=yes
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -58,6 +61,13 @@ en.Networks=Networks:
 ar.Networks=الشبكات:
 en.Firewall=Let people on your networks connect to you (opens the Windows firewall for LANlah)
 ar.Firewall=السماح لمن على شبكاتك بالاتصال بك (يفتح جدار حماية Windows لبرنامج LANlah)
+
+en.Terminal=Terminals:
+ar.Terminal=الطرفيات:
+en.Path=Let terminals find the command lanlah (adds its folder to PATH)
+ar.Path=السماح للطرفيات بالعثور على الأمر lanlah (يضيف مجلده إلى PATH)
+en.Plugin=Plugin for LANlah
+ar.Plugin=إضافة لبرنامج LANlah
 
 en.Msi=LANlah was installed with the MSI package. Update it with that, or uninstall it first. Your messages stay.
 ar.Msi=ثُبّت LANlah بحزمة MSI. حدّثه بها، أو أزله أولًا. ستبقى رسائلك.
@@ -70,15 +80,29 @@ ar.NotRemoved=لم يُزَل كل شيء. ما بقي موجود في هذا ا
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "firewall"; Description: "{cm:Firewall}"; GroupDescription: "{cm:Networks}"; Check: IsAdminInstallMode
+Name: "path"; Description: "{cm:Path}"; GroupDescription: "{cm:Terminal}"; Flags: unchecked
 
 [Files]
 Source: "{#Source}\lanlah.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Source}\lanlah.com"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Source}\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\LANlah"; Filename: "{app}\lanlah.exe"
 Name: "{autodesktop}\LANlah"; Filename: "{app}\lanlah.exe"; Tasks: desktopicon
+
+[Registry]
+; Files with plugins, and links that begin with lanlah:, open LANlah.
+Root: HKA; Subkey: "Software\Classes\.lanlah"; ValueType: string; ValueData: "LANlah.Plugin"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.lanlah\OpenWithProgids"; ValueType: string; ValueName: "LANlah.Plugin"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\LANlah.Plugin"; ValueType: string; ValueData: "{cm:Plugin}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\LANlah.Plugin\DefaultIcon"; ValueType: string; ValueData: "{app}\lanlah.exe,0"
+Root: HKA; Subkey: "Software\Classes\LANlah.Plugin\shell\open\command"; ValueType: string; ValueData: """{app}\lanlah.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\lanlah"; ValueType: string; ValueData: "URL:LANlah"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\lanlah"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\lanlah\DefaultIcon"; ValueType: string; ValueData: "{app}\lanlah.exe,0"
+Root: HKA; Subkey: "Software\Classes\lanlah\shell\open\command"; ValueType: string; ValueData: """{app}\lanlah.exe"" ""%1"""
 
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""LANlah"" program=""{app}\lanlah.exe"""; Flags: runhidden; Tasks: firewall
@@ -114,6 +138,57 @@ begin
     // 1 also ends those that do not answer within half a minute.
     Result := RmShutdown(Session, 1, 0) = 0;
   RmEndSession(Session);
+end;
+
+// Where Windows keeps PATH, for everybody or for the current user.
+function PathRoot: Integer;
+begin
+  if IsAdminInstallMode then
+    Result := HKEY_LOCAL_MACHINE
+  else
+    Result := HKEY_CURRENT_USER;
+end;
+
+function PathKey: String;
+begin
+  if IsAdminInstallMode then
+    Result := 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+  else
+    Result := 'Environment';
+end;
+
+// Adds the folder of LANlah to PATH, or takes it out again. Everything else stays as it is.
+procedure ChangePath(IsThere: Boolean);
+var
+  Path, Folder, Rest: String;
+  Place: Integer;
+begin
+  Folder := ExpandConstant('{app}');
+  if not RegQueryStringValue(PathRoot, PathKey, 'Path', Path) then
+    Path := '';
+  Rest := ';' + Path + ';';
+  Place := Pos(';' + Lowercase(Folder) + ';', Lowercase(Rest));
+  if IsThere = (Place > 0) then
+    exit;
+  if IsThere then
+  begin
+    if (Path <> '') and (Path[Length(Path)] <> ';') then
+      Path := Path + ';';
+    Path := Path + Folder;
+  end
+  else
+  begin
+    Delete(Rest, Place, Length(Folder) + 1);
+    // Without the two that were only added to look for it.
+    Path := Copy(Rest, 2, Length(Rest) - 2);
+  end;
+  RegWriteExpandStringValue(PathRoot, PathKey, 'Path', Path);
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step = ssPostInstall then
+    ChangePath(WizardIsTaskSelected('path'));
 end;
 
 // Whether everything that LANlah has kept should go as well.
@@ -153,6 +228,7 @@ begin
     Option := '--unregister';
   if not Exec(FileName, Option, '', SW_HIDE, ewWaitUntilTerminated, Code) then
     Code := 1;
+  ChangePath(False);
   if Leaves and (Code <> 0) and not UninstallSilent then
     MsgBox(FmtMessage(CustomMessage('NotRemoved'), [Folder]), mbError, MB_OK);
 end;

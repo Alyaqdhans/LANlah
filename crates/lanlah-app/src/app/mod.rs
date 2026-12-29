@@ -11,10 +11,14 @@ pub(crate) mod inside;
 pub(crate) mod keeping;
 pub(crate) mod keys;
 pub(crate) mod load;
+pub(crate) mod looks;
+pub(crate) mod market;
 pub(crate) mod moving;
 pub(crate) mod news;
 pub(crate) mod notices;
+pub(crate) mod plugins;
 pub(crate) mod preferences;
+pub(crate) mod rights;
 pub(crate) mod show;
 pub(crate) mod voice;
 mod writing;
@@ -33,8 +37,9 @@ use iced::theme::Mode;
 use iced::widget::operation;
 use iced::window::{self, Screenshot, UserAttention};
 use iced::{Event as Input, Size, Subscription, Task, clipboard, event, system, time};
-use lanlah_desktop::{Answer, Curfew, Door, Knock, Touch};
+use lanlah_desktop::{Answer, Curfew, Door, Knock, Touch, Watch};
 use lanlah_engine::settings::{Density, Graphics, Key as KeyName, Theme};
+use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::clock::Clock;
 use lanlah_engine::wire::control::{Availability, Presence, clean};
 use lanlah_engine::wire::file::AttachmentId;
@@ -42,8 +47,10 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
     Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
-    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
+    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Refusal, Settings,
 };
+use lanlah_plugins::House;
+use lanlah_plugins::needs::Need;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::options::Options;
@@ -51,14 +58,16 @@ use crate::releases::Version;
 use crate::render::{self, Gpu};
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
+use crate::ui::fonts::Lettering;
 use crate::ui::format::Format;
-use crate::ui::i18n::{self, Lang, Phrase};
+use crate::ui::i18n::{self, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
-use crate::ui::{Ui, emoji, fonts};
+use crate::ui::{Ui, emoji, fonts, orders};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
+use looks::Worn;
 use preferences::{Change, Form, Page};
 
 /// How often others are told that the user is writing.
@@ -87,22 +96,28 @@ pub(crate) enum FieldName {
     Inside,
     /// Above the emoji.
     Emoji,
+    /// Above the list of plugins.
+    Market,
     Name,
     About,
     Address,
     Port,
     DiscoveryPort,
+    /// Something that a plugin has drawn, by its number.
+    Line(u32),
 }
 
 impl FieldName {
     /// Its identity among the widgets.
-    pub(crate) const fn id(self) -> Id {
+    pub(crate) fn id(self) -> Id {
         Id::new(match self {
+            Self::Line(number) => return Id::from(format!("line {number}")),
             Self::Composer => "composer",
             Self::Search => "search",
             Self::Dialog => "dialog",
             Self::Inside => "inside",
             Self::Emoji => "emoji",
+            Self::Market => "market",
             Self::Name => "name",
             Self::About => "about",
             Self::Address => "address",
@@ -156,6 +171,16 @@ pub(crate) enum Menu {
     Connection(PeerId),
     /// How what somebody shows is made, or how it arrives.
     Show(PeerId),
+    /// Which role somebody has in a group, and which others they could get.
+    Role(ConversationId, PeerId),
+    /// What the user would like to do in the voice of a group.
+    Wish(ConversationId),
+    /// Everybody who raises a hand in a group.
+    Hands(ConversationId),
+    /// In which conversations a plugin may do something.
+    Extent(PluginId, Need),
+    /// A panel of a plugin.
+    Panel(PluginId, String),
 }
 
 /// What an emoji is picked for.
@@ -235,8 +260,8 @@ pub(crate) enum WindowEvent {
 /// Everything that can happen.
 #[derive(Clone, Debug)]
 pub(crate) enum Message {
-    /// The engine has news.
-    Engine(Vec<Event>),
+    /// The engine has news, and plugins have changed how some messages look.
+    Engine(Vec<Event>, Vec<(OpId, String)>),
     /// The project has answered which version is the newest one. The number is that of the
     /// question.
     Released(u64, Option<Version>),
@@ -275,8 +300,12 @@ pub(crate) enum Message {
     /// The caret is somewhere else.
     Moved,
     /// Texts look different, because of the fonts of the system.
-    Lettered,
+    Lettered(Lettering),
+    /// Somebody listens for files above the window now, if that is needed here.
+    Watched(Option<Arc<Watch>>),
     Submitted(FieldName),
+    /// The user goes on somewhere else.
+    Left(FieldName),
     Editing(FieldName, Editing),
     Pasted(FieldName, Option<String>),
 
@@ -294,6 +323,10 @@ pub(crate) enum Message {
     Keeping(keeping::Action),
     Files(files::Action),
     Inside(inside::Action),
+    Rights(rights::Action),
+    Plugins(plugins::Action),
+    /// Something about plugins that others have shared.
+    Market(market::Action),
     Moving(moving::Action),
     /// Looks for a place for a conversation as a file, and writes it there.
     WriteDown(ConversationId, Option<PathBuf>),
@@ -366,6 +399,7 @@ pub(crate) struct Start {
     pub(crate) paths: Paths,
     pub(crate) lock: Lock,
     pub(crate) settings: Settings,
+    pub(crate) worn: Worn,
     pub(crate) engine: Engine,
     pub(crate) events: UnboundedReceiver<Event>,
     /// Hears when it is time to go, and says so with the next one.
@@ -402,6 +436,7 @@ pub(crate) struct App {
     pub(crate) news: news::State,
     pub(crate) notices: notices::State,
     pub(crate) keys: keys::State,
+    pub(crate) plugins: plugins::State,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -413,6 +448,8 @@ pub(crate) struct App {
     pub(crate) form: Option<Form>,
     /// The folder that the user looks into.
     pub(crate) inside: Option<inside::Inside>,
+    /// Who may do what in a group, while the user looks at that.
+    pub(crate) rights: Option<rights::Page>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) menu: Option<(Menu, Place)>,
     pub(crate) picker: Picker,
@@ -430,6 +467,10 @@ pub(crate) struct App {
     is_focused: bool,
     /// Whether the system is dark, as soon as it has said so.
     system_is_dark: Option<bool>,
+    /// What of all that comes from plugins.
+    pub(crate) worn: Worn,
+    /// Plugins that others have shared.
+    pub(crate) market: market::State,
     /// Colours that change while one watches.
     fade: Fade,
 }
@@ -440,22 +481,22 @@ fn scale(settings: &Settings) -> f32 {
 }
 
 /// What the user has chosen for the colours.
-fn colors(settings: &Settings, system_is_dark: Option<bool>) -> Colors {
+fn colors(settings: &Settings, worn: &Worn, system_is_dark: Option<bool>) -> Colors {
     let look = &settings.appearance;
     let is_dark = match look.theme {
         Theme::System => system_is_dark.unwrap_or(true),
         Theme::Light => false,
         Theme::Dark => true,
     };
-    Colors::new(is_dark, look.sheet, look.wire)
+    worn.colors(is_dark, look)
 }
 
-fn style(settings: &Settings, fade: &Fade, time: &Clock) -> Ui {
+fn style(settings: &Settings, worn: &Worn, fade: &Fade, time: &Clock) -> Ui {
     let look = &settings.appearance;
     Ui {
         colors: fade.colors(),
         wire: fade.line(),
-        lang: Lang::resolve(look.language),
+        lang: worn.lang(look),
         clock: look.clock,
         time: time.clone(),
         compact: look.density == Density::Compact,
@@ -479,11 +520,12 @@ impl App {
     /// The application as it is when the window opens.
     pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
         let Start {
-            options,
+            mut options,
             is_hidden,
             paths,
             lock,
             settings,
+            worn,
             engine,
             events,
             ready,
@@ -491,7 +533,6 @@ impl App {
             farewells,
         } = start;
         let ears = Arc::<voice::Ears>::default();
-        let arrivals = Task::run(batches(events, Arc::clone(&ears)), Message::Engine);
         let theme = system_theme();
         let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
         let (window, open) = if is_hidden {
@@ -506,20 +547,24 @@ impl App {
         });
         let (notices, list) = notices::State::new();
         let answers = Task::run(desktop::arrivals(list), Message::Answered);
-        let letters = Task::run(desktop::arrivals(fonts::news()), |()| Message::Lettered);
+        let letters = Task::run(desktop::arrivals(fonts::news()), Message::Lettered);
         let (keys, list) = keys::State::new();
         let presses = Task::run(desktop::arrivals(list), Message::Keys);
         let picture = picture_of(window, options.screenshot.clone());
-        let chats = ready
-            .conversations
-            .into_iter()
-            .map(|info| (info.id, Chat::new(info)));
+        let (house, wishes) = plugins::open(&ready, engine.commander(), &paths, &settings);
+        let plugins = plugins::State::new(house.clone(), options.file.take());
+        let batches = batches(events, Arc::clone(&ears), house, ready.me);
+        let arrivals = Task::run(batches, |(events, altered)| {
+            Message::Engine(events, altered)
+        });
+        let chats = ready.conversations.into_iter().map(Chat::new);
+        let people = ready.people.into_iter();
         let news = news::State::new(desktop::told_version(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
-        let fade = Fade::at(colors(&settings, None));
+        let fade = Fade::at(colors(&settings, &worn, None));
         let mut app = Self {
-            ui: style(&settings, &fade, &ready.clock),
+            ui: style(&settings, &worn, &fade, &ready.clock),
             drawn_with: settings.graphics.clone(),
             options,
             paths,
@@ -528,18 +573,11 @@ impl App {
             me: ready.me,
             port: ready.port,
             availability: Availability::Online,
-            people: ready
-                .people
-                .into_iter()
-                .map(|person| (person.id, person))
-                .collect(),
-            chats: chats.collect(),
+            people: people.map(|person| (person.id, person)).collect(),
+            chats: chats.map(|chat| (chat.info.id, chat)).collect(),
             networks: Vec::new(),
             adapters: None,
-            voice: voice::State {
-                ears,
-                ..voice::State::default()
-            },
+            voice: voice::State::new(ears),
             show: show::State::default(),
             keeping: keeping::State::default(),
             files: files::State::default(),
@@ -548,6 +586,7 @@ impl App {
             news,
             notices,
             keys,
+            plugins,
             open: None,
             shows_details: false,
             sent: 0,
@@ -555,6 +594,7 @@ impl App {
             found: Vec::new(),
             form: None,
             inside: None,
+            rights: None,
             dialog: None,
             menu: None,
             picker: Picker::new(),
@@ -566,15 +606,17 @@ impl App {
             full_density: 1.0,
             is_focused: !is_hidden,
             system_is_dark: None,
+            worn,
+            market: market::State::default(),
             fade,
             settings,
         };
         app.enter();
         app.follow_autostart();
-        let release = app.ask_for_release();
+        let asked = Task::batch([app.ask_for_release(), app.open_market()]);
         let tasks = [
             open, arrivals, theme, knocks, touches, farewells, answers, letters, presses, picture,
-            release,
+            asked, wishes,
         ];
         tracing::info!(after = ?crate::logging::uptime(), "everything is open");
         (app, Task::batch(tasks))
@@ -634,6 +676,12 @@ impl App {
 
     pub(crate) fn current(&self) -> Option<&Chat> {
         self.chats.get(&self.open?)
+    }
+
+    /// Whether the user can only write the next message in a moment.
+    fn has_to_wait(&self) -> bool {
+        let until = self.current().and_then(|chat| chat.info.waits_until);
+        until.is_some_and(|until| until > self.ui.time.now())
     }
 
     fn current_mut(&mut self) -> Option<&mut Chat> {
@@ -696,12 +744,14 @@ impl App {
             FieldName::Dialog => self.dialog.as_ref().and_then(Dialog::draft),
             FieldName::Inside => self.inside.as_ref().map(|inside| &inside.query),
             FieldName::Emoji => Some(&self.picker.query),
+            FieldName::Market => Some(&self.market.query),
             FieldName::Name if self.is_new() => Some(&self.introduction),
             FieldName::Name => self.form.as_ref().map(|form| &form.name),
             FieldName::About => self.form.as_ref().map(|form| &form.about),
             FieldName::Address => self.form.as_ref().map(|form| &form.address),
             FieldName::Port => self.form.as_ref().map(|form| &form.port),
             FieldName::DiscoveryPort => self.form.as_ref().map(|form| &form.discovery_port),
+            FieldName::Line(number) => self.plugins.draft(number),
         }
     }
 
@@ -717,6 +767,7 @@ impl App {
             || self.shows_details
             || shows_connection
             || self.watches_storage()
+            || self.has_to_wait()
             || self.sees_load();
         let pause = if is_somebody_writing || shows_seconds {
             1
@@ -759,6 +810,7 @@ impl App {
         self.follow_window();
         self.follow_notices();
         self.follow_keys();
+        let opened = self.follow_plugins();
         let dyed = self.follow_shade();
         #[cfg(feature = "remote")]
         {
@@ -766,7 +818,7 @@ impl App {
             crate::remote::note_files(self.sent_files());
             crate::remote::catch_keys(self.keys.catching.is_some());
         }
-        Task::batch([task, dyed])
+        Task::batch([task, opened, dyed])
     }
 
     #[expect(
@@ -775,22 +827,32 @@ impl App {
     )]
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Engine(events) => Task::batch(
-                events
-                    .into_iter()
-                    .map(|event| self.hear(event))
-                    .collect::<Vec<_>>(),
-            ),
+            Message::Engine(events, altered) => {
+                let events = events.into_iter().map(|event| self.hear(event));
+                let tasks = events.collect::<Vec<_>>();
+                for (message, text) in &altered {
+                    for chat in self.chats.values_mut() {
+                        chat.alter(*message, text);
+                    }
+                }
+                Task::batch(tasks)
+            }
             Message::Released(round, version) => self.hear_release(round, version),
             Message::AskForRelease(round) => self.ask_again(round),
             Message::Window(id, event) => {
                 let dyed = match event {
-                    WindowEvent::Opened(_) => self.dye(id),
+                    WindowEvent::Opened(_) => {
+                        Task::batch([self.dye(id), desktop::hear_of_files(id)])
+                    }
                     _ => Task::none(),
                 };
                 Task::batch([self.handle_window(id, event), dyed])
             }
             Message::Knocked(Knock::Show(token)) => self.raise(token),
+            Message::Knocked(Knock::Open(what)) => {
+                self.open_from_outside(what);
+                Task::none()
+            }
             Message::Knocked(Knock::Quit) => {
                 tracing::info!("somebody needs the data");
                 self.make_way()
@@ -878,8 +940,25 @@ impl App {
             // There is nothing to write in the others.
             Message::Typed(..) => Task::none(),
             Message::Edited(field) => self.edited(field),
-            Message::Moved | Message::Lettered => Task::none(),
+            Message::Moved | Message::Lettered(Lettering::Changed) => Task::none(),
+            Message::Watched(watch) => {
+                self.desktop.watch = watch;
+                Task::none()
+            }
+            Message::Lettered(Lettering::Refused(why)) => {
+                tracing::warn!(why, "these fonts cannot be used");
+                self.configure(|settings| settings.appearance.fonts = None);
+                let text = i18n::tell(
+                    self.ui.lang,
+                    Phrase::FontsUnusable,
+                    &i18n::isolate(&why),
+                    "",
+                );
+                self.toast(Tone::Bad, text)
+            }
             Message::Submitted(field) => self.submitted(field),
+            Message::Left(FieldName::Line(number)) => self.leave_line(number),
+            Message::Left(_) => Task::none(),
             Message::Editing(field, editing) => self.edit(field, editing),
             Message::Pasted(field, text) => {
                 if let (Some(draft), Some(text)) = (self.draft(field), text) {
@@ -918,6 +997,9 @@ impl App {
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
             Message::Inside(action) => self.handle_inside(action),
+            Message::Rights(action) => self.handle_rights(action),
+            Message::Plugins(action) => self.handle_plugins(action),
+            Message::Market(action) => self.handle_market(action),
             Message::Opened(true) => Task::none(),
             Message::Opened(false) => self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen)),
             Message::Offers(list) => {
@@ -988,6 +1070,7 @@ impl App {
                     };
                     self.handle_files(files::Action::Paste(open, Arc::new(picture)))
                 }
+                crate::remote::Order::List(file) => self.imagine_market(&file),
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
@@ -1068,6 +1151,7 @@ impl App {
         self.open.is_some()
             && self.dialog.is_none()
             && self.inside.is_none()
+            && self.rights.is_none()
             && self.form.is_none()
             && self.menu.is_none()
             && self.files.viewed.is_none()
@@ -1078,6 +1162,7 @@ impl App {
         self.end_trial();
         self.form = None;
         self.leave_inside();
+        self.rights = None;
         self.files.viewed = None;
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
             if let Some(previous) = self.current_mut() {
@@ -1118,20 +1203,24 @@ impl App {
     fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings);
         motion::allow(self.settings.appearance.motion);
+        self.wear();
         self.dress(true);
         self.send(Command::Configure(Box::new(self.settings.clone())));
+        if let Some(house) = &self.plugins.house {
+            house.configure(&self.settings);
+        }
     }
 
     /// Lets everything look as the user has chosen. If somebody can see it, colours change from
     /// one picture to the next.
     fn dress(&mut self, slowly: bool) {
-        let colors = colors(&self.settings, self.system_is_dark);
+        let colors = colors(&self.settings, &self.worn, self.system_is_dark);
         if slowly && self.desktop.has_window {
             self.fade.aim(colors);
         } else {
             self.fade = Fade::at(colors);
         }
-        self.ui = style(&self.settings, &self.fade, &self.ui.time);
+        self.ui = style(&self.settings, &self.worn, &self.fade, &self.ui.time);
     }
 
     fn toast(&mut self, tone: Tone, text: impl Into<String>) -> Task<Message> {
@@ -1235,7 +1324,10 @@ impl App {
                 self.refocus()
             }
             Shortcut::Search | Shortcut::Settings | Shortcut::Neighbour { .. }
-                if self.is_new() || self.dialog.is_some() || self.inside.is_some() =>
+                if self.is_new()
+                    || self.dialog.is_some()
+                    || self.inside.is_some()
+                    || self.rights.is_some() =>
             {
                 Task::none()
             }
@@ -1259,7 +1351,7 @@ impl App {
             }
             Shortcut::Enlarge => {
                 let is_large = self.current().is_some_and(|chat| chat.preview.is_some());
-                if self.is_talking() && self.current().is_some_and(|chat| chat.info.joined) {
+                if self.is_talking() && self.can_write() {
                     return self.talk(Talk::Enlarge(!is_large));
                 }
                 Task::none()
@@ -1289,6 +1381,9 @@ impl App {
 
     /// Says goodbye and closes the window.
     fn quit(&mut self) -> Task<Message> {
+        // It has to end before the connection of the window does.
+        self.desktop.watch = None;
+        self.close_house();
         if let Some(engine) = self.engine.take() {
             engine.quit();
         }
@@ -1299,6 +1394,8 @@ impl App {
     /// Quits because somebody else is waiting for the data. Nothing is written any more, and the
     /// lock is only given up at the very end.
     fn make_way(&mut self) -> Task<Message> {
+        self.desktop.watch = None;
+        self.close_house();
         if let Some(engine) = self.engine.take() {
             engine.quit();
         }
@@ -1336,6 +1433,9 @@ impl App {
     // --- News from the engine -------------------------------------------------
 
     fn hear(&mut self, event: Event) -> Task<Message> {
+        if let Some(house) = &self.plugins.house {
+            house.hear(&event);
+        }
         let event = match self.hear_voice(event) {
             Ok(task) => return task,
             Err(event) => event,
@@ -1349,6 +1449,10 @@ impl App {
             Err(event) => event,
         };
         let event = match self.hear_files(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
+        let event = match self.hear_hands(event) {
             Ok(task) => return task,
             Err(event) => event,
         };
@@ -1412,6 +1516,7 @@ impl App {
                 }
             }
             Event::Networks(networks) => self.networks = networks,
+            Event::Catalogue(_, content) => return self.take_market(content),
             Event::Notice(notice) => return self.hear_notice(&notice),
             _ => {}
         }
@@ -1443,6 +1548,9 @@ impl App {
                 i18n::tell(lang, Phrase::NoticeTwin, &address, "")
             }
             Notice::NotMember => self.ui.say(Phrase::NoticeNotMember).to_owned(),
+            Notice::Refused(refusal) => orders::refusal(lang, refusal),
+            Notice::Rights { gained, lost, .. } => return self.hear_rights(gained, lost),
+            Notice::NotNow(_, peer) => about(Phrase::SaysNotNow, peer),
             Notice::OutOfLimits => self.ui.say(Phrase::NoticeLimits).to_owned(),
             Notice::SettingsFailed(_) => self.ui.say(Phrase::NoticeSettings).to_owned(),
             Notice::Declined(peer) => about(Phrase::CallDeclined, peer),
@@ -1494,6 +1602,7 @@ impl App {
         });
         let decisions = self.announce_decisions(&changed);
         self.note_entries(conversation, &added, &changed);
+        self.note_cards(&changed);
         let Some(chat) = self.chats.get_mut(&conversation) else {
             return decisions;
         };
@@ -1583,6 +1692,7 @@ impl App {
         let text = chat.draft.text().trim().to_owned();
         let purpose = chat.purpose;
         let is_correction = matches!(purpose, Purpose::Correct(_));
+        let waits_until = chat.info.waits_until.filter(|_| !is_correction);
         if text.is_empty() && (is_correction || chat.files.is_empty()) {
             if let Purpose::Correct(message) = purpose {
                 let question = Question::DeleteMessage(conversation, message);
@@ -1590,9 +1700,36 @@ impl App {
             }
             return Task::none();
         }
+        let now = self.ui.time.now();
+        if let Some(until) = waits_until.filter(|until| *until > now) {
+            // What has been written stays there until it can be sent.
+            let wait = until.since(now).as_secs().max(1);
+            let refusal = Refusal::TooSoon(u32::try_from(wait).unwrap_or(u32::MAX));
+            return self.toast(Tone::Bad, orders::refusal(self.ui.lang, refusal));
+        }
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Task::none();
+        };
         let is_unchanged = match purpose {
             Purpose::Correct(id) => chat.post(id).and_then(chat::Post::text) == Some(&text),
             _ => false,
+        };
+        let is_command = purpose == Purpose::Say && self.give_command(conversation, &text);
+        let number = self.sent;
+        let check = match purpose {
+            Purpose::Correct(message) if !is_unchanged => {
+                self.check(conversation, &text, move |checked| {
+                    plugins::Action::CheckedEdit(conversation, message, checked)
+                })
+            }
+            Purpose::Correct(_) => None,
+            _ if is_command => None,
+            _ => self.check(conversation, &text, move |checked| {
+                plugins::Action::Checked(conversation, number, checked)
+            }),
+        };
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Task::none();
         };
         if !is_correction {
             chat.draft.set("");
@@ -1603,12 +1740,18 @@ impl App {
         let mut newest = None;
         match purpose {
             Purpose::Correct(_) if is_unchanged => {}
+            // They have to look at it first.
+            Purpose::Correct(_) if check.is_some() => {}
             Purpose::Correct(message) => self.send(Command::Edit(conversation, message, text)),
+            // A plugin does something about it.
+            Purpose::Say if is_command => {}
             Purpose::Say | Purpose::Answer(_) => {
                 self.sent += 1;
                 newest = chat.go_to_newest();
                 // Usually that means at once, but a large file may still have to be read.
                 chat.outgoing.push(files::Outgoing {
+                    number,
+                    is_checked: check.is_none(),
                     text,
                     reply_to: match purpose {
                         Purpose::Answer(message) => Some(message),
@@ -1620,7 +1763,8 @@ impl App {
             }
         }
         self.load(conversation, newest);
-        self.refocus()
+        let check = check.unwrap_or_else(Task::none);
+        Task::batch([check, self.refocus()])
     }
 
     // --- Text fields ----------------------------------------------------------
@@ -1640,7 +1784,7 @@ impl App {
             inside.query.insert(text);
             return Task::batch([self.edited(FieldName::Inside), self.refocus()]);
         }
-        if !self.is_talking() || self.current().is_none_or(|chat| !chat.info.joined) {
+        if !self.is_talking() || !self.can_write() {
             return Task::none();
         }
         if let Some(chat) = self.current_mut() {
@@ -1652,6 +1796,8 @@ impl App {
     fn edited(&mut self, field: FieldName) -> Task<Message> {
         match field {
             FieldName::Composer => {
+                // Other commands fit to it now.
+                self.plugins.marked = 0;
                 let tells = self.settings.chat.typing_notices;
                 let now = time::Instant::now();
                 if let Some(chat) = self.current_mut() {
@@ -1720,7 +1866,8 @@ impl App {
                     _ => Task::none(),
                 }
             }
-            FieldName::Search | FieldName::Inside => Task::none(),
+            FieldName::Search | FieldName::Inside | FieldName::Market => Task::none(),
+            FieldName::Line(number) => self.submit_line(number),
         }
     }
 
@@ -1838,6 +1985,20 @@ impl App {
                 }
                 return Task::none();
             }
+            Action::NewRole(group) => self.dialog = Some(Dialog::name_role(group, None, "")),
+            Action::RenameRole(group, role) => {
+                let charter = self.charter(group);
+                let name = charter.and_then(|(charter, _)| charter.role(role));
+                let name = name.map_or_default(|role| role.name.clone());
+                self.dialog = Some(Dialog::name_role(group, Some(role), &name));
+            }
+            Action::RemovePlugin(plugin) => self.dialog = Some(Dialog::RemovePlugin(plugin)),
+            Action::Kind(chosen) => {
+                if let Some(Dialog::NewGroup { kind, .. }) = &mut self.dialog {
+                    *kind = chosen;
+                }
+                return Task::none();
+            }
             Action::Ask(question) => self.dialog = Some(Dialog::Confirm(question)),
             Action::Toggle(peer) => {
                 if let Some(members) = self.dialog.as_mut().and_then(Dialog::members_mut)
@@ -1853,11 +2014,11 @@ impl App {
                 }
             }
             Action::Submit => return self.finish_dialog(),
-            Action::Close => {
-                if let Some(Dialog::MoveIn { .. }) = self.dialog.take() {
-                    self.stay();
-                }
-            }
+            Action::Close => match self.dialog.take() {
+                Some(Dialog::MoveIn { .. }) => self.stay(),
+                Some(Dialog::LetIn { request, .. }) => self.answer_program(&request, None),
+                _ => {}
+            },
         }
         self.refocus()
     }
@@ -1876,10 +2037,12 @@ impl App {
                 name,
                 emblem,
                 members,
+                kind,
             }) => self.send(Command::CreateGroup {
                 name: clean(&name.text(), MAX_NAME),
                 emblem,
                 members: members.into_iter().collect(),
+                kind,
             }),
             Some(Dialog::EditGroup {
                 group,
@@ -1895,18 +2058,19 @@ impl App {
                 }) = current
                     && (name != old_name || emblem != old_emblem)
                 {
-                    self.send(Command::ChangeGroup {
-                        conversation: group,
-                        name: (name != old_name).then_some(name),
-                        emblem: (emblem != old_emblem).then_some(emblem),
-                    });
+                    let name = (name != old_name).then_some(name);
+                    let emblem = (emblem != old_emblem).then_some(emblem);
+                    task = self.change_look(group, name, emblem);
                 }
             }
             Some(Dialog::AddPeople { group, members }) => {
-                self.send(Command::AddMembers(group, members.into_iter().collect()));
+                task = self.add_people(group, members.into_iter().collect());
             }
             Some(Dialog::AddAddress { address }) => {
                 task = self.look_for(address.text().trim().to_owned());
+            }
+            Some(Dialog::RoleName { group, role, name }) => {
+                task = self.name_role(group, role, clean(&name.text(), MAX_NAME));
             }
             Some(Dialog::Nickname { peer, name }) => {
                 let name = clean(&name.text(), MAX_NAME);
@@ -1925,35 +2089,15 @@ impl App {
                     task = self.talk(Talk::GoToNewest);
                 }
             }
-            Some(Dialog::Confirm(question)) => {
-                if let Question::DeleteMessage(..) = question
-                    && let Some(chat) = self.current_mut()
-                {
-                    chat.just_say();
-                }
-                match question {
-                    Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
-                    Question::OpenProgram(of) => {
-                        task = self.handle_files(files::Action::OpenProgram(of));
-                    }
-                    Question::OpenProgramInside(place) => {
-                        task = self.handle_inside(inside::Action::OpenProgram(place));
-                    }
-                    Question::FetchAnyway { of, .. } => self.fetch_anyway(of),
-                    Question::RemoveEverything => return self.leave_for_good(),
-                    Question::ForgetEverywhere(keep) => self.keep_all(keep),
-                    Question::ClearEverything => {
-                        for conversation in self.chats.keys() {
-                            self.send(Command::Clear(*conversation));
-                        }
-                    }
-                    other => {
-                        if let Some(command) = other.command(self.me) {
-                            self.send(command);
-                        }
-                    }
-                }
+            Some(Dialog::AddPlugin { candidate, grants }) => self.add_plugin(candidate, grants),
+            Some(Dialog::LetIn { request, grants }) => {
+                self.answer_program(&request, Some(grants));
             }
+            Some(Dialog::RemovePlugin(plugin)) => {
+                task = self.handle_plugins(plugins::Action::Remove(plugin));
+            }
+            Some(Dialog::Confirm(Question::RemoveEverything)) => return self.leave_for_good(),
+            Some(Dialog::Confirm(question)) => task = self.go_ahead(question),
             // Something to show is chosen without a button at the end.
             Some(
                 Dialog::Show { .. }
@@ -1966,6 +2110,42 @@ impl App {
         Task::batch([task, self.refocus()])
     }
 
+    /// Does what the user was asked about, because they agree.
+    fn go_ahead(&mut self, question: Question) -> Task<Message> {
+        match question {
+            Question::Block(peer) => self.prefer(peer, |p| p.blocked = true),
+            Question::OpenProgram(of) => {
+                return self.handle_files(files::Action::OpenProgram(of));
+            }
+            Question::OpenProgramInside(place) => {
+                return self.handle_inside(inside::Action::OpenProgram(place));
+            }
+            Question::FetchAnyway { of, .. } => self.fetch_anyway(of),
+            Question::RemoveMember(group, peer, span) => {
+                return self.remove_somebody(group, peer, span);
+            }
+            Question::EndRole(group, role) => return self.end_role(group, role),
+            Question::HandOver(group, peer) => return self.hand_over(group, peer),
+            Question::ForgetEverywhere(keep) => self.keep_all(keep),
+            Question::ClearEverything => {
+                for conversation in self.chats.keys() {
+                    self.send(Command::Clear(*conversation));
+                }
+            }
+            other => {
+                if let Question::DeleteMessage(..) = other
+                    && let Some(chat) = self.current_mut()
+                {
+                    chat.just_say();
+                }
+                if let Some(command) = other.command(self.me) {
+                    self.send(command);
+                }
+            }
+        }
+        Task::none()
+    }
+
     /// Adds an address where people are looked for.
     fn look_for(&mut self, address: String) -> Task<Message> {
         if !self.settings.network.manual.contains(&address) {
@@ -1976,41 +2156,47 @@ impl App {
 
     // --- Settings -------------------------------------------------------------
 
+    fn open_page(&mut self, page: Page) -> Task<Message> {
+        if page == Page::Voice {
+            self.send(Command::ListDevices);
+        } else {
+            self.end_trial();
+        }
+        match &mut self.form {
+            Some(form) => {
+                form.page = page;
+                form.is_inside = true;
+            }
+            None => self.form = Some(Form::new(page, &self.settings)),
+        }
+        if page == Page::Storage {
+            self.inspect();
+        }
+        if page == Page::Desktop {
+            self.ask_autostart();
+        }
+        self.follow_load();
+        if page == Page::Graphics && self.adapters.is_none() {
+            let search = tokio::task::spawn_blocking(render::adapters);
+            let search = Task::perform(search, |found| {
+                let found = found.unwrap_or_default();
+                Message::Preferences(preferences::Action::AdaptersFound(found))
+            });
+            return Task::batch([search, release_focus()]);
+        }
+        release_focus()
+    }
+
     fn handle_preferences(&mut self, action: preferences::Action) -> Task<Message> {
         use preferences::Action;
 
         self.menu = None;
         match action {
-            Action::Open(page) => {
-                if page == Page::Voice {
-                    self.send(Command::ListDevices);
-                } else {
-                    self.end_trial();
-                }
-                match &mut self.form {
-                    Some(form) => {
-                        form.page = page;
-                        form.is_inside = true;
-                    }
-                    None => self.form = Some(Form::new(page, &self.settings)),
-                }
-                if page == Page::Storage {
-                    self.inspect();
-                }
-                if page == Page::Desktop {
-                    self.ask_autostart();
-                }
-                self.follow_load();
-                if page == Page::Graphics && self.adapters.is_none() {
-                    let search = tokio::task::spawn_blocking(render::adapters);
-                    let search = Task::perform(search, |found| {
-                        let found = found.unwrap_or_default();
-                        Message::Preferences(Action::AdaptersFound(found))
-                    });
-                    return Task::batch([search, release_focus()]);
-                }
-                return release_focus();
+            Action::About(plugin) => {
+                self.plugins.unfolded = Some(plugin);
+                return self.open_page(Page::Plugins);
             }
+            Action::Open(page) => return self.open_page(page),
             Action::Leave => {
                 self.end_trial();
                 if let Some(form) = &mut self.form {
@@ -2037,6 +2223,7 @@ impl App {
             }
             Action::Change(Change::Autostart(is_on)) => return self.set_autostart(is_on),
             Action::Change(change) => {
+                self.worn.expect(&change);
                 let is_about_start = matches!(change, Change::StartHidden(_));
                 let is_about_releases = matches!(change, Change::VersionsOnline(_));
                 self.configure(|settings| change.apply(settings));
@@ -2125,19 +2312,28 @@ impl App {
 fn batches(
     events: UnboundedReceiver<Event>,
     ears: Arc<voice::Ears>,
-) -> impl stream::Stream<Item = Vec<Event>> {
-    stream::unfold((events, ears), |(mut events, ears)| async move {
-        let mut batch = Vec::new();
-        loop {
-            if events.recv_many(&mut batch, 256).await == 0 {
-                return None;
+    house: Option<Arc<House>>,
+    me: PeerId,
+) -> impl stream::Stream<Item = (Vec<Event>, Vec<(OpId, String)>)> {
+    stream::unfold(
+        (events, ears, house),
+        move |(mut events, ears, house)| async move {
+            let mut batch = Vec::new();
+            loop {
+                if events.recv_many(&mut batch, 256).await == 0 {
+                    return None;
+                }
+                batch.retain(|event| !ears.hear(event));
+                if !batch.is_empty() {
+                    let altered = match &house {
+                        Some(house) => plugins::alter(house, &batch, me).await,
+                        None => Vec::new(),
+                    };
+                    return Some(((batch, altered), (events, ears, house)));
+                }
             }
-            batch.retain(|event| !ears.hear(event));
-            if !batch.is_empty() {
-                return Some((batch, (events, ears)));
-            }
-        }
-    })
+        },
+    )
 }
 
 /// Everybody who knocks, because they want to see the window or need the data.

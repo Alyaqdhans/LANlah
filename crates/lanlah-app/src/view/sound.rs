@@ -2,11 +2,14 @@
 
 use iced::Fill;
 use iced::widget::{Column, Space, container};
-use lanlah_engine::settings::{Activation, Noise, Voice};
-use lanlah_engine::{Device, Side as End, Trouble};
+use lanlah_engine::settings::{Activation, Made, Noise, Voice};
+use lanlah_engine::{Device, Effort, Side as End, Trouble};
 use lanlah_keys::Reach;
+use lanlah_plugins::needs::Need;
 
-use super::settings::{Sections, change, heading, setting, spaced, texts, toggle};
+use super::settings::{
+    Sections, change, choice, heading, many, setting, spaced, texts, toggle, with_ours,
+};
 use super::{connections, keys};
 use crate::app::keys::Act;
 use crate::app::preferences::Change;
@@ -73,25 +76,39 @@ fn microphone(app: &App) -> Sections<'_> {
 fn cleaning(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let voice = &app.settings.voice;
+    let models = app.plugins.voices(true);
+    let mut models = models.into_iter();
+    // Without its plugin, LANlah does the work by itself.
+    let is_added = voice.noise == Noise::Added
+        && models
+            .clone()
+            .any(|(made, ..)| Some(&made) == voice.model.as_ref());
     let noises = [
         (Phrase::NoiseKept, Noise::Kept),
         (Phrase::NoiseSteady, Noise::Steady),
         (Phrase::NoiseMost, Noise::Most),
         (Phrase::NoiseEverything, Noise::Everything),
-    ]
-    .map(|(phrase, noise)| {
-        let is_chosen = voice.noise == noise;
-        (ui.say(phrase), is_chosen, change(Change::Noise(noise)))
+    ];
+    let noises = noises.into_iter().map(|(phrase, noise)| {
+        let is_usual = noise == Noise::Everything && voice.noise == Noise::Added;
+        let is_chosen = voice.noise == noise || is_usual && !is_added;
+        let choose = change(Change::Noise(noise));
+        (ui.say(phrase).to_owned(), is_chosen, choose)
+    });
+    let models = models.by_ref().map(|(made, _, model)| {
+        let is_chosen = is_added && voice.model.as_ref() == Some(&made);
+        let label = model.label.say(ui.lang.code()).to_owned();
+        (label, is_chosen, change(Change::Model(made)))
     });
     let title = ui.say(Phrase::NoiseTitle);
     let hint = Some(ui.say(Phrase::NoiseTitleHint));
     // So many phrases do not fit next to an explanation.
     let noise = Column::new()
         .push(texts(ui, title, hint))
-        .push(segmented(ui, noises))
+        .push(many(ui, noises.chain(models)))
         .push(effort(app))
         .align_x(ui.start());
-    vec![
+    let mut sections = vec![
         toggle(
             ui,
             Phrase::RemoveEcho,
@@ -107,14 +124,74 @@ fn cleaning(app: &App) -> Sections<'_> {
             Change::EvenVoice,
         ),
         spaced(noise),
-    ]
+    ];
+    sections.extend(effects(app));
+    sections
+}
+
+/// What plugins can do to the voice of the user once the noise is gone.
+fn effects(app: &App) -> Option<Element<'_, Message>> {
+    let ui = &app.ui;
+    let effects = app.plugins.voices(false);
+    if effects.is_empty() {
+        return None;
+    }
+    let chosen = app.settings.voice.effect.as_ref();
+    let is_there = effects.iter().any(|(made, ..)| Some(made) == chosen);
+    let none = (
+        ui.say(Phrase::NoEffect).to_owned(),
+        !is_there,
+        change(Change::Effect(None)),
+    );
+    let effects = effects.into_iter().map(|(made, _, effect)| {
+        let label = effect.label.say(ui.lang.code()).to_owned();
+        let is_chosen = chosen == Some(&made);
+        (label, is_chosen, change(Change::Effect(Some(made))))
+    });
+    let title = ui.say(Phrase::EffectTitle);
+    let hint = Some(ui.say(Phrase::EffectHint));
+    let effort = app.voice.effect_effort.filter(|_| is_there);
+    let content = Column::new()
+        .push(texts(ui, title, hint))
+        .push(many(ui, [none].into_iter().chain(effects)))
+        .push(chosen.and_then(|chosen| about(app, chosen, effort)))
+        .align_x(ui.start());
+    Some(spaced(content))
+}
+
+/// Something from a plugin that works on the voice: why it does not, or what it takes.
+fn about<'a>(app: &App, made: &Made, effort: Option<Effort>) -> Option<Element<'a, Message>> {
+    let ui = &app.ui;
+    let resident = app.plugins.resident(&made.plugin);
+    let is_allowed = resident.is_some_and(|resident| resident.grants.has(Need::OwnVoice));
+    let text = if let Some(why) = app.plugins.faults.get(made) {
+        i18n::tell(ui.lang, Phrase::MachineUnusable, &i18n::isolate(why), "")
+    } else if resident.is_some() && !is_allowed {
+        ui.say(Phrase::MachineForbidden).to_owned()
+    } else if effort.is_some_and(|effort| effort.has_failed) {
+        ui.say(Phrase::MachineFailed).to_owned()
+    } else if effort.is_some_and(|effort| effort.is_too_much) {
+        ui.say(Phrase::MachineTooMuch).to_owned()
+    } else {
+        let effort = effort.filter(|_| app.settings.appearance.details)?;
+        let share = i18n::isolate(&format!("{:.0} %", effort.share * 100.0));
+        i18n::tell(ui.lang, Phrase::NoiseEffort, &share, "")
+    };
+    let text = ui.paragraph(&text, size::SMALL, ui.colors.muted);
+    Some(container(text).padding([6.0, 0.0]).into())
 }
 
 /// What it takes to remove everything, for whoever wants to know, or if it is too much.
 fn effort(app: &App) -> Option<Element<'_, Message>> {
     let ui = &app.ui;
+    let voice = &app.settings.voice;
+    if voice.noise == Noise::Added
+        && let Some(model) = &voice.model
+    {
+        return about(app, model, app.voice.effort);
+    }
     let effort = app.voice.effort?;
-    if app.settings.voice.noise != Noise::Everything {
+    if voice.noise != Noise::Everything {
         return None;
     }
     let text = if effort.is_too_much {
@@ -136,10 +213,17 @@ fn speakers(app: &App) -> Sections<'_> {
         change(Change::Volume(percent as u16))
     });
     let volume = with_number(ui, volume.usual(100.0), &format!("{} %", voice.volume));
-    vec![
+    let mut sections = vec![
         devices(app, End::Speakers),
         setting(app, Phrase::HowLoudOthersAre, None, volume),
-    ]
+    ];
+    let sounds = app.offered_sounds();
+    if !sounds.is_empty() {
+        let sounds = with_ours(app, sounds, Change::Sounds);
+        let hint = Some(Phrase::SoundsHint);
+        sections.push(choice(app, Phrase::SoundsTitle, hint, sounds));
+    }
+    sections
 }
 
 /// How much of the network a voice takes, and how long it is held back.
@@ -345,7 +429,7 @@ fn activation(app: &App) -> Sections<'_> {
                 Reach::Asking if app.keys.known.is_some() => Phrase::TalkKeyHintAsked,
                 _ => Phrase::TalkKeyHintHere,
             };
-            let key = keys::chooser(app, Act::Talk);
+            let key = keys::chooser(app, &Act::Talk);
             sections.push(setting(app, Phrase::TalkKey, Some(hint), key));
         }
         Activation::Always => {}

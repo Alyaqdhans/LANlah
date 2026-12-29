@@ -29,6 +29,10 @@ $stage = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New
 
 try {
     Copy-Item $Program "$stage\lanlah.exe"
+    # Terminals start this one, because Windows only waits for programs without a window.
+    $small = 'opt-level=z', 'lto=fat', 'codegen-units=1', 'panic=abort', 'strip=symbols', 'target-feature=+crt-static'
+    Invoke-Tool rustc (@('--edition', '2024') + ($small | ForEach-Object { '-C', $_ }) + @('-o', "$stage\lanlah.com", "$PSScriptRoot\console.rs"))
+    Remove-Item "$stage\lanlah.pdb" -ErrorAction Ignore
     Copy-Item "$root\LICENSE" $stage
     Invoke-Tool python "$root\packaging\licenses.py", "$stage\THIRD-PARTY-LICENSES.txt", 'x86_64-pc-windows-msvc'
     Compress-Archive "$stage\*" "$Output\LANlah-$Version-windows-x64-portable.zip" -Force

@@ -1,0 +1,8 @@
+package mine:plugin;
+
+/// What this plugin offers. To draw cards, filter messages or process voices, add the other worlds
+/// from `deps/lanlah/worlds.wit`.
+world mine {
+    include lanlah:plugin/plugin@0.8.0;
+    include lanlah:plugin/with-panels@0.8.0;
+}

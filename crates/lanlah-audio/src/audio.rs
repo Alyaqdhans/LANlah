@@ -1,5 +1,6 @@
 //! The thread that works on voices, and the handle to it.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -15,9 +16,10 @@ use crate::desk::{Desk, Settings};
 use crate::devices::{
     Attendant, Choice, Devices, Hardware, News, Order, Side, Sink, Source, Trouble, Wish,
 };
+use crate::machine::Machines;
 use crate::resample::Resampler;
 use crate::weight::{Weight, Weights};
-use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Sound, Track, Who};
+use crate::{Activation, BLOCK, Level, Packet, RATE, Reception, Recording, Sound, Track, Who};
 
 /// Time between two reports about how loud everybody is.
 const LEVELS: Duration = Duration::from_millis(50);
@@ -52,6 +54,8 @@ pub enum Event {
     Receptions(Vec<(Who, Reception)>),
     /// What it took in the last second to remove noise.
     Effort(Effort),
+    /// What it took in the last second to change the own voice, if something does that.
+    EffectEffort(Effort),
     /// The devices of this computer, as asked for.
     Devices(Devices),
     /// A device does not work, or it works again.
@@ -60,6 +64,7 @@ pub enum Event {
 
 enum Message {
     Settings(Box<Settings>),
+    Fit(Machines),
     Talk(bool),
     Mute(bool),
     Deafen(bool),
@@ -72,6 +77,7 @@ enum Message {
     Hold(Track, Duration),
     Start(Sound),
     Stop(Sound),
+    Dub(HashMap<Sound, Recording>),
     Source(Option<Source>),
     Sink(Option<Sink>),
     Quit,
@@ -166,6 +172,11 @@ impl Audio {
         self.tell(Message::Settings(Box::new(settings)));
     }
 
+    /// Lets something else work on the own voice, instead of whatever does so at the moment.
+    pub fn fit(&self, machines: Machines) {
+        self.tell(Message::Fit(machines));
+    }
+
     /// Starts or stops to record the own voice and to play those of others.
     pub fn talk(&self, is_talking: bool) {
         self.tell(Message::Talk(is_talking));
@@ -229,6 +240,11 @@ impl Audio {
     /// Stops a sound that goes on.
     pub fn stop(&self, sound: Sound) {
         self.tell(Message::Stop(sound));
+    }
+
+    /// Plays these instead of our own sounds.
+    pub fn dub(&self, recordings: HashMap<Sound, Recording>) {
+        self.tell(Message::Dub(recordings));
     }
 
     /// Asks for the devices of this computer. They arrive as an event.
@@ -326,6 +342,7 @@ impl Worker {
         let desk = &mut self.desk;
         match message {
             Message::Settings(settings) => desk.configure(*settings),
+            Message::Fit(machines) => desk.fit(machines),
             Message::Talk(is_talking) => {
                 desk.hush(&mut send);
                 desk.set_sending(is_talking);
@@ -351,6 +368,7 @@ impl Worker {
             Message::Hold(track, least) => desk.hold(track, least),
             Message::Start(sound) => desk.start(sound),
             Message::Stop(sound) => desk.stop(sound),
+            Message::Dub(recordings) => desk.dub(&recordings),
             Message::Source(source) => {
                 self.heard.clear();
                 self.source = source.map(|source| {
@@ -467,6 +485,9 @@ impl Worker {
             }
             if let Some(effort) = self.desk.effort() {
                 (self.report)(Event::Effort(effort));
+            }
+            if let Some(effort) = self.desk.effect_effort() {
+                (self.report)(Event::EffectEffort(effort));
             }
         }
     }

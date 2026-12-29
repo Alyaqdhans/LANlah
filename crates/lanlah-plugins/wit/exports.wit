@@ -1,0 +1,296 @@
+/// What a plugin does by itself.
+interface guest {
+    use types.{chat, message, person};
+    use people.{someone};
+    use chats.{conversation};
+    use messages.{note};
+
+    /// Something has happened. A plugin only hears of what stands in `hears` in its
+    /// `plugin.toml`, and only if it may know that.
+    variant event {
+        /// Somebody has said something. That can be the user, or this plugin. (`messages`)
+        said(note),
+        /// A message is different from before: its text, its reactions or its card. (`messages`)
+        changed(note),
+        /// A message was deleted. (`messages`)
+        deleted(tuple<chat, message>),
+        /// Somebody is writing. (`messages`)
+        writing(tuple<chat, person>),
+        /// Somebody has come, has gone or has changed something about themselves. (`people`)
+        person(someone),
+        /// A conversation is new or different. (`chats`)
+        chat(conversation),
+        /// The user looks at another conversation. (`chats`)
+        turned(option<chat>),
+        /// Somebody talks, does not talk any more, or has switched something. (`voice`)
+        voice,
+        /// Somebody shows something, or has stopped. (`shows`)
+        shows,
+        /// A file is here now: the message, and its position there. (`files`)
+        arrived(tuple<message, u8>),
+        /// The user has changed something in the settings. (`settings`)
+        settings,
+        /// Time has passed, see `clock.after`. This needs no word in `hears`.
+        timer(string),
+    }
+
+    /// Where the user has pressed something.
+    variant spot {
+        /// With a key, and the conversation that was open.
+        key(option<chat>),
+        /// In the menu of a conversation, or where the user writes in it.
+        chat(chat),
+        /// In the menu of a message.
+        message(tuple<chat, message>),
+        /// In the menu of somebody, and the conversation that was open.
+        person(tuple<person, option<chat>>),
+        /// In the panel or on the page with this name, and the conversation that was open.
+        panel(tuple<string, option<chat>>),
+    }
+
+    /// The user wants something from the plugin.
+    record deed {
+        /// The name of a button, a command or a key in `plugin.toml`, or of a part that the
+        /// plugin has drawn.
+        name: string,
+        spot: spot,
+        /// What was written behind a command, or chosen or written in a part.
+        value: option<string>,
+    }
+
+    /// Everything begins with this: when the user adds the plugin, and at every start of LANlah.
+    /// Whoever returns an error is not started, and the user sees why.
+    start: func() -> result<_, string>;
+    hear: func(event: event);
+    act: func(deed: deed);
+}
+
+/// What a plugin shows. It describes what is there, and LANlah draws it, so it looks like
+/// everything else in both directions, light and dark.
+interface parts {
+    use types.{person};
+
+    /// How something is said.
+    enum tone {
+        /// As usual.
+        plain,
+        /// In passing.
+        quiet,
+        /// With the colour of the line. There is only one thing like that at a time.
+        loud,
+        /// It has worked.
+        good,
+        /// It has not worked.
+        bad,
+    }
+
+    record text {
+        text: string,
+        tone: tone,
+    }
+
+    record button {
+        /// Comes back in `act` or `press`.
+        name: string,
+        label: string,
+        /// Whether it is the one thing to do next. There is only one of them.
+        is-main: bool,
+        is-possible: bool,
+    }
+
+    /// A line to write on.
+    record field {
+        name: string,
+        label: string,
+        value: string,
+        /// Whether nobody else should be able to read it.
+        is-secret: bool,
+    }
+
+    record switch {
+        name: string,
+        label: string,
+        about: string,
+        is-on: bool,
+    }
+
+    /// One out of several. What comes back is the first word of a pair.
+    record choice {
+        name: string,
+        label: string,
+        options: list<tuple<string, string>>,
+        chosen: option<string>,
+    }
+
+    /// Something to tick.
+    record tick {
+        name: string,
+        label: string,
+        is-done: bool,
+        /// Who has ticked it.
+        by: list<person>,
+    }
+
+    /// How far something is, from 0 to 1.
+    record bar {
+        label: string,
+        share: f32,
+    }
+
+    record square {
+        /// A letter, an emoji or nothing.
+        text: string,
+        tone: tone,
+        /// Whether the user can press it. What comes back is its number.
+        is-free: bool,
+    }
+
+    /// Squares next to each other, for games.
+    record board {
+        name: string,
+        columns: u32,
+        squares: list<square>,
+    }
+
+    record table {
+        head: list<string>,
+        rows: list<list<string>>,
+    }
+
+    /// A picture as PNG, JPEG, WebP, AVIF or JPEG XL, of up to 1 MiB.
+    record picture {
+        data: list<u8>,
+        /// What it shows, for whoever cannot see it.
+        about: string,
+    }
+
+    /// The number of a part in its view.
+    type place = u32;
+
+    variant part {
+        heading(string),
+        text(text),
+        /// The same Markdown as in messages.
+        markdown(string),
+        button(button),
+        field(field),
+        switch(switch),
+        choice(choice),
+        tick(tick),
+        bar(bar),
+        board(board),
+        table(table),
+        picture(picture),
+        /// Somebody, with their letter and what the user calls them. A plugin does not have to
+        /// know anything about them for that.
+        person(person),
+        /// Several of them, for instance everybody who has agreed.
+        people(list<person>),
+        /// Parts next to each other, in the direction of the language.
+        row(list<place>),
+        /// Parts below each other.
+        column(list<place>),
+        /// Some more room.
+        gap,
+    }
+
+    /// Parts can contain others, by their number. What stands in `top` is shown, one below the
+    /// other. Up to 1000 parts.
+    record view {
+        parts: list<part>,
+        top: list<place>,
+    }
+}
+
+/// Panels, and pages in the settings. Both stand in `plugin.toml`.
+interface panels {
+    use parts.{view};
+
+    /// Draws a panel or a page. This happens whenever it opens, after everything that the user
+    /// does in it, and after `window.redraw`.
+    draw: func(name: string) -> view;
+}
+
+/// Messages of a new kind, such as a list to tick or a game.
+///
+/// A card never changes. What people do with it are steps, and everybody who has the plugin gets
+/// all of them in the same order. So the plugin has to work out what holds now from the card and
+/// its steps, and from nothing else, or people will not see the same. A step that makes no sense,
+/// for instance because it was not somebody's turn, has to be left out.
+interface cards {
+    use types.{message, person};
+    use messages.{card, step};
+    use parts.{view};
+
+    record dealt {
+        id: message,
+        author: person,
+        /// Who looks at it.
+        me: person,
+        /// Whether they can do something with it.
+        is-open: bool,
+        card: card,
+        steps: list<step>,
+    }
+
+    draw: func(card: dealt) -> view;
+    /// The user has pressed something on a card. What the plugin returns is a step, which
+    /// everybody gets to know. Nothing, if that would make no sense.
+    press: func(card: dealt, name: string, value: option<string>) -> option<list<u8>>;
+}
+
+/// Looks at messages before others do.
+interface filters {
+    use types.{chat, message, person};
+
+    record draft {
+        chat: chat,
+        text: string,
+    }
+
+    variant verdict {
+        /// It is fine as it is.
+        pass,
+        /// This is sent instead.
+        change(string),
+        /// It is not sent. Contains why, for the user.
+        stop(string),
+    }
+
+    /// The user is about to send something. Needs `change-sent`. There are 200 ms for it.
+    before-sending: func(draft: draft) -> verdict;
+
+    record shown {
+        chat: chat,
+        id: message,
+        author: person,
+        text: string,
+    }
+
+    /// Messages are about to be shown for the first time. Needs `change-shown`. Returns the text
+    /// that is shown instead for each of them, or nothing. Others still see what was written.
+    before-showing: func(messages: list<shown>) -> list<option<string>>;
+}
+
+/// Models that remove noise from the voice of the user. They stand in the settings next to the
+/// one that LANlah brings along. Every sound consists of 480 samples for 10 ms, between -1 and 1.
+///
+/// This runs a hundred times a second while somebody talks. If it takes more than 4 ms on
+/// average, LANlah goes on with its own model and says so.
+interface noise {
+    resource cleaner {
+        /// `model` is one of the names in `plugin.toml`.
+        constructor(model: string);
+        clean: func(sound: list<f32>) -> list<f32>;
+    }
+}
+
+/// Something that is done to the voice of the user, after the noise is gone. The same sizes and
+/// limits as for `noise`.
+interface effects {
+    resource effect {
+        /// `name` is one of those in `plugin.toml`.
+        constructor(name: string);
+        change: func(sound: list<f32>) -> list<f32>;
+    }
+}
