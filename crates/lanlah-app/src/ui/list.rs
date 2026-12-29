@@ -1117,6 +1117,7 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Pressed::Named(key @ (Named::PageUp | Named::PageDown)),
+                modified_key: Pressed::Named(_),
                 ..
             }) if self.has_pages && !shell.is_event_captured() => {
                 let page = state.viewport * 0.85;

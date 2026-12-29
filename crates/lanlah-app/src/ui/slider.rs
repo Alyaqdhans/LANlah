@@ -184,6 +184,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
             // Only while the keyboard has its pointer here.
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(key @ (Named::ArrowLeft | Named::ArrowRight)),
+                modified_key: Key::Named(_),
                 ..
             }) if steer::leads() && cursor.is_over(bounds) => {
                 let is_more = (*key == Named::ArrowRight) != self.rtl;

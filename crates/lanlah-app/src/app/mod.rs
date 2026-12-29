@@ -65,7 +65,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::list::Sight;
 use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
-use crate::ui::{Ui, emoji, fonts, orders};
+use crate::ui::{Ui, emoji, fonts, meant, orders};
 use chat::{Chat, Purpose};
 use dialog::{Dialog, Question};
 use looks::Worn;
@@ -2432,12 +2432,14 @@ pub(crate) fn listen(input: Input, status: event::Status, window: window::Id) ->
         }
         Input::Keyboard(keyboard::Event::KeyPressed {
             key,
+            modified_key,
             physical_key,
             modifiers,
             text,
             ..
         }) if status == event::Status::Ignored => {
-            let shortcut = shortcut(&key, key.to_latin(physical_key), modifiers);
+            let key = meant(&key, &modified_key);
+            let shortcut = shortcut(key, key.to_latin(physical_key), modifiers);
             let shortcut = shortcut.map(|shortcut| Message::Shortcut(window, shortcut));
             shortcut.or_else(|| {
                 // Right Alt arrives as Control and Alt and does produce text.
@@ -2497,7 +2499,49 @@ fn save_picture(path: &std::path::Path, picture: &Screenshot) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
-    use super::tick;
+    use iced::keyboard::Location;
+    use iced::keyboard::key::{Code, Physical};
+
+    use super::*;
+
+    /// What comes of a key of the number pad.
+    fn number_pad(arrow: Named, digit: &str, code: Code, is_locked: bool) -> Option<Message> {
+        let key = Key::Named(arrow);
+        let digit = is_locked.then_some(digit);
+        let input = Input::Keyboard(keyboard::Event::KeyPressed {
+            modified_key: digit.map_or_else(|| key.clone(), |digit| Key::Character(digit.into())),
+            key,
+            physical_key: Physical::Code(code),
+            location: Location::Numpad,
+            modifiers: Modifiers::empty(),
+            text: digit.map(Into::into),
+            repeat: false,
+        });
+        listen(input, event::Status::Ignored, window::Id::unique())
+    }
+
+    #[test]
+    fn the_number_pad_writes_numbers() {
+        let four = |is_locked| number_pad(Named::ArrowLeft, "4", Code::Numpad4, is_locked);
+        let typed = four(true);
+        assert!(
+            matches!(&typed, Some(Message::Typed(_, text)) if text == "4"),
+            "{typed:?}"
+        );
+        let turned = four(false);
+        assert!(
+            matches!(
+                turned,
+                Some(Message::Shortcut(
+                    _,
+                    Shortcut::Turn {
+                        to_the_right: false
+                    }
+                ))
+            ),
+            "{turned:?}"
+        );
+    }
 
     #[test]
     fn only_marks_are_ticked() {
