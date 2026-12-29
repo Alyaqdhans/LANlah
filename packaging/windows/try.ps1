@@ -179,15 +179,23 @@ function Assert-Gone([string] $Folder) {
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 $ui = [System.Windows.Automation.AutomationElement]
 $pictures = New-Item -ItemType Directory -Force (Join-Path ([IO.Path]::GetTempPath()) 'wizard')
-# Pressing something works like this for every button. Asking it for what it can do does not.
+# Not every Windows says what the parts of the wizard are and what they can do. But every part is
+# a window, and those can be told what to do.
 Add-Type -Namespace Lanlah -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
 [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+[DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] public static extern IntPtr SendText(IntPtr window, uint message, IntPtr a, string text);
+[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int what);
 '@
 
 function Push-Button($Part) {
     $clicked = [Lanlah.Window]::PostMessage($Part.Current.NativeWindowHandle, 0x00F5, 0, 0)
     Assert-That $clicked "'$($Part.Current.Name)' cannot be pressed"
+}
+
+# Whether a button is a box that can be ticked.
+function Test-Box($Button) {
+    ([Lanlah.Window]::GetWindowLong($Button.Current.NativeWindowHandle, -16) -band 15) -in 2, 3, 5, 6
 }
 
 function Test-Tick($Box) {
@@ -234,9 +242,9 @@ function Get-Part($Page, [string] $Name) {
 function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Folder) {
     $page = Get-Page $Text
     if ($Folder) {
-        $field = $page.FindFirst('Descendants', (Get-Condition $ui::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit)))
-        $field.SetFocus()
-        $field.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Folder)
+        $field = $page.FindAll('Descendants', (Get-Condition $ui::ClassNameProperty 'RichEdit20W')) | Where-Object { -not $_.Current.IsOffscreen }
+        Assert-That ([bool] $field) 'there is no field for the folder'
+        $null = [Lanlah.Window]::SendText($field.Current.NativeWindowHandle, 0x000C, 0, $Folder)
     }
     foreach ($name in $Boxes.Keys) {
         $box = Get-Part $page $name
@@ -249,8 +257,8 @@ function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Fol
 
 # Which boxes of a page are on.
 function Get-Boxes([string] $Text) {
-    $boxes = (Get-Page $Text).FindAll('Descendants', (Get-Condition $ui::ControlTypeProperty ([System.Windows.Automation.ControlType]::CheckBox)))
-    $boxes | Where-Object { -not $_.Current.IsOffscreen -and (Test-Tick $_) } | ForEach-Object { $_.Current.Name }
+    $buttons = (Get-Page $Text).FindAll('Descendants', (Get-Condition $ui::ClassNameProperty 'Button'))
+    $buttons | Where-Object { -not $_.Current.IsOffscreen -and (Test-Box $_) -and (Test-Tick $_) } | ForEach-Object { $_.Current.Name }
 }
 
 # Opens the wizard. What is given back ends when somebody has pressed the last button.
