@@ -330,8 +330,8 @@ interface window {
     insert: func(text: string);
     /// Needs `clipboard`.
     copy: func(text: string) -> result<_, fault>;
-    /// Opens a page in the browser of the user. Only `https`, and only right after they have
-    /// pressed something.
+    /// Opens a page in the browser of the user, right after they have pressed something. An address
+    /// can carry anything out, so this needs `web` and only reaches the servers in `plugin.toml`.
     visit: func(address: string) -> result<_, fault>;
     /// The language of the user, such as `en` or `ar`.
     language: func() -> string;

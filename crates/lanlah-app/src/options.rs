@@ -1,13 +1,13 @@
 //! The command line.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use lanlah_engine::Paths;
 use lanlah_plugins::starter::Kind;
 use lexopt::prelude::*;
 
-use crate::app::plugins::is_plugin;
+use crate::app::plugins::opened;
 use crate::caller::Ask;
 use crate::errands::Errand;
 
@@ -128,11 +128,11 @@ impl Request {
                 other => return Err(other.unexpected()),
             }
         }
-        // Desktops open a file like this.
+        // Desktops open files and links like this.
         if let [one] = &words[..]
-            && is_plugin(Path::new(one))
+            && let Some(what) = opened(one)
         {
-            options.file = Some(one.into());
+            options.file = Some(what);
             return Ok(Self::Run(options));
         }
         if !words.is_empty() {
@@ -211,6 +211,7 @@ fn errand(words: Vec<OsString>, file: Option<PathBuf>) -> Result<Errand, lexopt:
             }
         }
         Some("words") => Errand::Words(next("the file")?.into()),
+        Some("sign") => Errand::Sign(next("the file")?.into(), next("where to put it")?.into()),
         _ => return Err(format!("nothing can {} a plugin", second.display()).into()),
     };
     match words.next() {
@@ -330,6 +331,34 @@ mod tests {
             panic!("this is a plugin");
         };
         assert_eq!(options.file, Some("C:/x/dice.LANLAH".into()));
+    }
+
+    #[test]
+    fn desktops_open_plugins_in_their_own_way() {
+        let opens = |word: &str| match Request::parse([word]) {
+            Ok(Request::Run(options)) => options.file,
+            _ => None,
+        };
+        let path = |text: &str| std::path::absolute(text).ok();
+        assert_eq!(opens("dice.lanlah"), path("dice.lanlah"));
+        assert_eq!(
+            opens("/home/me/my dice.lanlah"),
+            path("/home/me/my dice.lanlah")
+        );
+        let address = "file:///home/me/my%20dice%20%F0%9F%8E%B2.LANLAH";
+        assert_eq!(opens(address), path("/home/me/my dice 🎲.LANLAH"));
+        assert_eq!(
+            opens("lanlah:plugin/dice"),
+            Some("lanlah:plugin/dice".into())
+        );
+        for odd in [
+            "file:///home/me/a.txt",
+            "file:///a%2.lanlah",
+            "file:///%ff.lanlah",
+            "a.txt",
+        ] {
+            assert_eq!(opens(odd), None, "{odd}");
+        }
     }
 
     #[test]

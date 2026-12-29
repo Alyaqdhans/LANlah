@@ -568,12 +568,12 @@ fn some_things_are_allowed_in_some_conversations_only() {
         "{lines:?}"
     );
     rig.announce(secret);
-    let lines = rig.act(&id, "send", "hello", 2);
-    assert!(
-        lines[0].starts_with("heard") && lines[0].contains("one here"),
-        "{lines:?}"
-    );
-    assert_eq!(lines[1], "Ok(())");
+    rig.until("the message", |rig| {
+        let lines = rig.lines(&id);
+        let is_it = |line: &String| line.starts_with("heard") && line.contains("one here");
+        lines.iter().any(is_it).then_some(())
+    });
+    assert_eq!(rig.act(&id, "send", "hello", 1), ["Ok(())"]);
     assert_eq!(rig.commands().len(), 1);
 }
 
@@ -1056,6 +1056,16 @@ fn the_window_does_what_a_plugin_wants() {
     ] if *from == who && text == "well done" && panel == "panel" && copied == "copied"
         && address == "https://example.org/" && inserted == "inserted"),
         "{said:?}"
+    );
+    // An address could carry something out, so a page is like any other server.
+    rig.house()
+        .allow(id.clone(), Need::Web, Extent::Everywhere(false));
+    let lines = rig.act(&id, "window", "", 6);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("NotAllowed(\"web\")")),
+        "{lines:?}"
     );
     // Nobody is flooded.
     let lines = rig.act(&id, "flood", "", 1);

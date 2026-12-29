@@ -40,6 +40,8 @@ for size in 256 512; do
   install -Dm644 "$root/assets/icon/lanlah-$size.png" \
     "$usr/share/icons/hicolor/${size}x$size/apps/lanlah.png"
 done
+kinds=io.github.alyaqdhans.LANlah.xml
+install -Dm644 "$here/io.github.alyaqdhans.LANlah.mime.xml" "$usr/share/mime/packages/$kinds"
 info=io.github.alyaqdhans.LANlah.metainfo.xml
 mkdir -p "$usr/share/metainfo"
 sed "s/@VERSION@/$version/; s/@DATE@/$date/" "$here/$info" > "$usr/share/metainfo/$info"
@@ -121,6 +123,7 @@ install -Dm644 "$root/LICENSE" %{buildroot}/usr/share/licenses/lanlah/LICENSE
 /usr/share/applications/lanlah.desktop
 /usr/share/icons/hicolor/*/apps/lanlah.*
 /usr/share/metainfo/$info
+/usr/share/mime/packages/$kinds
 %dir /usr/share/doc/lanlah
 %doc /usr/share/doc/lanlah/THIRD-PARTY-LICENSES.txt
 %dir /usr/share/licenses/lanlah

@@ -10,6 +10,7 @@ use lanlah_engine::Paths;
 use lanlah_plugins::author;
 use lanlah_plugins::looks::Tongue;
 use lanlah_plugins::manifest::Manifest;
+use lanlah_plugins::market::{self, Market};
 use lanlah_plugins::needs::Need;
 use lanlah_plugins::package::{ENDING, Package};
 use lanlah_plugins::starter::{self, Kind};
@@ -37,6 +38,9 @@ pub(crate) enum Errand {
     Try(PathBuf, bool),
     /// Make a file with everything that has to be translated, or complete one.
     Words(PathBuf),
+    /// Sign the plugin of somebody else, or a list of plugins, and put the result there. Only
+    /// whoever keeps a list needs that.
+    Sign(PathBuf, PathBuf),
 }
 
 /// Does it. Whatever there is to say goes to `say`.
@@ -52,6 +56,7 @@ pub(crate) fn run(errand: &Errand, paths: &Paths, say: &mut dyn FnMut(&str)) -> 
         Errand::Check(file) => check(file)?,
         Errand::Try(what, is_json) => return attempt(what, *is_json, paths, say),
         Errand::Words(file) => words(file)?,
+        Errand::Sign(what, to) => sign(what, to, paths)?,
     };
     say(&text);
     Ok(())
@@ -105,6 +110,24 @@ fn pack(folder: &Path, to: Option<&Path>, paths: &Paths) -> anyhow::Result<Strin
 
 fn check(file: &Path) -> anyhow::Result<String> {
     Ok(describe(&Package::open(file)?))
+}
+
+fn sign(what: &Path, to: &Path, paths: &Paths) -> anyhow::Result<String> {
+    let key = author::key(paths).context("the key cannot be used")?;
+    let keeper = key.peer();
+    let content = std::fs::read(what).with_context(|| format!("{}", what.display()))?;
+    let is_list = what.extension().is_some_and(|ending| ending == "json");
+    let (signed, about) = if is_list {
+        let market = Market::read(&content)?;
+        let about = format!("a list with {} plugins", market.plugins.len());
+        (market::sign(&content, &key).into_bytes(), about)
+    } else {
+        let package = Package::read(&content)?;
+        let signed = package.sign(&key)?;
+        (signed.clone(), describe(&Package::read(&signed)?))
+    };
+    std::fs::write(to, signed).with_context(|| format!("{} cannot be written", to.display()))?;
+    Ok(format!("{}\nsigned by {keeper}\n{about}", to.display()))
 }
 
 /// Tries a plugin, as a file or as the folder that somebody is working in.

@@ -157,6 +157,21 @@ impl Visitor {
         Ok(())
     }
 
+    /// An address can carry anything out, for example what somebody has written. So a page is like
+    /// any other server.
+    pub(crate) fn window_visit(&self, address: String) -> Answer<()> {
+        self.allowed(Need::Web)?;
+        self.was_pressed()?;
+        let is_odd = |c: char| c.is_control() || c.is_whitespace();
+        if address.len() > 2000 || address.chars().any(is_odd) {
+            return Err(Fault::wrong("this is not an address"));
+        }
+        let server = web::server(&address, &self.own.servers)?;
+        self.status.asked(&server);
+        self.shared.tell(News::Visit(address));
+        Ok(())
+    }
+
     pub(crate) fn window_close(&self) {
         if let Who::Plugin(plugin) = &self.who {
             self.shared.tell(News::Close(plugin.clone()));

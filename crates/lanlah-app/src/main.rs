@@ -87,7 +87,7 @@ fn go(errand: &Errand, options: &Options) -> ExitCode {
         .and_then(|paths| errands::run(errand, &paths, &mut say));
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => answer(&format!("{error:#}"), ExitCode::FAILURE),
+        Err(error) => answer(&reasons(&error), ExitCode::FAILURE),
     }
 }
 
@@ -295,6 +295,17 @@ fn attach() {
         use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
         AttachConsole(ATTACH_PARENT_PROCESS)
     };
+}
+
+/// Why something did not work, without saying the same twice.
+fn reasons(error: &anyhow::Error) -> String {
+    let mut reasons: Vec<String> = Vec::new();
+    for reason in error.chain().map(ToString::to_string) {
+        if reasons.last().is_none_or(|last| !last.ends_with(&reason)) {
+            reasons.push(reason);
+        }
+    }
+    reasons.join(": ")
 }
 
 /// The language that the user has chosen.

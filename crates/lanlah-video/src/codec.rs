@@ -286,7 +286,7 @@ mod tests {
     use crate::convert::{Converter, Tables};
     use crate::scenery::{Scene, Scenery};
 
-    type Shelf = Arc<Mutex<Vec<Encoded>>>;
+    type Market = Arc<Mutex<Vec<Encoded>>>;
 
     /// Every way to encode that works on this computer: what it is good for, the
     /// format, and whether the graphics adapter does it.
@@ -329,22 +329,22 @@ mod tests {
         encoder(recipe, Formats::default().with(format), has_help, outlet)
     }
 
-    fn outlet() -> (Outlet, Shelf) {
-        let shelf = Shelf::default();
-        let outlet = Arc::clone(&shelf);
+    fn outlet() -> (Outlet, Market) {
+        let market = Market::default();
+        let outlet = Arc::clone(&market);
         let outlet = Arc::new(move |encoded| outlet.lock().unwrap().push(encoded));
-        (outlet, shelf)
+        (outlet, market)
     }
 
     /// Waits for an encoded picture.
-    fn next(shelf: &Shelf) -> Encoded {
+    fn next(market: &Market) -> Encoded {
         let start = Instant::now();
         loop {
-            let mut shelf = shelf.lock().unwrap();
-            if !shelf.is_empty() {
-                return shelf.remove(0);
+            let mut market = market.lock().unwrap();
+            if !market.is_empty() {
+                return market.remove(0);
             }
-            drop(shelf);
+            drop(market);
             assert!(start.elapsed() < Duration::from_secs(5), "nothing came out");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -364,10 +364,10 @@ mod tests {
         picture: Image<'_>,
         time: u64,
         wish: Base,
-        shelf: &Shelf,
+        market: &Market,
     ) -> Encoded {
         give(encoder, picture, time, wish);
-        next(shelf)
+        next(market)
     }
 
     fn image(data: &[u8]) -> Image<'_> {
@@ -382,7 +382,7 @@ mod tests {
     fn pictures_come_out_as_they_went_in() {
         let size = Size::new(640, 360);
         for way in ways() {
-            let (outlet, shelf) = outlet();
+            let (outlet, market) = outlet();
             let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
             let mut decoder = decoder(way.1).unwrap();
             let mut scenery = Scenery::new(0, true);
@@ -396,7 +396,7 @@ mod tests {
                 };
                 let time = u64::from(number) * 33_333;
                 let begin = Instant::now();
-                let result = make(&mut *encoder, image(picture), time, wish, &shelf);
+                let result = make(&mut *encoder, image(picture), time, wish, &market);
                 spent += begin.elapsed();
                 assert_eq!(result.format, way.1);
                 let is_start = result.base == Base::Nothing;
@@ -435,7 +435,7 @@ mod tests {
         let mut problems = Vec::new();
         for way in ways() {
             for size in [Size::new(1100, 618), Size::new(1270, 712)] {
-                let (outlet, shelf) = outlet();
+                let (outlet, market) = outlet();
                 let mut encoder = start(way, size, 300_000, outlet).unwrap();
                 let mut decoder = decoder(way.1).unwrap();
                 let mut scenery = Scenery::new(0, false);
@@ -443,7 +443,7 @@ mod tests {
                 for number in 0..25 {
                     let picture = scenery.paint(number, number as f32 / 10.0);
                     let time = u64::from(number) * 33_333;
-                    let data = make(&mut *encoder, image(picture), time, Base::Last, &shelf).data;
+                    let data = make(&mut *encoder, image(picture), time, Base::Last, &market).data;
                     let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                     assert_eq!(shown.size(), size);
                     if number == 24 {
@@ -484,7 +484,7 @@ mod tests {
         const BITS: u32 = 6_000_000;
         let size = Size::new(960, 540);
         for way in ways() {
-            let (outlet, shelf) = outlet();
+            let (outlet, market) = outlet();
             let mut encoder = start(way, size, BITS, outlet).unwrap();
             let mut decoder = decoder(way.1).unwrap();
             let mut scenery = Scenery::new(0, false);
@@ -492,7 +492,7 @@ mod tests {
             for number in 0..60 {
                 let picture = scenery.paint(number, number as f32 / 30.0);
                 let time = u64::from(number) * 33_333;
-                let data = make(&mut *encoder, image(picture), time, Base::Last, &shelf).data;
+                let data = make(&mut *encoder, image(picture), time, Base::Last, &market).data;
                 let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                 if number >= 30 {
                     let mut tables = Tables::new(size, shown.colours());
@@ -516,7 +516,7 @@ mod tests {
     fn anybody_can_do_without_spare_pictures() {
         let size = Size::new(960, 540);
         for (content, format, has_help) in ways() {
-            let (outlet, shelf) = outlet();
+            let (outlet, market) = outlet();
             let recipe = Recipe {
                 size,
                 full: size,
@@ -539,7 +539,7 @@ mod tests {
             for number in 0..90 {
                 let picture = scenery.paint(number, number as f32 / 60.0);
                 let time = u64::from(number) * 16_667;
-                let result = make(&mut *encoder, image(picture), time, Base::Last, &shelf);
+                let result = make(&mut *encoder, image(picture), time, Base::Last, &market);
                 bytes[usize::from(result.is_spare)] += result.data.len();
                 let shown = all.decode(&result.data, Some(size)).unwrap();
                 if !result.is_spare {
@@ -567,7 +567,7 @@ mod tests {
             has_spares: false,
             patience: Duration::ZERO,
         };
-        let (outlet, shelf) = outlet();
+        let (outlet, market) = outlet();
         let mut encoder = encoder(recipe(1280, 30), known_formats(), false, outlet).unwrap();
         let mut decoder = decoder(Format::Av1).unwrap();
         let mut scenery = Scenery::new(0, true);
@@ -586,7 +586,7 @@ mod tests {
             for count in 0..110 {
                 let picture = scenery.paint(number, number as f32 / 30.0);
                 let time = u64::from(number) * 33_333;
-                let result = make(&mut *encoder, image(picture), time, Base::Last, &shelf);
+                let result = make(&mut *encoder, image(picture), time, Base::Last, &market);
                 assert_eq!(result.base == Base::Nothing, number == 0, "{number}");
                 assert_eq!(result.size, recipe.size);
                 let shown = decoder.decode(&result.data, Some(result.size));
@@ -647,14 +647,14 @@ mod tests {
     fn a_new_page_can_be_read_at_once() {
         let size = Size::new(1280, 720);
         let way = (Content::Still, Format::Av1, false);
-        let (outlet, shelf) = outlet();
+        let (outlet, market) = outlet();
         let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
         let mut decoder = decoder(Format::Av1).unwrap();
         for number in 0..4 {
             let page = page(number);
             for touch in 0..5 {
                 let time = u64::from(1000 * number + 120 * touch) * 1000;
-                let data = make(&mut *encoder, image(&page), time, Base::Last, &shelf).data;
+                let data = make(&mut *encoder, image(&page), time, Base::Last, &market).data;
                 let shown = decoder.decode(&data, Some(size)).unwrap().unwrap();
                 let mut tables = Tables::new(size, shown.colours());
                 let mut converter = Converter::default();
@@ -671,7 +671,7 @@ mod tests {
     fn nobody_begins_anew_without_being_asked() {
         let size = Size::new(960, 540);
         for way in ways() {
-            let (outlet, shelf) = outlet();
+            let (outlet, market) = outlet();
             // On a line that nobody knows yet, there are few bits at first.
             let mut encoder = start(way, size, 400_000, outlet).unwrap();
             let mut scenery = Scenery::of(Scene {
@@ -691,7 +691,7 @@ mod tests {
                 } else {
                     Base::Last
                 };
-                let result = make(&mut *encoder, image(picture), time, wish, &shelf);
+                let result = make(&mut *encoder, image(picture), time, wish, &market);
                 assert_eq!(result.time, time, "{way:?}");
                 if result.base == Base::Nothing {
                     starts.push((number, result.data.len()));
@@ -707,7 +707,7 @@ mod tests {
     #[test]
     fn everybody_can_join_later() {
         for way in ways() {
-            let (outlet, shelf) = outlet();
+            let (outlet, market) = outlet();
             let size = Size::new(640, 360);
             let mut encoder = start(way, size, 1_500_000, outlet).unwrap();
             let mut scenery = Scenery::new(0, true);
@@ -717,7 +717,7 @@ mod tests {
                 // Where the encoder would have made a spare one, and where not.
                 let is_wanted = [6, 13].contains(&number);
                 let wish = if is_wanted { Base::Nothing } else { Base::Last };
-                let result = make(&mut *encoder, image(picture), time, wish, &shelf);
+                let result = make(&mut *encoder, image(picture), time, wish, &market);
                 if is_wanted {
                     assert_eq!(result.base, Base::Nothing, "{way:?}, {number}");
                     let mut decoder = decoder(way.1).unwrap();
@@ -740,7 +740,7 @@ mod tests {
             .collect();
         let mut problems = Vec::new();
         for way in ways() {
-            let (outlet, shelf) = outlet();
+            let (outlet, market) = outlet();
             let mut encoder = start(way, Size::new(1280, 720), 4_000_000, outlet).unwrap();
             let mut count = 0;
             let mut run = |encoder: &mut dyn Encode| {
@@ -752,7 +752,7 @@ mod tests {
                     count += 1;
                 }
                 std::thread::sleep(Duration::from_millis(100));
-                let pictures = std::mem::take(&mut *shelf.lock().unwrap());
+                let pictures = std::mem::take(&mut *market.lock().unwrap());
                 pictures.iter().map(|p| p.data.len()).sum::<usize>()
             };
             // The first picture is larger than all others.

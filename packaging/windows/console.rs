@@ -5,9 +5,7 @@
 //! Windows looks for `lanlah.com` before `lanlah.exe`, and it waits if there is something to
 //! wait for.
 //!
-//! It is built by itself, see `build.ps1`:
-//!
-//!     rustc --edition 2024 -C opt-level=z -C panic=abort -C strip=symbols -o lanlah.com console.rs
+//! It is built by itself, see `build.ps1`.
 
 use std::env;
 use std::process::{Command, ExitCode};
@@ -17,10 +15,11 @@ fn main() -> ExitCode {
     let Ok(program) = env::current_exe().map(|own| own.with_extension("exe")) else {
         return ExitCode::FAILURE;
     };
-    // Commands are words. Everything else but these opens the window.
+    // Commands are words. Files, links and everything else but these open the window.
     let waits = arguments.iter().any(|argument| {
         let text = argument.to_string_lossy();
-        let is_word = !text.starts_with('-') && !text.to_lowercase().ends_with(".lanlah");
+        let is_opened = text.starts_with("lanlah:") || text.to_lowercase().ends_with(".lanlah");
+        let is_word = !text.starts_with('-') && !(is_opened && arguments.len() == 1);
         is_word || ["--help", "-h", "--version", "-V", "--remove-data"].contains(&&*text)
     });
     let mut command = Command::new(program);

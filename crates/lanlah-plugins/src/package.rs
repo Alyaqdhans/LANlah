@@ -247,6 +247,17 @@ impl Package {
         Self::seal(files, author)
     }
 
+    /// The same plugin, signed by somebody else. They are its author from then on.
+    ///
+    /// # Errors
+    ///
+    /// Fails if it cannot be packed again.
+    pub fn sign(self, author: &Identity) -> Result<Vec<u8>, PackageError> {
+        let mut files = self.files;
+        files.remove(SIGNATURE);
+        Self::seal(files, author)
+    }
+
     fn seal(
         mut files: BTreeMap<String, Vec<u8>>,
         author: &Identity,
@@ -441,6 +452,12 @@ line = '#6cc5cd'
         let path = folder.path().join("sea.lanlah");
         fs::write(&path, &bytes).unwrap();
         assert_eq!(Package::open(&path).unwrap().hash, package.hash);
+
+        // Somebody else can sign it, and it is theirs then.
+        let other = Identity::generate().unwrap();
+        let (hash, theirs) = (package.hash, package.sign(&other).unwrap());
+        let theirs = Package::read(&theirs).unwrap();
+        assert_eq!((theirs.id.author, theirs.hash), (other.peer(), hash));
     }
 
     #[test]

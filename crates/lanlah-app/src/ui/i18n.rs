@@ -183,6 +183,34 @@ phrases! {
     MayDo: "What you allow", "ما تسمح به";
     WantsTo: "It would like to", "تطلب السماح لها بما يلي";
     NeedsNothing: "It does not need anything from you.", "لا تحتاج إلى شيء منك.";
+    PluginsYours: "Yours", "إضافاتك";
+    FindPlugins: "Find more", "اكتشاف المزيد";
+    MarketTitle: "A list that everybody can add to", "قائمة يستطيع الجميع الإضافة إليها";
+    MarketHint: "GitHub builds every plugin in it from its public source, tries it, and says how safe it is. LANlah asks for the list once a day and when you look at it. Nothing about you is part of that, but GitHub sees where the question comes from.",
+        "يبني GitHub كل إضافة فيها من شيفرتها المنشورة، ويجرّبها، ويبيّن مدى أمانها. يطلب LANlah القائمة مرة كل يوم وعندما تنظر فيها. لا يتضمن ذلك شيئًا عنك، لكن GitHub يرى من أين يأتي الطلب.";
+    ShowMarket: "Show the list", "عرض القائمة";
+    MarketComing: "The list is on its way", "القائمة في الطريق";
+    MarketSilent: "Nobody answers: {a}", "لا أحد يجيب: {a}";
+    MarketFrom: "This one is from {a}", "هذه القائمة من {a}";
+    AskForMarket: "Ask for a newer list every day", "طلب قائمة أحدث كل يوم";
+    ShareYours: "Share yours", "شارك إضافتك";
+    OnTheWebsite: "On the website", "على الموقع";
+    EveryKind: "All", "الكل";
+    KindThings: "Things to do", "أشياء لتفعلها";
+    KindVoice: "Voice", "الصوت";
+    KindLooks: "Looks and words", "المظهر والكلمات";
+    PluginIsHere: "You have it", "لديك";
+    NewerIsThere: "Version {a} is there", "صدر الإصدار {a}";
+    HowSafe: "How safe it is", "مدى أمانها";
+    PluginRests: "Nobody can add it for now: {a}", "لا يمكن إضافتها حاليًا: {a}";
+    UpdateTo: "Update to {a}", "التحديث إلى {a}";
+    PluginComing: "On its way", "في الطريق";
+    ReportPlugin: "Report", "إبلاغ";
+    PluginHarmful: "{a} does harm, so LANlah has stopped it: {b}", "إضافة {a} ضارة، لذلك أوقفها LANlah: {b}";
+    PluginIsNewer: "There is a new version of {a}: {b}", "صدر إصدار جديد من {a}: {b}";
+    PluginDidNotCome: "The plugin did not come: {a}", "لم تصل الإضافة: {a}";
+    BuiltByList: "GitHub has built it from its public source and has tried it. It has {a} of 10 points for safety.",
+        "بناها GitHub من شيفرتها المنشورة وجرّبها. حصلت على {a} من 10 نقاط للأمان.";
     OnlyLooks: "Nothing in it runs. There are only colours, fonts, sounds or words in it.",
         "لا شيء فيها يعمل، فليس فيها إلا ألوان أو خطوط أو أصوات أو كلمات.";
     Brings: "What it brings", "ما تأتي به";

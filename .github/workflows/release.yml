@@ -101,7 +101,34 @@ jobs:
           otool -L "$program" | grep "ScreenCaptureKit.*weak"
           test "$("$program" --version)" = "lanlah $VERSION"
           test -s "$RUNNER_TEMP/image/LANlah.app/Contents/Resources/THIRD-PARTY-LICENSES.txt"
+          cp -R "$RUNNER_TEMP/image/LANlah.app" "$RUNNER_TEMP/"
           hdiutil detach -quiet "$RUNNER_TEMP/image"
+      - name: Open a plugin and a link like somebody in the Finder
+        timeout-minutes: 5
+        run: |
+          app="$RUNNER_TEMP/LANlah.app"
+          program="$app/Contents/MacOS/lanlah"
+          "$program" plugin new look "$RUNNER_TEMP/mine"
+          "$program" plugin pack "$RUNNER_TEMP/mine" "$RUNNER_TEMP/my colours.lanlah" --data "$RUNNER_TEMP/keys"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          opened() {
+            for _ in $(seq 60); do
+              count=$(find "$HOME/Library" -path '*LANlah*' -name '*.log' -exec cat {} + 2> /dev/null | grep -c "somebody has opened this" || true)
+              if [ "$count" -ge "$1" ]; then return; fi
+              sleep 1
+            done
+            find "$HOME/Library" -ipath '*lanlah*' -maxdepth 6
+            find "$HOME/Library" -path '*LANlah*' -name '*.log' -exec cat {} +
+            return 1
+          }
+          # Once to start it, once while it runs, and once as a link.
+          open -a "$app" "$RUNNER_TEMP/my colours.lanlah"
+          opened 1
+          open "$RUNNER_TEMP/my colours.lanlah"
+          opened 2
+          open "lanlah:plugin/dice"
+          opened 3
+          pkill -x lanlah
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
@@ -139,6 +166,14 @@ jobs:
           test "$(lanlah --version)" = "lanlah $VERSION"
           test -s /usr/share/doc/lanlah/THIRD-PARTY-LICENSES.txt
           desktop-file-validate /usr/share/applications/lanlah.desktop
+          # Files with plugins and links open LANlah.
+          sudo apt-get install --yes --no-install-recommends libglib2.0-bin shared-mime-info xdg-utils
+          lanlah plugin new look "$RUNNER_TEMP/mine"
+          lanlah plugin pack "$RUNNER_TEMP/mine" "$RUNNER_TEMP/mine.lanlah" --data "$RUNNER_TEMP/keys"
+          kind=application/vnd.lanlah.plugin+gzip
+          gio info --attributes standard::content-type "$RUNNER_TEMP/mine.lanlah" | grep "$kind"
+          gio mime "$kind" | grep lanlah.desktop
+          gio mime x-scheme-handler/lanlah | grep lanlah.desktop
           appstreamcli validate --no-net /usr/share/metainfo/io.github.alyaqdhans.LANlah.metainfo.xml
           test "$(dist/*.AppImage --appimage-extract-and-run --version)" = "lanlah $VERSION"
           tar -xzf dist/*.tar.gz -C "$RUNNER_TEMP"

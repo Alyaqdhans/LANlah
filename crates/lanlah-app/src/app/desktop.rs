@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use super::preferences::{self, Page};
-use super::{App, Message, SIZE, Tone, scale, voice};
+use super::{App, Message, SIZE, Tone, plugins, scale, voice};
 use crate::releases::Version;
 use crate::ui::i18n::{Counted, Phrase};
 use crate::ui::opening;
@@ -212,9 +212,6 @@ pub(crate) struct State {
     /// What the system shows of the windows.
     worn: Option<(Shade, Paint)>,
     touches: UnboundedSender<Touch>,
-    /// Whether somebody knows when the icon in the Dock is pressed.
-    #[cfg(target_os = "macos")]
-    watches_dock: bool,
     /// What was open when the window was closed.
     left: Option<ConversationId>,
     /// Whether the window opens when somebody has updated LANlah.
@@ -230,6 +227,14 @@ impl State {
         curfew: Option<Curfew>,
     ) -> (Self, UnboundedReceiver<Touch>) {
         let (touches, list) = mpsc::unbounded_channel();
+        #[cfg(target_os = "macos")]
+        if !cfg!(feature = "remote") {
+            let touches = touches.clone();
+            lanlah_desktop::watch_dock(move |touch| {
+                // Nobody listens any more while quitting.
+                let _ = touches.send(touch);
+            });
+        }
         let this = Self {
             has_window,
             has_place: false,
@@ -238,8 +243,6 @@ impl State {
             look: None,
             worn: None,
             touches,
-            #[cfg(target_os = "macos")]
-            watches_dock: false,
             left: None,
             comes_back: None,
             _curfew: curfew,
@@ -449,14 +452,6 @@ impl App {
 
     /// Lets the icon say how things are now.
     pub(super) fn show_icon(&mut self) {
-        #[cfg(target_os = "macos")]
-        if !std::mem::replace(&mut self.desktop.watches_dock, true) && !cfg!(feature = "remote") {
-            let touches = self.desktop.touches.clone();
-            lanlah_desktop::watch_dock(move |touch| {
-                // Nobody listens any more while quitting.
-                let _ = touches.send(touch);
-            });
-        }
         if !self.settings.desktop.icon || self.engine.is_none() {
             self.desktop.tray = None;
             self.desktop.look = None;
@@ -509,6 +504,12 @@ impl App {
             Touch::Quit => {
                 tracing::info!("it is time to go");
                 self.quit()
+            }
+            Touch::Open(what) => {
+                if let Some(what) = plugins::opened(what.as_os_str()) {
+                    self.open_from_outside(what);
+                }
+                self.raise(None)
             }
             _ => Task::none(),
         }

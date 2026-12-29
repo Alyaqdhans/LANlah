@@ -7,6 +7,7 @@ mod house;
 mod keep;
 pub mod looks;
 pub mod manifest;
+pub mod market;
 mod mirror;
 pub mod needs;
 mod own;

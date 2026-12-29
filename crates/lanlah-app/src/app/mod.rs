@@ -12,6 +12,7 @@ pub(crate) mod keeping;
 pub(crate) mod keys;
 pub(crate) mod load;
 pub(crate) mod looks;
+pub(crate) mod market;
 pub(crate) mod moving;
 pub(crate) mod news;
 pub(crate) mod notices;
@@ -95,6 +96,8 @@ pub(crate) enum FieldName {
     Inside,
     /// Above the emoji.
     Emoji,
+    /// Above the list of plugins.
+    Market,
     Name,
     About,
     Address,
@@ -114,6 +117,7 @@ impl FieldName {
             Self::Dialog => "dialog",
             Self::Inside => "inside",
             Self::Emoji => "emoji",
+            Self::Market => "market",
             Self::Name => "name",
             Self::About => "about",
             Self::Address => "address",
@@ -319,6 +323,8 @@ pub(crate) enum Message {
     Inside(inside::Action),
     Rights(rights::Action),
     Plugins(plugins::Action),
+    /// Something about plugins that others have shared.
+    Market(market::Action),
     Moving(moving::Action),
     /// Looks for a place for a conversation as a file, and writes it there.
     WriteDown(ConversationId, Option<PathBuf>),
@@ -461,6 +467,8 @@ pub(crate) struct App {
     system_is_dark: Option<bool>,
     /// What of all that comes from plugins.
     pub(crate) worn: Worn,
+    /// Plugins that others have shared.
+    pub(crate) market: market::State,
     /// Colours that change while one watches.
     fade: Fade,
 }
@@ -547,9 +555,8 @@ impl App {
         let arrivals = Task::run(batches, |(events, altered)| {
             Message::Engine(events, altered)
         });
-        let chats = ready.conversations.into_iter();
-        let chats = chats.map(|info| (info.id, Chat::new(info)));
-        let people = ready.people.into_iter().map(|person| (person.id, person));
+        let chats = ready.conversations.into_iter().map(Chat::new);
+        let people = ready.people.into_iter();
         let news = news::State::new(desktop::told_version(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
@@ -564,8 +571,8 @@ impl App {
             me: ready.me,
             port: ready.port,
             availability: Availability::Online,
-            people: people.collect(),
-            chats: chats.collect(),
+            people: people.map(|person| (person.id, person)).collect(),
+            chats: chats.map(|chat| (chat.info.id, chat)).collect(),
             networks: Vec::new(),
             adapters: None,
             voice: voice::State::new(ears),
@@ -598,15 +605,16 @@ impl App {
             is_focused: !is_hidden,
             system_is_dark: None,
             worn,
+            market: market::State::default(),
             fade,
             settings,
         };
         app.enter();
         app.follow_autostart();
-        let release = app.ask_for_release();
+        let asked = Task::batch([app.ask_for_release(), app.open_market()]);
         let tasks = [
             open, arrivals, theme, knocks, touches, farewells, answers, letters, presses, picture,
-            release, wishes,
+            asked, wishes,
         ];
         tracing::info!(after = ?crate::logging::uptime(), "everything is open");
         (app, Task::batch(tasks))
@@ -734,6 +742,7 @@ impl App {
             FieldName::Dialog => self.dialog.as_ref().and_then(Dialog::draft),
             FieldName::Inside => self.inside.as_ref().map(|inside| &inside.query),
             FieldName::Emoji => Some(&self.picker.query),
+            FieldName::Market => Some(&self.market.query),
             FieldName::Name if self.is_new() => Some(&self.introduction),
             FieldName::Name => self.form.as_ref().map(|form| &form.name),
             FieldName::About => self.form.as_ref().map(|form| &form.about),
@@ -799,7 +808,7 @@ impl App {
         self.follow_window();
         self.follow_notices();
         self.follow_keys();
-        self.follow_plugins();
+        let opened = self.follow_plugins();
         let dyed = self.follow_shade();
         #[cfg(feature = "remote")]
         {
@@ -807,7 +816,7 @@ impl App {
             crate::remote::note_files(self.sent_files());
             crate::remote::catch_keys(self.keys.catching.is_some());
         }
-        Task::batch([task, dyed])
+        Task::batch([task, opened, dyed])
     }
 
     #[expect(
@@ -836,7 +845,10 @@ impl App {
                 Task::batch([self.handle_window(id, event), dyed])
             }
             Message::Knocked(Knock::Show(token)) => self.raise(token),
-            Message::Knocked(Knock::Open(path)) => self.look_at_plugin(path),
+            Message::Knocked(Knock::Open(what)) => {
+                self.open_from_outside(what);
+                Task::none()
+            }
             Message::Knocked(Knock::Quit) => {
                 tracing::info!("somebody needs the data");
                 self.make_way()
@@ -979,6 +991,7 @@ impl App {
             Message::Inside(action) => self.handle_inside(action),
             Message::Rights(action) => self.handle_rights(action),
             Message::Plugins(action) => self.handle_plugins(action),
+            Message::Market(action) => self.handle_market(action),
             Message::Opened(true) => Task::none(),
             Message::Opened(false) => self.toast(Tone::Bad, self.ui.say(Phrase::CannotOpen)),
             Message::Offers(list) => {
@@ -1049,6 +1062,7 @@ impl App {
                     };
                     self.handle_files(files::Action::Paste(open, Arc::new(picture)))
                 }
+                crate::remote::Order::List(file) => self.imagine_market(&file),
                 crate::remote::Order::Weather => {
                     let mut people: Vec<_> = self.people.values_mut().collect();
                     people.sort_by_cached_key(|person| person.profile.name.clone());
@@ -1840,7 +1854,7 @@ impl App {
                     _ => Task::none(),
                 }
             }
-            FieldName::Search | FieldName::Inside => Task::none(),
+            FieldName::Search | FieldName::Inside | FieldName::Market => Task::none(),
             FieldName::Line(number) => self.submit_line(number),
         }
     }

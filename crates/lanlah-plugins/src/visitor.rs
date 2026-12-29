@@ -1004,18 +1004,6 @@ impl Visitor {
         Ok(())
     }
 
-    pub(crate) fn window_visit(&self, address: String) -> Answer<()> {
-        self.was_pressed()?;
-        let is_page = address.starts_with("https://")
-            && address.len() <= 2000
-            && !address.chars().any(|c| c.is_control() || c.is_whitespace());
-        if !is_page {
-            return Err(Fault::wrong("an address begins with https://"));
-        }
-        self.shared.tell(News::Visit(address));
-        Ok(())
-    }
-
     pub(crate) fn window_language(&self) -> String {
         self.shared.look().language.clone()
     }

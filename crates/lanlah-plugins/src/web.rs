@@ -28,6 +28,14 @@ const RESERVED: [&str; 6] = [
     "proxy-authorization",
 ];
 
+/// Gets a file for LANlah itself, of up to `most` bytes. Whoever keeps it may send us on, but only
+/// over TLS.
+pub(crate) fn download(address: &str, most: u64) -> Result<Vec<u8>, ureq::Error> {
+    let question = agent().get(address).config().max_redirects(4);
+    let mut answer = question.http_status_as_error(true).build().call()?;
+    answer.body_mut().with_config().limit(most).read_to_vec()
+}
+
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| {

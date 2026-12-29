@@ -16,8 +16,9 @@ use lanlah_plugins::{Candidate, Mood, Program, Request, Resident, Source};
 
 use super::drawn::Drawn;
 use super::settings::{Sections, change, choice, heading, spaced, texts};
-use super::{entry, is_narrow};
+use super::{entry, is_narrow, market};
 use crate::app::looks::Offered;
+use crate::app::market::Action as Market;
 use crate::app::plugins::{Action, Stage};
 use crate::app::preferences::Change;
 use crate::app::{App, Menu, Message};
@@ -35,7 +36,7 @@ use crate::ui::{Element, Ui, icons};
 /// Width of a panel.
 pub(super) const PANEL: f32 = 380.0;
 /// How far everything about a plugin stands behind its name.
-const BEHIND: f32 = 46.0;
+pub(super) const BEHIND: f32 = 46.0;
 /// Notes of a plugin that are shown.
 const NOTES: usize = 40;
 
@@ -62,7 +63,7 @@ pub(super) fn deed<'a>(
 }
 
 /// What a plugin or a program can do once that is allowed.
-fn need(ui: &Ui, need: Need, web: &[&str]) -> String {
+pub(super) fn need(ui: &Ui, need: Need, web: &[&str]) -> String {
     let phrase = match need {
         Need::People => Phrase::NeedPeople,
         Need::Chats => Phrase::NeedChats,
@@ -110,7 +111,7 @@ fn path(path: &Path) -> String {
 }
 
 /// A title with less weight than that of a section.
-fn small<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
+pub(super) fn small<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
     let line = Line::new(ui.say(phrase)).size(size::SMALL);
     let line = line.color(ui.colors.muted).fill(ui.start());
     container(line)
@@ -123,16 +124,19 @@ fn small<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
 pub(super) fn page(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let add = Message::Plugins(Action::Search { follows: false });
-    let row = ui
-        .row([word(ui, ui.say(Phrase::AddPlugin), Some(add)).into()])
-        .spacing(26.0);
+    let row = ui.row([word(ui, ui.say(Phrase::AddPlugin), Some(add)).into()]);
     let mut sections: Sections<'_> = vec![
         ui.paragraph(ui.say(Phrase::PluginsHint), size::BODY, ui.colors.muted)
             .into(),
-        Space::new().height(10.0).into(),
-        row.into(),
-        Space::new().height(10.0).into(),
+        Space::new().height(12.0).into(),
+        market::turn(app),
+        Space::new().height(14.0).into(),
     ];
+    if app.market.is_open {
+        sections.extend(market::list(app));
+        return sections;
+    }
+    sections.extend([row.into(), Space::new().height(10.0).into()]);
     if app.plugins.residents.is_empty() {
         let title = Line::new(ui.say(Phrase::NoPlugins));
         let title = title.size(size::LOUD).font(DISPLAY).color(ui.colors.muted);
@@ -211,8 +215,11 @@ fn resident<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
         .width(Fill)
         .on_press(Message::Plugins(Action::Unfold(id.clone())));
     let switch = Message::Plugins(Action::Switch(id.clone(), !is_on));
+    // Whatever does harm stays off.
+    let switch = app.harm(resident).is_none().then_some(switch);
+    let toggle = switch.map(|switch| Toggle::new(ui, is_on, switch).into());
     let head = ui
-        .row([unfold.into(), Toggle::new(ui, is_on, switch).into()])
+        .row(std::iter::once(unfold.into()).chain(toggle))
         .spacing(14.0);
     if !is_open {
         return head.into();
@@ -234,6 +241,21 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
         content = content
             .push(why)
             .push(word(ui, ui.say(Phrase::StartAgain), Some(again)));
+    }
+    if let Some(harm) = app.harm(resident) {
+        let why = harm.why.say(lang);
+        let why = i18n::tell(ui.lang, Phrase::PluginHarmful, manifest.name.say(lang), why);
+        content = content.push(ui.paragraph(why, size::SMALL + 0.5, colors.bad));
+    } else if let Some(offer) = app.update_for(resident) {
+        let is_coming = app.market.coming.contains(&offer.id);
+        let label = if is_coming {
+            ui.say(Phrase::PluginComing).to_owned()
+        } else {
+            let version = i18n::isolate(&offer.version);
+            i18n::tell(ui.lang, Phrase::UpdateTo, &version, "")
+        };
+        let get = Message::Market(Market::Get(offer.id.clone()));
+        content = content.push(word(ui, label, (!is_coming).then_some(get)));
     }
     content = content.push(ui.paragraph(manifest.about.say(lang), size::BODY, colors.ink));
     let author = i18n::embed(&manifest.author);
@@ -714,15 +736,42 @@ pub(super) fn request<'a>(
 
 /// What to think of before somebody gets in.
 pub(super) fn warning<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
-    let icon = if phrase == Phrase::OnlyLooks {
-        icons::SHIELD_CHECK
-    } else {
+    shielded(ui, phrase != Phrase::OnlyLooks, ui.say(phrase))
+}
+
+/// What there is to know about the plugin that somebody is about to add: what the list says about
+/// it, or that nobody has looked at it.
+pub(super) fn judged<'a>(app: &App, candidate: &Candidate) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let market = app.market.market.as_ref();
+    let offer = market.and_then(|market| market.origin(&candidate.id));
+    let offer = offer.filter(|offer| offer.version == candidate.manifest.version);
+    if let Some(offer) = offer {
+        let points = offer.rating.points.to_string();
+        let text = i18n::tell(ui.lang, Phrase::BuiltByList, &points, "");
+        return shielded(ui, offer.rating.points < 5, &text);
+    }
+    warning(
+        ui,
+        if candidate.manifest.is_plain() {
+            Phrase::OnlyLooks
+        } else {
+            Phrase::NobodyHasChecked
+        },
+    )
+}
+
+fn shielded<'a>(ui: &Ui, is_warning: bool, text: &str) -> Element<'a, Message> {
+    let icon = if is_warning {
         icons::SHIELD_ALERT
+    } else {
+        icons::SHIELD_CHECK
     };
     let icon = icon.view(17.0, ui.colors.muted);
     // It belongs to the first line of the text.
     let icon = container(icon).padding(iced::Padding::ZERO.top(1.0));
-    let text = container(ui.hint(phrase)).width(Fill).align_x(ui.start());
+    let text = ui.paragraph(text.to_owned(), size::SMALL, ui.colors.muted);
+    let text = container(text).width(Fill).align_x(ui.start());
     ui.row([icon.into(), text.into()])
         .spacing(10.0)
         .align_y(Top)

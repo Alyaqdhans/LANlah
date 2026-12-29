@@ -5,6 +5,7 @@
 //! kept here until something about it is different, so nothing has to wait for a plugin.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ffi::OsStr;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -555,9 +556,9 @@ impl App {
     }
 
     /// Tells the house what is different, and lets plugins draw what is in sight.
-    pub(super) fn follow_plugins(&mut self) {
+    pub(super) fn follow_plugins(&mut self) -> Task<Message> {
         let Some(house) = self.plugins.house.clone() else {
-            return;
+            return Task::none();
         };
         let now = Told {
             lang: self.ui.lang,
@@ -583,13 +584,16 @@ impl App {
         self.draw_stages(&house);
         self.ask_next();
         self.follow_hatch(&house);
-        if let Some(path) = self
-            .plugins
-            .opened
-            .take_if(|_| !self.settings.profile.name.is_empty())
-        {
-            house.look_at(path, Source::File);
+        let is_new = self.is_new();
+        let Some(what) = self.plugins.opened.take_if(|_| !is_new) else {
+            return Task::none();
+        };
+        let link = what.to_str().and_then(|what| what.strip_prefix(LINK));
+        if let Some(link) = link {
+            return self.follow_plugin_link(link);
         }
+        house.look_at(what, Source::File);
+        Task::none()
     }
 
     /// Lets other programs in if the user wants that, and nobody otherwise.
@@ -698,6 +702,13 @@ impl App {
         }
     }
 
+    /// Somebody has opened a file or a link that belongs to LANlah. The user gets to see it as
+    /// soon as they have a name.
+    pub(super) fn open_from_outside(&mut self, what: PathBuf) {
+        tracing::info!(?what, "somebody has opened this");
+        self.plugins.opened = Some(what);
+    }
+
     /// Looks at a file that could be a plugin, and asks the user about it.
     pub(super) fn look_at_plugin(&mut self, path: PathBuf) -> Task<Message> {
         self.handle_plugins(Action::Found(path, Source::File))
@@ -737,6 +748,11 @@ impl App {
             News::Residents(residents) => return self.meet_residents(residents),
             News::Candidate(candidate) => {
                 self.menu = None;
+                if candidate.source == Source::List {
+                    // The house has all of it now.
+                    let coming = self.paths.data().join("plugins").join("coming");
+                    drop(std::fs::remove_dir_all(coming));
+                }
                 self.dialog = Some(Dialog::add_plugin(*candidate));
                 return self.refocus();
             }
@@ -917,7 +933,8 @@ impl App {
             let text = i18n::tell(self.ui.lang, Phrase::PluginStopped, &name, "");
             self.toast_about(Tone::Bad, text, Some(about(plugin)))
         });
-        Task::batch(toasts.collect::<Vec<_>>())
+        let toasts = Task::batch(toasts.collect::<Vec<_>>());
+        Task::batch([toasts, self.follow_market()])
     }
 
     // --- What the user does -------------------------------------------------------------------------
@@ -1216,8 +1233,43 @@ pub(crate) fn is_plugin(path: &Path) -> bool {
     ending.is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING))
 }
 
+/// How links begin that lead to LANlah.
+const LINK: &str = "lanlah:";
+
+/// What somebody has opened outside of LANlah, if it belongs there: a plugin as a file, or a link.
+/// Some desktops write down the address of a file instead of its path.
+pub(crate) fn opened(word: &OsStr) -> Option<PathBuf> {
+    let text = word.to_str().unwrap_or_default();
+    if text.starts_with(LINK) {
+        return Some(word.into());
+    }
+    let path = match text.strip_prefix("file://") {
+        Some(address) => PathBuf::from(unescape(address)?),
+        None => PathBuf::from(word),
+    };
+    // The LANlah that is running already is in another folder.
+    let path = std::path::absolute(path).ok()?;
+    is_plugin(&path).then_some(path)
+}
+
+/// Puts letters back that were written as `%20` and the like. Nothing if that leads nowhere.
+fn unescape(address: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(address.len());
+    let mut rest = address.bytes();
+    while let Some(byte) = rest.next() {
+        if byte == b'%' {
+            let digits = [rest.next()?, rest.next()?];
+            let digits = std::str::from_utf8(&digits).ok()?;
+            bytes.push(u8::from_str_radix(digits, 16).ok()?);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 /// Leads to everything about a plugin.
-fn about(plugin: PluginId) -> Message {
+pub(super) fn about(plugin: PluginId) -> Message {
     Message::Preferences(preferences::Action::About(plugin))
 }
 

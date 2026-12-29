@@ -126,7 +126,7 @@ struct Inner {
     outbox: mpsc::Sender<Bytes>,
     courier: mpsc::UnboundedSender<Order>,
     backlog: Arc<Counter>,
-    shelf: Mutex<mpsc::Receiver<Parcel>>,
+    market: Mutex<mpsc::Receiver<Parcel>>,
     /// Questions that were received.
     questions: AtomicU64,
 }
@@ -135,7 +135,7 @@ struct Inner {
 pub(crate) struct Ends {
     outbox: mpsc::Receiver<Bytes>,
     orders: mpsc::UnboundedReceiver<Order>,
-    shelf: mpsc::Sender<Parcel>,
+    market: mpsc::Sender<Parcel>,
 }
 
 /// A live, authenticated connection to one person. Clones share the connection.
@@ -166,7 +166,7 @@ impl Link {
     ) -> (Self, Ends) {
         let (outbox, letters) = mpsc::channel(OUTBOX);
         let (courier, orders) = mpsc::unbounded_channel();
-        let (parcels, shelf) = mpsc::channel(SHELF);
+        let (parcels, market) = mpsc::channel(SHELF);
         let inner = Inner {
             peer,
             connection,
@@ -178,13 +178,13 @@ impl Link {
             outbox,
             courier,
             backlog: Arc::default(),
-            shelf: Mutex::new(shelf),
+            market: Mutex::new(market),
             questions: AtomicU64::new(0),
         };
         let ends = Ends {
             outbox: letters,
             orders,
-            shelf: parcels,
+            market: parcels,
         };
         (Self(Arc::new(inner)), ends)
     }
@@ -371,7 +371,7 @@ impl Link {
     /// Waits for the next parcel from the other side. They can overtake each
     /// other. Returns nothing when the connection has ended.
     pub async fn receive_parcel(&self) -> Option<Parcel> {
-        self.0.shelf.lock().await.recv().await
+        self.0.market.lock().await.recv().await
     }
 
     /// Says whether files that are sent to this person hold back from now on, because
@@ -471,7 +471,7 @@ pub(crate) async fn drive(
     let shared = Arc::clone(&link.0.line);
     let courier = Courier::new(connection.clone(), gauge, shared, link.is_local(), backlog);
     let courier = tokio::spawn(courier.run(ends.orders));
-    let reader = tokio::spawn(read(link, incoming, ends.shelf, events));
+    let reader = tokio::spawn(read(link, incoming, ends.market, events));
     let error = connection.closed().await;
     tracing::debug!(%error, "a connection ended");
     writer.abort();
@@ -501,7 +501,7 @@ async fn write(link: Link, mut queue: mpsc::Receiver<Bytes>) {
 async fn read(
     link: Link,
     incoming: Option<RecvStream>,
-    shelf: mpsc::Sender<Parcel>,
+    market: mpsc::Sender<Parcel>,
     events: mpsc::Sender<Event>,
 ) {
     let stream = match incoming {
@@ -514,16 +514,16 @@ async fn read(
     };
     tokio::join!(
         read_messages(link.clone(), stream, events),
-        unpack(&link, shelf),
+        unpack(&link, market),
     );
 }
 
 /// Receives parcels until the connection ends. Each of them comes in a stream of
 /// its own.
-async fn unpack(link: &Link, shelf: mpsc::Sender<Parcel>) {
+async fn unpack(link: &Link, market: mpsc::Sender<Parcel>) {
     let unfinished = Arc::new(AtomicUsize::new(0));
     while let Ok(stream) = link.0.connection.accept_uni().await {
-        let (shelf, record) = (shelf.clone(), link.record());
+        let (market, record) = (market.clone(), link.record());
         let mut space = Space {
             all: Arc::clone(&unfinished),
             own: 0,
@@ -531,7 +531,7 @@ async fn unpack(link: &Link, shelf: mpsc::Sender<Parcel>) {
         tokio::spawn(async move {
             // Whatever does not arrive completely was given up by the sender.
             if let Some(parcel) = open(stream, &mut space, &record).await {
-                drop(shelf.send(parcel).await);
+                drop(market.send(parcel).await);
             }
         });
     }

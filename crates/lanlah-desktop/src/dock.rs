@@ -2,10 +2,12 @@
 //!
 //! It stays there while an application runs, with a window or without one. Whoever presses it
 //! wants to see the window, and its menu, like that of the application, has a way to quit.
-//! macOS asks the application about both, but the library that opens the windows does not
-//! know the question. So the answers are added to whatever that library has registered.
+//! Whoever opens a file that belongs to the application drops it onto that icon, so to speak.
+//! macOS tells the application about all of that, but the library that opens the windows does not
+//! know the questions. So the answers are added to whatever that library has registered.
 
 use std::ffi::CStr;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use objc2::ffi::class_addMethod;
@@ -13,13 +15,14 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use objc2::{MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{NSApplication, NSApplicationTerminateReply};
-use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager};
+use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSURL};
 
 use crate::tray::Touch;
 
 type Touched = Arc<dyn Fn(Touch) + Send + Sync>;
 type Reopen = extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, Bool) -> Bool;
 type Terminate = extern "C-unwind" fn(&AnyObject, Sel, &AnyObject) -> NSApplicationTerminateReply;
+type Open = extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &NSArray<NSURL>);
 
 static TOUCHED: OnceLock<Touched> = OnceLock::new();
 /// The reason for quitting in an Apple event, `kAEQuitReason`. There is only one when the
@@ -63,8 +66,28 @@ extern "C-unwind" fn terminate(
     NSApplicationTerminateReply::TerminateCancel
 }
 
+/// `application:openURLs:`
+extern "C-unwind" fn open(
+    _delegate: &AnyObject,
+    _selector: Sel,
+    _application: &AnyObject,
+    addresses: &NSArray<NSURL>,
+) {
+    for address in addresses {
+        let text = if address.isFileURL() {
+            address.path()
+        } else {
+            address.absoluteString()
+        };
+        if let Some(text) = text {
+            tell(Touch::Open(PathBuf::from(text.to_string())));
+        }
+    }
+}
+
 /// Tells what somebody does with the icon in the Dock. Only counts the first time, and only on
-/// the main thread, after the application has started.
+/// the main thread, once the library for windows is there. It has to be before anything happens,
+/// because macOS says right at the start with which file the application was opened.
 pub fn watch_dock(touched: impl Fn(Touch) + Send + Sync + 'static) {
     let Some(main) = MainThreadMarker::new() else {
         return;
@@ -88,10 +111,11 @@ pub fn watch_dock(touched: impl Fn(Touch) + Send + Sync + 'static) {
         }
     };
     // SAFETY: The system calls them as what they are, because it goes by the selector.
-    let (reopen, terminate) = unsafe {
+    let (reopen, terminate, open) = unsafe {
         (
             std::mem::transmute::<Reopen, Imp>(reopen),
             std::mem::transmute::<Terminate, Imp>(terminate),
+            std::mem::transmute::<Open, Imp>(open),
         )
     };
     let reopen_kinds = if cfg!(target_arch = "aarch64") {
@@ -105,6 +129,7 @@ pub fn watch_dock(touched: impl Fn(Touch) + Send + Sync + 'static) {
         reopen_kinds,
     );
     add(sel!(applicationShouldTerminate:), terminate, c"Q@:@");
+    add(sel!(application:openURLs:), open, c"v@:@@");
     // The system has asked before which questions the delegate answers, and asks again only
     // if there is another one.
     application.setDelegate(None);

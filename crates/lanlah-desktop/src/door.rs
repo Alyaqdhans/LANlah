@@ -171,15 +171,15 @@ pub fn knock(folder: &Path) -> io::Result<()> {
     say(folder, token.unwrap_or_default())
 }
 
-/// Asks the client that keeps everything in this folder to open a file.
+/// Asks the client that keeps everything in this folder to open a file, by its whole path, or a
+/// link.
 ///
 /// # Errors
 ///
-/// Fails when nobody opens, or if the path is no text.
-pub fn hand_over(folder: &Path, file: &Path) -> io::Result<()> {
-    let file = std::path::absolute(file)?;
-    let file = file.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-    say(folder, format!("{OPEN}{file}"))
+/// Fails when nobody opens, or if it is no text.
+pub fn hand_over(folder: &Path, what: &Path) -> io::Result<()> {
+    let what = what.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    say(folder, format!("{OPEN}{what}"))
 }
 
 /// Asks the client that keeps everything in this folder to quit. That takes a moment after it

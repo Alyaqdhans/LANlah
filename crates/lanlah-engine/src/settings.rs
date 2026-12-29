@@ -48,6 +48,8 @@ pub struct Settings {
     pub desktop: Desktop,
     /// How the user learns about newer versions.
     pub versions: Versions,
+    /// Where plugins come from.
+    pub plugins: Plugins,
 }
 
 /// Something out of a plugin that takes the place of what LANlah brings along, such as a model
@@ -356,6 +358,15 @@ impl Default for Desktop {
             programs: false,
         }
     }
+}
+
+/// Where plugins come from.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Plugins {
+    /// Whether to ask the website of the project for the list of plugins, once a day and when the
+    /// user looks at it. LANlah asks nobody on the internet for anything by itself.
+    pub online: bool,
 }
 
 /// How the user learns about newer versions of LANlah.
@@ -933,6 +944,7 @@ impl Settings {
             storage: table(&mut root, "storage", &mut is_damaged),
             desktop: table(&mut root, "desktop", &mut is_damaged),
             versions: table(&mut root, "versions", &mut is_damaged),
+            plugins: table(&mut root, "plugins", &mut is_damaged),
         };
         let scales = Appearance::SCALES;
         settings.appearance.scale = settings
