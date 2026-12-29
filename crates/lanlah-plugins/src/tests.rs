@@ -243,9 +243,15 @@ impl Rig {
         lines.into_iter().map(|line| line.text).collect()
     }
 
-    /// Lets the tester do something in the group, and returns what it writes down.
+    /// Lets the tester do something in the group, and returns what it writes down. It can hear
+    /// of something else in the meantime, which does not count.
     fn act(&mut self, id: &PluginId, name: &str, value: &str, count: usize) -> Vec<String> {
-        let before = self.lines(id).len();
+        let written = |rig: &Self| {
+            let mut lines = rig.lines(id);
+            lines.retain(|line| !line.starts_with("heard "));
+            lines
+        };
+        let before = written(self).len();
         self.house().act(
             id.clone(),
             Deed {
@@ -255,7 +261,7 @@ impl Rig {
             },
         );
         self.until(name, |rig| {
-            let lines = rig.lines(id);
+            let lines = written(rig);
             (lines.len() >= before + count).then(|| lines[before..].to_vec())
         })
     }
@@ -479,8 +485,12 @@ fn a_plugin_has_what_every_program_needs() {
     });
     let lines = rig.act(&id, "time", "", 1);
     assert_eq!(lines, ["(true, 0)"]);
-    let lines = rig.act(&id, "timer", "later", 2);
-    assert_eq!(lines, ["Ok(())", "heard Event::Timer(\"later\")"]);
+    let lines = rig.act(&id, "timer", "later", 1);
+    assert_eq!(lines, ["Ok(())"]);
+    rig.until("the timer", |rig| {
+        let heard = "heard Event::Timer(\"later\")".to_owned();
+        rig.lines(&id).contains(&heard).then_some(())
+    });
     let lines = rig.act(&id, "system", "", 5);
     assert_eq!(lines[0], "printed true");
     assert_eq!(lines[1..], ["0", "true", "true", "without an end"]);
@@ -524,7 +534,8 @@ fn a_plugin_cannot_do_what_nobody_has_allowed() {
     // It hears nothing either.
     let said = rig.write(false, text("roll please")).id();
     rig.announce(said);
-    let lines = rig.act(&id, "keep", "a|b", 2);
+    rig.act(&id, "keep", "a|b", 2);
+    let lines = rig.lines(&id);
     assert!(
         !lines.iter().any(|line| line.contains("heard")),
         "{lines:?}"
