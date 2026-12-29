@@ -807,8 +807,9 @@ cargo run --package lanlah-engine --example company friends
 | [0.6.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.6.0) | أيقونة وإشعارات واختصارات تعمل داخل الألعاب، وإزالة الضجيج، وصوت أخف للاتصال الضعيف، وتفاصيل كل شيء، والانتقال إلى جهاز آخر | صدر |
 | [0.7.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.0) | مشاهدون أكثر بتمرير البث بينهم، وعُشر البيانات للمشاهد الهادئة، وبث مستقر على الاتصال الضعيف، واختيار ملفات من مجلد، والموقع، وإزالة نظيفة، وبدء فوري | صدر |
 | [0.7.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.1) | الحركة: يرسم الخط النافذة، وتتبدل الألوان بنعومة، ولا شيء يغطي ما تقرؤه | صدر |
-| [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | الإضافات ومكان لنشرها، والأدوار والصلاحيات، والصفوف الدراسية، وأوامر `lanlah` | **أحدث إصدار** |
-| [0.9.0](https://github.com/Alyaqdhans/LANlah/milestone/12) | ترميز الفيديو ببطاقات الرسومات على Linux، والتجربة بين بيوت حقيقية، ونصوص أفضل في كل مكان | مخطط له |
+| [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | الإضافات ومكان لنشرها، والأدوار والصلاحيات، والصفوف الدراسية، وأوامر `lanlah` | صدر |
+| [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | العثور على الأشخاص عبر NetBird دون كتابة عنوان، والجديد في كل إصدار، ومعالج تثبيت لحزمة MSI، وكلمات أوضح في كل مكان | **أحدث إصدار** |
+| [1.0.0](https://github.com/Alyaqdhans/LANlah/milestone/13) | صقل كل الشاشات، والوضع البطيء، وترميز الفيديو ببطاقات الرسومات على Linux، ووصل الأشخاص عبر من هو في الشبكتين | مخطط له |
 
 تجد كل خطوة في [المسألة 33](https://github.com/Alyaqdhans/LANlah/issues/33)، وجديد كل إصدار في [سجل التغييرات](CHANGELOG.ar.md).
 

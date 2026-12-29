@@ -759,7 +759,7 @@ LANlah is a workspace of 16 crates. Dependencies between them only go one way, s
 | [`packaging`](packaging) | Installers and packages for every system |
 | [`scripts`](scripts) | Tests with real windows and real networks |
 | [`website`](website) | [The website](https://alyaqdhans.github.io/LANlah/), built from the guide and this page |
-| [`vendor`](vendor) | Copies of two crates with a small change in each, and the reasons |
+| [`vendor`](vendor) | Copies of three crates with a small change in each, and the reasons |
 | [`assets`](assets) | Fonts, icons and their licences |
 
 ## How it is tested
@@ -788,8 +788,9 @@ Before a version is released, every package is built, installed, started and rem
 | [0.6.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.6.0) | Tray icon, notifications, hotkeys in games, noise removal, lighter sound for weak connections, details for everything, moving to another computer | Released |
 | [0.7.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.0) | More viewers by passing streams on, a tenth of the data for quiet scenes, steady streams on weak connections, single files from a folder, the website, a clean uninstall, an instant start | Released |
 | [0.7.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.1) | Motion: the line draws the window, colours fade into each other, and nothing covers what you're reading | Released |
-| [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | Plugins and a place to share them, roles and permissions, classes, `lanlah` on the command line | **Latest release** |
-| [0.9.0](https://github.com/Alyaqdhans/LANlah/milestone/12) | Video encoding on Linux graphics cards, tests between real homes, better texts everywhere | Planned |
+| [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | Plugins and a place to share them, roles and permissions, classes, `lanlah` on the command line | Released |
+| [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | NetBird without typing an address, what's new in every version, a setup wizard for the MSI package, plainer words everywhere | **Latest release** |
+| [1.0.0](https://github.com/Alyaqdhans/LANlah/milestone/13) | Every screen polished, slow mode, video encoding on Linux graphics cards, and connecting people through someone who's in both networks | Planned |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 
