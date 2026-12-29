@@ -14,6 +14,8 @@
     /* What belongs to something else is written in this, and begins further in. */
     --soft: color-mix(in srgb, var(--ink) 76%, var(--sheet));
     --inset: 1.5rem;
+    /* How wide the letters of `--display` are on average, compared with how high. */
+    --wide: 0.56;
     --line: light-dark(#9f4417, #e98b55);
     --on-line: var(--sheet);
     --hover: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -29,6 +31,10 @@
     --bend: 18px;
     /* Fast start, long settle. */
     --settle: cubic-bezier(0.22, 0.25, 0, 1);
+}
+
+[lang='ar'] {
+    --wide: 0.6;
 }
 
 [data-theme='light'] {

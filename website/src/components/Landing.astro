@@ -14,7 +14,7 @@ import Strings from './Strings.astro';
 import { release } from '../landing/release';
 import { texts, type Part } from '../landing/texts';
 import { plugins } from '../plugins/list';
-import { address, type Language } from '../words';
+import { address, length, type Language } from '../words';
 import '../styles/plugins.css';
 
 interface Props {
@@ -53,14 +53,14 @@ const setup = release?.files.find((file) => file.kind === 'setup');
 <Sheet language={language} title={t.title} description={t.description} list={t.list} home="#top">
     <Fragment slot="list">
         <ul class="parts">
-            <li>
+            <li style={length('LANlah')}>
                 <a class="brand" href="#top" aria-current="true">
                     <Logo />
                     <span class="name">LANlah</span>
                 </a>
             </li>
             {order.map((part) => (
-                <li>
+                <li style={length(t.parts[part].name)}>
                     <a href={`#${part}`}>
                         <span class="name">{t.parts[part].name}</span>
                         <span class="hint">{t.parts[part].hint}</span>

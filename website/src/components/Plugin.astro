@@ -10,7 +10,7 @@ import Sheet from './Sheet.astro';
 import Stays from './Stays.astro';
 import { LIST, nameOf, plugins, say, type Plugin } from '../plugins/list';
 import { texts } from '../plugins/texts';
-import { address, type Language } from '../words';
+import { address, length, type Language } from '../words';
 import '../styles/plugins.css';
 
 interface Props {
@@ -51,13 +51,13 @@ const wants = plugin.needs.map((need) => ({
             LANlah
         </a>
         <ul class="parts others-too">
-            <li>
+            <li style={length(t.all)}>
                 <a href={address(language, 'plugins/')}>
                     <span class="name">{t.all}</span>
                 </a>
             </li>
             {plugins.map((other) => (
-                <li>
+                <li style={length(say(other.name, language))}>
                     <a
                         href={address(language, `plugins/${other.id}/`)}
                         aria-current={other.id === plugin.id ? 'page' : undefined}

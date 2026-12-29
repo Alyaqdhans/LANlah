@@ -3,7 +3,7 @@
 import type { StarlightRouteData } from '@astrojs/starlight/route-data';
 import Logo from '../Logo.astro';
 import Stays from '../Stays.astro';
-import { address, words, type Language } from '../../words';
+import { address, length, words, type Language } from '../../words';
 
 type Entry = StarlightRouteData['sidebar'][number];
 
@@ -25,7 +25,7 @@ const isOpen = (entry: Entry): boolean =>
                 <ul>
                     {group.entries.map((page) =>
                         page.type === 'link' ? (
-                            <li>
+                            <li style={length(page.label)}>
                                 <a href={page.href} aria-current={page.isCurrent ? 'page' : undefined}>
                                     {page.label}
                                 </a>
