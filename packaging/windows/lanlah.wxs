@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The MSI package for Windows, for computers that somebody looks after.
-  build.ps1 makes it with WiX 3.14.
+  The MSI package for Windows. build.ps1 makes it with WiX 3.14.
 
-  It installs for everybody on the computer without asking anything, which needs the
-  rights of an administrator, and opens the firewall for LANlah. Whoever wants to
-  choose, or has no such rights, takes the setup.
+  It installs for everybody on the computer, which needs the rights of an administrator. Whoever
+  opens it gets a wizard, see wizard.py. Administrators can do the same without it:
+
+    msiexec /i LANlah.msi /qn INSTALLFOLDER="D:\LANlah" DESKTOP=1 STARTMENU=0 FIREWALL=0 ADDPATH=1
+    msiexec /x LANlah.msi /qn REMOVEDATA=1
 
   Windows ends a LANlah that runs before it touches its files. LANlah knows that question.
 -->
@@ -44,16 +45,36 @@
     <Property Id="ARPURLINFOABOUT" Value="$(var.Home)" />
     <Property Id="ARPHELPLINK" Value="$(var.Home)/issues" />
     <Property Id="ARPURLUPDATEINFO" Value="$(var.Home)/releases" />
-    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- "Uninstall" in the settings of Windows shows nothing but a question whether one is sure.
+         So this entry is hidden, and the component Entry writes one that opens the wizard. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
+
+    <UIRef Id="Wizard" />
+    <!-- The wizard speaks Arabic if Windows does. The first page can change that. -->
+    <Property Id="CHOSENLANGUAGE">
+      <RegistrySearch Id="ChosenLanguage" Root="HKCU" Key="Control Panel\Desktop"
+                      Name="PreferredUILanguages" Type="raw" />
+    </Property>
+    <Property Id="USUALLANGUAGE">
+      <RegistrySearch Id="UsualLanguage" Root="HKCU" Key="Control Panel\Desktop\MuiCached"
+                      Name="MachinePreferredUILanguages" Type="raw" />
+    </Property>
+    <SetProperty Id="ARABIC" Value="1" After="AppSearch" Sequence="ui">CHOSENLANGUAGE &gt;&lt; "ar-" OR (NOT CHOSENLANGUAGE AND USUALLANGUAGE &gt;&lt; "ar-")</SetProperty>
+    <CustomAction Id="OpenLanlah" FileKey="Program" ExeCommand="" Execute="immediate"
+                  Impersonate="yes" Return="asyncNoWait" />
+
+    <!-- An update stays in the folder that somebody has chosen once. -->
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="KEPTFOLDER">
+      <RegistrySearch Id="KeptFolder" Root="HKLM" Key="Software\LANlah" Name="Folder" Type="raw" Win64="yes" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[KEPTFOLDER]" After="AppSearch" Sequence="first">KEPTFOLDER AND NOT INSTALLFOLDER</SetProperty>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLFOLDER" Name="LANlah">
           <Component Id="Program" Guid="*" Win64="yes">
-            <File Id="Program" Source="$(var.Program)" Name="lanlah.exe" KeyPath="yes">
-              <fire:FirewallException Id="Firewall" Name="LANlah" Protocol="udp" Profile="all"
-                                      Scope="any" IgnoreFailure="yes" />
-            </File>
+            <File Id="Program" Source="$(var.Program)" Name="lanlah.exe" KeyPath="yes" />
             <!-- Files with plugins, and links that begin with lanlah:, open LANlah. -->
             <ProgId Id="LANlah.Plugin" Description="LANlah plugin" Icon="Program" IconIndex="0">
               <Extension Id="lanlah">
@@ -70,9 +91,30 @@
           <Component Id="Console" Guid="*" Win64="yes">
             <File Id="Console" Source="$(var.Source)\lanlah.com" KeyPath="yes" />
           </Component>
-          <!-- With `msiexec /i LANlah.msi ADDPATH=1`, terminals find the command lanlah. -->
+          <Component Id="Entry" Guid="{5E0D2C0A-7B0F-4C53-8E0E-2B9B0B6C5D71}" Win64="yes">
+            <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\LANlah">
+              <RegistryValue Name="DisplayName" Type="string" Value="LANlah" KeyPath="yes" />
+              <RegistryValue Name="DisplayVersion" Type="string" Value="[ProductVersion]" />
+              <RegistryValue Name="DisplayIcon" Type="string" Value="[#Program],0" />
+              <RegistryValue Name="Publisher" Type="string" Value="[Manufacturer]" />
+              <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
+              <RegistryValue Name="EstimatedSize" Type="integer" Value="$(var.Kilobytes)" />
+              <RegistryValue Name="URLInfoAbout" Type="string" Value="$(var.Home)" />
+              <RegistryValue Name="URLUpdateInfo" Type="string" Value="$(var.Home)/releases" />
+              <RegistryValue Name="HelpLink" Type="string" Value="$(var.Home)/issues" />
+              <RegistryValue Name="NoRepair" Type="integer" Value="1" />
+              <RegistryValue Name="ModifyPath" Type="string" Value="MsiExec.exe /I[ProductCode]" />
+              <RegistryValue Name="UninstallString" Type="string" Value="MsiExec.exe /I[ProductCode] PAGE=remove" />
+              <RegistryValue Name="QuietUninstallString" Type="string" Value="MsiExec.exe /X[ProductCode] /qn" />
+            </RegistryKey>
+            <RegistryValue Root="HKLM" Key="Software\LANlah" Name="Folder" Type="string" Value="[INSTALLFOLDER]" />
+          </Component>
+          <Component Id="Firewall" Guid="{B2C0A7E5-3F0D-4E67-9B14-6C1D7E9F2A38}" Win64="yes">
+            <RegistryValue Root="HKLM" Key="Software\LANlah" Name="InFirewall" Type="integer" Value="1" KeyPath="yes" />
+            <fire:FirewallException Id="Firewall" Name="LANlah" File="Program" Protocol="udp"
+                                    Profile="all" Scope="any" IgnoreFailure="yes" />
+          </Component>
           <Component Id="Path" Guid="{0C5B7E0B-3C66-4F0C-9B58-6D1C2A7E4F13}" Win64="yes">
-            <Condition>ADDPATH</Condition>
             <RegistryValue Root="HKLM" Key="Software\LANlah" Name="InPath" Type="integer" Value="1" KeyPath="yes" />
             <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" System="yes" Part="last" Action="set" Permanent="no" />
           </Component>
@@ -90,33 +132,64 @@
           <RegistryValue Root="HKCU" Key="Software\LANlah" Name="InStartMenu" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
+      <Directory Id="System64Folder" />
+      <Directory Id="DesktopFolder">
+        <Component Id="Desktop" Guid="*">
+          <Shortcut Id="Desktop" Name="LANlah" Target="[INSTALLFOLDER]lanlah.exe" WorkingDirectory="INSTALLFOLDER" />
+          <RegistryValue Root="HKCU" Key="Software\LANlah" Name="OnDesktop" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
     </Directory>
 
-    <!-- An update leaves that as it was. -->
+    <!-- What administrators can choose without the wizard. Up to 0.8.0 there was only the last one,
+         and Windows does not know that by itself. -->
+    <Property Id="STARTMENU" Secure="yes" />
+    <Property Id="DESKTOP" Secure="yes" />
+    <Property Id="FIREWALL" Secure="yes" />
     <Property Id="ADDPATH" Secure="yes">
       <RegistrySearch Id="InPath" Root="HKLM" Key="Software\LANlah" Name="InPath" Type="raw" Win64="yes" />
     </Property>
 
-    <!-- Takes back what LANlah has told Windows, for the user who removes it. With
-         `msiexec /x LANlah.msi REMOVEDATA=1`, everything that it has kept for them goes as
-         well. A package that nobody sees cannot ask. -->
+    <!-- Takes back what LANlah has told Windows, for the user who removes it. With REMOVEDATA,
+         everything that it has kept for them goes as well. -->
     <Property Id="REMOVEDATA" Secure="yes" />
     <CustomAction Id="Unregister" FileKey="Program" ExeCommand="--unregister"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
     <CustomAction Id="RemoveData" FileKey="Program" ExeCommand="--remove-data"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
+    <!-- Windows makes rules of its own for programs that somebody has allowed or refused. -->
+    <CustomAction Id="ForgetRules" Directory="System64Folder" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[System64Folder]netsh.exe&quot; advfirewall firewall delete rule name=all program=&quot;[#Program]&quot;" />
     <InstallExecuteSequence>
+      <Custom Action="ForgetRules" Before="Unregister">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="Unregister" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND NOT REMOVEDATA</Custom>
       <Custom Action="RemoveData" Before="RemoveFiles">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE AND REMOVEDATA</Custom>
     </InstallExecuteSequence>
 
-    <Feature Id="Everything" Title="LANlah" Level="1">
+    <!-- An update keeps what was chosen, because Windows compares the features by name. Those of
+         level 2 are only installed if somebody wants them. -->
+    <Feature Id="Everything" Title="LANlah" Level="1" Absent="disallow" AllowAdvertise="no">
       <ComponentRef Id="Program" />
       <ComponentRef Id="Console" />
-      <ComponentRef Id="Path" />
+      <ComponentRef Id="Entry" />
       <ComponentRef Id="Licence" />
       <ComponentRef Id="Licences" />
+    </Feature>
+    <Feature Id="StartMenu" Title="Shortcut in the start menu" Level="1" AllowAdvertise="no">
+      <Condition Level="2">STARTMENU = "0"</Condition>
       <ComponentRef Id="Start" />
+    </Feature>
+    <Feature Id="Desktop" Title="Shortcut on the desktop" Level="2" AllowAdvertise="no">
+      <Condition Level="1">DESKTOP AND DESKTOP &lt;&gt; "0"</Condition>
+      <ComponentRef Id="Desktop" />
+    </Feature>
+    <Feature Id="Firewall" Title="Rule in Windows Firewall" Level="1" AllowAdvertise="no">
+      <Condition Level="2">FIREWALL = "0"</Condition>
+      <ComponentRef Id="Firewall" />
+    </Feature>
+    <Feature Id="Terminal" Title="Command for terminals" Level="2" AllowAdvertise="no">
+      <Condition Level="1">ADDPATH AND ADDPATH &lt;&gt; "0"</Condition>
+      <ComponentRef Id="Path" />
     </Feature>
   </Product>
 </Wix>

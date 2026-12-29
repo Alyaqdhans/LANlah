@@ -7,6 +7,8 @@ Every version of LANlah and what is new in it. Version numbers follow [Semantic 
 - **Find people over NetBird by itself,** without typing an address, just like over Tailscale. LANlah asks the NetBird app which computers are in the network
 - On a Mac, LANlah recognises Tailscale now, so it finds people there by itself too
 - **Plainer words everywhere in the app,** in English and Arabic. About 500 texts have been rewritten, and some settings have new names: "Showing" is now "Screen sharing", and "Keys" is now "Shortcuts"
+- **A setup wizard for the MSI package,** in English and Arabic. You choose the folder, the shortcuts, and whether LANlah is allowed in Windows Firewall. Updates keep your choices, and you can change them later in the Windows settings
+- **Uninstalling asks whether to delete your data,** no matter how you installed LANlah. Nothing stays behind in the registry anymore, not even what Windows remembers by itself
 - Long names of settings pages, for example in a language from a plugin, get a little smaller instead of being cut off
 
 ## 0.8.0

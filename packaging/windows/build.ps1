@@ -41,11 +41,13 @@ try {
 
     # Packages only know numbers: 1.2.3-rc.1 becomes 1.2.3.
     $number = $Version -replace '-.*'
-    $object = "$stage\lanlah.wixobj"
+    $bytes = (Get-ChildItem $stage | Measure-Object Length -Sum).Sum
+    $sizes = "-dKilobytes=$([Math]::Ceiling($bytes / 1KB))", "-dMegabytes=$([Math]::Ceiling($bytes / 1MB))"
+    Invoke-Tool python "$PSScriptRoot\wizard.py", "$stage\wizard.wxs"
     Push-Location $PSScriptRoot
     try {
-        Invoke-Tool "$wix\candle.exe" '-nologo', '-arch', 'x64', '-ext', 'WixFirewallExtension', "-dVersion=$number", "-dProgram=$Program", "-dSource=$stage", '-out', $object, 'lanlah.wxs'
-        Invoke-Tool "$wix\light.exe" '-nologo', '-wx', '-spdb', '-ext', 'WixFirewallExtension', '-out', "$Output\LANlah-$Version-windows-x64.msi", $object
+        Invoke-Tool "$wix\candle.exe" (@('-nologo', '-arch', 'x64', '-ext', 'WixFirewallExtension', "-dVersion=$number", "-dProgram=$Program", "-dSource=$stage") + $sizes + @('-out', "$stage\", 'lanlah.wxs', "$stage\wizard.wxs"))
+        Invoke-Tool "$wix\light.exe" '-nologo', '-wx', '-spdb', '-ext', 'WixFirewallExtension', '-out', "$Output\LANlah-$Version-windows-x64.msi", "$stage\lanlah.wixobj", "$stage\wizard.wixobj"
     } finally {
         Pop-Location
     }

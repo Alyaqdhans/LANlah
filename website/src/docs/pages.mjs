@@ -78,6 +78,7 @@ export const groups = [
             'Moving to another computer',
             'Updates',
             'Uninstalling LANlah',
+            'Installing without questions',
         ),
     },
     {

@@ -1,4 +1,4 @@
-# Trying things on GitHub's machines
+# Testing on GitHub
 
 GitHub lends you computers with Windows, macOS and Linux. You describe in a file what should happen, push it, and a moment later a fresh machine does it. Afterwards the machine is deleted, so you can't break anything.
 

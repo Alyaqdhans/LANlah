@@ -583,14 +583,41 @@ lanlah follow messages voice               # everything that happens, as JSON
 
 | النظام | طريقة الإزالة |
 |---|---|
-| ‏Windows، إن ثبّتّه ببرنامج التثبيت | **Settings → Apps → Installed apps**. ويسألك هل تُحذف بياناتك أيضًا، فلا تحتاج إلى الزر |
-| ‏Windows، إن ثبّتّه بحزمة MSI | المكان نفسه. ولا يسألك، لكن الأمر <code dir="ltr">msiexec /x &lt;package&gt; REMOVEDATA=1</code> يحذف كل شيء |
+| Windows | **Settings → Apps → Installed apps**. ويسألك هل تُحذف بياناتك أيضًا، فلا تحتاج إلى الزر |
 | macOS | اسحب LANlah من **Applications** إلى سلة المهملات |
 | Linux | `sudo apt remove lanlah` أو `sudo dnf remove lanlah`. أما AppImage فملف واحد تحذفه فقط |
 
-**في السكربتات** يفعل الأمر <code dir="ltr">lanlah --remove-data</code> ما يفعله الزر دون أن يسأل، ويغلق LANlah أولًا إن كان يعمل. وبرنامج الإزالة هو `unins000.exe`: مع <code dir="ltr">/VERYSILENT</code> لا يسأل عن شيء، ومع <code dir="ltr">/VERYSILENT /REMOVEDATA</code> يحذف كل شيء.
+**في السكربتات** يفعل الأمر <code dir="ltr">lanlah --remove-data</code> ما يفعله الزر دون أن يسأل، ويغلق LANlah أولًا إن كان يعمل. وبرنامج الإزالة هو `unins000.exe`: مع <code dir="ltr">/VERYSILENT</code> لا يسأل عن شيء، ومع <code dir="ltr">/VERYSILENT /REMOVEDATA</code> يحذف كل شيء. ولحزمة MSI يؤدي ذلك الأمر <code dir="ltr">msiexec /x &lt;package&gt; /qn</code>، مع <code dir="ltr">REMOVEDATA=1</code> أو بدونه.
 
 ولا يحتاج أي من ذلك إلى إعادة تشغيل الجهاز. ولكل من له حساب على الجهاز نفسه بياناته الخاصة، وتبقى حتى يحذفها بنفسه.
+
+**بقايا إصدار قديم.** حتى الإصدار 0.8 لم تكن حزمة MSI تسأل عن بياناتك، وكان Windows يحتفظ ببعض القيم في السجل، مثل السماح لبرنامج LANlah بإظهار الإشعارات. إن كنت قد أزلت LANlah وتريد التخلص من ذلك أيضًا فالصق هذا في PowerShell. ولا يمكن التراجع عنه:
+
+```powershell
+Remove-Item "$env:LOCALAPPDATA\LANlah", "$env:APPDATA\LANlah" -Recurse -Force -ErrorAction Ignore
+Remove-Item HKCU:\Software\LANlah, HKCU:\Software\Classes\AppUserModelId\Alyaqdhans.LANlah, HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Alyaqdhans.LANlah -Recurse -Force -ErrorAction Ignore
+Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run LANlah -ErrorAction Ignore
+```
+
+## التثبيت دون أسئلة
+
+هذا لمسؤولي الأنظمة الذين يثبّتون LANlah على أجهزة Windows كثيرة. تفعل حزمة MSI ذلك دون أن يظهر شيء:
+
+```bat
+msiexec /i LANlah-…-windows-x64.msi /qn
+```
+
+ولكل خيار في معالج التثبيت اسم تضيفه في آخر الأمر، مثل `DESKTOP=1`:
+
+| الاسم | من دونه |
+|---|---|
+| <code dir="ltr">INSTALLFOLDER="D:\LANlah"</code> | <code dir="ltr">C:\Program Files\LANlah</code> |
+| `STARTMENU=0` لعدم وضع اختصار في قائمة ابدأ | يوضع اختصار |
+| `DESKTOP=1` لوضع اختصار على سطح المكتب | لا يوضع اختصار |
+| `FIREWALL=0` لترك جدار حماية Windows كما هو | يُسمح لبرنامج LANlah على كل الشبكات |
+| `ADDPATH=1` لإتاحة الأمر `lanlah` في سطر الأوامر | لا يكون متاحًا |
+
+ويحتفظ التحديث بكل ذلك، فلا حاجة إلى تكراره. وينتهي `msiexec` بالرقم 0 إن سار كل شيء على ما يرام.
 
 ## حل المشكلات
 

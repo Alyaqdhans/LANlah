@@ -581,14 +581,41 @@ Uninstall it like any other program. Your data stays in [its folders](#your-data
 
 | System | How to uninstall it |
 |---|---|
-| Windows, with the setup | **Settings → Apps → Installed apps**. It asks whether to delete your data as well, so you don't need the button |
-| Windows, with the MSI package | The same place. It doesn't ask, but `msiexec /x <package> REMOVEDATA=1` deletes everything |
+| Windows | **Settings → Apps → Installed apps**. It asks whether to delete your data as well, so you don't need the button |
 | macOS | Drag LANlah from **Applications** to the bin |
 | Linux | `sudo apt remove lanlah` or `sudo dnf remove lanlah`. An AppImage is a single file that you can just delete |
 
-**In scripts,** `lanlah --remove-data` does the same as the button, without asking. If LANlah is running, it closes first. The uninstaller of the setup is `unins000.exe`: with `/VERYSILENT` it doesn't ask anything, and with `/VERYSILENT /REMOVEDATA` it deletes everything.
+**In scripts,** `lanlah --remove-data` does the same as the button, without asking. If LANlah is running, it closes first. The uninstaller of the setup is `unins000.exe`: with `/VERYSILENT` it doesn't ask anything, and with `/VERYSILENT /REMOVEDATA` it deletes everything. For the MSI package, that's `msiexec /x <package> /qn`, with or without `REMOVEDATA=1`.
 
 None of this needs a restart. Everyone who has their own account on the same computer has their own data, which stays until they remove it.
+
+**Leftovers of an older version.** Up to version 0.8, the MSI package didn't ask about your data, and Windows kept a few entries in the registry, such as whether LANlah may show notifications. If LANlah is gone and you want to get rid of that too, paste this into PowerShell. It can't be undone:
+
+```powershell
+Remove-Item "$env:LOCALAPPDATA\LANlah", "$env:APPDATA\LANlah" -Recurse -Force -ErrorAction Ignore
+Remove-Item HKCU:\Software\LANlah, HKCU:\Software\Classes\AppUserModelId\Alyaqdhans.LANlah, HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Alyaqdhans.LANlah -Recurse -Force -ErrorAction Ignore
+Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run LANlah -ErrorAction Ignore
+```
+
+## Installing without questions
+
+This is for administrators who install LANlah on many Windows computers. The MSI package does it without showing anything:
+
+```bat
+msiexec /i LANlah-…-windows-x64.msi /qn
+```
+
+Each choice of the wizard has a name that you can add at the end, for example `DESKTOP=1`:
+
+| Name | Without it |
+|---|---|
+| `INSTALLFOLDER="D:\LANlah"` | `C:\Program Files\LANlah` |
+| `STARTMENU=0` for no shortcut in the start menu | There is one |
+| `DESKTOP=1` for a shortcut on the desktop | There is none |
+| `FIREWALL=0` to leave Windows Firewall alone | LANlah is allowed, on all networks |
+| `ADDPATH=1` to make the `lanlah` command available in terminals | It isn't |
+
+An update keeps all of that, so you don't have to repeat it. `msiexec` ends with 0 when everything went well.
 
 ## Troubleshooting
 

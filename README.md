@@ -298,7 +298,7 @@ The files aren't signed with a paid certificate, so Windows and macOS will warn 
 
 There are two other ways:
 
-- **For everyone on a computer, or for many computers:** the MSI package `LANlah-…-windows-x64.msi` needs administrator rights, asks no questions and opens the firewall for you. `msiexec /i LANlah-…-windows-x64.msi /qn` installs or updates it silently.
+- **For everyone on a computer, or for many computers:** the MSI package `LANlah-…-windows-x64.msi` needs administrator rights. Its wizard asks for the folder and the shortcuts, and lets LANlah through the firewall. You can also [install it silently](docs/guide.md#installing-without-questions).
 - **Without installing:** the portable version is a single program.
 
 **To update,** install the new version over the old one. If LANlah is running, it closes for a moment and comes back the way it was. You don't have to restart your computer.

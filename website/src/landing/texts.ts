@@ -239,7 +239,7 @@ const en: Texts = {
         },
         files: {
             setup: 'Installer',
-            msi: 'MSI package, for many computers',
+            msi: 'MSI package, for everyone on a computer',
             zip: 'Portable, a single program',
             dmg: 'Disk image',
             appimage: 'AppImage, for any distribution',
@@ -437,7 +437,7 @@ const ar: Texts = {
         },
         files: {
             setup: 'المثبّت',
-            msi: 'حزمة MSI لأجهزة كثيرة',
+            msi: 'حزمة MSI، لكل مستخدمي الجهاز',
             zip: 'نسخة محمولة، برنامج واحد',
             dmg: 'صورة قرص',
             appimage: 'AppImage لأي توزيعة',

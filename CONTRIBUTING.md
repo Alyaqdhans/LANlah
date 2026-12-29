@@ -40,7 +40,7 @@ If you changed something about the network, voice or screen sharing, [`scripts/m
 
 The [website](website) is built from [`docs`](docs) and the README, so nothing has to be written twice. [Its own README](website/README.md) explains how to preview it.
 
-GitHub runs all of this again on Windows, macOS and Linux, except for the calls. You can also use its machines to try something on a system you don't have: [Trying things on GitHub's machines](docs/testing-on-github.md) shows how.
+GitHub runs all of this again on Windows, macOS and Linux, except for the calls. You can also use its machines to try something on a system you don't have: [Testing on GitHub](docs/testing-on-github.md) shows how.
 
 ## Conventions
 
