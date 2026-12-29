@@ -5,9 +5,9 @@
     python3 scripts/pair.py second      # on the other one, within the same two minutes
 
 Both begin together at the next even minute of the clock and take six minutes. Nobody has to talk
-or to press anything, and nothing is recorded: the voices are ticks, the screens are painted
-landscapes, and nothing comes out of the speakers. Each side writes down what has arrived. Put both
-files next to each other afterwards:
+or to press anything, and nothing is recorded: the voices are ticks above a hum, which LANlah takes
+for talking, the screens are painted landscapes, and nothing comes out of the speakers. Each side
+writes down what has arrived. Put both files next to each other afterwards:
 
     python3 scripts/pair.py compare pair-first.json pair-second.json
 
@@ -91,6 +91,9 @@ def attend(options, number, title, shows, sends, begin):
                f"{begin + PREPARE:.3f}", MEASURE, *filter(None, [options.network])]
     surroundings = {**os.environ, "LANLAH_HEIGHT": str(options.height),
                     "LANLAH_MEGABITS": str(options.megabits)}
+    # Shared screens take their time when nobody has anything to say.
+    if not options.silent:
+        surroundings["LANLAH_HUM"] = "1"
     if options.to:
         surroundings["LANLAH_ADDRESS"] = options.to
     try:
@@ -141,7 +144,8 @@ def take_part(options):
         sys.stdout.flush()
     whole = {"side": options.what, "system": platform.platform(), "processor": processor(),
              "cores": os.cpu_count(), "network": options.network, "height": options.height,
-             "megabits": options.megabits, "begin": begin, "meetings": results}
+             "megabits": options.megabits, "silent": options.silent, "begin": begin,
+             "meetings": results}
     target = Path(options.out or f"pair-{options.what}.json")
     target.write_text(json.dumps(whole, indent=1) + "\n", encoding="utf-8")
     print(f"\nWrote {target.resolve()}")
@@ -223,6 +227,7 @@ def main():
     parser.add_argument("--height", type=int, default=720, help="lines of the screens")
     parser.add_argument("--megabits", type=int, default=25, help="per second and screen, at most")
     parser.add_argument("--megabytes", type=int, default=800, help="size of the files")
+    parser.add_argument("--silent", action="store_true", help="measure how it is if nobody talks")
     parser.add_argument("--program", type=Path,
                         default=ROOT / f"target/fast/examples/meeting{ENDING}")
     parser.add_argument("--folder", type=Path, help="where files go in the meantime, 2 GB of them")

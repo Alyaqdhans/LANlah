@@ -193,7 +193,7 @@ def work(pid):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-def hold(program, meeting, folder):
+def hold(program, meeting, folder, is_talking):
     """Lets everybody meet. Returns what they wrote down, and which share of a processor
     core each of them needed."""
     begin = time.time() + PREPARE
@@ -205,7 +205,8 @@ def hold(program, meeting, folder):
         own.mkdir()
         command = [*f"ip netns exec {BRIDGE}{number}".split(), program, own, number,
                    len(meeting.homes), shows or "-", files or "-", f"{begin:.3f}", MEASURE]
-        surroundings = {**os.environ, "LANLAH_ALONE": "1"} if meeting.alone else None
+        surroundings = {**os.environ, **({"LANLAH_ALONE": "1"} if meeting.alone else {}),
+                        **({"LANLAH_HUM": "1"} if is_talking else {})}
         with open(own / "notes", "w") as notes, open(own / "trouble", "w") as trouble:
             people.append(subprocess.Popen(list(map(str, command)), cwd=own, stdout=notes,
                                            stderr=trouble, env=surroundings))
@@ -300,6 +301,8 @@ def main():
     parser.add_argument("program", type=Path)
     parser.add_argument("only", nargs="*", help="parts of the titles of some meetings")
     parser.add_argument("--details", action="store_true", help="print what everybody wrote down")
+    parser.add_argument("--talking", action="store_true",
+                        help="let everybody talk all the time. Without that, shows take their time")
     options = parser.parse_args()
     if os.geteuid() != 0:
         sys.exit("only root can make networks")
@@ -314,7 +317,7 @@ def main():
                                        dir=MEMORY if MEMORY.is_dir() else None))
         try:
             build(meeting)
-            lines, efforts, problems = hold(program, meeting, folder)
+            lines, efforts, problems = hold(program, meeting, folder, options.talking)
         finally:
             tidy_up()
             shutil.rmtree(folder, ignore_errors=True)
