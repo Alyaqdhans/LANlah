@@ -362,14 +362,26 @@ fn it_can_wait_and_be_called_off() {
         of,
         |info| matches!(info.state, FileState::Arriving(way) if way.done > before.done),
     );
-    bob.send(Command::Cancel(of));
-    bob.file(of, |info| info.state == FileState::Away);
     let folder = bob.home.path().join("downloads");
-    let start = Instant::now();
-    while fs::read_dir(&folder).unwrap().count() > 0 {
-        assert!(start.elapsed() < PATIENCE, "something is left");
-        std::thread::sleep(Duration::from_millis(20));
+    let is_empty = || fs::read_dir(&folder).unwrap().count() == 0;
+    // The second time, it still notes how far it has come when the user has had enough.
+    for waits in [false, true] {
+        if waits {
+            bob.fetch(of);
+            bob.file(of, is_going);
+            bob.send(Command::Pause(of));
+        }
+        bob.send(Command::Cancel(of));
+        bob.file(of, |info| info.state == FileState::Away);
+        let start = Instant::now();
+        while !is_empty() {
+            assert!(start.elapsed() < PATIENCE, "something is left");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
+    // Nothing comes back either.
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(is_empty());
 }
 
 #[test]
