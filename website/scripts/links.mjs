@@ -34,8 +34,8 @@ for (const [file, { text }] of pages) {
             count += 1;
             const url = new URL(target.replaceAll('&amp;', '&'), here);
             if (url.origin !== here.origin) {
-                // One may go elsewhere, but nothing comes from there.
-                if (name !== 'href') problems.push(`${file} loads ${target}`);
+                // One may go elsewhere, also with a form, but nothing comes from there.
+                if (!['href', 'action'].includes(name)) problems.push(`${file} loads ${target}`);
                 continue;
             }
             const path = decodeURIComponent(url.pathname);
