@@ -17,6 +17,8 @@
 //! pictures N MS     wait until the open conversation has so many pictures, but no longer
 //! file MS NAME      wait until somebody has sent a file with this name there, but no longer
 //! here MS NAME      the same until everything of it has arrived that the user wants to have
+//! shows N MS        wait until so many others share something, but no longer
+//! watched N MS      wait until there are pictures of so many of them, but no longer
 //! size W H          resize the window
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
@@ -43,7 +45,7 @@ use std::collections::VecDeque;
 use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use iced::advanced::layout::{Layout, Limits, Node};
@@ -53,7 +55,7 @@ use iced::keyboard::key::{Code, Named, NativeCode, Physical};
 use iced::keyboard::{self, Key, Location, Modifiers};
 use iced::time::Instant;
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
-use lanlah_engine::{Hardware, Record, Second, babble};
+use lanlah_engine::{Hardware, Record, Second, Viewer, babble};
 
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
@@ -67,6 +69,8 @@ static DRAWN: AtomicU32 = AtomicU32::new(0);
 static PICTURES: AtomicUsize = AtomicUsize::new(0);
 /// The names of all files that were sent there, and whether they are here.
 static FILES: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+/// How many others share something, and what the user watches of that.
+static SHOWS: Mutex<(usize, Vec<Arc<Viewer>>)> = Mutex::new((0, Vec::new()));
 /// How often somebody looks whether they are.
 const GLANCE: Duration = Duration::from_millis(100);
 /// Whether the orders are for the window that is not the main one.
@@ -100,6 +104,10 @@ enum Thing {
     Pictures(usize),
     /// A file with this name, or all of it.
     File(String, bool),
+    /// So many shared screens.
+    Shows(usize),
+    /// Pictures of so many of them.
+    Watched(usize),
 }
 
 impl Thing {
@@ -111,8 +119,18 @@ impl Thing {
                 let mut files = files.iter();
                 files.any(|(known, is_here)| known == name && (*is_here || !all))
             }
+            Self::Shows(count) => shows().0 >= *count,
+            Self::Watched(count) => {
+                let shows = shows();
+                let pictures = shows.1.iter().filter(|viewer| viewer.picture().is_some());
+                pictures.count() >= *count
+            }
         }
     }
+}
+
+fn shows() -> MutexGuard<'static, (usize, Vec<Arc<Viewer>>)> {
+    SHOWS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Something that is different for everybody from then on.
@@ -216,6 +234,11 @@ pub(crate) fn note_files(files: Vec<(String, bool)>) {
     *FILES.lock().unwrap_or_else(PoisonError::into_inner) = files;
 }
 
+/// So many others share something, and this is what the user watches.
+pub(crate) fn note_shows(others: usize, watched: Vec<Arc<Viewer>>) {
+    *shows() = (others, watched);
+}
+
 /// What somebody has chosen in a dialog for files, if they were told to.
 pub(crate) fn chosen() -> Option<PathBuf> {
     CHOSEN.lock().unwrap_or_else(PoisonError::into_inner).take()
@@ -316,15 +339,17 @@ fn millis(text: &str) -> Option<Duration> {
     text.parse().ok().map(Duration::from_millis)
 }
 
-/// Waits for something: `pictures N MS`, `file MS NAME` or `here MS NAME`.
+/// Waits for something: `pictures N MS`, `shows N MS`, `watched N MS`, `file MS NAME` or
+/// `here MS NAME`.
 fn awaited(name: &str, rest: &str) -> Option<Step> {
     let (first, second) = rest.split_once(' ')?;
-    Some(if name == "pictures" {
-        Step::Await(Thing::Pictures(first.parse().ok()?), millis(second)?)
-    } else {
-        let file = Thing::File(second.to_owned(), name == "here");
-        Step::Await(file, millis(first)?)
-    })
+    let (thing, patience) = match name {
+        "pictures" => (Thing::Pictures(first.parse().ok()?), second),
+        "shows" => (Thing::Shows(first.parse().ok()?), second),
+        "watched" => (Thing::Watched(first.parse().ok()?), second),
+        _ => (Thing::File(second.to_owned(), name == "here"), first),
+    };
+    Some(Step::Await(thing, millis(patience)?))
 }
 
 fn parse(line: &str) -> Option<Vec<Step>> {
@@ -385,7 +410,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "focus" => vec![Step::Input(Event::Window(window::Event::Focused))],
         "behind" => vec![Step::Input(Event::Window(window::Event::Unfocused))],
         "wait" => vec![Step::Wait(millis(rest)?)],
-        "pictures" | "file" | "here" => vec![awaited(name, rest)?],
+        "pictures" | "shows" | "watched" | "file" | "here" => vec![awaited(name, rest)?],
         "slow" => vec![Step::Pretend(Pretence::Slow(rest.parse().ok()?))],
         "count" => vec![Step::Pretend(Pretence::Count)],
         "cover" => vec![Step::Pretend(Pretence::Cover(rest == "on"))],

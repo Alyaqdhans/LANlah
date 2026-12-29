@@ -816,6 +816,9 @@ impl App {
         {
             crate::remote::count_pictures(self.pictures().len());
             crate::remote::note_files(self.sent_files());
+            let shows = &self.show.shows;
+            let watched = shows.watched.iter().map(|(_, viewer)| Arc::clone(viewer));
+            crate::remote::note_shows(shows.others.len(), watched.collect());
             crate::remote::catch_keys(self.keys.catching.is_some());
         }
         Task::batch([task, opened, dyed])

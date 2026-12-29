@@ -74,11 +74,6 @@ class Walk:
     def wait(self, milliseconds=450):
         self.say(f"wait {milliseconds}")
 
-    def seconds(self):
-        """How long everything takes so far, at least."""
-        return sum(int(order.split()[1]) for order in self.orders
-                   if order.startswith("wait ")) / 1000
-
     def click(self, x, y):
         self.say(f"click {self.place(x, y)}")
         self.wait()
@@ -332,10 +327,12 @@ def tour(walk, texts, packed):
     # Some of the others show something as soon as they are asked to.
     walk.type("📺")
     walk.key("Enter")
-    walk.wait(1500)
+    walk.say("shows 2 60000")
+    walk.wait(900)
     walk.picture("shows")
     walk.click(372, 122)
-    walk.wait(2000)
+    walk.say("watched 1 60000")
+    walk.wait(1200)
     walk.picture("watching")
     walk.hover(650, 250)
     walk.wait()
@@ -646,7 +643,7 @@ def arguments(description):
 
 def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=0, scale=100,
        opening=False):
-    """Takes a walk. The others leave after a while if told to, and only so many megabits
+    """Takes a walk. The others leave after the picture with this name, and only so many megabits
     per second leave the application. Everything can be larger, in percent, and the line can
     draw the window at the start. Returns what it wrote, how it ended and how long it took."""
     pictures = options.pictures.resolve()
@@ -654,7 +651,15 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=
     folder = Path(tempfile.mkdtemp(prefix="lanlah-tour-"))
     company, ignored = start_company(options.company.resolve(), folder, options.network)
     if leaves_after:
-        threading.Timer(leaves_after, company.terminate).start()
+        picture = pictures / f"{walk.pictures.index(leaves_after) + 1:02}-{leaves_after}.ppm"
+        picture.unlink(missing_ok=True)
+
+        def leave():
+            while company.poll() is None and not picture.exists():
+                time.sleep(0.2)
+            company.terminate()
+
+        threading.Thread(target=leave, daemon=True).start()
     try:
         data = folder / "own"
         data.mkdir()
@@ -677,6 +682,8 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=
         company.terminate()
         company.wait()
     shutil.rmtree(folder, ignore_errors=True)
+    if missed := re.findall(r"that is not open.*", log):
+        sys.exit("a click missed: " + "\n".join(missed))
     return log, application, took
 
 
