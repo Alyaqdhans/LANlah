@@ -9,7 +9,7 @@ import Sheet from './Sheet.astro';
 import Shelf from './Shelf.astro';
 import { groupOf, LIST, plugins, type Group } from '../plugins/list';
 import { texts } from '../plugins/texts';
-import { address, type Language } from '../words';
+import { address, length, type Language } from '../words';
 import '../styles/plugins.css';
 
 interface Props {
@@ -35,14 +35,14 @@ const { Content: Safety } = await render(entry);
             LANlah
         </a>
         <ul class="parts kinds">
-            <li>
+            <li style={length(t.all)}>
                 <a href="#top" aria-current="true">
                     <span class="name">{t.all}</span>
                     <span class="hint">{t.count(plugins.length)}</span>
                 </a>
             </li>
             {groups.map(({ group, name, hint }) => (
-                <li>
+                <li style={length(name)}>
                     <a href={`#${group}`}>
                         <span class="name">{name}</span>
                         <span class="hint">{hint}</span>
@@ -50,7 +50,7 @@ const { Content: Safety } = await render(entry);
                 </li>
             ))}
             {[['safety', t.rating] as const, ['make', t.make] as const].map(([part, { name, hint }]) => (
-                <li>
+                <li style={length(name)}>
                     <a href={`#${part}`}>
                         <span class="name">{name}</span>
                         <span class="hint">{hint}</span>

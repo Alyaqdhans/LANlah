@@ -56,3 +56,6 @@ export function address(language: Language, path = ''): string {
     const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     return `${base}/${language === 'en' ? '' : `${language}/`}${path}`;
 }
+
+/** Tells the styles how long a name in a list is, so that it only grows as far as it fits. */
+export const length = (name: string) => `--letters: ${[...name].length}`;
