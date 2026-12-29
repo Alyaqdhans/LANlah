@@ -20,6 +20,7 @@ Your own.
 - Limits for a role: how much time has to pass between two messages, and how large a file may be
 - Whoever is not blocked any more is on the line again at once. That could take five minutes
 - Files can be dropped into the window on Linux with Wayland, too
+- In Arabic, a word keeps its style when it follows "and": bold, slanted, code and links used to get lost there
 - The bar next to a list leaves room for the line where it passes
 
 ## 0.7.1

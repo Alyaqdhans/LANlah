@@ -47,6 +47,14 @@ pub(crate) struct Span {
     pub(crate) shade: Shade,
 }
 
+impl Span {
+    /// Whether both look the same, whatever they say.
+    fn is_like(&self, other: &Self) -> bool {
+        let style = |span: &Self| (span.bold, span.italic, span.struck, span.code, span.shade);
+        style(self) == style(other) && self.link == other.link
+    }
+}
+
 /// What a piece of code is, which decides how it is written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Shade {
@@ -414,10 +422,45 @@ mod tests {
             spell("يوم **الجمعة**، سأحضر"),
             [":يوم ", "b:الجمعة،", ": سأحضر"]
         );
-        assert_eq!(spell("ال**مهم** هنا"), [":المهم", ": هنا"]);
+        assert_eq!(spell("ال**مهم** هنا"), ["b:المهم", ": هنا"]);
+        assert_eq!(spell("**مهم**ة هنا"), ["b:مهمة", ": هنا"]);
         assert_eq!(spell("**مهم**"), ["b:مهم"]);
         assert_eq!(spell("**(مهم)**. ثم"), ["b:(مهم)", ":. ثم"]);
         assert_eq!(spell("`cables`، ثم"), ["c:cables", ":، ثم"]);
+    }
+
+    #[test]
+    fn an_and_takes_no_style_away() {
+        assert_eq!(
+            spell("**عمر** و**سارة** و*لينا*، ثم"),
+            ["b:عمر", ": ", "b:وسارة", ": ", "i:ولينا،", ": ثم"]
+        );
+        // Latin letters and numbers have an order of their own.
+        assert_eq!(spell("و`code` ثم"), [":و", "c:code", ": ثم"]);
+        assert_eq!(spell("و**2** ثم"), [":و", "b:2", ": ثم"]);
+        assert_eq!(spell("*قبل* و*بعد*"), ["i:قبل", ": ", "i:وبعد"]);
+        assert_eq!(spell("**2**و**ثلاثة**"), ["b:2وثلاثة"]);
+        assert_eq!(
+            spell("و[الموقع](https://a.example) ثم"),
+            ["l:والموقع", ": ثم"]
+        );
+        // Whoever copies code gets nothing else with it.
+        assert_eq!(spell("و`ملف` ثم"), [":وملف ثم"]);
+    }
+
+    #[test]
+    fn half_a_word_does_not_hide_where_a_link_leads() {
+        let address = "https://evil.example";
+        assert_eq!(
+            spell(&format!("[بنك]({address}).السعودية")),
+            [":بنك.السعودية"]
+        );
+        assert_eq!(
+            spell(&format!("ب.ن[كالسعودية]({address})")),
+            [":ب.نكالسعودية"]
+        );
+        // This is all that looks like a link.
+        assert_eq!(spell(&format!("بنك.[هنا]({address})")), [":بنك.", "l:هنا"]);
     }
 
     #[test]
