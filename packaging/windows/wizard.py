@@ -77,8 +77,11 @@ class Page:
                 attributes["RightAligned"] = "yes" if kind != "PushButton" else None
             if kind == "CheckBox" and attributes.get("Property") in self.boxes:
                 attributes["CheckBoxPropertyRef"] = attributes.pop("Property")
+                attributes.pop("CheckBoxValue", None)
             elif kind == "CheckBox":
                 self.boxes.add(attributes.get("Property"))
+                # What the property is while the box is on. Without it, the box never changes.
+                attributes["CheckBoxValue"] = "1"
             control = element(
                 self.dialog, "Control", Type=kind, Id=f"{name}_{language}" if is_shared else name,
                 X=self.width - x - width if is_mirrored else x, Y=y, Width=width, Height=height,

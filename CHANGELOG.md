@@ -2,7 +2,7 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 0.9.0 (2026-12-29)
+## 0.9.0 (2026-12-30)
 
 Easier to set up, easier to read, and better on real connections.
 
