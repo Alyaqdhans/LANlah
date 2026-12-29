@@ -20,6 +20,16 @@ DOWNLOADS = """
 LANlah isn't signed with a paid certificate, so Windows and macOS warn you the first time you open it. [How to install LANlah]({home}#install) shows what to click. To check that a file was really built from this code, run `gh attestation verify <file> --repo Alyaqdhans/LANlah`.
 """
 HOME = "https://github.com/Alyaqdhans/LANlah"
+CODE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
+MENTION = re.compile(r"(?<![\w@./-])@[A-Za-z0-9][\w-]*")
+
+
+def quiet(text):
+    """Outside of code, GitHub takes every word after an @ for an account. It tells whoever has it,
+    and lists them below the release as somebody who has worked on it."""
+    parts = CODE.split(text)
+    return "".join(part if place % 2 else MENTION.sub(r"`\g<0>`", part)
+                   for place, part in enumerate(parts))
 
 
 def main():
@@ -31,7 +41,7 @@ def main():
         sys.exit(f"CHANGELOG.md says nothing about {version}")
     sys.stdout.reconfigure(encoding="utf-8")
     base = f"{HOME}/releases/download/v{version}"
-    print(section[1].strip())
+    print(quiet(section[1].strip()))
     print(DOWNLOADS.format(v=version, base=base, home=HOME).rstrip())
 
 
