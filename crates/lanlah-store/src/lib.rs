@@ -771,22 +771,24 @@ impl Store {
         Ok(())
     }
 
-    /// Everybody who is or was in a group that `peer` is in, and in no other one.
+    /// Everybody who is or was in a group that `peer` is in, and whether they still are.
     ///
     /// # Errors
     ///
     /// Fails when the database cannot be read.
-    pub fn companions(&self, peer: PeerId) -> Result<Vec<PeerId>> {
+    pub fn companions(&self, peer: PeerId) -> Result<Vec<(PeerId, bool)>> {
         let companions = self
             .db
             .prepare_cached(
-                "SELECT DISTINCT peer.id FROM peer
+                "SELECT peer.id, max(other.present) FROM peer
                  JOIN member AS other ON other.peer = peer.n
                  JOIN member AS own ON own.conversation = other.conversation
                  WHERE own.present AND own.peer = (SELECT n FROM peer WHERE id = ?1)
-                 ORDER BY peer.id",
+                 GROUP BY peer.n ORDER BY peer.id",
             )?
-            .query_map([peer.as_bytes()], |row| row.get(0).map(PeerId::from_bytes))?
+            .query_map([peer.as_bytes()], |row| {
+                Ok((PeerId::from_bytes(row.get(0)?), row.get(1)?))
+            })?
             .collect::<Result<_, _>>()?;
         Ok(companions)
     }

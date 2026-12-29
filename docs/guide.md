@@ -456,7 +456,7 @@ On Linux with Wayland, only the desktop may listen for keys, so it asks you whic
 | Arrow keys | The next item in that direction |
 | Enter | Press it |
 | Shift+F10, or the menu key | Open its menu |
-| Escape | Close what's open, and go back to writing |
+| Escape | Close what's open. When nothing is, go back from a chat to the start screen. What you were writing stays in the chat |
 | Ctrl+K or Ctrl+F | Search people, groups and messages |
 | Alt+Up, Alt+Down | Previous or next conversation |
 | Page Up, Page Down | Scroll through the conversation |

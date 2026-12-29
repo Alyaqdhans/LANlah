@@ -15,6 +15,7 @@ use lanlah_store::Keep;
 use lanlah_video::Fidelity;
 use lanlah_wire::card::{BadPluginId, PluginId, is_plugin_name};
 pub use lanlah_wire::control::Style;
+use lanlah_wire::id::PeerId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -900,6 +901,25 @@ pub struct Network {
     /// Megabits per second that pictures and files may take at most when they leave this
     /// computer. Zero finds a good value.
     pub upload: u16,
+    /// Whether people who are not in the same network can reach each other through this computer.
+    pub bridging: Bridging,
+    /// Megabits per second that this may take at most. Zero sets no limit.
+    pub bridge_limit: u16,
+    /// What the user has decided about pairs of people, by both of their identities.
+    pub bridges: BTreeMap<String, bool>,
+}
+
+/// Whether people who are not in the same network can reach each other through this computer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Bridging {
+    /// The user is asked for every pair.
+    #[default]
+    Ask,
+    /// Everybody from the groups of the user.
+    Always,
+    /// Nobody, and nobody asks.
+    Never,
 }
 
 impl Network {
@@ -909,6 +929,39 @@ impl Network {
     /// The same in bytes per second, if there should be a limit.
     pub(crate) fn to_limit(&self) -> Option<f64> {
         (self.upload != 0).then(|| f64::from(self.upload) * 1e6 / 8.0)
+    }
+
+    /// What is handed on for others at most, in bytes per second.
+    pub(crate) fn to_bridge_limit(&self) -> Option<f64> {
+        (self.bridge_limit != 0).then(|| f64::from(self.bridge_limit) * 1e6 / 8.0)
+    }
+
+    fn key(a: PeerId, b: PeerId) -> String {
+        format!("{} {}", a.min(b), a.max(b))
+    }
+
+    /// What the user has decided about two people who can only reach each other through this
+    /// computer.
+    #[must_use]
+    pub fn bridge(&self, a: PeerId, b: PeerId) -> Option<bool> {
+        self.bridges.get(&Self::key(a, b)).copied()
+    }
+
+    /// Remembers or forgets what the user has decided about two people.
+    pub fn set_bridge(&mut self, a: PeerId, b: PeerId, allows: Option<bool>) {
+        let key = Self::key(a, b);
+        match allows {
+            Some(allows) => self.bridges.insert(key, allows),
+            None => self.bridges.remove(&key),
+        };
+    }
+
+    /// Everybody about whom the user has decided, in pairs.
+    pub fn decided_bridges(&self) -> impl Iterator<Item = ((PeerId, PeerId), bool)> {
+        self.bridges.iter().filter_map(|(key, allows)| {
+            let (a, b) = key.split_once(' ')?;
+            Some(((a.parse().ok()?, b.parse().ok()?), *allows))
+        })
     }
 }
 
@@ -922,6 +975,9 @@ impl Default for Network {
             manual: Vec::new(),
             common_time: true,
             upload: 0,
+            bridging: Bridging::default(),
+            bridge_limit: 0,
+            bridges: BTreeMap::new(),
         }
     }
 }
@@ -1015,7 +1071,6 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use lanlah_wire::id::PeerId;
 
     use super::*;
 

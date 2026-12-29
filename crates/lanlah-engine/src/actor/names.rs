@@ -85,7 +85,8 @@ impl Actor {
     /// is in the same groups.
     fn circle_of(&self, peer: PeerId) -> Result<BTreeSet<PeerId>, StoreError> {
         let companions = self.store.companions(peer)?;
-        Ok(companions.into_iter().chain([self.me, peer]).collect())
+        let companions = companions.into_iter().map(|(one, _)| one);
+        Ok(companions.chain([self.me, peer]).collect())
     }
 
     /// Tells somebody which names are known here, unless they have heard exactly that already.
@@ -159,7 +160,7 @@ impl Actor {
             self.names.plates.insert(peer, plate);
             // Everybody else who is in a group with them. Nobody hears the same twice, because it
             // is not newer any more then.
-            for companion in self.store.companions(peer)? {
+            for (companion, _) in self.store.companions(peer)? {
                 let session = self.sessions.get(&companion);
                 let session = session.filter(|session| session.passes_names());
                 if let Some(session) = session.filter(|_| companion != from && companion != peer) {
