@@ -25,6 +25,8 @@ TEXTS = {
         "talk": "Shall we talk?",
         "show": "Show us!",
         "away": ["I will send you the map tonight", "And the rules"],
+        "class": "Physics",
+        "question": "Why does the moon not fall down?",
         "writing": ["## Friday", "Three rounds, **no excuses**. The rules are in `rules.md`.",
                     "- [x] Update the game", "Bring snacks", "", "",
                     "| Round | Map | Players |", "|---|:-:|--:|", "| 1 | Harbour | 4 |",
@@ -38,6 +40,8 @@ TEXTS = {
         "talk": "هل نتحدث؟",
         "show": "اعرضوا لنا!",
         "away": ["سأرسل لك الخريطة الليلة", "والقواعد أيضًا"],
+        "class": "الفيزياء",
+        "question": "من يعرف لماذا لا يسقط القمر؟",
         "writing": ["## الجمعة", "ثلاث جولات، **بلا أعذار**. القواعد في `rules.md`.",
                     "- [x] تحديث اللعبة", "إحضار القهوة", "", "",
                     "| الجولة | الخريطة | اللاعبون |", "|---|:-:|--:|", "| ١ | الميناء | ٤ |",
@@ -194,6 +198,58 @@ def voices(walk, texts):
     walk.click(278, -100)
 
 
+def teach(walk, texts):
+    """A class of one's own, in which somebody raises a hand."""
+    walk.click(278, 37)
+    walk.click(370, 88)
+    walk.type(texts["class"])
+    # The words are narrower in Arabic.
+    walk.click(530 if walk.is_mirrored else 561, 284)
+    for person in range(4):
+        walk.click(600, 390 + 58 * person)
+    # The telescope is what the first search for it finds.
+    walk.click(421, 207)
+    walk.type("telescope")
+    walk.key("Enter")
+    walk.wait(300)
+    walk.click(763, 644)
+    walk.wait(1200)
+    walk.type(texts["talk"])
+    walk.key("Enter")
+    walk.wait(1500)
+    walk.click(-67, 52)
+    walk.wait(900)
+    walk.type(texts["question"])
+    walk.key("Enter")
+    walk.wait(2500)
+    walk.click(410, -18)
+    walk.wait(700)
+    walk.hover(-300, -10)
+    walk.picture("class")
+    walk.key("Escape")
+    walk.click(278, -100)
+    walk.wait(700)
+    walk.click(140, 118)
+    walk.wait(700)
+    walk.click(140, 257)
+    walk.wait(900)
+    walk.hover(-20, -10)
+    walk.picture("rights")
+    walk.key("Escape")
+    walk.wait(500)
+
+
+def take_lessons(options, language, theme, before=""):
+    """Those about who may do what."""
+    walk = tour.Walk(language == "arabic", SIZE)
+    beginning(walk)
+    walk.key("Escape")
+    teach(walk, TEXTS[language])
+    walk.say("quit")
+    tour.go(walk, options, language, theme)
+    save(walk, options.pictures, before)
+
+
 def take_small(options, language, theme):
     """Those that are shown on phones, from a narrow window."""
     texts = TEXTS[language]
@@ -306,9 +362,11 @@ def main():
         take_small(options, options.language or "english", options.theme)
     elif options.language:
         take(options, options.language, options.theme)
+        take_lessons(options, options.language, options.theme)
     else:
-        take(options, "english", "dark")
-        take(options, "arabic", "light", "arabic-")
+        for language, theme, before in [("english", "dark", ""), ("arabic", "light", "arabic-")]:
+            take(options, language, theme, before)
+            take_lessons(options, language, theme, before)
 
 
 def save(walk, folder, before):

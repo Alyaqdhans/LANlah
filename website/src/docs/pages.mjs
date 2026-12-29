@@ -50,6 +50,7 @@ export const groups = [
         pages: parts(
             GUIDE,
             'Groups',
+            'Who may do what',
             'Deciding together',
             'When you were away',
             'What nobody can change',

@@ -73,6 +73,14 @@ The chain of a conversation is a thread that is woven between people. Everybody 
 
 In the settings, every conversation stands on a line that is as long as the room it takes.
 
+## Who may do what
+
+Roles have no colours and nobody wears a crown. A word next to a name says what somebody is, in the ink of everything else that is said in passing, and only where a group uses roles at all. What somebody may not do is not there: no grey button that explains itself when it is pressed. Where they could ask for it, there is a hand instead.
+
+A raised hand has the colour of the line, because it is about something that happens right now. Whoever can say yes sees it below the line, where everything stands that is still open.
+
+All rights of a role are one list, like the files in a folder: a tick for what is allowed, a plus for what could be, and nothing for what is not up to whoever looks. What is about to change takes on the colour of the line until the block at its end is pressed. Where a group has to vote, the same block says **Propose**. Nobody has to learn a second way.
+
 ## Outside of the window
 
 The icon next to the clock is the L of the line with somebody standing on it, drawn for every size and in the colours that the user has chosen. It says how things are without a number: its two colours trade places when something is new, both turn grey when nobody can be reached, the line swings while there is a voice, and whoever stands on it is hollow while the others do not hear them. Where a system draws something for LANlah, such as a title bar, a menu or a notification, that looks as LANlah does as far as the system allows it, and otherwise like the system. It never pretends to be something else.

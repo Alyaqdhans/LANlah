@@ -12,6 +12,7 @@
 - [Sending files](#sending-files)
 - [Pictures](#pictures)
 - [Groups](#groups)
+- [Who may do what](#who-may-do-what)
 - [Deciding together](#deciding-together)
 - [When you were away](#when-you-were-away)
 - [What nobody can change](#what-nobody-can-change)
@@ -251,9 +252,48 @@ Turn the wheel to come closer, and pull the picture to see another part of it. T
 
 ## Groups
 
-Press the plus sign, choose **New group**, give it a name and pick people. Everybody in a group can rename it, add people and pin messages. The person who started it can remove people and delete any message. Deleting removes a message for everybody.
+Press the plus sign, choose **New group**, give it a name, say what kind of group it is, and pick people. A group has up to 100 members. New members see what was written before they came.
 
-A group has up to 100 members. New members see what was written before they came.
+| Kind | What it means |
+|---|---|
+| **Friends** | Everybody can write, talk, show something, add people, pin messages and rename the group. You can also remove people and delete any message |
+| **Equals** | The same, but nobody stands above the others, not even you. Whoever wants to remove somebody or change the rights needs a [vote](#deciding-together) |
+| **Class** | Only you write, talk and show something. Everybody else hears and sees you, can react, and can raise a hand |
+| **News** | Only you write, and everybody else reads |
+
+That is only the beginning. Whatever a kind of group allows can be changed later, for everybody or for a single person.
+
+## Who may do what
+
+Press the name of a group and then **Rights**. Everybody can look at that, and whoever may change it presses what should be different and then **Save**.
+
+![The rights of students in a class](pictures/rights.png)
+
+**A role** says what somebody may do. Every group has three: whoever started it is the owner, or the teacher in a class. Admins, or assistants, look after the group together with the owner, and everybody else is a member. Press **New role** to make others, such as somebody who may only delete messages. You give somebody a role in their menu, which opens when you press their name.
+
+**An exception** is about a single person. Open their menu and choose **Rights**, change something, and say for how long: for good, for an hour, a day or a week, or for as long as the voice goes on. After that, their role decides again. Next to every exception, it says who has made it.
+
+- Nobody can change something about somebody who stands above them, or give away what they may not do themselves.
+- Among several owners, whoever has been one for longer stands above the others. You can always give up your own role.
+- **Limits** at the end of the page say how much time has to pass between two messages, and how large a file may be.
+- **Votes** at the top of the page is about what nobody can do alone, such as removing people.
+- **What was decided** at the end says who has decided what and when. Nobody can change that afterwards.
+
+### Raising a hand
+
+![A class. Two people raise a hand, and the teacher can let them speak](pictures/class.png)
+
+Whoever may not talk in a voice has a hand where others have their microphone. Press it and say whether you would like to talk or to show something. Where you may not write, **Raise a hand** stands in the place of the text.
+
+Whoever can allow it sees the hand next to your name, and below the line how many are raised. They press that and choose **Allow** or **Not now**. In a voice, you may do it for as long as that goes on, and you can write for a day. If they are doing something else at that moment, they get a notification.
+
+### Removing somebody
+
+Open the menu of somebody and choose **Remove from group**. You can say when they can come back: at any time, after an hour, a day or a week, or never. Until then, nobody can add them. Whoever is kept out stands at the end of the members, with a button that lets them come back earlier.
+
+If the only owner leaves, or if no owner has been there for 30 days, the group can vote for another one. When it is time for that, it says so between the details of the group.
+
+People with a version before 0.8 know nothing about roles. They still see their usual buttons, but what they may not do does not reach anybody. A small shield next to their name says so.
 
 ## Deciding together
 
@@ -266,6 +306,7 @@ Some things concern the whole group: for how long it keeps its messages, how muc
 - Whoever agrees stands on the line, whoever does not hangs below it. Those in grey have not made up their minds.
 - The mark on the line shows how many are needed: more than half of the members. As soon as they are reached, the rule holds.
 - There are three days to vote. Until it is decided, you can change your mind.
+- A group can also vote on people: who is added or removed, who gets which role, or what it is called. That is the case for whatever stands under **Votes** in its [rights](#who-may-do-what). Then the button that usually does it says **Propose**.
 - Whoever joins the group later cannot vote on what was proposed before.
 
 A rule is what everybody does unless they decide otherwise for their own computer. You always have the last word on what is kept on yours.

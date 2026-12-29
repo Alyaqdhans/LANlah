@@ -76,7 +76,17 @@ Times are hybrid logical clocks. They look like normal time but never run backwa
 
 **Forgetting.** Old messages go in small portions while nothing else happens ([`keep.rs`](../crates/lanlah-store/src/keep.rs)). What is left has to stay provable, so a gap is always followed by an operation that names the last one of it. The newest operation of everybody is therefore never removed, only hidden. The index for searching and the file are tidied up in small portions as well, because doing that at once would keep everything else waiting for seconds. And since what is forgotten is lost, the clock of the computer has to be believable first, and whatever is about to be forgotten has to be too old by every clock that anybody knows of.
 
-**Votes** are operations like all others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them whenever somebody wants to know, and everybody who has the same operations comes to the same result.
+**Votes** are operations like all others. [`votes.rs`](../crates/lanlah-store/src/votes.rs) counts them, and everybody who has the same operations comes to the same result.
+
+**Who may do what.** A group can have roles, exceptions and things that need a vote, and there is nobody who watches over that. So everybody goes through all decisions in the same order and applies the same rules. [`charter.rs`](../crates/lanlah-store/src/charter.rs) knows what holds at some moment and who may decide what, and nothing about a database. [`govern.rs`](../crates/lanlah-store/src/govern.rs) goes through all decisions, one after the other, and [`judge.rs`](../crates/lanlah-store/src/judge.rs) says of everything else whether it counts. The difficult part is what several people do at the same moment without knowing about each other:
+
+- Somebody who loses a power could pretend to have used it before. So every decision also says how much of everybody its author had seen, and what was done with that power and not seen does not count. If two people take something away from each other, the one who stands higher counts. That is found out from the top down: first what the highest decision undoes, then what the next one does without all of that, until nothing is in doubt any more.
+- A decision can arrive late and stand before others that are here already. Then what comes after it is judged again, which can hide messages that were shown or bring back some that were hidden. What does not count is kept, marked as such, because the chain needs it and because it may count tomorrow.
+- [Random groups](../crates/lanlah-store/src/tests/roles.rs) decide random things, their members hear of it in a random order, and everybody has to come to the same result in the end. Most of them hardly ever reach the cases that matter, so three of these tests begin right there: with somebody who loses a power, with votes, and with everything together.
+
+Reading 600 decisions of a group takes 8 ms, once per start. After that, each new one is added to what is known.
+
+Voices and shows leave nothing behind that could be judged later. There, the engine decides at the moment itself ([`rights.rs`](../crates/lanlah-engine/src/actor/rights.rs)): the way to somebody who may not hear is closed, and whatever comes from somebody who may not speak is thrown away. It looks again after every event that could change something, and at the moment at which something ends that was only allowed until then.
 
 Messages take little room: people and conversations are numbers in the database, the header of an operation is spread over columns, and the index for searching does not contain the text. A short message takes about 360 bytes with everything around it.
 

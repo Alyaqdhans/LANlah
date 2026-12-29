@@ -208,6 +208,9 @@ An operation has a header (conversation, author, number, [time](#times)), a body
 | `Edited` | The author |
 | `Deleted` | The author, or the owner of the group |
 | `Proposed`, `Voted` | Any member of a group, see [votes](#votes) |
+| `Ordered`, `Suggested` | See [roles and rights](#roles-and-rights), since version 0.8.0 |
+
+This is how it is in a group in which nobody has decided anything else. Since version 0.8.0, every group can decide [who may do what](#roles-and-rights).
 
 Everybody applies these rules on their own. An operation that breaks them has no effect, no matter who hands it over.
 
@@ -283,9 +286,60 @@ A group agrees on rules by voting, without anybody who counts. `Proposed` contai
 
 A rule says what members do unless they decide otherwise on their own computer. Until there is one, messages are kept for 365 days.
 
+Since version 0.8.0, `Suggested` lets a group vote on [orders](#roles-and-rights) in the same way. They are followed at the place of the vote that decides it.
+
+## Roles and rights
+
+Everybody in a group has exactly one role, and a role has rights. There is nobody who watches over that: `Ordered` contains orders, signed like everything else, and everybody goes through all of them in the order of their places and comes to the same result.
+
+**Rights.** They travel as 64 bits, and these are their numbers. Whoever does not know one of them leaves it as it is.
+
+| Bit | Right | Bit | Right |
+|--:|---|--:|---|
+| 0 | Write messages, and change the own ones | 11 | Propose something |
+| 1 | Send files | 12 | Vote |
+| 2 | React | 13 | Join the voice |
+| 3 | Call everybody at once | 14 | Be heard there |
+| 4 | Pin messages | 15 | Hear the others |
+| 5 | Delete what others have written | 16 | Decide who is heard |
+| 6 | Add people | 17 | Decide who hears the others |
+| 7 | Remove people | 18 | Watch what others show |
+| 8 | Keep somebody out, or from writing | 19 | Show something |
+| 9 | Change the name and the picture | 20 | Decide who shows something |
+| 10 | Change roles and rights | 21 | Bring plugins that write in the group |
+
+**Roles.** Every group has three from the start: the owner (0) may do everything, admins (1) as well unless somebody decides otherwise, and members (2) may do 0 to 4, 6, 9, 11 to 15, 18, 19 and 21. More of them have numbers from 16 on, picked at random. A role has a rank. Whoever has a higher one stands above the others, and among owners it is whoever has been one for longer.
+
+**Orders.** All orders of an operation are followed, or none of them if its author may not give one.
+
+| Order | What it does | What it takes |
+|---|---|---|
+| `Kind` | Says what kind of group it is, which only changes what roles are called | 10 |
+| `Name`, `Rank`, `Allow`, `Limit`, `End` | Name a role or make a new one, say where it stands, what it may do, how many seconds have to pass between two messages and how large a file may be, or remove it | 10, for a role below the own one |
+| `Give` | Gives somebody a role | 10, for somebody below, with a role below. Only owners can make somebody an owner. Everybody can step down |
+| `Except` | Lets somebody do something no matter what their role says, or not, for good, until a time, or as long as the voice goes on | For somebody below: 8 for bits 0 to 3, 16 for 13 and 14, 17 for 15, 20 for 18 and 19, and 10 for all others |
+| `KeepOut` | Somebody has to leave, and nobody can add them again until then | 8, for somebody below |
+| `ByVote` | Adding, removing, keeping out, changing the look or changing roles needs a vote, or not any more. Then nobody can do that alone, not even an owner | Only an owner, or a vote |
+| `Hold` | What somebody has done holds after all, see below | |
+| `Add`, `Remove`, `Look`, `Elect` | The same as the older operations, and somebody who becomes an owner | Only a vote |
+
+Nobody can hand out a right that they do not have. What a vote has decided stands above everybody. A vote can only decide about what needs one, except for `Elect`: if there is no owner, or no owner has said anything for 30 days, more than half of those who can vote make somebody an owner. If nobody has the right to vote, everybody can. An owner who comes back still stands above the new one.
+
+**When two people decide at the same time.** What somebody *says* is judged by its place: whoever could write at that point has written it. A *power* is something else, because whoever loses one could pretend to have used it before. So every operation about a group says at its end how much its author had seen of everybody (`Known`: the first 8 bytes of an ID and the number of the newest operation, for at most 256 people). When somebody loses a power, whatever they have done with it and the other one had not seen yet has no effect. If two people take something away from each other, the one who stands higher counts. Whoever has decided that sees afterwards what does not hold because of it, and `Hold` says that it does after all.
+
+**Being kept out** is meant for people who do harm, so nothing by them counts that was not seen before. Whoever was only removed or was away can still have written something in the meantime.
+
+**Voices and shows** leave no operations behind. Whoever sends their voice does so only if they may be heard, and only to those who may hear it. Whoever receives one plays it only if the other one may be heard. It is the same with shows. So nobody has to trust anybody else for that. An exception for as long as the voice goes on ends when everybody has left who could decide about it and was there when it was made.
+
+**Raised hands** are not operations either. `Hand` says what somebody would like to do and since when, and `Lower` by somebody who could allow it says that this is not the moment. Being allowed to do it is an ordinary `Except`.
+
+**The time between two messages** is only kept by everybody's own LANlah. Others could not tell for certain, because the message before may have been deleted by the time they hear of the next one. The size of files is checked by everybody.
+
+**Versions before 0.8.0** skip all of this. They still show what was written by somebody who may not write, and they let everybody speak. Nobody else sees or hears that. `KeepOut` is followed by `MemberRemoved`, so that they also know that somebody has left.
+
 ## What is forgotten
 
-Everybody removes what is too old from their own computer. What says who is in a group and what its rules are stays, and so do pinned messages. When a message is deleted, its content is removed everywhere, as are its other versions, whatever arrives first. Whoever never had the message itself, and only knows that it was deleted, removes what was changed about it just the same. Others learn of all of that with `Gone`. A file goes together with the last message it belongs to.
+Everybody removes what is too old from their own computer. What says who is in a group, who may do what, and what its rules are stays, and so do pinned messages. An exception that was only made for a voice can go. When a message is deleted, its content is removed everywhere, as are its other versions, whatever arrives first. Whoever never had the message itself, and only knows that it was deleted, removes what was changed about it just the same. Others learn of all of that with `Gone`. A file goes together with the last message it belongs to.
 
 ## Limits
 
@@ -295,6 +349,8 @@ Everybody removes what is too old from their own computer. What says who is in a
 | Name | 48 characters |
 | Line about oneself | 190 characters |
 | Members of a group | 100 |
+| Roles in a group, and orders in an operation | 32, and 64 |
+| People of whom an operation says how far they are known | 256 |
 | Operations that one names | 13 |
 | Files of a message | 10 |
 | Name of a file | 255 characters |

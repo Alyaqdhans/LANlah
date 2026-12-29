@@ -2,6 +2,19 @@
 
 Every version of LANlah and what is new in it. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.8.0
+
+Your own.
+
+- **Groups decide who may do what.** 22 rights, from writing over talking to showing something, for everybody or for a single person, for good, for an hour, or for as long as the voice goes on. Nobody needs a server for that: every decision is signed, and everybody applies the same rules
+- **Classes.** One person writes, talks and shows something, and everybody else hears and sees it. Whoever wants to say something raises a hand, and one press lets them. A group can also be one of equals, in which people are only removed after a vote, or one for news
+- **Roles.** Owners, admins and members in every group, and as many others as you like, each with rights of its own. Give a group to somebody else, or let several people look after it
+- **Votes about people.** A group can decide that adding, removing, or changing the rights needs a vote. If its owner is gone for a month, it votes for another one
+- **Keep somebody out** for an hour, a day, a week, or for good
+- **@everybody** tells everybody, even those who only want to know what is about them. A group can say who may do that
+- Limits for a role: how much time has to pass between two messages, and how large a file may be
+- Whoever is not blocked any more is on the line again at once. That could take five minutes
+
 ## 0.7.1
 
 Movement that says something.
