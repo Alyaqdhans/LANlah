@@ -30,6 +30,8 @@ pub(crate) struct Block<'a, Message> {
     on_press: Option<Message>,
     /// Whether it swells even if it can be pressed as soon as it appears.
     swells: bool,
+    /// How much of it stands there, no matter whether it can be pressed.
+    grown: Option<f32>,
 }
 
 impl<'a, Message> Block<'a, Message> {
@@ -50,7 +52,21 @@ impl<'a, Message> Block<'a, Message> {
             ink: ui.colors.ink,
             on_press,
             swells: false,
+            grown: None,
         }
+    }
+
+    /// Lets only so much of it stand on the line, from 0 to 1, for instance while time passes
+    /// until something can be done.
+    pub(crate) const fn grown(mut self, share: f32) -> Self {
+        self.grown = Some(share);
+        self
+    }
+
+    /// How much of it should be there.
+    fn target(&self) -> f32 {
+        let usual = if self.on_press.is_some() { 1.0 } else { 0.0 };
+        self.grown.unwrap_or(usual)
     }
 
     /// Lets it swell out of the line when it appears, because it has not been there before.
@@ -89,8 +105,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Block<'_, Message> {
 
     fn state(&self) -> tree::State {
         // Whatever can be done when a page appears is there at once.
-        let is_there = self.on_press.is_some() && !(self.swells && is_allowed());
-        let share = if is_there { 1.0 } else { 0.0 };
+        let swells = self.swells && is_allowed();
+        let share = if swells { 0.0 } else { self.target() };
         tree::State::new(State {
             rise: Spring::at(share, GLIDE),
             pace: Pace::default(),
@@ -177,9 +193,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Block<'_, Message> {
                 shell.request_redraw();
             }
             Event::Window(window::Event::RedrawRequested(now)) => {
-                state
-                    .rise
-                    .aim(if self.on_press.is_some() { 1.0 } else { 0.0 });
+                state.rise.aim(self.target());
                 if state.rise.is_moving() {
                     state.rise.step(state.pace.tick(*now));
                     shell.request_redraw();
@@ -237,20 +251,42 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Block<'_, Message> {
                 mix(self.fill, self.ink, tint),
             );
         }
-        let text_color = if share > 0.5 {
-            self.text.0
-        } else {
-            self.text.1
+        let write = |renderer: &mut Renderer, text_color, viewport: &Rectangle| {
+            self.content.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                &renderer::Style { text_color },
+                layout.child(0),
+                cursor,
+                viewport,
+            );
         };
-        self.content.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            &renderer::Style { text_color },
-            layout.child(0),
-            cursor,
-            viewport,
-        );
+        if self.grown.is_none() {
+            let text_color = if share > 0.5 {
+                self.text.0
+            } else {
+                self.text.1
+            };
+            write(renderer, text_color, viewport);
+            return;
+        }
+        // It rises slowly, so its edge passes the text, which has another colour on each side.
+        let edge = bounds.height * (1.0 - share.clamp(0.0, 1.0));
+        let above = Rectangle {
+            height: edge,
+            ..bounds
+        };
+        let below = Rectangle {
+            y: bounds.y + edge,
+            height: bounds.height - edge,
+            ..bounds
+        };
+        for (part, color) in [(above, self.ink), (below, self.text.0)] {
+            if let Some(clip) = part.intersection(viewport) {
+                renderer.with_layer(clip, |renderer| write(renderer, color, &clip));
+            }
+        }
     }
 }
 

@@ -1424,6 +1424,16 @@ phrases! {
     AnyTime: "Any time", "في أي وقت";
     AfterTime: "After {a}", "بعد {a}";
     Never: "Never", "أبدًا";
+    SlowMode: "Slow mode", "الوضع البطيء";
+    SlowModeOff: "Off", "متوقف";
+    SlowModeHint: "Everyone except owners and admins can write once in that time. A timer shows when they can write again.",
+        "يستطيع الجميع أن يكتبوا مرة واحدة في هذه المدة، ما عدا المالك والمشرفين. ويُظهر مؤقت متى يمكنهم الكتابة من جديد.";
+    SlowModeForAll: "Everyone can write once in that time. A timer shows when you can write again.",
+        "يستطيع كل واحد أن يكتب مرة واحدة في هذه المدة. ويُظهر مؤقت متى يمكنك الكتابة من جديد.";
+    SlowModeOf: "Slow mode: {a} between messages", "الوضع البطيء: {a} بين كل رسالتين";
+    SendsSoon: "This will be sent in {a}", "تُرسل رسالتك بعد {a}";
+    SendWhenOver: "Send it when the time is up", "إرسالها عند انتهاء الوقت";
+    HoldBack: "Don't send it yet", "لا ترسلها الآن";
     Limits: "Limits", "الحدود";
     PauseTitle: "Between two messages", "بين رسالتين";
     SizeTitle: "Largest file", "أكبر ملف";

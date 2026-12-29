@@ -14,7 +14,7 @@ use lanlah_plugins::types::Spot;
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, plugins, proposal, rights, show, standing,
+    inside, keeping, nothing, origin, plugins, proposal, rights, show, slow, standing,
 };
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog, Question};
@@ -103,6 +103,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Votes(proposal) => vec![proposal::votes(app, *proposal)],
         Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
         Menu::Keep(conversation) => keeping::times(app, *conversation),
+        Menu::Slow(conversation) => slow::menu(app, *conversation),
         Menu::Interest(conversation) => interest(app, *conversation),
         Menu::Files(conversation) => filing::menu(app, *conversation),
         Menu::Backend => backends(app),
@@ -485,7 +486,13 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
         Kind::Group { .. } => {
             let deeds = details::change(app, info).into_iter();
             let deeds = deeds.chain([details::rights(info)]);
-            items.extend(deeds.map(|deed| deed.in_menu(ui)));
+            let place = app.menu.as_ref();
+            let place = place.map_or(Place::Pointer, |(_, place)| *place);
+            let slow = app.slowness(id).map(|_| {
+                let open = Message::OpenMenu(Menu::Slow(id), place);
+                Deed::new(icons::TIMER, Phrase::SlowMode, open)
+            });
+            items.extend(deeds.chain(slow).map(|deed| deed.in_menu(ui)));
         }
     }
     items.push(details::mute(info).in_menu(ui));

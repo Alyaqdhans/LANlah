@@ -544,6 +544,7 @@ impl App {
         if !chat.info.joined {
             return;
         }
+        chat.is_armed = false;
         let mut commands = Vec::new();
         for path in paths {
             if chat.files.len() == MAX_ATTACHMENTS {
@@ -581,6 +582,7 @@ impl App {
         if !chat.info.joined || chat.files.len() == MAX_ATTACHMENTS {
             return;
         }
+        chat.is_armed = false;
         self.files.last += 1;
         chat.files.push(Attached {
             number: self.files.last,

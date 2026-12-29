@@ -215,6 +215,8 @@ pub(crate) struct Chat {
     pub(crate) check: Option<Check>,
     /// Whether something of what is unread is meant for the user in particular.
     pub(crate) is_meant: bool,
+    /// Whether what has been written goes out as soon as the user may write again.
+    pub(crate) is_armed: bool,
 }
 
 impl Chat {
@@ -245,6 +247,7 @@ impl Chat {
             insight: None,
             check: None,
             is_meant: false,
+            is_armed: false,
         }
     }
 
@@ -625,6 +628,7 @@ impl Chat {
         }
         self.purpose = Purpose::Correct(id);
         self.draft.set(&text);
+        self.is_armed = false;
     }
 
     /// A file that is about to be sent.
@@ -637,6 +641,7 @@ impl Chat {
 
     /// A file is not sent after all.
     pub(crate) fn take_back(&mut self, number: u64) {
+        self.is_armed = false;
         self.files.retain(|file| file.number != number);
         for message in &mut self.outgoing {
             message.files.retain(|file| file.number != number);
@@ -683,6 +688,7 @@ impl Chat {
             self.draft.set(&std::mem::take(&mut self.set_aside));
         }
         self.purpose = Purpose::Say;
+        self.is_armed = false;
     }
 
     /// Somebody is writing.

@@ -29,6 +29,7 @@ mod settings;
 mod show;
 mod showing;
 mod sidebar;
+mod slow;
 mod sound;
 mod spread;
 mod text;

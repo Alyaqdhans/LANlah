@@ -10,7 +10,7 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::order::{Right, RoleId};
 use lanlah_engine::{Conversation, Interest, Kind, Person};
 
-use super::{COLUMN, Deed, connections, keeping, listed, network_label, standing};
+use super::{COLUMN, Deed, connections, keeping, listed, network_label, slow, standing};
 use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
 use crate::app::rights::{self, About};
@@ -220,6 +220,7 @@ fn group<'a>(app: &'a App, chat: &Chat) -> Content<'a> {
     let mut content = Column::new()
         .extend(change(app, info).into_iter().map(|deed| deed.in_list(ui)))
         .push(rights(info).in_list(ui))
+        .push(slow::row(app, chat))
         .push(pinned(app))
         .push(interest(app, info))
         .push(Space::new().height(8.0));

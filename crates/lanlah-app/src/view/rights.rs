@@ -406,7 +406,7 @@ fn more<'a>(
 }
 
 /// What can be chosen, with what holds already if that is something else.
-fn offers(usual: &[u32], now: u32) -> Vec<u32> {
+pub(super) fn offers(usual: &[u32], now: u32) -> Vec<u32> {
     let mut all = usual.to_vec();
     if !all.contains(&now) {
         all.push(now);

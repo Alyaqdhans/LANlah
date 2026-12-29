@@ -48,7 +48,7 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
     Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
-    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Refusal, Settings,
+    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
 };
 use lanlah_plugins::House;
 use lanlah_plugins::needs::Need;
@@ -73,6 +73,8 @@ use preferences::{Change, Form, Page};
 
 /// How often others are told that the user is writing.
 const TELL_TYPING: Duration = Duration::from_secs(3);
+/// How long after a pause something goes out that has waited for its end. Clocks differ a bit.
+const JUST_AFTER: Duration = Duration::from_millis(120);
 /// How long a toast stays.
 const TOAST: Duration = Duration::from_secs(4);
 /// Toasts on screen at once.
@@ -161,6 +163,8 @@ pub(crate) enum Menu {
     Chain(ConversationId),
     /// For how long messages of a conversation are kept.
     Keep(ConversationId),
+    /// How long members of a group have to wait between two messages.
+    Slow(ConversationId),
     /// What the user wants to be told about a conversation.
     Interest(ConversationId),
     /// What the files of a conversation have to do with this computer.
@@ -212,6 +216,8 @@ pub(crate) enum Section {
 #[derive(Clone, Debug)]
 pub(crate) enum Talk {
     Send,
+    /// Does not send it by itself after all.
+    Hold,
     Answer(OpId),
     Correct(OpId),
     CorrectLatest,
@@ -301,6 +307,8 @@ pub(crate) enum Message {
     /// Folds a part of the list up, or unfolds it.
     FoldUp(Section),
     Talk(Talk),
+    /// The user may write again in a conversation, where something may be waiting for that.
+    SendArmed(ConversationId),
     SetAvailability(Availability),
     SetInterest(ConversationId, Interest),
     SetFavorite(PeerId, bool),
@@ -929,6 +937,14 @@ impl App {
                 Task::none()
             }
             Message::Talk(talk) => self.talk(talk),
+            Message::SendArmed(conversation) => {
+                let chat = self.chats.get_mut(&conversation);
+                // They may have thought better of it.
+                if chat.is_some_and(|chat| std::mem::take(&mut chat.is_armed)) {
+                    return self.say(conversation);
+                }
+                Task::none()
+            }
             Message::SetAvailability(availability) => {
                 self.menu = None;
                 self.availability = availability;
@@ -1676,6 +1692,7 @@ impl App {
         let mut wanted = None;
         match talk {
             Talk::Send => return self.say(conversation),
+            Talk::Hold => chat.is_armed = false,
             Talk::Answer(message) => {
                 chat.just_say();
                 chat.purpose = Purpose::Answer(message);
@@ -1747,10 +1764,13 @@ impl App {
         }
         let now = self.ui.time.now();
         if let Some(until) = waits_until.filter(|until| *until > now) {
-            // What has been written stays there until it can be sent.
-            let wait = until.since(now).as_secs().max(1);
-            let refusal = Refusal::TooSoon(u32::try_from(wait).unwrap_or(u32::MAX));
-            return self.toast(Tone::Bad, orders::refusal(self.ui.lang, refusal));
+            // It goes out by itself as soon as that is possible. Whoever changes it until then
+            // decides anew.
+            if std::mem::replace(&mut chat.is_armed, true) {
+                return Task::none();
+            }
+            let pause = tokio::time::sleep(until.since(now) + JUST_AFTER);
+            return Task::perform(pause, move |()| Message::SendArmed(conversation));
         }
         let Some(chat) = self.chats.get_mut(&conversation) else {
             return Task::none();
@@ -1847,6 +1867,7 @@ impl App {
                 let now = time::Instant::now();
                 if let Some(chat) = self.current_mut() {
                     chat.refresh();
+                    chat.is_armed = false;
                 }
                 if let Some(chat) = self.current_mut()
                     && tells
