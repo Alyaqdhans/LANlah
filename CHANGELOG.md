@@ -22,6 +22,7 @@ Plugins, roles and permissions.
 - Someone you unblock is back online right away. That used to take up to five minutes
 - In Arabic, a word after "and" keeps its style. Bold, italics, code and links used to get lost there
 - The scroll bar next to a list leaves room for the line that passes it
+- The user guide, the README and the website have been rewritten in plain language, in English and Arabic
 
 ## 0.7.1
 

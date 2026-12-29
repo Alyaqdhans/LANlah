@@ -98,6 +98,11 @@ const say = words[language];
         opacity: 1;
     }
 
+    /* Next to a long title there may be no room for all of it. */
+    lan-search input:placeholder-shown {
+        text-overflow: ellipsis;
+    }
+
     lan-search input::-webkit-search-cancel-button {
         display: none;
     }

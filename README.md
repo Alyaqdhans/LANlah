@@ -332,7 +332,7 @@ If you use a firewall, allow UDP on the ports 47101 and 47110 to 47119. On Wayla
 2. **Look at the list.** Everyone who has LANlah open on the same network shows up after a few seconds. Press a name to write, or the phone to call.
 3. **Press the plus sign** to start a group. The sound waves next to its name open the voice chat, and the screen with the arrow shares your screen.
 
-Nobody there? It's usually the firewall. The [guide](docs/guide.md#when-something-does-not-work) goes through the possible reasons one by one.
+Nobody there? It's usually the firewall. The [guide](docs/guide.md#troubleshooting) goes through the possible reasons one by one.
 
 ## Virtual networks
 
@@ -703,7 +703,7 @@ lanlah follow messages voice                Print what happens as it happens, as
 
 `identity.key` is who you are, so never give it to anyone. If you want to be the same person on another computer, use **Settings → You → Save as a file**.
 
-Your data stays when you uninstall LANlah. To delete it as well, use **Settings → Storage → Remove everything**, or tick the box in the Windows uninstaller. [More about that](docs/guide.md#removing-lanlah)
+Your data stays when you uninstall LANlah. To delete it as well, use **Settings → Storage → Remove everything**, or tick the box in the Windows uninstaller. [More about that](docs/guide.md#uninstalling-lanlah)
 
 </details>
 
@@ -906,7 +906,7 @@ Leave it on **Automatic**, which picks the best one that works. If the window fl
 
 ## Help and contributing
 
-- **Something doesn't work?** Have a look at the [guide](docs/guide.md#when-something-does-not-work), then [open an issue](https://github.com/Alyaqdhans/LANlah/issues/new/choose).
+- **Something doesn't work?** Have a look at the [guide](docs/guide.md#troubleshooting), then [open an issue](https://github.com/Alyaqdhans/LANlah/issues/new/choose).
 - **Got a question or an idea?** [Start a discussion](https://github.com/Alyaqdhans/LANlah/discussions), in English or Arabic.
 - **Want to help?** [CONTRIBUTING.md](CONTRIBUTING.md) tells you how to get started.
 - **Found a security problem?** Please [report it privately](SECURITY.md).

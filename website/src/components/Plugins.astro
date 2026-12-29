@@ -23,7 +23,7 @@ const groups = (Object.keys(t.groups) as Group[])
     .filter((group) => group.plugins.length > 0);
 
 // What the points mean stands in the guide already.
-const entry = await getEntry('docs', `${language === 'en' ? '' : `${language}/`}guide/how-safe-a-plugin-is`);
+const entry = await getEntry('docs', `${language === 'en' ? '' : `${language}/`}guide/plugin-safety`);
 if (!entry) throw new Error('the guide does not say how safe a plugin is');
 const { Content: Safety } = await render(entry);
 ---
