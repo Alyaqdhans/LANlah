@@ -180,17 +180,22 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 $ui = [System.Windows.Automation.AutomationElement]
 $pictures = New-Item -ItemType Directory -Force (Join-Path ([IO.Path]::GetTempPath()) 'wizard')
 # Not every Windows says what the parts of the wizard are and what they can do. But every part is
-# a window, and those can be told what to do.
+# a window, and its boxes only listen to a real mouse.
 Add-Type -Namespace Lanlah -Name Window -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint what, uint x, uint y, uint data, UIntPtr extra);
 [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
 [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] public static extern IntPtr SendText(IntPtr window, uint message, IntPtr a, string text);
 [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int what);
 '@
 
 function Push-Button($Part) {
-    $clicked = [Lanlah.Window]::PostMessage($Part.Current.NativeWindowHandle, 0x00F5, 0, 0)
-    Assert-That $clicked "'$($Part.Current.Name)' cannot be pressed"
+    $place = $Part.Current.BoundingRectangle
+    $null = [Lanlah.Window]::SetCursorPos($place.X + $place.Width / 2, $place.Y + $place.Height / 2)
+    Start-Sleep -Milliseconds 80
+    [Lanlah.Window]::mouse_event(2, 0, 0, 0, 0)
+    [Lanlah.Window]::mouse_event(4, 0, 0, 0, 0)
+    Start-Sleep -Milliseconds 200
 }
 
 # Whether a button is a box that can be ticked.
@@ -244,15 +249,14 @@ function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Fol
     if ($Folder) {
         $field = $page.FindAll('Descendants', (Get-Condition $ui::ClassNameProperty 'RichEdit20W')) | Where-Object { -not $_.Current.IsOffscreen }
         Assert-That ([bool] $field) 'there is no field for the folder'
-        # The wizard only takes it over when somebody has begun to write there and goes on somewhere else.
-        $window = $field.Current.NativeWindowHandle
-        $null = [Lanlah.Window]::SendMessage($window, 0x0007, 0, 0)
-        $null = [Lanlah.Window]::SendText($window, 0x000C, 0, $Folder)
-        $null = [Lanlah.Window]::SendMessage($window, 0x0008, 0, 0)
+        # The wizard takes it over when somebody has written there and goes on somewhere else.
+        Push-Button $field
+        $null = [Lanlah.Window]::SendText($field.Current.NativeWindowHandle, 0x000C, 0, $Folder)
     }
     foreach ($name in $Boxes.Keys) {
         $box = Get-Part $page $name
         if ((Test-Tick $box) -ne $Boxes[$name]) { Push-Button $box }
+        Assert-That ((Test-Tick $box) -eq $Boxes[$name]) "'$name' does not listen"
     }
     Start-Sleep -Milliseconds 300
     Save-Screen "$('{0:00}' -f (Get-ChildItem $pictures).Count) $Text" $page
