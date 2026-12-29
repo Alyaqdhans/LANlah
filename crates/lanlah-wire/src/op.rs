@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
+use crate::card::{Card, MAX_MOVE};
 use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
 use crate::identity::{Identity, Signature};
 use crate::order::{MAX_ORDERS, Order};
@@ -263,6 +264,10 @@ pub struct Message {
     pub reply_to: Option<OpId>,
     /// Files sent along.
     pub attachments: Vec<Attachment>,
+    /// What a plugin draws instead of the text. It stands behind the [`Extra`], so versions
+    /// before 0.8.0 show the text.
+    #[serde(skip)]
+    pub card: Option<Card>,
 }
 
 /// What everybody in a group agrees on. New variants are only ever added at the end.
@@ -387,6 +392,15 @@ pub enum Body {
         /// What should be decided.
         orders: Vec<Order>,
     },
+    /// Does something with a message that a plugin draws, for instance ticks something on a
+    /// list. Since 0.8.0.
+    Moved {
+        /// The message with the [`Card`].
+        target: OpId,
+        /// What is done. Only the plugin knows how to read that.
+        #[serde(with = "serde_bytes")]
+        data: Vec<u8>,
+    },
 }
 
 impl Written {
@@ -409,11 +423,17 @@ impl Written {
                 }
             }
         }
-        let known = postcard::take_from_bytes::<Known>(more).ok();
+        let mut known = None;
+        if let Body::Posted(message) = &mut body {
+            let card = postcard::take_from_bytes::<Card>(more).ok();
+            message.card = card.map(|(card, _unknown)| card);
+        } else if let Ok((found, _unknown)) = postcard::take_from_bytes::<Known>(more) {
+            known = Some(found);
+        }
         let written = Self {
             body,
             date: extra.date.map(Timestamp::from_millis),
-            known: known.map(|(known, _unknown)| known),
+            known,
         };
         Some((written, rest))
     }
@@ -433,22 +453,27 @@ impl Body {
         known: Option<&Known>,
         encoded: &mut Vec<u8>,
     ) -> Result<(), OpError> {
-        let files = match self {
-            Self::Posted(message) => message.attachments.as_slice(),
-            _ => &[],
+        let (files, card) = match self {
+            Self::Posted(message) => (message.attachments.as_slice(), message.card.as_ref()),
+            _ => (&[][..], None),
         };
         let once = files.iter().enumerate().filter(|(_, file)| file.is_once);
         let extra = Extra {
             once: once.map(|(position, _)| position as u8).collect(),
             date: date.map(Timestamp::as_millis),
         };
-        if !extra.is_empty() || known.is_some() {
-            let extra = postcard::to_stdvec(&extra).map_err(|_rejected| OpError::Malformed)?;
-            encoded.extend(extra);
+        let mut write = |bytes: Result<Vec<u8>, postcard::Error>| {
+            encoded.extend(bytes.map_err(|_rejected| OpError::Malformed)?);
+            Ok(())
+        };
+        if !extra.is_empty() || known.is_some() || card.is_some() {
+            write(postcard::to_stdvec(&extra))?;
         }
-        if let Some(known) = known {
-            let known = postcard::to_stdvec(known).map_err(|_rejected| OpError::Malformed)?;
-            encoded.extend(known);
+        // Nothing has both of them: messages are not about the group.
+        if let Some(card) = card {
+            write(postcard::to_stdvec(card))?;
+        } else if let Some(known) = known {
+            write(postcard::to_stdvec(known))?;
         }
         Ok(())
     }
@@ -461,6 +486,7 @@ impl Body {
             | Self::Deleted { target }
             | Self::Reacted { target, .. }
             | Self::Pinned { target, .. }
+            | Self::Moved { target, .. }
             | Self::Voted { target, .. } => Some(*target),
             Self::GroupCreated { .. }
             | Self::GroupChanged { .. }
@@ -522,7 +548,9 @@ impl Body {
                                 Media::File | Media::Audio { .. } | Media::Folder { .. } => true,
                             }
                     })
+                    && message.card.as_ref().is_none_or(Card::is_within_limits)
             }
+            Self::Moved { data, .. } => data.len() <= MAX_MOVE,
             Self::Edited { text: new, .. } => !new.trim().is_empty() && text(new, MAX_TEXT),
             Self::Reacted { emoji, .. } => !emoji.is_empty() && emoji.len() <= MAX_EMOJI,
             Self::Proposed { rule } => rule.is_within_limits(),
@@ -904,6 +932,7 @@ impl Op {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::{MAX_CARD, PluginId};
     use crate::order::{Right, RoleId, Until};
 
     fn header(identity: &Identity, seq: u64) -> Header {
@@ -986,6 +1015,72 @@ mod tests {
             let older = sign_like_before(&header, &body(is_once), &identity);
             assert_eq!(older.verify().unwrap().body(), Some(&body(false)));
         }
+    }
+
+    #[test]
+    fn older_versions_skip_cards() {
+        let identity = Identity::generate().unwrap();
+        let (now, ahead) = (Timestamp::from_millis(1_000), Timestamp::from_millis(9_000));
+        let header = Header {
+            time: ahead,
+            ..header(&identity, 1)
+        };
+        let card = Card {
+            plugin: PluginId {
+                author: PeerId::from_bytes([5; 32]),
+                name: "list".into(),
+            },
+            kind: "to-do".into(),
+            data: b"milk\nbread".to_vec(),
+        };
+        let body = |card| {
+            Body::Posted(Message {
+                text: "- [ ] milk\n- [ ] bread".into(),
+                card,
+                ..Message::default()
+            })
+        };
+        for date in [now, ahead] {
+            let context = Context {
+                date,
+                links: links(),
+                ..Context::default()
+            };
+            let op = Op::sign_in(context, header, body(Some(card.clone())), &identity).unwrap();
+            assert_eq!(op.signed().clone().verify().unwrap(), op);
+            assert_eq!((op.date(), op.links()), (date, Some(&links())));
+            let (tail, _) = op.signed().parts().unwrap();
+            assert_eq!(Body::read(tail), Some(body(Some(card.clone()))));
+            // This is how versions before 0.8.0 read it.
+            let (older, rest) = postcard::take_from_bytes::<Body>(tail).unwrap();
+            assert_eq!(older, body(None));
+            let (extra, _) = postcard::take_from_bytes::<Extra>(rest).unwrap();
+            let said = extra.date.map_or(ahead, Timestamp::from_millis);
+            assert_eq!((said, extra.once), (date, Vec::new()));
+        }
+        let sign = |body| Op::sign(header, body, links(), &identity).map(drop);
+        let with = |change: fn(&mut Card)| {
+            let mut card = card.clone();
+            change(&mut card);
+            sign(body(Some(card)))
+        };
+        assert_eq!(with(|_| {}), Ok(()));
+        assert_eq!(with(|card| card.data = vec![0; MAX_CARD]), Ok(()));
+        for odd in [
+            with(|card| card.data = vec![0; MAX_CARD + 1]),
+            with(|card| card.kind = "To do".into()),
+            with(|card| card.plugin.name = "../list".into()),
+        ] {
+            assert_eq!(odd, Err(OpError::OutOfLimits));
+        }
+        let moved = |length| {
+            sign(Body::Moved {
+                target: OpId::from_bytes([1; 16]),
+                data: vec![1; length],
+            })
+        };
+        assert_eq!(moved(MAX_MOVE), Ok(()));
+        assert_eq!(moved(MAX_MOVE + 1), Err(OpError::OutOfLimits));
     }
 
     #[test]

@@ -475,9 +475,8 @@ fn files_are_asked_for_gently_next_to_a_show() {
             is_once: false,
         };
         let body = Body::Posted(Message {
-            text: String::new(),
-            reply_to: None,
             attachments: vec![file],
+            ..Message::default()
         });
         let op = Op::sign(header, body, Links::default(), &identity).unwrap();
         let ops = vec![op.signed().clone()];

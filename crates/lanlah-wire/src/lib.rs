@@ -21,6 +21,7 @@
 //! a peer that cannot decode a message skips it, so older and newer versions can
 //! talk to each other.
 
+pub mod card;
 pub mod clock;
 pub mod control;
 pub mod file;

@@ -188,7 +188,7 @@ fn forget_view(db: &Connection, row: i64) -> Result<()> {
 /// What can be forgotten once it is old enough. Whatever says who is in a group and what its
 /// rules are stays, and so do pinned messages with everything about them. What does not count
 /// goes in any case.
-const FORGETTABLE: &str = "(kind < -50 OR kind IN (0, 1, 3, 4, -4, -7)
+const FORGETTABLE: &str = "(kind < -50 OR kind IN (0, 1, 3, 4, -4, -7, -9)
     AND NOT EXISTS (SELECT 1 FROM state WHERE message = op.n AND pinned = 1)
     AND (target IS NULL OR NOT EXISTS (
         SELECT 1 FROM op AS other JOIN state ON message = other.n

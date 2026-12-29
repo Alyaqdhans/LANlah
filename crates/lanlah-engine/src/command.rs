@@ -8,6 +8,7 @@ use lanlah_files::PartSet;
 use lanlah_pictures::Raw;
 use lanlah_seal::Password;
 use lanlah_store::{Interest, Keep, PeerPreferences};
+use lanlah_wire::card::Card;
 use lanlah_wire::control::Presence;
 use lanlah_wire::file::AttachmentId;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
@@ -90,6 +91,24 @@ pub enum Command {
         reply_to: Option<OpId>,
         /// Files that were [attached](Self::Attach) and are ready.
         files: Vec<u64>,
+    },
+    /// Send a message that a plugin draws. Whoever does not have it sees the text.
+    Deal {
+        /// Where.
+        conversation: ConversationId,
+        /// What stands there instead.
+        text: String,
+        /// What the plugin draws.
+        card: Card,
+    },
+    /// Do something with a card.
+    Move {
+        /// Where it is.
+        conversation: ConversationId,
+        /// The message with the card.
+        message: OpId,
+        /// What is done, as its plugin writes it.
+        data: Vec<u8>,
     },
     /// Get a file or folder ready to be sent.
     Attach {

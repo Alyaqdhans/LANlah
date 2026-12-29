@@ -55,8 +55,8 @@ pub use crate::log::{Chain, Doubt, Flaw, Knot};
 pub use crate::origin::{Arrival, Origin, Tie, Tied};
 pub use crate::search::fold;
 pub use crate::view::{
-    Access, Content, Conversation, Entry, Interest, Kind, Original, Preview, Quote, Reaction,
-    Version,
+    Access, Content, Conversation, Dealt, Entry, Interest, Kind, Move, Original, Preview, Quote,
+    Reaction, Version,
 };
 pub use crate::votes::{Matter, Outcome, Proposal, Rules, Vote};
 
@@ -907,6 +907,13 @@ fn settle(db: &Connection, scope: &Scope<'_>, place: Place, seq: i64) -> Result<
             log::dig(db, place, hole)?;
         }
         (kind::MESSAGE, _) if is_deleted => apply::forget_content(db, OpId::from_bytes(id))?,
+        (kind::MOVE, Some(target)) => {
+            // What was done with a card goes together with it.
+            let target = OpId::from_bytes(target);
+            if apply::is_deleted(db, place.conversation, target)? {
+                apply::forget_content(db, target)?;
+            }
+        }
         (kind::EDIT, Some(target)) => {
             let group = scope.groups.get(db, place.conversation)?;
             let target = OpId::from_bytes(target);

@@ -47,10 +47,11 @@ pub use lanlah_net::{Network, NetworkKind, Past, Record, Second, Summary, Traffi
 pub use lanlah_pictures as pictures;
 pub use lanlah_seal::{Password, SealError};
 pub use lanlah_store::{
-    Arrival, Audit, Brought, Chain, Charter, Content, Conversation, Decree, Doubt, Effect, Entry,
-    Exception, Exile, Flaw, Interest, Keep, Kind, Knot, Matter, Moment, Office, Origin, Original,
-    Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Reason, Refusal, Role, Rules,
-    SILENCE, Standing, StoreError, Tie, Tied, Usage, Verdict, Version, Vote, Whereabouts, fold,
+    Arrival, Audit, Brought, Chain, Charter, Content, Conversation, Dealt, Decree, Doubt, Effect,
+    Entry, Exception, Exile, Flaw, Interest, Keep, Kind, Knot, Matter, Moment, Move, Office,
+    Origin, Original, Outcome, PeerPreferences, Preview, Proposal, Quote, Reaction, Reason,
+    Refusal, Role, Rules, SILENCE, Standing, StoreError, Tie, Tied, Usage, Verdict, Version, Vote,
+    Whereabouts, fold,
 };
 pub use lanlah_video::{
     Catalogue, Choice, Colours, Figures, Format, Label, Maker, Making, Makings, Offer, Planes,

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use lanlah_wire::card::Card;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Body, Message, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
@@ -189,6 +190,27 @@ pub struct Reaction {
     pub peers: Vec<PeerId>,
 }
 
+/// Something that somebody has done with a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Move {
+    /// Who it was.
+    pub author: PeerId,
+    /// When.
+    pub time: Timestamp,
+    /// What they have done. Only the plugin of the card can read that.
+    pub data: Vec<u8>,
+}
+
+/// A card, and everything that was done with it. Going through all of that in this order leads
+/// everybody to the same result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dealt {
+    /// The card as it was sent.
+    pub card: Card,
+    /// What has happened since, oldest first.
+    pub moves: Vec<Move>,
+}
+
 /// What a timeline entry shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Content {
@@ -202,6 +224,8 @@ pub enum Content {
         attachments: Vec<Attachment>,
         /// Whether the text was changed after sending.
         edited: bool,
+        /// What a plugin draws instead of the text, and what was done with it.
+        card: Option<Dealt>,
     },
     /// A message that was removed.
     Deleted,
@@ -820,6 +844,13 @@ impl Store {
                 },
                 attachments: message.attachments,
                 edited: raw.edit.is_some(),
+                card: match message.card {
+                    Some(card) => Some(Dealt {
+                        card,
+                        moves: self.moves(raw.conversation_row, id)?,
+                    }),
+                    None => None,
+                },
             }
         } else {
             let mut own = proposals.iter();
@@ -840,6 +871,32 @@ impl Store {
             seq: raw.seq as u64,
             arrival: Arrival::read(raw.arrived, raw.via),
         })
+    }
+
+    /// Everything that was done with a card.
+    fn moves(&self, conversation: i64, card: OpId) -> Result<Vec<Move>> {
+        type Fields = ([u8; 32], i64, Vec<u8>);
+        let found: Vec<Fields> = self
+            .db
+            .prepare_cached(
+                "SELECT peer.id, COALESCE(op.date, op.time), op.tail
+                 FROM op JOIN peer ON peer.n = op.author
+                 WHERE op.target = ?1 AND +op.conversation = ?2 AND op.kind = -9
+                 ORDER BY op.time, op.id",
+            )?
+            .query_map(params![card.as_bytes(), conversation], |row| row.try_into())?
+            .collect::<Result<_, _>>()?;
+        let moves = found.into_iter().filter_map(|(author, time, tail)| {
+            let Some(Body::Moved { data, .. }) = Body::read(&tail) else {
+                return None;
+            };
+            Some(Move {
+                author: PeerId::from_bytes(author),
+                time: Timestamp::from_raw(time as u64),
+                data,
+            })
+        });
+        Ok(moves.collect())
     }
 
     /// The quoted message, which must not come from another conversation.

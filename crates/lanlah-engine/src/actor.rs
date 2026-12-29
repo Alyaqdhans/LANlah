@@ -29,7 +29,7 @@ use lanlah_wire::control::{Hand, Presence, Profile, Show, Style, Subject, Watchi
 use lanlah_wire::frame;
 use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::identity::Identity;
-use lanlah_wire::op::{Body, SignedOp, Timestamp};
+use lanlah_wire::op::{Body, Message, SignedOp, Timestamp};
 use lanlah_wire::order::Right;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -518,6 +518,25 @@ impl Actor {
                 reply_to,
                 files,
             } => self.post(conversation, &text, reply_to, &files)?,
+            Command::Deal {
+                conversation,
+                text,
+                card,
+            } => {
+                let message = Message {
+                    text: text.trim().to_owned(),
+                    card: Some(card),
+                    ..Message::default()
+                };
+                self.write(conversation, Body::Posted(message))?;
+            }
+            Command::Move {
+                conversation,
+                message: target,
+                data,
+            } => {
+                self.write(conversation, Body::Moved { target, data })?;
+            }
             Command::Attach {
                 draft,
                 conversation,

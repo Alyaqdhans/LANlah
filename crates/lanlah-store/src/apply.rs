@@ -293,6 +293,11 @@ fn enact(
             change.entry = Some(*target);
             return Ok(change);
         }
+        Body::Moved { target, .. } => {
+            let is_there = has_card(db, conversation, *target)?;
+            change.entry = is_there.then_some(*target);
+            return Ok(change);
+        }
         Body::GroupCreated { .. }
         | Body::GroupChanged { .. }
         | Body::MembersAdded { .. }
@@ -568,6 +573,22 @@ fn modify(
     Ok(changed > 0)
 }
 
+/// Whether there is a message with a card that anybody could do something with.
+fn has_card(db: &Connection, conversation: i64, message: OpId) -> Result<bool> {
+    let found: Option<i64> = db
+        .prepare_cached(
+            "SELECT op.n FROM op LEFT JOIN state ON state.message = op.n
+             WHERE op.id = ?1 AND op.conversation = ?2 AND op.kind = 1
+               AND COALESCE(state.deleted, 0) = 0",
+        )?
+        .query_row(params![message.as_bytes(), conversation], |row| row.get(0))
+        .optional()?;
+    let Some(row) = found else {
+        return Ok(false);
+    };
+    Ok(posted(db, row)?.is_some_and(|message| message.card.is_some()))
+}
+
 /// What somebody has written in the first place, unless it is gone.
 pub(crate) fn posted(db: &Connection, message: i64) -> Result<Option<Message>> {
     let tail: Option<Vec<u8>> = db
@@ -586,7 +607,8 @@ pub(crate) fn posted(db: &Connection, message: i64) -> Result<Option<Message>> {
 pub(crate) fn forget_content(db: &Connection, message: OpId) -> Result<()> {
     db.prepare_cached(
         "UPDATE op SET tail = x'', signature = x''
-         WHERE id IN (SELECT ?1 UNION ALL SELECT id FROM op WHERE target = ?1 AND kind = -4)
+         WHERE id IN (SELECT ?1 UNION ALL
+                      SELECT id FROM op WHERE target = ?1 AND kind IN (-4, -9))
            AND NOT EXISTS (SELECT 1 FROM log WHERE log.id = op.id
                            AND log.conversation = op.conversation AND log.author = op.author)",
     )?
@@ -599,6 +621,23 @@ pub(crate) fn forget_content(db: &Connection, message: OpId) -> Result<()> {
     Ok(())
 }
 
+/// Whether a message that was here has been deleted. Nothing if it never was.
+fn deletion(db: &Connection, conversation: i64, message: OpId) -> Result<Option<bool>> {
+    let is_deleted = db
+        .prepare_cached(
+            "SELECT COALESCE(deleted, 0) FROM op LEFT JOIN state ON state.message = op.n
+             WHERE op.id = ?1 AND conversation = ?2",
+        )?
+        .query_row(params![message.as_bytes(), conversation], |row| row.get(0))
+        .optional()?;
+    Ok(is_deleted)
+}
+
+/// Whether a message was here and has been deleted.
+pub(crate) fn is_deleted(db: &Connection, conversation: i64, message: OpId) -> Result<bool> {
+    Ok(deletion(db, conversation, message)? == Some(true))
+}
+
 /// Removes everything that a message said before, if it has been deleted. The message itself
 /// may never have come here, because nobody had it any more. Then only the deletion and what
 /// was changed about it at the same time are known.
@@ -608,14 +647,7 @@ pub(crate) fn forget_versions(
     conversation: i64,
     message: OpId,
 ) -> Result<()> {
-    let is_deleted: Option<bool> = db
-        .prepare_cached(
-            "SELECT COALESCE(deleted, 0) FROM op LEFT JOIN state ON state.message = op.n
-             WHERE op.id = ?1 AND conversation = ?2",
-        )?
-        .query_row(params![message.as_bytes(), conversation], |row| row.get(0))
-        .optional()?;
-    match is_deleted {
+    match deletion(db, conversation, message)? {
         Some(true) => return forget_content(db, message),
         Some(false) => return Ok(()),
         None => {}

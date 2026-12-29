@@ -46,6 +46,8 @@ pub(crate) mod kind {
     pub(crate) const PASSING: i64 = -7;
     /// It is about a group, but has not changed anything there.
     pub(crate) const IDLE: i64 = -8;
+    /// Something that somebody has done with a card.
+    pub(crate) const MOVE: i64 = -9;
     /// Added to the kind of whatever does not count, for instance because its author was not a
     /// member then.
     pub(crate) const FROM_OUTSIDE: i64 = -100;

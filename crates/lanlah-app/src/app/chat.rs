@@ -779,6 +779,7 @@ mod tests {
                 reply: None,
                 attachments: Vec::new(),
                 edited: false,
+                card: None,
             },
             pinned: false,
             reactions: Vec::new(),

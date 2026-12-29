@@ -157,6 +157,7 @@ impl Actor {
             text: text.trim().to_owned(),
             reply_to,
             attachments: files.collect(),
+            card: None,
         };
         for Ready { holding, .. } in ready {
             self.hold_own(holding)?;

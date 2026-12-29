@@ -373,6 +373,7 @@ mod tests {
             reply: None,
             attachments: Vec::new(),
             edited: false,
+            card: None,
         }
     }
 
@@ -432,6 +433,7 @@ mod tests {
                 }),
                 attachments: vec![picture],
                 edited: true,
+                card: None,
             },
         );
         answer.reactions = vec![Reaction {

@@ -24,6 +24,7 @@ pub(crate) fn kind_of(body: Option<&Body>) -> i64 {
         Some(Body::Called { seconds: Some(_) }) => kind::CALL,
         Some(Body::Voted { .. }) => kind::VOTE,
         Some(Body::Edited { .. }) => kind::EDIT,
+        Some(Body::Moved { .. }) => kind::MOVE,
         Some(Body::Proposed { .. }) => kind::PROPOSAL,
         Some(Body::Suggested { .. }) => kind::MOTION,
         Some(Body::Ordered { orders }) if orders.iter().all(Order::is_passing) => kind::PASSING,
@@ -97,14 +98,18 @@ fn refusal(
             if refusal.is_some() {
                 return Ok(refusal);
             }
-            if message.attachments.is_empty() {
-                write
-            } else {
-                write.with(Right::SendFiles.into())
+            let mut needs = write;
+            if !message.attachments.is_empty() {
+                needs = needs.with(Right::SendFiles.into());
             }
+            if message.card.is_some() {
+                needs = needs.with(Right::Plugins.into());
+            }
+            needs
         }
         Some(Body::Edited { .. }) => Right::Write.into(),
-        Some(Body::Reacted { on: true, .. }) => Right::React.into(),
+        // Whoever may only listen can still answer a question on a card.
+        Some(Body::Reacted { on: true, .. } | Body::Moved { .. }) => Right::React.into(),
         Some(Body::Pinned { .. }) => return Ok(group.may_use(deed, Right::Pin, None).err()),
         // Groups have no calls, only voices to join.
         Some(Body::Called { .. }) => return Ok(Some(Refusal::Pointless)),
