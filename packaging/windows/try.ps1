@@ -244,7 +244,11 @@ function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Fol
     if ($Folder) {
         $field = $page.FindAll('Descendants', (Get-Condition $ui::ClassNameProperty 'RichEdit20W')) | Where-Object { -not $_.Current.IsOffscreen }
         Assert-That ([bool] $field) 'there is no field for the folder'
-        $null = [Lanlah.Window]::SendText($field.Current.NativeWindowHandle, 0x000C, 0, $Folder)
+        # The wizard only takes it over when somebody has begun to write there and goes on somewhere else.
+        $window = $field.Current.NativeWindowHandle
+        $null = [Lanlah.Window]::SendMessage($window, 0x0007, 0, 0)
+        $null = [Lanlah.Window]::SendText($window, 0x000C, 0, $Folder)
+        $null = [Lanlah.Window]::SendMessage($window, 0x0008, 0, 0)
     }
     foreach ($name in $Boxes.Keys) {
         $box = Get-Part $page $name
