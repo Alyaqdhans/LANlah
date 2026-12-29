@@ -86,6 +86,14 @@ fn remove_below(root: &str, program: &Path, name: &str) -> io::Result<()> {
             registry::remove_all(&icon)?;
         }
     }
+    // Which shortcuts there are, and what they open.
+    let shortcuts = format!(r"{root}{CURRENT}\UFH\SHC");
+    for number in registry::names(&shortcuts) {
+        let texts = registry::texts(&shortcuts, &number);
+        if texts.iter().any(|text| known.is_in(text)) {
+            registry::remove(&shortcuts, &number)?;
+        }
+    }
     for list in LISTS {
         let list = format!("{root}{list}");
         for value in registry::names(&list) {
@@ -138,6 +146,7 @@ fn kinds(name: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::registry::tests::set_texts;
 
     const NAME: &str = "Someone.Talks";
 
@@ -187,7 +196,10 @@ mod tests {
             ]
         };
         let icon = |number: u8| format!(r"{root}Control Panel\NotifyIconSettings\{number}");
+        let shortcuts = format!(r"{root}{CURRENT}\UFH\SHC");
         for (number, program, name) in [(1, own, NAME), (2, other, "Someone.Else")] {
+            let shortcut = [r"C:\Start Menu\Talks.lnk", program];
+            set_texts(&shortcuts, &number.to_string(), &shortcut);
             for (key, value) in places(program, name) {
                 registry::set_text(&format!("{root}{key}"), Some(&value), "x").unwrap();
             }
@@ -200,6 +212,7 @@ mod tests {
             assert_eq!(left, None, "{key} still has {value}");
         }
         assert_eq!(registry::text(&icon(1), "ExecutablePath"), None);
+        assert_eq!(registry::names(&shortcuts), ["2"]);
         for (key, value) in places(other, "Someone.Else") {
             let left = registry::text(&format!("{root}{key}"), &value);
             assert_eq!(left.as_deref(), Some("x"), "{key} has lost {value}");
