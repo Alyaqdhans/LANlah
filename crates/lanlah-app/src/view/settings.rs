@@ -18,7 +18,7 @@ use super::{
     network_label, plugins, showing, sound,
 };
 use crate::app::looks::Offered;
-use crate::app::news::Answer;
+use crate::app::news::{self, Answer};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message, moving};
 use crate::releases;
@@ -1022,18 +1022,27 @@ fn about(app: &App) -> Sections<'_> {
 fn versions(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let versions = &app.settings.versions;
-    let mut sections = vec![heading(ui, Phrase::NewVersions, None)];
-    if let Some(news) = app.news() {
+    let see = Message::News(news::Action::Open);
+    let see = word(ui, ui.say(Phrase::WhatsNew), Some(see));
+    let (texts, next) = if let Some(news) = app.news() {
         let place = Message::OpenLink(releases::PLACE.to_owned());
-        let see = word(ui, ui.say(Phrase::SeeNews), Some(place));
-        let texts = texts(ui, &app.describe_news(news), None);
-        sections.push(spaced(ui.row([texts, see.into()]).spacing(24.0)));
-    }
-    let answer = match app.news.answer {
-        Answer::Newest(_) if app.news().is_none() => Phrase::IsNewest,
-        Answer::Silence => Phrase::GithubIsSilent,
-        _ => Phrase::VersionsOnlineHint,
+        let get = word(ui, ui.say(Phrase::Download), Some(place));
+        (texts(ui, &app.describe_news(news), None), get)
+    } else {
+        let answer = match app.news.answer {
+            _ if app.news.is_asking => Phrase::Looking,
+            Answer::Newest(_) => Phrase::IsNewest,
+            Answer::Silence => Phrase::GithubIsSilent,
+            Answer::None => Phrase::CheckHint,
+        };
+        let check = Message::News(news::Action::Check);
+        let check = (!app.news.is_asking).then_some(check);
+        let title = ui.say(Phrase::CheckForUpdates);
+        let texts = texts(ui, title, Some(ui.say(answer)));
+        (texts, word(ui, ui.say(Phrase::CheckNow), check))
     };
+    let row = ui.row([texts, see.into(), next.into()]).spacing(24.0);
+    let mut sections = vec![heading(ui, Phrase::NewVersions, None), spaced(row)];
     sections.extend([
         toggle(
             ui,
@@ -1045,7 +1054,7 @@ fn versions(app: &App) -> Sections<'_> {
         toggle(
             ui,
             Phrase::VersionsOnline,
-            Some(answer),
+            Some(Phrase::VersionsOnlineHint),
             versions.online,
             Change::VersionsOnline,
         ),

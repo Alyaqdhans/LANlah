@@ -66,6 +66,8 @@ LANlah remembers the last address of everyone you've met, so it finds them again
 
 **WireGuard, OpenVPN, Cloudflare Mesh and others** usually don't carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They can find it in LANlah under **Settings → Network**. Only one of you has to do this. Once two people are connected, they introduce the others they know, so in the end everyone finds everyone.
 
+**Everyone needs a network in common.** If one friend is only on NetBird and another one only on Radmin VPN, they can't see each other, even if you're in both. In a group, written messages still reach everyone, because the members pass them on. But in a call, those two don't hear each other. So it's best to agree on one network.
+
 You can turn off any network you don't want to use in **Settings → Network**.
 
 ## Voice calls
@@ -567,9 +569,11 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 ## Updates
 
-**Settings → About** shows when there's a newer version. LANlah hears about it from the people around you: as soon as one of them has it, you're told once, and one press takes you to the download page.
+**LANlah tells you once** when there's a newer version. It hears about it from the people around you, as soon as one of them has it.
 
-If you want to know earlier, turn on **Check GitHub once a day**. It's off at first, because LANlah doesn't contact anyone on the internet by itself. GitHub sees where the question comes from, as every website does, but nothing about you.
+**To look yourself,** press **Check now** in **Settings → About**. LANlah then asks GitHub. If you'd like that to happen by itself, turn on **Check GitHub once a day**. It's off at first, because LANlah doesn't contact anyone on the internet by itself. GitHub sees where the question comes from, as every website does, but nothing about you.
+
+**What's new,** right next to it, opens a list of all versions with their changes. The newest one is on top. What's new in your version and all versions before it is always there, even without internet. If there's a newer version, you can read about it before you download it.
 
 **To update,** install the new version over the old one. On Windows, a running LANlah closes for the update and comes back as it was, with or without its window. On macOS and Linux, quit it first. All your data stays. Everyone can update whenever they like, because different versions understand each other.
 

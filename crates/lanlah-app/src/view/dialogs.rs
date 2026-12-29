@@ -11,7 +11,7 @@ use lanlah_engine::Person;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{GroupKind, Right};
 
-use super::{availability_text, field, keeping, nothing, plugins, showing, standing};
+use super::{availability_text, changes, field, keeping, nothing, plugins, showing, standing};
 use crate::app::dialog::{Action, Dialog, Question, Topic};
 use crate::app::moving::{self, Step};
 use crate::app::rights::{Span, Way};
@@ -45,8 +45,12 @@ const SIDE: f32 = 28.0;
     reason = "one short arm per dialog reads best in one place"
 )]
 pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message> {
-    if let Dialog::Show { catalogue, offers } = dialog {
-        return showing::picker(app, catalogue.as_ref().map(|_| offers.as_slice()));
+    match dialog {
+        Dialog::Show { catalogue, offers } => {
+            return showing::picker(app, catalogue.as_ref().map(|_| offers.as_slice()));
+        }
+        Dialog::Changes => return changes::view(app),
+        _ => {}
     }
     let ui = &app.ui;
     let body = Column::new();
@@ -128,6 +132,7 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
         }
         // It has no foot, because choosing is all there is to do.
         Dialog::Show { .. } => (Phrase::WhatToShow, body, Phrase::ShowSomething),
+        Dialog::Changes => (Phrase::WhatsNew, body, Phrase::Close),
         Dialog::TakeAlong { is_shown, .. } => {
             let text = ui.paragraph(ui.say(Phrase::TakeAlongText), size::BODY, ui.colors.muted);
             let body = body

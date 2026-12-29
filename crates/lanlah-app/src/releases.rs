@@ -1,8 +1,9 @@
 //! Which version of LANlah is the newest one.
 //!
-//! By itself, LANlah asks nobody on the internet for anything. If the user allows it, it asks
-//! the page of the project on GitHub, which answers with the address of the newest release.
-//! Nothing about the user is part of the question, but GitHub sees where it comes from.
+//! By itself, LANlah asks nobody on the internet for anything. If the user allows it, or presses
+//! a button, it asks the page of the project on GitHub, which answers with the address of the
+//! newest release. Then it can also ask what is new in it. Nothing about the user is part of these
+//! questions, but GitHub sees where they come from.
 
 use std::fmt;
 use std::sync::Arc;
@@ -16,11 +17,12 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 /// Where everybody finds the newest release.
 pub(crate) const PLACE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
-/// How long an answer may take.
+/// How long an answer may take, and how many bytes it may have.
 const PATIENCE: Duration = Duration::from_secs(20);
+const MOST: u64 = 1 << 20;
 
 /// The number of a release.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub(crate) struct Version([u16; 3]);
 
 impl Version {
@@ -60,15 +62,14 @@ pub(crate) enum AskError {
     Nothing,
 }
 
-/// Asks for the newest release. This waits for the answer.
-pub(crate) fn ask() -> Result<Version, AskError> {
+fn agent() -> Agent {
     let security = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .unversioned_rustls_crypto_provider(Arc::new(aws_lc_rs::default_provider()))
         // What this computer trusts is newer than what LANlah would bring along.
         .root_certs(RootCerts::PlatformVerifier)
         .build();
-    let agent: Agent = Agent::config_builder()
+    Agent::config_builder()
         .tls_config(security)
         .https_only(true)
         .user_agent("LANlah")
@@ -76,11 +77,35 @@ pub(crate) fn ask() -> Result<Version, AskError> {
         // Where the release is says enough.
         .max_redirects(0)
         .build()
-        .into();
-    let answer = agent.head(PLACE).call()?;
+        .into()
+}
+
+/// Asks for the newest release. This waits for the answer.
+pub(crate) fn ask() -> Result<Version, AskError> {
+    let answer = agent().head(PLACE).call()?;
     let place = answer.headers().get("location");
     let place = place.and_then(|place| place.to_str().ok());
     place.and_then(named).ok_or(AskError::Nothing)
+}
+
+/// Asks what is new in a version and in those before it, in Arabic or in English. This waits for
+/// the answer.
+pub(crate) fn changes(version: Version, is_arabic: bool) -> Result<String, AskError> {
+    let agent = agent();
+    let files = env!("CARGO_PKG_REPOSITORY").replacen("github.com", "raw.githubusercontent.com", 1);
+    let names = ["CHANGELOG.ar.md", "CHANGELOG.md"];
+    for name in names.into_iter().skip(usize::from(!is_arabic)) {
+        match agent.get(format!("{files}/v{version}/{name}")).call() {
+            Ok(mut answer) => {
+                let text = answer.body_mut().with_config().limit(MOST);
+                return Ok(text.read_to_string()?);
+            }
+            // Then there is only the English one.
+            Err(ureq::Error::StatusCode(404)) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(AskError::Nothing)
 }
 
 /// The version at the end of the address of a release.
@@ -131,6 +156,13 @@ mod tests {
     #[ignore = "it asks GitHub"]
     fn github_knows_the_newest_one() {
         let newest = ask().unwrap();
-        assert!(newest >= version("0.5.0"), "{newest}");
+        assert!(newest >= version("0.8.0"), "{newest}");
+        // That one only says in English what is new.
+        for is_arabic in [false, true] {
+            let changes = changes(version("0.8.0"), is_arabic).unwrap();
+            assert!(changes.contains("## 0.8.0"), "{changes}");
+        }
+        let nothing = changes(version("0.0.1"), true);
+        assert!(matches!(nothing, Err(AskError::Nothing)));
     }
 }

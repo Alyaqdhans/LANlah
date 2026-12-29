@@ -80,13 +80,13 @@ pub(super) fn screens<'a>(
 pub(super) fn switch(app: &App, width: f32) -> Element<'_, Message> {
     let ui = &app.ui;
     let is_showing = app.show.shows.own.is_some();
-    let (icon, color, phrase, action) = if is_showing {
-        let icon = icons::SCREEN_SHARE_OFF;
-        (icon, ui.colors.line, Phrase::StopShowing, Action::End)
+    // Here, what is on is what one has to know.
+    let (color, phrase, action) = if is_showing {
+        (ui.colors.line, Phrase::ShowIsOn, Action::End)
     } else {
-        let icon = icons::SCREEN_SHARE;
-        (icon, ui.colors.ink, Phrase::ShowSomething, Action::Choose)
+        (ui.colors.ink, Phrase::ShowIsOff, Action::Choose)
     };
+    let icon = icons::SCREEN_SHARE;
     let look = Look {
         text: Some(color),
         ..Look::ghost(&ui.colors)

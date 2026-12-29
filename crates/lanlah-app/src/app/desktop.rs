@@ -10,7 +10,7 @@ use iced::{Size, Task};
 use lanlah_desktop::{
     Autostart, Carrying, Curfew, Face, Item, Picture, Placement, Shade, Token, Touch, Tray, Watch,
 };
-use lanlah_engine::settings::Theme;
+use lanlah_engine::settings::{Noise, Theme};
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::ConversationId;
 use lanlah_engine::{Paths, Settings};
@@ -33,6 +33,7 @@ pub(crate) enum Choice {
     Decline,
     Mute,
     Deafen,
+    Noise,
     LeaveVoice,
     Online,
     Idle,
@@ -44,12 +45,13 @@ pub(crate) enum Choice {
 
 impl Choice {
     /// Everything there is, with a name for tests.
-    pub(crate) const ALL: [(Self, &str); 12] = [
+    pub(crate) const ALL: [(Self, &str); 13] = [
         (Self::Open, "open"),
         (Self::Answer, "answer"),
         (Self::Decline, "decline"),
         (Self::Mute, "mute"),
         (Self::Deafen, "deafen"),
+        (Self::Noise, "noise"),
         (Self::LeaveVoice, "leave"),
         (Self::Online, "online"),
         (Self::Idle, "idle"),
@@ -86,6 +88,16 @@ impl Choice {
             id: self.number(),
             text: text.into(),
             is_on: None,
+            is_usable: true,
+        }
+    }
+
+    /// Something that is on or off, and changes when it is chosen.
+    fn tick(self, text: impl Into<String>, is_on: bool) -> Item {
+        Item::Choice {
+            id: self.number(),
+            text: text.into(),
+            is_on: Some(is_on),
             is_usable: true,
         }
     }
@@ -135,6 +147,8 @@ struct Memory {
     is_known: bool,
     /// The newest version of LANlah that the user has been told about.
     told: Option<Version>,
+    /// The one that has run here at last. Nobody wrote that down before 0.9.0.
+    version: Option<Version>,
 }
 
 impl Memory {
@@ -264,6 +278,16 @@ fn memory(paths: &Paths) -> PathBuf {
 /// The newest version that the user has heard about.
 pub(super) fn told_version(paths: &Paths) -> Option<Version> {
     Memory::read(&memory(paths)).told
+}
+
+/// Whether an older version has run here before this one. From now on, this one has.
+pub(super) fn is_updated(paths: &Paths) -> bool {
+    let file = memory(paths);
+    let was_here = file.exists();
+    let known = Memory::read(&file);
+    let version = Version::own();
+    Memory { version, ..known }.write(&file);
+    was_here && known.version < version
 }
 
 /// Opens the main window where it was.
@@ -429,22 +453,15 @@ impl App {
             ]);
         }
         if let Some(name) = self.voice_name() {
-            let pick = |is_on, on, off| ui.say(if is_on { on } else { off });
-            let microphone = pick(
-                voices.is_muted || voices.is_deafened,
-                Phrase::MicrophoneOn,
-                Phrase::MicrophoneOff,
-            );
-            let speakers = pick(
-                voices.is_deafened,
-                Phrase::HearEverybody,
-                Phrase::HearNobody,
-            );
+            // These have a tick as long as they are on.
+            let is_heard = !voices.is_muted && !voices.is_deafened;
+            let is_clean = self.settings.voice.noise != Noise::Kept;
             menu.extend([
                 Item::Line,
                 title(name),
-                Choice::Mute.offer(microphone),
-                Choice::Deafen.offer(speakers),
+                Choice::Mute.tick(ui.say(Phrase::MicrophoneTitle), is_heard),
+                Choice::Deafen.tick(ui.say(Phrase::Sound), !voices.is_deafened),
+                Choice::Noise.tick(ui.say(Phrase::NoiseRemoval), is_clean),
                 Choice::LeaveVoice.offer(ui.say(Phrase::LeaveVoice)),
             ]);
         }
@@ -554,6 +571,7 @@ impl App {
             Choice::Quit => self.quit(),
             Choice::Mute => self.handle_voice(voice::Action::Mute),
             Choice::Deafen => self.handle_voice(voice::Action::Deafen),
+            Choice::Noise => self.handle_voice(voice::Action::Noise),
             Choice::LeaveVoice => self.handle_voice(voice::Action::Leave),
             Choice::Answer => caller.map_or_else(Task::none, |peer| {
                 self.handle_voice(voice::Action::Answer(peer))
@@ -770,6 +788,7 @@ mod tests {
             place: Some([-1200.0, 40.0, 816.0, 639.0]),
             is_known: true,
             told: Version::parse("0.7.1"),
+            version: Version::parse("0.7.0"),
         };
         memory.write(&file);
         assert_eq!(Memory::read(&file), memory);

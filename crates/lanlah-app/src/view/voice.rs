@@ -232,7 +232,8 @@ fn controls(app: &App, width: f32) -> Element<'_, Message> {
         .place()
         .and_then(|place| app.chats.get(&place))
         .is_some_and(|chat| matches!(chat.info.kind, Kind::Direct(_)));
-    // What is off is what one has to know, so it has the colour of the line.
+    // They say how it is, and not what a press would do. What is off is what one has to know, so it
+    // has the colour of the line.
     let switch = |is_off, off: Icon, on: Icon, phrases: (Phrase, Phrase), action| {
         let icon = if is_off { off } else { on };
         let phrase = if is_off { phrases.0 } else { phrases.1 };
@@ -255,21 +256,21 @@ fn controls(app: &App, width: f32) -> Element<'_, Message> {
         voices.is_muted || voices.is_deafened,
         icons::MIC_OFF,
         icons::MIC,
-        (Phrase::MicrophoneOn, Phrase::MicrophoneOff),
+        (Phrase::MicrophoneIsOff, Phrase::MicrophoneIsOn),
         Action::Mute,
     );
     let headphones = switch(
         voices.is_deafened,
         icons::HEADPHONE_OFF,
         icons::HEADPHONES,
-        (Phrase::HearEverybody, Phrase::HearNobody),
+        (Phrase::SoundIsOff, Phrase::SoundIsOn),
         Action::Deafen,
     );
     let noise = switch(
         app.settings.voice.noise == Noise::Kept,
         icons::WIND,
         icons::WIND_OFF,
-        (Phrase::RemoveNoise, Phrase::KeepNoise),
+        (Phrase::NoiseIsKept, Phrase::NoiseIsRemoved),
         Action::Noise,
     );
     let leave = if is_call {
