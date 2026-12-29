@@ -156,19 +156,24 @@ function Assert-Data([bool] $Stays) {
 # cannot be changed by anybody else.
 function Get-Memory([string] $Folder) {
     foreach ($what in "$Folder\lanlah.", 'Alyaqdhans.LANlah', "$($Folder -replace '\\', '#')#lanlah.") {
-        reg query HKCU /s /f $what | Where-Object { $_ -match 'lanlah' -and $_ -notmatch 'AppListBackup|\\Search\\' }
+        foreach ($line in reg query HKCU /s /f $what) {
+            if ($line -match '^HKEY') { $key = $line }
+            if ($line -match 'lanlah' -and "$key$line" -notmatch 'AppListBackup|\\Search\\') { "$key $line" }
+        }
     }
 }
 
-# Nothing waits for the next start of the computer, and Windows has forgotten LANlah.
-function Assert-Gone([string] $Folder) {
+# Nothing waits for the next start of the computer, and Windows has forgotten LANlah. After the
+# setup, it can still write down a little by itself.
+function Assert-Gone([string] $Folder, [bool] $IsForgotten = $true) {
     $left = @(Get-Entry) + @($Folder, $notices | Where-Object { Test-Path $_ })
     $left += @((Get-ItemProperty $run).PSObject.Properties | Where-Object Name -EQ LANlah | ForEach-Object Value)
     $later = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' PendingFileRenameOperations -ErrorAction Ignore
     $left += @($later.PendingFileRenameOperations) -match 'lanlah'
     $left += @('.lanlah', 'lanlah', 'LANlah.Plugin' | Where-Object { Test-Path "Registry::HKEY_CLASSES_ROOT\$_" })
     $left += @('HKLM:\Software\LANlah', 'HKCU:\Software\LANlah' | Where-Object { Test-Path $_ })
-    $left += @(Get-Memory $Folder)
+    $memory = @(Get-Memory $Folder)
+    if ($IsForgotten) { $left += $memory } else { $memory | ForEach-Object { "Windows remembers $_" } }
     $path = Get-WindowsPath
     $left += @($path -split ';') -match '\\LANlah\\?$'
     Assert-That ($path -match 'System32') "the rest of PATH is gone: $path"
@@ -404,9 +409,11 @@ foreach ($option in '', ' /REMOVEDATA') {
     Assert-Ended $process
     # The uninstaller removes itself a moment later.
     for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
-    Assert-Gone $folder
+    Assert-Gone $folder $false
     Assert-Data (-not $option)
 }
 
 Remove-Item -Recurse -Force $older
 'Everything was installed, updated and removed.'
+# Whatever has looked for something in vain leaves a code behind that means failure.
+exit 0

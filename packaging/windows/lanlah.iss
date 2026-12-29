@@ -204,12 +204,30 @@ begin
     Result := MsgBox(CustomMessage('RemoveData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;
 
+// Windows notes down where the shortcuts of programs lead to, also when one is removed.
+procedure ForgetShortcuts;
+var
+  Key, Text: String;
+  Names: TArrayOfString;
+  Place: Integer;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\UFH\SHC';
+  if not RegGetValueNames(HKEY_CURRENT_USER, Key, Names) then
+    exit;
+  for Place := 0 to GetArrayLength(Names) - 1 do
+    if RegQueryMultiStringValue(HKEY_CURRENT_USER, Key, Names[Place], Text) and
+       (Pos(Lowercase(ExpandConstant('{app}\lanlah.exe')), Lowercase(Text)) > 0) then
+      RegDeleteValue(HKEY_CURRENT_USER, Key, Names[Place]);
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   FileName, Folder, Option: String;
   Leaves: Boolean;
   Tries, Code: Integer;
 begin
+  if Step = usPostUninstall then
+    ForgetShortcuts;
   if Step <> usUninstall then
     exit;
   FileName := ExpandConstant('{app}\lanlah.exe');
