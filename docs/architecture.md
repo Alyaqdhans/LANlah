@@ -277,7 +277,7 @@ This is how much of a 12.5 Mbit/s stream arrives in the simulated network, in ho
 
 Half of the frames are then at most 50 to 100 ms late, instead of 30 to 40. `cargo test -p lanlah-net flow::tests::crew -- --show-output` prints this, and what happens with weak, distant and wireless connections, or when someone disappears.
 
-It works with real clients too. In [a test call](../scripts/meeting.py) with six viewers in homes like these, everyone gets 2.0 Mbit/s without help, and 8.4 when they help each other. Voice arrives equally early in both cases, and when one of their computers is switched off in the middle, nobody else's video ever freezes for more than 170 ms.
+It works with real clients too. In [a test call](../scripts/meeting.py) with six viewers in homes like these, everyone gets 2.2 Mbit/s without help, and 10.8 when they help each other. Voice arrives equally early in both cases, and when one of their computers is switched off in the middle, nobody else's video ever freezes for more than 120 ms.
 
 ## Files
 

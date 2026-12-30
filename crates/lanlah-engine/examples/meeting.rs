@@ -445,8 +445,8 @@ impl Participant {
             }
             Event::Conversation(conversation) => {
                 let is_group = matches!(conversation.kind, Kind::Group { .. });
-                if is_group && conversation.joined && self.voices == 0 {
-                    self.voices = 1;
+                // The others may be there already, and their voices heard of before the group.
+                if is_group && conversation.joined && self.place.is_none() {
                     self.join(conversation.id);
                 }
             }

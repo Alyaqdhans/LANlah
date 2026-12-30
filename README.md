@@ -570,14 +570,17 @@ On Windows and macOS, a picture never leaves the graphics card between the scree
 
 | Meeting | Voice | Picture | Picture per viewer | A file for everyone else |
 |---|---|---|---|---|
-| Local network, 4 people, 2 screens | 68, 85 ms | 42, 61 ms | 12 Mbit/s | |
-| 20 Mbit/s up and 50 down, 4 people, 2 screens | 85, 86 ms | 66, 106 ms | 4.4 Mbit/s | |
-| The same with 5 people who all share | 118, 126 ms | 92, 208 ms | 2.1 to 2.6 Mbit/s | |
-| The same with 4 people, one sends a file | 85, 86 ms | | | 16.6 Mbit/s each |
-| The same with 4 people, one shares a screen and sends a file | 84, 89 ms | 69, 79 ms | 5.1 Mbit/s | 1.9 Mbit/s each |
-| 200 Mbit/s, 4 people, one screen, two files | 68, 70 ms | 41, 47 ms | 12 Mbit/s | 44 to 73 Mbit/s each |
-| One Wi-Fi network, 5 people, 3 screens | 72, 96 ms | 121, 163 ms | 3.3 Mbit/s | |
-| One of 3 viewers only has 4 Mbit/s | 96, 97 ms | 90, 101 ms | 3.1 and 12 Mbit/s | |
+| Local network, 4 people, 2 screens | 68, 73 ms | 26, 34 ms | 12 Mbit/s | |
+| 20 Mbit/s up and 50 down, 4 people, 2 screens | 87, 88 ms | 132, 179 ms | 7.6 Mbit/s | |
+| The same with 5 people who all share | 204, 207 ms | 193, 337 ms | 1.4 to 2.7 Mbit/s | |
+| The same with 4 people, one sends a file | 81, 81 ms | | | 16 Mbit/s each |
+| The same with 4 people, one shares a screen and sends a file | 81, 83 ms | 97, 178 ms | 8.1 Mbit/s | 0.9 Mbit/s each |
+| The same with 7 people, one shares a screen and the others pass it on | 84, 88 ms | 129, 186 ms | 11 Mbit/s | |
+| 200 Mbit/s, 4 people, one screen, two files | 67, 67 ms | 33, 40 ms | 12 Mbit/s | 54 to 82 Mbit/s each |
+| One Wi-Fi network, 5 people, 3 screens | 74, 78 ms | 163, 171 ms | 3.3 to 3.9 Mbit/s | |
+| One of 3 viewers only has 4 Mbit/s | 99, 99 ms | 75, 183 ms | 3.2 and 12 Mbit/s | |
+
+**Voice** stands for everyone who isn't sharing a screen. If you are, your words arrive together with your pictures. On a busy line, those wait for up to 150 ms while people are talking, so that they move evenly.
 
 No voice lost anything you could hear. You can repeat this on any Linux computer with [`scripts/meeting.py`](scripts/meeting.py). Noise removal adds 50 ms if it removes everything, or 10 ms if it removes most of it.
 
@@ -769,10 +772,10 @@ LANlah is a workspace of 16 crates. Dependencies between them only go one way, s
 
 GitHub runs all of this on Windows, macOS and Linux for every change:
 
-- **More than 900 tests.** Some use random input for things that must always hold. For the chain, for example, four people write, delete, vote, forget and meet in a different order every time, and have to end up with exactly the same chat.
+- **More than 1,000 tests.** Some use random input for things that must always hold. For the chain, for example, four people write, delete, vote, forget and meet in a different order every time, and have to end up with exactly the same chat.
 - **Complete clients that talk to each other.** Their microphones only exist in memory. Each one hums its own note, and the test listens for who can be heard. The screens they share show sand dunes, with a number in the corner that tells which picture arrived.
-- **39 simulated networks** with different speeds, buffers, delays, losses and dropouts, in which a minute passes in an instant.
-- **A walk through the real app** in both languages, with four simulated friends. It takes 100 screenshots.
+- **More than 40 simulated networks** with different speeds, buffers, delays, losses and dropouts, in which a minute passes in an instant.
+- **A walk through the real app** in both languages, with four simulated friends. It takes more than 100 screenshots.
 - Lints, formatting, and the licences and known vulnerabilities of all dependencies.
 
 Before a version is released, every package is built, installed, started and removed again, on Windows also while LANlah is running.
