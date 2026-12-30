@@ -25,6 +25,47 @@ pub(crate) fn button<'a, Message: Clone + 'a>(
     Block::new(ui, Line::new(label).font(MEDIUM), on_press)
 }
 
+/// Something that decides about what is above it. Nobody may miss that it can be pressed, but it
+/// is not the one thing to do next. If it is what somebody has chosen, it is solid.
+pub(crate) fn decision<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    icon: Option<Icon>,
+    label: impl Into<String>,
+    is_chosen: bool,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
+    let colors = &ui.colors;
+    let veil = |opacity| Some(colors.ink.scale_alpha(opacity));
+    let look = match (is_chosen, on_press.is_some()) {
+        (true, _) => Look {
+            idle: Some(colors.line),
+            hovered: Some(colors.line),
+            pressed: Some(colors.line),
+            text: Some(colors.on_line),
+            text_hovered: Some(colors.on_line),
+        },
+        (false, true) => Look {
+            idle: veil(0.09),
+            hovered: veil(0.16),
+            pressed: veil(0.22),
+            text: Some(colors.ink),
+            text_hovered: Some(colors.ink),
+        },
+        (false, false) => Look {
+            idle: veil(0.05),
+            text: Some(colors.faint),
+            ..Look::default()
+        },
+    };
+    let icon = icon.map(|icon| icon.inherit(16.0).into());
+    let label = Line::new(label).font(MEDIUM).into();
+    Tile::new(ui.row(icon.into_iter().chain([label])).spacing(8.0), look)
+        .height(WORD)
+        .padding([0.0, 14.0])
+        .centered()
+        .on_press_maybe(on_press)
+}
+
 /// Something else that can be done.
 pub(crate) fn word<'a, Message: Clone + 'a>(
     ui: &Ui,

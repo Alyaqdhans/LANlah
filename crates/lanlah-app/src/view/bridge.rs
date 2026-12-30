@@ -12,7 +12,7 @@ use super::{COLUMN, settings};
 use crate::app::bridges::{Action, Pair, Reply, STAYS, Shown};
 use crate::app::{App, Message};
 use crate::ui::bubble::Bubble;
-use crate::ui::controls::{Side, button, tip, word};
+use crate::ui::controls::{Side, button, decision, tip, word};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::theme::{NAME, size};
@@ -118,9 +118,15 @@ fn question<'a>(app: &App) -> Element<'a, Message> {
     };
     let reply = |reply| Some(act(Action::Reply(reply)));
     let connect = button(ui, ui.say(connect), reply(Reply::Connect));
-    let refuse = word(ui, ui.say(refuse), reply(Reply::Refuse));
+    let refuse = decision(ui, None, ui.say(refuse), false, reply(Reply::Refuse));
     let once = (!is_last).then(|| {
-        let once = word(ui, ui.say(Phrase::BridgeOnce), reply(Reply::Once));
+        let once = decision(
+            ui,
+            None,
+            ui.say(Phrase::BridgeOnce),
+            false,
+            reply(Reply::Once),
+        );
         tip(ui, once, ui.say(Phrase::BridgeOnceHint), Side::Top)
     });
     let choices = once
@@ -130,7 +136,7 @@ fn question<'a>(app: &App) -> Element<'a, Message> {
         .push(title)
         .push(hint)
         .push(settle)
-        .push(ui.row(choices).spacing(16.0))
+        .push(ui.row(choices).spacing(8.0))
         .spacing(6.0)
         .align_x(ui.start())
         .into()

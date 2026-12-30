@@ -1238,12 +1238,11 @@ phrases! {
     // The name and the number belong together, also where everything else goes the other way.
     VersionIsOut: "LANlah {a} is out", "صدر \u{2066}LANlah {a}\u{2069}";
     HasVersion: "{a} already has LANlah {b}", "لدى {a} الإصدار {b} من LANlah";
+    NewerIsOut: "{a} is out", "صدر {a}";
     UpdateNow: "Update", "تحديث";
     UpdateLater: "Not now", "ليس الآن";
     UpdateSkip: "Skip this version", "تخطي هذا الإصدار";
     UpdateComes: "Downloading {a}", "جارٍ التنزيل {a}";
-    UpdateBegins: "The update is starting. LANlah comes back by itself when it's done",
-        "يبدأ التحديث. سيعود LANlah تلقائيًا عند الانتهاء";
     UpdateFailed: "The update couldn't be downloaded. You can get it from the website instead.",
         "تعذر تنزيل التحديث. يمكنك الحصول عليه من الموقع بدلًا من ذلك.";
     CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";

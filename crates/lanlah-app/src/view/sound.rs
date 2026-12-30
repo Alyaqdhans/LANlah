@@ -15,7 +15,7 @@ use crate::app::keys::Act;
 use crate::app::preferences::Change;
 use crate::app::voice::Action;
 use crate::app::{App, Message};
-use crate::ui::controls::{segmented, word};
+use crate::ui::controls::{decision, segmented};
 use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icons;
@@ -61,7 +61,8 @@ fn microphone(app: &App) -> Sections<'_> {
     } else {
         Phrase::StartTrial
     };
-    let trial = word(ui, ui.say(phrase), Some(Message::Voice(Action::Try)));
+    let trial = Some(Message::Voice(Action::Try));
+    let trial = decision(ui, None, ui.say(phrase), app.voice.is_trying, trial);
     vec![
         devices(app, End::Microphone),
         setting(app, Phrase::HowLoudYouAre, None, gain),
@@ -69,7 +70,7 @@ fn microphone(app: &App) -> Sections<'_> {
             app,
             Phrase::TryMicrophone,
             Some(Phrase::TryMicrophoneHint),
-            trial.selected(app.voice.is_trying),
+            trial,
         ),
     ]
 }

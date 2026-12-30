@@ -1,20 +1,24 @@
 //! Replaces LANlah with a newer version, if somebody presses the button for that.
 //!
-//! Only the two installers for Windows can do that by themselves. Everybody else gets to the page
-//! with all packages.
+//! On Windows, nobody has to do anything else. LANlah fetches the package, ends, and is there
+//! again as the new version, see `replace.rs`. Everybody else gets to the page with all packages.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use iced::Task;
 use lanlah_desktop::Installed;
 use tokio::sync::oneshot;
 
 use super::news::{self, Action};
-use super::{App, Message, Tone, files};
+use super::{App, Message, files};
 use crate::releases::{self, Version};
-use crate::ui::i18n::Phrase;
+use crate::replace;
+
+/// How long the last update may still need its files.
+const MOMENT: Duration = Duration::from_secs(5);
 
 /// How far an update is.
 #[derive(Clone, Debug, Default)]
@@ -32,6 +36,7 @@ fn package(version: Version, installed: Option<Installed>) -> Option<String> {
     let kind = match installed? {
         Installed::Setup => "-setup.exe",
         Installed::Package => ".msi",
+        Installed::Portable => "-portable.zip",
     };
     Some(format!("LANlah-{version}-windows-x64{kind}"))
 }
@@ -114,7 +119,8 @@ impl App {
     pub(super) fn install(&mut self, file: Option<PathBuf>) -> Task<Message> {
         self.news.update = Update::None;
         let begun = file.is_some_and(|file| {
-            let begun = lanlah_desktop::install(&file);
+            let options = self.options.at_start(!self.desktop.has_window);
+            let begun = replace::prepare(&file, options);
             if let Err(error) = &begun {
                 tracing::error!(%error, "the update cannot be installed");
             }
@@ -124,19 +130,25 @@ impl App {
             self.news.update = Update::Failed;
             return Task::none();
         }
-        // It ends LANlah when it needs to, and starts it again.
-        self.dialog = None;
-        self.toast(Tone::Good, self.ui.say(Phrase::UpdateBegins))
+        self.quit()
     }
 
     /// Removes what the last update has left.
     pub(super) fn tidy_updates(&self) {
         let folder = self.paths.updates();
-        if folder.exists()
-            && let Err(error) = std::fs::remove_dir_all(&folder)
-        {
-            tracing::debug!(%error, "the last update is still there");
+        if !folder.exists() {
+            return;
         }
+        if let Ok(trouble) = std::fs::read_to_string(folder.join("trouble.txt")) {
+            tracing::warn!(trouble = trouble.trim(), "the update was not installed");
+        }
+        std::thread::spawn(move || {
+            // What has started LANlah again may need a moment to end.
+            std::thread::sleep(MOMENT);
+            if let Err(error) = std::fs::remove_dir_all(&folder) {
+                tracing::debug!(%error, "the last update is still there");
+            }
+        });
     }
 }
 
@@ -155,6 +167,10 @@ mod tests {
         assert_eq!(
             named(Some(Installed::Package)).as_deref(),
             Some("LANlah-1.2.3-windows-x64.msi")
+        );
+        assert_eq!(
+            named(Some(Installed::Portable)).as_deref(),
+            Some("LANlah-1.2.3-windows-x64-portable.zip")
         );
         assert_eq!(named(None), None);
     }

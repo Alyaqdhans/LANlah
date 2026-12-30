@@ -22,7 +22,7 @@ use crate::app::market::Action as Market;
 use crate::app::plugins::{Action, Stage};
 use crate::app::preferences::Change;
 use crate::app::{App, Menu, Message};
-use crate::ui::controls::{Side, icon_button, tip, word};
+use crate::ui::controls::{Side, decision, icon_button, tip, word};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
@@ -269,7 +269,13 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
             i18n::tell(ui.lang, Phrase::UpdateTo, &version, "")
         };
         let get = Message::Market(Market::Get(offer.id.clone()));
-        content = content.push(word(ui, label, (!is_coming).then_some(get)));
+        content = content.push(decision(
+            ui,
+            None,
+            label,
+            false,
+            (!is_coming).then_some(get),
+        ));
     }
     content = content.push(ui.paragraph(manifest.about.say(lang), size::BODY, colors.ink));
     let author = i18n::embed(&manifest.author);

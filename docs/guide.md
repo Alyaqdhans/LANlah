@@ -45,6 +45,7 @@ One line runs from the person you're talking to down to the place where you writ
 | A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
+| A letter in a call has the colour of the line | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -589,7 +590,7 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 **LANlah looks for a newer version** at every start and once a day. If there is one, a popup shows what's new in it, as soon as you're not in a call, in fullscreen or writing something:
 
-- **Update** downloads it, checks that it's genuine and starts the installer. If you used the setup, LANlah closes and comes back by itself. With the MSI package, a wizard leads you through it. In the portable version, on macOS and on Linux, it opens the download page.
+- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On macOS and Linux, the button opens the download page.
 - **Not now** asks again at the next start.
 - **Skip this version** keeps quiet until there's an even newer one.
 

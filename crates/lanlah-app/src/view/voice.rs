@@ -16,7 +16,7 @@ use crate::app::chat::Chat;
 use crate::app::voice::{Action, Participant};
 use crate::app::{App, Menu, Message, rights};
 use crate::ui::bowstring::{Bowstring, Tune};
-use crate::ui::controls::{Side, button, icon_button, raised, tip, word};
+use crate::ui::controls::{Side, button, decision, icon_button, raised, tip};
 use crate::ui::floating::Place;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
@@ -28,6 +28,7 @@ use crate::ui::stage::{Speaker, Stage};
 use crate::ui::switchboard::{EDGE, LIST, Socket};
 use crate::ui::theme::{NAME, mix, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::tint::Tint;
 use crate::ui::wire::{THIN, WIDTH};
 use crate::ui::{Element, filled, gap, icons};
 
@@ -111,11 +112,17 @@ fn somebody<'a>(
     let is_mute = one.participation.is_muted || !app.may(place, one.peer, Right::Speak);
     let is_silent = is_deaf || is_mute;
     let has_raised = app.has_raised(place, one.peer);
+    // Whoever shows something is easy to find, as long as they do.
+    let shows = if one.peer == app.me {
+        app.show.shows.own.is_some()
+    } else {
+        app.show.of(one.peer).is_some()
+    };
     let picture = Letter::person(ui, &name, letter).grounded().hug();
     let width = picture.wide();
     let picture = if one.is_lost {
         picture.color(colors.faint)
-    } else if is_silent {
+    } else if is_silent && !shows {
         picture.color(colors.muted)
     } else {
         picture
@@ -157,6 +164,7 @@ fn somebody<'a>(
     let way = bridge::passed_on(app, one.peer, Side::Bottom);
     let caption = ui.row(mark.into_iter().chain([label.into()]).chain(way));
     let caption = caption.spacing(5.0);
+    let picture = Tint::new(picture, colors.line, shows, ui.rtl());
     let content = Column::new()
         .push(picture)
         .push(Space::new().height(WIDTH + 11.0))
@@ -227,10 +235,10 @@ fn entrance(
     let join = button(ui, ui.say(phrase), Some(act(action)));
     let decline = caller.map(|peer| {
         let decline = Some(act(Action::Decline(peer)));
-        word(ui, ui.say(Phrase::DeclineCall), decline).into()
+        decision(ui, None, ui.say(Phrase::DeclineCall), false, decline).into()
     });
     ui.row(decline.into_iter().chain([join.into()]))
-        .spacing(24.0)
+        .spacing(14.0)
         .into()
 }
 
@@ -506,7 +514,7 @@ fn call(app: &App, peer: PeerId) -> Element<'_, Message> {
         Some(act(Action::Answer(peer))),
     );
     let decline = Some(act(Action::Decline(peer)));
-    let decline = word(ui, ui.say(Phrase::DeclineCall), decline);
+    let decline = decision(ui, None, ui.say(Phrase::DeclineCall), false, decline);
     let row = ui
         .row([
             letter.into(),

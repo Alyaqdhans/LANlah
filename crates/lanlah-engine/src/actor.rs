@@ -1145,7 +1145,10 @@ impl Actor {
     fn hear_show(&mut self, link: &Link, show: Option<Show>) -> Result<(), StoreError> {
         let peer = link.peer();
         if let Some(session) = self.sessions.get_mut(&peer) {
-            session.show = show;
+            let before = std::mem::replace(&mut session.show, show);
+            if before.is_none() && show.is_some() && self.voices.is_with(peer) {
+                self.voices.audio().play(Sound::Share);
+            }
         }
         // Even if it is the same show, they may have forgotten who watches it.
         if let Some(session) = self.sessions.get_mut(&peer) {

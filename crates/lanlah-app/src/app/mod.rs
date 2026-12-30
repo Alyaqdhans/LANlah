@@ -649,14 +649,21 @@ impl App {
 
     // --- For the views --------------------------------------------------------
 
-    /// The title of a window. The main one says how many messages are unread.
+    /// The title of a window. The main one says how many messages are unread, which version this
+    /// is, and whether there is a newer one.
     pub(crate) fn title(&self, window: window::Id) -> String {
         if let Some(own) = self.show.own_window(window) {
             return self.name(own.peer);
         }
+        let mut title = format!("LANlah {}", lanlah_engine::VERSION);
+        if let Some(news) = self.news().filter(|news| !self.skips(news.version)) {
+            let newer = news.version.to_string();
+            title += " · ";
+            title += &i18n::tell(self.ui.lang, Phrase::NewerIsOut, &newer, "");
+        }
         match self.unread() {
-            0 => "LANlah".to_owned(),
-            unread => format!("({unread}) LANlah"),
+            0 => title,
+            unread => format!("({unread}) {title}"),
         }
     }
 
