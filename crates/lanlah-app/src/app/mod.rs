@@ -636,9 +636,7 @@ impl App {
             fade,
             settings,
         };
-        app.tidy_updates();
-        app.follow_autostart();
-        app.ask_autostart();
+        app.wake_up();
         app.enter();
         let asked = Task::batch([app.ask_for_release(), app.open_market()]);
         let tasks = [

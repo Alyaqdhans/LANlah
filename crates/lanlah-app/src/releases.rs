@@ -287,11 +287,11 @@ mod tests {
         let name = "lanlah_1.0.0_arm64.deb";
         let last = std::cell::Cell::new(0.0);
         let path = fetch(version("1.0.0"), name, folder.path(), |share| {
-            last.set(share)
+            last.set(share);
         })
         .unwrap();
         assert_eq!(std::fs::metadata(path).unwrap().len(), 20_508_480);
         assert!((last.get() - 1.0).abs() < f32::EPSILON);
-        assert!(fetch(version("1.0.0"), "none.deb", folder.path(), |_| {}).is_err());
+        fetch(version("1.0.0"), "none.deb", folder.path(), |_| {}).unwrap_err();
     }
 }

@@ -84,16 +84,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
             let table = |columns, rows| Message::Talk(Talk::Format(Format::Table(columns, rows)));
             vec![container(Grid::new(ui, table)).padding([6.0, 18.0]).into()]
         }
-        Menu::Attach => {
-            let look = |folder| Message::Files(files::Action::Search { folder });
-            let mut items = vec![
-                Deed::new(icons::FILES, Phrase::AttachFiles, look(false)).in_menu(ui),
-                Deed::new(icons::FOLDER, Phrase::AttachFolder, look(true)).in_menu(ui),
-            ];
-            let spot = app.open.map(|open| Spot::Chat(open.to_string()));
-            items.extend(added(app, Where::Writing, spot));
-            items
-        }
+        Menu::Attach => attach(app),
         Menu::File(of) => file::deeds(app, *of),
         Menu::Inside(place) => inside::deeds(app, *place),
         Menu::Pinned => vec![pinned(app)],
@@ -152,6 +143,19 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         .on_again(is_attaching.then_some(files))
         .on_dismiss(Message::CloseMenu)
         .into()
+}
+
+/// What can be sent along with a message.
+fn attach(app: &App) -> Items<'_> {
+    let ui = &app.ui;
+    let look = |folder| Message::Files(files::Action::Search { folder });
+    let mut items = vec![
+        Deed::new(icons::FILES, Phrase::AttachFiles, look(false)).in_menu(ui),
+        Deed::new(icons::FOLDER, Phrase::AttachFolder, look(true)).in_menu(ui),
+    ];
+    let spot = app.open.map(|open| Spot::Chat(open.to_string()));
+    items.extend(added(app, Where::Writing, spot));
+    items
 }
 
 /// What plugins have added to a menu, apart from everything else.

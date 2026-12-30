@@ -710,6 +710,13 @@ impl App {
 
     // --- Starting together with the computer ----------------------------------------
 
+    /// Looks after what the last time has left on this computer.
+    pub(super) fn wake_up(&mut self) {
+        self.tidy_updates();
+        self.follow_autostart();
+        self.ask_autostart();
+    }
+
     /// What the system starts together with the computer.
     fn autostart(&self) -> std::io::Result<Autostart> {
         Autostart::new(self.options.at_start(self.settings.desktop.hidden))
@@ -752,7 +759,7 @@ impl App {
     }
 
     /// The program may be somewhere else than it was when that was switched on.
-    pub(super) fn follow_autostart(&self) {
+    fn follow_autostart(&self) {
         if cfg!(any(feature = "remote", debug_assertions)) {
             return;
         }
