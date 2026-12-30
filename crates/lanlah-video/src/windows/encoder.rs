@@ -33,6 +33,9 @@ use super::header::Header;
 use super::press::Press;
 use super::scaler::Scaler;
 use super::{Free, foundation, number, tuning};
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+use crate::card::{self, Card};
 use crate::codec::VideoError;
 use crate::codec::{self, Base, Content, Encode, Encoded, Image, KEPT, Outlet, Recipe};
 use crate::fidelity::EncodedBy;
@@ -106,6 +109,32 @@ struct Plan {
     is_deaf: bool,
 }
 
+/// An adapter, and how much memory of its own it has.
+fn about(adapter: &IDXGIAdapter1) -> (Card, u64) {
+    // SAFETY: A plain call.
+    let about = unsafe { adapter.GetDesc1() }.unwrap_or_default();
+    let card = Card {
+        vendor: about.VendorId,
+        device: about.DeviceId,
+    };
+    (card, about.DedicatedVideoMemory as u64)
+}
+
+/// The card that should encode instead of the first one of the computer, if there is one.
+pub(super) fn better_card() -> Option<Card> {
+    let cards: Vec<_> = Gpu::all().ok()?.map(|adapter| about(&adapter)).collect();
+    let place = card::pick(&cards, Some(0), card::wish(), has_power())?;
+    cards.get(place).map(|(card, _)| *card)
+}
+
+/// Whether the computer does not run on its battery. Nobody knows about most of those without one.
+fn has_power() -> bool {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: It writes into the one that is there.
+    let is_known = unsafe { GetSystemPowerStatus(&raw mut status) }.is_ok();
+    !is_known || status.ACLineStatus != 0
+}
+
 /// The adapter that a picture is on.
 const fn home<'a>(image: &Image<'a>) -> Option<&'a Arc<Gpu>> {
     match image {
@@ -145,6 +174,13 @@ impl Plan {
     /// The first encoder that works. The first picture is taken at this time.
     fn start(&self, time: u64) -> Result<Inner, VideoError> {
         let mut problem = VideoError::Unsupported("there is no encoder".to_owned());
+        if let Some(adapter) = self.better()? {
+            let result = Gpu::open(&adapter).and_then(|gpu| self.start_on(&gpu, time));
+            match result {
+                Ok(inner) => return Ok(inner),
+                Err(error) => problem = error,
+            }
+        }
         if let Some(gpu) = &self.home {
             match self.start_on(gpu, time) {
                 Ok(inner) => return Ok(inner),
@@ -165,6 +201,21 @@ impl Plan {
             }
         }
         Err(problem)
+    }
+
+    /// Another adapter than the one with the pictures, if the user wants that one or if it is a
+    /// lot stronger, which mostly means that everything looks better.
+    fn better(&self) -> Result<Option<IDXGIAdapter1>, VideoError> {
+        let mut all: Vec<_> = Gpu::all()?.collect();
+        all.retain(|adapter| self.can_encode(adapter));
+        let is_home = |adapter: &IDXGIAdapter1| {
+            let home = self.home.as_ref();
+            home.is_some_and(|home| home.is_same(adapter))
+        };
+        let home = all.iter().position(is_home);
+        let cards: Vec<_> = all.iter().map(about).collect();
+        let place = card::pick(&cards, home, card::wish(), has_power());
+        Ok(place.map(|place| all.swap_remove(place)))
     }
 
     /// Whether an adapter says that it has an encoder.

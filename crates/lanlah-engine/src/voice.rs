@@ -30,7 +30,7 @@ use crate::shows::Theatre;
 /// No call in a group is said to have taken longer than this.
 const LONGEST_CALL: Duration = Duration::from_hours(24);
 /// How long a call waits for somebody whose connection broke. Tests have less time.
-const GRACE: Duration = Duration::from_secs(if cfg!(test) { 12 } else { 120 });
+pub const GRACE: Duration = Duration::from_secs(if cfg!(test) { 12 } else { 120 });
 /// How long it rings before the caller gives up.
 const PATIENCE: Duration = Duration::from_secs(45);
 /// Everything there is to know about voices.

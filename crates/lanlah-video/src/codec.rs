@@ -263,7 +263,17 @@ fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Ok(Box::new(system::Decoder::new(format)?))
 }
 
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+#[cfg(windows)]
+#[expect(clippy::unnecessary_wraps, reason = "other systems have no encoder")]
+fn system_encoder(
+    recipe: Recipe,
+    formats: Formats,
+    outlet: Outlet,
+) -> Result<Box<dyn Encode>, VideoError> {
+    Ok(system::encoder(recipe, formats, outlet))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[expect(clippy::unnecessary_wraps, reason = "other systems have no encoder")]
 fn system_encoder(
     recipe: Recipe,

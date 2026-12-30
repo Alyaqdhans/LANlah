@@ -727,6 +727,10 @@ impl Actor {
         let Some(mut holding) = known else {
             return self.want(&attached, to, self.clock.now(), pick.as_ref());
         };
+        if !holding.is_paused && pick.is_none() && self.depot.way(hash).is_some() {
+            // It is coming already, and further than what is written down about it.
+            return Ok(());
+        }
         if let Some(pick) = pick {
             holding.picked = write_picked(&pick.files, pick.size, false);
         }

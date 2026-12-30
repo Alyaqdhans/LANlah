@@ -9,6 +9,7 @@
 mod decoder;
 mod easel;
 mod encoder;
+mod far;
 mod foundation;
 mod gpu;
 mod header;
@@ -36,7 +37,10 @@ use windows::Win32::UI::HiDpi::{
 };
 
 pub(crate) use decoder::Decoder;
-pub(crate) use encoder::{Encoder, warm_up};
+#[cfg(test)]
+pub(crate) use encoder::Encoder;
+pub(crate) use encoder::warm_up;
+pub(crate) use far::encoder;
 pub(crate) use gpu::Texture;
 pub(crate) use listing::{list, preview, process};
 pub(crate) use press::Press;

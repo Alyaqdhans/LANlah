@@ -500,7 +500,7 @@ fn a_restless_line_is_used() {
 /// got 0.2, because the packets of their virtual network never take equally long.
 #[test]
 fn a_file_gets_what_a_show_leaves_on_a_restless_line() {
-    // Files got 1.0, 1.1 and 2.9 Mbit/s before, and they get 2.7, 12.7 and 8.9 now.
+    // Files got 1.0, 1.1 and 2.9 Mbit/s before, and they get 3.7, 12.5 and 10.2 now.
     for (rate, most, least) in [(10.0, 1.5, 1.8), (30.0, 1.5, 7.0), (30.0, 6.0, 5.0)] {
         let mut together = 0.0;
         for (jitter, mood) in RESTLESS {
