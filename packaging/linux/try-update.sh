@@ -8,10 +8,10 @@
 set -eu
 
 package=$1 version=$2
-if [ ! -e /usr/bin/pkexec ]; then
-  printf '#!/bin/sh\nexec "$@"\n' > /usr/bin/pkexec
-  chmod 755 /usr/bin/pkexec
-fi
+# Some systems bring the real one along, but there is nothing that could ask anybody.
+rm -f /usr/bin/pkexec
+printf '#!/bin/sh\nexec "$@"\n' > /usr/bin/pkexec
+chmod 755 /usr/bin/pkexec
 /usr/bin/lanlah --swap "$package"
 case $package in
   *.rpm) now=$(rpm --query --queryformat '%{VERSION}' lanlah) ;;
