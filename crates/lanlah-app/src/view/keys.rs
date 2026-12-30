@@ -9,6 +9,7 @@ use crate::app::keys::{Act, Action};
 use crate::app::preferences::Change;
 use crate::app::{App, Message};
 use crate::ui::controls::{Side, button, icon_button, tip, word};
+use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::theme::MEDIUM;
@@ -86,7 +87,7 @@ pub(super) fn chooser<'a>(app: &'a App, act: &Act) -> Element<'a, Message> {
 fn row<'a>(ui: &Ui, act: &Act, end: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     let hint = act.hint().map(|hint| ui.say(hint));
     let texts = texts(ui, ui.say(act.title()), hint);
-    spaced(ui.row([texts, end.into()]).spacing(24.0))
+    named(act, spaced(ui.row([texts, end.into()]).spacing(24.0)))
 }
 
 /// What plugins can do with a key. They may suggest one, but the user has to take it.
@@ -112,7 +113,7 @@ fn added(app: &App) -> Sections<'_> {
             });
             let end = usual.into_iter().chain([chooser(app, &act)]);
             let end = ui.row(end).spacing(20.0);
-            spaced(ui.row([texts, end.into()]).spacing(24.0))
+            named(&act, spaced(ui.row([texts, end.into()]).spacing(24.0)))
         })
         .collect();
     if !rows.is_empty() {
@@ -139,8 +140,8 @@ fn everywhere(app: &App) -> Sections<'_> {
             let hint = heading(ui, Phrase::KeysEverywhere, Some(Phrase::KeysAskingHint));
             let allow = texts(ui, ui.say(Phrase::KeysAsk), None);
             let message = Message::Keys(Action::Ask(!asks));
-            let bead = Toggle::new(ui, asks, message);
-            let mut sections = vec![hint, spaced(ui.row([allow, bead.into()]).spacing(24.0))];
+            let allow = Toggle::new(ui, asks, message).beside(allow);
+            let mut sections = vec![hint, named(Phrase::KeysAsk, allow)];
             if let Some(known) = app.keys.known.as_ref().filter(|_| asks) {
                 sections.extend(acts.map(|act| row(ui, &act, chooser(app, &act))));
                 sections.extend(added(app));
@@ -168,11 +169,9 @@ fn fixed<'a>(ui: &Ui, title: Phrase, keys: &[&str]) -> Element<'a, Message> {
     let keys = Line::new(i18n::isolate(&keys))
         .font(MEDIUM)
         .color(ui.colors.muted);
-    let title = Line::new(ui.say(title)).fill(ui.start());
-    ui.row([title.into(), keys.into()])
-        .spacing(24.0)
-        .height(36.0)
-        .into()
+    let label = Line::new(ui.say(title)).fill(ui.start());
+    let row = ui.row([label.into(), keys.into()]).spacing(24.0);
+    named(title, row.height(36.0))
 }
 
 pub(super) fn page(app: &App) -> Sections<'_> {

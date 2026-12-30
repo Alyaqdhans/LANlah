@@ -5,7 +5,8 @@
 //! when a row changes its height or when the window becomes narrower.
 //!
 //! In a list of people, rows glide to their new places, so that everybody can
-//! see where something went.
+//! see where something went. Rows that are folds unfold when they come and fold up
+//! when they go.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -22,6 +23,7 @@ use iced::{
 };
 
 use super::motion::{self, GLIDE, Pace, SCROLL, Spring};
+use super::pile;
 use super::steer::{self, Kind};
 use super::switchboard::{Contact, Socket};
 use super::{Element, Ui};
@@ -865,7 +867,7 @@ impl State {
     }
 }
 
-impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
+impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for List<'a, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -883,6 +885,10 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
     fn diff(&self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State>();
         state.before = state.remember(self.is_history);
+        if self.glides && state.scope == self.scope {
+            pile::compare(&mut state.keys, &mut tree.children, &self.rows);
+            return;
+        }
         let keys = std::mem::take(&mut state.keys);
         let mut known: HashMap<Key, Tree> = keys.into_iter().zip(tree.children.drain(..)).collect();
         if state.scope != self.scope {
@@ -908,6 +914,7 @@ impl<Message> Widget<Message, Theme, Renderer> for List<'_, Message> {
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
         let width = limits.max().width;
         let state = tree.state.downcast_mut::<State>();
+        pile::fill(&state.keys, &mut self.rows);
         let room = Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));
         let before = state.before.take();
         if let Some((serial, key)) = self.steady

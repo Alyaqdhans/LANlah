@@ -81,10 +81,8 @@ impl<'a, Message: 'a> Desk<'a, Message> {
     }
 
     /// Says something above everything else.
-    pub(crate) fn note(mut self, note: Option<Element<'a, Message>>) -> Self {
-        if let Some(note) = note {
-            self.parts[Part::Note as usize] = note;
-        }
+    pub(crate) fn note(mut self, note: impl Into<Element<'a, Message>>) -> Self {
+        self.parts[Part::Note as usize] = note.into();
         self
     }
 
@@ -117,6 +115,8 @@ struct State {
     grown: Spring,
     /// How high it is, for a width and whatever it belongs to.
     height: Spring,
+    /// Whether the application has said something new about it since it was laid out.
+    is_told: bool,
     width: f32,
     key: u64,
     pace: Pace,
@@ -142,6 +142,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
             unfolded: at(self.is_unfolded),
             grown: at(self.is_large),
             height: Spring::at(0.0, RISE),
+            is_told: false,
             width: 0.0,
             key: self.key,
             pace: Pace::default(),
@@ -155,6 +156,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
     }
 
     fn diff(&self, tree: &mut Tree) {
+        tree.state.downcast_mut::<State>().is_told = true;
         tree.diff_children(&self.parts);
     }
 
@@ -209,8 +211,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Desk<'_, Message> {
 
         let height = above + whole;
         let is_same = state.key == self.key && (state.width - width).abs() < 0.5;
-        // What unfolds has a movement of its own.
-        if is_same && !state.unfolded.is_moving() && !state.grown.is_moving() {
+        // What unfolds has a movement of its own, also in what is said above the text.
+        let is_told = std::mem::take(&mut state.is_told) || state.height.is_moving();
+        if is_same && is_told && !state.unfolded.is_moving() && !state.grown.is_moving() {
             state.height.aim(height);
         } else {
             state.height.jump(height);

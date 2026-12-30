@@ -19,14 +19,17 @@ use crate::ui::choices::Choices;
 use crate::ui::controls::{button, word};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::flow::Flow;
+use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::orders;
+use crate::ui::pile::Pile;
 use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::turn::Turn;
 use crate::ui::{Element, Ui, icons};
 
 type Items<'a> = Vec<Element<'a, Message>>;
@@ -79,17 +82,28 @@ pub(super) fn view<'a>(app: &'a App, page: &'a Page) -> Option<Element<'a, Messa
                 .align_x(ui.start()),
         ));
     }
-    // What appears below the list takes its room from there, so that nothing moves away while
-    // somebody goes through it.
-    let below = if asks_how_long(page) { SPANS } else { 0.0 };
-    let room = (app.height() - REST).clamp(190.0, 560.0) - below;
     let rows = rows(app, chat, charter, page, moment);
     let scope = list::key_of(page.about);
     let list = List::page(ui, scope, rows).on(ui.colors.raised).shrink();
+    // The words above it stand in the same order.
+    let place = match page.about {
+        About::Person(_) => 0,
+        About::Role(id) => charter.role(id).map_or(0, |role| role.rank as usize),
+        About::Votes => usize::MAX,
+    };
+    let list = Turn::new(ui, list, page.about, place).on(ui.colors.raised);
+    let spans = asks_how_long(page).then(|| container(inset(spans(ui, page))).height(SPANS));
+    // What unfolds below the list takes its room from there, so that nothing moves away while
+    // somebody goes through it.
+    let room = (app.height() - REST).clamp(190.0, 560.0);
+    let middle = Column::new()
+        .push(container(list).height(Fill))
+        .push(Space::new().height(12.0))
+        .push(Fold::new(spans))
+        .height(room + 12.0);
     let content = content
         .push(Space::new().height(10.0))
-        .push(container(list).height(room))
-        .push(Space::new().height(12.0))
+        .push(middle)
         .push(foot(app, charter, page, moment))
         .width(WIDTH.min(app.width() - 40.0))
         .height(Shrink);
@@ -175,9 +189,9 @@ fn rows<'a>(
     charter: &'a Charter,
     page: &'a Page,
     moment: Moment,
-) -> Column<'a, Message, iced::Theme, crate::render::Renderer> {
+) -> Pile<'a, Message> {
     let ui = &app.ui;
-    let mut content = Column::new();
+    let mut content = Pile::new();
     if page.about == About::Votes {
         content = content
             .push(inset(ui.hint(Phrase::VoteHint)))
@@ -192,10 +206,11 @@ fn rows<'a>(
         if shown.is_empty() {
             continue;
         }
-        content = content.push(section(ui, number, *title, &shown));
+        content = content.push(named(title, section(ui, number, *title, &shown)));
         let shown = shown.into_iter();
         content = content.extend(shown.map(|(right, standing)| {
-            row(app, charter, right, standing, page.about == About::Votes)
+            let row = row(app, charter, right, standing, page.about == About::Votes);
+            named(right, row)
         }));
         content = content.push(Space::new().height(8.0));
     }
@@ -466,8 +481,10 @@ fn decrees<'a>(app: &'a App, chat: &'a Chat, page: &Page) -> Items<'a> {
     let mut items: Items<'a> = Vec::new();
     let undone = insight.overruled.iter();
     items.extend(undone.map(|decree| overruled(app, page.group, decree)));
-    let count = i18n::number(insight.decrees.len() as u64);
-    let count = Line::new(count).size(size::SMALL).color(ui.colors.muted);
+    let count = insight.decrees.len();
+    let count = Line::new(i18n::number(count as u64))
+        .size(size::SMALL)
+        .color(ui.colors.muted);
     let fold = if page.shows_decrees {
         icons::CHEVRON_UP
     } else {
@@ -484,7 +501,7 @@ fn decrees<'a>(app: &'a App, chat: &'a Chat, page: &Page) -> Items<'a> {
         .padding(ui.pad(0.0, SIDE - 8.0, 0.0, SIDE))
         .width(Fill)
         .on_press(act(Action::ShowDecrees(!page.shows_decrees)));
-    items.push(head.into());
+    items.push(named(Phrase::DecidedTitle, head));
     if !page.shows_decrees {
         return items;
     }
@@ -521,7 +538,8 @@ fn entry<'a>(app: &'a App, group: ConversationId, decree: &Decree) -> Element<'a
         .push(time.fill(ui.start()))
         .push(ui.paragraph(told(app, group, decree), size::SMALL + 0.5, color))
         .align_x(ui.start());
-    container(content).padding([6.0, SIDE]).width(Fill).into()
+    let content = container(content).padding([6.0, SIDE]).width(Fill);
+    named((decree.author, decree.seq), content)
 }
 
 /// Something that does not hold because the user did not know about it yet.
@@ -535,7 +553,8 @@ fn overruled<'a>(app: &'a App, group: ConversationId, decree: &Decree) -> Elemen
         .push(ui.paragraph(why, size::SMALL, ui.colors.muted))
         .push(word(ui, ui.say(Phrase::LetHold), Some(hold)))
         .align_x(ui.start());
-    container(content).padding([6.0, SIDE]).width(Fill).into()
+    let content = container(content).padding([6.0, SIDE]).width(Fill);
+    named((Phrase::OverruledTitle, decree.author, decree.seq), content)
 }
 
 /// A decision in words, line by line.
@@ -585,11 +604,7 @@ fn foot<'a>(app: &'a App, charter: &Charter, page: &Page, moment: Moment) -> Ele
         .row([text.into(), close.into(), save.into()])
         .spacing(22.0)
         .padding(ui.pad(0.0, 0.0, 0.0, SIDE));
-    let mut content = Column::new();
-    if asks_how_long(page) {
-        content = content.push(container(inset(spans(ui, page))).height(SPANS));
-    }
-    content.push(row).into()
+    row.into()
 }
 
 /// Whether the user can say for how long something is going to hold.

@@ -224,11 +224,11 @@ impl<'a> Drawn<'a> {
         let about = Some(&*switch.about).filter(|about| !about.is_empty());
         let texts = super::settings::texts(ui, &switch.label, about);
         let value = Some((!switch.is_on).to_string());
-        let press = self.press(&switch.name, value);
-        let toggle = press.map(|press| Toggle::new(ui, switch.is_on, press).into());
-        ui.row([texts].into_iter().chain(toggle))
-            .spacing(24.0)
-            .into()
+        let Some(press) = self.press(&switch.name, value) else {
+            return texts;
+        };
+        let toggle = Toggle::new(ui, switch.is_on, press);
+        toggle.beside(texts).room(0.0).into()
     }
 
     fn choice(self, choice: &'a Choice) -> Element<'a, Message> {

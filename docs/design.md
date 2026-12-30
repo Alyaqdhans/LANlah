@@ -115,16 +115,18 @@ Arabic is one weight heavier than the Latin text next to it, otherwise its dots 
 
 ## Movement
 
-Everything that moves is a spring that can be interrupted at any time and keeps its speed. The numbers are in [`motion.rs`](../crates/lanlah-app/src/ui/motion.rs).
+Everything that moves is a spring that can be interrupted at any time and keeps its speed. The numbers are in [`motion.rs`](../crates/lanlah-app/src/ui/motion.rs). Nothing is there or gone all of a sudden: rows know their names, so [`pile.rs`](../crates/lanlah-app/src/ui/pile.rs) and [`list.rs`](../crates/lanlah-app/src/ui/list.rs) unfold those that are new and fold up those that are gone, and the application only has to say what there is.
 
 | What moves | What it tells you |
 |---|---|
 | When LANlah starts, one line draws the window, and everything comes out of it | what everything hangs on, and that it starts with you |
 | The first page sinks into its line once it has a name, and the line runs off | that you're on the line now |
 | The line glides to the new row | who you're talking to now |
-| Someone who joins steps onto the line, and the others make room | who's there now |
+| Someone who joins steps onto the line, whoever leaves steps down, and the others make room | who's there now |
 | Colours fade into the new ones, and a moment later the new colour climbs up the line | that it's still the same window |
 | Rows glide to their new places | where something went |
+| What a switch brings along unfolds below it, and folds up again | what belongs to that switch |
+| A page or a chat comes from where its name stands in the list | which way you've gone |
 | A menu or dialog is unrolled by the line, like a blind, and rolled up again | what it belongs to, and where it has gone |
 | A short note comes down from the line and goes back up behind it | that something has happened, and that it's over |
 | The text field grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |

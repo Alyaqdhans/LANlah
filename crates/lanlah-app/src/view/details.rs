@@ -17,14 +17,16 @@ use crate::app::rights::{self, About};
 use crate::app::{App, Menu, Message};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
+use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
+use crate::ui::pile::Pile;
 use crate::ui::theme::{MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::{Element, Ui, icons};
 
-type Content<'a> = Column<'a, Message, iced::Theme, crate::render::Renderer>;
+type Content<'a> = Pile<'a, Message>;
 
 pub(super) fn view<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let info = &chat.info;
@@ -45,16 +47,15 @@ fn labelled<'a>(
         .size(size::SMALL)
         .color(ui.colors.muted);
     let content = Column::new().push(label.fill(ui.start())).push(value);
-    container(content)
-        .padding(ui.pad(5.0, 22.0, 5.0, 18.0 + COLUMN + 14.0))
-        .into()
+    let content = container(content).padding(ui.pad(5.0, 22.0, 5.0, 18.0 + COLUMN + 14.0));
+    named(phrase, content)
 }
 
 fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
     let ui = &app.ui;
     let info = &chat.info;
     let person = app.people.get(&peer);
-    let mut content = Column::new();
+    let mut content = Pile::new();
     if let Some(person) = person {
         let own_name = &person.profile.name;
         if !own_name.is_empty() && *own_name != person.name() {
@@ -77,7 +78,7 @@ fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
                 .on_press_at(move |area| {
                     Message::OpenMenu(Menu::Connection(peer), Place::Beside(area))
                 });
-            content = content.push(tile);
+            content = content.push(named(Phrase::Connection, tile));
         }
     }
     let id = peer.to_string();
@@ -99,25 +100,34 @@ fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
     if let Some(person) = person {
         let nickname = Message::Dialog(dialog::Action::Nickname(peer));
         content = content
-            .push(Deed::new(icons::PENCIL, Phrase::Nickname, nickname).in_list(ui))
-            .push(favorite(person).in_list(ui));
+            .push(entry(
+                ui,
+                Phrase::Nickname,
+                Deed::new(icons::PENCIL, Phrase::Nickname, nickname),
+            ))
+            .push(entry(ui, Phrase::AddFavorite, favorite(person)));
     }
     content
         .push(pinned(app))
-        .push(mute(info).in_list(ui))
+        .push(entry(ui, Phrase::Mute, mute(info)))
         .extend(keeping::rows(app, chat))
-        .push(clear(info).in_list(ui))
-        .push(block(app, peer).in_list(ui))
+        .push(entry(ui, Phrase::ClearHistory, clear(info)))
+        .push(entry(ui, Phrase::Block, block(app, peer)))
+}
+
+/// Something that can be done. It keeps its name when it becomes the opposite of itself.
+fn entry<'a>(ui: &Ui, name: Phrase, deed: Deed) -> Element<'a, Message> {
+    named(name, deed.in_list(ui))
 }
 
 /// Opens the messages that were pinned.
 fn pinned<'a>(app: &App) -> Element<'a, Message> {
     let ui = &app.ui;
     let label = ui.say(Phrase::PinnedMessages);
-    listed(ui, icons::PIN, label, ui.colors.muted, ui.colors.ink)
+    let row = listed(ui, icons::PIN, label, ui.colors.muted, ui.colors.ink)
         .selected(matches!(app.menu, Some((Menu::Pinned, _))))
-        .on_press_at(|area| Message::OpenMenu(Menu::Pinned, Place::Beside(area)))
-        .into()
+        .on_press_at(|area| Message::OpenMenu(Menu::Pinned, Place::Beside(area)));
+    named(Phrase::PinnedMessages, row)
 }
 
 /// Keeps somebody at the top of the lists, or not any more.
@@ -215,9 +225,11 @@ pub(super) const fn rights(info: &Conversation) -> Deed {
 fn group<'a>(app: &'a App, chat: &Chat) -> Content<'a> {
     let ui = &app.ui;
     let info = &chat.info;
-    let mut content = Column::new()
-        .extend(change(app, info).into_iter().map(|deed| deed.in_list(ui)))
-        .push(rights(info).in_list(ui))
+    let changes = change(app, info).into_iter();
+    let mut content = Pile::new()
+        .on(ui.colors.sheet)
+        .extend(changes.map(|deed| entry(ui, deed.phrase, deed)))
+        .push(entry(ui, Phrase::RightsTitle, rights(info)))
         .push(slow::row(app, chat))
         .push(pinned(app))
         .push(interest(app, info))
@@ -241,17 +253,17 @@ fn group<'a>(app: &'a App, chat: &Chat) -> Content<'a> {
     };
     let members = members.into_iter().map(|peer| {
         let is_outdated = outdated.contains(&peer);
-        member(app, chat, peer, is_outdated).into()
+        named(peer, member(app, chat, peer, is_outdated))
     });
     content = content
         .extend(members)
-        .push(orphans(app, chat))
+        .push(orphans(app, chat).map(|text| named(Phrase::ElectHint, text)))
         .extend(exiles(app, chat))
         .push(Space::new().height(8.0))
         .extend(keeping::rows(app, chat))
-        .push(clear(info).in_list(ui));
+        .push(entry(ui, Phrase::ClearHistory, clear(info)));
     if info.joined {
-        content = content.push(leave(app, info).in_list(ui));
+        content = content.push(entry(ui, Phrase::LeaveGroup, leave(app, info)));
     }
     content
 }
@@ -304,9 +316,8 @@ fn exiles<'a>(app: &App, chat: &Chat) -> Vec<Element<'a, Message>> {
             until.into(),
         ];
         let row = ui.row(parts.into_iter().chain(back)).spacing(14.0);
-        row.height(42.0)
-            .padding(ui.pad(0.0, 22.0, 0.0, 18.0))
-            .into()
+        let row = row.height(42.0).padding(ui.pad(0.0, 22.0, 0.0, 18.0));
+        named((Phrase::KeptOut, peer), row)
     });
     rows.collect()
 }

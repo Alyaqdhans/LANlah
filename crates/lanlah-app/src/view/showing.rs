@@ -70,8 +70,7 @@ pub(super) fn picker<'a>(app: &'a App, offers: Option<&'a [Offer]>) -> Element<'
         let on = app.settings.show.sound;
         let bead = Toggle::new(ui, on, change(Change::ShowSound(!on)));
         let title = Line::new(ui.say(Phrase::WithSound)).color(ui.colors.muted);
-        let row = ui.row([title.into(), gap(), bead.into()]);
-        container(row).padding([4.0, 0.0])
+        bead.beside(title.fill(ui.start())).room(4.0)
     };
     let options = choices(app).map(|(title, control)| {
         let title = Line::new(ui.say(title)).color(ui.colors.muted);

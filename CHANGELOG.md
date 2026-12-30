@@ -11,7 +11,8 @@ The final release: polished from the first screen to the last.
 - **Names of everyone in your groups,** even if you've never been connected to them. Friends pass names on, and because everyone signs their own, nobody can change one on the way. Until now, you only saw a code
 - **Groups and people are two separate parts of the list,** and you can fold up either of them. Online, away and do not disturb have their own colours
 - **A way back to the start screen:** press the house at the top, or Esc
-- **Everything that opens and closes moves now,** also the details of a file and the pages of the settings
+- **Everything that comes and goes moves now,** so you see where it comes from and where it went: options that appear with a switch, the details of a file, folders in an archive, search results, chats, and people who join a call
+- Press anywhere on the row of a setting to switch it, not just on the small switch at its end
 - **Shared screens stay sharp on restless connections.** On Wi-Fi, mobile networks or a VPN, every packet can take a different time. LANlah took that for a traffic jam and sent less and less. In simulated networks like that, a shared screen gets 4 times as much now, a file 5 times as much, and voices are still on time
 - **On Linux, the graphics card encodes games and films now,** through Vulkan Video, if its driver can do it. Current ones from NVIDIA, AMD and Intel can. That leaves the processor to the game, and if someone misses something, it goes on from an older picture instead of a whole new one
 - Files you can download and screens you can watch are hard to miss now

@@ -95,7 +95,7 @@ impl Lang {
 macro_rules! phrases {
     ($($(#[doc = $about:literal])* $name:ident: $en:literal, $ar:literal;)*) => {
         /// A phrase of the interface.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub(crate) enum Phrase { $($name),* }
 
         impl Phrase {

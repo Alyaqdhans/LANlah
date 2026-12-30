@@ -21,16 +21,18 @@ use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::desk::Desk;
 use crate::ui::field::{Choosing, Enter, Frame};
 use crate::ui::floating::Place;
-use crate::ui::fold::Fold;
+use crate::ui::fold::{Fold, named};
 use crate::ui::format::Format;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::note::Note;
+use crate::ui::pile::Pile;
 use crate::ui::switchboard::{BUTTON, EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::turn::Turn;
 use crate::ui::wire::{THIN, WIDTH};
 use crate::ui::{Element, Ui, filled, gap, icons};
 
@@ -67,7 +69,7 @@ const ENLARGE_KEYS: &str = if cfg!(target_os = "macos") {
 pub(super) fn page<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
     Column::new()
         .push(Fold::new(voice::stage(app, chat, socket.clone())))
-        .push(show::screens(app, chat, socket))
+        .push(Fold::new(show::screens(app, chat, socket)).hanging())
         .push(timeline(app, chat))
         .push(footer(app, chat))
         .width(Fill)
@@ -165,6 +167,8 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             ))
         })
         .on_sight(|sight| Message::Talk(Talk::See(sight)));
+    let place = app.place_in_list(chat);
+    let list = Turn::new(ui, list, chat.info.id, place).arriving();
 
     let mut layers = vec![list.into()];
     if is_target(app, chat) {
@@ -755,10 +759,12 @@ fn result<'a>(ui: &Ui, preview: &'a Preview) -> Element<'a, Message> {
 }
 
 /// What has to be said above the text: what it is going to be, and what is sent along.
-fn notes<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
-    let notes = [commands(app), banner(app, chat), file::drafts(app, chat)];
-    let notes: Vec<_> = notes.into_iter().flatten().collect();
-    (!notes.is_empty()).then(|| Column::with_children(notes).into())
+fn notes<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
+    let commands = commands(app).map(|commands| named("commands", commands));
+    let banner = banner(app, chat).map(|banner| named("banner", banner));
+    let files = file::drafts(app, chat).map(|files| named("files", files));
+    let notes = [commands, banner, files].into_iter().flatten();
+    Pile::new().extend(notes).width(Fill).into()
 }
 
 /// What plugins can do with what the user is writing, as soon as it begins with a `/`.

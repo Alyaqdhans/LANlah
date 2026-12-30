@@ -1,11 +1,18 @@
 //! Things next to each other in reading order, on as many lines as they need.
+//!
+//! If they have names, see [`named`](super::fold::named), they glide to their new places when one
+//! of them comes or goes.
+
+use std::collections::HashMap;
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
-use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector};
+use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
-use super::{Element, Ui};
+use super::list::{Key, key_of};
+use super::motion::{GLIDE, Pace, Spring};
+use super::{Element, Ui, fold};
 use crate::render::Renderer;
 
 /// Things that stand on as many lines as they need.
@@ -79,9 +86,64 @@ fn arrange(
     (places, Size::new(width, height))
 }
 
+/// What is known about the things, so that they can glide.
+#[derive(Default)]
+struct State {
+    keys: Vec<Key>,
+    /// Where each of them belongs, counted from the side where reading begins.
+    places: Vec<Point>,
+    room: f32,
+    /// How far they still are from there.
+    shifts: HashMap<Key, [Spring; 2]>,
+    /// Where they were, between a change and the next layout.
+    before: HashMap<Key, Point>,
+    pace: Pace,
+}
+
+impl State {
+    fn shift(&self, key: Key) -> Vector {
+        let shift = self.shifts.get(&key);
+        shift.map_or(Vector::ZERO, |[x, y]| Vector::new(x.value(), y.value()))
+    }
+
+    /// Lets everything glide from where it was to where it belongs now.
+    fn glide(&mut self) {
+        let before = std::mem::take(&mut self.before);
+        for (key, to) in self.keys.iter().zip(&self.places) {
+            let Some(way) = before.get(key).map(|from| *from - *to) else {
+                continue;
+            };
+            let [x, y] = self
+                .shifts
+                .entry(*key)
+                .or_insert([Spring::at(0.0, GLIDE); 2]);
+            x.displace(way.x - x.value());
+            y.displace(way.y - y.value());
+        }
+        self.shifts
+            .retain(|_, shift| shift.iter().any(Spring::is_moving));
+    }
+}
+
+impl<Message> Flow<'_, Message> {
+    /// What everything is called. Whatever has no name is what stands at its place.
+    fn keys(&self) -> Vec<Key> {
+        let items = self.items.iter().enumerate();
+        let name = |(place, item)| fold::name_of(item).unwrap_or(key_of(place));
+        items.map(name).collect()
+    }
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Flow<'_, Message> {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::stateless()
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State {
+            keys: self.keys(),
+            ..State::default()
+        })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -89,7 +151,26 @@ impl<Message> Widget<Message, Theme, Renderer> for Flow<'_, Message> {
     }
 
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(&self.items);
+        let state = tree.state.downcast_mut::<State>();
+        let keys = std::mem::replace(&mut state.keys, self.keys());
+        if keys == state.keys {
+            tree.diff_children(&self.items);
+            return;
+        }
+        let places = keys.iter().zip(&state.places);
+        let places = places.map(|(key, place)| (*key, *place + state.shift(*key)));
+        state.before = places.collect();
+        let mut known: HashMap<Key, Tree> = keys.into_iter().zip(tree.children.drain(..)).collect();
+        let items = self.items.iter().zip(&state.keys);
+        tree.children = items
+            .map(|(item, key)| match known.remove(key) {
+                Some(mut child) => {
+                    child.diff(item);
+                    child
+                }
+                None => Tree::new(item),
+            })
+            .collect();
     }
 
     fn size(&self) -> Size<Length> {
@@ -104,8 +185,30 @@ impl<Message> Widget<Message, Theme, Renderer> for Flow<'_, Message> {
         let sizes: Vec<Size> = nodes.iter().map(Node::size).collect();
         let room = limits.max().width;
         let (places, size) = arrange(&sizes, room, self.spacing, self.is_right, self.down);
-        let nodes = nodes.into_iter().zip(places);
-        let nodes = nodes.map(|(node, place)| node.move_to(place));
+        let state = tree.state.downcast_mut::<State>();
+        let starts = places.iter().zip(&sizes).map(|(place, own)| {
+            let x = if self.is_right {
+                size.width - place.x - own.width
+            } else {
+                place.x
+            };
+            Point::new(x, place.y)
+        });
+        state.places = starts.collect();
+        // In another width, everything is somewhere else. That is nothing to look at.
+        if (state.room - room).abs() > 0.5 {
+            state.room = room;
+            state.before.clear();
+        }
+        if !state.before.is_empty() {
+            state.glide();
+        }
+        let nodes = nodes.into_iter().zip(places).zip(&state.keys);
+        let nodes = nodes.map(|((node, place), key)| {
+            let Vector { x, y } = state.shift(*key);
+            let x = if self.is_right { -x } else { x };
+            node.move_to(place + Vector::new(x.round(), y.round()))
+        });
         Node::with_children(size, nodes.collect())
     }
 
@@ -134,6 +237,25 @@ impl<Message> Widget<Message, Theme, Renderer> for Flow<'_, Message> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        let state = tree.state.downcast_mut::<State>();
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            if state.shifts.is_empty() {
+                state.pace.rest();
+            } else {
+                let seconds = state.pace.tick(*now);
+                // The same picture is prepared once more after that, and has nothing new then.
+                if seconds > 0.0 {
+                    state.shifts.retain(|_, shift| {
+                        for spring in shift.iter_mut() {
+                            spring.step(seconds);
+                        }
+                        shift.iter().any(Spring::is_moving)
+                    });
+                    shell.invalidate_layout();
+                }
+                shell.request_redraw();
+            }
+        }
         let items = self.items.iter_mut().zip(&mut tree.children);
         for ((item, tree), layout) in items.zip(layout.children()) {
             item.as_widget_mut().update(
@@ -223,5 +345,23 @@ mod tests {
         assert_eq!(places, [(60.0, 5.0), (0.0, 0.0)]);
         let nothing = arrange(&[], 100.0, spacing, true, 1.0);
         assert_eq!(nothing, (Vec::new(), Size::ZERO));
+    }
+
+    #[test]
+    fn the_others_close_the_gap() {
+        let mut state = State {
+            keys: vec![2, 3],
+            places: vec![Point::new(0.0, 0.0), Point::new(60.0, 0.0)],
+            before: HashMap::from([
+                (1, Point::new(0.0, 0.0)),
+                (2, Point::new(50.0, 0.0)),
+                (3, Point::new(0.0, 25.0)),
+            ]),
+            ..State::default()
+        };
+        state.glide();
+        assert_eq!(state.shift(2), Vector::new(50.0, 0.0));
+        assert_eq!(state.shift(3), Vector::new(-60.0, 25.0));
+        assert_eq!(state.shift(1), Vector::ZERO);
     }
 }

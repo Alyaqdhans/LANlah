@@ -15,7 +15,7 @@ use lanlah_plugins::types::{LogLevel, Spot};
 use lanlah_plugins::{Candidate, Mood, Program, Request, Resident, Source};
 
 use super::drawn::Drawn;
-use super::settings::{Sections, change, choice, heading, spaced, texts};
+use super::settings::{Sections, change, choice, heading, texts};
 use super::{entry, is_narrow, market};
 use crate::app::looks::Offered;
 use crate::app::market::Action as Market;
@@ -25,12 +25,15 @@ use crate::app::{App, Menu, Message};
 use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
+use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
+use crate::ui::pile::Pile;
 use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::toggle::Toggle;
+use crate::ui::turn::Turn;
 use crate::ui::{Element, Ui, gap, icons};
 
 /// Width of a panel.
@@ -123,25 +126,34 @@ pub(super) fn small<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
 
 pub(super) fn page(app: &App) -> Sections<'_> {
     let ui = &app.ui;
-    let add = Message::Plugins(Action::Search { follows: false });
-    let row = ui.row([word(ui, ui.say(Phrase::AddPlugin), Some(add)).into(), gap()]);
-    let mut sections: Sections<'_> = vec![
+    let is_open = app.market.is_open;
+    let below = if is_open { market::list(app) } else { own(app) };
+    let below = Pile::new().extend(below).width(Fill);
+    vec![
         ui.paragraph(ui.say(Phrase::PluginsHint), size::BODY, ui.colors.muted)
             .into(),
         Space::new().height(12.0).into(),
         market::turn(app),
         Space::new().height(14.0).into(),
+        Turn::new(ui, below, is_open, usize::from(is_open)).into(),
+    ]
+}
+
+/// The plugins that are here, and what else has to do with them.
+fn own(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let add = Message::Plugins(Action::Search { follows: false });
+    let row = ui.row([word(ui, ui.say(Phrase::AddPlugin), Some(add)).into(), gap()]);
+    let mut sections: Sections<'_> = vec![
+        named(Phrase::AddPlugin, row),
+        Space::new().height(10.0).into(),
     ];
-    if app.market.is_open {
-        sections.extend(market::list(app));
-        return sections;
-    }
-    sections.extend([row.into(), Space::new().height(10.0).into()]);
     if app.plugins.residents.is_empty() {
         let title = Line::new(ui.say(Phrase::NoPlugins));
         let title = title.size(size::LOUD).font(DISPLAY).color(ui.colors.muted);
-        sections.push(title.fill(ui.start()).into());
-        sections.push(ui.hint(Phrase::NoPluginsHint).into());
+        sections.push(named(Phrase::NoPlugins, title.fill(ui.start())));
+        let hint = ui.hint(Phrase::NoPluginsHint);
+        sections.push(named(Phrase::NoPluginsHint, hint));
     }
     let residents = app.plugins.residents.iter();
     sections.extend(residents.map(|resident| self::resident(app, resident)));
@@ -158,7 +170,7 @@ pub(super) fn page(app: &App) -> Sections<'_> {
         word(ui, ui.say(Phrase::HowToWrite), Some(guide)).into(),
         gap(),
     ]);
-    sections.push(row.spacing(26.0).into());
+    sections.push(named(Phrase::FollowFolder, row.spacing(26.0)));
     sections
 }
 
@@ -222,11 +234,11 @@ fn resident<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     let head = ui
         .row(std::iter::once(unfold.into()).chain(toggle))
         .spacing(14.0);
-    if !is_open {
-        return head.into();
-    }
-    let more = container(more(app, resident)).padding(ui.pad(0.0, 0.0, 18.0, BEHIND));
-    Column::new().push(head).push(more).into()
+    let more = is_open.then(|| {
+        let padding = ui.pad(0.0, 0.0, 18.0, BEHIND);
+        container(more(app, resident)).padding(padding)
+    });
+    named(id, Column::new().push(head).push(Fold::new(more)))
 }
 
 /// Everything about a plugin that the user has a look at.
@@ -235,7 +247,7 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     let colors = &ui.colors;
     let lang = ui.lang.code();
     let (id, manifest) = (&resident.id, &resident.manifest);
-    let mut content = Column::new().spacing(4.0).width(Fill).align_x(ui.start());
+    let mut content = Pile::new().spacing(4.0).width(Fill).align_x(ui.start());
     if let Mood::Broken(why) = &resident.mood {
         let why = ui.paragraph(i18n::isolate(why), size::SMALL + 0.5, colors.bad);
         let again = Message::Plugins(Action::StartAgain(id.clone()));
@@ -446,10 +458,8 @@ fn allowed<'a>(
             .on_press_at(move |area| Message::OpenMenu(menu.clone(), Place::Beside(area)))
             .into()
     });
-    let control = ui
-        .row(place.into_iter().chain([toggle.into()]))
-        .spacing(14.0);
-    spaced(ui.row([texts, control.into()]).spacing(20.0))
+    let about = ui.row([texts].into_iter().chain(place)).spacing(20.0);
+    named(need, toggle.beside(about))
 }
 
 /// Lets the user say in which conversations a plugin may do something.
@@ -595,9 +605,10 @@ fn programs(app: &App) -> Sections<'_> {
     );
     let flip = Message::Plugins(Action::Door(!is_open));
     let toggle = Toggle::new(ui, is_open, flip);
+    let door = toggle.beside(texts);
     let mut sections = vec![
         heading(ui, Phrase::OtherPrograms, None),
-        spaced(ui.row([texts, toggle.into()]).spacing(24.0)),
+        named(Phrase::LetProgramsIn, door),
     ];
     let programs = app.plugins.programs.iter().filter(|_| is_open);
     sections.extend(programs.map(|program| self::program(app, program)));
@@ -637,22 +648,21 @@ fn program<'a>(app: &'a App, program: &'a Program) -> Element<'a, Message> {
         unfold.into(),
         tip(ui, dismiss, ui.say(Phrase::ForgetProgram), Side::Top),
     ]);
-    if !is_open {
-        return head.spacing(14.0).into();
-    }
-    let needs = program.needs.iter().map(|(need, why)| {
+    let needs = program.needs.iter().filter(|_| is_open);
+    let needs = needs.map(|(need, why)| {
         let is_on = program.grants.has(*need);
         let allow = Action::AllowProgram(program.name.clone(), *need, !is_on);
         let title = self::need(ui, *need, &[]);
         let texts = about(ui, &title, why);
         let toggle = Toggle::new(ui, is_on, Message::Plugins(allow));
-        spaced(ui.row([texts, toggle.into()]).spacing(20.0))
+        toggle.beside(texts).into()
     });
     let needs = Column::with_children(needs);
-    Column::new()
+    let needs = is_open.then(|| container(needs).padding(ui.pad(0.0, 0.0, 10.0, BEHIND)));
+    let program_with_needs = Column::new()
         .push(head.spacing(14.0))
-        .push(container(needs).padding(ui.pad(0.0, 0.0, 10.0, BEHIND)))
-        .into()
+        .push(Fold::new(needs));
+    named(&program.name, program_with_needs)
 }
 
 // --- Questions ------------------------------------------------------------------------------------
@@ -676,7 +686,7 @@ fn wishes<'a>(
         };
         let texts = about(ui, &title, &why);
         let toggle = Toggle::new(ui, grants.has(need), Message::Plugins(Action::Grant(need)));
-        spaced(ui.row([texts, toggle.into()]).spacing(20.0))
+        toggle.beside(texts).into()
     });
     Column::with_children(rows).into()
 }

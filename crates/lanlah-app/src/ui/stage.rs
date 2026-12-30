@@ -1,13 +1,17 @@
-//! People who talk to each other, next to each other on the line.
+//! People who talk to each other, next to each other on the line. Whoever joins steps onto it,
+//! and whoever leaves steps down.
+
+use std::collections::HashMap;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree, Widget};
-use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
-use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
+use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::Element;
 use super::bowstring::Tune;
 use super::loudness::Loudness;
+use super::steps::{self, Steps};
 use super::switchboard::{Footing, Socket, Track};
 use super::wire::WIDTH;
 use crate::render::Renderer;
@@ -89,13 +93,50 @@ fn place(start: f32, own: f32, width: f32, rtl: bool) -> f32 {
     if rtl { width - start - own } else { start }
 }
 
+/// Who is there, and how they have got there.
+struct State {
+    keys: Vec<u64>,
+    steps: Steps,
+}
+
+impl<Message> Stage<'_, Message> {
+    fn keys(&self) -> Vec<u64> {
+        self.footings.iter().map(|(key, ..)| *key).collect()
+    }
+}
+
 impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State {
+            keys: self.keys(),
+            steps: Steps::default(),
+        })
+    }
+
     fn children(&self) -> Vec<Tree> {
         self.items.iter().map(Tree::new).collect()
     }
 
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(&self.items);
+        let state = tree.state.downcast_mut::<State>();
+        let keys = std::mem::replace(&mut state.keys, self.keys());
+        let mut end = tree.children.pop();
+        let mut known: HashMap<u64, Tree> = keys.into_iter().zip(tree.children.drain(..)).collect();
+        for (position, item) in self.items.iter().enumerate() {
+            let child = match state.keys.get(position) {
+                Some(key) => known.remove(key),
+                None => end.take(),
+            };
+            let child = child.map(|mut child| {
+                child.diff(item);
+                child
+            });
+            tree.children.push(child.unwrap_or_else(|| Tree::new(item)));
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -121,13 +162,18 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
         let (cell, is_beside) = share(people.len(), end_size.width, width);
         let mut height = self.stand + WIDTH;
         let mut nodes = Vec::with_capacity(people.len() + 1);
+        let mut places = Vec::with_capacity(people.len());
         for (position, (person, tree)) in people.iter_mut().zip(trees).enumerate() {
             let limits = layout::Limits::new(Size::ZERO, Size::new(cell, f32::INFINITY));
             let node = person.as_widget_mut().layout(tree, renderer, &limits);
             height = height.max(node.size().height);
             let x = place(position as f32 * cell, node.size().width, width, self.rtl);
+            places.push(x);
             nodes.push(node.move_to(Point::new(x, 0.0)));
         }
+        let state = tree.state.downcast_mut::<State>();
+        let keys: Vec<_> = state.keys.iter().map(|key| (*key, false)).collect();
+        state.steps.meet(&keys, places);
         // What stands at the end stands on the line as well, if it can.
         let x = place(width - end_size.width, end_size.width, width, self.rtl);
         let y = if is_beside {
@@ -184,12 +230,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
                 tree, event, layout, cursor, renderer, clipboard, shell, viewport,
             );
         }
+        let state = tree.state.downcast_mut::<State>();
+        if let Event::Window(window::Event::RedrawRequested(now)) = event
+            && state.steps.advance(*now)
+        {
+            shell.request_redraw();
+        }
+        let steps = &state.steps;
         let people = self
             .footings
             .iter()
             .zip(layout.children())
             .map(|((key, width, loudness, tune), layout)| {
-                let place = layout.bounds();
+                let place = layout.bounds() + Vector::new(steps.shift(*key), 0.0);
                 let start = if self.rtl {
                     place.x + place.width - width
                 } else {
@@ -240,9 +293,44 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        for ((item, tree), layout) in self.items.iter().zip(&tree.children).zip(layout.children()) {
-            item.as_widget()
-                .draw(tree, renderer, theme, style, layout, cursor, viewport);
+        let state = tree.state.downcast_ref::<State>();
+        let (steps, origin) = (&state.steps, layout.position());
+        steps.draw_gone(renderer, viewport, origin, self.stand);
+        let items = self.items.iter().zip(&tree.children);
+        for (position, ((item, tree), layout)) in items.zip(layout.children()).enumerate() {
+            let draw = |renderer: &mut Renderer, viewport: &Rectangle| {
+                item.as_widget()
+                    .draw(tree, renderer, theme, style, layout, cursor, viewport);
+            };
+            // Last comes what stands at the end.
+            let Some(key) = state.keys.get(position) else {
+                draw(renderer, viewport);
+                continue;
+            };
+            let lift = Vector::new(steps.shift(*key).round(), 0.0);
+            let whole = layout.bounds() + lift;
+            let Some(step) = steps.step(*key) else {
+                steps.remember(renderer, *key, origin, whole, |renderer| {
+                    if lift == Vector::ZERO {
+                        draw(renderer, viewport);
+                    } else {
+                        renderer.with_translation(lift, |renderer| {
+                            draw(renderer, &(*viewport - lift));
+                        });
+                    }
+                });
+                continue;
+            };
+            for (clip, way) in steps::sides(whole, self.stand, *viewport) {
+                let shift = lift + Vector::new(0.0, (way * (1.0 - step)).round());
+                if let Some(clip) = clip.intersection(viewport) {
+                    renderer.with_layer(clip, |renderer| {
+                        renderer.with_translation(shift, |renderer| {
+                            draw(renderer, &(clip - shift));
+                        });
+                    });
+                }
+            }
         }
     }
 

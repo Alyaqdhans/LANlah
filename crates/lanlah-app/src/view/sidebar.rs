@@ -22,6 +22,7 @@ use crate::app::{App, FieldName, Menu, Message, Section, Talk};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::field::Frame;
 use crate::ui::floating::Place;
+use crate::ui::fold::Fold;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
@@ -64,8 +65,17 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
         // While searching, the line begins at what is being looked for.
         socket.set(Contact::Row(TOP - 8.0));
     }
-    let list = List::new(ui, rows)
-        .scope(u64::from(is_searching))
+    // Whoever does not match the search any more folds up, and so does what has been answered. The
+    // details have the line that comes down with them.
+    let rows = rows.into_iter().map(|(key, row)| {
+        let row = if key == DETAILS {
+            row
+        } else {
+            Fold::new(Some(row)).into()
+        };
+        (key, row)
+    });
+    let list = List::new(ui, rows.collect())
         .margin(4.0)
         .glides()
         .steady(app.bridges.count, BRIDGE)
@@ -78,7 +88,7 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
         .height(Fill);
     Column::new()
         .push(Emerge::new(Way::Near, others).kept())
-        .push(voice::live(app))
+        .push(Fold::new(voice::live(app)))
         .push(Emerge::new(Way::Begins, own_card(app)))
         .width(Fill)
         .height(Fill)

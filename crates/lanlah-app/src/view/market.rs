@@ -9,10 +9,11 @@ use lanlah_plugins::market::{Offer, PAGE, Rating, Reason};
 
 use super::field;
 use super::plugins::{BEHIND, icon, need, small};
-use super::settings::{Sections, spaced, texts};
+use super::settings::{Sections, texts};
 use crate::app::market::{Action, Answer, Group};
 use crate::app::{App, FieldName, Message};
 use crate::ui::controls::{button, lined, word};
+use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::parts::Parts;
@@ -43,9 +44,9 @@ pub(super) fn list(app: &App) -> Sections<'_> {
             .size(size::LOUD)
             .font(DISPLAY);
         let mut sections: Sections<'_> = vec![
-            title.fill(ui.start()).into(),
+            named(Phrase::MarketTitle, title.fill(ui.start())),
             Space::new().height(4.0).into(),
-            ui.hint(Phrase::MarketHint).into(),
+            named(Phrase::MarketHint, ui.hint(Phrase::MarketHint)),
             Space::new().height(16.0).into(),
         ];
         if !is_allowed {
@@ -54,7 +55,8 @@ pub(super) fn list(app: &App) -> Sections<'_> {
                 ui.say(Phrase::ShowMarket),
                 Some(act(Action::Allow(true))),
             );
-            sections.push(ui.row([show.into(), gap()]).into());
+            let show = ui.row([show.into(), gap()]);
+            sections.push(named(Phrase::ShowMarket, show));
         }
         sections.extend(answer(app));
         return sections;
@@ -63,7 +65,7 @@ pub(super) fn list(app: &App) -> Sections<'_> {
     let mut sections: Sections<'_> = Vec::new();
     if let Some(search) = field(app, FieldName::Market) {
         let search = lined(ui, search.placeholder(ui.say(Phrase::Search)));
-        sections.push(search.into());
+        sections.push(named(Phrase::Search, search));
         sections.push(Space::new().height(10.0).into());
     }
     let is_there = |group: &Group| all.plugins.iter().any(|offer| group.has(offer));
@@ -86,20 +88,23 @@ pub(super) fn list(app: &App) -> Sections<'_> {
             )
         });
         let groups = container(super::settings::many(ui, groups));
-        sections.push(groups.width(Fill).align_x(ui.start()).into());
+        let groups = groups.width(Fill).align_x(ui.start());
+        sections.push(named(Phrase::EveryKind, groups));
         sections.push(Space::new().height(8.0).into());
     }
     let offers = app.offers();
     if offers.is_empty() {
-        sections.push(ui.hint(Phrase::NoResults).into());
+        sections.push(named(Phrase::NoResults, ui.hint(Phrase::NoResults)));
     } else {
         // Nobody should take these numbers for how much people like something.
         let title = Line::new(ui.say(Phrase::Safety)).size(size::SMALL);
         let title = title.color(ui.colors.muted).fill(ui.end());
-        sections.push(container(title).padding([2.0, 0.0]).into());
+        let title = container(title).padding([2.0, 0.0]);
+        sections.push(named(Phrase::Safety, title));
     }
     sections.extend(offers.into_iter().map(|offer| self::offer(app, offer)));
-    sections.push(Space::new().height(20.0).into());
+    let end = Space::new().height(20.0);
+    sections.push(named(Phrase::MarketFrom, end));
     sections.extend(answer(app));
     // How old the list is, and who may ask for a newer one.
     let made = Timestamp::from_millis(all.made);
@@ -107,12 +112,12 @@ pub(super) fn list(app: &App) -> Sections<'_> {
     let made = i18n::tell(ui.lang, Phrase::MarketFrom, &made, "");
     let texts = texts(ui, ui.say(Phrase::AskForMarket), Some(&made));
     let toggle = Toggle::new(ui, is_allowed, act(Action::Allow(!is_allowed)));
-    sections.push(spaced(ui.row([texts, toggle.into()]).spacing(24.0)));
+    sections.push(named(Phrase::AskForMarket, toggle.beside(texts)));
     let is_passed_on = app.settings.plugins.nearby;
     let hint = ui.say(Phrase::PassListOnHint);
     let texts = self::texts(ui, ui.say(Phrase::PassListOn), Some(hint));
     let toggle = Toggle::new(ui, is_passed_on, act(Action::Pass(!is_passed_on)));
-    sections.push(spaced(ui.row([texts, toggle.into()]).spacing(24.0)));
+    sections.push(named(Phrase::PassListOn, toggle.beside(texts)));
     let share = Message::OpenLink(SHARE.to_owned());
     let page = Message::OpenLink(PAGE.to_owned());
     let row = ui.row([
@@ -120,7 +125,7 @@ pub(super) fn list(app: &App) -> Sections<'_> {
         word(ui, ui.say(Phrase::OnTheWebsite), Some(page)).into(),
         gap(),
     ]);
-    sections.push(row.spacing(26.0).into());
+    sections.push(named(Phrase::ShareYours, row.spacing(26.0)));
     sections
 }
 
@@ -129,13 +134,16 @@ fn answer(app: &App) -> Option<Element<'_, Message>> {
     let ui = &app.ui;
     match &app.market.answer {
         Answer::None => None,
-        Answer::Asking => Some(ui.hint(Phrase::MarketComing).into()),
+        Answer::Asking => {
+            let hint = ui.hint(Phrase::MarketComing);
+            Some(named(Phrase::MarketComing, hint))
+        }
         Answer::Silence(why) => {
             let text = i18n::tell(ui.lang, Phrase::MarketSilent, &i18n::isolate(why), "");
             let text = ui.paragraph(text, size::SMALL, ui.colors.muted);
             let again = word(ui, ui.say(Phrase::TryAgain), Some(act(Action::Ask)));
             let content = Column::new().push(text).push(again).align_x(ui.start());
-            Some(content.width(Fill).into())
+            Some(named(Phrase::MarketSilent, content.width(Fill)))
         }
     }
 }
@@ -205,12 +213,11 @@ fn offer<'a>(app: &'a App, offer: &'a Offer) -> Element<'a, Message> {
         .height(62.0)
         .width(Fill)
         .on_press(act(Action::Unfold(offer.id.clone())));
-    if !is_open {
-        return head.into();
-    }
-    let more = more(app, offer, here);
-    let more = container(more).padding(ui.pad(0.0, 0.0, 22.0, BEHIND));
-    Column::new().push(head).push(more).into()
+    let more = is_open.then(|| {
+        let padding = ui.pad(0.0, 0.0, 22.0, BEHIND);
+        container(more(app, offer, here)).padding(padding)
+    });
+    named(&offer.id, Column::new().push(head).push(Fold::new(more)))
 }
 
 /// Everything that the list says about a plugin.

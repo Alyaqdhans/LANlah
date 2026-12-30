@@ -3,8 +3,12 @@
 //! Whatever lies below gives way step by step, and one sees where it comes from and where it
 //! has gone. The application only says whether it is there: once it is not, its last picture is
 //! folded up. If it becomes higher or lower while it is there, that does not jump either.
+//!
+//! A single one has to stay where it is while there is nothing in it. Among many things that come
+//! and go, a [`Pile`](super::pile::Pile) takes care of that.
 
 use std::cell::RefCell;
+use std::hash::Hash;
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -12,12 +16,15 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::Element;
+use super::list::{Key, key_of};
 use super::motion::{Pace, Spring, UNROLL};
 use crate::render::{Afterimage, Renderer};
 
 /// Something that is there or not.
 pub(crate) struct Fold<'a, Message> {
     content: Option<Element<'a, Message>>,
+    name: Option<Key>,
+    hangs: bool,
 }
 
 impl<'a, Message> Fold<'a, Message> {
@@ -25,15 +32,87 @@ impl<'a, Message> Fold<'a, Message> {
     pub(crate) fn new(content: Option<impl Into<Element<'a, Message>>>) -> Self {
         Self {
             content: content.map(Into::into),
+            name: None,
+            hangs: false,
         }
+    }
+
+    /// What is left of something that is gone.
+    pub(super) const fn empty() -> Self {
+        Self {
+            content: None,
+            name: None,
+            hangs: false,
+        }
+    }
+
+    /// It hangs from above and is rolled up, instead of being covered from below. It also has to
+    /// get along with the room there is.
+    pub(crate) const fn hanging(mut self) -> Self {
+        self.hangs = true;
+        self
+    }
+}
+
+/// Something that a [`Pile`](super::pile::Pile) finds again among everything else by its name.
+pub(crate) fn named<'a, Message: 'a>(
+    name: impl Hash,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let fold = Fold {
+        content: Some(content.into()),
+        name: Some(key_of(name)),
+        hangs: false,
+    };
+    fold.into()
+}
+
+pub(super) fn is_fold(tree: &Tree) -> bool {
+    tree.tag == tree::Tag::of::<State>()
+}
+
+/// Whether something can fold by itself.
+pub(super) fn can_fold<Message>(element: &Element<'_, Message>) -> bool {
+    element.as_widget().tag() == tree::Tag::of::<State>()
+}
+
+/// What something is called, if it is a fold with a name.
+pub(super) fn name_of<Message>(element: &Element<'_, Message>) -> Option<Key> {
+    let state = can_fold(element).then(|| element.as_widget().state());
+    state.and_then(|state| state.downcast_ref::<State>().name)
+}
+
+/// Something has come to others that were there already, so it unfolds.
+pub(super) fn arrive(tree: &mut Tree) {
+    let state = tree.state.downcast_mut::<State>();
+    (state.is_known, state.is_told) = (true, true);
+}
+
+/// Whether there is still something to see of it.
+pub(super) fn is_seen(tree: &Tree) -> bool {
+    tree.state.downcast_ref::<State>().height.value() >= 1.0
+}
+
+/// How much of it can be seen, from nothing to 1.
+pub(super) fn share(tree: &Tree) -> f32 {
+    let state = tree.state.downcast_ref::<State>();
+    if state.size.height > 0.0 {
+        (state.height.value() / state.size.height).clamp(0.0, 1.0)
+    } else {
+        0.0
     }
 }
 
 struct State {
+    name: Option<Key>,
     /// How much of it can be seen, from its upper end.
     height: Spring,
     /// The size of all of it, the last time it was there.
     size: Size,
+    /// How wide it could be then.
+    room: Option<f32>,
+    /// Whether the application has said something new about it since then.
+    is_told: bool,
     /// Whether it has ever been laid out.
     is_known: bool,
     pace: Pace,
@@ -42,13 +121,38 @@ struct State {
 }
 
 impl State {
+    fn new(name: Option<Key>) -> Self {
+        Self {
+            name,
+            height: Spring::at(0.0, UNROLL),
+            size: Size::ZERO,
+            room: None,
+            is_told: false,
+            is_known: false,
+            pace: Pace::default(),
+            seen: RefCell::default(),
+        }
+    }
+
+    /// In another width, everything has another height. That is nothing to look at.
+    fn fit(&mut self, room: f32) {
+        let before = self.room.replace(room);
+        if before.is_some_and(|before| (before - room).abs() > 0.5) {
+            self.is_known = false;
+        }
+    }
+
     /// How high it is after a change from `self.size` to `size`, or without anything in it.
     fn aim(&mut self, size: Option<Size>) -> Size {
         let height = size.map_or(0.0, |size| size.height);
-        if self.is_known {
+        let is_told = std::mem::take(&mut self.is_told);
+        if self.is_known && (is_told || self.height.is_moving()) {
             if !self.height.aims_at(height) {
                 self.height.aim(height);
             }
+        } else if self.is_known {
+            // Something in it unfolds, and that is movement enough.
+            self.height.jump(height);
         } else {
             // Whatever comes into sight is the way it is.
             self.is_known = true;
@@ -74,13 +178,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State {
-            height: Spring::at(0.0, UNROLL),
-            size: Size::ZERO,
-            is_known: false,
-            pace: Pace::default(),
-            seen: RefCell::default(),
-        })
+        tree::State::new(State::new(self.name))
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -88,21 +186,35 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
     }
 
     fn diff(&self, tree: &mut Tree) {
+        tree.state.downcast_mut::<State>().is_told = true;
         tree.diff_children(self.content.as_slice());
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Shrink, Length::Shrink)
+        let width = self.content.as_ref();
+        let width = width.map(|content| content.as_widget().size().width);
+        Size::new(width.unwrap_or(Length::Shrink), Length::Shrink)
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+        let room = limits.max().width;
         let content = self.content.as_mut().zip(tree.children.first_mut());
+        let height = if self.hangs {
+            limits.max().height
+        } else {
+            f32::INFINITY
+        };
         let node = content.map(|(content, tree)| {
-            let limits = Limits::new(Size::ZERO, Size::new(limits.max().width, f32::INFINITY));
+            let limits = Limits::new(Size::ZERO, Size::new(room, height));
             content.as_widget_mut().layout(tree, renderer, &limits)
         });
         let state = tree.state.downcast_mut::<State>();
+        state.fit(room);
         let size = state.aim(node.as_ref().map(Node::size));
+        let node = node.map(|node| {
+            let up = size.height - node.size().height;
+            node.move_to(Point::new(0.0, if self.hangs { up } else { 0.0 }))
+        });
         Node::with_children(size, node.into_iter().collect())
     }
 
@@ -202,7 +314,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
             if let Some((place, image)) = &*state.seen.borrow()
                 && let Some(clip) = clip
             {
-                let shift = bounds.position() - *place;
+                let up = if self.hangs {
+                    bounds.height - state.size.height
+                } else {
+                    0.0
+                };
+                let shift = bounds.position() - *place + Vector::new(0.0, up);
                 renderer.with_layer(clip, |renderer| {
                     renderer.with_translation(shift, |renderer| {
                         renderer.recall(image, &(clip - shift));
@@ -220,7 +337,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
             let image = renderer.remember(|renderer| {
                 content.draw(tree, renderer, theme, style, layout, cursor, viewport);
             });
-            state.seen.replace(Some((bounds.position(), image)));
+            state.seen.replace(Some((layout.position(), image)));
         };
         if state.is_whole() {
             draw(renderer, viewport);
@@ -254,31 +371,64 @@ impl<'a, Message: 'a> From<Fold<'a, Message>> for Element<'a, Message> {
 mod tests {
     use super::*;
 
-    fn state() -> State {
-        State {
-            height: Spring::at(0.0, UNROLL),
-            size: Size::ZERO,
-            is_known: false,
-            pace: Pace::default(),
-            seen: RefCell::default(),
-        }
-    }
-
     #[test]
     fn what_was_there_before_does_not_move() {
-        let mut state = state();
+        let mut state = State::new(None);
         assert_eq!(state.aim(None), Size::ZERO);
-        let mut state = self::state();
+        let mut state = State::new(None);
         let size = Size::new(200.0, 80.0);
         assert_eq!(state.aim(Some(size)), size);
         assert!(state.is_whole());
     }
 
     #[test]
+    fn whoever_comes_to_others_unfolds() {
+        let row = named::<()>("row", iced::widget::Space::new());
+        let mut tree = Tree::new(&row);
+        arrive(&mut tree);
+        let state = tree.state.downcast_mut::<State>();
+        state.fit(400.0);
+        let size = Size::new(200.0, 80.0);
+        assert_eq!(state.aim(Some(size)), Size::new(200.0, 0.0));
+        assert!(!state.is_whole());
+    }
+
+    #[test]
+    fn a_narrower_window_is_nothing_to_look_at() {
+        let mut state = State::new(None);
+        state.fit(400.0);
+        state.aim(Some(Size::new(200.0, 80.0)));
+        // The same width again, but more text.
+        state.fit(400.0);
+        state.is_told = true;
+        assert_eq!(
+            state.aim(Some(Size::new(200.0, 100.0))),
+            Size::new(200.0, 80.0)
+        );
+        // And now there is less room for it.
+        state.fit(300.0);
+        let size = Size::new(150.0, 120.0);
+        assert_eq!(state.aim(Some(size)), size);
+        assert!(state.is_whole());
+    }
+
+    #[test]
+    fn what_unfolds_in_it_is_followed() {
+        let mut state = State::new(None);
+        state.aim(Some(Size::new(200.0, 80.0)));
+        for height in [84.0, 97.0, 110.0] {
+            let size = Size::new(200.0, height);
+            assert_eq!(state.aim(Some(size)), size);
+        }
+        assert!(state.is_whole());
+    }
+
+    #[test]
     fn it_unfolds_and_folds_up_again() {
-        let mut state = state();
+        let mut state = State::new(None);
         state.aim(None);
         let size = Size::new(200.0, 80.0);
+        state.is_told = true;
         assert_eq!(state.aim(Some(size)), Size::new(200.0, 0.0));
         let mut before = 0.0;
         for _ in 0..60 {
@@ -289,6 +439,7 @@ mod tests {
         }
         assert!(state.is_whole() && (before - 80.0).abs() < 0.01);
         // While it folds up, it is as wide as it was.
+        state.is_told = true;
         let shown = state.aim(None);
         assert_eq!(shown, size);
         state.height.step(0.05);

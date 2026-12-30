@@ -29,12 +29,14 @@ use crate::ui::controls::{Side, button, icon_button, lined, segmented, tip, word
 use crate::ui::field::{Draft, Enter};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::flow::Flow;
+use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{Key, List};
 use crate::ui::logo::Logo;
+use crate::ui::pile::Pile;
 use crate::ui::sample::Sample;
 use crate::ui::switchboard::{Contact, EDGE, FOOT, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
@@ -158,14 +160,14 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         Page::Plugins => plugins::page(app),
         Page::About => about(app),
     };
-    let sections = Column::with_children(sections).max_width(720.0);
+    let sections = Pile::new().extend(sections).max_width(720.0);
     let content = container(sections)
         .width(Fill)
         .align_x(ui.start())
         .padding(ui.pad(30.0, EDGE, 80.0, INDENT));
     let list = List::page(ui, form.page as Key, content);
     // It comes from where its name stands in the list next to it.
-    let list = Turn::new(list, form.page as usize);
+    let list = Turn::new(ui, list, form.page as usize, form.page as usize);
 
     let next = match form.page {
         Page::Profile => {
@@ -215,9 +217,8 @@ pub(super) fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Eleme
     if let Some(hint) = hint {
         content = content.push(ui.hint(hint));
     }
-    container(content)
-        .padding(iced::Padding::ZERO.top(30.0).bottom(8.0))
-        .into()
+    let content = container(content).padding(iced::Padding::ZERO.top(30.0).bottom(8.0));
+    named(title, content)
 }
 
 /// What a setting is called and does.
@@ -247,7 +248,8 @@ pub(super) fn setting<'a>(
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
-    beside(app, ui.say(title), hint.map(|hint| ui.say(hint)), control)
+    let hint = hint.map(|hint| ui.say(hint));
+    named(title, beside(app, ui.say(title), hint, control))
 }
 
 /// The same for texts that are not among ours.
@@ -292,7 +294,7 @@ pub(super) fn choice<'a>(
         .push(many(ui, choices))
         .spacing(2.0)
         .align_x(ui.start());
-    spaced(content)
+    named(title, spaced(content))
 }
 
 /// Choices on as many lines as they need.
@@ -332,7 +334,7 @@ pub(super) fn toggle<'a>(
 ) -> Element<'a, Message> {
     let texts = texts(ui, ui.say(title), hint.map(|hint| ui.say(hint)));
     let bead = Toggle::new(ui, on, change(changed(!on)));
-    spaced(ui.row([texts, bead.into()]).spacing(24.0))
+    named(title, bead.beside(texts))
 }
 
 /// A text field with its name above it.
@@ -562,7 +564,8 @@ fn wires(app: &App) -> Element<'_, Message> {
     });
     let pieces = ui.row(pieces).spacing(10.0);
     let name = wire_name(app, chosen);
-    beside(app, ui.say(Phrase::WireColor), Some(&name), pieces)
+    let title = Phrase::WireColor;
+    named(title, beside(app, ui.say(title), Some(&name), pieces))
 }
 
 /// Fonts that plugins offer, or ours. Without any, there is nothing to choose.
@@ -690,7 +693,7 @@ fn graphics(app: &App) -> Sections<'_> {
         false,
         change(Change::Adapter(None)),
     );
-    let mut choices = Column::new().push(automatic);
+    let mut choices = Pile::new().push(automatic);
     match &app.adapters {
         None => {
             let text = Line::new(ui.say(Phrase::AdaptersLoading)).color(ui.colors.muted);
@@ -785,7 +788,7 @@ fn adapter<'a>(
     };
     let texts = Column::new()
         .push(
-            Line::new(name)
+            Line::new(name.as_str())
                 .size(size::LOUD)
                 .font(NAME)
                 .color(name_color)
@@ -807,12 +810,12 @@ fn adapter<'a>(
         texts.into(),
         icons::CHECK.view(21.0, mark).into(),
     ]);
-    Tile::new(row.spacing(16.0), Look::row(colors))
+    let tile = Tile::new(row.spacing(16.0), Look::row(colors))
         .height(62.0)
         .padding(ui.pad(0.0, 14.0, 0.0, 0.0))
         .width(Fill)
-        .on_press(message)
-        .into()
+        .on_press(message);
+    named(name, tile)
 }
 
 fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
@@ -854,17 +857,16 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
     sections.extend(settings.manual.iter().map(|address| {
         let forget = change(Change::ForgetAddress(address.clone()));
         let remove = icon_button(ui, icons::TRASH_2, 32.0).on_press(forget);
-        ui.row([
+        let row = ui.row([
             Line::new(i18n::isolate(address))
                 .font(MEDIUM)
                 .fill(ui.start())
                 .into(),
             tip(ui, remove, ui.say(Phrase::Remove), Side::Top),
-        ])
-        .height(44.0)
-        .into()
+        ]);
+        named(address, row.height(44.0))
     }));
-    sections.push(entry.into());
+    sections.push(named(Phrase::Add, entry));
 
     sections.push(heading(ui, Phrase::Speed, None));
     let limits = lanlah_engine::settings::Network::UPLOADS.map(|megabits| {
@@ -946,14 +948,12 @@ fn others(app: &App) -> Sections<'_> {
         let decide = act(bridges::Action::Decide(between, !allows));
         let remove = icon_button(ui, icons::TRASH_2, 32.0);
         let remove = remove.on_press(act(bridges::Action::Forget(between)));
-        ui.row([
-            names.font(MEDIUM).fill(ui.start()).into(),
-            Toggle::new(ui, allows, decide).into(),
+        let names = names.font(MEDIUM).fill(ui.start());
+        let row = ui.row([
+            Toggle::new(ui, allows, decide).beside(names).into(),
             tip(ui, remove, ui.say(Phrase::Remove), Side::Top),
-        ])
-        .spacing(18.0)
-        .height(44.0)
-        .into()
+        ]);
+        named(between, row.spacing(18.0).height(44.0))
     }));
     sections
 }
@@ -1009,9 +1009,9 @@ fn attached<'a>(app: &App, network: &Network) -> Element<'a, Message> {
             .center_x(30.0)
             .into(),
         texts.into(),
-        Toggle::new(ui, is_used, flip).into(),
     ]);
-    spaced(row.spacing(16.0))
+    let toggle = Toggle::new(ui, is_used, flip).beside(row.spacing(16.0));
+    named(&network.name, toggle)
 }
 
 fn ports(app: &App) -> Element<'_, Message> {
@@ -1057,7 +1057,7 @@ fn about(app: &App) -> Sections<'_> {
     let row = |title: Phrase, value: String, message| {
         let open = word(ui, ui.say(Phrase::OpenFolder), Some(message));
         let texts = texts(ui, ui.say(title), Some(&i18n::isolate(&value)));
-        spaced(ui.row([texts, open.into()]).spacing(24.0))
+        named(title, spaced(ui.row([texts, open.into()]).spacing(24.0)))
     };
     let source = Message::OpenLink(REPOSITORY.to_owned());
     let licenses = licenses().map(|file| {
@@ -1105,7 +1105,8 @@ fn versions(app: &App) -> Sections<'_> {
         (texts, word(ui, ui.say(Phrase::CheckNow), check))
     };
     let row = ui.row([texts, see.into(), next.into()]).spacing(24.0);
-    let mut sections = vec![heading(ui, Phrase::NewVersions, None), spaced(row)];
+    let row = named(Phrase::CheckNow, spaced(row));
+    let mut sections = vec![heading(ui, Phrase::NewVersions, None), row];
     sections.extend([
         toggle(
             ui,
@@ -1136,11 +1137,11 @@ pub(super) fn load(app: &App) -> Option<String> {
 /// What LANlah takes from this computer at the moment.
 fn moment(app: &App) -> Sections<'_> {
     let ui = &app.ui;
-    let row = |title: Phrase, value: String| {
-        let title = Line::new(ui.say(title)).fill(ui.start());
+    let row = |phrase: Phrase, value: String| {
+        let title = Line::new(ui.say(phrase)).fill(ui.start());
         let value = Line::new(value).color(ui.colors.muted);
         let row = ui.row([title.into(), value.into()]).spacing(24.0);
-        Element::from(row.height(32.0))
+        named(phrase, row.height(32.0))
     };
     let unknown = || "…".to_owned();
     let share = app.load.share().map(|share| f64::from(share) * 100.0);

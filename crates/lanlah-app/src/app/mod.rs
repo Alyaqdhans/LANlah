@@ -2359,6 +2359,20 @@ impl App {
         chats
     }
 
+    /// How many conversations stand above one in the list. Groups come before people.
+    pub(crate) fn place_in_list(&self, chat: &Chat) -> usize {
+        let place = |chat: &Chat| {
+            let is_direct = matches!(chat.info.kind, Kind::Direct(_));
+            (
+                is_direct,
+                std::cmp::Reverse((chat.info.latest, chat.info.id)),
+            )
+        };
+        let own = place(chat);
+        let others = self.chats.values();
+        others.filter(|other| place(other) < own).count()
+    }
+
     /// Everybody who is around and not blocked, by name.
     pub(crate) fn nearby(&self) -> Vec<&Person> {
         let around =

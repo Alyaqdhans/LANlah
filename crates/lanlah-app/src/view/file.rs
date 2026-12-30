@@ -23,11 +23,12 @@ use crate::app::{App, Menu, Message, inside};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
-use crate::ui::fold::Fold;
+use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::pair::Pair;
+use crate::ui::pile::Pile;
 use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::track::{Footing, Track};
@@ -595,28 +596,34 @@ pub(super) fn drafts<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Mes
     if chat.files.is_empty() && chat.outgoing.is_empty() {
         return None;
     }
-    let mut content = Column::new().width(Fill).align_x(ui.start());
+    let mut content = Pile::new().width(Fill).align_x(ui.start());
     for message in &chat.outgoing {
         let waits = Line::new(ui.say(Phrase::WaitsForFiles))
             .size(size::SMALL)
             .color(ui.colors.muted);
         let files = message.files.iter();
         let files = files.map(|file| draft(app, chat, file)).collect();
-        content = content
+        let waits = container(waits.fill(ui.start())).padding(iced::Padding::ZERO.top(4.0));
+        let message_with_files = Column::new()
             .push(Flow::new(ui, files, Size::new(26.0, 12.0)))
-            .push(container(waits.fill(ui.start())).padding(iced::Padding::ZERO.top(4.0)))
-            .push(Space::new().height(12.0));
+            .push(waits)
+            .push(Space::new().height(12.0))
+            .align_x(ui.start());
+        content = content.push(named(message.number, message_with_files));
     }
     if !chat.files.is_empty() {
         let files = chat.files.iter();
         let files = files.map(|file| draft(app, chat, file)).collect();
-        content = content.push(Flow::new(ui, files, Size::new(26.0, 12.0)));
+        let files = Flow::new(ui, files, Size::new(26.0, 12.0));
+        content = content.push(named("files", files));
         if let Some(text) = reach(app, chat) {
             let text = ui.paragraph(text, size::SMALL, ui.colors.muted);
-            content = content.push(container(text).padding(iced::Padding::ZERO.top(6.0)));
+            let text = container(text).padding(iced::Padding::ZERO.top(6.0));
+            content = content.push(named("reach", text));
         }
     }
-    Some(content.padding(ui.pad(14.0, 16.0, 0.0, 0.0)).into())
+    let content = container(content).padding(ui.pad(14.0, 16.0, 0.0, 0.0));
+    Some(content.into())
 }
 
 /// Who is going to get something that is only sent once.
@@ -686,7 +693,8 @@ fn draft<'a>(app: &'a App, chat: &Chat, file: &'a Attached) -> Element<'a, Messa
     let rest = ui.row([about.into(), take_back]).spacing(6.0);
     let row = Pair::new(ui, name, rest, 10.0);
     let row = container(row).max_width(DRAFT);
-    Track::new(ui, row, footing, false).within(DRAFT).into()
+    let track = Track::new(ui, row, footing, false).within(DRAFT);
+    named(file.number, track)
 }
 
 /// Says that whatever is held above the window can be let go. It stands where it would go.
