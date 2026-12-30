@@ -116,6 +116,7 @@ LANlah takes the short way, from your computer to theirs.
 - Everyone gets as much quality as their connection can take, so one slow viewer doesn't ruin it for the others.
 - **Ten people can watch over a home connection.** If your upload isn't enough for all of them, the viewers pass the stream on to each other, and you only send it about once.
 - **Fast or steady.** While people are talking, you see everything right away. If nobody is and the connection is bad, the stream runs up to two seconds behind and stops stuttering.
+- **Your game keeps its frames.** The graphics card encodes and plays streams on Windows, macOS and Linux, and leaves the processor to the game.
 - Watch several streams side by side, in full screen, or in a window of their own that stays on top of your game.
 - While your window is hidden, only the sound is sent. The picture is back as soon as you look.
 
@@ -133,6 +134,7 @@ LANlah takes the short way, from your computer to theirs.
 - **Roles and permissions.** Decide who can write, talk, share a screen, add people or delete messages. There are 22 permissions, for a whole role or a single person, for good or just for an hour.
 - **Classes.** The teacher talks and shares, everyone else listens and watches. Students raise a hand, and one click lets them speak or share.
 - **Votes.** A group can also be run by its members. Removing someone, or changing how long messages are kept, then takes a majority.
+- **Slow mode.** Choose how long everyone has to wait between two messages, from 5 seconds to an hour.
 - There's no server that enforces any of this. Every decision is signed, and every computer applies the same rules.
 
 ### Send files
@@ -178,11 +180,12 @@ LANlah takes the short way, from your computer to theirs.
 - Open it, and everyone else who has it open shows up within seconds. No addresses, no invitations.
 - It works on all networks your computer is connected to, at the same time.
 - Once you know one person, you get to know everyone they know, even on networks where computers can't discover each other.
+- **Friends in different networks can talk through you.** One is on Radmin VPN, another on NetBird, and you're in both? LANlah asks if it should connect them through your computer. You can't hear or read what they send.
 
 ### Make it yours
 
 - English and Arabic, with a fully mirrored window and text that mixes both.
-- Light and dark, four kinds of paper, six colours for the line, and any size from 75 to 175 %. Title bars, menus and icons follow along.
+- Light and dark, five backgrounds from verdigris to pure black, six colours for the line, and any size from 75 to 175 %. Title bars, menus and icons follow along.
 - Everything can be done with the keyboard.
 - **Choose the graphics card from a list, as in a game.** On a laptop, the integrated one saves battery.
 
@@ -193,7 +196,7 @@ LANlah takes the short way, from your computer to theirs.
 - One program, with no browser inside, no background service and no tracking.
 - It never contacts anyone on the internet, unless you let it look for updates or for plugins.
 
-Next up: [video encoding on Linux graphics cards, and trying LANlah between real homes](https://github.com/Alyaqdhans/LANlah/milestone/12).
+With 1.0.0, everything that was planned is in LANlah. What comes after it are fixes and [your ideas](https://github.com/Alyaqdhans/LANlah/discussions).
 
 ## What it looks like
 
@@ -582,12 +585,12 @@ No voice lost anything you could hear. You can repeat this on any Linux computer
 
 | Situation | The distance alone | LANlah | Usual congestion control |
 |---|---|---|---|
-| 10 Mbit/s up, with a video and a file | 20 ms | 28 ms | 272 ms |
-| 5 people, 2 videos, 3 files | 16 ms | 23 ms | up to 286 ms |
+| 10 Mbit/s up, with a video and a file | 20 ms | 29 ms | 272 ms |
+| 5 people, 2 videos, 3 files | 16 ms | 26 ms | up to 286 ms |
 | 4 people passing a file around | 16 ms | 26 ms | 221 ms |
-| 3 viewers who want more than the line can carry | 20 ms | 34 ms | 106 ms |
+| 3 viewers who want more than the line can carry | 20 ms | 36 ms | 106 ms |
 
-Files pay very little for this. In the third situation they arrive at 67 Mbit/s in total, compared with 75 with the usual congestion control.
+Files pay very little for this. In the third situation they arrive at 68 Mbit/s in total, compared with 75 with the usual congestion control.
 
 **Voice on a weak connection.** What you get, and what your connection has to carry for it:
 
@@ -789,8 +792,8 @@ Before a version is released, every package is built, installed, started and rem
 | [0.7.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.0) | More viewers by passing streams on, a tenth of the data for quiet scenes, steady streams on weak connections, single files from a folder, the website, a clean uninstall, an instant start | Released |
 | [0.7.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.1) | Motion: the line draws the window, colours fade into each other, and nothing covers what you're reading | Released |
 | [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | Plugins and a place to share them, roles and permissions, classes, `lanlah` on the command line | Released |
-| [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | NetBird without typing an address, what's new in every version, a setup wizard for the MSI package, plainer words everywhere | **Latest release** |
-| [1.0.0](https://github.com/Alyaqdhans/LANlah/milestone/13) | Every screen polished, slow mode, video encoding on Linux graphics cards, and connecting people through someone who's in both networks | Planned |
+| [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | NetBird without typing an address, what's new in every version, a setup wizard for the MSI package, plainer words everywhere | Released |
+| [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | Friends in different networks connected through you, slow mode, graphics cards on Linux, steady streams over Wi-Fi and VPNs, and every screen polished | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 
@@ -799,14 +802,14 @@ Before a version is released, every package is built, installed, started and rem
 <details>
 <summary><b>Does it work over the internet?</b></summary>
 
-Yes, through a virtual network like Radmin VPN, Tailscale or ZeroTier. On its own, LANlah can't get through the routers of two homes, because that would take a server in between.
+Yes, through a virtual network like Radmin VPN, Tailscale or ZeroTier. If your friends use different ones, someone who's in both can connect them. On its own, LANlah can't get through the routers of two homes, because that would take a server in between.
 
 </details>
 
 <details>
 <summary><b>How many people can talk, and how many can watch?</b></summary>
 
-Everyone sends directly to everyone else, so the limit is each person's upload speed. A voice takes about 90 kbit/s per listener, or less on weak connections, so 5 Mbit/s are enough for dozens of people. A screen takes 2 to 12 Mbit/s per viewer. On a local network that hardly matters. A home connection is enough for two or three viewers, and when there are more, they pass the stream on to each other. With 10 people who can each send 20 Mbit/s, everyone gets 11 Mbit/s instead of 1.6. With 20 people it's 10 instead of 0.8.
+Everyone sends directly to everyone else, so the limit is each person's upload speed. A voice takes about 90 kbit/s per listener, or less on weak connections, so 5 Mbit/s are enough for dozens of people. A screen takes 2 to 12 Mbit/s per viewer. On a local network that hardly matters. A home connection is enough for two or three viewers, and when there are more, they pass the stream on to each other. With 10 people who can each send 20 Mbit/s, everyone gets 12 Mbit/s instead of 2.3. With 20 people it's 9.5 instead of 0.8.
 
 </details>
 
@@ -855,7 +858,7 @@ No, and none is planned. LANlah is a desktop program.
 <details>
 <summary><b>Do we all need the same version?</b></summary>
 
-No, you can mix them. An older version skips what it doesn't know: with 0.2 you can talk and chat but don't see shared screens, with 0.3 you don't see votes, with 0.4 you don't see files, and before 0.8 you don't see roles, although everyone else's LANlah still respects them.
+No, you can mix them. An older version skips what it doesn't know: with 0.2 you can talk and chat but don't see shared screens, with 0.3 you don't see votes, with 0.4 you don't see files, and before 0.8 you don't see roles, although everyone else's LANlah still respects them. To be connected through someone else, all three need 1.0 or newer.
 
 </details>
 

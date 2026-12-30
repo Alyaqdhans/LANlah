@@ -155,7 +155,7 @@ const en: Texts = {
             hint: 'Windows, macOS, Linux',
             headline: 'Open it, and your friends are there.',
             text: [
-                'Enter your name, and you’re done. There is nothing to sign up for. Friends who live somewhere else can join through Radmin VPN, Tailscale, ZeroTier or any other virtual network.',
+                'Enter your name, and you’re done. There is nothing to sign up for. Friends who live somewhere else can join through Radmin VPN, Tailscale, ZeroTier or any other virtual network. And if two of them use different ones, LANlah connects them through someone who’s in both.',
             ],
         },
         questions: { name: 'Questions', hint: 'and short answers', headline: 'Good questions.', text: [] },
@@ -355,7 +355,7 @@ const ar: Texts = {
             hint: '‏Windows وmacOS وLinux',
             headline: 'افتحه، وستجد أصدقاءك هناك.',
             text: [
-                'اكتب اسمك وابدأ. لا يوجد أي تسجيل. وأصدقاؤك الذين يسكنون بعيدًا ينضمون إليك عبر Radmin VPN أو Tailscale أو ZeroTier أو أي شبكة افتراضية أخرى.',
+                'اكتب اسمك وابدأ. لا يوجد أي تسجيل. وأصدقاؤك الذين يسكنون بعيدًا ينضمون إليك عبر Radmin VPN أو Tailscale أو ZeroTier أو أي شبكة افتراضية أخرى. وإن استخدم اثنان منهم شبكتين مختلفتين وصلهما LANlah عبر من هو في الشبكتين.',
             ],
         },
         questions: { name: 'أسئلة شائعة', hint: 'وإجابات قصيرة', headline: 'أسئلة في محلّها.', text: [] },
