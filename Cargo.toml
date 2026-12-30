@@ -88,6 +88,7 @@ zune-core = "0.5"
 zune-jpegxl = "0.5.5"
 
 # Video
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 libaom-sys = { version = "0.18.1", default-features = false, features = ["av1_encoder"] }

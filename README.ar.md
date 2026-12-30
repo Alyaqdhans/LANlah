@@ -557,7 +557,7 @@ flowchart LR
 |---|---|---|---|
 | **اختيار ما تشاركه** | قائمة مع معاينة | نافذة النظام | نافذة سطح المكتب على Wayland، وقائمة على X11 |
 | **الالتقاط** | ‏Desktop Duplication وWindows Graphics Capture | ScreenCaptureKit | ‏PipeWire على Wayland، وذاكرة مشتركة على X11 |
-| **ترميز الحركة** | Media Foundation | VideoToolbox | المعالج، [في الوقت الحالي](https://github.com/Alyaqdhans/LANlah/issues/45) |
+| **ترميز الحركة** | Media Foundation | VideoToolbox | ‏Vulkan Video، أو المعالج إن لم يدعمه برنامج التشغيل |
 | **صوت الشاشة** | ‏WASAPI، من البرامج التي تشاركها فقط | ScreenCaptureKit | ‏PipeWire أو PulseAudio |
 | **الميكروفون والسماعات** | WASAPI | Core Audio | ‏PipeWire أو PulseAudio أو ALSA |
 | **رسم النافذة** | ‏Direct3D 12 وVulkan وOpenGL | Metal | ‏Vulkan وOpenGL |

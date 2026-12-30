@@ -46,7 +46,6 @@ pub(crate) enum Content {
 
 /// The finest step between two values that the encoders of graphics adapters may use, from 0 to
 /// 51. What is finer costs a lot in calm scenes, and nobody sees it.
-#[cfg(any(windows, target_os = "macos", test))]
 pub(crate) const FINEST: u32 = 20;
 
 /// How an encoder should work.
@@ -211,7 +210,7 @@ pub(crate) fn decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
 }
 
 /// Whether LANlah knows how to encode with a graphics adapter on this system.
-pub(crate) const HAS_ADAPTERS: bool = cfg!(any(windows, target_os = "macos"));
+pub(crate) const HAS_ADAPTERS: bool = cfg!(any(windows, target_os = "linux", target_os = "macos"));
 
 /// Whether the graphics adapter should do this instead of the processor.
 pub(crate) const fn needs_help(recipe: Recipe, formats: Formats) -> bool {
@@ -242,6 +241,8 @@ pub(crate) fn encoder(
 
 #[cfg(target_os = "macos")]
 use crate::macos as system;
+#[cfg(target_os = "linux")]
+use crate::vulkan as system;
 #[cfg(windows)]
 use crate::windows as system;
 
@@ -250,7 +251,7 @@ fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Ok(Box::new(system::Decoder::new(format)?))
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[expect(clippy::unnecessary_wraps, reason = "other systems have no encoder")]
 fn system_encoder(
     recipe: Recipe,
@@ -266,7 +267,7 @@ fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Err(VideoError::Unsupported(format!("no {}", format.name())))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn system_encoder(
     _recipe: Recipe,
     _formats: Formats,

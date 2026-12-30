@@ -144,10 +144,12 @@ Every system has its own way of doing this:
 |---|---|---|---|
 | Choosing | A list with previews | The system's own window, since macOS 14 | The dialog of the desktop on Wayland, a list on X11 |
 | Capturing | Desktop Duplication for screens, Windows Graphics Capture for windows | ScreenCaptureKit | PipeWire on Wayland, memory shared with the server on X11 |
-| Encoding games and films | Media Foundation, on the graphics card that has the frames if it can do it | VideoToolbox | The processor |
+| Encoding games and films | Media Foundation, on the graphics card that has the frames if it can do it | VideoToolbox | Vulkan Video, on every graphics card whose driver can do it, otherwise the processor |
 | Sound | WASAPI loopback, limited to certain processes | ScreenCaptureKit | The PulseAudio protocol, which PipeWire supports too |
 
 On Windows and macOS, a frame stays on the graphics card from the screen to the encoder. Some laptops have a second graphics card whose encoder refuses to work, even though a screen is connected to it. In that case the frames move to the other card, already scaled to the size they're shown in. That takes 3 to 5 ms, much less than the processor would need to encode them.
+
+On Linux, frames come through memory, and the processor only changes their colours. Everything after that happens on the graphics card, through Vulkan Video ([`vulkan`](../crates/lanlah-video/src/vulkan/mod.rs)), which is the same for NVIDIA, AMD and Intel. An RTX 2060 needs 6 ms for a frame with 720 lines in HEVC and 9 ms for one with 1080. The same code runs on Windows too, but only in the tests, because more people have such a graphics card there.
 
 **Two kinds of content.** Text and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics card does it, in the newest format that all viewers support: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) detects what's on screen and switches between the two. In the settings, you can choose to always use one of them.
 
@@ -182,7 +184,7 @@ At 33 dB, small text is barely readable, and from 45 dB you can't see a differen
 
 **Good enough is enough.** When little is happening, an encoder spends all the bits it's allowed to on getting closer and closer to the original, far beyond what anyone can see. So there's a limit to how fine it can go. A slowly moving landscape then takes a tenth of the bits, and typing takes a third, with no visible difference. The savings are there for more viewers, for files, and for weak connections. Scenes that need more than there is stay as they are.
 
-**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
+**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows and Linux, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
 
 - The coarser a frame already is, the more every further step saves. That's true for text, films and sandstorms, just to a different degree, which it learns from the results.
 - Anything that was too large is made up for within a quarter of a second.
@@ -228,7 +230,7 @@ When a frame has been missing for longer than it takes to send it again, the vie
 
 Only text that has moved in the meantime starts from scratch, because that's just as small then, and sharper. While nothing at all gets through to a viewer, nothing is encoded for them. So a laptop that goes to sleep while watching doesn't cost the others anything.
 
-Only the processor does this. Graphics cards still use keyframes: on Windows, few of their encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
+The processor does this, and so does the graphics card on Linux, because Vulkan lets LANlah choose which older frame the next one builds on ([`shelf.rs`](../crates/lanlah-video/src/vulkan/shelf.rs)). Elsewhere, graphics cards still use keyframes: on Windows, few of their encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
 
 **Sound** is only recorded while someone is listening to it. For a window, it's the sound of its program. For a screen, it's everything except LANlah, so nobody hears their own voice come back.
 

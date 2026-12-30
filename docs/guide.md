@@ -164,7 +164,7 @@ What's possible depends on the system:
 | Linux with Wayland | Whatever your desktop offers, with the sound of the whole computer | In a dialog of your desktop |
 | Linux with X11 | Screens and windows, with sound | In LANlah |
 
-On Linux, the processor does all the work, because LANlah can't use the graphics card for this yet. For games, choose a height of 720.
+On Linux, the graphics card takes care of games and films if its driver can encode with Vulkan Video, as current ones from NVIDIA, AMD and Intel do. Otherwise the processor does everything. For games, choose a height of 720 then.
 
 ## Writing messages
 
@@ -508,7 +508,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what's removed from your voice, and how much of the network it uses. New devices are used right away, and if you unplug one, the default takes over.
 
-**Screen sharing.** The best quality you send, how much of the network each viewer can use, whether viewers should see it right away or as clearly as possible, and whether they see your mouse pointer and hear the sound. On Windows and macOS, you can also choose what encodes the picture: the processor makes smaller and sharper pictures, and the graphics card keeps the processor free for a game. And you can choose whether pictures you can't see are paused, and whether you pass on what you watch when [many people](#sharing-your-screen) do.
+**Screen sharing.** The best quality you send, how much of the network each viewer can use, whether viewers should see it right away or as clearly as possible, and whether they see your mouse pointer and hear the sound. You can also choose what encodes the picture: the processor makes smaller and sharper pictures, and the graphics card keeps the processor free for a game. And you can choose whether pictures you can't see are paused, and whether you pass on what you watch when [many people](#sharing-your-screen) do.
 
 **Shortcuts.** The ones that work in any program, and a list of all the others. [More above](#keyboard-shortcuts).
 

@@ -17,13 +17,16 @@ mod mood;
 mod pace;
 mod picture;
 mod purse;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod ration;
 mod scenery;
 mod studio;
 #[cfg(any(windows, target_os = "macos", test))]
 mod units;
 mod viewer;
+// On Windows, it is only there to be tested, because more people have such an adapter there.
+#[cfg(any(target_os = "linux", all(windows, test)))]
+mod vulkan;
 #[cfg(windows)]
 mod windows;
 

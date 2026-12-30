@@ -216,16 +216,7 @@ pub(super) fn page(app: &App) -> Sections<'_> {
         let is_chosen = show.sound_bitrate == kilobits;
         (kilobits.to_string(), is_chosen, message)
     });
-    // Elsewhere, only the processor does it.
-    let encoded_by = cfg!(any(windows, target_os = "macos")).then(|| {
-        setting(
-            app,
-            Phrase::ShowEncodedBy,
-            Some(Phrase::ShowEncodedByHint),
-            encoded_by(ui, show),
-        )
-    });
-    let mut sections = vec![
+    vec![
         heading(ui, Phrase::ShowFocus, Some(Phrase::ShowFocusHint)),
         ui.row([focus(ui, show), gap()]).into(),
         setting(
@@ -247,9 +238,12 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             Some(Phrase::ShowStyleHint),
             styles(ui, show.style, |style| change(Change::ShowStyle(style))),
         ),
-    ];
-    sections.extend(encoded_by);
-    sections.extend([
+        setting(
+            app,
+            Phrase::ShowEncodedBy,
+            Some(Phrase::ShowEncodedByHint),
+            encoded_by(ui, show),
+        ),
         toggle(
             ui,
             Phrase::ShowPointer,
@@ -284,6 +278,5 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             show.hand_on,
             Change::HandOn,
         ),
-    ]);
-    sections
+    ]
 }

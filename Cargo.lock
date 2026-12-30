@@ -2867,6 +2867,7 @@ dependencies = [
 name = "lanlah-video"
 version = "1.0.0"
 dependencies = [
+ "ash",
  "block2 0.6.2",
  "bytes",
  "dispatch2",
