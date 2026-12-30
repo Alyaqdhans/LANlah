@@ -1,4 +1,4 @@
-//! A graphics adapter that can encode, and the memory on it.
+//! A graphics adapter that can encode or decode, and the memory on it.
 
 use std::ffi::CStr;
 use std::ptr::NonNull;
@@ -7,11 +7,34 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use ash::{khr, vk};
 
 use super::profile;
+use super::work::PICTURES;
 use crate::codec::VideoError;
 use crate::format::{Format, Formats};
 
-/// Everything that is needed, whatever the format is.
-const NEEDED: [&CStr; 2] = [khr::video_queue::NAME, khr::video_encode_queue::NAME];
+/// What an adapter is used for. For each of them, it is opened on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Task {
+    Encode,
+    Decode,
+}
+
+impl Task {
+    /// Everything that is needed for it, whatever the format is.
+    const fn needs(self) -> [&'static CStr; 2] {
+        let queue = match self {
+            Self::Encode => khr::video_encode_queue::NAME,
+            Self::Decode => khr::video_decode_queue::NAME,
+        };
+        [khr::video_queue::NAME, queue]
+    }
+
+    const fn verb(self) -> &'static str {
+        match self {
+            Self::Encode => "encode",
+            Self::Decode => "decode",
+        }
+    }
+}
 
 impl From<vk::Result> for VideoError {
     fn from(error: vk::Result) -> Self {
@@ -82,8 +105,9 @@ impl Drop for Library {
     }
 }
 
-/// A graphics adapter that can encode.
+/// A graphics adapter that can encode or decode.
 pub(super) struct Gpu {
+    task: Task,
     /// Who has made it, and which one it is.
     id: (u32, u32),
     pub(super) name: Arc<str>,
@@ -94,9 +118,11 @@ pub(super) struct Gpu {
     pub(super) asks: khr::video_queue::InstanceFn,
     pub(super) device: ash::Device,
     pub(super) video: khr::video_queue::DeviceFn,
+    /// Only one of them may be used, depending on what it is there for.
     pub(super) encode: khr::video_encode_queue::DeviceFn,
-    /// One queue encodes. If it cannot copy, another one brings the pictures.
-    pub(super) encoder: Lane,
+    pub(super) decode: khr::video_decode_queue::DeviceFn,
+    /// One queue does the work. If it cannot copy, another one carries the pictures.
+    pub(super) worker: Lane,
     pub(super) carrier: Option<Lane>,
     _library: Arc<Library>,
 }
@@ -104,10 +130,24 @@ pub(super) struct Gpu {
 /// Adapters that are in use. To open one takes a while.
 static OPEN: Mutex<Vec<Weak<Gpu>>> = Mutex::new(Vec::new());
 
+#[cfg(test)]
+thread_local! {
+    /// Whether another queue has to copy, even if that is not necessary. The adapters of some
+    /// makers cannot do without, and nobody has all of them.
+    pub(super) static NEEDS_CARRIER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn needs_carrier() -> bool {
+    #[cfg(test)]
+    return NEEDS_CARRIER.get();
+    #[cfg(not(test))]
+    false
+}
+
 /// What a queue family can do.
 struct Family {
     flags: vk::QueueFlags,
-    encodes: vk::VideoCodecOperationFlagsKHR,
+    videos: vk::VideoCodecOperationFlagsKHR,
 }
 
 impl Family {
@@ -122,12 +162,17 @@ impl Gpu {
     /// Tries one adapter after the other until something works. Those that are in use come first,
     /// and then the ones that save power. Whoever plays needs all of the other one.
     pub(super) fn first<T>(
+        task: Task,
         mut run: impl FnMut(&Arc<Self>) -> Result<T, VideoError>,
     ) -> Result<T, VideoError> {
         let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
         open.retain(|gpu| gpu.strong_count() > 0);
         let known: Vec<_> = open.iter().filter_map(Weak::upgrade).collect();
-        let mut problem = VideoError::Unsupported("no adapter can encode".to_owned());
+        let needs_carrier = needs_carrier();
+        let is_fit =
+            |gpu: &Arc<Self>| gpu.task == task && (!needs_carrier || gpu.carrier.is_some());
+        let known: Vec<_> = known.into_iter().filter(is_fit).collect();
+        let mut problem = VideoError::Unsupported(format!("no adapter can {}", task.verb()));
         for gpu in &known {
             match run(gpu) {
                 Ok(result) => return Ok(result),
@@ -137,7 +182,7 @@ impl Gpu {
         let library = Arc::new(Library::open()?);
         for physical in library.adapters()? {
             // SAFETY: It was just returned.
-            let gpu = match unsafe { Self::open(&library, physical) } {
+            let gpu = match unsafe { Self::open(&library, physical, task) } {
                 Ok(Some(gpu)) => Arc::new(gpu),
                 Ok(None) => continue,
                 Err(error) => {
@@ -159,7 +204,7 @@ impl Gpu {
         Err(problem)
     }
 
-    /// Opens an adapter, if it can encode.
+    /// Opens an adapter, if it can do that.
     ///
     /// # Safety
     ///
@@ -167,6 +212,7 @@ impl Gpu {
     unsafe fn open(
         library: &Arc<Library>,
         physical: vk::PhysicalDevice,
+        task: Task,
     ) -> Result<Option<Self>, VideoError> {
         let Library { instance, entry } = &**library;
         // SAFETY: Plain calls about an adapter that exists.
@@ -180,32 +226,35 @@ impl Gpu {
                 let mut names = known.iter().map(|known| known.extension_name_as_c_str());
                 names.any(|known| known == Ok(name))
             };
-            if !NEEDED.iter().all(|name| has(name)) {
+            let needed = task.needs();
+            if !needed.iter().all(|name| has(name)) {
                 return Ok(None);
             }
             let families = families(instance, physical);
             let formats: Formats = [Format::Hevc, Format::H264]
                 .into_iter()
                 .filter(|format| {
-                    let can =
-                        |family: &Family| family.encodes.contains(profile::operation(*format));
-                    has(profile::extension(*format)) && families.iter().any(can)
+                    let operation = profile::operation(task, *format);
+                    let can = |family: &Family| family.videos.contains(operation);
+                    has(profile::extension(task, *format)) && families.iter().any(can)
                 })
                 .collect();
             let is_fit = |family: &Family| {
                 let mut formats = formats.iter();
-                formats.any(|format| family.encodes.contains(profile::operation(format)))
+                formats.any(|format| family.videos.contains(profile::operation(task, format)))
             };
-            let Some(encoder) = families.iter().position(is_fit) else {
+            let Some(worker) = families.iter().position(is_fit) else {
                 return Ok(None);
             };
-            let carrier = if families[encoder].copies() {
+            let carrier = if families[worker].copies() && !needs_carrier() {
                 None
             } else {
-                families.iter().position(Family::copies)
+                let mut others = families.iter().enumerate();
+                let other = others.find(|(place, family)| *place != worker && family.copies());
+                other.map(|(place, _)| place)
             };
             let first = [1.0_f32];
-            let queues: Vec<_> = [Some(encoder), carrier]
+            let queues: Vec<_> = [Some(worker), carrier]
                 .into_iter()
                 .flatten()
                 .map(|family| {
@@ -214,8 +263,10 @@ impl Gpu {
                         .queue_priorities(&first)
                 })
                 .collect();
-            let own = formats.iter().map(profile::extension);
-            let names: Vec<_> = NEEDED.into_iter().chain(own).map(CStr::as_ptr).collect();
+            let own = formats
+                .iter()
+                .map(|format| profile::extension(task, format));
+            let names: Vec<_> = needed.into_iter().chain(own).map(CStr::as_ptr).collect();
             let mut features = vk::PhysicalDeviceVulkan13Features::default().synchronization2(true);
             let info = vk::DeviceCreateInfo::default()
                 .queue_create_infos(&queues)
@@ -228,6 +279,7 @@ impl Gpu {
             };
             let name = about.device_name_as_c_str().unwrap_or(c"?");
             Ok(Some(Self {
+                task,
                 id: (about.vendor_id, about.device_id),
                 name: name.to_string_lossy().into(),
                 formats,
@@ -242,7 +294,10 @@ impl Gpu {
                 encode: khr::video_encode_queue::Device::new(instance, &device)
                     .fp()
                     .clone(),
-                encoder: lane(encoder),
+                decode: khr::video_decode_queue::Device::new(instance, &device)
+                    .fp()
+                    .clone(),
+                worker: lane(worker),
                 carrier: carrier.map(lane),
                 device,
                 _library: Arc::clone(library),
@@ -261,7 +316,7 @@ impl Gpu {
     /// other.
     pub(super) fn sharers(&self) -> Vec<u32> {
         let carrier = self.carrier.as_ref().map(|lane| lane.family);
-        [Some(self.encoder.family), carrier]
+        [Some(self.worker.family), carrier]
             .into_iter()
             .flatten()
             .collect()
@@ -324,7 +379,7 @@ fn families(instance: &ash::Instance, physical: vk::PhysicalDevice) -> Vec<Famil
         let both = flags.into_iter().zip(videos);
         both.map(|(flags, video)| Family {
             flags,
-            encodes: video.video_codec_operations,
+            videos: video.video_codec_operations,
         })
         .collect()
     }
@@ -408,6 +463,10 @@ impl Room {
         }
     }
 
+    pub(super) const fn size(&self) -> usize {
+        self.size
+    }
+
     const fn range(&self) -> vk::MappedMemoryRange<'static> {
         vk::MappedMemoryRange {
             s_type: vk::StructureType::MAPPED_MEMORY_RANGE,
@@ -476,7 +535,8 @@ impl Sheet {
         let profiles = [*profile];
         let mut list = vk::VideoProfileListInfoKHR::default().profiles(&profiles);
         let sharers = gpu.sharers();
-        let is_shared = usage.contains(vk::ImageUsageFlags::TRANSFER_DST) && sharers.len() > 1;
+        let carried = vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::TRANSFER_SRC;
+        let is_shared = usage.intersects(carried) && sharers.len() > 1;
         let mut info = vk::ImageCreateInfo::default()
             .flags(form.image_create_flags)
             .image_type(vk::ImageType::TYPE_2D)
@@ -587,7 +647,6 @@ fn form(
         .result()?;
         all
     };
-    let wanted = vk::Format::G8_B8R8_2PLANE_420_UNORM;
-    let found = all.into_iter().find(|form| form.format == wanted);
+    let found = all.into_iter().find(|form| form.format == PICTURES);
     found.ok_or_else(|| VideoError::Unsupported("no such pictures".to_owned()))
 }

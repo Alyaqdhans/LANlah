@@ -5,7 +5,7 @@ use std::thread::{self, JoinHandle};
 
 use lanlah_punctual::Turn;
 
-use super::gpu::Gpu;
+use super::gpu::{Gpu, Task};
 use super::session::Session;
 use super::shelf::{Plan, Shelf};
 use crate::codec::{Base, Encode, Encoded, Image, Outlet, Recipe, VideoError};
@@ -46,7 +46,7 @@ struct Inner {
 
 /// The first adapter that can do it, in the newest format that works there.
 fn begin(recipe: Recipe, formats: Formats) -> Result<Session, VideoError> {
-    Gpu::first(|gpu| {
+    Gpu::first(Task::Encode, |gpu| {
         let mut problem = VideoError::Unsupported("it knows other formats".to_owned());
         for format in formats.iter().filter(|format| gpu.formats.has(*format)) {
             let (adapter, name) = (&gpu.name, format.name());

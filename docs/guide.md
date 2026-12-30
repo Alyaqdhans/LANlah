@@ -167,7 +167,7 @@ What's possible depends on the system:
 | Linux with Wayland | Whatever your desktop offers, with the sound of the whole computer | In a dialog of your desktop |
 | Linux with X11 | Screens and windows, with sound | In LANlah |
 
-On Linux, the graphics card takes care of games and films if its driver can encode with Vulkan Video, as current ones from NVIDIA, AMD and Intel do. Otherwise the processor does everything. For games, choose a height of 720 then.
+On Linux, the graphics card takes care of games and films if its driver supports Vulkan Video, as current ones from NVIDIA, AMD and Intel do. That goes for sharing and for watching. Otherwise the processor does everything. For games, choose a height of 720 then.
 
 ## Writing messages
 

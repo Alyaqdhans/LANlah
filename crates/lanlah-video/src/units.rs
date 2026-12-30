@@ -3,6 +3,7 @@
 //! On the way to others, every unit begins with a mark: 0, 0, 1. macOS writes down how
 //! long it is instead.
 
+#[cfg(any(windows, target_os = "macos", test))]
 use crate::format::Format;
 
 /// Stands before every unit.
@@ -65,6 +66,7 @@ pub(crate) fn measured_units(mut data: &[u8], head: usize) -> Vec<&[u8]> {
 }
 
 /// Whether no other picture builds on one that consists of these units, as far as they say so.
+#[cfg(any(windows, target_os = "macos", test))]
 pub(crate) fn is_spare<'a>(format: Format, units: impl IntoIterator<Item = &'a [u8]>) -> bool {
     let mut units = units.into_iter().filter_map(|unit| unit.first());
     units

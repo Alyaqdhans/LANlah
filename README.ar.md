@@ -534,7 +534,7 @@ flowchart LR
 | **الصوت المتأخر والمفقود** | ‏NetEq، مخزن التذبذب من WebRTC | واحد لكل شخص |
 | **النصوص على الشاشة** | ‏AV1 بصيغة 4:4:4 | مكتبة libaom بأدواتها المخصصة لمحتوى الشاشات |
 | **الحركة على الشاشة** | ‏AV1 أو HEVC أو H.264 بصيغة 4:2:0 | مرمّز بطاقة الرسومات |
-| **فك ترميز الفيديو** | ‏rav1d لصيغة AV1، والنظام لصيغتي HEVC وH.264 | ‏rav1d هو dav1d بلغة Rust |
+| **فك ترميز الفيديو** | ‏rav1d لصيغة AV1، وبطاقة الرسومات لصيغتي HEVC وH.264 | ‏rav1d هو dav1d بلغة Rust |
 | **الملفات** | ‏BLAKE3، شجرة أجزاء حجم كل منها 256 كيلوبايت | يُفحص كل جزء وحده، ويمكن لعدة أشخاص أن يرسلوا أجزاء مختلفة معًا |
 | **الصور في المحادثات** | ‏JPEG XL وAVIF وWebP وPNG وJPEG وGIF وBMP وTIFF وICO وQOI | الصور الملصقة تُحفظ بصيغة JPEG XL دون أن تفقد شيئًا. وتعرض [ThumbHash](https://evanw.github.io/thumbhash/) ألوانها إلى أن تصل |
 | **الرسائل** | ‏[postcard](https://postcard.jamesmunns.com/wire-format) موقّعة بـ Ed25519 | تذكر كل رسالة ما قبلها، وتتجاوز الإصدارات القديمة ما لا تعرفه |
@@ -557,7 +557,7 @@ flowchart LR
 |---|---|---|---|
 | **اختيار ما تشاركه** | قائمة مع معاينة | نافذة النظام | نافذة سطح المكتب على Wayland، وقائمة على X11 |
 | **الالتقاط** | ‏Desktop Duplication وWindows Graphics Capture | ScreenCaptureKit | ‏PipeWire على Wayland، وذاكرة مشتركة على X11 |
-| **ترميز الحركة** | Media Foundation | VideoToolbox | ‏Vulkan Video، أو المعالج إن لم يدعمه برنامج التشغيل |
+| **الحركة على بطاقة الرسومات** | Media Foundation | VideoToolbox | ‏Vulkan Video، أو AV1 على المعالج إن لم يدعمه برنامج التشغيل |
 | **صوت الشاشة** | ‏WASAPI، من البرامج التي تشاركها فقط | ScreenCaptureKit | ‏PipeWire أو PulseAudio |
 | **الميكروفون والسماعات** | WASAPI | Core Audio | ‏PipeWire أو PulseAudio أو ALSA |
 | **رسم النافذة** | ‏Direct3D 12 وVulkan وOpenGL | Metal | ‏Vulkan وOpenGL |

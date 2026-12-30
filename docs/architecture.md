@@ -145,11 +145,16 @@ Every system has its own way of doing this:
 | Choosing | A list with previews | The system's own window, since macOS 14 | The dialog of the desktop on Wayland, a list on X11 |
 | Capturing | Desktop Duplication for screens, Windows Graphics Capture for windows | ScreenCaptureKit | PipeWire on Wayland, memory shared with the server on X11 |
 | Encoding games and films | Media Foundation, on the graphics card that has the frames if it can do it | VideoToolbox | Vulkan Video, on every graphics card whose driver can do it, otherwise the processor |
+| Decoding HEVC and H.264 | Media Foundation | VideoToolbox | Vulkan Video. Without it, everyone who shares sends AV1 |
 | Sound | WASAPI loopback, limited to certain processes | ScreenCaptureKit | The PulseAudio protocol, which PipeWire supports too |
 
 On Windows and macOS, a frame stays on the graphics card from the screen to the encoder. Some laptops have a second graphics card whose encoder refuses to work, even though a screen is connected to it. In that case the frames move to the other card, already scaled to the size they're shown in. That takes 3 to 5 ms, much less than the processor would need to encode them.
 
 On Linux, frames come through memory, and the processor only changes their colours. Everything after that happens on the graphics card, through Vulkan Video ([`vulkan`](../crates/lanlah-video/src/vulkan/mod.rs)), which is the same for NVIDIA, AMD and Intel. An RTX 2060 needs 6 ms for a frame with 720 lines in HEVC and 9 ms for one with 1080. The same code runs on Windows too, but only in the tests, because more people have such a graphics card there.
+
+Watching works the same way in reverse. Vulkan leaves the reading to the program, so LANlah reads the headers of both formats itself ([`read_hevc.rs`](../crates/lanlah-video/src/vulkan/read_hevc.rs), [`read_avc.rs`](../crates/lanlah-video/src/vulkan/read_avc.rs)), keeps track of which older frames each one builds on, and tells the graphics card. The driver only hears numbers that were checked before. An RTX 2060 needs 2.5 ms for a frame with 1080 lines, including the way back to memory.
+
+Drivers for Linux differ a lot, and one that shows something wrong without an error would be the worst of all. So before LANlah trusts a graphics card, it lets it decode four tiny frames that it knows ([`trial.rs`](../crates/lanlah-video/src/vulkan/trial.rs)). If one of them doesn't look as it should, LANlah says that it can only play AV1, as if there was no such card. What comes out is compared with the decoder of Windows, bit by bit, and with the official test streams of both formats: [download them](https://fate-suite.ffmpeg.org) with their [checksums](https://github.com/FFmpeg/FFmpeg/tree/master/tests/ref/fate) and run `it_understands_the_official_streams`, which says how.
 
 **Two kinds of content.** Text and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics card does it, in the newest format that all viewers support: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) detects what's on screen and switches between the two. In the settings, you can choose to always use one of them.
 

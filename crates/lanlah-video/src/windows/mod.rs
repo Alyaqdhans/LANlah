@@ -43,6 +43,17 @@ pub(crate) use press::Press;
 
 use crate::capture::{Capture, Target};
 use crate::codec::VideoError;
+#[cfg(test)]
+use crate::picture::Size;
+
+/// Room for a picture on every adapter of this computer.
+#[cfg(test)]
+pub(crate) fn textures(size: Size) -> Vec<Texture> {
+    let adapters = gpu::Gpu::all().into_iter().flatten();
+    let open = adapters.filter_map(|adapter| gpu::Gpu::open(&adapter).ok());
+    open.filter_map(|gpu| Texture::new(gpu, size).ok())
+        .collect()
+}
 
 /// Starts to take pictures of a screen or a window.
 pub(crate) fn open(target: &Target) -> Result<Box<dyn Capture>, VideoError> {
@@ -149,7 +160,7 @@ mod tests {
     use super::*;
     use crate::codec::{Base, Content, Encode, Encoded, Image, Outlet, Recipe};
     use crate::fidelity::EncodedBy;
-    use crate::picture::{Pixels, Size};
+    use crate::picture::Pixels;
     use crate::scenery::Scenery;
 
     /// Windows of different tests would cover each other.
@@ -207,12 +218,8 @@ mod tests {
         };
         let mut scenery = Scenery::new(0, true);
         let mut found = Vec::new();
-        for adapter in gpu::Gpu::all().unwrap() {
-            let Ok(gpu) = gpu::Gpu::open(&adapter) else {
-                continue;
-            };
-            let home = gpu.name.to_string();
-            let texture = Texture::new(gpu, size).unwrap();
+        for texture in textures(size) {
+            let home = texture.gpu.name.to_string();
             let (sender, shots) = mpsc::channel::<Encoded>();
             let sender = Mutex::new(sender);
             let outlet: Outlet = Arc::new(move |shot| {

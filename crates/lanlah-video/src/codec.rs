@@ -5,7 +5,8 @@
 //! it can look much closer, see [`crate::av1`].
 
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Once, OnceLock};
+use std::thread;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -201,6 +202,17 @@ pub fn known_formats() -> Formats {
     known.without(DISTRUSTED.load(Ordering::Relaxed))
 }
 
+/// Finds out in the background which formats there are. That can take a moment, for which nobody
+/// should have to wait.
+pub fn explore_formats() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let thread = thread::Builder::new().name("formats".to_owned());
+        // Otherwise, whoever watches first waits for it.
+        drop(thread.spawn(known_formats));
+    });
+}
+
 /// Makes a decoder for a format.
 pub(crate) fn decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     match format {
@@ -246,7 +258,7 @@ use crate::vulkan as system;
 #[cfg(windows)]
 use crate::windows as system;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Ok(Box::new(system::Decoder::new(format)?))
 }
@@ -262,7 +274,7 @@ fn system_encoder(
     Ok(Box::new(encoder))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Err(VideoError::Unsupported(format!("no {}", format.name())))
 }
@@ -347,7 +359,7 @@ mod tests {
             }
             drop(shelf);
             assert!(start.elapsed() < Duration::from_secs(5), "nothing came out");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -752,7 +764,7 @@ mod tests {
                     give(encoder, image(&pixels[shift..]), time, Base::Last);
                     count += 1;
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(100));
                 let pictures = std::mem::take(&mut *shelf.lock().unwrap());
                 pictures.iter().map(|p| p.data.len()).sum::<usize>()
             };

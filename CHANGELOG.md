@@ -15,7 +15,8 @@ The final release: polished from the first screen to the last.
 - **A black background** for OLED screens, in **Settings → Look**. By day, it's white
 - Press anywhere on the row of a setting to switch it, not just on the small switch at its end
 - **Shared screens stay sharp on restless connections.** On Wi-Fi, mobile networks or a VPN, every packet can take a different time. LANlah took that for a traffic jam and sent less and less. In simulated networks like that, a shared screen gets 4 times as much now, a file 5 times as much, and voices are still on time
-- **On Linux, the graphics card encodes games and films now,** through Vulkan Video, if its driver can do it. Current ones from NVIDIA, AMD and Intel can. That leaves the processor to the game, and if someone misses something, it goes on from an older picture instead of a whole new one
+- **On Linux, the graphics card takes care of games and films now,** both when you share your screen and when you watch someone else's. It uses Vulkan Video, which current drivers from NVIDIA, AMD and Intel support. That leaves the processor to the game
+- **A friend on Linux no longer slows your game down.** As soon as one of them watched, the processor of whoever was sharing had to do all the work, because Linux could only play AV1. Now the graphics card does it for everyone
 - Files you can download and screens you can watch are hard to miss now
 - Short notes, such as "Saved", appear below the line and don't cover your messages anymore
 - Lists fade where they go on, instead of cutting a row in half

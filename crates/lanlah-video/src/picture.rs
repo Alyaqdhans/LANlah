@@ -97,7 +97,7 @@ pub struct Planes {
 }
 
 /// How a picture for codecs lies in memory that somebody else has made.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Layout {
     /// Bytes from one row to the next.
@@ -160,7 +160,7 @@ impl Planes {
     }
 
     /// Takes over a part of a picture that may be larger. Both have shared colours.
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "linux", test))]
     pub(crate) fn cut(&mut self, data: &[u8], layout: Layout) {
         debug_assert_eq!(self.colours, Colours::Shared);
         let width = self.size.width as usize;

@@ -528,7 +528,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 | **Late and lost sound** | NetEq, the jitter buffer from WebRTC | One for every person |
 | **Text on a screen** | AV1, 4:4:4 | libaom with its screen content tools |
 | **Movement on a screen** | AV1, HEVC or H.264, 4:2:0 | The encoder of the graphics card |
-| **Decoding video** | rav1d for AV1, the system for HEVC and H.264 | rav1d is dav1d in Rust |
+| **Decoding video** | rav1d for AV1, the graphics card for HEVC and H.264 | rav1d is dav1d in Rust |
 | **Files** | BLAKE3, a tree of 256 KiB parts | Each part is checked on its own, and several people can send different parts at once |
 | **Pictures in chats** | JPEG XL, AVIF, WebP, PNG, JPEG, GIF, BMP, TIFF, ICO, QOI | Pasted ones become JPEG XL without losing anything. [ThumbHash](https://evanw.github.io/thumbhash/) shows their colours until they arrive |
 | **Messages** | [postcard](https://postcard.jamesmunns.com/wire-format), signed with Ed25519 | Each one names those before it. Older versions skip what they don't know |
@@ -551,7 +551,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 |---|---|---|---|
 | **Choosing what to share** | A list with previews | The system's own dialog | The desktop's dialog on Wayland, a list on X11 |
 | **Capturing** | Desktop Duplication, Windows Graphics Capture | ScreenCaptureKit | PipeWire on Wayland, shared memory on X11 |
-| **Encoding movement** | Media Foundation | VideoToolbox | Vulkan Video, or the processor if the driver can't do it |
+| **Movement on the graphics card** | Media Foundation | VideoToolbox | Vulkan Video, or AV1 on the processor if the driver can't do it |
 | **Sound of a screen** | WASAPI, only from the programs you share | ScreenCaptureKit | PipeWire or PulseAudio |
 | **Microphone and speakers** | WASAPI | Core Audio | PipeWire, PulseAudio or ALSA |
 | **Drawing the window** | Direct3D 12, Vulkan, OpenGL | Metal | Vulkan, OpenGL |

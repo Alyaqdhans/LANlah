@@ -26,7 +26,7 @@ use lanlah_audio::{Audio, Origin, Shape, Soundtrack, Track, Trouble, Weight};
 use lanlah_net::{Fresh, Line, Link};
 use lanlah_video::{
     Fidelity, Format, Formats, Makings, Size, Studio, StudioEvent, Target, VideoError, Viewer,
-    ViewerEvent, known_formats,
+    ViewerEvent, explore_formats, known_formats,
 };
 use lanlah_wire::control::{Circle, Control, Help, Show, Style, Watching};
 use lanlah_wire::id::{PeerId, Stub};
@@ -602,6 +602,8 @@ impl Theatre {
     pub(crate) fn hear(&mut self, link: &Link, show: Option<Show>) {
         let peer = link.peer();
         let before = if let Some(show) = show {
+            // Whoever wants to watch it should not have to wait for that.
+            explore_formats();
             self.others.insert(peer, show)
         } else {
             self.wishes.remove(&peer);
