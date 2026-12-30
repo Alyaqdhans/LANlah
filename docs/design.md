@@ -15,7 +15,7 @@ The line isn't decoration. It shows you how the connection is doing:
 | Dots wait at the loose end | Messages that will be delivered once someone is back |
 | A dot runs along it | A message is on its way |
 | It ends below the page and continues in grey | This much of what you missed has arrived |
-| A letter stands on a piece of it | This person is online. Half a piece: away. A gap: do not disturb. None: offline |
+| A letter stands on a piece of it | This person is online, and the piece is green. Half a piece in amber: away. One with a gap in red: do not disturb. None: offline |
 | It curls under a menu or dialog | This belongs to what you pressed there |
 | It swells into a solid block | You can take the next step now |
 | It runs below a word | This option is selected |
@@ -31,6 +31,8 @@ People are shown as the first letter of their name. There are no frames, circles
 
 Size shows how much attention something needs: the open conversation is the largest row, unread ones come next, and everything else is a single line. The largest row doubles as the title, so no name appears twice.
 
+The list has two parts, **Groups** and **People**, because a room full of people and a single friend are different things. A small word stands above each of them, and pressing it folds the part up.
+
 ## Calls
 
 A line that connects people who are talking is a string. So it swings, and it sounds like a string too: joining, leaving and ringing are plucked notes. The swinging is drawn the way the eye sees it, as two waves with a haze between them, because a real string is too fast to follow. It passes behind the letters, which stay where they are.
@@ -38,6 +40,8 @@ A line that connects people who are talking is a string. So it swings, and it so
 People in a call stand next to each other above the page. The list shows the same thing in small, so you can always see who is talking where.
 
 ## Shared screens
+
+Before anyone watches it, a shared screen is a word below the name of the person who shares it, and a block at the end of the line: **Watch**. That's the next step for most people, so it looks like one.
 
 A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 
@@ -49,7 +53,7 @@ Choosing what to share looks the same in small: everything you can share hangs f
 
 ## Files and pictures
 
-Whatever you have stands on a line, just like people who are online. A file that's on its way has a grey line, and the copper reaches as far as the part that has arrived. A file you don't have has no line. There's no box around a file and no button on it, because its name is large enough to press.
+Whatever you have stands on a line, just like people who are online. A file that's on its way has a grey line, and the copper reaches as far as the part that has arrived. A file you don't have stands on a grey line that ends with the word **Download**, because nobody should have to guess that a name can be pressed. There's no box around a file. Whatever you can do with it is at the end of its line.
 
 A picture has its final size from the start, and its colours are already there, so nothing jumps when it arrives. It has no frame and no rounded corners.
 
@@ -97,7 +101,9 @@ The tray icon is the L of the line with a person standing on it, drawn for every
 
 ## Two colours
 
-Text and the line. Every other shade is mixed from these and the background. In the light theme, dark text is on a light sheet, and in the dark theme it's the other way round. Red and green only appear where something failed or worked. The colours people send are their own: emoji stay colourful in messages.
+Text and the line. Every other shade is mixed from these and the background. In the light theme, dark text is on a light sheet, and in the dark theme it's the other way round. Red and green only appear where something failed or worked, and below a letter, where they say whether someone is there. The colours people send are their own: emoji stay colourful in messages.
+
+The background has a trace of green, like old copper. There are four others, down to pure black, which lets the pixels of an OLED screen rest. By day, black is white. Menus and dialogs have a shade of their own, so you can always tell them from what they lie on.
 
 [`theme.rs`](../crates/lanlah-app/src/ui/theme.rs) is the only place with colour values, and a test checks that everything is readable in all combinations of background, line and theme.
 
