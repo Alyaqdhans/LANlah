@@ -44,6 +44,8 @@ const DRAFT: f32 = 280.0;
 const SPACING: f32 = 10.0;
 /// For how long a message is new.
 const NEW: Duration = Duration::from_secs(10);
+/// Stands between two things that are said about a file.
+const DOT: &str = " · ";
 
 type Items<'a> = Vec<Element<'a, Message>>;
 
@@ -266,7 +268,7 @@ fn remarks<'a>(
     let picked = info.and_then(|info| info.picked);
     let (text, color) = about(app, of, file, state, picked, author);
     if !text.is_empty() {
-        let text = ui.paragraph(text, size::SMALL, color);
+        let text = parts(ui, &text, color);
         content = content.push(container(text).padding(iced::Padding::ZERO.top(5.0)));
     }
     if author == app.me
@@ -275,6 +277,19 @@ fn remarks<'a>(
         content = content.extend(audience(app, of, info, side));
     }
     content.into()
+}
+
+/// Shows several things with dots between them. If they need more than one line, each of them
+/// stays in one piece, and no line begins with a dot.
+fn parts<'a>(ui: &Ui, text: &str, color: Color) -> Element<'a, Message> {
+    let mut parts = text.split(DOT).peekable();
+    let mut texts = Vec::new();
+    while let Some(part) = parts.next() {
+        let dot = if parts.peek().is_some() { " ·" } else { "" };
+        let part = i18n::in_order(ui.lang, &format!("{part}{dot}"));
+        texts.push(ui.paragraph(part, size::SMALL, color).snug().into());
+    }
+    Flow::new(ui, texts, Size::new(4.0, 0.0)).into()
 }
 
 /// What happens when a file is pressed.
@@ -311,7 +326,7 @@ fn progress(app: &App, of: AttachmentId, way: &Way) -> String {
         let from = ui.say(Phrase::CatchingUpFrom);
         parts.push(from.replace("{a}", &i18n::embed(&app.name(author))));
     }
-    i18n::in_order(ui.lang, &parts.join(" · "))
+    parts.join(DOT)
 }
 
 /// How many files the user has picked out of a folder.
@@ -340,7 +355,7 @@ fn about(
         FileState::Here { .. } if picked.is_some() => {
             // Nobody should think that the rest is still to come.
             let size = picked.map_or(0, |picked| picked.size);
-            format!("{} · {}", i18n::bytes(size), ui.say(Phrase::RestNotPicked))
+            [&i18n::bytes(size), ui.say(Phrase::RestNotPicked)].join(DOT)
         }
         FileState::Here { .. } | FileState::Away => String::new(),
         FileState::Missed => ui.say(Phrase::FileMissed).to_owned(),
@@ -361,8 +376,7 @@ fn about(
     let Some(picked) = picked else {
         return (text, muted);
     };
-    let text = format!("{} · {text}", portion(ui, file, picked));
-    (i18n::in_order(ui.lang, &text), muted)
+    ([portion(ui, file, picked), text].join(DOT), muted)
 }
 
 /// Who has got something of the user that is only sent once, who still can, and who asks.

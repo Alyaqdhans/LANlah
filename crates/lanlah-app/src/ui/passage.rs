@@ -18,7 +18,7 @@ use crate::render::Renderer;
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
-/// A block of text that takes all the width there is.
+/// A block of text that takes all the width there is, unless it should be snug.
 pub(crate) struct Passage {
     content: String,
     text_size: f32,
@@ -26,6 +26,7 @@ pub(crate) struct Passage {
     font: Font,
     color: Color,
     is_right: bool,
+    is_snug: bool,
 }
 
 impl Passage {
@@ -42,7 +43,14 @@ impl Passage {
             font: SANS,
             color,
             is_right,
+            is_snug: false,
         }
+    }
+
+    /// Takes no more width than its longest line, so that something can stand next to it.
+    pub(crate) fn snug(mut self) -> Self {
+        self.is_snug = true;
+        self
     }
 
     /// Changes the font.
@@ -116,7 +124,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Shrink)
+        let width = if self.is_snug {
+            Length::Shrink
+        } else {
+            Length::Fill
+        };
+        Size::new(width, Length::Shrink)
     }
 
     fn layout(
@@ -135,7 +148,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
             state.content.clone_from(&self.content);
             state.look = look;
         }
-        layout::Node::new(Size::new(width, state.paragraph.min_height()))
+        let mut size = Size::new(width, state.paragraph.min_height());
+        if self.is_snug {
+            size.width = width.min(state.paragraph.min_width().ceil());
+        }
+        layout::Node::new(size)
     }
 
     /// Tests press things by what they are called.
