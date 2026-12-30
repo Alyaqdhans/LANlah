@@ -292,7 +292,7 @@ fn verdict<'a>(app: &App, verdicts: &[(PeerId, Verdict)]) -> Element<'a, Message
             text.push_str(ui.say(Phrase::EverybodyAffected));
         } else {
             let names: Vec<_> = bad.iter().map(|(peer, _)| app.name(*peer)).collect();
-            let names = i18n::list(ui.lang, &names);
+            let names = i18n::everybody(ui.lang, &names);
             text.push_str(&i18n::tell(ui.lang, Phrase::SomebodyAffected, &names, ""));
         }
     }

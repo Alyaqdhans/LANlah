@@ -318,7 +318,7 @@ impl Teller<'_> {
             }
             Order::Add(peers) => {
                 let names: Vec<String> = peers.iter().map(name).collect();
-                let names = i18n::list(self.lang, &names);
+                let names = i18n::everybody(self.lang, &names);
                 Phrase::WishAdd.get(self.lang).replace("{b}", &names)
             }
             Order::Remove(peer) => say(Phrase::WishRemove, &name(peer), ""),

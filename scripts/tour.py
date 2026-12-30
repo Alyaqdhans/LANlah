@@ -249,6 +249,13 @@ def tour(walk, texts, packed):
     walk.say("apart ask")
     walk.wait(700)
     walk.picture("others-apart")
+    # If it is about more of them, it is still one question, and the answer can be the last one.
+    walk.say("apart several")
+    walk.wait(700)
+    walk.press("@BridgeSettle")
+    walk.wait()
+    walk.picture("nobody-asks-again")
+    walk.press("@BridgeSettle")
     walk.say("apart open")
     walk.wait()
     walk.picture("others-connected")

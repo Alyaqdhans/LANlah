@@ -426,7 +426,7 @@ fn progress(app: &App, progress: &Progress) -> String {
     if names.is_empty() {
         return count;
     }
-    let names = i18n::list(ui.lang, &names);
+    let names = i18n::everybody(ui.lang, &names);
     let from = ui.say(Phrase::CatchingUpFrom).replace("{a}", &names);
     format!("{count}{} {from}", ui.lang.comma())
 }

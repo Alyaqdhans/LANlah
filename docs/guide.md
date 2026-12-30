@@ -69,6 +69,7 @@ LANlah remembers the last address of everyone you've met, so it finds them again
 **Friends in different networks.** If one friend is only on NetBird and another one only on Radmin VPN, they can't see each other. If you're in both networks, they can still talk, call and share through your computer:
 
 - LANlah asks you first. A question appears below the letter of one of the two: **Connect**, **Once** until you quit LANlah, or **No**. It goes away by itself after a while, and the small mark next to their names brings it back.
+- If several people are waiting, it's one question for all of them. From the second time on, you can turn on **Don't ask again**. Your answer, **Always** or **Never**, then goes for everyone in your groups.
 - You can't hear or read what they send. It's encrypted from one end to the other.
 - It uses some of your upload, but your own calls, screens and files always go first. You can set a limit.
 - Press the mark to see how much it is right now, or to stop it. Everything you've decided is in **Settings → Network → Connect others through you**, where you can also choose to always or never allow it.

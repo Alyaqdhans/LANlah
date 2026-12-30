@@ -750,7 +750,7 @@ impl App {
         let (tone, text, target) = match notice {
             Notice::NoFiles(peers) => {
                 let names: Vec<String> = peers.iter().map(|peer| self.name(*peer)).collect();
-                let names = i18n::list(lang, &names);
+                let names = i18n::everybody(lang, &names);
                 let text = self.ui.say(Phrase::NoFiles).replace("{a}", &names);
                 (Tone::Bad, text, None)
             }

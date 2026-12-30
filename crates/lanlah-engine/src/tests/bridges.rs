@@ -253,6 +253,23 @@ fn nobody_is_asked_twice() {
 }
 
 #[test]
+fn an_answer_can_hold_for_everybody() {
+    let mut apart = apart(|_, _| {});
+    let (both, bob) = (apart.both, &mut apart.bob);
+    bob.bridges(&[(both, false)]);
+    // He does not only say yes, but also that nobody has to ask again.
+    let network = &mut bob.settings.network;
+    (network.bridging, network.bridging_asked) = (Bridging::Always, true);
+    bob.send(Command::Configure(Box::new(bob.settings.clone())));
+    bob.bridges(&[(both, true)]);
+    assert_eq!(apart.alice.reaches(apart.carol.me), Some(bob.me));
+    // And later, he does not want to have anything to do with that any more.
+    bob.settings.network.bridging = Bridging::Never;
+    bob.send(Command::Configure(Box::new(bob.settings.clone())));
+    bob.bridges(&[]);
+}
+
+#[test]
 fn it_can_be_allowed_for_everybody_or_for_nobody() {
     let mut open = apart(|settings, _| settings.network.bridging = Bridging::Always);
     assert_eq!(open.alice.reaches(open.carol.me), Some(open.bob.me));

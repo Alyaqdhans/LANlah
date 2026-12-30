@@ -8,8 +8,8 @@ use iced::widget::Column;
 use lanlah_engine::Bridge;
 use lanlah_engine::wire::id::PeerId;
 
-use super::COLUMN;
-use crate::app::bridges::{Action, Pair, STAYS, Shown};
+use super::{COLUMN, settings};
+use crate::app::bridges::{Action, Pair, Reply, STAYS, Shown};
 use crate::app::{App, Message};
 use crate::ui::bubble::Bubble;
 use crate::ui::controls::{Side, button, tip, word};
@@ -17,6 +17,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::theme::{NAME, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::toggle::Toggle;
 use crate::ui::{Element, gap, icons};
 
 /// Distance of the middle of a letter from the side where reading begins, that of the names from
@@ -71,7 +72,7 @@ pub(super) fn bubble<'a>(app: &App, shown: Shown) -> Option<Element<'a, Message>
     let ui = &app.ui;
     let bridge = app.bridges.get(shown.between)?;
     let content = bridge.record.as_ref().map_or_else(
-        || question(app, bridge),
+        || question(app),
         |record| {
             let summary = record.read().summary(5);
             let both = summary.up.sum() + summary.down.sum();
@@ -88,36 +89,48 @@ pub(super) fn bubble<'a>(app: &App, shown: Shown) -> Option<Element<'a, Message>
     Some(bubble.into())
 }
 
-fn question<'a>(app: &App, bridge: &Bridge) -> Element<'a, Message> {
-    let (ui, between) = (&app.ui, bridge.between);
-    let title = say(app, Phrase::BridgeTitle, between);
+/// Asks once for everybody who is waiting. From the second time on, or if there are several of
+/// them, the answer can hold for everybody.
+fn question<'a>(app: &App) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let waiting = app.bridges.waiting();
+    let title = app.tell_apart(&waiting);
     let title = ui.paragraph(title, size::BODY, ui.colors.ink).font(NAME);
-    let hint = ui.paragraph(
-        ui.say(Phrase::BridgeHint),
-        size::SMALL + 0.5,
-        ui.colors.muted,
-    );
-    let connect = button(
-        ui,
-        ui.say(Phrase::BridgeConnect),
-        Some(act(Action::Allow(between))),
-    );
-    let once = word(
-        ui,
-        ui.say(Phrase::BridgeOnce),
-        Some(act(Action::AllowOnce(between))),
-    );
-    let refuse = word(
-        ui,
-        ui.say(Phrase::BridgeNo),
-        Some(act(Action::Refuse(between))),
-    );
-    let once = tip(ui, once, ui.say(Phrase::BridgeOnceHint), Side::Top);
-    let choices = ui.row([once, refuse.into(), gap(), connect.into()]);
+    let hint = if waiting.len() > 1 {
+        Phrase::BridgeSeveralHint
+    } else {
+        Phrase::BridgeHint
+    };
+    let hint = ui.paragraph(ui.say(hint), size::SMALL + 0.5, ui.colors.muted);
+    let can_settle = waiting.len() > 1 || app.settings.network.bridging_asked;
+    let is_last = can_settle && app.bridges.is_last;
+    let settle = can_settle.then(|| {
+        let (title, hint) = (Phrase::BridgeSettle, Phrase::BridgeSettleHint);
+        let texts = settings::texts(ui, ui.say(title), Some(ui.say(hint)));
+        let toggle = Toggle::new(ui, is_last, act(Action::Settle(!is_last)));
+        toggle.beside(texts).room(4.0)
+    });
+    // The words are the same as in the settings then.
+    let (connect, refuse) = if is_last {
+        (Phrase::Always, Phrase::Never)
+    } else {
+        (Phrase::BridgeConnect, Phrase::BridgeNo)
+    };
+    let reply = |reply| Some(act(Action::Reply(reply)));
+    let connect = button(ui, ui.say(connect), reply(Reply::Connect));
+    let refuse = word(ui, ui.say(refuse), reply(Reply::Refuse));
+    let once = (!is_last).then(|| {
+        let once = word(ui, ui.say(Phrase::BridgeOnce), reply(Reply::Once));
+        tip(ui, once, ui.say(Phrase::BridgeOnceHint), Side::Top)
+    });
+    let choices = once
+        .into_iter()
+        .chain([refuse.into(), gap(), connect.into()]);
     Column::new()
         .push(title)
         .push(hint)
-        .push(choices.spacing(16.0))
+        .push(settle)
+        .push(ui.row(choices).spacing(16.0))
         .spacing(6.0)
         .align_x(ui.start())
         .into()
@@ -131,7 +144,7 @@ fn going_on<'a>(app: &App, bridge: &Bridge, speed: String) -> Element<'a, Messag
     let stop = word(
         ui,
         ui.say(Phrase::BridgeStop),
-        Some(act(Action::Refuse(between))),
+        Some(act(Action::Stop(between))),
     );
     let row = ui.row([speed.color(ui.colors.muted).into(), gap(), stop.into()]);
     Column::new()

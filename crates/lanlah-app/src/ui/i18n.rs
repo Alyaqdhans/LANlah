@@ -845,6 +845,12 @@ phrases! {
     BridgeTitle: "{a} and {b} can't reach each other", "{a} و{b} لا يصل أحدهما إلى الآخر";
     BridgeHint: "You're in both of their networks. Connect them through your computer? You can't hear or read what they send.",
         "أنت في شبكة كل منهما. هل تصلهما عبر جهازك؟ لن تسمع ما يرسلانه ولن تقرأه.";
+    BridgeSeveral: "{a} can't all reach each other", "{a} لا يصل بعضهم إلى بعض";
+    BridgeSeveralHint: "You can reach all of them. Connect them through your computer? You can't hear or read what they send.",
+        "أنت تصل إليهم جميعًا. هل تصلهم عبر جهازك؟ لن تسمع ما يرسلونه ولن تقرأه.";
+    BridgeSettle: "Don't ask again", "لا تسألني مجددًا";
+    BridgeSettleHint: "Goes for everyone in your groups. You can change it in the settings.",
+        "يسري ذلك على كل من في مجموعاتك، ويمكنك تغييره من الإعدادات.";
     BridgeConnect: "Connect", "وصل";
     BridgeOnce: "Once", "هذه المرة";
     BridgeOnceHint: "Until you quit LANlah", "حتى تُنهي LANlah";
@@ -1713,6 +1719,23 @@ pub(crate) fn list(lang: Lang, names: &[String]) -> String {
     lang.join(&names)
 }
 
+/// The same within a sentence, where the last name follows an "and". In Arabic, all but the first
+/// one do.
+pub(crate) fn everybody(lang: Lang, names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => embed(only),
+        [first @ .., last] => {
+            let first = if lang == Lang::Ar {
+                everybody(lang, first)
+            } else {
+                list(lang, first)
+            };
+            tell(lang, Phrase::BridgePair, &first, last)
+        }
+    }
+}
+
 /// Several things in a row, in the reading order of the interface, whatever language they
 /// are in.
 pub(crate) fn in_order(lang: Lang, text: &str) -> String {
@@ -2031,6 +2054,23 @@ mod tests {
 
     fn is_arabic(c: char) -> bool {
         ('\u{600}'..='\u{6ff}').contains(&c)
+    }
+
+    #[test]
+    fn the_last_name_follows_an_and() {
+        let all = ["Maya", "Salim", "عمر"].map(str::to_owned);
+        let told = |lang, count: usize| -> String {
+            let text = everybody(lang, &all[..count]);
+            text.chars()
+                .filter(|c| !('\u{2066}'..='\u{2069}').contains(c))
+                .collect()
+        };
+        assert_eq!(
+            [0, 1, 2].map(|count| told(Lang::En, count)),
+            ["", "Maya", "Maya and Salim"]
+        );
+        assert_eq!(told(Lang::En, 3), "Maya, Salim and عمر");
+        assert_eq!(told(Lang::Ar, 3), "Maya وSalim وعمر");
     }
 
     #[test]

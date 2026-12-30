@@ -903,6 +903,8 @@ pub struct Network {
     pub upload: u16,
     /// Whether people who are not in the same network can reach each other through this computer.
     pub bridging: Bridging,
+    /// Whether the user has ever been asked for that. The next question offers to be the last one.
+    pub bridging_asked: bool,
     /// Megabits per second that this may take at most. Zero sets no limit.
     pub bridge_limit: u16,
     /// What the user has decided about pairs of people, by both of their identities.
@@ -976,6 +978,7 @@ impl Default for Network {
             common_time: true,
             upload: 0,
             bridging: Bridging::default(),
+            bridging_asked: false,
             bridge_limit: 0,
             bridges: BTreeMap::new(),
         }
