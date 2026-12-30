@@ -39,9 +39,19 @@ A line that connects people who are talking is a string. So it swings, and it so
 
 People in a call stand next to each other above the page. The list shows the same thing in small, so you can always see who is talking where.
 
+## Messages
+
+Everyone stands on the same side, so you read from top to bottom without looking for the next message. Letter, name and time come first, and your own letter has the colour of the line. Whatever follows within a few minutes shows its time only while the pointer is on it. Calls, votes and deleted messages begin at the same edge as the words.
+
+## Colours
+
+There's still one ink and one line. Next to them, five colours each mean one thing everywhere: green begins something or is done, red ends or deletes, violet shares, blue is something to look at or listen to, and yellow wants attention. Plain tools have no colour. No colour is ever the only sign, and violet gives way to another shade if the line is too close to it.
+
+Whatever can be pressed has an edge that reaches a contrast of 3 : 1, on every background. What's chosen is filled with the colour of the line.
+
 ## Shared screens
 
-Before anyone watches it, a shared screen is a word below the name of the person who shares it, and a block at the end of the line: **Watch**. That's the next step for most people, so it looks like one.
+Whoever shares a screen stands in one: thin violet sides grow out of the line around their letter and close at the top. Pressing the letter watches, and at your own letter a small sign counts who does. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
 
 A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 

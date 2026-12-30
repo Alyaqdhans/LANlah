@@ -641,7 +641,7 @@ Files pay very little for this. In the third situation they arrive at 68 Mbit/s 
 | Your backup | The file only opens with your password. Without it, nobody can help you either |
 | The program itself | Built on GitHub from this code, with checksums and [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) |
 
-- **LANlah doesn't collect anything.** No telemetry, no analytics, no crash reports, and no server that could be asked for your data. LANlah asks GitHub for the newest version at every start and once a day, which you can switch off in **Settings → About**, and for the list of plugins if you allow it. GitHub sees your address, as every website does, but nothing else about you. LANlah doesn't want anything else from the internet. A plugin can only reach the servers it names, and only if you agree.
+- **LANlah doesn't collect anything.** No telemetry, no analytics, no crash reports, and no server that could be asked for your data. LANlah asks GitHub for the newest version at every start and once a day, which you can switch off in **Settings → About and updates**, and for the list of plugins if you allow it. GitHub sees your address, as every website does, but nothing else about you. LANlah doesn't want anything else from the internet. A plugin can only reach the servers it names, and only if you agree.
 - The history on your disk isn't encrypted. If you need that, use the disk encryption of your system.
 - On a public network, turn off **Visible to people nearby**. Then only people you know can find you.
 
@@ -707,7 +707,7 @@ lanlah follow messages voice                Print what happens as it happens, as
 | macOS | `~/Library/Application Support/LANlah` | the same folder |
 | Linux | `~/.local/share/lanlah` | `~/.config/lanlah` |
 
-`identity.key` is who you are, so never give it to anyone. If you want to be the same person on another computer, use **Settings → You → Save as a file**.
+`identity.key` is who you are, so never give it to anyone. If you want to be the same person on another computer, use **Settings → Profile → Save as a file**.
 
 Your data stays when you uninstall LANlah. To delete it as well, use **Settings → Storage → Remove everything**, or tick the box in the Windows uninstaller. [More about that](docs/guide.md#uninstalling-lanlah)
 
@@ -797,7 +797,8 @@ Before a version is released, every package is built, installed, started and rem
 | [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | Plugins and a place to share them, roles and permissions, classes, `lanlah` on the command line | Released |
 | [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | NetBird without typing an address, what's new in every version, a setup wizard for the MSI package, plainer words everywhere | Released |
 | [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | Friends in different networks connected through you, slow mode, graphics cards on Linux, steady streams over Wi-Fi and VPNs, and every screen polished | Released |
-| [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | **Latest release** |
+| [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | Released |
+| [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | A clearer interface, a search for settings, undo, and updates that install themselves everywhere | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 
@@ -894,14 +895,14 @@ You can change all of these numbers. **Settings → Storage** shows what every c
 <details>
 <summary><b>Can I be the same person on two computers?</b></summary>
 
-Yes, but not at the same time. **Settings → You → Save as a file** packs up everything. On the other computer, choose **I use LANlah on another computer** when it starts for the first time. After that, you can switch between them whenever you like. If both are running, other people only find one of them, and LANlah tells you.
+Yes, but not at the same time. **Settings → Profile → Save as a file** packs up everything. On the other computer, choose **I use LANlah on another computer** when it starts for the first time. After that, you can switch between them whenever you like. If both are running, other people only find one of them, and LANlah tells you.
 
 </details>
 
 <details>
 <summary><b>Why does LANlah keep running after I close it?</b></summary>
 
-So that messages and calls still reach you. The tray icon opens the window again, and **Quit LANlah** in its menu ends it completely. If you'd rather have the window do that, change it in **Settings → Desktop**. While nothing is going on, LANlah uses no processor time.
+So that messages and calls still reach you. The tray icon opens the window again, and **Quit LANlah** in its menu ends it completely. If you'd rather have the window do that, change it in **Settings → Startup and window**. While nothing is going on, LANlah uses no processor time.
 
 </details>
 
