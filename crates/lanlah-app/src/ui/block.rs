@@ -148,14 +148,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Block<'_, Message> {
 
     fn operate(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         layout: Layout<'_>,
-        _renderer: &Renderer,
+        renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
         if self.on_press.is_some() {
             steer::stop(operation, layout.bounds(), Kind::Press);
         }
+        let content = self.content.as_widget_mut();
+        content.operate(&mut tree.children[0], layout.child(0), renderer, operation);
     }
 
     fn update(

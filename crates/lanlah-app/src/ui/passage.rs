@@ -138,6 +138,18 @@ impl<Message> Widget<Message, Theme, Renderer> for Passage {
         layout::Node::new(Size::new(width, state.paragraph.min_height()))
     }
 
+    /// Tests press things by what they are called.
+    #[cfg(feature = "remote")]
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.content);
+    }
+
     fn draw(
         &self,
         tree: &Tree,

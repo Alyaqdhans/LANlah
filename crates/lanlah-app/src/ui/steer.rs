@@ -84,6 +84,31 @@ pub(crate) fn layer(operation: &mut dyn Operation, bounds: Rectangle) {
     operation.custom(None, bounds, &mut Layer);
 }
 
+/// What was said with [`layer`] or [`view`].
+#[cfg(feature = "remote")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Sight {
+    /// Nothing below can be reached.
+    Covered,
+    /// Whatever comes next can only be seen in here.
+    Framed,
+    /// That was all of it.
+    Free,
+}
+
+#[cfg(feature = "remote")]
+impl Sight {
+    pub(crate) fn of(said: &dyn Any) -> Option<Self> {
+        if said.is::<Layer>() {
+            Some(Self::Covered)
+        } else if said.is::<View>() {
+            Some(Self::Framed)
+        } else {
+            said.is::<ViewEnd>().then_some(Self::Free)
+        }
+    }
+}
+
 /// Visits everything in something that can be scrolled. Returns how far somebody would like it
 /// to be.
 pub(crate) fn view(
