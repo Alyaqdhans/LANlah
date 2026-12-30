@@ -52,7 +52,9 @@ impl Library {
                 .application_name(c"LANlah")
                 .api_version(vk::API_VERSION_1_3);
             let info = vk::InstanceCreateInfo::default().application_info(&about);
-            let instance = entry.create_instance(&info, None)?;
+            // The library can be there without a driver for any adapter.
+            let instance = entry.create_instance(&info, None);
+            let instance = instance.map_err(|error| missing(&error))?;
             Ok(Self { instance, entry })
         }
     }
