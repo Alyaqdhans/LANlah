@@ -411,8 +411,9 @@ fn identity<'a>(app: &'a App, emblem: &str) -> Element<'a, Message> {
         .centered()
         .selected(is_picking)
         .on_press_at(|area| Message::OpenMenu(Menu::Emoji(EmojiFor::Emblem), Place::Beside(area)));
+    let picture = tip(ui, picture, ui.say(Phrase::PickGroupPicture), Side::Top);
     let input = input(app, ui.say(Phrase::GroupNameHint).to_owned());
-    ui.row([picture.into(), input]).spacing(12.0).into()
+    ui.row([picture, input]).spacing(12.0).into()
 }
 
 /// Lets the user pick among everybody they know. Something else takes that much room above the

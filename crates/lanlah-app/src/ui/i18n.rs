@@ -902,6 +902,7 @@ phrases! {
 
     /// Dialogs
     GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
+    PickGroupPicture: "Choose a group picture", "اختر صورة للمجموعة";
     NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
     Create: "Create", "إنشاء";
     Add: "Add", "إضافة";
