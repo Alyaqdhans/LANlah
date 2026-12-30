@@ -10,6 +10,11 @@ param(
     [Parameter(Mandatory)][string] $Program
 )
 $ErrorActionPreference = 'Stop'
+# If something is wrong, whatever still runs would keep the whole step from ending.
+trap {
+    Get-Process lanlah, lanlah-updater, msiexec -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
+    break
+}
 
 function Assert-That([bool] $Condition, [string] $Problem) {
     if (-not $Condition) { throw $Problem }
