@@ -21,6 +21,7 @@ The final release: polished from the first screen to the last.
 - The dot that shows a message on its way waits a moment and takes its time, so you can see it
 - When several people changed the rights in a group at the same moment, two members could end up seeing different rights. That can't happen anymore
 - When two people react to a message at the same moment, everyone sees them in the same order
+- On Linux, a damaged message from another program can't cut LANlah off from the desktop anymore ([RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740))
 
 ## 0.9.0 (2026-12-30)
 
