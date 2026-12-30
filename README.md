@@ -115,7 +115,7 @@ LANlah takes the short way, from your computer to theirs.
 - Text stays sharp and games stay smooth, because LANlah notices what is on the screen and handles each in its own way.
 - Everyone gets as much quality as their connection can take, so one slow viewer doesn't ruin it for the others.
 - **Ten people can watch over a home connection.** If your upload isn't enough for all of them, the viewers pass the stream on to each other, and you only send it about once.
-- **Fast or steady.** While people are talking, you see everything right away. If nobody is and the connection is bad, the stream runs up to two seconds behind and stops stuttering.
+- **Fast or steady.** While people are talking, everything arrives within a fifth of a second. If nobody is and the connection is bad, the stream runs up to two seconds behind and stops stuttering.
 - **Your game keeps its frames.** The graphics card encodes and plays streams on Windows, macOS and Linux, and leaves the processor to the game.
 - Watch several streams side by side, in full screen, or in a window of their own that stays on top of your game.
 - While your window is hidden, only the sound is sent. The picture is back as soon as you look.
