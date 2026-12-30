@@ -329,9 +329,15 @@ fn member<'a>(app: &'a App, chat: &Chat, peer: PeerId, is_outdated: bool) -> Til
     } else {
         app.name(peer)
     };
+    // What somebody is stands below their name, so that a long one still fits.
+    let role = app.special_role(chat, peer).map(|role| {
+        let role = Line::new(role).size(size::TINY).color(ui.colors.muted);
+        role.fill(ui.start())
+    });
+    let name = Line::new(name).font(NAME).fill(ui.start());
     let mut parts = vec![
         standing(app, peer, 23.0).width(COLUMN).into(),
-        Line::new(name).font(NAME).fill(ui.start()).into(),
+        Column::new().push(name).push(role).into(),
     ];
     if is_outdated {
         let mark = icons::SHIELD_ALERT.view(16.0, ui.colors.muted);
@@ -339,10 +345,6 @@ fn member<'a>(app: &'a App, chat: &Chat, peer: PeerId, is_outdated: bool) -> Til
         parts.push(tip(ui, mark, text, Side::Top));
     }
     parts.extend(bridge::passed_on(app, peer, Side::Top));
-    if let Some(role) = app.special_role(chat, peer) {
-        let role = Line::new(role).size(size::SMALL).color(ui.colors.muted);
-        parts.push(role.into());
-    }
     if let Some(time) = connections::ping_of(app, peer) {
         let time = Line::new(time).size(size::SMALL).color(ui.colors.muted);
         parts.push(time.into());

@@ -11,7 +11,7 @@ use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
 
-use super::{COLUMN, INDENT, bridge, is_narrow};
+use super::{COLUMN, INDENT, bridge, is_narrow, page_width};
 use crate::app::chat::Chat;
 use crate::app::voice::{Action, Participant};
 use crate::app::{App, Menu, Message, rights};
@@ -58,8 +58,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
         LETTER
     };
     // Nobody stands on anybody else.
-    let page = app.width() - if is_narrow(app) { 0.0 } else { LIST };
-    let room = (page - INDENT - EDGE) / participants.len() as f32;
+    let room = (page_width(app) - INDENT - EDGE) / participants.len() as f32;
     let letter = letter.min(room * 0.8).max(SMALLEST);
     let mut people: Vec<Speaker<'a, Message>> = participants
         .iter()

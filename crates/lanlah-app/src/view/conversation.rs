@@ -11,8 +11,8 @@ use lanlah_engine::{Content, Exception, Kind, Progress, Reason};
 use lanlah_plugins::{Resident, manifest};
 
 use super::{
-    INDENT, conversation_letter, details, field, file, news_below, origin, post, show, sidebar,
-    text, voice,
+    INDENT, conversation_letter, details, field, file, is_tight, news_below, origin, post, show,
+    sidebar, text, voice,
 };
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, plugins, rights};
@@ -50,8 +50,6 @@ const BELOW: f32 = FOOT - WIDTH / 2.0;
 const CONTROL: f32 = 32.0;
 /// Height of a command above the text.
 const COMMAND: f32 = 38.0;
-/// In a window that is narrower, the controls need two rows.
-const NARROW_CONTROLS: f32 = 560.0;
 /// What sends a text with many lines.
 const SEND_KEYS: &str = if cfg!(target_os = "macos") {
     "⌘↩"
@@ -684,7 +682,7 @@ fn controls<'a>(app: &'a App, chat: &'a Chat, is_shown: bool) -> Element<'a, Mes
     let enlarge = stands(ui, tip(ui, enlarge, label, Side::Top), false);
 
     let group = |items: Vec<Element<'a, Message>>| ui.row(items).into();
-    if app.width() < NARROW_CONTROLS {
+    if is_tight(app) {
         // One below the other, so that nothing has to be left out.
         let first = ui
             .row([group(styles), group(lines), gap(), enlarge])

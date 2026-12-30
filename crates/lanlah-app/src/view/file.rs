@@ -15,7 +15,7 @@ use lanlah_engine::wire::id::{OpId, PeerId};
 use lanlah_engine::wire::op::{Attachment, Media, Timestamp};
 use lanlah_engine::{Draft, FileInfo, FileState, Kind, Portion, Standing, Way};
 
-use super::{Deed, picture, spread};
+use super::{Deed, is_tight, picture, spread};
 use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
 use crate::app::plugins::is_plugin;
@@ -169,15 +169,23 @@ pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
         content = content.push(pictures.align_x(side));
     }
     let others = others.into_iter().map(|(of, file)| {
-        let end = (!is_quiet(of)).then(|| end(app, of, file, author));
-        let track = view(app, of, file, side, end.flatten());
+        let end = (!is_quiet(of))
+            .then(|| end(app, of, file, author))
+            .flatten();
+        // The name should not have to give way until nothing is left of it.
+        let (beside, below) = if is_tight(app) {
+            (None, end)
+        } else {
+            (end, None)
+        };
+        let track = view(app, of, file, side, beside);
         // Both of them keep their places, so that they can unfold and fold up again.
         let remarks = (!is_quiet(of)).then(|| remarks(app, of, file, author, side));
         let details = app.shows_details(of, false);
         let details = details.then(|| spread::view(app, of, file, side));
         let content = Column::new().push(track).align_x(side);
-        let content = content.push(Fold::new(remarks)).push(Fold::new(details));
-        content.into()
+        let content = content.push(Fold::new(remarks)).push(Fold::new(below));
+        content.push(Fold::new(details)).into()
     });
     content.extend(others).into()
 }

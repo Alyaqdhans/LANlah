@@ -10,7 +10,7 @@ use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Matter, Usage, Version};
 
 use super::connections::fact;
-use super::{COLUMN, Deed, details, entry, filing, is_narrow, settings};
+use super::{COLUMN, Deed, details, entry, filing, is_tight, settings};
 use crate::app::chat::{Chat, Check};
 use crate::app::dialog::{self, Question, Topic};
 use crate::app::keeping::{self, Action};
@@ -536,7 +536,7 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
     });
     let agreed = choice(ui.say(Phrase::AsAgreedShort).to_owned(), None);
     // All of them have to fit into the smallest window.
-    let spacing = if is_narrow(app) { 15.0 } else { 24.0 };
+    let spacing = if is_tight(app) { 15.0 } else { 24.0 };
     let times = choices_apart(ui, spacing, [agreed].into_iter().chain(times));
     let hint = if own.is_none() {
         Phrase::AsAgreedHint

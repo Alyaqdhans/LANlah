@@ -468,7 +468,7 @@ fn arrivals(app: &App) -> Sections<'_> {
     let Some((_, names)) = everybody.first() else {
         return Vec::new();
     };
-    let is_wide = !super::is_narrow(app);
+    let is_wide = !super::is_tight(app);
     let cell = |text: &str, text_size| {
         let line = Line::new(text)
             .size(text_size)

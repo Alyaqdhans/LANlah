@@ -14,8 +14,8 @@ use lanlah_engine::settings::{Bridging, Clock, Density, Language, Made, Sheet, T
 use lanlah_engine::{Network, VERSION};
 
 use super::{
-    HEAD, INDENT, bridge, connections, desktop, field, filing, is_narrow, keeping, keys, menus,
-    network_label, plugins, showing, sound,
+    HEAD, INDENT, bridge, connections, desktop, field, filing, is_narrow, is_tight, keeping, keys,
+    menus, network_label, plugins, showing, sound,
 };
 use crate::app::looks::Offered;
 use crate::app::news::{self, Answer};
@@ -34,7 +34,7 @@ use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::list::{Key, List};
+use crate::ui::list::{Key, List, Target};
 use crate::ui::logo::Logo;
 use crate::ui::pile::Pile;
 use crate::ui::sample::Sample;
@@ -127,10 +127,15 @@ fn navigation(app: &App, current: Page, socket: Socket) -> Element<'_, Message> 
         (page as Key, row.into())
     });
     let plug = (!is_small).then_some(current as Key);
-    let list = List::new(ui, rows.collect())
+    let mut list = List::new(ui, rows.collect())
         .margin(4.0)
         .glides()
         .plug(plug, socket);
+    if is_small && current != Page::Profile {
+        // Whoever comes back finds the list the way it was.
+        let (key, flash) = (current as Key, false);
+        list = list.go(1, Target::Row { key, flash });
+    }
     let title = Line::new(ui.say(Phrase::Settings)).color(ui.colors.muted);
     let close = Message::Preferences(Action::Close);
     Column::new()
@@ -223,9 +228,12 @@ pub(super) fn heading<'a>(ui: &Ui, title: Phrase, hint: Option<Phrase>) -> Eleme
 
 /// What a setting is called and does.
 pub(super) fn texts<'a>(ui: &Ui, title: &str, hint: Option<&str>) -> Element<'a, Message> {
+    // A long one goes on in the next line instead of being cut off.
+    let title = ui.paragraph(title.to_owned(), size::BODY, ui.colors.ink);
     let mut texts = Column::new()
-        .push(Line::new(title).font(MEDIUM).fill(ui.start()))
-        .width(Fill);
+        .push(title.font(MEDIUM))
+        .width(Fill)
+        .align_x(ui.start());
     if let Some(hint) = hint {
         texts = texts.push(ui.paragraph(hint.to_owned(), size::SMALL, ui.colors.muted));
     }
@@ -261,7 +269,7 @@ fn beside<'a>(
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let texts = texts(ui, title, hint);
-    if is_narrow(app) {
+    if is_tight(app) {
         let content = Column::new()
             .push(texts)
             .push(control)
@@ -286,7 +294,7 @@ pub(super) fn choice<'a>(
     let ui = &app.ui;
     let choices: Vec<_> = choices.into_iter().collect();
     let letters = choices.iter().map(|(label, ..)| label.chars().count());
-    if letters.sum::<usize>() <= FEW && !is_narrow(app) {
+    if letters.sum::<usize>() <= FEW && !is_tight(app) {
         return setting(app, title, hint, segmented(ui, choices));
     }
     let content = Column::new()
@@ -1106,8 +1114,14 @@ fn versions(app: &App) -> Sections<'_> {
         let texts = texts(ui, title, Some(ui.say(answer)));
         (texts, word(ui, ui.say(Phrase::CheckNow), check))
     };
-    let row = ui.row([texts, see.into(), next.into()]).spacing(24.0);
-    let row = named(Phrase::CheckNow, spaced(row));
+    let row = if is_tight(app) {
+        let next = ui.row([see.into(), next.into(), gap()]).spacing(24.0);
+        let content = Column::new().push(texts).push(next).spacing(6.0);
+        spaced(content.align_x(ui.start()))
+    } else {
+        spaced(ui.row([texts, see.into(), next.into()]).spacing(24.0))
+    };
+    let row = named(Phrase::CheckNow, row);
     let mut sections = vec![heading(ui, Phrase::NewVersions, None), row];
     sections.extend([
         toggle(

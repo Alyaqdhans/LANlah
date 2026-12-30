@@ -67,6 +67,8 @@ use crate::ui::{Element, Ui, icons};
 
 /// Below this width, the list and the page take turns.
 const NARROW: f32 = 680.0;
+/// A page that is narrower has less next to each other.
+const TIGHT: f32 = 560.0;
 /// Height of the row of the conversation that is open.
 const HEAD: f32 = 84.0;
 /// Width of the column letters stand in.
@@ -144,6 +146,16 @@ fn everything(app: &App) -> Element<'_, Message> {
 
 fn is_narrow(app: &App) -> bool {
     app.width() < NARROW
+}
+
+/// How wide the page is, which may have the list next to it.
+fn page_width(app: &App) -> f32 {
+    app.width() - if is_narrow(app) { 0.0 } else { LIST }
+}
+
+/// Whether two things that belong together do not fit next to each other on the page.
+fn is_tight(app: &App) -> bool {
+    page_width(app) < TIGHT
 }
 
 fn main(app: &App) -> Element<'_, Message> {
@@ -236,7 +248,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
             .centered()
             .on_press(press(toast));
         let note = keyed::Column::with_children([(toast.id, Note::hanging(tile).into())]);
-        let list = if is_narrow(app) { 0.0 } else { LIST };
+        let list = app.width() - page_width(app);
         let end = conversation::room_for_way_down(app) + EDGE;
         return container(note)
             .width(Fill)

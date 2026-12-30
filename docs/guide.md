@@ -40,13 +40,15 @@ One line runs from the person you're talking to down to the place where you writ
 | A broken line | Nobody in this conversation can be reached right now |
 | Dots at the loose end | Messages that will be delivered later |
 | The line ends below the page and continues in grey | You were away, and the messages you missed are arriving |
-| A line under someone's letter | They're online |
-| Half a line | They're away from their computer |
-| A line with a gap | They don't want to be disturbed |
+| A green line under someone's letter | They're online |
+| Half a line, in yellow | They're away from their computer |
+| A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
+
+Next to it is the list, in two parts: **Groups** and **People**. Press the name of a part to fold it up. It then says how many unread messages are in there. The house at the top takes you back to the start screen, where everyone who's online stands on the line.
 
 Press the name of an open conversation to see everything about it: members, pinned messages, the connection, [its history](#the-message-chain), how long messages are kept, muting and blocking.
 
@@ -275,6 +277,14 @@ Press the plus sign, choose **New group**, give it a name, choose what kind of g
 | **News** | Only you write, and everyone else reads |
 
 That's just the start. You can change what a group allows later, for everyone or for one person.
+
+You see the names of everyone in your groups, even of people you've never been connected to. Friends pass the names on, and nobody can change them on the way, because everyone signs their own.
+
+### Slow mode
+
+When everyone writes at once, press the name of the group and then **Slow mode**. Choose how long everyone has to wait between two messages, from 5 seconds to an hour. Owners and admins don't have to wait.
+
+While you wait, the seconds count down where the send button is. You can go on writing, and you can press them already: your message is sent by itself as soon as the time is up. Press them again if you change your mind.
 
 ## Roles and rights
 
