@@ -240,7 +240,7 @@ An operation has a header (conversation, author, number, [time](#times)), a body
 | `GroupChanged`, `MembersAdded`, `Pinned` | Any member |
 | `MemberRemoved` | The owner, or members themselves when they leave |
 | `Posted`, `Reacted` | Any member |
-| `Called` | The person who called, in a private conversation, once the call is over |
+| `Called` | The person who called, in a private conversation, once the call is over. In a group, whoever was the last one in the call. It says for how long at least two people were there. Before version 1.0.1, it did not count in groups |
 | `Edited` | The author |
 | `Deleted` | The author, or the owner of the group |
 | `Proposed`, `Voted` | Any member of a group, see [votes](#votes) |

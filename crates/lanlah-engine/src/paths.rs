@@ -103,6 +103,12 @@ impl Paths {
         self.data.join("plugins")
     }
 
+    /// The folder for a newer version until it is installed.
+    #[must_use]
+    pub fn updates(&self) -> PathBuf {
+        self.data.join("updates")
+    }
+
     /// The folder for log files.
     #[must_use]
     pub fn logs(&self) -> PathBuf {

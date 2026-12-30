@@ -1,5 +1,8 @@
 //! What is new in every version, one below the other, and the newest one on top.
 
+use std::borrow::Cow;
+use std::sync::atomic::Ordering;
+
 use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Shrink};
 
@@ -7,10 +10,12 @@ use super::text;
 use crate::app::changes::Release;
 use crate::app::dialog::Action;
 use crate::app::news::{self, Newer};
+use crate::app::update::Update;
 use crate::app::{App, Message};
-use crate::releases::{self, Version};
+use crate::releases::Version;
 use crate::ui::controls::{button, word};
 use crate::ui::floating::{Floating, Place};
+use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{List, key_of};
@@ -28,10 +33,12 @@ const ROOM: (f32, f32) = (180.0, 560.0);
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
-    let title = Line::new(ui.say(Phrase::WhatsNew))
-        .size(size::LARGE)
-        .font(DISPLAY);
     let news = app.news();
+    let title = news.map_or_else(
+        || ui.say(Phrase::WhatsNew).to_owned(),
+        |news| i18n::tell(ui.lang, Phrase::VersionIsOut, &news.version.to_string(), ""),
+    );
+    let title = Line::new(title).size(size::LARGE).font(DISPLAY);
     let mut rows = Vec::new();
     match (&app.news.newer, news) {
         (Newer::Known(newer), Some(_)) => rows.extend(newer.iter()),
@@ -64,10 +71,27 @@ fn shown<'a>(
 
     let close = Message::Dialog(Action::Close);
     let mut foot = vec![gap()];
-    if app.news().is_some() {
-        let get = Message::OpenLink(releases::PLACE.to_owned());
-        foot.push(word(ui, ui.say(Phrase::Close), Some(close.clone())).into());
-        foot.push(button(ui, ui.say(Phrase::Download), Some(get)).into());
+    let mut trouble = None;
+    if let Some(news) = app.news() {
+        let skip = (!app.skips(news.version)).then(|| {
+            let skip = Message::News(news::Action::Skip);
+            named(
+                Phrase::UpdateSkip,
+                word(ui, ui.say(Phrase::UpdateSkip), Some(skip)),
+            )
+        });
+        let later = word(ui, ui.say(Phrase::UpdateLater), Some(close.clone()));
+        let (label, update) = step(app, Message::News(news::Action::Update));
+        let update = named(Phrase::UpdateNow, button(ui, label, update));
+        // What leads away from it stands at the other end.
+        foot = skip
+            .into_iter()
+            .chain([gap(), later.into(), update])
+            .collect();
+        trouble = matches!(app.news.update, Update::Failed).then(|| {
+            let text = ui.paragraph(ui.say(Phrase::UpdateFailed), size::SMALL, ui.colors.muted);
+            container(text).padding(ui.pad(12.0, SIDE, 0.0, SIDE))
+        });
     } else {
         foot.push(button(ui, ui.say(Phrase::Close), Some(close.clone())).into());
     }
@@ -76,8 +100,13 @@ fn shown<'a>(
         .push(container(title.fill(ui.start())).padding([0.0, SIDE]))
         .push(Space::new().height(16.0))
         .push(container(list).height(room))
+        .push(trouble)
         .push(Space::new().height(18.0))
-        .push(ui.row(foot).spacing(26.0))
+        .push(
+            ui.row(foot)
+                .spacing(26.0)
+                .padding(ui.pad(0.0, 0.0, 0.0, SIDE)),
+        )
         .width(WIDTH.min(app.width() - 40.0))
         .height(Shrink);
     Floating::new(content, Place::Pointer, ui.rtl(), &ui.colors)
@@ -85,6 +114,20 @@ fn shown<'a>(
         .veil(ui.colors.veil)
         .on_dismiss(close)
         .into()
+}
+
+/// What a button for an update says and does at the moment.
+pub(super) fn step(app: &App, update: Message) -> (Cow<'static, str>, Option<Message>) {
+    let ui = &app.ui;
+    match &app.news.update {
+        Update::None => (ui.say(Phrase::UpdateNow).to_owned().into(), Some(update)),
+        Update::Failed => (ui.say(Phrase::Download).to_owned().into(), Some(update)),
+        Update::Coming(share) => {
+            let share = i18n::isolate(&format!("{} %", share.load(Ordering::Relaxed) / 10));
+            let text = i18n::tell(ui.lang, Phrase::UpdateComes, &share, "");
+            (text.into(), None)
+        }
+    }
 }
 
 /// The number of a version, and something about it next to that.

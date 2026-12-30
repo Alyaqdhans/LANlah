@@ -437,6 +437,9 @@ def changes(walk):
     walk.press("@WhatsNew")
     walk.wait()
     walk.picture("newer-changes", of="Changes")
+    walk.press("@UpdateNow")
+    walk.wait()
+    walk.picture("update-comes", of="Changes")
     walk.key("Escape")
     walk.wait()
 

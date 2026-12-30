@@ -274,16 +274,18 @@ impl Actor {
         depot: Depot,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
+        let me = identity.peer();
+        let names = names::Names::remembered(people);
+        // The name of the user is kept like all others, but they are nobody they could meet.
+        let people = people.iter().filter(|record| record.id != me);
         // Whoever was reachable last time probably still is.
-        for person in people {
+        for person in people.clone() {
             if let Some(address) = person.address {
                 mesh.learn(person.id, address);
             }
         }
-        let names = names::Names::remembered(people);
         mesh.set_bridge_limit(settings.network.to_bridge_limit());
         let people: HashMap<_, _> = people
-            .iter()
             .map(|record| (record.id, Person::remembered(record)))
             .collect();
         for person in people.values() {
@@ -292,7 +294,7 @@ impl Actor {
         }
         store.set_usual(settings.storage.keep);
         Self {
-            me: identity.peer(),
+            me,
             version: VERSION,
             identity,
             store,
@@ -493,6 +495,8 @@ impl Actor {
                 self.wake_offers(peer);
             }
             Command::Introduce(peer, address) => self.mesh.learn(peer, address),
+            // Nobody writes to themselves.
+            Command::OpenDirect(peer) if peer == self.me => {}
             Command::OpenDirect(peer) => {
                 let conversation = self.store.open_direct(peer)?;
                 self.show_conversation(conversation)?;
@@ -943,6 +947,8 @@ impl Actor {
             return Err(StoreError::NotAllowed(Refusal::Lacks(Right::Join)));
         }
         let partner = match known.kind {
+            // Version 1.0.0 let users write to themselves, and what they wrote is still there.
+            Kind::Direct(peer) if peer == self.me => return Ok(()),
             Kind::Direct(peer) => Some(peer),
             Kind::Group { .. } => None,
         };
@@ -971,7 +977,11 @@ impl Actor {
                     self.tell_members(conversation, &Control::Voice(own))?;
                 }
                 Outcome::Called(conversation, seconds) => {
-                    self.write(conversation, Body::Called { seconds })?;
+                    match self.write(conversation, Body::Called { seconds }) {
+                        // Whoever was removed from a group leaves its voice, but writes nothing.
+                        Err(StoreError::NotAllowed(_) | StoreError::NotMember) => {}
+                        other => drop(other?),
+                    }
                 }
             }
         }

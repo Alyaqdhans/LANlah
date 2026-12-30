@@ -96,3 +96,17 @@ fn older_versions_are_left_alone() {
     carol.post(group, "me");
     assert_eq!(alice.hears("me").author, carol.me);
 }
+
+#[test]
+fn nobody_meets_themselves() {
+    // Their own name is kept, but the next start does not take it for somebody else's.
+    let mut alice = Client::new("Alice").restart();
+    assert!(alice.people.is_empty(), "{:?}", alice.people);
+
+    // They cannot write to themselves either.
+    alice.send(Command::OpenDirect(alice.me));
+    let bob = Client::new("Bob");
+    alice.send(Command::OpenDirect(bob.me));
+    let opened = alice.opened();
+    assert_eq!(opened, ConversationId::direct(alice.me, bob.me));
+}

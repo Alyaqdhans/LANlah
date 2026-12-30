@@ -583,6 +583,7 @@ phrases! {
     HearSomebody: "Hear this person again", "سماع هذا الشخص من جديد";
     TalkedByYou: "You called and talked for {b}", "اتصلت وتحدثتما مدة {b}";
     Talked: "{a} called and you talked for {b}", "اتصل {a} وتحدثتما مدة {b}";
+    GroupTalked: "The call lasted {a}", "استمرت المكالمة {a}";
     UnansweredByYou: "You called, but nobody answered", "اتصلت ولم يُجب أحد";
     MissedCall: "Missed call from {a}", "مكالمة فائتة من {a}";
     MicrophoneTrouble: "The microphone isn't working", "الميكروفون لا يعمل";
@@ -1237,6 +1238,14 @@ phrases! {
     // The name and the number belong together, also where everything else goes the other way.
     VersionIsOut: "LANlah {a} is out", "صدر \u{2066}LANlah {a}\u{2069}";
     HasVersion: "{a} already has LANlah {b}", "لدى {a} الإصدار {b} من LANlah";
+    UpdateNow: "Update", "تحديث";
+    UpdateLater: "Not now", "ليس الآن";
+    UpdateSkip: "Skip this version", "تخطي هذا الإصدار";
+    UpdateComes: "Downloading {a}", "جارٍ التنزيل {a}";
+    UpdateBegins: "The update is starting. LANlah comes back by itself when it's done",
+        "يبدأ التحديث. سيعود LANlah تلقائيًا عند الانتهاء";
+    UpdateFailed: "The update couldn't be downloaded. You can get it from the website instead.",
+        "تعذر تنزيل التحديث. يمكنك الحصول عليه من الموقع بدلًا من ذلك.";
     CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";
     CheckHint: "This asks GitHub. It sees your address, but nothing else about you.",
         "يُسأل GitHub عن ذلك. يرى عنوانك، ولا يعرف عنك شيئًا آخر.";
@@ -1252,9 +1261,9 @@ phrases! {
         "التنبيه عندما يكون لدى أحد إصدار أحدث";
     VersionsNearbyHint: "People nearby tell you which version they have anyway",
         "كل من حولك يخبرك أصلًا بالإصدار الذي لديه";
-    VersionsOnline: "Check GitHub once a day", "البحث في GitHub مرة في اليوم";
-    VersionsOnlineHint: "Without this, LANlah doesn't contact anyone on the internet. GitHub sees your address, but nothing else about you.",
-        "من دون هذا لا يتصل LANlah بأي جهة على الإنترنت. يرى GitHub عنوانك، ولا يعرف عنك شيئًا آخر.";
+    VersionsOnline: "Check for updates automatically", "البحث عن التحديثات تلقائيًا";
+    VersionsOnlineHint: "At every start and once a day, LANlah asks GitHub. It sees your address, but nothing else about you. Nothing is installed without asking you.",
+        "يسأل LANlah موقع GitHub عند كل تشغيل ومرة في اليوم. يرى GitHub عنوانك، ولا يعرف عنك شيئًا آخر. ولا يُثبَّت شيء دون سؤالك.";
     IsNewest: "This is the latest version", "هذا أحدث إصدار";
     GithubIsSilent: "GitHub can't be reached right now. Is there an internet connection?",
         "يتعذر الوصول إلى GitHub الآن. هل أنت متصل بالإنترنت؟";

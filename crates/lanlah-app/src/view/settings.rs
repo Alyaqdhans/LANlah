@@ -21,7 +21,6 @@ use crate::app::looks::Offered;
 use crate::app::news::{self, Answer};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message, bridges, moving};
-use crate::releases;
 use crate::render::{self, Gpu, GpuKind};
 use crate::ui::block::HEIGHT;
 use crate::ui::choices::Choices;
@@ -1098,8 +1097,9 @@ fn versions(app: &App) -> Sections<'_> {
     let see = Message::News(news::Action::Open);
     let see = word(ui, ui.say(Phrase::WhatsNew), Some(see));
     let (texts, next) = if let Some(news) = app.news() {
-        let place = Message::OpenLink(releases::PLACE.to_owned());
-        let get = word(ui, ui.say(Phrase::Download), Some(place));
+        let update = Message::News(news::Action::Update);
+        let (label, update) = super::changes::step(app, update);
+        let get = word(ui, label, update);
         (texts(ui, &app.describe_news(news), None), get)
     } else {
         let answer = match app.news.answer {
@@ -1135,7 +1135,7 @@ fn versions(app: &App) -> Sections<'_> {
             ui,
             Phrase::VersionsOnline,
             Some(Phrase::VersionsOnlineHint),
-            versions.online,
+            versions.checks,
             Change::VersionsOnline,
         ),
     ]);

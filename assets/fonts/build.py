@@ -36,6 +36,7 @@ from fontTools import subset
 from fontTools.merge import Merger
 from fontTools.merge import Options as MergeOptions
 from fontTools.pens.cu2quPen import Cu2QuPen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.scaleUpem import scale_upem
@@ -67,7 +68,7 @@ INVISIBLE = [0x200B, 0x200C, 0x200D, 0x200E, 0x200F, *range(0x202A, 0x202F),
 ICONS = """
 a-large-small activity alarm-clock app-window arrow-down arrow-left arrow-right arrow-up
 at-sign audio-lines award ban banknote battery bell bell-off bold book-open bookmark bot
-brain briefcase bug calculator calendar camera cast chart-column chart-line chart-pie
+brain briefcase brush-cleaning bug calculator calendar camera cast chart-column chart-line chart-pie
 check chevron-down chevron-left chevron-right chevron-up circle circle-alert
 circle-check circle-dot circle-minus circle-play circle-question-mark circle-stop
 circle-x clipboard clock clock-fading cloud code coffee compass copy corner-down-left
@@ -95,7 +96,9 @@ wifi-off wind worm x zap
 # Icons with something in front of lines of text. In Arabic, that is on the right.
 SIDED = ["list", "list-ordered", "list-todo"]
 # Icons that are needed crossed out as well, which Lucide does not have.
-CROSSED = ["wind"]
+CROSSED = ["brush-cleaning"]
+# Icons that also stand for several of them, one behind the other.
+DOUBLED = ["phone"]
 
 
 def points(ranges):
@@ -245,6 +248,34 @@ def cross_out(font, name, codepoint):
     add_icon(font, f"{name}.off", pen.glyph(), font["hmtx"][name][0], codepoint)
 
 
+def double(font, name, codepoint):
+    """Adds an icon with another one of the same kind behind it."""
+    glyphs, unit = font.getGlyphSet(), font["head"].unitsPerEm / 24
+    bottom = font["hhea"].ascent - 24 * unit
+    size = 0.66
+
+    def copy_at(x, y):
+        path = pathops.Path()
+        place = (size, 0, 0, size, x * unit, bottom * (1 - size) + y * unit)
+        glyphs[name].draw(TransformPen(path.getPen(glyphSet=glyphs), place))
+        return path
+
+    def grown(path, width):
+        edge = pathops.Path(path)
+        edge.stroke(width * unit, pathops.LineCap.ROUND_CAP, pathops.LineJoin.ROUND_JOIN, 4)
+        edge.convertConicsToQuads()
+        return pathops.op(path, edge, pathops.PathOp.UNION)
+
+    # Smaller ones would have thinner lines than all other icons.
+    front = grown(copy_at(0, 0), 0.6)
+    behind = grown(copy_at(8, 8), 0.6)
+    behind = pathops.op(behind, grown(front, 2.2), pathops.PathOp.DIFFERENCE)
+    both = pathops.op(front, behind, pathops.PathOp.UNION)
+    pen = TTGlyphPen(glyphs)
+    both.draw(Cu2QuPen(pen, max_err=unit / 50, reverse_direction=False))
+    add_icon(font, f"{name}.two", pen.glyph(), font["hmtx"][name][0], codepoint)
+
+
 def add_icon(font, name, glyph, width, codepoint):
     font["glyf"][name] = glyph
     font["hmtx"][name] = width, 0
@@ -274,6 +305,9 @@ def build_icons(source):
     for icon in CROSSED:
         codepoints[f"{icon}-off"] = codepoints[icon] - 0xE000 + 0xF0000
         cross_out(font, names[codepoints[icon]], codepoints[f"{icon}-off"])
+    for icon in DOUBLED:
+        codepoints[f"{icon}-two"] = codepoints[icon] - 0xE000 + 0xF0000
+        double(font, names[codepoints[icon]], codepoints[f"{icon}-two"])
     # It claims that every icon begins at 0, and renderers would move them there.
     outlines = font["glyf"]
     for name in font.getGlyphOrder():
@@ -292,7 +326,8 @@ def build_icons(source):
         "use super::icon::Icon;",
         "",
     ]
-    more = [*(f"{icon}-rtl" for icon in SIDED), *(f"{icon}-off" for icon in CROSSED)]
+    more = [*(f"{icon}-rtl" for icon in SIDED), *(f"{icon}-off" for icon in CROSSED),
+            *(f"{icon}-two" for icon in DOUBLED)]
     for name in sorted([*ICONS, *more]):
         constant = name.replace("-", "_").upper()
         lines.append(f"pub(crate) const {constant}: Icon = Icon('\\u{{{codepoints[name]:x}}}');")

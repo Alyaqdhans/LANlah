@@ -144,8 +144,12 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
     } else {
         container(content.width(Shrink)).padding(padding).into()
     };
+    // Most of the time, it is about files.
+    let is_attaching = matches!(menu, Menu::Attach);
+    let files = Message::Files(files::Action::Search { folder: false });
     Floating::new(content, place, ui.rtl(), &ui.colors)
         .key(format!("{menu:?}"))
+        .on_again(is_attaching.then_some(files))
         .on_dismiss(Message::CloseMenu)
         .into()
 }

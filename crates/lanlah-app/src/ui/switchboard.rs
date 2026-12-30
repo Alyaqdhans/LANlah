@@ -38,6 +38,8 @@ pub(crate) const EDGE: f32 = 28.0;
 /// Distance between the edge of the window and the line in a small one.
 pub(crate) const NARROW: f32 = 16.0;
 
+/// Where the line comes from: just outside of the window, so that nobody sees an end.
+const OUTSIDE: f32 = -WIDTH;
 /// Where the line begins, from the side of the window.
 const START: f32 = 22.0;
 /// How long a message that arrives takes to run along the line, in seconds.
@@ -548,7 +550,7 @@ fn corners(contact: &Contact, size: Size) -> Vec<Point> {
     match contact {
         Contact::Nowhere => Vec::new(),
         Contact::Row(y) => vec![
-            Point::new(START, *y),
+            Point::new(OUTSIDE, *y),
             Point::new(LIST, *y),
             Point::new(LIST, foot),
             end,
@@ -603,13 +605,33 @@ fn branch(contact: &Contact, y: f32, size: Size) -> Vec<Point> {
 /// missing then.
 fn opening(contact: &Contact, line: &Path) -> Option<(f32, f32)> {
     let first = match contact {
-        Contact::Row(_) => LIST - START,
+        Contact::Row(_) => LIST - OUTSIDE,
         // Next to the title there is no room for a gap further on.
         Contact::Title(_) | Contact::Nowhere | Contact::Everybody { .. } => return None,
     };
     let from = first - BEND - 8.0;
     let to = (first + BEND + 22.0).min(line.length() - 60.0);
     (to > from).then_some((from, to))
+}
+
+/// Which part of the way to the track is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// The way there, which nothing may cover.
+    Way,
+    /// Where people stand. It is behind their letters.
+    Floor,
+}
+
+/// Where the track leaves the line, and where people can stand on it: distances from its first
+/// corner. In front of that it lies on the line, and what is drawn twice looks darker.
+fn joints(corners: &[Point], front: &Path) -> Option<(f32, f32)> {
+    let ([first, second, ..], [.., bend, end]) = (corners, corners) else {
+        return None;
+    };
+    let leaves = (first.distance(*second) - BEND).max(0.0);
+    let floor = front.length() - (bend.distance(*end) - BEND).max(0.0);
+    Some((leaves, floor))
 }
 
 impl<Message> Switchboard<'_, Message> {
@@ -642,9 +664,9 @@ impl<Message> Switchboard<'_, Message> {
         // A new colour sets off at the lower end, which is where one writes, or the user.
         let bands = state.bands(length + self.front(state, bounds).length(), self.line);
         let is_forth = matches!(state.contact, Contact::Everybody { .. });
+        let turn = |place: f32| if is_forth { place } else { length - place };
         let draw = |pen: &mut Pen, path: &Path, start: f32| {
             let end = start + path.length();
-            let turn = |place: f32| if is_forth { place } else { length - place };
             let (low, high) = (turn(start).min(turn(end)), turn(start).max(turn(end)));
             // The new one lies on the end of the old one.
             let parts: Vec<_> = bands.between(low, high).collect();
@@ -669,8 +691,15 @@ impl<Message> Switchboard<'_, Message> {
         let gap = opening(&state.contact, &whole).filter(|_| cut > 0.001);
         if let Some((from, to)) = gap {
             let sideways = if self.rtl { -1.0 } else { 1.0 };
-            let near_end = whole.part(0.0, (from + (1.0 - cut) * (to - from) / 2.0).min(laid));
-            draw(pen, &near_end, 0.0);
+            let near = (from + (1.0 - cut) * (to - from) / 2.0).min(laid);
+            if state.track.is_some() && state.raised.value() > 0.0 {
+                // It goes on as the way to the track.
+                let joint = near.min(LIST - 2.0 * BEND - OUTSIDE);
+                let color = bands.at(turn(joint));
+                pen.strip(&whole.part(0.0, joint), WIDTH, color);
+            } else {
+                draw(pen, &whole.part(0.0, near), 0.0);
+            }
             far = to - (1.0 - cut) * (to - from) / 2.0;
             let loose = whole.part(far, tip).fine(5.0);
             let push = Vector::new(sideways * 11.0 * cut, 0.0);
@@ -731,7 +760,7 @@ impl<Message> Switchboard<'_, Message> {
     }
 
     /// Draws the track above the page, which swings below whoever talks.
-    fn draw_track(&self, state: &State, bounds: Rectangle, pen: &mut Pen) {
+    fn draw_track(&self, state: &State, bounds: Rectangle, part: Part, pen: &mut Pen) {
         let Some(track) = &state.track else {
             return;
         };
@@ -761,6 +790,26 @@ impl<Message> Switchboard<'_, Message> {
             whole = Path::through(&corners, BEND);
             laid += (whole.length() - front.length()).max(0.0) * state.back.value();
         }
+        let Some((leaves, floor)) = joints(&corners, &front) else {
+            return;
+        };
+        if part == Part::Way {
+            // While the line is cut, this is what it goes on as.
+            let is_cut = state.cut.value() > 0.001 && matches!(state.contact, Contact::Row(_));
+            let from = if is_cut { 0.0 } else { leaves };
+            let until = laid.min(floor);
+            if until > from {
+                draw(pen, &whole, from, until);
+            }
+            if laid < floor && laid > 0.0 {
+                let away = whole.at(laid) - whole.at(laid - 0.5);
+                pen.cap(whole.at(laid), away, WIDTH / 2.0, bands.at(below + laid));
+            }
+            return;
+        }
+        if laid <= floor {
+            return;
+        }
         // Its last part is straight, so distances can be counted from the end.
         let distance = |x: f32| front.length() - (end.x - x).abs();
         let mut swinging: Vec<(f32, f32, f32)> = track
@@ -773,7 +822,7 @@ impl<Message> Switchboard<'_, Message> {
             })
             .collect();
         swinging.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut done = 0.0;
+        let mut done = floor;
         for (from, to, sway) in swinging {
             if to > laid || from < done {
                 continue;
@@ -784,9 +833,12 @@ impl<Message> Switchboard<'_, Message> {
             done = to;
         }
         draw(pen, &whole, done, laid);
-        for end in [done, laid] {
-            pen.dot(whole.at(end), WIDTH / 2.0, bands.at(below + end));
+        // Where it stops swinging there is no joint otherwise.
+        if done > floor {
+            pen.dot(whole.at(done), WIDTH / 2.0, bands.at(below + done));
         }
+        let away = whole.at(laid) - whole.at(laid - 0.5);
+        pen.cap(whole.at(laid), away, WIDTH / 2.0, bands.at(below + laid));
     }
 
     fn draw_message(&self, pen: &mut Pen, at: Point, size: f32) {
@@ -1015,7 +1067,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         // A string swings behind the letters that stand on it.
         let state = tree.state.downcast_ref::<State>();
         let mut pen = Pen::new();
-        self.draw_track(state, layout.bounds(), &mut pen);
+        self.draw_track(state, layout.bounds(), Part::Floor, &mut pen);
         pen.finish(renderer, *viewport);
         renderer.with_layer(*viewport, |renderer| {
             for ((side, tree), layout) in
@@ -1026,6 +1078,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             }
         });
         let mut pen = Pen::new();
+        self.draw_track(state, layout.bounds(), Part::Way, &mut pen);
         self.draw_line(state, layout.bounds(), &mut pen);
         renderer.with_layer(*viewport, |renderer| pen.finish(renderer, *viewport));
     }
@@ -1065,7 +1118,7 @@ mod tests {
     fn the_line_leads_from_the_row_to_the_end_of_the_page() {
         let corners = corners(&Contact::Row(158.0), WINDOW);
         let line = Path::through(&corners, BEND);
-        assert_eq!(line.at(0.0), Point::new(START, 158.0));
+        assert_eq!(line.at(0.0), Point::new(OUTSIDE, 158.0));
         let end = Point::new(1100.0 - EDGE, 720.0 - FOOT);
         assert!(line.at(line.length()).distance(end) < 0.01);
     }
@@ -1081,6 +1134,17 @@ mod tests {
                 "{y}"
             );
         }
+    }
+
+    #[test]
+    fn the_way_to_the_track_begins_where_the_line_bends() {
+        let size = Size::new(1000.0, 640.0);
+        let corners = branch(&Contact::Row(200.0), 76.0, size);
+        let front = Path::through(&corners, BEND);
+        let (leaves, floor) = joints(&corners, &front).unwrap();
+        let near = |one: Point, other: Point| one.distance(other) < 0.3;
+        assert!(near(front.at(leaves), Point::new(LIST - BEND, 200.0)));
+        assert!(near(front.at(floor), Point::new(LIST + BEND, 76.0)));
     }
 
     #[test]

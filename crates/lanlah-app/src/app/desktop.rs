@@ -41,11 +41,12 @@ pub(crate) enum Choice {
     Hidden,
     Settings,
     Quit,
+    Autostart,
 }
 
 impl Choice {
     /// Everything there is, with a name for tests.
-    pub(crate) const ALL: [(Self, &str); 13] = [
+    pub(crate) const ALL: [(Self, &str); 14] = [
         (Self::Open, "open"),
         (Self::Answer, "answer"),
         (Self::Decline, "decline"),
@@ -59,6 +60,7 @@ impl Choice {
         (Self::Hidden, "hidden"),
         (Self::Settings, "settings"),
         (Self::Quit, "quit"),
+        (Self::Autostart, "autostart"),
     ];
 
     /// The number by which the system knows it.
@@ -483,6 +485,11 @@ impl App {
                 text: ui.say(Phrase::HowYouAppear).to_owned(),
                 items: kinds.into(),
             },
+            Item::Line,
+        ]);
+        let starts = self.desktop.starts;
+        menu.extend(starts.map(|starts| Choice::Autostart.tick(ui.say(Phrase::Autostart), starts)));
+        menu.extend([
             Choice::Settings.offer(ui.say(Phrase::Settings)),
             Item::Line,
             Choice::Quit.offer(ui.say(Phrase::QuitLanlah)),
@@ -569,6 +576,7 @@ impl App {
                 Task::batch([raised, self.handle_preferences(open)])
             }
             Choice::Quit => self.quit(),
+            Choice::Autostart => self.set_autostart(self.desktop.starts != Some(true)),
             Choice::Mute => self.handle_voice(voice::Action::Mute),
             Choice::Deafen => self.handle_voice(voice::Action::Deafen),
             Choice::Noise => self.handle_voice(voice::Action::Noise),

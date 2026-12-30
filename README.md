@@ -194,7 +194,7 @@ LANlah takes the short way, from your computer to theirs.
 - The installer is 23 MB. While nothing is going on, LANlah uses no processor time.
 - It opens in a tenth of a second, and lets the big graphics card of your laptop sleep.
 - One program, with no browser inside, no background service and no tracking.
-- It never contacts anyone on the internet, unless you let it look for updates or for plugins.
+- The only thing it wants from the internet is whether there's an update, and you can switch that off. It looks for plugins only if you let it.
 
 With 1.0.0, everything that was planned is in LANlah. What comes after it are fixes and [your ideas](https://github.com/Alyaqdhans/LANlah/discussions).
 
@@ -641,7 +641,7 @@ Files pay very little for this. In the third situation they arrive at 68 Mbit/s 
 | Your backup | The file only opens with your password. Without it, nobody can help you either |
 | The program itself | Built on GitHub from this code, with checksums and [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) |
 
-- **LANlah doesn't collect anything.** No telemetry, no analytics, no crash reports, and no server that could be asked for your data. If you allow it, LANlah asks GitHub for the newest version and for the list of plugins. It doesn't want anything else from the internet, and both are off at first. A plugin can only reach the servers it names, and only if you agree.
+- **LANlah doesn't collect anything.** No telemetry, no analytics, no crash reports, and no server that could be asked for your data. LANlah asks GitHub for the newest version at every start and once a day, which you can switch off in **Settings → About**, and for the list of plugins if you allow it. GitHub sees your address, as every website does, but nothing else about you. LANlah doesn't want anything else from the internet. A plugin can only reach the servers it names, and only if you agree.
 - The history on your disk isn't encrypted. If you need that, use the disk encryption of your system.
 - On a public network, turn off **Visible to people nearby**. Then only people you know can find you.
 
@@ -796,7 +796,8 @@ Before a version is released, every package is built, installed, started and rem
 | [0.7.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.7.1) | Motion: the line draws the window, colours fade into each other, and nothing covers what you're reading | Released |
 | [0.8.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.8.0) | Plugins and a place to share them, roles and permissions, classes, `lanlah` on the command line | Released |
 | [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | NetBird without typing an address, what's new in every version, a setup wizard for the MSI package, plainer words everywhere | Released |
-| [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | Friends in different networks connected through you, slow mode, graphics cards on Linux, steady streams over Wi-Fi and VPNs, and every screen polished | **Latest release** |
+| [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | Friends in different networks connected through you, slow mode, graphics cards on Linux, steady streams over Wi-Fi and VPNs, and every screen polished | Released |
+| [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 

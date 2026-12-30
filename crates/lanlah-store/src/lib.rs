@@ -334,6 +334,7 @@ impl Store {
         migrate::add_columns(&mut db)?;
         log::peer_row(&db, me)?;
         migrate::read_more(&mut db, me)?;
+        migrate::forget_monologue(&mut db, me)?;
         let is_shared = copy::settle(&db, &mut taken_over)?;
         Ok(Self {
             db,

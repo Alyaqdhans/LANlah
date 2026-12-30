@@ -222,7 +222,7 @@ const en: Texts = {
         {
             what: 'Tracking, crash reports, ads',
             value: 'None',
-            text: 'LANlah contacts nobody, unless you let it look for updates or plugins.',
+            text: 'LANlah only asks GitHub whether there’s an update, and you can switch that off.',
         },
         {
             what: 'Someone listening in',
@@ -420,7 +420,7 @@ const ar: Texts = {
         {
             what: 'التتبّع وتقارير الأعطال والإعلانات',
             value: 'لا يوجد',
-            text: 'لا يتصل LANlah بأي جهة، إلا إن سمحت له بالبحث عن التحديثات أو الإضافات.',
+            text: 'يسأل LANlah موقع GitHub عن التحديثات فقط، وتستطيع إيقاف ذلك.',
         },
         {
             what: 'من يحاول التنصّت',

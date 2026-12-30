@@ -402,16 +402,19 @@ impl Default for Plugins {
 pub struct Versions {
     /// Whether to tell them that somebody else has one already.
     pub nearby: bool,
-    /// Whether to ask the project on the internet once a day.
-    pub online: bool,
+    /// Whether to ask the project on the internet at every start and once a day. Versions before
+    /// 1.0.1 called this `online`, and did not do it unless somebody wanted that.
+    pub checks: bool,
+    /// The newest version that the user does not want to hear about, or nothing.
+    pub skipped: String,
 }
 
 impl Default for Versions {
     fn default() -> Self {
         Self {
             nearby: true,
-            // LANlah asks nobody on the internet for anything by itself.
-            online: false,
+            checks: true,
+            skipped: String::new(),
         }
     }
 }
@@ -1115,7 +1118,8 @@ mod tests {
         settings.storage.keep = Some(Keep::Days(90));
         settings.notices.wording = Wording::Sender;
         settings.desktop.stays = Some(false);
-        settings.versions.online = true;
+        settings.versions.checks = false;
+        settings.versions.skipped = "1.2.3".to_owned();
         settings.files.folder = Some(PathBuf::from("D:/from friends"));
         settings.files.fetch = Fetch::Pictures;
         settings.network.manual.push("26.1.2.3".to_owned());

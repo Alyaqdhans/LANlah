@@ -26,6 +26,8 @@ pub(crate) const BOOKMARK: Icon = Icon('\u{e060}');
 pub(crate) const BOT: Icon = Icon('\u{e1bb}');
 pub(crate) const BRAIN: Icon = Icon('\u{e3c6}');
 pub(crate) const BRIEFCASE: Icon = Icon('\u{e062}');
+pub(crate) const BRUSH_CLEANING: Icon = Icon('\u{e666}');
+pub(crate) const BRUSH_CLEANING_OFF: Icon = Icon('\u{f0666}');
 pub(crate) const BUG: Icon = Icon('\u{e20c}');
 pub(crate) const CALCULATOR: Icon = Icon('\u{e1bc}');
 pub(crate) const CALENDAR: Icon = Icon('\u{e063}');
@@ -157,6 +159,7 @@ pub(crate) const PHONE: Icon = Icon('\u{e133}');
 pub(crate) const PHONE_CALL: Icon = Icon('\u{e134}');
 pub(crate) const PHONE_INCOMING: Icon = Icon('\u{e136}');
 pub(crate) const PHONE_OFF: Icon = Icon('\u{e138}');
+pub(crate) const PHONE_TWO: Icon = Icon('\u{f0133}');
 pub(crate) const PIANO: Icon = Icon('\u{e561}');
 pub(crate) const PICTURE_IN_PICTURE_2: Icon = Icon('\u{e3af}');
 pub(crate) const PIN: Icon = Icon('\u{e259}');
@@ -244,7 +247,6 @@ pub(crate) const WEBHOOK: Icon = Icon('\u{e374}');
 pub(crate) const WIFI: Icon = Icon('\u{e1ae}');
 pub(crate) const WIFI_OFF: Icon = Icon('\u{e1af}');
 pub(crate) const WIND: Icon = Icon('\u{e1b0}');
-pub(crate) const WIND_OFF: Icon = Icon('\u{f01b0}');
 pub(crate) const WORM: Icon = Icon('\u{e5da}');
 pub(crate) const X: Icon = Icon('\u{e1b2}');
 pub(crate) const ZAP: Icon = Icon('\u{e1b4}');
@@ -256,7 +258,7 @@ pub(crate) fn named(name: &str) -> Option<Icon> {
     Some(NAMES[place].1)
 }
 
-const NAMES: [(&str, Icon); 240] = [
+const NAMES: [(&str, Icon); 241] = [
     ("a-large-small", A_LARGE_SMALL),
     ("activity", ACTIVITY),
     ("alarm-clock", ALARM_CLOCK),
@@ -279,6 +281,7 @@ const NAMES: [(&str, Icon); 240] = [
     ("bot", BOT),
     ("brain", BRAIN),
     ("briefcase", BRIEFCASE),
+    ("brush-cleaning", BRUSH_CLEANING),
     ("bug", BUG),
     ("calculator", CALCULATOR),
     ("calendar", CALENDAR),

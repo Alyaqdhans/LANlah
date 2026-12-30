@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::hash::Hash;
+use std::time::{Duration, Instant};
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -34,6 +35,10 @@ const REACH: f32 = 16.0;
 /// longer way than a menu.
 const DRAW_UP: f32 = 0.38;
 const LET_DOWN: f32 = 0.28;
+
+/// How quickly somebody has to press what a menu belongs to again for a double click. That is
+/// what Windows waits as well.
+const AGAIN: Duration = Duration::from_millis(500);
 
 /// Where something floats.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +144,7 @@ pub(crate) struct Floating<'a, Message> {
     line: Color,
     veil: Option<Color>,
     on_dismiss: Option<Message>,
+    on_again: Option<Message>,
     key: u64,
 }
 
@@ -162,6 +168,7 @@ impl<'a, Message> Floating<'a, Message> {
             line: colors.line,
             veil: None,
             on_dismiss: None,
+            on_again: None,
             key: 0,
         }
     }
@@ -183,6 +190,12 @@ impl<'a, Message> Floating<'a, Message> {
         self.on_dismiss = Some(message);
         self
     }
+
+    /// Sent instead when what it belongs to is pressed twice in a row.
+    pub(crate) fn on_again(mut self, message: Option<Message>) -> Self {
+        self.on_again = message;
+        self
+    }
 }
 
 struct State {
@@ -192,7 +205,8 @@ struct State {
     pace: Pace,
     /// Where the pointer was at the beginning.
     pointer: Option<Point>,
-    has_started: bool,
+    /// When it appeared.
+    since: Option<Instant>,
     hang: Hang,
     /// What it looked like the last time.
     seen: RefCell<Option<(Blind, Afterimage)>>,
@@ -329,7 +343,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
             opening,
             pace: Pace::default(),
             pointer: None,
-            has_started: false,
+            since: None,
             hang: Hang {
                 corner: Point::ORIGIN,
                 is_right: self.rtl,
@@ -411,7 +425,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
-        if !std::mem::replace(&mut state.has_started, true) {
+        if state.since.is_none() {
+            state.since = Some(Instant::now());
             state.pointer = cursor.land().position();
             if self.place == Place::Pointer {
                 shell.invalidate_layout();
@@ -438,6 +453,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
             viewport,
         );
         if shell.is_event_captured() {
+            return;
+        }
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
+            && let Some(message) = &self.on_again
+            && let Place::Beside(anchor) = self.place
+            && cursor.is_over(anchor)
+            && state.since.is_some_and(|since| since.elapsed() < AGAIN)
+        {
+            shell.capture_event();
+            shell.publish(message.clone());
             return;
         }
         let dismissed = match event {

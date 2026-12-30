@@ -281,15 +281,15 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     );
     let noise = switch(
         app.settings.voice.noise == Noise::Kept,
-        icons::WIND,
-        icons::WIND_OFF,
+        icons::BRUSH_CLEANING_OFF,
+        icons::BRUSH_CLEANING,
         (Phrase::NoiseIsKept, Phrase::NoiseIsRemoved),
         Action::Noise,
     );
-    let (leave, icon) = if is_call {
-        (Phrase::HangUp, icons::PHONE_OFF)
+    let leave = if is_call {
+        Phrase::HangUp
     } else {
-        (Phrase::LeaveVoice, icons::LOG_OUT)
+        Phrase::LeaveVoice
     };
     // This cannot be switched on and off like everything next to it, so it looks different.
     let (surface, bad) = (ui.colors.hover, ui.colors.bad);
@@ -300,7 +300,7 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
         text: Some(bad),
         text_hovered: Some(bad),
     };
-    let out = Tile::new(icon.inherit(18.0), look)
+    let out = Tile::new(icons::PHONE_OFF.inherit(18.0), look)
         .width(width + 8.0)
         .height(34.0)
         .centered()
@@ -536,7 +536,7 @@ pub(super) fn start<'a>(app: &'a App, chat: &Chat) -> Option<Element<'a, Message
         }
         Kind::Group { .. } => {
             let may_join = chat.info.joined && app.may(id, app.me, Right::Join);
-            (icons::AUDIO_LINES, Phrase::TalkWithGroup, may_join)
+            (icons::PHONE_TWO, Phrase::TalkWithGroup, may_join)
         }
     };
     // Where somebody is already, the way in is at the end of the line.

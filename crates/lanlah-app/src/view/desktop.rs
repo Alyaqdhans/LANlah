@@ -99,18 +99,9 @@ pub(super) fn desktop(app: &App) -> Sections<'_> {
     } else {
         Phrase::IconHint
     };
-    let mut sections = vec![
-        heading(ui, Phrase::WindowTitle, None),
-        setting(
-            app,
-            Phrase::WhenClosed,
-            Some(Phrase::WhenClosedHint),
-            segmented(ui, closing),
-        ),
-        toggle(ui, icon, Some(icon_hint), desktop.icon, Change::Icon),
-        heading(ui, Phrase::StartTitle, None),
-    ];
+    let mut sections = Vec::new();
     if let Some(starts) = app.desktop.starts {
+        sections.push(heading(ui, Phrase::StartTitle, None));
         sections.push(toggle(
             ui,
             Phrase::Autostart,
@@ -128,5 +119,15 @@ pub(super) fn desktop(app: &App) -> Sections<'_> {
             Change::StartHidden,
         ));
     }
+    sections.extend([
+        heading(ui, Phrase::WindowTitle, None),
+        setting(
+            app,
+            Phrase::WhenClosed,
+            Some(Phrase::WhenClosedHint),
+            segmented(ui, closing),
+        ),
+        toggle(ui, icon, Some(icon_hint), desktop.icon, Change::Icon),
+    ]);
     sections
 }

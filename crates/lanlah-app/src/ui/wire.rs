@@ -168,11 +168,38 @@ impl Pen {
     /// A line with round ends.
     pub(crate) fn line(&mut self, path: &Path, width: f32, color: Color) {
         self.strip(path, width, color);
-        for end in [path.points.first(), path.points.last()]
-            .into_iter()
-            .flatten()
-        {
-            self.dot(*end, width / 2.0, color);
+        if let ([first, second, ..], [.., before, last]) = (&*path.points, &*path.points) {
+            self.cap(*first, *first - *second, width / 2.0, color);
+            self.cap(*last, *last - *before, width / 2.0, color);
+        } else if let Some(only) = path.points.first() {
+            self.dot(*only, width / 2.0, color);
+        }
+    }
+
+    /// The round end of a line, which points away from it. It touches the line without lying on
+    /// it: soft edges that lie on each other would look like a patch.
+    pub(crate) fn cap(&mut self, at: Point, away: Vector, radius: f32, color: Color) {
+        const STEPS: u32 = 8;
+        let along = unit(away);
+        let across = Vector::new(-along.y, along.x);
+        let bands = [
+            (0.0, 1.0),
+            ((radius - RIM).max(0.0), 1.0),
+            (radius + RIM, 0.0),
+        ];
+        let first = self.vertices.len() as u32;
+        for step in 0..=STEPS {
+            let (sin, cos) = (step as f32 / STEPS as f32 * PI).sin_cos();
+            for (distance, opacity) in bands {
+                let point = at + across * (cos * distance) + along * (sin * distance);
+                self.vertex(point, color.scale_alpha(opacity));
+            }
+        }
+        for step in 0..STEPS {
+            for lane in 0..2 {
+                let near = first + step * 3 + lane;
+                self.quad(near, near + 1, near + 3, near + 4);
+            }
         }
     }
 
