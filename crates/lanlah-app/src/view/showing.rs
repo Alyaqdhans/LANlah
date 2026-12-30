@@ -78,7 +78,7 @@ pub(super) fn picker<'a>(app: &'a App, offers: Option<&'a [Offer]>) -> Element<'
             let content = Column::new().push(title).push(control).align_x(ui.start());
             return container(content.width(Fill)).padding([4.0, 0.0]).into();
         }
-        ui.row([title.into(), gap(), control]).into()
+        ui.row([title.into(), gap(), control]).height(46.0).into()
     });
     let content = Column::new()
         .push(Space::new().height(24.0))

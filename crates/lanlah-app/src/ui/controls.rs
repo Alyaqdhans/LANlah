@@ -3,18 +3,24 @@
 use std::time::Duration;
 
 use iced::widget::{container, tooltip};
+use iced::{Color, Size};
 
 use super::block::Block;
 use super::choices::Choices;
 use super::field::{Field, Frame};
+use super::flow::Flow;
 use super::icon::Icon;
 use super::line::Line;
-use super::theme::{MEDIUM, size};
+use super::theme::{Colors, MEDIUM, size};
 use super::tile::{Look, Tile};
 use super::{Element, Ui, filled};
 
 /// Height of words that can be pressed.
 const WORD: f32 = 36.0;
+/// Room between a word and the sides of its box.
+const INSIDE: f32 = 14.0;
+/// The least height and width of something small that can be pressed.
+pub(crate) const SMALL: f32 = 34.0;
 
 /// The one thing to do next. It becomes a solid block once it can be pressed.
 pub(crate) fn button<'a, Message: Clone + 'a>(
@@ -34,53 +40,107 @@ pub(crate) fn decision<'a, Message: Clone + 'a>(
     is_chosen: bool,
     on_press: Option<Message>,
 ) -> Tile<'a, Message> {
-    let colors = &ui.colors;
-    let veil = |opacity| Some(colors.ink.scale_alpha(opacity));
-    let look = match (is_chosen, on_press.is_some()) {
-        (true, _) => Look {
-            idle: Some(colors.line),
-            hovered: Some(colors.line),
-            pressed: Some(colors.line),
-            text: Some(colors.on_line),
-            text_hovered: Some(colors.on_line),
-        },
-        (false, true) => Look {
-            idle: veil(0.09),
-            hovered: veil(0.16),
-            pressed: veil(0.22),
-            text: Some(colors.ink),
-            text_hovered: Some(colors.ink),
-        },
-        (false, false) => Look {
-            idle: veil(0.05),
-            text: Some(colors.faint),
-            ..Look::default()
-        },
+    let look = if is_chosen {
+        solid(&ui.colors)
+    } else {
+        quiet(&ui.colors, ui.colors.ink, on_press.is_some())
     };
-    let icon = icon.map(|icon| icon.inherit(16.0).into());
-    let label = Line::new(label).font(MEDIUM).into();
-    Tile::new(ui.row(icon.into_iter().chain([label])).spacing(8.0), look)
-        .height(WORD)
-        .padding([0.0, 14.0])
-        .centered()
-        .on_press_maybe(on_press)
+    let icon = icon.map(|icon| match ui.colors.meaning(icon) {
+        Some(color) if !is_chosen && on_press.is_some() => icon.view(16.0, color),
+        _ => icon.inherit(16.0),
+    });
+    labelled(ui, icon.map(Into::into), label, look, on_press)
 }
 
-/// Something else that can be done.
+/// Something that ends or removes what may be missed later.
+pub(crate) fn danger<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    label: impl Into<String>,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
+    let mut look = quiet(&ui.colors, ui.colors.bad, on_press.is_some());
+    if on_press.is_some() {
+        look.edge = Some(ui.colors.bad.scale_alpha(0.7));
+    }
+    labelled(ui, None, label, look, on_press)
+}
+
+/// Something else that can be done, usually next to a button.
 pub(crate) fn word<'a, Message: Clone + 'a>(
     ui: &Ui,
     label: impl Into<String>,
     on_press: Option<Message>,
 ) -> Tile<'a, Message> {
-    let look = if on_press.is_some() {
-        Look::word(&ui.colors)
-    } else {
-        Look {
-            text: Some(ui.colors.faint),
+    decision(ui, None, label, false, on_press)
+}
+
+fn labelled<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    icon: Option<Element<'a, Message>>,
+    label: impl Into<String>,
+    look: Look,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
+    let label = Line::new(label).font(MEDIUM).into();
+    Tile::new(ui.row(icon.into_iter().chain([label])).spacing(8.0), look)
+        .height(WORD)
+        .padding([0.0, INSIDE])
+        .centered()
+        .on_press_maybe(on_press)
+}
+
+/// What was chosen.
+fn solid(colors: &Colors) -> Look {
+    Look {
+        idle: Some(colors.line),
+        hovered: Some(colors.line),
+        pressed: Some(colors.line),
+        edge: Some(colors.line),
+        text: Some(colors.on_line),
+        text_hovered: Some(colors.on_line),
+    }
+}
+
+/// What can be pressed, but does not call for it.
+fn quiet(colors: &Colors, text: Color, is_active: bool) -> Look {
+    let veil = |opacity| Some(text.scale_alpha(opacity));
+    if !is_active {
+        return Look {
+            idle: veil(0.03),
+            edge: Some(colors.faint.scale_alpha(0.5)),
+            text: Some(colors.faint),
             ..Look::default()
-        }
+        };
+    }
+    Look {
+        idle: veil(0.08),
+        hovered: veil(0.16),
+        pressed: veil(0.22),
+        edge: Some(colors.faint),
+        text: Some(text),
+        text_hovered: Some(text),
+    }
+}
+
+/// Something else that can be done and stands on its own, not next to a button. Nobody may take it
+/// for a remark, so it is written like everything else and underlined.
+pub(crate) fn link<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    label: impl Into<String>,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
+    let colors = &ui.colors;
+    let look = Look {
+        text: Some(if on_press.is_some() {
+            colors.ink
+        } else {
+            colors.faint
+        }),
+        text_hovered: Some(colors.line),
+        ..Look::default()
     };
-    Tile::new(Line::new(label).font(MEDIUM), look)
+    let label = Line::new(label).font(MEDIUM).underlined();
+    Tile::new(label, look)
         .height(WORD)
         .centered()
         .on_press_maybe(on_press)
@@ -125,38 +185,66 @@ pub(crate) fn tip<'a, Message: 'a>(
         .into()
 }
 
-/// Offers a few choices next to each other.
+/// Offers a few choices next to each other, in one box. The chosen one is solid.
 pub(crate) fn segmented<'a, Message: Clone + 'a>(
     ui: &Ui,
     choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
 ) -> Element<'a, Message> {
-    choices_apart(ui, 24.0, choices)
+    choices_apart(ui, INSIDE, choices)
 }
 
-/// The same with a certain distance between them.
+/// The same with a certain room around every word.
 pub(crate) fn choices_apart<'a, Message: Clone + 'a>(
     ui: &Ui,
-    spacing: f32,
+    room: f32,
     choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
 ) -> Element<'a, Message> {
+    let (words, chosen) = options(ui, room, None, choices);
+    Choices::new(ui.row(words), chosen, ui.colors.line)
+        .solid(&ui.colors, true)
+        .into()
+}
+
+/// The same on as many lines as they need. Every one of them has a box of its own.
+pub(crate) fn many<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
+) -> Element<'a, Message> {
+    let (words, chosen) = options(ui, INSIDE, Some(ui.colors.faint), choices);
+    let words = Flow::new(ui, words, Size::new(8.0, 8.0));
+    Choices::new(words, chosen, ui.colors.line)
+        .solid(&ui.colors, false)
+        .into()
+}
+
+/// The words to choose from, and which of them is chosen.
+fn options<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    room: f32,
+    edge: Option<Color>,
+    choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
+) -> (Vec<Element<'a, Message>>, Option<usize>) {
     let mut chosen = None;
-    let words: Vec<Element<'a, Message>> = choices
-        .into_iter()
-        .enumerate()
-        .map(|(index, (label, is_chosen, message))| {
-            if is_chosen {
-                chosen = Some(index);
-            }
-            // The weight stays the same, or everything would shift.
-            Tile::new(Line::new(label).font(MEDIUM), Look::word(&ui.colors))
-                .height(WORD)
-                .centered()
-                .selected(is_chosen)
-                .on_press(message)
-                .into()
-        })
-        .collect();
-    Choices::new(ui.row(words).spacing(spacing), chosen, ui.colors.line).into()
+    let words = choices.into_iter().enumerate();
+    let words = words.map(|(index, (label, is_chosen, message))| {
+        if is_chosen {
+            chosen = Some(index);
+        }
+        let look = Look {
+            hovered: Some(ui.colors.hover),
+            edge,
+            ..Look::default()
+        };
+        // The weight stays the same, or everything would shift.
+        Tile::new(Line::new(label).font(MEDIUM), look)
+            .height(WORD)
+            .padding([0.0, room])
+            .centered()
+            .on_press(message)
+            .into()
+    });
+    let words = words.collect();
+    (words, chosen)
 }
 
 /// Puts a text field on a line that becomes stronger while it is being used.

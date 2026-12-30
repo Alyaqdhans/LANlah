@@ -88,8 +88,14 @@ fn shown<'a>(
             .into_iter()
             .chain([gap(), later.into(), update])
             .collect();
-        trouble = matches!(app.news.update, Update::Failed).then(|| {
-            let text = ui.paragraph(ui.say(Phrase::UpdateFailed), size::SMALL, ui.colors.muted);
+        let remark = match app.news.update {
+            Update::Failed => Some(Phrase::UpdateFailed),
+            Update::Installing if cfg!(target_os = "linux") => Some(Phrase::UpdateAsks),
+            Update::Ready => Some(Phrase::UpdateReady),
+            _ => None,
+        };
+        trouble = remark.map(|remark| {
+            let text = ui.paragraph(ui.say(remark), size::SMALL, ui.colors.muted);
             container(text).padding(ui.pad(12.0, SIDE, 0.0, SIDE))
         });
     } else {
@@ -122,6 +128,8 @@ pub(super) fn step(app: &App, update: Message) -> (Cow<'static, str>, Option<Mes
     match &app.news.update {
         Update::None => (ui.say(Phrase::UpdateNow).to_owned().into(), Some(update)),
         Update::Failed => (ui.say(Phrase::Download).to_owned().into(), Some(update)),
+        Update::Installing => (ui.say(Phrase::UpdateInstalls).to_owned().into(), None),
+        Update::Ready => (ui.say(Phrase::UpdateReopen).to_owned().into(), Some(update)),
         Update::Coming(share) => {
             let share = i18n::isolate(&format!("{} %", share.load(Ordering::Relaxed) / 10));
             let text = i18n::tell(ui.lang, Phrase::UpdateComes, &share, "");

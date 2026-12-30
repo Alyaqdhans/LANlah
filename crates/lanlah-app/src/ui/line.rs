@@ -3,7 +3,7 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Alignment, LineHeight, Paragraph as _, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
-use iced::advanced::{Text, mouse, renderer};
+use iced::advanced::{Renderer as _, Text, mouse, renderer};
 use iced::alignment::{Horizontal, Vertical};
 use iced::{Color, Element, Font, Length, Pixels, Point, Rectangle, Size, Theme};
 use unicode_segmentation::UnicodeSegmentation;
@@ -28,6 +28,8 @@ pub(crate) struct Line {
     width: Length,
     /// How many letters at the end are always shown.
     tail: usize,
+    /// Whether there is a thin line below it.
+    is_underlined: bool,
 }
 
 impl Line {
@@ -43,7 +45,14 @@ impl Line {
             align: Horizontal::Left,
             width: Length::Shrink,
             tail: 0,
+            is_underlined: false,
         }
+    }
+
+    /// Puts a thin line below it, so that one sees that it can be pressed.
+    pub(crate) fn underlined(mut self) -> Self {
+        self.is_underlined = true;
+        self
     }
 
     /// Leaves something out in the middle if there is no room for all of it, because what a
@@ -262,7 +271,27 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
     ) {
         let color = self.color.unwrap_or(style.text_color);
         let state = tree.state.downcast_ref::<State>();
-        state.draw(renderer, layout.bounds(), self.align, color, *viewport);
+        let room = layout.bounds();
+        state.draw(renderer, room, self.align, color, *viewport);
+        if self.is_underlined {
+            let width = state.shown().min_width();
+            let slack = room.width - width;
+            let x = match self.align {
+                Horizontal::Left => 0.0,
+                Horizontal::Center => slack / 2.0,
+                Horizontal::Right => slack,
+            };
+            let below = renderer::Quad {
+                bounds: Rectangle {
+                    x: room.x + x,
+                    y: (room.y + room.height - 1.0).round(),
+                    width,
+                    height: 1.0,
+                },
+                ..renderer::Quad::default()
+            };
+            renderer.fill_quad(below, color.scale_alpha(0.6));
+        }
     }
 }
 

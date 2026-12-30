@@ -116,16 +116,8 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
                 (marker(app, day, false), None)
             }
             Row::New => (marker(app, news(app, chat, &now), true), None),
-            Row::Post {
-                index,
-                is_head,
-                is_tail,
-            } => {
-                let place = post::Place {
-                    is_head,
-                    is_tail,
-                    is_group: matches!(chat.info.kind, Kind::Group { .. }),
-                };
+            Row::Post { index, is_head } => {
+                let place = post::Place { is_head };
                 let readers = readers.get(&index).map_or(&[][..], Vec::as_slice);
                 let element = post::view(app, &chat.posts[index], place, readers);
                 (element, Some(index))

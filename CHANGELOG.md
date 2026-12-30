@@ -1,6 +1,29 @@
 # What's new
 
-Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
+Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About and updates → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
+
+## 1.0.2 (2026-12-31)
+
+Easier to see, easier to find, and the first evening with real computers.
+
+- **Messages all stand on one side now,** with the letter, the name and the time on top. Your own letter has the colour of the line. Calls and deleted messages begin at the same edge and have a time too, and every other message shows its time when you point at it
+- **Colours mean something:** green begins something or is done, red ends or deletes, violet is sharing, blue is pictures, films and sounds, and yellow wants your attention
+- **Whoever shares a screen stands in one.** Press their letter to watch. At your own letter you see how many people are watching, and pressing it shares something else
+- **The settings are in groups, with icons and a search.** Type "noise" or "start", and LANlah takes you to the setting and marks it
+- **You don't have to save anything in the settings anymore.** Your name and the ports are saved while you type, like everything else
+- **Undo for deleted messages:** a message disappears at once, and you have 8 seconds to bring it back
+- Buttons, choices and menus have clear edges now, also on the black background. Small buttons are larger, and what deletes something is red everywhere
+- The details of a group are in parts: the group, its members, and rules and storage
+- If nobody is there yet, LANlah shows which networks it's looking on, and your address in each of them
+- **Update installs itself on Linux and Mac, too.** RPM, DEB, AppImage and the Mac app are replaced while LANlah runs, so you can stay in a call. On Linux, the desktop asks for your password. After that, LANlah only opens itself again. This works from the next update on, because the version you have does the updating
+- **A call waits for two minutes** when someone loses their connection, and as soon as a network is back, LANlah dials everyone at once
+- **Files and pictures are faster while someone shares their screen,** above all on restless connections. In simulated networks, a file got three to eleven times as much
+- **The graphics card you choose also encodes your shared screen,** and if you haven't chosen one, the strongest does while your computer is plugged in. On laptops with an NVIDIA card, Windows always used the small one in the processor
+- Pressing a picture that's still loading no longer sets its progress back. It opens as soon as it's here
+- A shared screen no longer grows and shrinks by a pixel while you watch
+- **Clear everything** clears everything, and chats with nothing in them no longer appear in Storage
+- Code with long lines has its copy button again, and it stays in sight while you scroll
+- The wind is back for noise removal, and the headphones are next to the microphone
 
 ## 1.0.1 (2026-12-30)
 

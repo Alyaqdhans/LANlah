@@ -8,7 +8,6 @@ use std::time::Duration;
 use iced::widget::{Column, container};
 use iced::{Fill, window};
 use lanlah_engine::settings::Style;
-use lanlah_engine::wire::control::Subject;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Figures, Format, Maker, Makings, Size, Viewer};
 
@@ -22,6 +21,7 @@ use crate::ui::block::Block;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::floating::Place;
+use crate::ui::frame::{Frame, SIGN};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
@@ -31,8 +31,8 @@ use crate::ui::slider::Slider;
 use crate::ui::switchboard::{EDGE, Socket};
 use crate::ui::theme::{MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::wire::{BEND, THIN};
-use crate::ui::{Element, filled, icons, list};
+use crate::ui::wire::BEND;
+use crate::ui::{Element, icons, list};
 
 /// What has to be left for what is said and for writing.
 const REST: f32 = 230.0;
@@ -85,7 +85,7 @@ pub(super) fn switch(app: &App, width: f32) -> Element<'_, Message> {
     let is_showing = app.show.shows.own.is_some();
     // Here, what is on is what one has to know.
     let (color, phrase, action) = if is_showing {
-        (ui.colors.line, Phrase::ShowIsOn, Action::End)
+        (ui.colors.share, Phrase::ShowIsOn, Action::End)
     } else {
         (ui.colors.ink, Phrase::ShowIsOff, Action::Choose)
     };
@@ -497,65 +497,56 @@ pub(super) fn invitation(app: &App) -> Option<Element<'_, Message>> {
     Some(block.max_width(INVITATION).into())
 }
 
-/// Says below the name of somebody that they show something: a screen that is
-/// still rolled up.
-pub(super) fn rolled_up(app: &App, peer: PeerId) -> Option<Element<'_, Message>> {
+/// Puts the letter of somebody into a screen while they show something. A sign says that one can
+/// watch, and at the user's own letter how many people do.
+pub(super) fn framed<'a>(
+    app: &'a App,
+    peer: PeerId,
+    letter: impl Into<Element<'a, Message>>,
+    shows: bool,
+) -> Element<'a, Message> {
     let ui = &app.ui;
-    if peer == app.me {
-        app.show.shows.own?;
-        let count = app.show.shows.audience.len();
-        let text = if count == 0 {
-            ui.say(Phrase::NobodyWatches).to_owned()
-        } else {
-            Counted::Viewers.say(ui.lang, count)
+    let colors = &ui.colors;
+    let audience = app.show.shows.audience.len();
+    let is_own = peer == app.me;
+    let is_counted = is_own && audience > 0;
+    let sign: Element<'a, Message> = if is_counted {
+        let count = Line::new(audience.to_string()).size(size::SMALL);
+        count.font(MEDIUM).color(colors.sheet).into()
+    } else {
+        let icon = match () {
+            () if is_own => icons::SCREEN_SHARE,
+            () if app.show.is_detached(peer) => icons::PICTURE_IN_PICTURE_2,
+            () if app.show.is_watched(peer) => icons::MAXIMIZE_2,
+            () => icons::PLAY,
         };
-        let rod = rod(app, text, Some(act(Action::Choose)));
-        let phrase = ui.say(Phrase::ShowSomethingElse);
-        let rod = tip(ui, rod, phrase, Side::Bottom);
-        let details = icon_button(ui, icons::GAUGE, 24.0)
-            .on_press_at(move |area| Message::OpenMenu(Menu::Show(peer), Place::Beside(area)));
-        let details = tip(ui, details, ui.say(Phrase::ShowDetails), Side::Bottom);
-        return Some(ui.row([rod, details]).spacing(6.0).into());
-    }
-    let show = app.show.of(peer)?;
-    let is_with = app.voice.is_with(peer);
-    if app.show.is_detached(peer) {
-        let text = ui.say(Phrase::ShowIsApart).to_owned();
-        let rod = rod(app, text, Some(act(Action::Attach(peer))));
-        return Some(tip(ui, rod, ui.say(Phrase::AttachShow), Side::Bottom));
-    }
-    if app.show.is_watched(peer) {
-        return None;
-    }
-    let phrase = match (is_with, show.subject) {
-        (true, _) => Phrase::Watch,
-        (false, Subject::Screen) => Phrase::ShowsScreen,
-        (false, Subject::Window) => Phrase::ShowsWindow,
+        icon.view(12.0, colors.sheet).into()
     };
-    let action = is_with.then_some(act(Action::Watch(peer)));
-    Some(rod(app, ui.say(phrase).to_owned(), action))
+    let color = colors.share;
+    let sign = container(sign)
+        .center(SIGN)
+        .style(move |_| container::Style {
+            background: Some(color.into()),
+            border: iced::border::rounded(SIGN / 2.0),
+            ..container::Style::default()
+        });
+    Frame::new(letter, sign, color, shows, ui.rtl())
+        .stays(is_counted)
+        .into()
 }
 
-/// A few words with a rod below them.
-fn rod(app: &App, text: String, on_press: Option<Message>) -> Element<'_, Message> {
-    let ui = &app.ui;
-    let color = if on_press.is_some() {
-        ui.colors.line
-    } else {
-        ui.colors.muted
-    };
-    let text = Line::new(text).size(size::SMALL + 0.5).color(color);
-    let icon = icons::SCREEN_SHARE.view(14.0, color);
-    let line = container(iced::widget::Space::new().width(Fill).height(THIN));
-    let content = Column::new()
-        .push(ui.row([icon.into(), text.into()]).spacing(6.0))
-        .push(line.style(filled(color)))
-        .spacing(2.0)
-        .width(iced::Shrink);
-    match on_press {
-        Some(message) => Tile::new(content, Look::letter(&ui.colors))
-            .on_press(message)
-            .into(),
-        None => content.into(),
+/// What happens when the letter of somebody is pressed who shows something, and what to call that.
+/// To press it twice does the same.
+pub(super) fn looking(app: &App, peer: PeerId) -> Option<(Message, Phrase)> {
+    if peer == app.me {
+        app.show.shows.own?;
+        return Some((act(Action::Choose), Phrase::ShowSomethingElse));
     }
+    app.show.of(peer).filter(|_| app.voice.is_with(peer))?;
+    let (action, phrase) = if app.show.is_detached(peer) {
+        (Action::Attach(peer), Phrase::AttachShow)
+    } else {
+        (Action::Watch(peer), Phrase::Watch)
+    };
+    Some((act(action), phrase))
 }

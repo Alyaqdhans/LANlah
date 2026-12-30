@@ -76,6 +76,8 @@ pub(super) fn among_messages<'a>(
     let press = match state {
         Some(FileState::Here { .. }) => Message::Files(Action::Look(Some(of))),
         Some(FileState::Paused(_)) => files::go_on(of),
+        // It opens as soon as it is here. To ask for it again would change nothing.
+        Some(FileState::Arriving(_) | FileState::Waiting(_)) => Message::Files(Action::Await(of)),
         _ => Message::Files(Action::Fetch(of)),
     };
     let shown = fit(width, height, room);

@@ -4,6 +4,7 @@
 //! understand Arabic. The pieces in here do, and everything on screen is made of
 //! them.
 
+pub(crate) mod aside;
 pub(crate) mod ballot;
 pub(crate) mod block;
 pub(crate) mod bowstring;
@@ -24,10 +25,10 @@ pub(crate) mod flow;
 pub(crate) mod fold;
 pub(crate) mod fonts;
 pub(crate) mod format;
+pub(crate) mod frame;
 pub(crate) mod gallery;
 pub(crate) mod ghosts;
 pub(crate) mod grid;
-pub(crate) mod hook;
 pub(crate) mod i18n;
 pub(crate) mod icon;
 pub(crate) mod icons;
@@ -70,6 +71,7 @@ pub(crate) mod tongue;
 pub(crate) mod trace;
 pub(crate) mod track;
 pub(crate) mod turn;
+pub(crate) mod whisper;
 pub(crate) mod wire;
 
 use iced::alignment::Horizontal;

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::file::AttachmentId;
-use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
+use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Rule};
 use lanlah_engine::wire::order::{GroupKind, RoleId};
 use lanlah_engine::{Catalogue, Command, Keep, Offer};
@@ -121,7 +121,6 @@ impl Topic {
 /// Something that cannot be taken back easily.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Question {
-    DeleteMessage(ConversationId, OpId),
     Leave(ConversationId),
     /// The same for whoever is the only one who looks after the group.
     LeaveAlone(ConversationId),
@@ -160,11 +159,6 @@ impl Question {
     /// The question, what happens, and the label of the button.
     pub(crate) const fn phrases(self) -> (Phrase, Phrase, Phrase) {
         match self {
-            Self::DeleteMessage(..) => (
-                Phrase::DeleteMessageTitle,
-                Phrase::DeleteMessageText,
-                Phrase::Delete,
-            ),
             Self::Leave(_) => (
                 Phrase::LeaveGroupTitle,
                 Phrase::LeaveGroupText,
@@ -374,9 +368,6 @@ impl Question {
     /// What the engine has to do once the user agrees, if a single command says it.
     pub(crate) fn command(self, me: PeerId) -> Option<Command> {
         match self {
-            Self::DeleteMessage(conversation, message) => {
-                Some(Command::Delete(conversation, message))
-            }
             Self::Leave(group) | Self::LeaveAlone(group) => Some(Command::RemoveMember(group, me)),
             Self::Clear(conversation) => Some(Command::Clear(conversation)),
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),

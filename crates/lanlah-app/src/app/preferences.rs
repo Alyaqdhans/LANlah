@@ -10,22 +10,25 @@ use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::control::MAX_ABOUT;
 use lanlah_engine::wire::op::MAX_NAME;
 
+use super::FieldName;
 use super::dialog::is_address;
 use super::keys::Act;
 use crate::render::Gpu;
 use crate::ui::field::Draft;
 use crate::ui::i18n::Phrase;
+use crate::ui::icon::Icon;
+use crate::ui::icons;
 
 /// The pages of the settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Page {
     Profile,
     Appearance,
-    Chat,
     Notices,
-    Files,
+    Chat,
     Voice,
     Show,
+    Files,
     Keys,
     Graphics,
     Network,
@@ -36,22 +39,47 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 14] = [
-        Self::Profile,
-        Self::Appearance,
-        Self::Chat,
-        Self::Notices,
-        Self::Files,
-        Self::Voice,
-        Self::Show,
-        Self::Keys,
-        Self::Graphics,
-        Self::Network,
-        Self::Storage,
-        Self::Desktop,
-        Self::Plugins,
-        Self::About,
+    /// All of them, with what the groups are called that they belong to.
+    pub(crate) const GROUPS: [(Phrase, &[Self]); 4] = [
+        (
+            Phrase::PagesYou,
+            &[Self::Profile, Self::Appearance, Self::Notices],
+        ),
+        (
+            Phrase::PagesTalking,
+            &[Self::Chat, Self::Voice, Self::Show, Self::Files],
+        ),
+        (
+            Phrase::PagesComputer,
+            &[
+                Self::Keys,
+                Self::Graphics,
+                Self::Network,
+                Self::Storage,
+                Self::Desktop,
+            ],
+        ),
+        (Phrase::PagesProgram, &[Self::Plugins, Self::About]),
     ];
+
+    pub(crate) const fn icon(self) -> Icon {
+        match self {
+            Self::Profile => icons::USER,
+            Self::Appearance => icons::PALETTE,
+            Self::Chat => icons::MESSAGE_CIRCLE,
+            Self::Notices => icons::BELL,
+            Self::Files => icons::FILE,
+            Self::Voice => icons::MIC,
+            Self::Show => icons::SCREEN_SHARE,
+            Self::Keys => icons::KEYBOARD,
+            Self::Graphics => icons::GPU,
+            Self::Network => icons::WIFI,
+            Self::Storage => icons::HARD_DRIVE,
+            Self::Desktop => icons::POWER,
+            Self::Plugins => icons::PUZZLE,
+            Self::About => icons::INFO,
+        }
+    }
 
     pub(crate) const fn title(self) -> Phrase {
         match self {
@@ -79,6 +107,12 @@ pub(crate) struct Form {
     pub(crate) page: Page,
     /// In a small window, whether the page is shown and not the list of pages.
     pub(crate) is_inside: bool,
+    /// What the user looks for among all settings.
+    pub(crate) query: Draft,
+    /// How often something was written that has to be saved, and where that was last.
+    pub(crate) written: (u64, Option<FieldName>),
+    /// The field that has just been saved.
+    pub(crate) saved: Option<FieldName>,
     pub(crate) name: Draft,
     pub(crate) about: Draft,
     pub(crate) address: Draft,
@@ -95,11 +129,13 @@ pub(crate) enum Action {
     /// Goes back to the list of pages, where there is no room for both.
     Leave,
     Close,
-    SaveProfile,
+    /// Opens a page and shows something on it that the user has looked for.
+    Find(Page, Phrase),
+    /// Saves what was written, unless something else was written since then.
+    Settle(u64),
     Change(Change),
     AdaptersFound(Vec<Gpu>),
     AddAddress,
-    SavePorts,
     /// Shows what a notice looks like.
     TryNotice,
 }
@@ -338,6 +374,9 @@ impl Form {
         Self {
             page,
             is_inside: false,
+            query: Draft::new(60),
+            written: (0, None),
+            saved: None,
             name: Draft::with(MAX_NAME, &settings.profile.name),
             about: Draft::with(MAX_ABOUT, &settings.profile.about),
             address: Draft::new(253),

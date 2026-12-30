@@ -13,6 +13,7 @@ mod releases;
 mod remote;
 mod render;
 mod replace;
+mod swap;
 mod transcript;
 mod ui;
 mod view;
@@ -49,6 +50,9 @@ const SMALLEST: Size = Size::new(420.0, 480.0);
 
 fn main() -> ExitCode {
     if let Some(code) = replace::take_over(std::env::args_os().skip(1)) {
+        return code;
+    }
+    if let Some(code) = swap::take_over(std::env::args_os().skip(1)) {
         return code;
     }
     // Whatever takes time later is measured from here.

@@ -15,16 +15,16 @@ use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
 use crate::app::rights::{self, About};
 use crate::app::{App, Menu, Message};
-use crate::ui::controls::{Side, icon_button, tip};
+use crate::ui::controls::{SMALL, Side, icon_button, link, tip};
 use crate::ui::floating::Place;
 use crate::ui::fold::named;
-use crate::ui::i18n::{self, Phrase};
+use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::pile::Pile;
-use crate::ui::theme::{MONO, NAME, size};
+use crate::ui::theme::{MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::{Element, Ui, icons};
+use crate::ui::{Element, Ui, filled, icons};
 
 type Content<'a> = Pile<'a, Message>;
 
@@ -82,7 +82,7 @@ fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
         }
     }
     let id = peer.to_string();
-    let copy = icon_button(ui, icons::COPY, 28.0).on_press(Message::Copy(id.clone()));
+    let copy = icon_button(ui, icons::COPY, SMALL).on_press(Message::Copy(id.clone()));
     let value = ui
         .row([
             Line::new(id)
@@ -111,6 +111,7 @@ fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
         .push(pinned(app))
         .push(entry(ui, Phrase::Mute, mute(info)))
         .extend(keeping::rows(app, chat))
+        .push(named("apart", apart(ui)))
         .push(entry(ui, Phrase::ClearHistory, clear(info)))
         .push(entry(ui, Phrase::Block, block(app, peer)))
 }
@@ -178,7 +179,7 @@ pub(super) const fn interest_phrase(interest: Interest) -> Phrase {
 /// Asks whether to forget all messages.
 pub(super) fn clear(info: &Conversation) -> Deed {
     let ask = Message::Dialog(dialog::Action::Ask(Question::Clear(info.id)));
-    Deed::new(icons::TRASH_2, Phrase::ClearHistory, ask)
+    Deed::bad(icons::TRASH_2, Phrase::ClearHistory, ask)
 }
 
 /// Blocks somebody, or not any more.
@@ -222,19 +223,32 @@ pub(super) const fn rights(info: &Conversation) -> Deed {
     Deed::new(icons::USER_LOCK, Phrase::RightsTitle, open)
 }
 
-fn group<'a>(app: &'a App, chat: &Chat) -> Content<'a> {
-    let ui = &app.ui;
-    let info = &chat.info;
-    let changes = change(app, info).into_iter();
-    let mut content = Pile::new()
-        .on(ui.colors.sheet)
-        .extend(changes.map(|deed| entry(ui, deed.phrase, deed)))
-        .push(entry(ui, Phrase::RightsTitle, rights(info)))
-        .push(slow::row(app, chat))
-        .push(pinned(app))
-        .push(interest(app, info))
-        .push(Space::new().height(8.0));
+/// The name of a part of the details, and what belongs to all of it.
+fn caption<'a>(ui: &Ui, text: String, end: Option<Element<'a, Message>>) -> Element<'a, Message> {
+    let text = Line::new(text)
+        .size(size::SMALL)
+        .font(MEDIUM)
+        .color(ui.colors.muted)
+        .fill(ui.start());
+    let row = ui.row([text.into()].into_iter().chain(end));
+    row.height(38.0)
+        .padding(ui.pad(6.0, 22.0, 0.0, 24.0))
+        .into()
+}
 
+/// A thin line. What is below it removes something.
+fn apart<'a>(ui: &Ui) -> Element<'a, Message> {
+    let line = Space::new().width(Fill).height(1.0);
+    let line = container(line).style(filled(ui.colors.faint.scale_alpha(0.6)));
+    container(line).padding([8.0, 24.0]).into()
+}
+
+/// Members that are shown at first.
+const FIRST: usize = 5;
+
+/// Everybody in a group. Those who are there come first, and among them whoever looks after it.
+fn members(app: &App, chat: &Chat) -> Vec<PeerId> {
+    let info = &chat.info;
     let charter = info.kind.charter();
     let rank = |peer: PeerId| {
         let role = charter.and_then(|charter| charter.role(charter.role_of(peer)));
@@ -246,26 +260,74 @@ fn group<'a>(app: &'a App, chat: &Chat) -> Content<'a> {
         let name = app.name(*peer).to_lowercase();
         (is_away, Reverse(rank(*peer)), name, *peer)
     });
+    members
+}
+
+fn group<'a>(app: &'a App, chat: &Chat) -> Content<'a> {
+    let ui = &app.ui;
+    let info = &chat.info;
+    let can = |right| info.joined && app.way_to(info.id, right).is_some();
+    let edit = can(Right::Look).then(|| {
+        let edit = Message::Dialog(dialog::Action::EditGroup(info.id));
+        entry(
+            ui,
+            Phrase::EditGroup,
+            Deed::new(icons::PENCIL, Phrase::EditGroup, edit),
+        )
+    });
+    let all = members(app, chat);
+    let count = all.len();
+    // One more would take no more room than to say that there is one.
+    let is_short = count > FIRST + 1 && !app.all_members;
     let outdated = if chat.has_roles() {
         app.outdated(chat)
     } else {
         Vec::new()
     };
-    let members = members.into_iter().map(|peer| {
+    let shown = all.into_iter().take(if is_short { FIRST } else { count });
+    let shown = shown.map(|peer| {
         let is_outdated = outdated.contains(&peer);
         named(peer, member(app, chat, peer, is_outdated))
     });
-    content = content
-        .extend(members)
+    let add = can(Right::Add).then(|| {
+        let add = Message::Dialog(dialog::Action::AddPeople(info.id));
+        link(ui, ui.say(Phrase::Add), Some(add)).into()
+    });
+    let more = (count > FIRST + 1).then(|| {
+        let (label, icon) = if is_short {
+            let rest = Counted::Others.say(ui.lang, count - FIRST);
+            (rest, icons::CHEVRON_DOWN)
+        } else {
+            (ui.say(Phrase::HideDetails).to_owned(), icons::CHEVRON_UP)
+        };
+        let row = listed(ui, icon, &label, ui.colors.muted, ui.colors.muted);
+        named("more", row.on_press(Message::AllMembers))
+    });
+    let part = |phrase| named(phrase, caption(ui, ui.say(phrase).to_owned(), None));
+    let content = Pile::new()
+        .on(ui.colors.sheet)
+        .push(part(Phrase::GroupPart))
+        .push(edit)
+        .push(interest(app, info))
+        .push(pinned(app))
+        .push(named(
+            "members",
+            caption(ui, Counted::Members.say(ui.lang, count), add),
+        ))
+        .extend(shown)
+        .push(more)
         .push(orphans(app, chat).map(|text| named(Phrase::ElectHint, text)))
         .extend(exiles(app, chat))
-        .push(Space::new().height(8.0))
+        .push(part(Phrase::RulesPart))
+        .push(entry(ui, Phrase::RightsTitle, rights(info)))
+        .push(slow::row(app, chat))
         .extend(keeping::rows(app, chat))
+        .push(named("apart", apart(ui)))
         .push(entry(ui, Phrase::ClearHistory, clear(info)));
-    if info.joined {
-        content = content.push(entry(ui, Phrase::LeaveGroup, leave(app, info)));
-    }
-    content
+    let leave = info
+        .joined
+        .then(|| entry(ui, Phrase::LeaveGroup, leave(app, info)));
+    content.push(leave)
 }
 
 /// Says that nobody looks after the group any more, and what can be done about it.

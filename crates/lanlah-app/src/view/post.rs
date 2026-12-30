@@ -2,6 +2,7 @@
 
 use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Shrink, Top};
+use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::op::Body;
 use lanlah_engine::wire::order::Right;
@@ -13,9 +14,8 @@ use super::{INDENT, file, origin, proposal};
 use crate::app::chat::{Chat, Post, gist};
 use crate::app::plugins::Stage;
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
-use crate::ui::controls::{Side, icon_button, raised, tip};
+use crate::ui::controls::{SMALL, Side, icon_button, link, raised, tip};
 use crate::ui::floating::Place as Spot;
-use crate::ui::hook::Hook;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
@@ -24,8 +24,9 @@ use crate::ui::orders::Teller;
 use crate::ui::switchboard::EDGE;
 use crate::ui::theme::{EMOJI, LOUD, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::whisper::Whisper;
 use crate::ui::wire::THIN;
-use crate::ui::{Element, filled, icons};
+use crate::ui::{Element, Ui, filled, icons};
 
 /// Reactions offered right away.
 pub(super) const QUICK: [&str; 3] = ["👍", "❤️", "😂"];
@@ -45,10 +46,6 @@ const TOOL: f32 = 34.0;
 pub(super) struct Place {
     /// Whether it is the first one by its author in a row.
     pub(super) is_head: bool,
-    /// Whether it is the last one.
-    pub(super) is_tail: bool,
-    /// Whether more than two people talk here.
-    pub(super) is_group: bool,
 }
 
 /// Shows an entry of the timeline.
@@ -58,7 +55,6 @@ pub(super) fn view<'a>(
     place: Place,
     readers: &[PeerId],
 ) -> Element<'a, Message> {
-    let author = post.entry.author;
     match &post.entry.content {
         Content::Event(event) => return happening(app, post, event),
         Content::Proposal(rule) => return proposal::view(app, post, rule),
@@ -70,29 +66,34 @@ pub(super) fn view<'a>(
         (false, false) => 7.0,
         (false, true) => 3.0,
     };
-    let body = body(app, post);
-    if author == app.me {
-        own(app, body, place, above, readers)
-    } else {
-        others(app, post, body, place, above, readers)
-    }
+    said(app, post, body(app, post, place), place, above, readers)
 }
 
 /// What was written, and what others think of it.
 fn body<'a>(
     app: &'a App,
     post: &'a Post,
+    place: Place,
 ) -> Column<'a, Message, iced::Theme, crate::render::Renderer> {
     let ui = &app.ui;
     let entry = &post.entry;
-    let is_mine = entry.author == app.me;
-    let side = if is_mine { ui.end() } else { ui.start() };
-    let mut body = Column::new().spacing(4.0).align_x(side).max_width(MEASURE);
+    let body = Column::new().spacing(4.0).align_x(ui.start());
+    let mut body = body.max_width(MEASURE);
+    // The first one says when it was anyway.
+    let at = (!place.is_head).then_some(&post.at);
     match &entry.content {
         Content::Event(_) | Content::Proposal(_) => {}
-        Content::Deleted => body = body.push(aside(app, Phrase::MessageDeleted)),
+        Content::Deleted => body = body.push(aside(app, Phrase::MessageDeleted, at)),
+        Content::Message { .. } if app.removing.contains_key(&entry.id) => {
+            let undo = Message::Undelete(entry.id);
+            let row = [
+                aside(app, Phrase::MessageDeleted, at),
+                link(ui, ui.say(Phrase::Undo), Some(undo)).into(),
+            ];
+            body = body.push(ui.row(row).spacing(14.0));
+        }
         Content::Message { .. } if app.is_blocked(entry.author) => {
-            body = body.push(aside(app, Phrase::BlockedMessage));
+            body = body.push(aside(app, Phrase::BlockedMessage, at));
         }
         Content::Message { reply, edited, .. } => {
             if let Some(reply) = reply {
@@ -114,35 +115,35 @@ fn body<'a>(
     body.extend(origin::trace(app, entry))
 }
 
-/// Something the user has said. It hangs on a small line of its own.
-fn own<'a>(
-    app: &'a App,
-    body: impl Into<Element<'a, Message>>,
-    place: Place,
-    above: f32,
-    readers: &[PeerId],
-) -> Element<'a, Message> {
-    let ui = &app.ui;
-    let mut parts = Vec::new();
-    if !readers.is_empty() {
-        parts.push(seen_by(app, readers));
+/// The size of a letter in front of a message, and the column it stands in.
+const fn column(ui: &Ui) -> (f32, f32) {
+    if ui.compact {
+        (24.0, 34.0)
+    } else {
+        (46.0, 48.0)
     }
-    parts.push(body.into());
-    let content = ui
-        .row(parts)
-        .spacing(14.0)
-        .align_y(Bottom)
-        .height(Shrink)
-        // Long messages do not begin at the letters of the others.
-        .padding(ui.pad(0.0, 0.0, 0.0, 60.0));
-    let hook = Hook::new(ui, content, above, place.is_head, place.is_tail);
-    container(hook)
-        .padding(ui.pad(0.0, EDGE, 0.0, INDENT))
-        .into()
 }
 
-/// Something somebody else has said. In a group it begins with their letter.
-fn others<'a>(
+/// The time of day. Whoever points at it gets to know the whole date.
+fn time<'a>(ui: &Ui, at: &ZonedDateTime, size: f32) -> Element<'a, Message> {
+    let time = i18n::time_of_day(ui.lang, ui.clock, at);
+    let all = format!(
+        "{}{} {}",
+        i18n::full_day(ui.lang, at),
+        ui.lang.comma(),
+        i18n::embed(&time)
+    );
+    let time = Line::new(time).size(size).color(ui.colors.muted);
+    tip(ui, time, all, Side::Top)
+}
+
+/// Room between that column and everything that was said.
+const APART: f32 = 14.0;
+
+/// Something that was said. Everybody stands at the same side, so one can read from top to bottom.
+/// The first of several messages says who it is from, and when. The user has the colour of the
+/// line.
+fn said<'a>(
     app: &'a App,
     post: &'a Post,
     body: impl Into<Element<'a, Message>>,
@@ -152,45 +153,48 @@ fn others<'a>(
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let author = post.entry.author;
+    let is_mine = author == app.me;
     let mut content = Column::new().width(Fill).align_x(ui.start());
-    if place.is_head && place.is_group {
+    if place.is_head {
         let small = |text: String| {
             let line = Line::new(text).size(size::TINY);
             line.color(ui.colors.muted).into()
         };
-        let mut parts = vec![Line::new(app.name(author)).font(LOUD).into()];
+        let name = if is_mine {
+            ui.say(Phrase::You).to_owned()
+        } else {
+            app.name(author)
+        };
+        let mut parts = vec![Line::new(name).font(LOUD).into()];
         // Among friends, nobody has to be reminded of who started the group.
         let chat = app.chats.get(&post.entry.conversation);
         let role = chat.filter(|chat| chat.has_roles());
         let role = role.and_then(|chat| app.special_role(chat, author));
         parts.extend(role.map(small));
-        parts.push(small(i18n::time_of_day(ui.lang, ui.clock, &post.at)));
+        parts.push(time(ui, &post.at, size::TINY));
         if post.entry.pinned {
-            parts.push(icons::PIN.view(13.0, ui.colors.muted).into());
+            parts.push(icons::PIN.view(13.0, ui.colors.alert).into());
         }
         content = content.push(ui.row(parts).spacing(10.0));
     }
     content = content.push(body);
 
-    let mut parts: Vec<Element<'a, Message>> = Vec::new();
-    if place.is_group {
-        let (letter, column) = if ui.compact {
-            (24.0, 34.0)
+    let (letter, column) = column(ui);
+    let front: Element<'a, Message> = if place.is_head {
+        let letter = Letter::person(ui, &app.name(author), letter).width(column);
+        let letter = if is_mine {
+            letter.color(ui.colors.line)
         } else {
-            (46.0, 48.0)
+            letter
         };
-        parts.push(if place.is_head {
-            let letter = Letter::person(ui, &app.name(author), letter).width(column);
-            let tile = Tile::new(letter, Look::letter(&ui.colors)).on_press_at(move |area| {
-                Message::OpenMenu(Menu::Person(author), Spot::Beside(area))
-            });
-            // It begins where the name does.
-            container(tile).padding(ui.pad(4.0, 0.0, 0.0, 0.0)).into()
-        } else {
-            Space::new().width(column).into()
-        });
-    }
-    parts.push(content.into());
+        let tile = Tile::new(letter, Look::letter(&ui.colors))
+            .on_press_at(move |area| Message::OpenMenu(Menu::Person(author), Spot::Beside(area)));
+        // It begins where the name does.
+        container(tile).padding(ui.pad(4.0, 0.0, 0.0, 0.0)).into()
+    } else {
+        Space::new().width(column).into()
+    };
+    let mut parts = vec![front, content.into()];
     if !readers.is_empty() {
         parts.push(
             container(seen_by(app, readers))
@@ -199,12 +203,18 @@ fn others<'a>(
                 .into(),
         );
     }
-    ui.row(parts)
-        .spacing(14.0)
+    let row = ui
+        .row(parts)
+        .spacing(APART)
         .align_y(Top)
         .height(Shrink)
-        .padding(ui.pad(above, EDGE, 0.0, INDENT))
-        .into()
+        .padding(ui.pad(above, EDGE, 0.0, INDENT));
+    if place.is_head {
+        return row.into();
+    }
+    // It is not worth a line of its own, but whoever points at a message wants to know.
+    let time = time(ui, &post.at, size::TINY - 1.0);
+    Whisper::new(row, time, INDENT + column, above + 4.0, ui.rtl()).into()
 }
 
 /// What a message says.
@@ -269,14 +279,14 @@ fn card<'a>(app: &'a App, post: &'a Post, dealt: &'a Dealt) -> Element<'a, Messa
 }
 
 /// Something that takes the place of a message.
-fn aside(app: &App, phrase: Phrase) -> Element<'_, Message> {
+fn aside<'a>(app: &App, phrase: Phrase, at: Option<&ZonedDateTime>) -> Element<'a, Message> {
     let ui = &app.ui;
-    ui.row([
+    let time = at.map(|at| time(ui, at, size::TINY));
+    let parts = [
         icons::BAN.view(15.0, ui.colors.muted).into(),
         Line::new(ui.say(phrase)).color(ui.colors.muted).into(),
-    ])
-    .spacing(8.0)
-    .into()
+    ];
+    ui.row(parts.into_iter().chain(time)).spacing(8.0).into()
 }
 
 /// The message this one answers.
@@ -337,7 +347,7 @@ fn reactions<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
         .map(|reaction| chip(app, post, reaction))
         .collect();
     if app.may(post.entry.conversation, app.me, Right::React) {
-        let more = icon_button(ui, icons::SMILE_PLUS, 28.0).on_press_at(move |area| {
+        let more = icon_button(ui, icons::SMILE_PLUS, SMALL).on_press_at(move |area| {
             Message::OpenMenu(Menu::Emoji(EmojiFor::Reaction(id)), Spot::Beside(area))
         });
         chips.push(tip(ui, more, ui.say(Phrase::React), Side::Top));
@@ -424,16 +434,15 @@ pub(super) fn toolbar<'a>(
     let ui = &app.ui;
     let colors = &ui.colors;
     let id = post.entry.id;
-    if post.text().is_none() || app.is_blocked(post.entry.author) {
+    let is_gone = app.removing.contains_key(&id);
+    if post.text().is_none() || is_gone || app.is_blocked(post.entry.author) {
         return None;
     }
     let act = |icon: Icon, phrase, message| {
         let button = icon_button(ui, icon, TOOL).on_press(message);
         tip(ui, button, ui.say(phrase), Side::Top)
     };
-    let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
-    let time = Line::new(time).size(size::TINY).color(colors.muted);
-    let mut buttons: Vec<Element<'a, Message>> = vec![container(time).padding([0.0, 12.0]).into()];
+    let mut buttons: Vec<Element<'a, Message>> = Vec::new();
     let may = |right| chat.info.joined && app.may(chat.info.id, app.me, right);
     if may(Right::React) {
         for emoji in QUICK {
@@ -494,17 +503,28 @@ fn happening<'a>(app: &'a App, post: &Post, event: &Body) -> Element<'a, Message
     let lines = app.tell_orders(post.entry.conversation, |teller| {
         describe(teller, event, author)
     });
-    let lines = lines.into_iter().map(|(icon, text)| {
+    let count = lines.len();
+    let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
+    let lines = lines.into_iter().enumerate().map(|(index, (icon, text))| {
+        // All of them happened at the same time.
+        let text = if index + 1 == count {
+            i18n::in_order(ui.lang, &format!("{text} · {time}"))
+        } else {
+            text
+        };
         let text = ui.paragraph(text, size::SMALL + 0.5, ui.colors.muted);
-        let icon = container(icon.view(16.0, ui.colors.muted)).center_x(48.0);
+        let color = ui.colors.meaning(icon).unwrap_or(ui.colors.muted);
+        let icon = icon.view(16.0, color);
         // It belongs to the first line of the text.
         let icon = container(icon).padding(iced::Padding::ZERO.top(2.0));
         let text = container(text).width(Fill).align_x(ui.start());
         let row = ui.row([icon.into(), text.into()]);
-        row.spacing(14.0).align_y(Top).height(Shrink).into()
+        row.spacing(9.0).align_y(Top).height(Shrink).into()
     });
+    // It begins where everything begins that people say.
+    let before = INDENT + column(ui).1 + APART;
     container(Column::with_children(lines).spacing(5.0))
-        .padding(ui.pad(16.0, EDGE, 0.0, INDENT))
+        .padding(ui.pad(16.0, EDGE, 0.0, before))
         .into()
 }
 

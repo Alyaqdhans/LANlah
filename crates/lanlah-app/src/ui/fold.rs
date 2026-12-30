@@ -103,8 +103,13 @@ pub(super) fn share(tree: &Tree) -> f32 {
     }
 }
 
+/// How long something is marked that somebody has looked for, in seconds.
+const FOUND: f32 = 2.4;
+
 struct State {
     name: Option<Key>,
+    /// For how long it is still marked, because somebody has looked for it.
+    found: Option<f32>,
     /// How much of it can be seen, from its upper end.
     height: Spring,
     /// The size of all of it, the last time it was there.
@@ -124,6 +129,7 @@ impl State {
     fn new(name: Option<Key>) -> Self {
         Self {
             name,
+            found: None,
             height: Spring::at(0.0, UNROLL),
             size: Size::ZERO,
             room: None,
@@ -225,6 +231,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        if let Some(name) = self.name
+            && super::steer::name(operation, layout.bounds(), name)
+        {
+            tree.state.downcast_mut::<State>().found = Some(FOUND);
+        }
         let content = self.content.as_mut().zip(tree.children.first_mut());
         if let Some((content, tree)) = content {
             content
@@ -257,6 +268,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
             } else {
                 state.pace.rest();
             }
+        }
+        if let Event::Window(window::Event::RedrawRequested(now)) = event
+            && let Some(left) = state.found
+        {
+            let left = left - state.pace.tick(*now);
+            state.found = (left > 0.0).then_some(left);
+            shell.request_redraw();
         }
         let content = self.content.as_mut().zip(tree.children.first_mut());
         if let Some((content, tree)) = content {
@@ -331,6 +349,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
             }
             return;
         };
+        if let Some(left) = state.found {
+            let mark = renderer::Quad {
+                bounds: bounds.expand([0.0, 10.0]),
+                ..renderer::Quad::default()
+            };
+            let color = theme.palette().primary;
+            renderer.fill_quad(mark, color.scale_alpha(0.2 * (left / FOUND).min(1.0)));
+        }
         let draw = |renderer: &mut Renderer, viewport: &Rectangle| {
             let layout = layout.child(0);
             let content = content.as_widget();

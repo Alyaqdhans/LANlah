@@ -160,7 +160,7 @@ fn own_card(app: &App) -> Element<'_, Message> {
         .selected(matches!(app.menu, Some((Menu::Availability, _))))
         .on_press_at(|area| Message::OpenMenu(Menu::Availability, Place::Beside(area)));
     let open = Message::Preferences(Action::Open(Page::Profile));
-    let settings = icon_button(ui, icons::SLIDERS_HORIZONTAL, 40.0).on_press(open);
+    let settings = icon_button(ui, icons::SETTINGS, 40.0).on_press(open);
     ui.row([
         card.into(),
         tip(ui, settings, ui.say(Phrase::Settings), Side::Top),
@@ -566,7 +566,10 @@ fn results<'a>(app: &'a App, query: &str) -> Vec<Row<'a>> {
         rows.extend(hits);
     }
     if rows.is_empty() {
-        rows.push((3, nothing(&app.ui, Phrase::NoResults, None)));
+        rows.push((
+            3,
+            nothing(&app.ui, Phrase::NoResults, Some(Phrase::NobodyFound)),
+        ));
     }
     rows
 }

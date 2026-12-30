@@ -384,11 +384,12 @@ impl Deed {
             .into()
     }
 
-    const fn colors(&self, ui: &Ui) -> (Color, Color) {
+    fn colors(&self, ui: &Ui) -> (Color, Color) {
         if self.is_bad {
             (ui.colors.bad, ui.colors.bad)
         } else {
-            (ui.colors.muted, ui.colors.ink)
+            let mark = ui.colors.meaning(self.icon);
+            (mark.unwrap_or(ui.colors.muted), ui.colors.ink)
         }
     }
 }

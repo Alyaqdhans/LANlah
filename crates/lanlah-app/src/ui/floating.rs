@@ -19,7 +19,7 @@ use super::Element;
 use super::ghosts;
 use super::motion::{Pace, Spring, UNROLL, gently};
 use super::steer;
-use super::switchboard::FOOT;
+use super::switchboard::{self, FOOT};
 use super::theme::Colors;
 use super::wire::{BEND, Path, Pen, WIDTH};
 use crate::render::{Afterimage, Renderer};
@@ -40,10 +40,10 @@ const LET_DOWN: f32 = 0.42;
 const LAG: f32 = 0.85;
 /// How round the edge is where it is pulled.
 const ROUND: f32 = 0.16;
-/// The points of its edge, and how wide the stripes are in which it becomes visible above the
-/// lowest one.
+/// From here on, nobody sees that it still moves.
+const ARRIVED: f32 = 0.999;
+/// The points of its edge.
 const EDGE_POINTS: usize = 64;
-const STRIPE: f32 = 20.0;
 /// How far behind the edge its trails are.
 const TRAILS: [f32; 3] = [0.07, 0.14, 0.23];
 
@@ -152,6 +152,8 @@ pub(crate) struct Floating<'a, Message> {
     place: Place,
     rtl: bool,
     fill: Color,
+    /// The thin line around it, if it lies on something else.
+    edge: Option<Color>,
     line: Color,
     veil: Option<Color>,
     on_dismiss: Option<Message>,
@@ -176,6 +178,7 @@ impl<'a, Message> Floating<'a, Message> {
             } else {
                 colors.raised
             },
+            edge: (place != Place::Cover).then_some(colors.faint),
             line: colors.line,
             veil: None,
             on_dismiss: None,
@@ -220,16 +223,16 @@ struct State {
     since: Option<Instant>,
     hang: Hang,
     /// What it looked like the last time.
-    seen: RefCell<Option<(Blind, Afterimage)>>,
+    seen: RefCell<Option<Seen>>,
 }
 
 impl Drop for State {
     /// Nothing is there any more that could be drawn, so its last picture is rolled up.
     fn drop(&mut self) {
-        if let Some((blind, image)) = self.seen.take() {
+        if let Some(Seen { blind, way, image }) = self.seen.take() {
             let share = self.opening.value();
             let paint = move |renderer: &mut Renderer, viewport: &Rectangle, share: f32| {
-                blind.draw(renderer, viewport, share, |renderer, clip| {
+                blind.draw(renderer, viewport, share, way.as_ref(), |renderer, clip| {
                     renderer.recall(&image, clip);
                 });
             };
@@ -242,12 +245,23 @@ impl Drop for State {
     }
 }
 
+/// The last picture of something, for when it goes.
+struct Seen {
+    blind: Blind,
+    /// Where the line of a page is that has one.
+    way: Option<Path>,
+    /// Everything but that line.
+    image: Afterimage,
+}
+
 /// A block that hangs from the line, and the line around it.
 #[derive(Clone, Copy, Debug)]
 struct Blind {
     block: Rectangle,
     hang: Hang,
     fill: Color,
+    /// The thin line around it, if it lies on something else.
+    edge: Option<Color>,
     line: Color,
     veil: Option<Color>,
     /// Where it is pulled at, if it covers everything. Then the line is only there while it moves.
@@ -285,6 +299,7 @@ impl Blind {
         renderer: &mut Renderer,
         viewport: &Rectangle,
         share: f32,
+        way: Option<&Path>,
         content: impl Fn(&mut Renderer, &Rectangle),
     ) {
         if let Some(veil) = self.veil {
@@ -295,8 +310,8 @@ impl Blind {
             renderer.fill_quad(everything, veil.scale_alpha(share.clamp(0.0, 1.0)));
         }
         let visible = self.unrolled(share);
-        if let Some(pulled) = self.pulled.filter(|_| share < 0.999) {
-            self.sweep(renderer, viewport, share, pulled, content);
+        if let Some(pulled) = self.pulled.filter(|_| share < ARRIVED) {
+            self.sweep(renderer, viewport, share, pulled, way, content);
             return;
         }
         if visible.height < 1.0 {
@@ -310,9 +325,12 @@ impl Blind {
         } else {
             radius.bottom_left(BEND)
         };
+        // Whatever covers everything has no edge that anybody could miss.
+        let edge = self.edge.filter(|_| self.pulled.is_none());
         let border = Border {
             radius,
-            ..Border::default()
+            width: if edge.is_some() { 1.0 } else { 0.0 },
+            color: edge.unwrap_or(Color::TRANSPARENT),
         };
         let block = renderer::Quad {
             bounds: visible,
@@ -367,6 +385,7 @@ impl Blind {
         viewport: &Rectangle,
         share: f32,
         pulled: f32,
+        way: Option<&Path>,
         content: impl Fn(&mut Renderer, &Rectangle),
     ) {
         if share <= 0.0 {
@@ -395,29 +414,10 @@ impl Blind {
             height: (bottom - lowest).max(0.0),
             ..block
         };
+        // Above that, there is only the sheet for a moment. To draw everything in narrow stripes up
+        // to the edge would take many times as long, and nobody could read it anyway.
         // Lists only stay within what they are told, so everybody gets to know the area.
         renderer.with_layer(whole, |renderer| content(renderer, &whole));
-        // Above that, it appears in stripes, each of them as far as the edge has come.
-        let count = (block.width / STRIPE).ceil().max(1.0) as usize;
-        let border = |stripe: usize| (block.width * stripe as f32 / count as f32).round();
-        for stripe in 0..count {
-            let (from, to) = (block.x + border(stripe), block.x + border(stripe + 1));
-            let is_near = |point: &&Point| point.x > from - STRIPE && point.x < to + STRIPE;
-            let top = edge.iter().filter(is_near).map(|point| point.y);
-            let top = top.fold(block.y, f32::max).ceil();
-            let area = Rectangle {
-                x: from,
-                y: top,
-                width: to - from,
-                height: lowest - top,
-            };
-            if let Some(area) = area
-                .intersection(viewport)
-                .filter(|area| area.height >= 1.0)
-            {
-                renderer.with_layer(area, |renderer| content(renderer, &area));
-            }
-        }
         renderer.with_layer(*viewport, |renderer| {
             let mut pen = Pen::new();
             // They are gone when it arrives.
@@ -427,10 +427,35 @@ impl Blind {
                 let color = self.line.scale_alpha(left * 0.4 / (index + 1) as f32);
                 pen.strip(&Path::through(&trail, 0.0), 1.5, color);
             }
+            let edge = way.map_or_else(|| edge.clone(), |way| settling(&edge, way, share));
             pen.strip(&Path::through(&edge, 0.0), WIDTH, self.line);
             pen.finish(renderer, *viewport);
         });
     }
+}
+
+/// The edge of a page on its way to where the line of the page is. In the second half of the way
+/// it lets go of the page and lies down there, so there is only one line all the time.
+fn settling(edge: &[Point], way: &Path, share: f32) -> Vec<Point> {
+    /// Enough for round bends in a large window.
+    const POINTS: usize = 260;
+
+    let share = gently(((share - 0.45) / 0.55).clamp(0.0, 1.0));
+    let Some(last) = edge.len().checked_sub(1).filter(|_| share > 0.0) else {
+        return edge.to_vec();
+    };
+    let length = way.length();
+    let is_mirrored = way.at(0.0).x > way.at(length).x;
+    let point = |step: usize| {
+        let along = step as f32 / POINTS as f32;
+        let place = along * last as f32;
+        let index = (place as usize).min(last.saturating_sub(1));
+        let from =
+            edge[index] + (edge[(index + 1).min(last)] - edge[index]) * (place - index as f32);
+        let to = way.at(length * if is_mirrored { 1.0 - along } else { along });
+        from + (to - from) * share
+    };
+    (0..=POINTS).map(point).collect()
 }
 
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> {
@@ -645,6 +670,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
             block,
             hang: state.hang,
             fill: self.fill,
+            edge: self.edge,
             line: self.line,
             veil: self.veil,
             pulled: (self.place == Place::Cover).then(|| {
@@ -656,19 +682,39 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
                 state.pointer.map_or(side, |pointer| pointer.x)
             }),
         };
-        // The first part is the largest one.
+        let share = state.opening.value();
         let image: RefCell<Option<Afterimage>> = RefCell::new(None);
-        blind.draw(
-            renderer,
-            viewport,
-            state.opening.value(),
-            |renderer, clip| {
-                let drawn = renderer.remember(|renderer| content(renderer, clip));
-                image.borrow_mut().get_or_insert(drawn);
-            },
-        );
+        let paint = |renderer: &mut Renderer, clip: &Rectangle| {
+            let drawn = renderer.remember(|renderer| content(renderer, clip));
+            image.replace(Some(drawn));
+        };
+        if self.place == Place::Cover {
+            // Where the line goes was the same in the picture before, if there was one.
+            let before = state.seen.take().and_then(|seen| seen.way);
+            let held = switchboard::without_line(|| {
+                blind.draw(renderer, viewport, share, before.as_ref(), paint);
+            });
+            let is_there = share >= ARRIVED;
+            let way = held.map(|(pen, way)| {
+                if is_there {
+                    renderer.with_layer(*viewport, |renderer| pen.finish(renderer, *viewport));
+                }
+                way
+            });
+            state.seen.replace(Some(Seen {
+                blind,
+                way,
+                image: image.take().unwrap_or_default(),
+            }));
+            return;
+        }
+        blind.draw(renderer, viewport, share, None, paint);
         let image = image.take().unwrap_or_default();
-        state.seen.replace(Some((blind, image)));
+        state.seen.replace(Some(Seen {
+            blind,
+            way: None,
+            image,
+        }));
     }
 
     fn overlay<'b>(
@@ -771,6 +817,7 @@ mod tests {
             block,
             hang,
             fill: Color::WHITE,
+            edge: None,
             line: Color::BLACK,
             veil: None,
             pulled: None,

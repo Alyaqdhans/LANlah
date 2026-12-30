@@ -12,7 +12,7 @@ use super::plugins::{BEHIND, icon, need, small};
 use super::settings::{Sections, texts};
 use crate::app::market::{Action, Answer, Group};
 use crate::app::{App, FieldName, Message};
-use crate::ui::controls::{button, lined, word};
+use crate::ui::controls::{button, lined, link, many, segmented, word};
 use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
@@ -87,7 +87,7 @@ pub(super) fn list(app: &App) -> Sections<'_> {
                 act(Action::Choose(group)),
             )
         });
-        let groups = container(super::settings::many(ui, groups));
+        let groups = container(many(ui, groups));
         let groups = groups.width(Fill).align_x(ui.start());
         sections.push(named(Phrase::EveryKind, groups));
         sections.push(Space::new().height(8.0).into());
@@ -121,8 +121,8 @@ pub(super) fn list(app: &App) -> Sections<'_> {
     let share = Message::OpenLink(SHARE.to_owned());
     let page = Message::OpenLink(PAGE.to_owned());
     let row = ui.row([
-        word(ui, ui.say(Phrase::ShareYours), Some(share)).into(),
-        word(ui, ui.say(Phrase::OnTheWebsite), Some(page)).into(),
+        link(ui, ui.say(Phrase::ShareYours), Some(share)).into(),
+        link(ui, ui.say(Phrase::OnTheWebsite), Some(page)).into(),
         gap(),
     ]);
     sections.push(named(Phrase::ShareYours, row.spacing(26.0)));
@@ -268,9 +268,9 @@ fn more<'a>(app: &'a App, offer: &'a Offer, here: Option<&Resident>) -> Element<
     let page = Message::OpenLink(format!("{PAGE}{}/", offer.id));
     let report = Message::OpenLink(format!("{REPORT}{}", offer.id));
     let row = ui.row([
-        word(ui, ui.say(Phrase::SourceCode), Some(source)).into(),
-        word(ui, ui.say(Phrase::OnTheWebsite), Some(page)).into(),
-        word(ui, ui.say(Phrase::ReportPlugin), Some(report)).into(),
+        link(ui, ui.say(Phrase::SourceCode), Some(source)).into(),
+        link(ui, ui.say(Phrase::OnTheWebsite), Some(page)).into(),
+        link(ui, ui.say(Phrase::ReportPlugin), Some(report)).into(),
     ]);
     content.push(row.spacing(22.0)).into()
 }
@@ -308,6 +308,5 @@ pub(super) fn turn(app: &App) -> Element<'_, Message> {
     let choices = [(Phrase::PluginsYours, false), (Phrase::FindPlugins, true)];
     let choices =
         choices.map(|(phrase, side)| (ui.say(phrase), is_open == side, act(Action::Turn(side))));
-    ui.row([crate::ui::controls::segmented(ui, choices), gap()])
-        .into()
+    ui.row([segmented(ui, choices), gap()]).into()
 }
