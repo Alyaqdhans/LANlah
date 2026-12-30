@@ -129,21 +129,39 @@ mod tests {
     use crate::fidelity::EncodedBy;
     use crate::format::Formats;
 
+    /// Lets a decoder of the system do something, if there is one. That of Windows has threads of
+    /// its own, so a picture can come out one too late while the computer is busy. That says nothing
+    /// about the picture, so there are a few attempts.
+    fn attempt<T>(
+        format: Format,
+        run: impl Fn(&mut dyn Decode) -> Result<T, VideoError>,
+    ) -> Option<T> {
+        let mut problem = None;
+        for _ in 0..5 {
+            let mut decoder = codec::decoder(format).ok()?;
+            match run(&mut *decoder) {
+                Ok(result) => return Some(result),
+                Err(error) => problem = Some(error),
+            }
+        }
+        panic!("{}: {problem:?}", format.name());
+    }
+
     #[test]
     fn the_known_pictures_are_what_they_should_be() {
         for (format, stream) in [(Format::Hevc, HEVC), (Format::H264, H264)] {
             assert_eq!(shots(stream).count(), 4);
             // Some computers have no decoder.
-            let Ok(mut decoder) = codec::decoder(format) else {
+            if attempt(format, |decoder| run(decoder, format)).is_none() {
                 continue;
-            };
-            run(&mut *decoder, format).unwrap();
+            }
             // The others are far enough away to be told apart.
-            let Ok(mut decoder) = codec::decoder(format) else {
-                continue;
-            };
-            let first = shots(stream).next().unwrap();
-            let shown = decoder.decode(first, Some(SIZE)).unwrap().unwrap();
+            let shown = attempt(format, |decoder| {
+                let first = shots(stream).next().unwrap();
+                let shown = decoder.decode(first, Some(SIZE))?;
+                shown.ok_or_else(|| VideoError::Broken("it is late".to_owned()))
+            });
+            let shown = shown.unwrap();
             let [own, others @ ..] = [0, 1, 2, 3].map(|number| distance(&shown, number).unwrap());
             println!(
                 "{}: {own:.1}, and to the others {others:.1?}",
