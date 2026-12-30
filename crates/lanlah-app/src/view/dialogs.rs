@@ -206,10 +206,6 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                     let (taken, most) = (i18n::bytes(*taken), i18n::bytes(*most));
                     i18n::tell(ui.lang, text, &taken, &most)
                 }
-                Question::RemoveEverything => {
-                    let folder = app.downloads().display().to_string();
-                    i18n::tell(ui.lang, text, &folder, "")
-                }
                 _ => ui.say(text).to_owned(),
             };
             let text = ui.paragraph(text, size::BODY, ui.colors.muted);
@@ -367,7 +363,9 @@ fn inset<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
 
 /// Something that may be too tall for a small window.
 fn tall<'a>(app: &App, content: Element<'a, Message>) -> Element<'a, Message> {
-    let list = List::page(&app.ui, 0, inset(content)).shrink();
+    let list = List::page(&app.ui, 0, inset(content))
+        .on(app.ui.colors.raised)
+        .shrink();
     container(list)
         .max_height((app.height() - AROUND).max(ONE * 3.0))
         .into()
@@ -443,7 +441,7 @@ fn people<'a>(
             .padding([0.0, SIDE - 20.0])
             .into();
     }
-    container(List::new(ui, rows).shrink())
+    container(List::new(ui, rows).on(ui.colors.raised).shrink())
         .max_height((app.height() - AROUND - above).clamp(ONE * 2.0, PEOPLE))
         .into()
 }

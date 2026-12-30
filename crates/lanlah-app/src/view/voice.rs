@@ -29,7 +29,7 @@ use crate::ui::switchboard::{EDGE, LIST, Socket};
 use crate::ui::theme::{NAME, mix, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::{THIN, WIDTH};
-use crate::ui::{Element, filled, icons};
+use crate::ui::{Element, filled, gap, icons};
 
 /// Size of the letters on the line, and the smallest one in a crowd.
 const LETTER: f32 = 62.0;
@@ -78,7 +78,9 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     } else if !is_here {
         entrance(app, id, partner)
     } else if is_narrow(app) {
-        container(controls(app, 38.0)).padding([6.0, 0.0]).into()
+        container(controls(app, 38.0, false))
+            .padding([6.0, 0.0])
+            .into()
     } else {
         invitation.take().unwrap_or_else(|| Space::new().into())
     };
@@ -234,7 +236,7 @@ fn entrance(
 }
 
 /// Microphone, headphones, and the way out, each of them this wide.
-fn controls(app: &App, width: f32) -> Element<'_, Message> {
+fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     let ui = &app.ui;
     let voices = &app.voice.voices;
     let place = app.voice.place();
@@ -316,7 +318,16 @@ fn controls(app: &App, width: f32) -> Element<'_, Message> {
         (None, None)
     };
     let headphones = may(Right::Hear).then_some(headphones);
-    let all = [hand, microphone, noise, headphones, screen, Some(out)];
+    let apart = is_wide.then(gap);
+    let all = [
+        hand,
+        microphone,
+        noise,
+        headphones,
+        screen,
+        apart,
+        Some(out),
+    ];
     ui.row(all.into_iter().flatten()).into()
 }
 
@@ -393,24 +404,23 @@ pub(super) fn live(app: &App) -> Option<Element<'_, Message>> {
         ui.colors.line
     });
     let pulse = super::connections::pulse(app).filter(|_| !has_trouble && !is_waiting);
-    let state = if pulse.is_some() {
-        state
-    } else {
-        state.fill(ui.start())
-    };
-    let state = ui
-        .row([Some(state.into()), pulse].into_iter().flatten())
-        .height(20.0)
-        .padding(ui.pad(0.0, 0.0, 0.0, 20.0));
     let name = Tile::new(name, Look::row(&ui.colors))
-        .padding(ui.pad(4.0, 8.0, 2.0, 20.0))
+        .padding(ui.pad(6.0, 8.0, 6.0, 20.0))
         .width(Fill)
         .on_press(Message::Open(place));
-    let texts = Column::new().push(name).push(state).width(Fill);
-    let row = ui
-        .row([texts.into(), controls(app, 30.0)])
-        .padding(ui.pad(8.0, 14.0, 4.0, 0.0));
-    Some(row.into())
+    let end = ui.pad(0.0, 22.0, 0.0, 0.0);
+    // What is wrong takes more than a few letters.
+    let (beside, below) = if has_trouble {
+        let state = container(state.fill(ui.start()));
+        (None, Some(state.padding(ui.pad(0.0, 22.0, 4.0, 20.0))))
+    } else {
+        let state = [Some(state.into()), pulse].into_iter().flatten();
+        (Some(ui.row(state).padding(end).into()), None)
+    };
+    let head = ui.row([Some(name.into()), beside].into_iter().flatten());
+    let controls = container(controls(app, 38.0, true)).padding(ui.pad(0.0, 14.0, 4.0, 11.0));
+    let content = Column::new().push(head).push(below).push(controls);
+    Some(content.padding(ui.pad(6.0, 0.0, 0.0, 0.0)).into())
 }
 
 /// A few letters on a piece of the line: these people talk to each other.

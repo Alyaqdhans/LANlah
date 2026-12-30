@@ -103,7 +103,7 @@ pub(super) fn page(app: &App, id: OpId) -> Element<'_, Message> {
     if let Some(signature) = &origin.signature {
         page = page.push(print(ui, Phrase::Signature, signature.as_bytes()));
     }
-    let page = List::page(ui, 0, page).shrink();
+    let page = List::page(ui, 0, page).on(ui.colors.raised).shrink();
     let room = (app.height() - 96.0).max(200.0);
     content.push(container(page).max_height(room)).into()
 }

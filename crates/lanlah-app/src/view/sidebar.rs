@@ -68,6 +68,7 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
         .scope(u64::from(is_searching))
         .margin(4.0)
         .glides()
+        .steady(app.bridges.count, BRIDGE)
         .keep(head)
         .plug(plug, socket);
     let others = Column::new()

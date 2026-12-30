@@ -14,9 +14,12 @@ use std::time::Duration;
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
+use iced::gradient::Linear;
 use iced::keyboard::{self, Key as Pressed, key::Named};
 use iced::time::Instant;
-use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, border, window};
+use iced::{
+    Background, Color, Event, Length, Point, Rectangle, Size, Theme, Vector, border, window,
+};
 
 use super::motion::{self, GLIDE, Pace, SCROLL, Spring};
 use super::steer::{self, Kind};
@@ -61,6 +64,8 @@ const PULL: f32 = 18.0;
 const BELOW: f32 = 56.0;
 /// Rows that glide further than this pass in front of the others.
 const LEAP: f32 = 60.0;
+/// Where a list goes on, it fades within this distance of its edge.
+const FADE: f32 = 30.0;
 
 /// Where to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +222,12 @@ impl<'a, Message> List<'a, Message> {
     /// Lets the line begin below a row.
     pub(crate) fn plug(mut self, row: Option<Key>, socket: Socket) -> Self {
         self.plug = row.map(|row| (row, socket));
+        self
+    }
+
+    /// Says what is behind it, unless that is the sheet of the window.
+    pub(crate) fn on(mut self, color: Color) -> Self {
+        self.shades.sheet = color;
         self
     }
 
@@ -390,6 +401,7 @@ impl<'a, Message> List<'a, Message> {
                 }
             });
         }
+        self.draw_fades(state, renderer, bounds, clip);
         // Nothing passes in front of the conversation that is open.
         leaping.sort_by_key(|index| kept == Some(state.keys[*index]));
         for index in leaping {
@@ -400,6 +412,53 @@ impl<'a, Message> List<'a, Message> {
                 };
                 renderer.fill_quad(area, self.shades.sheet);
                 draw_row(renderer, index, clip);
+            });
+        }
+    }
+
+    /// Where rows are cut off, they fade, so that nobody takes that for the end.
+    fn draw_fades(
+        &self,
+        state: &State,
+        renderer: &mut Renderer,
+        bounds: Rectangle,
+        clip: Rectangle,
+    ) {
+        // The row that never leaves the screen is an edge itself.
+        let kept = self.kept.and_then(|key| state.row(key));
+        let kept = kept.map_or([0.0; 2], |row| {
+            let is_above = row.y < state.offset;
+            let is_below = row.y + row.height > state.offset + state.viewport;
+            [is_above, is_below].map(|is_held| if is_held { row.height } else { 0.0 })
+        });
+        let height = FADE.min(bounds.height / 3.0);
+        let top = bounds.y + kept[0];
+        let bottom = bounds.y + bounds.height - kept[1] - height;
+        // The closer the end is, the less there is of it.
+        let hidden = [state.offset, state.hidden() - state.offset];
+        for (hidden, y, angle) in [
+            (hidden[0], top, 0.0),
+            (hidden[1], bottom, std::f32::consts::PI),
+        ] {
+            let share = (hidden / FADE).min(1.0);
+            if share <= 0.0 {
+                continue;
+            }
+            let color = self.shades.sheet;
+            let fade = Linear::new(angle)
+                .add_stop(0.0, color.scale_alpha(0.0))
+                .add_stop(1.0, color.scale_alpha(share));
+            let quad = renderer::Quad {
+                bounds: Rectangle {
+                    y,
+                    height,
+                    ..bounds
+                },
+                ..renderer::Quad::default()
+            };
+            // Texts are in front of everything else that is in the same layer.
+            renderer.with_layer(clip, |renderer| {
+                renderer.fill_quad(quad, Background::Gradient(fade.into()));
             });
         }
     }

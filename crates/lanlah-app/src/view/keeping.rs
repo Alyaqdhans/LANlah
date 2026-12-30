@@ -175,7 +175,7 @@ pub(super) fn chain(app: &App, id: ConversationId) -> Element<'_, Message> {
                 .align_x(ui.start())
                 .padding([8.0, 20.0]),
         );
-    let page = List::page(ui, 0, page).shrink();
+    let page = List::page(ui, 0, page).on(ui.colors.raised).shrink();
     let room = (app.height() - 96.0).max(200.0);
     content.push(container(page).max_height(room)).into()
 }
@@ -495,7 +495,7 @@ pub(super) fn versions(app: &App, message: OpId) -> Element<'_, Message> {
     let rows: Vec<_> = earlier
         .map(|(version, key)| (key, version_row(app, version, &now)))
         .collect();
-    let list = List::new(ui, rows).shrink();
+    let list = List::new(ui, rows).on(ui.colors.raised).shrink();
     content.push(container(list).max_height(380.0)).into()
 }
 

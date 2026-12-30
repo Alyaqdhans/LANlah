@@ -350,7 +350,7 @@ phrases! {
     KeyAround: "The next item in that direction", "أقرب عنصر في ذلك الاتجاه";
     KeyPress: "Press it, or open its menu", "الضغط عليه أو فتح قائمته";
     KeyMenu: "Open its menu", "فتح قائمته";
-    KeyBack: "Go back, and back to writing", "الرجوع، ثم العودة إلى الكتابة";
+    KeyBack: "Go back step by step, up to the start screen", "الرجوع خطوة بخطوة حتى شاشة البداية";
     KeyNeighbour: "Previous or next conversation", "المحادثة السابقة أو التالية";
     KeyCorrect: "Edit your last message", "تعديل آخر رسالة لك";
     KeySize: "Larger, smaller, normal size", "تكبير، تصغير، الحجم المعتاد";
@@ -443,6 +443,8 @@ phrases! {
     CancelDeletes: "Cancel, and delete what has arrived", "إلغاء وحذف ما وصل";
     GoOn: "Resume", "متابعة";
     LookInside: "Look inside", "تصفح المحتوى";
+    PickFolder: "Select everything in it", "تحديد كل ما فيه";
+    DropFolder: "Select nothing in it", "إلغاء تحديد ما فيه";
     PickMore: "Choose more", "اختيار المزيد";
     RestNotPicked: "you didn't select the rest", "لم تحدد الباقي";
     SearchInside: "Search this folder", "ابحث في المجلد";
@@ -607,6 +609,7 @@ phrases! {
     ShowNumbers: "Connection details", "تفاصيل الاتصال";
     DetachShow: "Open in a separate window", "فتح في نافذة مستقلة";
     AttachShow: "Bring it back", "إعادته إلى مكانه";
+    ShowIsApart: "Own window", "نافذة مستقلة";
     StayOnTop: "Keep on top", "إبقاؤه في المقدمة";
     NotOnTop: "Don't keep on top", "عدم إبقائه في المقدمة";
     HearShow: "Turn on its sound", "تشغيل صوت الشاشة";
@@ -1206,8 +1209,8 @@ phrases! {
     RemoveAllHint: "Do this before you uninstall LANlah for good. Your ID, messages, settings and small files are deleted from this computer. Files you've downloaded stay.",
         "افعل ذلك قبل إزالة LANlah نهائيًا. يُحذف من هذا الجهاز معرّفك ورسائلك وإعداداتك والملفات الصغيرة، ويبقى ما نزّلته.";
     RemoveAllTitle: "Delete all data from this computer?", "حذف كل البيانات من هذا الجهاز؟";
-    RemoveAllText: "Nobody can bring it back, and to others you'll be a new person. If you might come back one day, save everything as a file first. LANlah closes afterwards. Your downloads stay in {a}.",
-        "لا يستطيع أحد استعادتها، وستكون للآخرين شخصًا جديدًا. إن كنت قد تعود يومًا فاحفظ كل شيء في ملف أولًا. بعد ذلك يُغلق LANlah، وتبقى تنزيلاتك في {a}.";
+    RemoveAllText: "Nobody can bring it back, and to others you'll be a new person. If you might come back one day, save everything as a file first. LANlah closes afterwards. Your downloads stay where they are.",
+        "لا يستطيع أحد استعادتها، وستكون للآخرين شخصًا جديدًا. إن كنت قد تعود يومًا فاحفظ كل شيء في ملف أولًا. بعد ذلك يُغلق LANlah، وتبقى تنزيلاتك في مكانها.";
     AllRemoved: "Everything is deleted. You can uninstall LANlah now.",
         "حُذف كل شيء. يمكنك الآن إزالة برنامج LANlah.";
     NotAllRemoved: "Not everything could be deleted", "لم يُحذف كل شيء";
@@ -1222,7 +1225,8 @@ phrases! {
     KindLoopback: "This computer", "هذا الحاسوب";
     Version: "Version", "الإصدار";
     NewVersions: "Updates", "التحديثات";
-    VersionIsOut: "LANlah {a} is out", "صدر LANlah {a}";
+    // The name and the number belong together, also where everything else goes the other way.
+    VersionIsOut: "LANlah {a} is out", "صدر \u{2066}LANlah {a}\u{2069}";
     HasVersion: "{a} already has LANlah {b}", "لدى {a} الإصدار {b} من LANlah";
     CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";
     CheckHint: "This asks GitHub. It sees your address, but nothing else about you.",

@@ -11,7 +11,8 @@ use lanlah_engine::{Content, Exception, Kind, Progress, Reason};
 use lanlah_plugins::{Resident, manifest};
 
 use super::{
-    INDENT, conversation_letter, details, field, file, origin, post, show, sidebar, text, voice,
+    INDENT, conversation_letter, details, field, file, news_below, origin, post, show, sidebar,
+    text, voice,
 };
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, plugins, rights};
@@ -267,13 +268,24 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         .into()
 }
 
+/// Whether the newest message is somewhere below.
+fn leads_down(chat: &Chat) -> bool {
+    let is_somewhere = chat.is_loaded && chat.preview.is_none() && chat.sight.is_some();
+    is_somewhere && (chat.has_newer || !chat.sees_end())
+}
+
+/// How much room the way to the newest message takes at the end of the line.
+pub(super) fn room_for_way_down(app: &App) -> f32 {
+    let is_there = app.is_talking() && app.current().is_some_and(leads_down);
+    if is_there { 170.0 } else { 0.0 }
+}
+
 /// Leads back to the newest message, unless it is in sight. It hangs below the end of the line,
 /// where it covers nothing.
 fn way_down<'a>(app: &'a App, chat: &Chat) -> Option<Element<'a, Message>> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let is_somewhere = chat.is_loaded && chat.preview.is_none() && chat.sight.is_some();
-    if !is_somewhere || (!chat.has_newer && chat.sees_end()) {
+    if !leads_down(chat) {
         return None;
     }
     // Until the user has reached the end, everything since they left off counts.
@@ -419,10 +431,13 @@ fn progress(app: &App, progress: &Progress) -> String {
 /// line.
 fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
+    // What has just happened stands here for a moment.
+    let has_news = news_below(app).is_some();
     let writers = chat.writers();
     let name = |position: usize| app.name(writers[position]);
     let wait = wait(app, chat).filter(|_| chat.is_armed);
     let text = match writers.len() {
+        _ if has_news => String::new(),
         _ if let Some(wait) = &wait => {
             let left = i18n::seconds(ui.lang, wait.seconds);
             i18n::tell(ui.lang, Phrase::SendsSoon, &left, "")
@@ -463,7 +478,7 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     } else {
         line.into()
     };
-    let hands = hands(app, chat);
+    let hands = hands(app, chat).filter(|_| !has_news);
     let start = if hands.is_some() { 6.0 } else { INDENT };
     let hands = hands.unwrap_or_else(|| Space::new().into());
     let hands = container(hands).padding(ui.pad(0.0, 0.0, 0.0, INDENT - 12.0));
@@ -744,16 +759,6 @@ fn notes<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
     let notes = [commands(app), banner(app, chat), file::drafts(app, chat)];
     let notes: Vec<_> = notes.into_iter().flatten().collect();
     (!notes.is_empty()).then(|| Column::with_children(notes).into())
-}
-
-/// How much room the list of commands takes, or the one that was chosen from it.
-pub(super) fn room_for_commands(app: &App) -> f32 {
-    let count = if app.begun_command().is_some() {
-        1
-    } else {
-        app.offered_commands().len()
-    };
-    count as f32 * COMMAND
 }
 
 /// What plugins can do with what the user is writing, as soon as it begins with a `/`.

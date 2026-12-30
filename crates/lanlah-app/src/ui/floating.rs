@@ -17,12 +17,15 @@ use super::Element;
 use super::ghosts;
 use super::motion::{Pace, Spring, UNROLL};
 use super::steer;
+use super::switchboard::FOOT;
 use super::theme::Colors;
 use super::wire::{BEND, Path, Pen, WIDTH};
 use crate::render::{Afterimage, Renderer};
 
 /// Distance from the edges of the window.
 const MARGIN: f32 = 12.0;
+/// The same at the bottom. It ends on the line of the window, because short notes stand below that.
+const BOTTOM: f32 = FOOT - WIDTH / 2.0;
 /// Distance between a menu and what it belongs to.
 const GAP: f32 = 4.0;
 /// Distance of a dialog from the pointer.
@@ -71,9 +74,9 @@ impl Hang {
 impl Place {
     /// Finds a place inside the window.
     fn hang(self, content: Size, window: Size, rtl: bool) -> Hang {
-        let within = |value: f32, content: f32, window: f32| {
-            value.min(window - content - MARGIN).max(MARGIN).round()
-        };
+        let within =
+            |value: f32, content: f32, end: f32| value.min(end - content).max(MARGIN).round();
+        let (right_end, bottom) = (window.width - MARGIN, window.height - BOTTOM);
         let (source, gap) = match self {
             Self::Beside(anchor) => (anchor, GAP),
             Self::At(point) => (Rectangle::new(point, Size::ZERO), 0.0),
@@ -98,7 +101,7 @@ impl Place {
         };
         // It opens towards where reading goes, or else towards the room there is.
         let (left, right) = (source.x, source.x + source.width);
-        let fits_right = left + content.width + MARGIN <= window.width;
+        let fits_right = left + content.width <= right_end;
         let fits_left = right - content.width >= MARGIN;
         let is_right = if rtl {
             fits_left || !fits_right
@@ -113,14 +116,13 @@ impl Place {
         let below = source.y + source.height + gap;
         let above = source.y - content.height - gap;
         // A dialog is tall and may cover what it came from, a menu may not.
-        let is_up = !matches!(self, Self::Pointer)
-            && below + content.height + MARGIN > window.height
-            && above >= MARGIN;
+        let is_up =
+            !matches!(self, Self::Pointer) && below + content.height > bottom && above >= MARGIN;
         let y = if is_up { above } else { below };
         Hang {
             corner: Point::new(
-                within(x, content.width, window.width),
-                within(y, content.height, window.height),
+                within(x, content.width, right_end),
+                within(y, content.height, bottom),
             ),
             is_right,
             is_up,
@@ -361,12 +363,11 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         limits: &layout::Limits,
     ) -> layout::Node {
         let window = limits.max();
-        let margin = if self.place == Place::Cover {
-            0.0
+        let room = if self.place == Place::Cover {
+            window
         } else {
-            MARGIN
+            Size::new(window.width - 2.0 * MARGIN, window.height - MARGIN - BOTTOM)
         };
-        let room = Size::new(window.width - 2.0 * margin, window.height - 2.0 * margin);
         let limits = layout::Limits::new(Size::ZERO, room);
         let content = self.content.as_widget_mut();
         let node = content.layout(&mut tree.children[0], renderer, &limits);
@@ -581,7 +582,10 @@ mod tests {
         let dialog = hang.of_dialog(false);
         assert!(!dialog.is_right && !dialog.is_up);
         let hang = Place::At(Point::new(5.0, 690.0)).hang(MENU, WINDOW, true);
-        assert_eq!(hang.corner, Point::new(MARGIN, 388.0));
+        assert_eq!(
+            hang.corner,
+            Point::new(MARGIN, (700.0 - BOTTOM - 300.0).round())
+        );
         assert!(!hang.is_right);
     }
 
@@ -593,10 +597,11 @@ mod tests {
                 Place::At(Point::new(999.0, 699.0)),
                 Place::At(Point::ORIGIN),
             ] {
-                let tall = Size::new(500.0, 660.0);
+                let tall = Size::new(500.0, 650.0);
                 let corner = place.hang(tall, WINDOW, rtl).corner;
                 assert!(corner.x >= MARGIN && corner.x + tall.width <= WINDOW.width);
                 assert!(corner.y >= MARGIN, "{place:?}: {corner:?}");
+                assert!(corner.y + tall.height <= WINDOW.height - FOOT + WIDTH);
             }
         }
     }

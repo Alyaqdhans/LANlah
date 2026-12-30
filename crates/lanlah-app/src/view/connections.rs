@@ -215,7 +215,8 @@ pub(super) fn all(app: &App) -> Element<'_, Message> {
         (key, person(app, *peer, record, past, top, place))
     });
     let rows: Vec<_> = rows.collect();
-    content = content.push(container(List::new(ui, rows).shrink()).max_height(360.0));
+    content = content
+        .push(container(List::new(ui, rows).on(ui.colors.raised).shrink()).max_height(360.0));
     content.push(verdict(app, &verdicts)).into()
 }
 
@@ -347,7 +348,7 @@ pub(super) fn one(app: &App, peer: PeerId) -> Element<'_, Message> {
         .into_iter()
         .zip(0..)
         .map(|((name, value), key)| (key, fact(ui, name, value)));
-    let facts = List::new(ui, facts.collect()).shrink();
+    let facts = List::new(ui, facts.collect()).on(ui.colors.raised).shrink();
     // What matters most stays in sight in a small window.
     let room = (app.height() - 330.0).max(4.0 * ROW);
     content = content.push(

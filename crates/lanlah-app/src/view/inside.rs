@@ -11,7 +11,7 @@ use super::file::{amount, icon};
 use super::{Deed, field, nothing};
 use crate::app::inside::{Action, Inside, Mark, Row};
 use crate::app::{App, FieldName, Menu, Message};
-use crate::ui::controls::{button, lined, word};
+use crate::ui::controls::{Side, button, lined, tip, word};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
@@ -100,7 +100,10 @@ pub(super) fn view<'a>(app: &'a App, inside: &'a Inside) -> Option<Element<'a, M
             let (of, depth) = inside.row(index);
             (key(of), row(app, inside, of, depth))
         });
-        let list = List::page(ui, inside.list, rows).shrink().pages();
+        let list = List::page(ui, inside.list, rows)
+            .on(ui.colors.raised)
+            .shrink()
+            .pages();
         content = content.push(steady(list.into()));
     }
     content = content
@@ -246,12 +249,17 @@ fn sign<'a>(ui: &Ui, of: Row, mark: Mark) -> Element<'a, Message> {
     if !matches!(of, Row::Folder(_)) {
         return container(icon).center_x(MARK).into();
     }
-    Tile::new(icon, Look::row(colors))
+    let phrase = if mark == Mark::Picked {
+        Phrase::DropFolder
+    } else {
+        Phrase::PickFolder
+    };
+    let sign = Tile::new(icon, Look::row(colors))
         .width(MARK)
         .height(ROW)
         .centered()
-        .on_press(act(Action::Toggle(of)))
-        .into()
+        .on_press(act(Action::Toggle(of)));
+    tip(ui, sign, ui.say(phrase), Side::Top)
 }
 
 /// How much is picked altogether, and what can be done with it.

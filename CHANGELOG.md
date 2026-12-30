@@ -12,10 +12,14 @@ The final release: polished from the first screen to the last.
 - **Groups and people are two separate parts of the list,** and you can fold up either of them. Online, away and do not disturb have their own colours
 - **A way back to the start screen:** press the house at the top, or Esc
 - **Everything that opens and closes moves now,** also the details of a file and the pages of the settings
+- **Shared screens stay sharp on restless connections.** On Wi-Fi, mobile networks or a VPN, every packet can take a different time. LANlah took that for a traffic jam and sent less and less. In simulated networks like that, a shared screen gets 4 times as much now, a file 5 times as much, and voices are still on time
 - Files you can download and screens you can watch are hard to miss now
+- Short notes, such as "Saved", appear below the line and don't cover your messages anymore
+- Lists fade where they go on, instead of cutting a row in half
 - Leaving a call has a red button of its own, so nobody takes it for a switch anymore
 - The dot that shows a message on its way waits a moment and takes its time, so you can see it
 - When several people changed the rights in a group at the same moment, two members could end up seeing different rights. That can't happen anymore
+- When two people react to a message at the same moment, everyone sees them in the same order
 
 ## 0.9.0 (2026-12-30)
 

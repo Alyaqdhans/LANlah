@@ -126,7 +126,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | Colours fade into the new ones, and a moment later the new colour climbs up the line | that it's still the same window |
 | Rows glide to their new places | where something went |
 | A menu or dialog is unrolled by the line, like a blind, and rolled up again | what it belongs to, and where it has gone |
-| A short note comes out of a line of its own and goes back into it. Others make room | that something has happened, and that it's over |
+| A short note comes down from the line and goes back up behind it | that something has happened, and that it's over |
 | The text field grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
 | The button for the newest message comes down from the end of the line | that there's more further down |
 | The send button swells out of the line and sinks back | whether there's something to send |
@@ -144,7 +144,9 @@ The window is only drawn like that when LANlah starts. It takes a second and a h
 
 What never moves: anything when a screen opens later on, text while you're reading it, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves. Things that swing by themselves for hours are drawn less often than things that follow your finger, and very rarely while another window is in front.
 
-**Nothing appears or disappears out of nowhere,** and nothing covers something you're reading. For the application, anything that closes is gone immediately, so nobody waits for it. Only its last picture stays for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
+**Nothing appears or disappears out of nowhere,** and nothing covers something you're reading. The strip below the line is there for everything that wants to be noticed for a moment: who's typing, how many hands are raised, that something was saved. Menus and dialogs end on the line, so they never cover it. For the application, anything that closes is gone immediately, so nobody waits for it. Only its last picture stays for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
+
+**Where a list goes on, it fades.** Half a row at the edge looks like a mistake, and a row that ends there looks like the last one.
 
 ## Rules for new screens
 

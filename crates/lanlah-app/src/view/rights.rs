@@ -85,7 +85,7 @@ pub(super) fn view<'a>(app: &'a App, page: &'a Page) -> Option<Element<'a, Messa
     let room = (app.height() - REST).clamp(190.0, 560.0) - below;
     let rows = rows(app, chat, charter, page, moment);
     let scope = list::key_of(page.about);
-    let list = List::page(ui, scope, rows).shrink();
+    let list = List::page(ui, scope, rows).on(ui.colors.raised).shrink();
     let content = content
         .push(Space::new().height(10.0))
         .push(container(list).height(room))
@@ -735,7 +735,7 @@ pub(super) fn hands(app: &App, group: ConversationId) -> Element<'_, Message> {
         return content.push(nothing(ui, Phrase::NoHands, None)).into();
     }
     content
-        .push(container(List::new(ui, rows).shrink()).max_height(380.0))
+        .push(container(List::new(ui, rows).on(ui.colors.raised).shrink()).max_height(380.0))
         .into()
 }
 

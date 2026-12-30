@@ -191,7 +191,9 @@ pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
         content = content.extend(facts.into_iter().map(|(name, value)| fact(ui, name, value)));
     }
     let content = content.extend(super::passing::view(app, peer));
-    let page = List::page(ui, list::key(peer.as_bytes()), content).shrink();
+    let page = List::page(ui, list::key(peer.as_bytes()), content)
+        .on(ui.colors.raised)
+        .shrink();
     let room = (app.height() - 96.0).max(200.0);
     Column::new()
         .push(super::origin::title(ui, Phrase::ShowDetails))
@@ -518,7 +520,7 @@ pub(super) fn rolled_up(app: &App, peer: PeerId) -> Option<Element<'_, Message>>
     let show = app.show.of(peer)?;
     let is_with = app.voice.is_with(peer);
     if app.show.is_detached(peer) {
-        let text = ui.say(Phrase::DetachShow).to_owned();
+        let text = ui.say(Phrase::ShowIsApart).to_owned();
         let rod = rod(app, text, Some(act(Action::Attach(peer))));
         return Some(tip(ui, rod, ui.say(Phrase::AttachShow), Side::Bottom));
     }

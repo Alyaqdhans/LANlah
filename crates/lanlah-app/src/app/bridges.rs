@@ -52,6 +52,8 @@ pub(crate) struct Shown {
 pub(crate) struct Bridges {
     all: Vec<Bridge>,
     pub(crate) shown: Option<Shown>,
+    /// How often something was unfolded.
+    pub(crate) count: u64,
 }
 
 impl Bridges {
@@ -68,6 +70,11 @@ impl Bridges {
         theirs.first().copied()
     }
 
+    fn show(&mut self, between: Pair, passes: bool) {
+        self.shown = Some(Shown { between, passes });
+        self.count += 1;
+    }
+
     /// Takes in what the engine says. Returns whom it asks about for the first time.
     fn hear(&mut self, all: Vec<Bridge>) -> Option<Pair> {
         let new = all.iter().filter(|bridge| bridge.record.is_none());
@@ -79,8 +86,7 @@ impl Bridges {
             self.shown = self.get(shown.between).map(|_| shown);
         }
         if let (Some(between), None) = (new, self.shown) {
-            let passes = true;
-            self.shown = Some(Shown { between, passes });
+            self.show(between, true);
         }
         new
     }
@@ -130,7 +136,8 @@ impl App {
                 (second.up, second.down) = (passed(140_000), passed(12_000));
                 Some(Arc::new(Record::imagined([second; 6])))
             }
-            _ => None,
+            "ask" => None,
+            _ => return self.hear_bridges(Vec::new()),
         };
         self.hear_bridges(vec![Bridge { between, record }])
     }
@@ -139,17 +146,16 @@ impl App {
         let network = &mut self.settings.network;
         match action {
             Action::Show(between) => {
-                let is_shown = self
-                    .bridges
-                    .shown
-                    .is_some_and(|shown| shown.between == between);
-                let passes = false;
-                self.bridges.shown = (!is_shown).then_some(Shown { between, passes });
+                let shown = self.bridges.shown.map(|shown| shown.between);
+                if shown == Some(between) {
+                    self.bridges.shown = None;
+                } else {
+                    self.bridges.show(between, false);
+                }
                 return Task::none();
             }
             Action::Open(between) => {
-                let passes = false;
-                self.bridges.shown = Some(Shown { between, passes });
+                self.bridges.show(between, false);
                 return Task::none();
             }
             Action::Fold => {
@@ -158,14 +164,12 @@ impl App {
             }
             // What has come of it takes the place of the question for a moment.
             Action::AllowOnce(between) => {
-                let passes = true;
-                self.bridges.shown = Some(Shown { between, passes });
+                self.bridges.show(between, true);
                 self.send(Command::Bridge(between, true));
                 return self.refocus();
             }
             Action::Allow(between) => {
-                let passes = true;
-                self.bridges.shown = Some(Shown { between, passes });
+                self.bridges.show(between, true);
                 network.set_bridge(between.0, between.1, Some(true));
             }
             Action::Refuse((a, b)) => {

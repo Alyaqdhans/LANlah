@@ -57,9 +57,13 @@ pub(super) fn picker<'a>(app: &'a App, offers: Option<&'a [Offer]>) -> Element<'
                 REST
             };
             let room = (app.height() - rest).clamp(170.0, 360.0);
-            container(List::new(ui, vec![(0, rack.into())]).shrink())
-                .max_height(room)
-                .into()
+            container(
+                List::new(ui, vec![(0, rack.into())])
+                    .on(ui.colors.raised)
+                    .shrink(),
+            )
+            .max_height(room)
+            .into()
         }
     };
     let sound = {

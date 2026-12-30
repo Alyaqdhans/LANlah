@@ -46,7 +46,7 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
 use crate::app::chat::Chat;
-use crate::app::{App, FieldName, Menu, Message, Tone};
+use crate::app::{App, FieldName, Menu, Message, Toast, Tone};
 use crate::ui::easel::Easel;
 use crate::ui::field::Field;
 use crate::ui::floating::Place;
@@ -59,9 +59,10 @@ use crate::ui::list;
 use crate::ui::note::Note;
 use crate::ui::opening::{Emerge, Thread, Way};
 use crate::ui::steer::Steer;
-use crate::ui::switchboard::{Connection, Contact, FOOT, Socket, Switchboard};
+use crate::ui::switchboard::{Connection, Contact, EDGE, FOOT, LIST, Socket, Switchboard};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::wire::WIDTH;
 use crate::ui::{Element, Ui, icons};
 
 /// Below this width, the list and the page take turns.
@@ -83,6 +84,8 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
     };
     let is_catching = app.keys.catching.is_some();
     let content: Element<'_, Message> = Steer::new(&app.ui, content).rests(is_catching).into();
+    #[cfg(feature = "remote")]
+    crate::remote::note_language(app.ui.lang);
     #[cfg(feature = "remote")]
     let content = Element::new(crate::remote::Puppet::new(
         content,
@@ -200,38 +203,64 @@ fn connection(app: &App, chat: &Chat) -> Connection {
     }
 }
 
-/// Short notes above the place where reading ends.
+/// What has just happened stands below the line for a while, where nothing else is. Whatever is
+/// there otherwise makes room for it.
+fn news_below(app: &App) -> Option<&Toast> {
+    let is_covered = app.is_new() || app.viewed().is_some() || app.show.filled.is_some();
+    app.toasts.last().filter(|_| !is_covered)
+}
+
+/// Short notes about what has just happened.
 fn toasts(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
+    let look = |toast: &Toast| match toast.tone {
+        Tone::Good => (icons::CIRCLE_CHECK, colors.good),
+        Tone::Bad => (icons::CIRCLE_ALERT, colors.bad),
+    };
+    let press = |toast: &Toast| {
+        if toast.target.is_some() {
+            Message::FollowToast(toast.id)
+        } else {
+            Message::DismissToast(toast.id)
+        }
+    };
+    if let Some(toast) = news_below(app) {
+        let (icon, color) = look(toast);
+        // Some of them need two rows in a small window.
+        let text = ui.paragraph(&*toast.text, size::SMALL, colors.ink);
+        let content = ui.row([icon.view(17.0, color).into(), text.font(MEDIUM).into()]);
+        let tile = Tile::new(content.spacing(9.0), Look::row(colors))
+            .height(FOOT - WIDTH / 2.0)
+            .padding([0.0, 12.0])
+            .centered()
+            .on_press(press(toast));
+        let note = keyed::Column::with_children([(toast.id, Note::hanging(tile).into())]);
+        let list = if is_narrow(app) { 0.0 } else { LIST };
+        let end = conversation::room_for_way_down(app) + EDGE;
+        return container(note)
+            .width(Fill)
+            .height(Fill)
+            .align_x(ui.start())
+            .align_y(iced::Bottom)
+            .padding(ui.pad(0.0, end, 0.0, list + INDENT - 12.0))
+            .into();
+    }
+    // Where there is no such place, they have a line of their own at the end.
     let toasts = app.toasts.iter().map(|toast| {
-        let (icon, color) = match toast.tone {
-            Tone::Good => (icons::CIRCLE_CHECK, colors.good),
-            Tone::Bad => (icons::CIRCLE_ALERT, colors.bad),
-        };
+        let (icon, color) = look(toast);
         let content = ui
             .row([
                 icon.view(19.0, color).into(),
                 Line::new(&*toast.text).font(MEDIUM).into(),
             ])
             .spacing(12.0);
-        let press = if toast.target.is_some() {
-            Message::FollowToast(toast.id)
-        } else {
-            Message::DismissToast(toast.id)
-        };
         let tile = Tile::new(content, Look::row(colors))
             .padding([12.0, 18.0])
-            .on_press(press);
+            .on_press(press(toast));
         let note = Note::new(tile, colors.raised, color, ui.rtl());
         (toast.id, note.into())
     });
-    // What stands above the text that is being written can be read as well.
-    let above = if app.is_talking() {
-        conversation::room_for_commands(app)
-    } else {
-        0.0
-    };
     let toasts = keyed::Column::with_children(toasts)
         .spacing(8.0)
         .align_items(ui.end().into());
@@ -240,7 +269,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
         .height(Fill)
         .align_x(ui.end())
         .align_y(iced::Bottom)
-        .padding(ui.pad(20.0, 28.0, FOOT + 72.0 + above, 20.0))
+        .padding(ui.pad(20.0, 28.0, FOOT + 72.0, 20.0))
         .into()
 }
 
