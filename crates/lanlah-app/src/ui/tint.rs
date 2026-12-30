@@ -229,7 +229,9 @@ fn split(place: Rectangle, part: usize, level: f32, rtl: bool) -> [Rectangle; 2]
     let edge = |part: usize| (place.y + place.height * part as f32 / PARTS as f32).round();
     let (top, bottom) = (edge(part), edge(part + 1));
     // Neighbours are close to each other, but nobody is where the next one is.
-    let wave = ((part as f32 / PARTS as f32 * 2.0 * PI + 0.6).sin() + 1.0) / 2.0;
+    let wave = (part as f32 / PARTS as f32 * 2.0 * PI + 0.6)
+        .sin()
+        .midpoint(1.0);
     let wait = LATEST * (0.6 * wave + 0.4 * whim(part));
     let share = gently((level * (1.0 + LATEST) - wait).clamp(0.0, 1.0));
     // Letters may reach over the sides of their place.
