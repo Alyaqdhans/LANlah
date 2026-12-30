@@ -130,6 +130,17 @@ jobs:
           open "lanlah:plugin/dice"
           opened 3
           pkill -x lanlah
+      - name: Let the app replace itself with a newer one
+        timeout-minutes: 5
+        run: |
+          packaging/macos/build.sh 99.0.0 "$RUNNER_TEMP/newer" \
+            target/aarch64-apple-darwin/release/lanlah target/x86_64-apple-darwin/release/lanlah
+          app="$RUNNER_TEMP/LANlah.app"
+          "$app/Contents/MacOS/lanlah" --swap "$RUNNER_TEMP"/newer/*.dmg
+          plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" | grep -x 99.0.0
+          codesign --verify --strict "$app"
+          test "$("$app/Contents/MacOS/lanlah" --version)" = "lanlah $VERSION"
+          test -z "$(find "$RUNNER_TEMP" -maxdepth 1 -name '.LANlah*')"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
@@ -196,6 +207,34 @@ jobs:
           try fedora:latest "dnf --assumeyes install"
           try almalinux:10 "dnf --assumeyes install"
           try opensuse/tumbleweed:latest "zypper --non-interactive install --allow-unsigned-rpm"
+      - name: Let every package replace itself with a newer one
+        timeout-minutes: 25
+        run: |
+          packaging/linux/build.sh 99.0.0 "$RUNNER_TEMP/newer" target/release/lanlah > /dev/null
+          update() {
+            for pause in 0 60 240; do
+              sleep "$pause"
+              echo "::group::$1"
+              docker run --rm --volume "$PWD/dist:/dist:ro" --volume "$RUNNER_TEMP/newer:/newer:ro" \
+                --volume "$PWD/packaging/linux:/try:ro" "$1" \
+                sh -c "$2 /dist/*.$3 && /try/try-update.sh /newer/*.$3 99.0.0" | tee said
+              echo "::endgroup::"
+              if [ "$(tail -1 said)" = "updated to 99.0.0" ]; then return; fi
+              echo "::warning::The update did not work on $1"
+            done
+            return 1
+          }
+          update fedora:latest "dnf --assumeyes install" rpm
+          update almalinux:10 "dnf --assumeyes install" rpm
+          update opensuse/tumbleweed:latest "zypper --non-interactive install --allow-unsigned-rpm" rpm
+          update debian:stable "apt-get update && apt-get install --yes" deb
+          update ubuntu:latest "apt-get update && apt-get install --yes" deb
+          # An AppImage replaces itself, and nobody has to be asked.
+          mkdir "$RUNNER_TEMP/own"
+          cp dist/*.AppImage "$RUNNER_TEMP/own/LANlah.AppImage"
+          "$RUNNER_TEMP/own/LANlah.AppImage" --appimage-extract-and-run --swap "$RUNNER_TEMP"/newer/*.AppImage
+          cmp "$RUNNER_TEMP/own/LANlah.AppImage" "$RUNNER_TEMP"/newer/*.AppImage
+          "$RUNNER_TEMP/own/LANlah.AppImage" --appimage-extract-and-run --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux-${{ matrix.machine }}
