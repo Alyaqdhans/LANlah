@@ -1119,6 +1119,8 @@ phrases! {
     SheetNight: "Night", "ليل";
     SheetUmber: "Umber", "تراب";
     SheetGraphite: "Graphite", "رصاص";
+    SheetBlack: "Black", "أسود";
+    SheetWhite: "White", "أبيض";
     WireColor: "Colour of the line", "لون الخط";
     WireCopper: "Copper", "نحاس";
     WireSilver: "Silver", "فضة";

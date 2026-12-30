@@ -646,7 +646,7 @@ Files pay very little for this. In the third situation they arrive at 67 Mbit/s 
 | Page | What you can change there |
 |---|---|
 | **You** | Your name, a line about you, your ID, moving to another computer |
-| **Look** | Language, light or dark, paper, line colour, size, spacing, clock format, motion, and whether the line draws the window at the start |
+| **Look** | Language, light or dark, background (also pure black for OLED screens), line colour, size, spacing, clock format, motion, and whether the line draws the window at the start |
 | **Chat** | What Enter does, read receipts, whether others see you typing, the formatting buttons |
 | **Notifications** | What you're notified about, how much is shown, sounds |
 | **Files** | What downloads by itself, space for small and for large files, what counts as large, the download folder, speed limits, whether details start open |

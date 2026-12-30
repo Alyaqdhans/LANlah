@@ -112,6 +112,12 @@ impl Colors {
         let (sheet, ink) = if dark {
             (night, mix(night, Color::WHITE, 0.9))
         } else {
+            // Nothing is written in black, which would be too hard on white.
+            let night = if night == Color::BLACK {
+                GRAPHITE
+            } else {
+                night
+            };
             (day, mix(night, Color::BLACK, 0.25))
         };
         Self::mixed(dark, sheet, ink, line_color(wire, dark, ink))
@@ -179,6 +185,9 @@ impl Colors {
             sheet,
             raised: if dark {
                 mix(sheet, Color::WHITE, 0.065)
+            } else if contrast(sheet, Color::WHITE) < 1.05 {
+                // Nothing is lighter than white, and one should see where a menu ends.
+                mix(sheet, ink, 0.05)
             } else {
                 mix(sheet, Color::WHITE, 0.62)
             },
@@ -370,13 +379,17 @@ impl Fade {
     }
 }
 
+/// The sheet without any colour, by night.
+const GRAPHITE: Color = color!(0x1c1d1e);
+
 /// A sheet by day and by night.
 fn sheet_colors(sheet: Sheet) -> (Color, Color) {
     match sheet {
         Sheet::Verdigris => (color!(0xdfe5e0), color!(0x182120)),
         Sheet::Night => (color!(0xe2e4ec), color!(0x1b1d26)),
         Sheet::Umber => (color!(0xeae4db), color!(0x231e1b)),
-        Sheet::Graphite => (color!(0xe5e6e5), color!(0x1c1d1e)),
+        Sheet::Graphite => (color!(0xe5e6e5), GRAPHITE),
+        Sheet::Black => (Color::WHITE, Color::BLACK),
     }
 }
 
@@ -500,6 +513,15 @@ mod tests {
                     check(&colors, &name, [11.0, 7.0]);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn black_is_black_and_menus_can_be_told_from_it() {
+        for (dark, sheet) in [(true, Color::BLACK), (false, Color::WHITE)] {
+            let colors = Colors::new(dark, Sheet::Black, Wire::Copper);
+            assert_eq!(colors.sheet, sheet);
+            assert!(contrast(colors.raised, sheet) > 1.08, "dark: {dark}");
         }
     }
 

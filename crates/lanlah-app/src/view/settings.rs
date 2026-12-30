@@ -604,6 +604,8 @@ fn sheets(app: &App) -> impl Iterator<Item = (String, bool, Message)> {
             Sheet::Night => Phrase::SheetNight,
             Sheet::Umber => Phrase::SheetUmber,
             Sheet::Graphite => Phrase::SheetGraphite,
+            Sheet::Black if ui.colors.is_dark() => Phrase::SheetBlack,
+            Sheet::Black => Phrase::SheetWhite,
         };
         let is_chosen = app.settings.appearance.sheet == sheet && !is_added;
         (

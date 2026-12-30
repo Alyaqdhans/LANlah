@@ -127,11 +127,19 @@ pub enum Sheet {
     Umber,
     /// No colour at all.
     Graphite,
+    /// Black by night, so that the pixels of many screens are off, and white by day.
+    Black,
 }
 
 impl Sheet {
     /// All sheets, in the order they are offered.
-    pub const ALL: [Self; 4] = [Self::Verdigris, Self::Night, Self::Umber, Self::Graphite];
+    pub const ALL: [Self; 5] = [
+        Self::Verdigris,
+        Self::Night,
+        Self::Umber,
+        Self::Graphite,
+        Self::Black,
+    ];
 }
 
 /// The colour of the line, which is the only one there is.
