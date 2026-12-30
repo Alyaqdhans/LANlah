@@ -9,6 +9,7 @@ use lanlah_wire::{id::BlobHash, op::Rule};
 use proptest::prelude::*;
 
 use super::cards::{card, moved};
+use super::chain::traces;
 use super::*;
 
 const DAY: i64 = 86_400_000;
@@ -754,6 +755,50 @@ fn what_was_changed_about_a_message_comes_back_as_well() {
     assert_eq!(dave.texts(chat), [text.as_str(), "and more"]);
     assert_eq!(dave.store.search("really", None, 9).unwrap().len(), 1);
     assert!(dave.store.audit(chat).unwrap().is_whole());
+}
+
+/// A deletion is only about what counts. Otherwise nothing would be left to judge again when it turns
+/// out that somebody was never removed, and what they have said counts after all.
+#[test]
+fn what_does_not_count_is_not_deleted_either() {
+    for is_deleted in [false, true] {
+        let (mut people, chat) = people(5);
+        let [alice, bob, carol, dave, erin] = people.as_mut_slice() else {
+            unreachable!()
+        };
+        let admins = [bob.id(), erin.id()].map(|peer| give(peer, RoleId::ADMIN));
+        alice.order(chat, &admins);
+        for person in [&mut *bob, &mut *carol, &mut *dave, &mut *erin] {
+            person.pull(alice, chat);
+        }
+        // Carol does not know yet that she is not a member any more.
+        let removal = erin.write(chat, Body::MemberRemoved { peer: carol.id() });
+        std::thread::sleep(Duration::from_millis(2));
+        let words = carol.write(chat, posted("a swordfish"));
+        let target = words.id();
+        bob.pull(carol, chat);
+        let first = bob.write(chat, Body::Deleted { target });
+        let more = carol.write(chat, posted("and more"));
+        let second = bob.write(chat, Body::Deleted { target });
+        // But whoever has removed her could not do that any more.
+        let mut losers = vec![give(erin.id(), RoleId::MEMBER)];
+        if !is_deleted {
+            losers.push(give(bob.id(), RoleId::MEMBER));
+        }
+        let demotion = alice.order(chat, &losers);
+        for op in [&words, &first, &removal, &more, &second, &demotion] {
+            let outcome = dave.store.insert(op, None).unwrap();
+            assert!(matches!(outcome, Inserted::Applied(_)), "{outcome:?}");
+        }
+        for other in [&*carol, &*bob, &*erin] {
+            alice.pull(other, chat);
+        }
+        let texts = [["a swordfish", "and more"], ["<deleted>", "and more"]];
+        for person in [&*alice, &*dave] {
+            assert_eq!(person.texts(chat), texts[usize::from(is_deleted)]);
+            assert_eq!(traces(person, "swordfish"), i64::from(!is_deleted));
+        }
+    }
 }
 
 #[test]

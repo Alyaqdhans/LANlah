@@ -433,7 +433,12 @@ pub(crate) fn redo(
     let deletions = deletions(db, conversation, message)?;
     let is_deleted = deletions.iter().any(|deed| may_delete(group, deed, author));
     if is_deleted == was_deleted && (is_deleted || !is_changed) {
-        return Ok(());
+        // If it has not counted for a while, its content is still here.
+        return if is_deleted {
+            forget_content(db, message)
+        } else {
+            Ok(())
+        };
     }
     verdicts.has_changed = true;
     // The newest message of somebody is still here itself, but what others have done with its card
@@ -639,11 +644,13 @@ pub(crate) fn forget_content(db: &Connection, message: OpId) -> Result<()> {
     Ok(())
 }
 
-/// Whether a message that was here has been deleted. Nothing if it never was.
+/// Whether a message that was here has been deleted. Nothing if it never was. That is only about
+/// those that count: the others may do so one day, and somebody has to judge that.
 fn deletion(db: &Connection, conversation: i64, message: OpId) -> Result<Option<bool>> {
     let is_deleted = db
         .prepare_cached(
-            "SELECT COALESCE(deleted, 0) FROM op LEFT JOIN state ON state.message = op.n
+            "SELECT kind = 1 AND COALESCE(deleted, 0)
+             FROM op LEFT JOIN state ON state.message = op.n
              WHERE op.id = ?1 AND conversation = ?2",
         )?
         .query_row(params![message.as_bytes(), conversation], |row| row.get(0))
