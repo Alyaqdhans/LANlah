@@ -16,6 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::charter::Refusal;
 use crate::dates::{self, Date};
 use crate::govern::{Deed, Group, Shift};
+use crate::judge::Verdicts;
 use crate::log::{self, Hole, Place, Stored, kind, peer_row};
 use crate::{Change, Result, Scope, StoreError, files, groups, judge, keep, search};
 
@@ -399,14 +400,15 @@ pub(crate) fn may_delete(group: Option<&Group>, deed: &Deed, author: PeerId) -> 
 
 /// Works out once more what has happened to a message, because it turned out that somebody could
 /// not do what they have done, or could after all. `is_changed` says that this was more than
-/// deleting it. Returns whether anything is different now.
+/// deleting it. Adds whatever comes of that to the `verdicts`.
 pub(crate) fn redo(
     db: &Connection,
     group: &Group,
     conversation: i64,
     message: OpId,
     is_changed: bool,
-) -> Result<bool> {
+    verdicts: &mut Verdicts,
+) -> Result<()> {
     let group = Some(group);
     let found: Option<(i64, [u8; 32], i64, bool, bool)> = db
         .prepare_cached(
@@ -421,24 +423,24 @@ pub(crate) fn redo(
     let Some((row, author, kind, is_empty, was_deleted)) = found else {
         let deletions = deletions(db, conversation, message)?;
         let is_lost = |author| !deletions.iter().any(|deed| may_delete(group, deed, author));
-        let has_lost = bring_back(db, conversation, message, is_lost)?;
-        forget_versions(db, group, conversation, message)?;
-        return Ok(has_lost);
+        verdicts.has_changed |= bring_back(db, conversation, message, is_lost)?;
+        return forget_versions(db, group, conversation, message);
     };
     if kind != kind::MESSAGE {
-        return Ok(false);
+        return Ok(());
     }
     let author = PeerId::from_bytes(author);
     let deletions = deletions(db, conversation, message)?;
     let is_deleted = deletions.iter().any(|deed| may_delete(group, deed, author));
     if is_deleted == was_deleted && (is_deleted || !is_changed) {
-        return Ok(false);
+        return Ok(());
     }
+    verdicts.has_changed = true;
     // The newest message of somebody is still here itself, but what others have done with its card
     // can be gone all the same.
     bring_back(db, conversation, message, |_| true)?;
     if is_empty {
-        return Ok(true);
+        return Ok(());
     }
     unindex(db, row)?;
     for sql in [
@@ -454,9 +456,11 @@ pub(crate) fn redo(
     }
     if was_deleted {
         files::attach(db, row, &posted)?;
+        if !posted.attachments.is_empty() && !verdicts.with_files.contains(&message) {
+            verdicts.with_files.push(message);
+        }
     }
-    replay(db, group, conversation, message)?;
-    Ok(true)
+    replay(db, group, conversation, message)
 }
 
 /// Whoever has deleted a message was not allowed to do that, and its content is gone here, or that

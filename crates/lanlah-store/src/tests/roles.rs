@@ -660,7 +660,21 @@ fn the_newest_message_comes_back_as_well() {
         person.pull(alice, chat);
     }
     let text = "something that Bob does not like";
-    let words = carol.write(chat, posted(text));
+    let picture = Attachment {
+        hash: BlobHash::from_bytes([7; 32]),
+        name: "bob asleep.png".into(),
+        size: 5,
+        media: Media::File,
+        is_once: false,
+    };
+    let words = carol.write(
+        chat,
+        Body::Posted(Message {
+            text: text.into(),
+            attachments: vec![picture],
+            ..Message::default()
+        }),
+    );
     bob.pull(carol, chat);
     let target = words.id();
     let deletion = bob.write(chat, Body::Deleted { target });
@@ -669,16 +683,17 @@ fn the_newest_message_comes_back_as_well() {
     alice.pull(bob, chat);
     assert_eq!(alice.texts(chat), [text]);
 
-    let tell = |person: &mut Person, op: &Op| {
-        let outcome = person.store.insert(op, None).unwrap();
-        assert!(matches!(outcome, Inserted::Applied(_)), "{outcome:?}");
+    let tell = |person: &mut Person, op: &Op| match person.store.insert(op, None).unwrap() {
+        Inserted::Applied(change) => change,
+        other => panic!("{other:?}"),
     };
     for person in [&mut *dave, &mut *erin] {
         tell(person, &deletion);
         tell(person, &words);
         assert_eq!(person.texts(chat), ["<deleted>"]);
     }
-    tell(dave, &demotion);
+    // Its files are looked for again as well.
+    assert_eq!(tell(dave, &demotion).revived, [target]);
     assert_eq!(dave.texts(chat), [text]);
     assert_eq!(dave.store.search("Bob", None, 9).unwrap().len(), 1);
 
@@ -690,7 +705,7 @@ fn the_newest_message_comes_back_as_well() {
             [target.as_bytes()],
         )
         .unwrap();
-    tell(erin, &demotion);
+    assert_eq!(tell(erin, &demotion).revived, []);
     assert_eq!(erin.texts(chat), [""; 0]);
     let holes = erin.store.holes(chat).unwrap();
     let pieces = alice.store.collect(chat, &holes, Access::Full, 10);
