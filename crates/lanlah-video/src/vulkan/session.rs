@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ash::vk;
 
 use super::gpu::{Gpu, Lane, Room, Sheet, all_layers};
-use super::profile::{Abilities, operation, with_profile};
+use super::profile::{Abilities, with_profile};
 use super::shelf::{Plan, Shelf};
 use super::{avc, hevc};
 use crate::codec::VideoError;
@@ -772,6 +772,7 @@ fn spread<R: Copy>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::profile::operation;
     use super::*;
 
     #[test]

@@ -26,7 +26,7 @@ impl Size {
 
     /// The size of all blocks of 16 pixels that a picture touches. Graphics
     /// adapters encode nothing smaller.
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "linux", test))]
     #[must_use]
     pub(crate) const fn in_blocks(self) -> Self {
         Self::new(
