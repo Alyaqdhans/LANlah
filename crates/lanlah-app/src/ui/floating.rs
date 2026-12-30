@@ -42,6 +42,8 @@ const LAG: f32 = 0.85;
 const ROUND: f32 = 0.16;
 /// From here on, nobody sees that it still moves.
 const ARRIVED: f32 = 0.999;
+/// The stripes in which it becomes visible above the lowest place of its edge.
+const STRIPES: usize = 8;
 /// The points of its edge.
 const EDGE_POINTS: usize = 64;
 /// How far behind the edge its trails are.
@@ -414,10 +416,27 @@ impl Blind {
             height: (bottom - lowest).max(0.0),
             ..block
         };
-        // Above that, there is only the sheet for a moment. To draw everything in narrow stripes up
-        // to the edge would take many times as long, and nobody could read it anyway.
         // Lists only stay within what they are told, so everybody gets to know the area.
         renderer.with_layer(whole, |renderer| content(renderer, &whole));
+        // Above that, it follows the edge in a few stripes. Each of them draws everything once
+        // more, so many narrow ones would take too long.
+        let border = |stripe: usize| (block.width * stripe as f32 / STRIPES as f32).round();
+        for stripe in 0..STRIPES {
+            let (from, to) = (block.x + border(stripe), block.x + border(stripe + 1));
+            let is_near = |point: &&Point| point.x > from - 16.0 && point.x < to + 16.0;
+            let top = edge.iter().filter(is_near).map(|point| point.y);
+            let top = top.fold(block.y, f32::max).ceil();
+            let area = Rectangle {
+                x: from,
+                y: top,
+                width: to - from,
+                height: lowest - top,
+            };
+            let area = area.intersection(viewport);
+            if let Some(area) = area.filter(|area| area.height >= 1.0) {
+                renderer.with_layer(area, |renderer| content(renderer, &area));
+            }
+        }
         renderer.with_layer(*viewport, |renderer| {
             let mut pen = Pen::new();
             // They are gone when it arrives.
@@ -685,8 +704,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         let share = state.opening.value();
         let image: RefCell<Option<Afterimage>> = RefCell::new(None);
         let paint = |renderer: &mut Renderer, clip: &Rectangle| {
+            // The first part is the largest one.
             let drawn = renderer.remember(|renderer| content(renderer, clip));
-            image.replace(Some(drawn));
+            image.borrow_mut().get_or_insert(drawn);
         };
         if self.place == Place::Cover {
             // Where the line goes was the same in the picture before, if there was one.

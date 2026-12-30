@@ -1108,7 +1108,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         let mut pen = Pen::new();
         self.draw_track(state, layout.bounds(), Part::Way, &mut pen);
         self.draw_line(state, layout.bounds(), &mut pen);
-        if self.goes_on && HELD.with_borrow(|held| matches!(held, Held::Awaited)) {
+        if self.goes_on && HELD.with_borrow(|held| !matches!(held, Held::Nobody)) {
             let corners = self.corners(&state.contact, layout.bounds());
             HELD.set(Held::Here(pen, Path::through(&corners, BEND)));
             return;
