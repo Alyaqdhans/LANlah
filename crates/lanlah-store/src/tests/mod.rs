@@ -594,6 +594,62 @@ fn nothing_written_at_the_same_moment_is_left_out() {
     assert_eq!(alice.store.newer(chat, time, 1).unwrap().len(), 2);
 }
 
+/// Everybody numbers the others in the order in which they get to know them. Nothing that can be
+/// seen may depend on that.
+#[test]
+fn what_happens_at_the_same_moment_has_the_same_order_for_everybody() {
+    let mut people = [Person::new(), Person::new(), Person::new()];
+    let everybody = people.each_ref().map(Person::id);
+    let chat = group(&mut people[0], &everybody[1..]);
+    let first = people[0].say(chat, "first");
+    let second = people[0].say(chat, "second");
+    let start = people[0].chain_time(chat);
+    let react = |target| Body::Reacted {
+        target,
+        emoji: "👍".into(),
+        on: true,
+    };
+    let pin = |target| Body::Pinned { target, on: true };
+    let told = |person: &Person, seq, body| {
+        let header = Header {
+            conversation: chat,
+            author: person.id(),
+            seq,
+            time: Timestamp::from_raw(start.as_raw() + seq),
+        };
+        Op::sign(header, body, Links::default(), &person.identity).unwrap()
+    };
+    let [_, bob, carol] = &people;
+    let by_bob = [react(first), pin(first), posted("hello")];
+    let by_carol = [react(first), pin(second), posted("hello")];
+    let write = |person, bodies: [Body; 3]| {
+        let bodies = (1..).zip(bodies);
+        let ops = bodies.map(|(seq, body)| handed(told(person, seq, body), None));
+        ops.collect::<Vec<_>>()
+    };
+    let (by_bob, by_carol) = (write(bob, by_bob), write(carol, by_carol));
+
+    // One gets to know bob first, and the other one carol.
+    let views = [[&by_bob, &by_carol], [&by_carol, &by_bob]].map(|order| {
+        let mut reader = Person::new();
+        reader.pull(&people[0], chat);
+        for ops in order {
+            reader.store.insert_all(ops).unwrap();
+        }
+        let store = &reader.store;
+        (
+            store.timeline(chat, None, 100).unwrap(),
+            store.pinned(chat).unwrap(),
+            store.search("hello", None, 10).unwrap(),
+            store.conversation(chat).unwrap().unwrap().preview,
+        )
+    });
+    assert_eq!(views[0].0.len(), 5);
+    assert_eq!(views[0].0[1].reactions[0].peers.len(), 2);
+    assert_eq!(views[0].1.len(), 2);
+    assert_eq!(views[0], views[1]);
+}
+
 #[test]
 fn an_excerpt_shows_that_there_was_more() {
     use crate::view::excerpt;
