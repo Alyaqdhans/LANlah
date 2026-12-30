@@ -14,7 +14,7 @@ use lanlah_plugins::types::Spot;
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, plugins, proposal, rights, show, standing,
+    inside, keeping, nothing, origin, plugins, proposal, rights, show, slow, standing,
 };
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog, Question};
@@ -103,6 +103,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Votes(proposal) => vec![proposal::votes(app, *proposal)],
         Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
         Menu::Keep(conversation) => keeping::times(app, *conversation),
+        Menu::Slow(conversation) => slow::menu(app, *conversation),
         Menu::Interest(conversation) => interest(app, *conversation),
         Menu::Files(conversation) => filing::menu(app, *conversation),
         Menu::Backend => backends(app),
@@ -138,7 +139,7 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         // There may be more to do than a small window has room for.
         let page = container(content.width(Fill)).padding(padding);
         let scope = list::key_of(format!("{menu:?}"));
-        let list = List::page(ui, scope, page).shrink();
+        let list = List::page(ui, scope, page).on(ui.colors.raised).shrink();
         container(list).width(width).into()
     } else {
         container(content.width(Shrink)).padding(padding).into()
@@ -485,7 +486,13 @@ fn conversation(app: &App, id: ConversationId) -> Items<'_> {
         Kind::Group { .. } => {
             let deeds = details::change(app, info).into_iter();
             let deeds = deeds.chain([details::rights(info)]);
-            items.extend(deeds.map(|deed| deed.in_menu(ui)));
+            let place = app.menu.as_ref();
+            let place = place.map_or(Place::Pointer, |(_, place)| *place);
+            let slow = app.slowness(id).map(|_| {
+                let open = Message::OpenMenu(Menu::Slow(id), place);
+                Deed::new(icons::TIMER, Phrase::SlowMode, open)
+            });
+            items.extend(deeds.chain(slow).map(|deed| deed.in_menu(ui)));
         }
     }
     items.push(details::mute(info).in_menu(ui));
@@ -688,7 +695,7 @@ fn emoji(app: &App, purpose: EmojiFor) -> Element<'_, Message> {
         } else {
             u64::MAX
         };
-        List::new(ui, rows).scope(scope).into()
+        List::new(ui, rows).on(ui.colors.raised).scope(scope).into()
     };
 
     let tabs = Group::iter().enumerate().map(|(index, group)| {
@@ -755,7 +762,7 @@ fn pinned(app: &App) -> Element<'_, Message> {
         let text = ui.paragraph(ui.say(Phrase::NothingPinned), size::BODY, ui.colors.muted);
         Element::from(container(text).padding([2.0, 20.0]))
     } else {
-        container(List::new(ui, rows).shrink())
+        container(List::new(ui, rows).on(ui.colors.raised).shrink())
             .max_height(380.0)
             .into()
     });

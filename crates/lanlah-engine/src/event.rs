@@ -28,6 +28,9 @@ pub struct Connection {
     pub address: SocketAddr,
     /// The kind of network that leads there.
     pub kind: NetworkKind,
+    /// Whoever hands everything on, if they are not in the same network. Then, the address means
+    /// nothing.
+    pub through: Option<PeerId>,
     /// When the connection was made.
     pub since: Instant,
     /// What has happened on it in the last minutes. It keeps up with whatever happens
@@ -350,10 +353,22 @@ pub enum Notice {
     Twin(IpAddr),
 }
 
+/// Two people who are not in the same network and can only reach each other through this computer.
+#[derive(Clone, Debug)]
+pub struct Bridge {
+    /// Who they are, the one with the lower identity first.
+    pub between: (PeerId, PeerId),
+    /// What has passed between them in the last minutes. Up is what goes to the second one.
+    /// Nothing as long as the user has not agreed.
+    pub record: Option<Arc<Record>>,
+}
+
 /// Something changed.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Event {
+    /// These people can reach each other through this computer, or would like to.
+    Bridges(Vec<Bridge>),
     /// The client is running.
     Ready(Box<Ready>),
     /// Somebody is new or changed.

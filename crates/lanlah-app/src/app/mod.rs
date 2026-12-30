@@ -3,6 +3,7 @@
 //! Views only read the [`App`] and describe what the user did with a
 //! [`Message`]. [`App::update`] is the single place where anything happens.
 
+pub(crate) mod bridges;
 pub(crate) mod changes;
 pub(crate) mod chat;
 pub(crate) mod desktop;
@@ -48,7 +49,7 @@ use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
     Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
-    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Refusal, Settings,
+    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
 };
 use lanlah_plugins::House;
 use lanlah_plugins::needs::Need;
@@ -73,6 +74,8 @@ use preferences::{Change, Form, Page};
 
 /// How often others are told that the user is writing.
 const TELL_TYPING: Duration = Duration::from_secs(3);
+/// How long after a pause something goes out that has waited for its end. Clocks differ a bit.
+const JUST_AFTER: Duration = Duration::from_millis(120);
 /// How long a toast stays.
 const TOAST: Duration = Duration::from_secs(4);
 /// Toasts on screen at once.
@@ -161,6 +164,8 @@ pub(crate) enum Menu {
     Chain(ConversationId),
     /// For how long messages of a conversation are kept.
     Keep(ConversationId),
+    /// How long members of a group have to wait between two messages.
+    Slow(ConversationId),
     /// What the user wants to be told about a conversation.
     Interest(ConversationId),
     /// What the files of a conversation have to do with this computer.
@@ -201,10 +206,19 @@ pub(crate) enum Editing {
     SelectAll,
 }
 
+/// A part of the list of conversations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
+    Groups,
+    People,
+}
+
 /// Something about the open conversation.
 #[derive(Clone, Debug)]
 pub(crate) enum Talk {
     Send,
+    /// Does not send it by itself after all.
+    Hold,
     Answer(OpId),
     Correct(OpId),
     CorrectLatest,
@@ -291,7 +305,13 @@ pub(crate) enum Message {
     Leave,
     /// Shows the conversation with somebody, starting it if necessary.
     Meet(PeerId),
+    /// Folds a part of the list up, or unfolds it.
+    FoldUp(Section),
     Talk(Talk),
+    /// Something about two people who can only reach each other through this computer.
+    Bridge(bridges::Action),
+    /// The user may write again in a conversation, where something may be waiting for that.
+    SendArmed(ConversationId),
     SetAvailability(Availability),
     SetInterest(ConversationId, Interest),
     SetFavorite(PeerId, bool),
@@ -440,6 +460,7 @@ pub(crate) struct App {
     pub(crate) notices: notices::State,
     pub(crate) keys: keys::State,
     pub(crate) plugins: plugins::State,
+    pub(crate) bridges: bridges::Bridges,
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
@@ -561,11 +582,10 @@ impl App {
             Message::Engine(events, altered)
         });
         let chats = ready.conversations.into_iter().map(Chat::new);
-        let people = ready.people.into_iter();
         let news = news::State::new(desktop::told_version(&paths), desktop::is_updated(&paths));
         motion::allow(settings.appearance.motion);
         // The answer to what the system prefers arrives a moment later.
-        let fade = Fade::at(colors(&settings, &worn, None));
+        let fade = Fade::at(&colors(&settings, &worn, None));
         let mut app = Self {
             ui: style(&settings, &worn, &fade, &ready.clock),
             drawn_with: settings.graphics.clone(),
@@ -576,7 +596,7 @@ impl App {
             me: ready.me,
             port: ready.port,
             availability: Availability::Online,
-            people: people.map(|person| (person.id, person)).collect(),
+            people: ready.people.into_iter().map(|one| (one.id, one)).collect(),
             chats: chats.map(|chat| (chat.info.id, chat)).collect(),
             networks: Vec::new(),
             adapters: None,
@@ -590,6 +610,7 @@ impl App {
             notices,
             keys,
             plugins,
+            bridges: bridges::Bridges::default(),
             open: None,
             shows_details: false,
             sent: 0,
@@ -768,6 +789,7 @@ impl App {
         let shows_connection = matches!(menu, Some(Menu::Connection(_) | Menu::Show(_)));
         let shows_seconds = self.voice.voices.own.is_some()
             || self.shows_details
+            || self.bridges.shown.is_some()
             || shows_connection
             || self.watches_storage()
             || self.has_to_wait()
@@ -920,6 +942,15 @@ impl App {
                 Task::none()
             }
             Message::Talk(talk) => self.talk(talk),
+            Message::Bridge(action) => self.cross(action),
+            Message::SendArmed(conversation) => {
+                let chat = self.chats.get_mut(&conversation);
+                // They may have thought better of it.
+                if chat.is_some_and(|chat| std::mem::take(&mut chat.is_armed)) {
+                    return self.say(conversation);
+                }
+                Task::none()
+            }
             Message::SetAvailability(availability) => {
                 self.menu = None;
                 self.availability = availability;
@@ -932,6 +963,17 @@ impl App {
             Message::SetInterest(conversation, interest) => {
                 self.menu = None;
                 self.send(Command::SetInterest(conversation, interest));
+                Task::none()
+            }
+            Message::FoldUp(section) => {
+                let is_folded = self.is_folded(section);
+                self.configure(|settings| {
+                    let known = match section {
+                        Section::Groups => &mut settings.chat.groups_folded,
+                        Section::People => &mut settings.chat.people_folded,
+                    };
+                    *known = !is_folded;
+                });
                 Task::none()
             }
             Message::SetFavorite(peer, favorite) => {
@@ -1108,6 +1150,7 @@ impl App {
                     }
                     Task::none()
                 }
+                crate::remote::Order::Apart(what) => self.imagine_apart(&what),
                 crate::remote::Order::Clock(ahead) => {
                     self.ui.time.imagine(ahead);
                     // The engine looks at the clock whenever it hears something.
@@ -1238,9 +1281,9 @@ impl App {
     fn dress(&mut self, slowly: bool) {
         let colors = colors(&self.settings, &self.worn, self.system_is_dark);
         if slowly && self.desktop.has_window {
-            self.fade.aim(colors);
+            self.fade.aim(&colors);
         } else {
-            self.fade = Fade::at(colors);
+            self.fade = Fade::at(&colors);
         }
         self.ui = style(&self.settings, &self.worn, &self.fade, &self.ui.time);
     }
@@ -1342,6 +1385,9 @@ impl App {
                     self.found.clear();
                 } else if self.shows_details {
                     return self.talk(Talk::ToggleDetails);
+                } else if self.open.is_some() {
+                    // What is being written stays in the conversation.
+                    return self.handle(Message::Leave);
                 }
                 self.refocus()
             }
@@ -1483,6 +1529,7 @@ impl App {
                 self.people.insert(person.id, *person);
                 return self.tell_news();
             }
+            Event::Bridges(bridges) => return self.hear_bridges(bridges),
             Event::Conversation(info) => return self.hear_conversation(*info),
             Event::Opened(conversation) => return self.show(conversation),
             Event::History {
@@ -1653,6 +1700,7 @@ impl App {
         let mut wanted = None;
         match talk {
             Talk::Send => return self.say(conversation),
+            Talk::Hold => chat.is_armed = false,
             Talk::Answer(message) => {
                 chat.just_say();
                 chat.purpose = Purpose::Answer(message);
@@ -1724,10 +1772,13 @@ impl App {
         }
         let now = self.ui.time.now();
         if let Some(until) = waits_until.filter(|until| *until > now) {
-            // What has been written stays there until it can be sent.
-            let wait = until.since(now).as_secs().max(1);
-            let refusal = Refusal::TooSoon(u32::try_from(wait).unwrap_or(u32::MAX));
-            return self.toast(Tone::Bad, orders::refusal(self.ui.lang, refusal));
+            // It goes out by itself as soon as that is possible. Whoever changes it until then
+            // decides anew.
+            if std::mem::replace(&mut chat.is_armed, true) {
+                return Task::none();
+            }
+            let pause = tokio::time::sleep(until.since(now) + JUST_AFTER);
+            return Task::perform(pause, move |()| Message::SendArmed(conversation));
         }
         let Some(chat) = self.chats.get_mut(&conversation) else {
             return Task::none();
@@ -1824,6 +1875,7 @@ impl App {
                 let now = time::Instant::now();
                 if let Some(chat) = self.current_mut() {
                     chat.refresh();
+                    chat.is_armed = false;
                 }
                 if let Some(chat) = self.current_mut()
                     && tells
@@ -2284,6 +2336,14 @@ impl App {
 
     // --- Lists ----------------------------------------------------------------
 
+    /// Whether a part of the list is folded up.
+    pub(crate) const fn is_folded(&self, section: Section) -> bool {
+        match section {
+            Section::Groups => self.settings.chat.groups_folded,
+            Section::People => self.settings.chat.people_folded,
+        }
+    }
+
     /// Conversations as they are listed, the most recent one first.
     pub(crate) fn conversations(&self) -> Vec<&Chat> {
         let mut chats: Vec<&Chat> = self
@@ -2297,6 +2357,20 @@ impl App {
             .collect();
         chats.sort_by_key(|chat| std::cmp::Reverse((chat.info.latest, chat.info.id)));
         chats
+    }
+
+    /// How many conversations stand above one in the list. Groups come before people.
+    pub(crate) fn place_in_list(&self, chat: &Chat) -> usize {
+        let place = |chat: &Chat| {
+            let is_direct = matches!(chat.info.kind, Kind::Direct(_));
+            (
+                is_direct,
+                std::cmp::Reverse((chat.info.latest, chat.info.id)),
+            )
+        };
+        let own = place(chat);
+        let others = self.chats.values();
+        others.filter(|other| place(other) < own).count()
     }
 
     /// Everybody who is around and not blocked, by name.

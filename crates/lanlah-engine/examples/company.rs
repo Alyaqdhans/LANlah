@@ -33,7 +33,7 @@ use lanlah_engine::settings::{Activation, Noise, Settings};
 use lanlah_engine::wire::control::Hand;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Rule, Timestamp};
-use lanlah_engine::wire::order::{GroupKind, Order, Right, Rights, RoleId, Until};
+use lanlah_engine::wire::order::{GroupKind, Limit, Order, Right, Rights, RoleId, Until};
 use lanlah_engine::{Charter, Command, Content, Draft, Engine, Entry, Event, Hardware, Kind};
 use lanlah_engine::{Moment, Notice, Outcome, Paths, Scene, Shows, Size, Surroundings, Target};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -283,6 +283,8 @@ enum Wish {
     See,
     /// A class.
     Learn,
+    /// Slow mode, or an end to it.
+    Pause,
 }
 
 impl Wish {
@@ -299,6 +301,8 @@ impl Wish {
             Self::See
         } else if says('🎓', ["Teach us something!", "علّمونا شيئًا!"]) {
             Self::Learn
+        } else if says('⏳', ["Slow down!", "تمهّلوا!"]) {
+            Self::Pause
         } else if says('📞', ["Shall we talk?", "هل نتحدث؟"]) {
             Self::Talk
         } else if says('📺', ["Show us!", "اعرضوا لنا!"]) {
@@ -446,6 +450,19 @@ async fn fulfil(
         // Two of them have something to show.
         Wish::Watch if index < 2 && !may(Right::Show) => raise(Right::Show),
         Wish::Watch if index < 2 => show(actor, index as u32),
+        // Only the owner can do that. The others find out by themselves.
+        Wish::Pause if index == 0 => {
+            let charter = actor.charters.get(&conversation);
+            let is_slow = charter
+                .and_then(|charter| charter.role(RoleId::MEMBER))
+                .is_some_and(|role| role.pause > 0);
+            let limit = Order::Limit {
+                role: RoleId::MEMBER,
+                limit: Limit::Pause(if is_slow { 0 } else { 30 }),
+            };
+            let order = Command::Order(conversation, vec![limit]);
+            actor.engine.send(order);
+        }
         Wish::Know => {
             if let Some(plan) = PLANS.get(index) {
                 sleep(Duration::from_millis(150)).await;

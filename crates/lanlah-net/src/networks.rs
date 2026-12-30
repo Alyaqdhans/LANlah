@@ -27,6 +27,8 @@ pub enum NetworkKind {
     Hamachi,
     /// Networks between this computer and its virtual machines or containers.
     Virtual,
+    /// None of them. Somebody who is in both networks hands everything on.
+    Detour,
 }
 
 /// Address ranges that identify a virtual LAN whatever its adapter is called.

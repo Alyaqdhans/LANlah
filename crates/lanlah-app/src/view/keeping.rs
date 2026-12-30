@@ -10,7 +10,7 @@ use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Matter, Usage, Version};
 
 use super::connections::fact;
-use super::{COLUMN, Deed, details, entry, filing, is_narrow, settings};
+use super::{COLUMN, Deed, details, entry, filing, is_tight, settings};
 use crate::app::chat::{Chat, Check};
 use crate::app::dialog::{self, Question, Topic};
 use crate::app::keeping::{self, Action};
@@ -19,6 +19,7 @@ use crate::app::{App, Menu, Message};
 use crate::ui::braid::{self, Braid};
 use crate::ui::controls::{Side, choices_apart, icon_button, tip, word};
 use crate::ui::floating::Place;
+use crate::ui::fold::named;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
@@ -102,23 +103,23 @@ pub(super) fn value<'a>(ui: &Ui, text: String) -> Element<'a, Message> {
 pub(super) fn row<'a>(
     app: &'a App,
     icon: Icon,
-    label: Phrase,
+    phrase: Phrase,
     value: Option<Element<'a, Message>>,
     menu: Menu,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let icon = container(icon.view(18.0, ui.colors.muted)).center_x(COLUMN);
-    let label = Line::new(ui.say(label)).fill(ui.start());
+    let label = Line::new(ui.say(phrase)).fill(ui.start());
     let parts = [icon.into(), label.into()];
     let row = ui.row(parts.into_iter().chain(value)).spacing(14.0);
     let is_open = app.menu.as_ref().is_some_and(|(open, _)| *open == menu);
-    Tile::new(row, Look::row(&ui.colors))
+    let tile = Tile::new(row, Look::row(&ui.colors))
         .height(38.0)
         .padding(ui.pad(0.0, 22.0, 0.0, 18.0))
         .width(Fill)
         .selected(is_open)
-        .on_press_at(move |area| Message::OpenMenu(menu.clone(), Place::Beside(area)))
-        .into()
+        .on_press_at(move |area| Message::OpenMenu(menu.clone(), Place::Beside(area)));
+    named(phrase, tile)
 }
 
 // --- The chain -------------------------------------------------------------------
@@ -175,7 +176,7 @@ pub(super) fn chain(app: &App, id: ConversationId) -> Element<'_, Message> {
                 .align_x(ui.start())
                 .padding([8.0, 20.0]),
         );
-    let page = List::page(ui, 0, page).shrink();
+    let page = List::page(ui, 0, page).on(ui.colors.raised).shrink();
     let room = (app.height() - 96.0).max(200.0);
     content.push(container(page).max_height(room)).into()
 }
@@ -495,7 +496,7 @@ pub(super) fn versions(app: &App, message: OpId) -> Element<'_, Message> {
     let rows: Vec<_> = earlier
         .map(|(version, key)| (key, version_row(app, version, &now)))
         .collect();
-    let list = List::new(ui, rows).shrink();
+    let list = List::new(ui, rows).on(ui.colors.raised).shrink();
     content.push(container(list).max_height(380.0)).into()
 }
 
@@ -535,7 +536,7 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
     });
     let agreed = choice(ui.say(Phrase::AsAgreedShort).to_owned(), None);
     // All of them have to fit into the smallest window.
-    let spacing = if is_narrow(app) { 15.0 } else { 24.0 };
+    let spacing = if is_tight(app) { 15.0 } else { 24.0 };
     let times = choices_apart(ui, spacing, [agreed].into_iter().chain(times));
     let hint = if own.is_none() {
         Phrase::AsAgreedHint
@@ -573,12 +574,14 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
         let clear = word(ui, ui.say(Phrase::RemoveFiles), Some(ask));
         let clear = (stored.kept > 0).then(|| clear.into());
         let words = [more.into()].into_iter().chain(clear).chain([gap()]);
-        sections.push(ui.row(words).spacing(24.0).into());
+        let words = ui.row(words).spacing(24.0);
+        sections.push(named(Phrase::FileSettings, words));
         sections.push(Space::new().height(12.0).into());
     }
+    let folder = settings::spaced(ui.row([folder, open.into()]).spacing(24.0));
     sections.extend([
-        settings::spaced(times),
-        settings::spaced(ui.row([folder, open.into()]).spacing(24.0)),
+        named(Phrase::KeepMessages, settings::spaced(times)),
+        named(Phrase::DataFolder, folder),
     ]);
     let usage = stored.map_or(&[][..], |stored| &stored.usage);
     if !usage.is_empty() {
@@ -594,18 +597,16 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
         let ask = dialog::Action::Ask(Question::ClearEverything);
         let clear = word(ui, ui.say(Phrase::Delete), Some(Message::Dialog(ask)));
         let texts = settings::texts(ui, ui.say(title), Some(ui.say(hint)));
-        sections.push(Space::new().height(18.0).into());
-        sections.push(settings::spaced(
-            ui.row([texts, clear.into()]).spacing(24.0),
-        ));
+        sections.push(named(hint, Space::new().height(18.0)));
+        let row = settings::spaced(ui.row([texts, clear.into()]).spacing(24.0));
+        sections.push(named(title, row));
     }
     let ask = dialog::Action::Ask(Question::RemoveEverything);
     let remove = word(ui, ui.say(Phrase::Delete), Some(Message::Dialog(ask)));
     let hint = Some(ui.say(Phrase::RemoveAllHint));
     let texts = settings::texts(ui, ui.say(Phrase::RemoveAll), hint);
-    sections.push(settings::spaced(
-        ui.row([texts, remove.into()]).spacing(24.0),
-    ));
+    let row = settings::spaced(ui.row([texts, remove.into()]).spacing(24.0));
+    sections.push(named(Phrase::RemoveAll, row));
     sections
 }
 
@@ -633,7 +634,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
     // It always stands on that line, whether or not anybody is there.
     let letter = match &chat.info.kind {
         Kind::Direct(peer) => Letter::person(ui, &app.name(*peer), 30.0),
-        Kind::Group { name, emblem, .. } => Letter::group(ui, name, emblem, 30.0),
+        Kind::Group { emblem, .. } => Letter::group(ui, emblem, 30.0),
     };
     let letter = container(letter.width(LETTER).grounded())
         .height(Fill)
@@ -663,7 +664,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
         .width(Fill)
         .selected(is_open)
         .on_press_at(move |area| Message::OpenMenu(Menu::Keep(id), Place::Beside(area)));
-    Column::new().push(tile).push(line).width(Fill).into()
+    named(id, Column::new().push(tile).push(line).width(Fill))
 }
 
 #[cfg(test)]

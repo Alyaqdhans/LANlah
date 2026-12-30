@@ -180,6 +180,16 @@ pub(crate) struct Group {
     /// What does not hold although its author could do it, and who has decided that.
     overruled: HashMap<OpId, Option<PeerId>>,
     state: State,
+    /// What everything would have led to before that was known, round by round.
+    rounds: Vec<Round>,
+}
+
+/// One round of working out what holds.
+#[derive(Clone, Debug)]
+struct Round {
+    /// What did not hold in it.
+    overruled: HashMap<OpId, Option<PeerId>>,
+    state: State,
 }
 
 /// Whose decision it is, and what they knew.
@@ -217,9 +227,18 @@ impl Group {
         };
         let is_newest = self.acts.last().is_none_or(|last| last.key() < act.key());
         if is_newest && new.is_empty() {
+            // It only comes on top of everything else if nothing is in doubt because of it, and
+            // nothing would have been in any earlier round. Otherwise, those who begin from
+            // nothing would come to another result.
+            let mut is_clear = true;
+            for round in &mut self.rounds {
+                let clashes = round.state.step(&act, &self.holds, &round.overruled);
+                is_clear &= clashes.is_empty();
+            }
             let clashes = self.state.step(&act, &self.holds, &self.overruled);
+            is_clear &= clashes.is_empty();
             self.acts.push(act);
-            if clashes.is_empty() {
+            if is_clear {
                 return Shift {
                     suspects: self.state.suspects(&old),
                     ..Shift::from(place)
@@ -246,6 +265,7 @@ impl Group {
     /// the next ones, until nothing is in doubt any more.
     fn work_out(&mut self) {
         self.overruled.clear();
+        self.rounds.clear();
         let mut ceiling: Option<Level> = None;
         loop {
             self.state = State::default();
@@ -257,6 +277,10 @@ impl Group {
             let Some(highest) = clashes.iter().map(|clash| clash.by).max() else {
                 return;
             };
+            self.rounds.push(Round {
+                overruled: self.overruled.clone(),
+                state: std::mem::take(&mut self.state),
+            });
             let first = clashes.iter().filter(|clash| clash.by == highest);
             self.overruled
                 .extend(first.map(|clash| (clash.used, clash.author)));

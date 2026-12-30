@@ -10,7 +10,7 @@ use crate::render::Renderer;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Icon(pub(super) char);
 
-const FONT: Font = Font::with_name("LANlah Icons");
+pub(super) const FONT: Font = Font::with_name("LANlah Icons");
 
 impl Icon {
     /// The icon as a square of `size`.

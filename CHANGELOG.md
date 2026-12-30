@@ -2,6 +2,31 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.0.0 (2026-12-30)
+
+The final release: polished from the first screen to the last.
+
+- **Talk to friends in another network,** through someone who is in both. One friend is on Radmin VPN, another on NetBird, and you're in both? Then they can call each other and share screens and files through your computer. LANlah asks you first, once for everyone who's waiting, and only until you tell it not to ask again. You can't hear or read what they send
+- **Slow mode for groups.** Choose how long everyone has to wait between two messages, from 5 seconds to an hour. A timer shows when you can write again, and what you've written is sent by itself as soon as the time is up
+- **Names of everyone in your groups,** even if you've never been connected to them. Friends pass names on, and because everyone signs their own, nobody can change one on the way. Until now, you only saw a code
+- **Groups and people are two separate parts of the list,** and you can fold up either of them. Online, away and do not disturb have their own colours
+- **A way back to the start screen:** press the house at the top, or Esc
+- **Everything that comes and goes moves now,** so you see where it comes from and where it went: options that appear with a switch, the details of a file, folders in an archive, search results, chats, and people who join a call
+- **A black background** for OLED screens, in **Settings → Look**. By day, it's white
+- Press anywhere on the row of a setting to switch it, not just on the small switch at its end
+- **Shared screens stay sharp on restless connections.** On Wi-Fi, mobile networks or a VPN, every packet can take a different time. LANlah took that for a traffic jam and sent less and less. In simulated networks like that, a shared screen gets 4 times as much now, a file 5 times as much, and voices are still on time
+- **On Linux, the graphics card takes care of games and films now,** both when you share your screen and when you watch someone else's. It uses Vulkan Video, which current drivers from NVIDIA, AMD and Intel support. That leaves the processor to the game
+- **A friend on Linux no longer slows your game down.** As soon as one of them watched, the processor of whoever was sharing had to do all the work, because Linux could only play AV1. Now the graphics card does it for everyone
+- Files you can download and screens you can watch are hard to miss now
+- Short notes, such as "Saved", appear below the line and don't cover your messages anymore
+- Lists fade where they go on, instead of cutting a row in half
+- Leaving a call has a red button of its own, so nobody takes it for a switch anymore
+- The dot that shows a message on its way waits a moment and takes its time, so you can see it
+- When several people changed the rights in a group at the same moment, two members could end up seeing different rights. That can't happen anymore
+- If someone tried to delete a message just as they lost the right to do that, it could be missing for good for friends who came back later. Now everyone gets it
+- When two people react to a message at the same moment, everyone sees them in the same order
+- On Linux, a damaged message from another program can't cut LANlah off from the desktop anymore ([RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740))
+
 ## 0.9.0 (2026-12-30)
 
 Easier to set up, easier to read, and better on real connections.

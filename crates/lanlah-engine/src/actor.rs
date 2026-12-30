@@ -4,12 +4,14 @@
 //! nothing here needs a lock. Database calls take microseconds and happen right
 //! here; everything that waits for the network runs elsewhere.
 
+mod bridges;
 mod catalogue;
 mod catching_up;
 mod clock;
 mod files;
 mod inside;
 mod keeping;
+mod names;
 mod rights;
 
 use std::collections::{HashMap, HashSet};
@@ -101,12 +103,25 @@ struct Session {
     gently: bool,
     /// What was said about the list of plugins.
     catalogue: catalogue::Talk,
+    /// What they were last told about the names that are known here.
+    known: Vec<(PeerId, Timestamp)>,
 }
 
 impl Session {
     /// Whether they have introduced themselves.
     const fn is_greeted(&self) -> bool {
         self.version.is_some()
+    }
+
+    /// Whether they and somebody else are in the same kind of network, so that they may be able to
+    /// connect to each other.
+    fn is_near(&self, other: &Self) -> bool {
+        self.link.kind() == other.link.kind()
+    }
+
+    /// Whether they and somebody else have heard where to find each other.
+    fn is_introduced_to(&self, other: &Self) -> bool {
+        self.is_near(other) && self.discoverable && other.discoverable
     }
 
     /// Whether they say what they hold and ask for what they lack.
@@ -174,6 +189,8 @@ pub(crate) struct Actor {
     mesh: Mesh,
     events: mpsc::UnboundedSender<Event>,
     people: HashMap<PeerId, Person>,
+    names: names::Names,
+    bridges: bridges::Bridges,
     sessions: HashMap<PeerId, Session>,
     presence: Presence,
     /// Other computers that use the identity of the user at the same time.
@@ -263,6 +280,8 @@ impl Actor {
                 mesh.learn(person.id, address);
             }
         }
+        let names = names::Names::remembered(people);
+        mesh.set_bridge_limit(settings.network.to_bridge_limit());
         let people: HashMap<_, _> = people
             .iter()
             .map(|record| (record.id, Person::remembered(record)))
@@ -286,6 +305,8 @@ impl Actor {
             mesh,
             events,
             people,
+            names,
+            bridges: bridges::Bridges::default(),
             sessions: HashMap::new(),
             presence: Presence::default(),
             twins: HashSet::new(),
@@ -333,6 +354,7 @@ impl Actor {
                 .chain(self.memory.wake())
                 .chain(self.told.wake())
                 .chain(self.standing.wake())
+                .chain(self.bridges.wake())
                 .chain([self.tidy, self.watch])
                 .min();
             let result = tokio::select! {
@@ -397,6 +419,7 @@ impl Actor {
     /// hear, so whatever else there is to say has to wait until then.
     fn open_up(&mut self) {
         let dates = self.correct_first();
+        let name = self.sign_name().map(drop);
         let files = self.resume_files();
         let (conversations, listed) = match self.store.conversations() {
             Ok(conversations) => (conversations, Ok(())),
@@ -409,7 +432,7 @@ impl Actor {
             conversations,
             clock: self.clock.clone(),
         })));
-        for result in [dates, files, listed] {
+        for result in [dates, name, files, listed] {
             self.check(result);
         }
         let result = self.take_over_files();
@@ -450,6 +473,7 @@ impl Actor {
         // Whatever is written now needs the right time.
         self.watch_clock()?;
         match command {
+            Command::Bridge((a, b), allows) => self.decide_for_now(a, b, allows),
             Command::Configure(settings) => self.configure(*settings)?,
             Command::SetPresence(presence) => {
                 self.presence = presence.sanitized();
@@ -466,6 +490,7 @@ impl Actor {
                 self.person(peer).preferences = preferences;
                 self.show_person(peer);
                 self.update_mesh()?;
+                self.wake_offers(peer);
             }
             Command::Introduce(peer, address) => self.mesh.learn(peer, address),
             Command::OpenDirect(peer) => {
@@ -737,9 +762,13 @@ impl Actor {
         self.unsaved = Some(Instant::now() + SAVE_AFTER);
         if before.profile != self.settings.profile {
             self.tell_everybody(&Control::Profile(self.profile()));
+            self.tell_name()?;
         }
         if before.network != self.settings.network {
             self.theatre.set_limit(self.settings.network.to_limit());
+            self.mesh
+                .set_bridge_limit(self.settings.network.to_bridge_limit());
+            self.review_bridges();
             // This looks at the clocks as well.
             self.update_mesh()?;
         }
@@ -1151,8 +1180,9 @@ impl Actor {
         self.watch_clock()?;
         match arrival {
             Arrival::Up(link) => self.greet(link),
-            Arrival::Down { peer, .. } => {
+            Arrival::Down { peer, farewell } => {
                 let session = self.sessions.remove(&peer);
+                self.lose_bridges(peer, farewell);
                 self.lose_source(peer)?;
                 self.depot.lose(peer);
                 self.depot.hurry();
@@ -1235,6 +1265,7 @@ impl Actor {
             hand: None,
             gently: false,
             catalogue: catalogue::Talk::default(),
+            known: Vec::new(),
         };
         session.link.set_gently(self.gently);
         if self.sessions.insert(peer, session).is_some() {
@@ -1330,10 +1361,14 @@ impl Actor {
             } => self.theatre.miss(peer, show, picture, pieces),
             Control::Style { show, style } => self.theatre.wish(peer, show, style),
             Control::Catalogue(said) => self.hear_catalogue(link, said),
+            Control::Known(known) => self.hear_known(link, known)?,
+            Control::Names(plates) => self.hear_names(link, plates)?,
+            Control::Bridge(about, word) => self.hear_bridge(link, about, word)?,
             Control::Patience { show, wait } => self.theatre.set_patience(peer, show, wait),
             Control::Contacts(contacts) => {
                 for contact in contacts.into_iter().take(MAX_CONTACTS) {
                     self.mesh.learn(contact.peer, contact.address);
+                    self.note_introduction(peer, contact.peer);
                 }
             }
             _ => {}
@@ -1360,14 +1395,20 @@ impl Actor {
         person.connection = Some(Connection {
             address: link.address(),
             kind: link.kind(),
+            through: link.through(),
             since: now.checked_sub(link.age()).unwrap_or(now),
             record: link.record(),
         });
         self.remember(peer)?;
         self.show_person(peer);
         self.introduce(peer);
+        if link.through().is_none() {
+            self.end_detours(peer);
+        }
+        self.offer_bridges(peer)?;
         let shared = self.store.shared_with(peer)?;
         self.compare(peer, &shared)?;
+        self.compare_names(peer)?;
         self.greet_with_files(peer)?;
         self.greet_with_catalogue(peer);
 
@@ -1388,7 +1429,9 @@ impl Actor {
     /// Tells a newcomer and everybody on the same kind of network about each
     /// other. This completes the mesh where calls cannot be broadcast.
     fn introduce(&self, newcomer: PeerId) {
-        let Some(session) = self.sessions.get(&newcomer) else {
+        let session = self.sessions.get(&newcomer);
+        // Where somebody is found who is reached through somebody else means nothing to others.
+        let Some(session) = session.filter(|session| session.link.through().is_none()) else {
             return;
         };
         let contact = |link: &Link| Contact {
@@ -1399,9 +1442,7 @@ impl Actor {
             .sessions
             .values()
             .filter(|other| {
-                other.is_greeted()
-                    && other.link.peer() != newcomer
-                    && other.link.kind() == session.link.kind()
+                other.is_greeted() && other.link.peer() != newcomer && other.is_near(session)
             })
             .collect();
         if session.discoverable {
@@ -1471,6 +1512,7 @@ impl Actor {
             .filter(|(_, due)| **due <= now)
             .map(|(id, _)| *id)
             .collect();
+        self.take_offers(now)?;
         for conversation in due {
             self.gossip.remove(&conversation);
             for member in self.members(conversation)? {
@@ -1493,7 +1535,9 @@ impl Actor {
         let Some(person) = self.people.get(&peer) else {
             return Ok(());
         };
-        let address = person.connection.as_ref().map(|known| known.address);
+        let direct = |known: &&Connection| known.through.is_none();
+        let known = person.connection.as_ref().filter(direct);
+        let address = known.map(|known| known.address);
         self.store.save_peer(peer, &person.profile, address)
     }
 
@@ -1541,6 +1585,11 @@ impl Actor {
             self.tidy_soon();
             self.standing.hurry();
             self.check_voice(id)?;
+            for member in self.members(id)? {
+                self.compare_names(member)?;
+                self.offer_bridges(member)?;
+                self.wake_offers(member);
+            }
         }
         if touched.has_shifted {
             self.look_for_lost(id)?;

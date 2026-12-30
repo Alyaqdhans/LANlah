@@ -16,9 +16,11 @@ use crate::app::preferences::Change;
 use crate::app::voice::Action;
 use crate::app::{App, Message};
 use crate::ui::controls::{segmented, word};
+use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icons;
 use crate::ui::line::Line;
+use crate::ui::pile::Pile;
 use crate::ui::slider::Slider;
 use crate::ui::theme::{NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -106,7 +108,7 @@ fn cleaning(app: &App) -> Sections<'_> {
     let noise = Column::new()
         .push(texts(ui, title, hint))
         .push(many(ui, noises.chain(models)))
-        .push(effort(app))
+        .push(Fold::new(effort(app)))
         .align_x(ui.start());
     let mut sections = vec![
         toggle(
@@ -123,7 +125,7 @@ fn cleaning(app: &App) -> Sections<'_> {
             voice.level,
             Change::EvenVoice,
         ),
-        spaced(noise),
+        named(Phrase::NoiseTitle, spaced(noise)),
     ];
     sections.extend(effects(app));
     sections
@@ -154,9 +156,11 @@ fn effects(app: &App) -> Option<Element<'_, Message>> {
     let content = Column::new()
         .push(texts(ui, title, hint))
         .push(many(ui, [none].into_iter().chain(effects)))
-        .push(chosen.and_then(|chosen| about(app, chosen, effort)))
+        .push(Fold::new(
+            chosen.and_then(|chosen| about(app, chosen, effort)),
+        ))
         .align_x(ui.start());
-    Some(spaced(content))
+    Some(named(Phrase::EffectTitle, spaced(content)))
 }
 
 /// Something from a plugin that works on the voice: why it does not, or what it takes.
@@ -304,7 +308,7 @@ fn with_number<'a>(ui: &Ui, slider: Slider<'a, Message>, number: &str) -> Elemen
 fn devices(app: &App, end: End) -> Element<'_, Message> {
     let ui = &app.ui;
     let voice = &app.settings.voice;
-    let mut rows = Column::new().width(Fill);
+    let mut rows = Pile::new().width(Fill);
     if let Some(trouble) = app.voice.troubles.get(&end) {
         let phrase = match trouble {
             Trouble::Missing => Phrase::TroubleMissing,
@@ -313,11 +317,13 @@ fn devices(app: &App, end: End) -> Element<'_, Message> {
             Trouble::Broken => Phrase::TroubleBroken,
         };
         let line = Line::new(ui.say(phrase)).color(ui.colors.bad);
-        rows = rows.push(container(line.fill(ui.start())).padding([6.0, 0.0]));
+        let line = container(line.fill(ui.start())).padding([6.0, 0.0]);
+        rows = rows.push(named(trouble, line));
     }
     let Some(devices) = &app.voice.devices else {
         let line = Line::new(ui.say(Phrase::DevicesLoading)).color(ui.colors.muted);
-        return container(line.fill(ui.start())).padding([10.0, 0.0]).into();
+        let line = container(line.fill(ui.start())).padding([10.0, 0.0]);
+        return rows.push(named(Phrase::DevicesLoading, line)).into();
     };
     let (found, usual, chosen) = match end {
         End::Microphone => (
@@ -334,20 +340,23 @@ fn devices(app: &App, end: End) -> Element<'_, Message> {
         })
     };
     let nobody = ui.say(Phrase::NoDevices).to_owned();
-    rows = rows.push(device(
+    let usual = device(
         ui,
         ui.say(Phrase::UsualDevice),
         Some(usual.clone().unwrap_or(nobody)),
         chosen.is_none(),
         pick(None),
-    ));
+    );
+    rows = rows.push(named(Phrase::UsualDevice, usual));
     let is_chosen = |device: &Device| chosen.as_ref() == Some(&device.id);
     for one in found {
         let message = pick(Some(one.id.clone()));
-        rows = rows.push(device(ui, &one.name, None, is_chosen(one), message));
+        let row = device(ui, &one.name, None, is_chosen(one), message);
+        rows = rows.push(named(&one.id, row));
     }
     if chosen.is_some() && !found.iter().any(is_chosen) {
-        rows = rows.push(container(ui.hint(Phrase::DeviceAway)).padding([4.0, 0.0]));
+        let hint = container(ui.hint(Phrase::DeviceAway)).padding([4.0, 0.0]);
+        rows = rows.push(named(Phrase::DeviceAway, hint));
     }
     rows.into()
 }
@@ -459,7 +468,7 @@ fn arrivals(app: &App) -> Sections<'_> {
     let Some((_, names)) = everybody.first() else {
         return Vec::new();
     };
-    let is_wide = !super::is_narrow(app);
+    let is_wide = !super::is_tight(app);
     let cell = |text: &str, text_size| {
         let line = Line::new(text)
             .size(text_size)
@@ -476,9 +485,8 @@ fn arrivals(app: &App) -> Sections<'_> {
     let rows = everybody.iter().map(|(peer, numbers)| {
         let name = Line::new(app.name(*peer)).font(NAME).fill(ui.start());
         let numbers = numbers.iter().map(|(_, value)| cell(value, size::BODY));
-        ui.row(std::iter::once(name.into()).chain(numbers))
-            .height(36.0)
-            .into()
+        let row = ui.row(std::iter::once(name.into()).chain(numbers));
+        named(peer, row.height(36.0))
     });
     [heading(ui, Phrase::HowTheyArrive, None), head.into()]
         .into_iter()

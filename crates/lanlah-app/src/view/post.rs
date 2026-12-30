@@ -536,7 +536,7 @@ pub(crate) fn describe(teller: &Teller<'_>, event: &Body, author: PeerId) -> Vec
         }
         Body::MembersAdded { peers } => {
             let names: Vec<String> = peers.iter().map(|peer| name(*peer)).collect();
-            let names = i18n::list(lang, &names);
+            let names = i18n::everybody(lang, &names);
             (
                 icons::USER_PLUS,
                 tell(pick(Phrase::AddedByYou, Phrase::Added), &names),

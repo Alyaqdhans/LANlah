@@ -10,13 +10,14 @@ use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Kind, Stored};
 
 use super::connections::fact;
-use super::settings::{Sections, change, heading, spaced, texts, toggle};
-use super::{is_narrow, keeping};
+use super::keeping;
+use super::settings::{Sections, change, heading, many, spaced, texts, toggle};
 use crate::app::dialog::Topic;
 use crate::app::files::Action;
 use crate::app::preferences::Change;
 use crate::app::{App, Message};
-use crate::ui::controls::{choices_apart, word};
+use crate::ui::controls::word;
+use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::theme::{MEDIUM, size};
@@ -36,14 +37,13 @@ fn choice<'a>(
     choices: impl IntoIterator<Item = (String, bool, Message)>,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
-    let spacing = if is_narrow(app) { 15.0 } else { 24.0 };
     let texts = texts(ui, ui.say(title), hint.map(|hint| ui.say(hint)));
     let content = Column::new()
         .push(texts)
-        .push(choices_apart(ui, spacing, choices))
+        .push(many(ui, choices))
         .spacing(4.0)
         .align_x(ui.start());
-    spaced(content)
+    named(title, spaced(content))
 }
 
 /// Offers some values, and the current one if somebody has written another one into the
@@ -170,13 +170,12 @@ fn folder(app: &App) -> Element<'_, Message> {
         words.push(word(ui, ui.say(Phrase::UsualFolder), Some(usual)).into());
     }
     let words = ui.row(words).spacing(24.0);
-    spaced(
-        Column::new()
-            .push(title)
-            .push(words)
-            .spacing(2.0)
-            .align_x(ui.start()),
-    )
+    let folder = Column::new()
+        .push(title)
+        .push(words)
+        .spacing(2.0)
+        .align_x(ui.start());
+    named(Phrase::DownloadFolder, spaced(folder))
 }
 
 // --- How much room files take --------------------------------------------------------------
@@ -211,7 +210,8 @@ fn part<'a>(app: &App, name: Phrase, taken: u64, most: u64) -> Element<'a, Messa
     let parts = [(share, colors.line), (1000 - share, colors.faint)];
     let parts = parts.into_iter().filter(|(share, _)| *share > 0);
     let line = ui.row(parts.map(|(share, color)| line(share, color)));
-    spaced(Column::new().push(row).push(line).spacing(6.0).width(Fill))
+    let part = Column::new().push(row).push(line).spacing(6.0).width(Fill);
+    named(name, spaced(part))
 }
 
 /// What there is to know about the files of a conversation, and what a group can change

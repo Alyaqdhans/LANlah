@@ -245,7 +245,7 @@ def numbers(line, *names):
 
 def judge(meeting, lines, problems):
     """Prints how it went, and says what somebody would complain about."""
-    voices, shows, files = [], [], []
+    voices, presenters, shows, files = [], [], [], []
     for _, line in lines:
         if line == "file over":
             problems.append("a file was too small for the whole meeting")
@@ -257,16 +257,22 @@ def judge(meeting, lines, problems):
         middle, late, last = (float(age) for age in ages.groups())
         if line.startswith("voice"):
             heard, of, buffer, invented = numbers(line, "heard", "of", "buffer", "invented")
-            voices.append((middle, late, last, heard / of, buffer, invented))
+            shown = int(line.split()[1]) in meeting.shows
+            (presenters if shown else voices).append(
+                (middle, late, last, heard / of, buffer, invented))
         else:
             rate, gap, megabits, handed = numbers(line, "rate", "gap", "megabits", "handed")
             shows.append((middle, late, last, rate, gap, megabits, handed))
-    if voices:
-        middle, late, last, heard, buffer, invented = zip(*voices)
-        print(f"  {len(voices):2} voices: {max(middle):4.0f} {max(late):4.0f} {max(last):4.0f} ms "
+    # Whoever shows something is heard together with their pictures, which wait for up to 150 ms
+    # while people talk.
+    for some, name, wait in [(voices, "voices: ", 0), (presenters, "with a show:", 150)]:
+        if not some:
+            continue
+        middle, late, last, heard, buffer, invented = zip(*some)
+        print(f"  {len(some):2} {name} {max(middle):4.0f} {max(late):4.0f} {max(last):4.0f} ms "
               f"late, {max(buffer):3.0f} ms held back, {max(invented):4.1f} % made up, "
               f"{min(heard) * 100:3.0f} % heard")
-        if max(late) > meeting.voice:
+        if max(late) > meeting.voice + wait:
             problems.append(f"voices are up to {max(late):.0f} ms late")
         if max(invented) > meeting.invented:
             problems.append(f"up to {max(invented):.1f} % of a voice is made up")

@@ -1,5 +1,7 @@
 //! Meshes talking to each other over the loopback interface.
 
+mod detour;
+
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 

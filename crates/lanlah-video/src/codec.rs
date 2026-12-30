@@ -5,7 +5,8 @@
 //! it can look much closer, see [`crate::av1`].
 
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Once, OnceLock};
+use std::thread;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -46,7 +47,6 @@ pub(crate) enum Content {
 
 /// The finest step between two values that the encoders of graphics adapters may use, from 0 to
 /// 51. What is finer costs a lot in calm scenes, and nobody sees it.
-#[cfg(any(windows, target_os = "macos", test))]
 pub(crate) const FINEST: u32 = 20;
 
 /// How an encoder should work.
@@ -202,6 +202,17 @@ pub fn known_formats() -> Formats {
     known.without(DISTRUSTED.load(Ordering::Relaxed))
 }
 
+/// Finds out in the background which formats there are. That can take a moment, for which nobody
+/// should have to wait.
+pub fn explore_formats() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let thread = thread::Builder::new().name("formats".to_owned());
+        // Otherwise, whoever watches first waits for it.
+        drop(thread.spawn(known_formats));
+    });
+}
+
 /// Makes a decoder for a format.
 pub(crate) fn decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     match format {
@@ -211,7 +222,7 @@ pub(crate) fn decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
 }
 
 /// Whether LANlah knows how to encode with a graphics adapter on this system.
-pub(crate) const HAS_ADAPTERS: bool = cfg!(any(windows, target_os = "macos"));
+pub(crate) const HAS_ADAPTERS: bool = cfg!(any(windows, target_os = "linux", target_os = "macos"));
 
 /// Whether the graphics adapter should do this instead of the processor.
 pub(crate) const fn needs_help(recipe: Recipe, formats: Formats) -> bool {
@@ -242,15 +253,17 @@ pub(crate) fn encoder(
 
 #[cfg(target_os = "macos")]
 use crate::macos as system;
+#[cfg(target_os = "linux")]
+use crate::vulkan as system;
 #[cfg(windows)]
 use crate::windows as system;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Ok(Box::new(system::Decoder::new(format)?))
 }
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 #[expect(clippy::unnecessary_wraps, reason = "other systems have no encoder")]
 fn system_encoder(
     recipe: Recipe,
@@ -261,12 +274,12 @@ fn system_encoder(
     Ok(Box::new(encoder))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn system_decoder(format: Format) -> Result<Box<dyn Decode>, VideoError> {
     Err(VideoError::Unsupported(format!("no {}", format.name())))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn system_encoder(
     _recipe: Recipe,
     _formats: Formats,
@@ -346,7 +359,7 @@ mod tests {
             }
             drop(shelf);
             assert!(start.elapsed() < Duration::from_secs(5), "nothing came out");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -751,7 +764,7 @@ mod tests {
                     give(encoder, image(&pixels[shift..]), time, Base::Last);
                     count += 1;
                 }
-                std::thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(100));
                 let pictures = std::mem::take(&mut *shelf.lock().unwrap());
                 pictures.iter().map(|p| p.data.len()).sum::<usize>()
             };

@@ -95,7 +95,7 @@ impl Lang {
 macro_rules! phrases {
     ($($(#[doc = $about:literal])* $name:ident: $en:literal, $ar:literal;)*) => {
         /// A phrase of the interface.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub(crate) enum Phrase { $($name),* }
 
         impl Phrase {
@@ -350,7 +350,7 @@ phrases! {
     KeyAround: "The next item in that direction", "أقرب عنصر في ذلك الاتجاه";
     KeyPress: "Press it, or open its menu", "الضغط عليه أو فتح قائمته";
     KeyMenu: "Open its menu", "فتح قائمته";
-    KeyBack: "Go back, and back to writing", "الرجوع، ثم العودة إلى الكتابة";
+    KeyBack: "Go back step by step, up to the start screen", "الرجوع خطوة بخطوة حتى شاشة البداية";
     KeyNeighbour: "Previous or next conversation", "المحادثة السابقة أو التالية";
     KeyCorrect: "Edit your last message", "تعديل آخر رسالة لك";
     KeySize: "Larger, smaller, normal size", "تكبير، تصغير، الحجم المعتاد";
@@ -388,6 +388,9 @@ phrases! {
     /// Sidebar
     Search: "Search", "بحث";
     Nearby: "Nearby", "بالقرب منك";
+    HomeAgain: "Start screen", "شاشة البداية";
+    ListGroups: "Groups", "المجموعات";
+    ListPeople: "People", "الأشخاص";
     NewGroup: "New group", "مجموعة جديدة";
     AddByAddress: "Add by address", "إضافة بالعنوان";
     Settings: "Settings", "الإعدادات";
@@ -436,8 +439,12 @@ phrases! {
     SaveAs: "Save as…", "حفظ باسم…";
     RemoveFile: "Delete from the disk", "حذفه من القرص";
     Pause: "Pause", "إيقاف مؤقت";
+    PauseKeeps: "Pause, and keep what has arrived", "إيقاف مؤقت مع الاحتفاظ بما وصل";
+    CancelDeletes: "Cancel, and delete what has arrived", "إلغاء وحذف ما وصل";
     GoOn: "Resume", "متابعة";
     LookInside: "Look inside", "تصفح المحتوى";
+    PickFolder: "Select everything in it", "تحديد كل ما فيه";
+    DropFolder: "Select nothing in it", "إلغاء تحديد ما فيه";
     PickMore: "Choose more", "اختيار المزيد";
     RestNotPicked: "you didn't select the rest", "لم تحدد الباقي";
     SearchInside: "Search this folder", "ابحث في المجلد";
@@ -549,6 +556,7 @@ phrases! {
     Call: "Call", "اتصال";
     TalkWithGroup: "Talk with the group", "تحدث مع المجموعة";
     JoinVoice: "Join", "انضم";
+    JoinAndWatch: "Join and watch", "انضم وشاهد";
     Calling: "Calling…", "جارٍ الاتصال…";
     IsCalling: "is calling you", "يتصل بك";
     AnswerCall: "Answer", "أجب";
@@ -582,6 +590,7 @@ phrases! {
 
     /// Shows
     Watch: "Watch", "شاهد";
+    WatchOf: "Watch {a}'s screen", "شاهد شاشة {a}";
     StopWatching: "Stop watching", "إيقاف المشاهدة";
     WhatToShow: "What do you want to share?", "ماذا تريد أن تشارك؟";
     ShowSomething: "Share a screen or a window", "شارك شاشة أو نافذة";
@@ -600,6 +609,7 @@ phrases! {
     ShowNumbers: "Connection details", "تفاصيل الاتصال";
     DetachShow: "Open in a separate window", "فتح في نافذة مستقلة";
     AttachShow: "Bring it back", "إعادته إلى مكانه";
+    ShowIsApart: "Own window", "نافذة مستقلة";
     StayOnTop: "Keep on top", "إبقاؤه في المقدمة";
     NotOnTop: "Don't keep on top", "عدم إبقائه في المقدمة";
     HearShow: "Turn on its sound", "تشغيل صوت الشاشة";
@@ -828,6 +838,33 @@ phrases! {
     TrafficPictures: "Pictures", "الصور";
     TrafficMessages: "Messages", "الرسائل";
     TrafficFiles: "Files", "الملفات";
+    TrafficPassed: "For others", "لآخرين";
+    Through: "Through {a}", "عبر {a}";
+    ThroughHint: "You're in different networks. Everything goes through {a}, but nobody can hear or read it there.",
+        "أنتما في شبكتين مختلفتين. يمر كل شيء عبر {a}، ولا يمكن سماعه أو قراءته هناك.";
+    BridgeTitle: "{a} and {b} can't reach each other", "{a} و{b} لا يصل أحدهما إلى الآخر";
+    BridgeHint: "You're in both of their networks. Connect them through your computer? You can't hear or read what they send.",
+        "أنت في شبكة كل منهما. هل تصلهما عبر جهازك؟ لن تسمع ما يرسلانه ولن تقرأه.";
+    BridgeSeveral: "{a} can't all reach each other", "{a} لا يصل بعضهم إلى بعض";
+    BridgeSeveralHint: "You can reach all of them. Connect them through your computer? You can't hear or read what they send.",
+        "أنت تصل إليهم جميعًا. هل تصلهم عبر جهازك؟ لن تسمع ما يرسلونه ولن تقرأه.";
+    BridgeSettle: "Don't ask again", "لا تسألني مجددًا";
+    BridgeSettleHint: "Goes for everyone in your groups. You can change it in the settings.",
+        "يسري ذلك على كل من في مجموعاتك، ويمكنك تغييره من الإعدادات.";
+    BridgeConnect: "Connect", "وصل";
+    BridgeOnce: "Once", "هذه المرة";
+    BridgeOnceHint: "Until you quit LANlah", "حتى تُنهي LANlah";
+    BridgeNo: "No", "لا";
+    BridgeOpen: "{a} and {b} are connected through you", "{a} و{b} متصلان عبر جهازك";
+    BridgeStop: "Stop", "إيقاف";
+    Bridging: "Connect others through you", "وصل الآخرين عبر جهازك";
+    BridgingHint: "When two people from your groups are in different networks and you're in both, they can reach each other through your computer. You can't hear or read what they send.",
+        "إذا كان شخصان من مجموعاتك في شبكتين مختلفتين وأنت فيهما معًا، فيمكنهما التواصل عبر جهازك. لن تسمع ما يرسلانه ولن تقرأه.";
+    BridgingAsk: "Ask me", "اسألني";
+    BridgeLimit: "Maximum megabits per second for them", "أقصى ميغابت في الثانية لهما";
+    BridgeLimitHint: "Your own calls, screens and files always go first.",
+        "لمكالماتك وشاشاتك وملفاتك الأولوية دائمًا.";
+    BridgePair: "{a} and {b}", "{a} و{b}";
     HeldBack: "Delayed", "تأخير";
     MadeUp: "Filled in", "معوَّض";
     VoiceFormat: "Voice", "الصوت";
@@ -865,6 +902,7 @@ phrases! {
 
     /// Dialogs
     GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
+    PickGroupPicture: "Choose a group picture", "اختر صورة للمجموعة";
     NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
     Create: "Create", "إنشاء";
     Add: "Add", "إضافة";
@@ -1082,6 +1120,8 @@ phrases! {
     SheetNight: "Night", "ليل";
     SheetUmber: "Umber", "تراب";
     SheetGraphite: "Graphite", "رصاص";
+    SheetBlack: "Black", "أسود";
+    SheetWhite: "White", "أبيض";
     WireColor: "Colour of the line", "لون الخط";
     WireCopper: "Copper", "نحاس";
     WireSilver: "Silver", "فضة";
@@ -1178,8 +1218,8 @@ phrases! {
     RemoveAllHint: "Do this before you uninstall LANlah for good. Your ID, messages, settings and small files are deleted from this computer. Files you've downloaded stay.",
         "افعل ذلك قبل إزالة LANlah نهائيًا. يُحذف من هذا الجهاز معرّفك ورسائلك وإعداداتك والملفات الصغيرة، ويبقى ما نزّلته.";
     RemoveAllTitle: "Delete all data from this computer?", "حذف كل البيانات من هذا الجهاز؟";
-    RemoveAllText: "Nobody can bring it back, and to others you'll be a new person. If you might come back one day, save everything as a file first. LANlah closes afterwards. Your downloads stay in {a}.",
-        "لا يستطيع أحد استعادتها، وستكون للآخرين شخصًا جديدًا. إن كنت قد تعود يومًا فاحفظ كل شيء في ملف أولًا. بعد ذلك يُغلق LANlah، وتبقى تنزيلاتك في {a}.";
+    RemoveAllText: "Nobody can bring it back, and to others you'll be a new person. If you might come back one day, save everything as a file first. LANlah closes afterwards. Your downloads stay where they are.",
+        "لا يستطيع أحد استعادتها، وستكون للآخرين شخصًا جديدًا. إن كنت قد تعود يومًا فاحفظ كل شيء في ملف أولًا. بعد ذلك يُغلق LANlah، وتبقى تنزيلاتك في مكانها.";
     AllRemoved: "Everything is deleted. You can uninstall LANlah now.",
         "حُذف كل شيء. يمكنك الآن إزالة برنامج LANlah.";
     NotAllRemoved: "Not everything could be deleted", "لم يُحذف كل شيء";
@@ -1194,7 +1234,8 @@ phrases! {
     KindLoopback: "This computer", "هذا الحاسوب";
     Version: "Version", "الإصدار";
     NewVersions: "Updates", "التحديثات";
-    VersionIsOut: "LANlah {a} is out", "صدر LANlah {a}";
+    // The name and the number belong together, also where everything else goes the other way.
+    VersionIsOut: "LANlah {a} is out", "صدر \u{2066}LANlah {a}\u{2069}";
     HasVersion: "{a} already has LANlah {b}", "لدى {a} الإصدار {b} من LANlah";
     CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";
     CheckHint: "This asks GitHub. It sees your address, but nothing else about you.",
@@ -1417,6 +1458,16 @@ phrases! {
     AnyTime: "Any time", "في أي وقت";
     AfterTime: "After {a}", "بعد {a}";
     Never: "Never", "أبدًا";
+    SlowMode: "Slow mode", "الوضع البطيء";
+    SlowModeOff: "Off", "متوقف";
+    SlowModeHint: "Everyone except owners and admins can write once in that time. A timer shows when they can write again.",
+        "يستطيع الجميع أن يكتبوا مرة واحدة في هذه المدة، ما عدا المالك والمشرفين. ويُظهر مؤقت متى يمكنهم الكتابة من جديد.";
+    SlowModeForAll: "Everyone can write once in that time. A timer shows when you can write again.",
+        "يستطيع كل واحد أن يكتب مرة واحدة في هذه المدة. ويُظهر مؤقت متى يمكنك الكتابة من جديد.";
+    SlowModeOf: "Slow mode: {a} between messages", "الوضع البطيء: {a} بين كل رسالتين";
+    SendsSoon: "This will be sent in {a}", "تُرسل رسالتك بعد {a}";
+    SendWhenOver: "Send it when the time is up", "إرسالها عند انتهاء الوقت";
+    HoldBack: "Don't send it yet", "لا ترسلها الآن";
     Limits: "Limits", "الحدود";
     PauseTitle: "Between two messages", "بين رسالتين";
     SizeTitle: "Largest file", "أكبر ملف";
@@ -1507,6 +1558,9 @@ counted! {
     Online:
         ["1 on the line", "{} on the line"],
         ["واحد على الخط", "اثنان على الخط", "{} على الخط", "{} على الخط", "{} على الخط"];
+    WatchScreens:
+        ["Watch 1 screen", "Watch {} screens"],
+        ["شاهد شاشة واحدة", "شاهد شاشتين", "شاهد {} شاشات", "شاهد {} شاشة", "شاهد {} شاشة"];
     Viewers:
         ["1 viewer", "{} viewers"],
         ["مشاهد واحد", "مشاهدان", "{} مشاهدين", "{} مشاهدًا", "{} مشاهد"];
@@ -1666,6 +1720,23 @@ fn reads_rtl(text: &str) -> Option<bool> {
 pub(crate) fn list(lang: Lang, names: &[String]) -> String {
     let names: Vec<String> = names.iter().map(|name| embed(name)).collect();
     lang.join(&names)
+}
+
+/// The same within a sentence, where the last name follows an "and". In Arabic, all but the first
+/// one do.
+pub(crate) fn everybody(lang: Lang, names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => embed(only),
+        [first @ .., last] => {
+            let first = if lang == Lang::Ar {
+                everybody(lang, first)
+            } else {
+                list(lang, first)
+            };
+            tell(lang, Phrase::BridgePair, &first, last)
+        }
+    }
 }
 
 /// Several things in a row, in the reading order of the interface, whatever language they
@@ -1986,6 +2057,23 @@ mod tests {
 
     fn is_arabic(c: char) -> bool {
         ('\u{600}'..='\u{6ff}').contains(&c)
+    }
+
+    #[test]
+    fn the_last_name_follows_an_and() {
+        let all = ["Maya", "Salim", "عمر"].map(str::to_owned);
+        let told = |lang, count: usize| -> String {
+            let text = everybody(lang, &all[..count]);
+            text.chars()
+                .filter(|c| !('\u{2066}'..='\u{2069}').contains(c))
+                .collect()
+        };
+        assert_eq!(
+            [0, 1, 2].map(|count| told(Lang::En, count)),
+            ["", "Maya", "Maya and Salim"]
+        );
+        assert_eq!(told(Lang::En, 3), "Maya, Salim and عمر");
+        assert_eq!(told(Lang::Ar, 3), "Maya وSalim وعمر");
     }
 
     #[test]

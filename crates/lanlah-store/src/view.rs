@@ -524,7 +524,7 @@ impl Store {
                 "SELECT {ENTRY} FROM {FROM}
                  WHERE op.conversation = ?1 AND op.kind IN (1, 5, -6)
                    AND op.time > ?2 AND COALESCE(state.deleted, 0) = 0
-                 ORDER BY op.time DESC LIMIT 1"
+                 ORDER BY op.time DESC, op.id DESC LIMIT 1"
             ))?
             .query_row([conversation, cleared], Raw::read)
             .optional()?;
@@ -741,7 +741,7 @@ impl Store {
         self.select(
             "conversation.id = ?1 AND op.kind = 1
              AND op.n IN (SELECT message FROM state WHERE pinned = 1)
-             ORDER BY state.pin_time DESC",
+             ORDER BY state.pin_time DESC, op.time DESC, op.id DESC",
             [conversation.as_bytes()],
         )
     }
@@ -774,7 +774,7 @@ impl Store {
              WHERE {candidates} AND op.kind = 1
                AND COALESCE(state.deleted, 0) = 0
                AND (?2 IS NULL OR conversation.id = ?2) AND op.time > conversation.cleared
-             ORDER BY COALESCE(op.date, op.time) DESC"
+             ORDER BY COALESCE(op.date, op.time) DESC, op.id DESC"
         ))?;
         let mut rows = statement.query(params![expression, scope])?;
         let mut found = Vec::new();
@@ -924,7 +924,7 @@ impl Store {
     fn reactions(&self, message: i64) -> Result<Vec<Reaction>> {
         let mut statement = self.db.prepare_cached(
             "SELECT emoji, peer.id FROM reaction JOIN peer ON peer.n = author
-             WHERE message = ?1 AND present = 1 ORDER BY time",
+             WHERE message = ?1 AND present = 1 ORDER BY time, peer.id, emoji",
         )?;
         let rows = statement.query_map([message], |row| {
             Ok((row.get::<_, String>(0)?, PeerId::from_bytes(row.get(1)?)))

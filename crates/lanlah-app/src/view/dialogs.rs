@@ -56,25 +56,21 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
     let body = Column::new();
     let (title, body, submit) = match dialog {
         Dialog::NewGroup {
-            name,
             emblem,
             members,
             kind,
+            ..
         } => {
             let body = body
-                .push(inset(identity(app, &name.text(), emblem)))
+                .push(inset(identity(app, emblem)))
                 .push(Space::new().height(18.0))
                 .push(inset(kinds(ui, *kind)))
                 .push(Space::new().height(12.0))
                 .push(people(app, members, &[], KINDS));
             (Phrase::NewGroup, body, Phrase::Create)
         }
-        Dialog::EditGroup {
-            group,
-            name,
-            emblem,
-        } => {
-            let body = body.push(inset(identity(app, &name.text(), emblem)));
+        Dialog::EditGroup { group, emblem, .. } => {
+            let body = body.push(inset(identity(app, emblem)));
             let submit = way(app, *group, Right::Look, Phrase::Save);
             (Phrase::EditGroup, body, submit)
         }
@@ -209,10 +205,6 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                 Question::FetchAnyway { taken, most, .. } => {
                     let (taken, most) = (i18n::bytes(*taken), i18n::bytes(*most));
                     i18n::tell(ui.lang, text, &taken, &most)
-                }
-                Question::RemoveEverything => {
-                    let folder = app.downloads().display().to_string();
-                    i18n::tell(ui.lang, text, &folder, "")
                 }
                 _ => ui.say(text).to_owned(),
             };
@@ -371,7 +363,9 @@ fn inset<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
 
 /// Something that may be too tall for a small window.
 fn tall<'a>(app: &App, content: Element<'a, Message>) -> Element<'a, Message> {
-    let list = List::page(&app.ui, 0, inset(content)).shrink();
+    let list = List::page(&app.ui, 0, inset(content))
+        .on(app.ui.colors.raised)
+        .shrink();
     container(list)
         .max_height((app.height() - AROUND).max(ONE * 3.0))
         .into()
@@ -402,12 +396,12 @@ fn password(app: &App, placeholder: Phrase, is_shown: bool) -> Element<'_, Messa
 }
 
 /// The emblem and name of a group.
-fn identity<'a>(app: &'a App, name: &str, emblem: &str) -> Element<'a, Message> {
+fn identity<'a>(app: &'a App, emblem: &str) -> Element<'a, Message> {
     let ui = &app.ui;
-    let picture = if emblem.is_empty() && name.trim().is_empty() {
+    let picture = if emblem.is_empty() {
         Element::from(icons::SMILE_PLUS.inherit(24.0))
     } else {
-        let letter = Letter::group(ui, name, emblem, 36.0);
+        let letter = Letter::group(ui, emblem, 36.0);
         letter.grounded().color(ui.colors.ink).into()
     };
     let is_picking = matches!(app.menu, Some((Menu::Emoji(EmojiFor::Emblem), _)));
@@ -417,8 +411,9 @@ fn identity<'a>(app: &'a App, name: &str, emblem: &str) -> Element<'a, Message> 
         .centered()
         .selected(is_picking)
         .on_press_at(|area| Message::OpenMenu(Menu::Emoji(EmojiFor::Emblem), Place::Beside(area)));
+    let picture = tip(ui, picture, ui.say(Phrase::PickGroupPicture), Side::Top);
     let input = input(app, ui.say(Phrase::GroupNameHint).to_owned());
-    ui.row([picture.into(), input]).spacing(12.0).into()
+    ui.row([picture, input]).spacing(12.0).into()
 }
 
 /// Lets the user pick among everybody they know. Something else takes that much room above the
@@ -447,7 +442,7 @@ fn people<'a>(
             .padding([0.0, SIDE - 20.0])
             .into();
     }
-    container(List::new(ui, rows).shrink())
+    container(List::new(ui, rows).on(ui.colors.raised).shrink())
         .max_height((app.height() - AROUND - above).clamp(ONE * 2.0, PEOPLE))
         .into()
 }

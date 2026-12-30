@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use lanlah_engine::settings::{
-    Activation, Adapter, Appearance, Backend, Chord, Clock, Density, EncodedBy, Fetch, Focus,
-    Language, Made, Noise, Settings, Sheet, Style, Theme, Wire, Wording,
+    Activation, Adapter, Appearance, Backend, Bridging, Chord, Clock, Density, EncodedBy, Fetch,
+    Focus, Language, Made, Noise, Settings, Sheet, Style, Theme, Wire, Wording,
 };
 use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::control::MAX_ABOUT;
@@ -211,6 +211,9 @@ pub(crate) enum Change {
     Visible(bool),
     CommonTime(bool),
     SendLimit(u16),
+    Bridging(Bridging),
+    /// In megabits per second, or zero for no limit.
+    BridgeLimit(u16),
     /// Whether a network is used.
     Network(String, bool),
     ForgetAddress(String),
@@ -309,12 +312,10 @@ impl Change {
             Self::Visible(on) => settings.network.visible = on,
             Self::CommonTime(on) => settings.network.common_time = on,
             Self::SendLimit(megabits) => settings.network.upload = megabits,
-            Self::Network(name, true) => {
-                settings.network.ignored.remove(&name);
-            }
-            Self::Network(name, false) => {
-                settings.network.ignored.insert(name);
-            }
+            Self::Bridging(bridging) => settings.network.bridging = bridging,
+            Self::BridgeLimit(megabits) => settings.network.bridge_limit = megabits,
+            Self::Network(name, true) => drop(settings.network.ignored.remove(&name)),
+            Self::Network(name, false) => drop(settings.network.ignored.insert(name)),
             Self::ForgetAddress(address) => settings.network.manual.retain(|a| *a != address),
         }
     }

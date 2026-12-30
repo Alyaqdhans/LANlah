@@ -40,13 +40,15 @@ One line runs from the person you're talking to down to the place where you writ
 | A broken line | Nobody in this conversation can be reached right now |
 | Dots at the loose end | Messages that will be delivered later |
 | The line ends below the page and continues in grey | You were away, and the messages you missed are arriving |
-| A line under someone's letter | They're online |
-| Half a line | They're away from their computer |
-| A line with a gap | They don't want to be disturbed |
+| A green line under someone's letter | They're online |
+| Half a line, in yellow | They're away from their computer |
+| A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
+
+Next to it is the list, in two parts: **Groups** and **People**. Press the name of a part to fold it up. It then says how many unread messages are in there. The house at the top takes you back to the start screen, where everyone who's online stands on the line.
 
 Press the name of an open conversation to see everything about it: members, pinned messages, the connection, [its history](#the-message-chain), how long messages are kept, muting and blocking.
 
@@ -66,7 +68,15 @@ LANlah remembers the last address of everyone you've met, so it finds them again
 
 **WireGuard, OpenVPN, Cloudflare Mesh and others** usually don't carry announcements either. Press the plus sign, choose **Add by address** and enter your friend's address in the virtual network. They can find it in LANlah under **Settings → Network**. Only one of you has to do this. Once two people are connected, they introduce the others they know, so in the end everyone finds everyone.
 
-**Everyone needs a network in common.** If one friend is only on NetBird and another one only on Radmin VPN, they can't see each other, even if you're in both. In a group, written messages still reach everyone, because the members pass them on. But in a call, those two don't hear each other. So it's best to agree on one network.
+**Friends in different networks.** If one friend is only on NetBird and another one only on Radmin VPN, they can't see each other. If you're in both networks, they can still talk, call and share through your computer:
+
+- LANlah asks you first. A question appears below the letter of one of the two: **Connect**, **Once** until you quit LANlah, or **No**. It goes away by itself after a while, and the small mark next to their names brings it back.
+- If several people are waiting, it's one question for all of them. From the second time on, you can turn on **Don't ask again**. Your answer, **Always** or **Never**, then goes for everyone in your groups.
+- You can't hear or read what they send. It's encrypted from one end to the other.
+- It uses some of your upload, but your own calls, screens and files always go first. You can set a limit.
+- Press the mark to see how much it is right now, or to stop it. Everything you've decided is in **Settings → Network → Connect others through you**, where you can also choose to always or never allow it.
+
+The other two see the same mark next to each other's names, and through whom they're connected. If they find a direct way later, LANlah uses that instead, and comes back to you if it breaks. All three have to be in the same group and use LANlah 1.0 or later. Written messages reach everyone in a group in any case, because the members pass them on.
 
 You can turn off any network you don't want to use in **Settings → Network**.
 
@@ -157,7 +167,7 @@ What's possible depends on the system:
 | Linux with Wayland | Whatever your desktop offers, with the sound of the whole computer | In a dialog of your desktop |
 | Linux with X11 | Screens and windows, with sound | In LANlah |
 
-On Linux, the processor does all the work, because LANlah can't use the graphics card for this yet. For games, choose a height of 720.
+On Linux, the graphics card takes care of games and films if its driver supports Vulkan Video, as current ones from NVIDIA, AMD and Intel do. That goes for sharing and for watching. Otherwise the processor does everything. For games, choose a height of 720 then.
 
 ## Writing messages
 
@@ -267,6 +277,14 @@ Press the plus sign, choose **New group**, give it a name, choose what kind of g
 | **News** | Only you write, and everyone else reads |
 
 That's just the start. You can change what a group allows later, for everyone or for one person.
+
+You see the names of everyone in your groups, even of people you've never been connected to. Friends pass the names on, and nobody can change them on the way, because everyone signs their own.
+
+### Slow mode
+
+When everyone writes at once, press the name of the group and then **Slow mode**. Choose how long everyone has to wait between two messages, from 5 seconds to an hour. Owners and admins don't have to wait.
+
+While you wait, the seconds count down where the send button is. You can go on writing, and you can press them already: your message is sent by itself as soon as the time is up. Press them again if you change your mind.
 
 ## Roles and rights
 
@@ -456,7 +474,7 @@ On Linux with Wayland, only the desktop may listen for keys, so it asks you whic
 | Arrow keys | The next item in that direction |
 | Enter | Press it |
 | Shift+F10, or the menu key | Open its menu |
-| Escape | Close what's open, and go back to writing |
+| Escape | Close what's open. When nothing is, go back from a chat to the start screen. What you were writing stays in the chat |
 | Ctrl+K or Ctrl+F | Search people, groups and messages |
 | Alt+Up, Alt+Down | Previous or next conversation |
 | Page Up, Page Down | Scroll through the conversation |
@@ -491,7 +509,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **You.** Your name, a line about yourself, and your ID, which lets others be sure that it's you. This is also where you [move to another computer](#moving-to-another-computer).
 
-**Look.** Language, light or dark, background, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that.
+**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that.
 
 **Chat.** What Enter does, whether others see that you've read something or are typing, and whether the formatting buttons are shown.
 
@@ -501,7 +519,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **Voice.** Microphone and speakers, how loud you and the others are, a way to hear yourself, when others hear you, what's removed from your voice, and how much of the network it uses. New devices are used right away, and if you unplug one, the default takes over.
 
-**Screen sharing.** The best quality you send, how much of the network each viewer can use, whether viewers should see it right away or as clearly as possible, and whether they see your mouse pointer and hear the sound. On Windows and macOS, you can also choose what encodes the picture: the processor makes smaller and sharper pictures, and the graphics card keeps the processor free for a game. And you can choose whether pictures you can't see are paused, and whether you pass on what you watch when [many people](#sharing-your-screen) do.
+**Screen sharing.** The best quality you send, how much of the network each viewer can use, whether viewers should see it right away or as clearly as possible, and whether they see your mouse pointer and hear the sound. You can also choose what encodes the picture: the processor makes smaller and sharper pictures, and the graphics card keeps the processor free for a game. And you can choose whether pictures you can't see are paused, and whether you pass on what you watch when [many people](#sharing-your-screen) do.
 
 **Shortcuts.** The ones that work in any program, and a list of all the others. [More above](#keyboard-shortcuts).
 
@@ -638,7 +656,7 @@ An update keeps all of that, so you don't have to repeat it. `msiexec` ends with
 
 **Voices cut out.** Press [the small curve](#connection-quality) next to the time. If packets get lost or a lot is filled in, the network is the reason, often weak Wi-Fi. If someone else at home is using up the connection, voices arrive late, and there's little LANlah can do about that.
 
-**I can hear two people, but they can't hear each other.** Voice goes straight from one computer to the other. Two people who don't share a network can't reach each other, even if you can reach both. Meet on the same virtual network.
+**I can hear two people, but they can't hear each other.** Voice goes straight from one computer to the other, so they need a network in common. If each of them shares one with you, LANlah can [connect them through your computer](#virtual-networks): look for the small mark next to their names. All three need version 1.0 or later for that. Otherwise, meet on the same virtual network.
 
 **The picture is blurry or freezes now and then.** Move the pointer over it and press the gauge. The numbers show what arrives: the size, pictures and megabits per second, and the delay. If there are few megabits, one of the two connections is full. Usually it's the upload of the person sharing, which all viewers have to share. In that case it helps if all of them have version 0.7 or later, because they [pass it on](#sharing-your-screen) to each other.
 

@@ -269,7 +269,7 @@ impl Store {
             .db
             .prepare_cached(
                 "SELECT op.id, position FROM attachment JOIN op ON op.n = message
-                 WHERE hash = ?1 AND kind = 1 ORDER BY time DESC, position",
+                 WHERE hash = ?1 AND kind = 1 ORDER BY time DESC, op.id DESC, position",
             )?
             .query_map([hash.as_bytes()], |row| {
                 Ok(AttachmentId {
@@ -585,7 +585,7 @@ impl Store {
                 "SELECT op.id, position, state FROM standing JOIN op ON op.n = message
                  WHERE op.author = (SELECT n FROM peer WHERE id = ?1)
                    AND standing.peer = (SELECT n FROM peer WHERE id = ?2)
-                 ORDER BY op.time DESC, position LIMIT ?3",
+                 ORDER BY op.time DESC, op.id DESC, position LIMIT ?3",
             )?
             .query_map(
                 params![author.as_bytes(), peer.as_bytes(), most as i64],

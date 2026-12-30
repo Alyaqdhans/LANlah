@@ -13,7 +13,9 @@ CREATE TABLE peer (
     profile      TEXT    NOT NULL DEFAULT '{}',
     preferences  TEXT    NOT NULL DEFAULT '{}',
     last_seen    INTEGER NOT NULL DEFAULT 0,
-    address      TEXT
+    address      TEXT,
+    -- Their name as they have signed it, so that it can be passed on.
+    nameplate    BLOB
 ) STRICT;
 
 CREATE TABLE conversation (

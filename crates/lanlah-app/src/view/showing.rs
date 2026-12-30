@@ -57,17 +57,20 @@ pub(super) fn picker<'a>(app: &'a App, offers: Option<&'a [Offer]>) -> Element<'
                 REST
             };
             let room = (app.height() - rest).clamp(170.0, 360.0);
-            container(List::new(ui, vec![(0, rack.into())]).shrink())
-                .max_height(room)
-                .into()
+            container(
+                List::new(ui, vec![(0, rack.into())])
+                    .on(ui.colors.raised)
+                    .shrink(),
+            )
+            .max_height(room)
+            .into()
         }
     };
     let sound = {
         let on = app.settings.show.sound;
         let bead = Toggle::new(ui, on, change(Change::ShowSound(!on)));
         let title = Line::new(ui.say(Phrase::WithSound)).color(ui.colors.muted);
-        let row = ui.row([title.into(), gap(), bead.into()]);
-        container(row).padding([4.0, 0.0])
+        bead.beside(title.fill(ui.start())).room(4.0)
     };
     let options = choices(app).map(|(title, control)| {
         let title = Line::new(ui.say(title)).color(ui.colors.muted);
@@ -212,16 +215,7 @@ pub(super) fn page(app: &App) -> Sections<'_> {
         let is_chosen = show.sound_bitrate == kilobits;
         (kilobits.to_string(), is_chosen, message)
     });
-    // Elsewhere, only the processor does it.
-    let encoded_by = cfg!(any(windows, target_os = "macos")).then(|| {
-        setting(
-            app,
-            Phrase::ShowEncodedBy,
-            Some(Phrase::ShowEncodedByHint),
-            encoded_by(ui, show),
-        )
-    });
-    let mut sections = vec![
+    vec![
         heading(ui, Phrase::ShowFocus, Some(Phrase::ShowFocusHint)),
         ui.row([focus(ui, show), gap()]).into(),
         setting(
@@ -243,9 +237,12 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             Some(Phrase::ShowStyleHint),
             styles(ui, show.style, |style| change(Change::ShowStyle(style))),
         ),
-    ];
-    sections.extend(encoded_by);
-    sections.extend([
+        setting(
+            app,
+            Phrase::ShowEncodedBy,
+            Some(Phrase::ShowEncodedByHint),
+            encoded_by(ui, show),
+        ),
         toggle(
             ui,
             Phrase::ShowPointer,
@@ -280,6 +277,5 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             show.hand_on,
             Change::HandOn,
         ),
-    ]);
-    sections
+    ]
 }

@@ -340,6 +340,8 @@ pub(crate) enum Action {
     Lower(ConversationId, PeerId),
     /// Lets the group vote on who becomes the owner, because none of them is there any more.
     Elect(ConversationId, PeerId),
+    /// Lets everybody who does not look after a group wait so many seconds between two messages.
+    Slow(ConversationId, u32),
 }
 
 impl App {
@@ -474,6 +476,46 @@ impl App {
         let (charter, _) = self.charter(group)?;
         let role = charter.role(charter.role_of(self.me))?;
         Some(role.size).filter(|size| *size > 0)
+    }
+
+    /// How many seconds the user has to wait between two messages in a group.
+    pub(crate) fn own_pause(&self, group: ConversationId) -> Option<u32> {
+        let (charter, _) = self.charter(group)?;
+        let role = charter.role(charter.role_of(self.me))?;
+        Some(role.pause).filter(|pause| *pause > 0)
+    }
+
+    /// The same for everybody who does not look after a group, or 0. Nothing if they cannot write
+    /// there anyway.
+    pub(crate) fn slowness(&self, group: ConversationId) -> Option<u32> {
+        let (charter, _) = self.charter(group)?;
+        let role = charter.role(RoleId::MEMBER)?;
+        (role.rights.has(Right::Write) || role.pause > 0).then_some(role.pause)
+    }
+
+    /// What has to be decided so that all of them wait that long.
+    fn slowing(&self, group: ConversationId, seconds: u32) -> Vec<Order> {
+        let Some((charter, _)) = self.charter(group) else {
+            return Vec::new();
+        };
+        let admins = charter
+            .role(RoleId::ADMIN)
+            .map_or(u32::MAX, |role| role.rank);
+        let roles = charter.roles().into_iter();
+        let slower = roles.filter(|role| role.rank < admins && role.pause != seconds);
+        let limit = Limit::Pause(seconds);
+        let orders = slower.map(|role| Order::Limit {
+            role: role.id,
+            limit,
+        });
+        orders.collect()
+    }
+
+    /// How the user can bring that about, if anything has to change for it.
+    pub(crate) fn way_to_slow(&self, group: ConversationId, seconds: u32) -> Option<Way> {
+        let orders = self.slowing(group, seconds);
+        let way = (!orders.is_empty()).then(|| self.way_for(group, &orders));
+        way.flatten()
     }
 
     /// What somebody is in a group, unless they are a member like all others.
@@ -611,6 +653,12 @@ impl App {
                 return self.refocus();
             }
             Action::Lower(group, peer) => self.send(Command::LowerHand(group, peer)),
+            Action::Slow(group, seconds) => {
+                self.menu = None;
+                let orders = self.slowing(group, seconds);
+                let decided = self.decide(group, orders);
+                return Task::batch([decided, self.refocus()]);
+            }
             Action::Elect(group, peer) => {
                 self.menu = None;
                 let chat = self.chats.get(&group);

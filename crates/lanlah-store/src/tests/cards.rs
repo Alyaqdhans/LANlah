@@ -5,7 +5,7 @@ use lanlah_wire::order::{GroupKind, Order, RoleId};
 
 use super::*;
 
-fn card(data: &str) -> Body {
+pub(super) fn card(data: &str) -> Body {
     let author = PeerId::from_bytes([9; 32]);
     Body::Posted(Message {
         text: "- [ ] milk".into(),
@@ -21,7 +21,7 @@ fn card(data: &str) -> Body {
     })
 }
 
-fn moved(target: OpId, data: &str) -> Body {
+pub(super) fn moved(target: OpId, data: &str) -> Body {
     let data = data.into();
     Body::Moved { target, data }
 }
@@ -165,4 +165,41 @@ fn a_deleted_card_takes_its_moves_along() {
     for person in [&alice, &bob] {
         assert_eq!((content(person, list), content(person, step)), (0, 0));
     }
+}
+
+/// Whoever has heard of the deletion has nothing left of the moves, although the card itself is still
+/// there, because it is the newest message of its author.
+#[test]
+fn moves_come_back_if_nobody_could_delete_their_card() {
+    let mut people: Vec<Person> = (0..4).map(|_| Person::new()).collect();
+    let [alice, bob, carol, dave] = people.as_mut_slice() else {
+        unreachable!()
+    };
+    let chat = group(alice, &[bob.id(), carol.id(), dave.id()]);
+    let promote = |peer, role| {
+        let orders = vec![Order::Give { peer, role }];
+        Body::Ordered { orders }
+    };
+    alice.write(chat, promote(bob.id(), RoleId::ADMIN));
+    carol.pull(alice, chat);
+    let list = carol.write(chat, card("milk")).id();
+    alice.pull(carol, chat);
+    alice.write(chat, moved(list, "alice ticks"));
+    alice.say(chat, "done");
+    bob.pull(alice, chat);
+    dave.pull(alice, chat);
+    bob.write(chat, Body::Deleted { target: list });
+    dave.pull(bob, chat);
+    assert_eq!(dave.dealt(list), None);
+    // Alice does not know about that yet.
+    alice.write(chat, promote(bob.id(), RoleId::MEMBER));
+    alice.pull(bob, chat);
+    let dealt = Some(("milk".to_owned(), vec!["alice ticks".to_owned()]));
+    assert_eq!(alice.dealt(list), dealt);
+    dave.pull(alice, chat);
+    let holes = dave.store.holes(chat).unwrap();
+    let pieces = alice.store.collect(chat, &holes, Access::Full, 10);
+    dave.take(&pieces.unwrap());
+    assert_eq!(dave.dealt(list), dealt);
+    assert!(dave.store.audit(chat).unwrap().is_whole());
 }

@@ -58,6 +58,9 @@ pub struct Pick {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Command {
+    /// Lets two people who are not in the same network reach each other through this computer for as
+    /// long as LANlah runs, or does not. For longer than that, it belongs into the settings.
+    Bridge((PeerId, PeerId), bool),
     /// Apply and store new settings.
     Configure(Box<Settings>),
     /// Change whether the user can be reached.

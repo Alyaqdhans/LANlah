@@ -68,6 +68,9 @@ pub(crate) fn tip<'a, Message: 'a>(
     explanation: impl Into<String>,
     side: Side,
 ) -> Element<'a, Message> {
+    let explanation = explanation.into();
+    #[cfg(feature = "remote")]
+    let content = crate::remote::Called::new(content.into(), &explanation);
     let text = Line::new(explanation)
         .size(size::SMALL)
         .color(ui.colors.sheet);

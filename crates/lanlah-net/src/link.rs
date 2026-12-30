@@ -2,8 +2,8 @@
 
 use std::fmt;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -14,8 +14,10 @@ use quinn::{Connection, ConnectionError, RecvStream, SendStream, VarInt};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
+use crate::detour::{Detours, PASSED};
 use crate::flow::{
-    Backlog, Counter, Courier, Gauge, Hearing, LABEL, LARGEST, Order, PARCEL, Parcel, STEPS, View,
+    Backlog, Counter, Courier, Gauge, Hearing, LABEL, LARGEST, Order, PARCEL, Parcel, Passing,
+    STEPS, View,
 };
 use crate::line::{FILLER, Line};
 use crate::networks::NetworkKind;
@@ -35,6 +37,8 @@ const SHELF: usize = 64;
 /// Bytes of parcels that somebody may have begun to send without finishing them. Even
 /// the largest pictures of several shows stay far below that.
 const UNFINISHED: usize = 48 * 1024 * 1024;
+/// What is handed on and not larger than this never waits, because it may belong to a voice.
+const QUICK: usize = 700;
 
 /// Why a connection ended, as told to the other side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +124,9 @@ struct Inner {
     connection: Connection,
     gauge: Arc<Gauge>,
     line: Arc<Line>,
+    detours: Arc<Detours>,
+    /// Whoever hands everything on, if the two have no network in common.
+    through: Option<PeerId>,
     kind: NetworkKind,
     dialed: bool,
     since: Instant,
@@ -142,6 +149,24 @@ pub(crate) struct Ends {
 #[derive(Clone)]
 pub struct Link(Arc<Inner>);
 
+/// The same for somebody who does not want to keep it alive.
+#[derive(Clone, Debug)]
+pub(crate) struct WeakLink(Weak<Inner>);
+
+impl WeakLink {
+    pub(crate) fn upgrade(&self) -> Option<Link> {
+        self.0.upgrade().map(Link)
+    }
+}
+
+impl fmt::Debug for Inner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Inner")
+            .field("peer", &self.peer)
+            .finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for Link {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Link")
@@ -160,10 +185,11 @@ impl Link {
         peer: PeerId,
         connection: Connection,
         gauge: Arc<Gauge>,
-        line: Arc<Line>,
+        (line, detours): (Arc<Line>, Arc<Detours>),
         kind: NetworkKind,
         dialed: bool,
     ) -> (Self, Ends) {
+        let through = detours.through(canonical(connection.remote_address()));
         let (outbox, letters) = mpsc::channel(OUTBOX);
         let (courier, orders) = mpsc::unbounded_channel();
         let (parcels, shelf) = mpsc::channel(SHELF);
@@ -172,6 +198,8 @@ impl Link {
             connection,
             gauge,
             line,
+            detours,
+            through,
             kind,
             dialed,
             since: Instant::now(),
@@ -201,7 +229,18 @@ impl Link {
         self.0.connection.stable_id()
     }
 
-    /// The address the other side is reached at.
+    /// Whoever hands everything on between the two, if they have no network in common.
+    #[must_use]
+    pub fn through(&self) -> Option<PeerId> {
+        self.0.through
+    }
+
+    pub(crate) fn downgrade(&self) -> WeakLink {
+        WeakLink(Arc::downgrade(&self.0))
+    }
+
+    /// The address the other side is reached at. It means nothing if the way leads
+    /// [through](Self::through) somebody.
     #[must_use]
     pub fn address(&self) -> SocketAddr {
         canonical(self.0.connection.remote_address())
@@ -295,9 +334,40 @@ impl Link {
     /// Waits for the next thing that was sent with [`Link::send_quickly`].
     /// Returns nothing when the connection has ended.
     pub async fn receive_quickly(&self) -> Option<Bytes> {
-        let data = self.0.connection.read_datagram().await.ok()?;
-        self.note(Way::Down, record::sound(data.len()));
-        Some(data)
+        loop {
+            let data = self.0.connection.read_datagram().await.ok()?;
+            if data.first() != Some(&PASSED) {
+                self.note(Way::Down, record::sound(data.len()));
+                return Some(data);
+            }
+            // Nobody hands something on that has already been handed on.
+            if self.0.through.is_none() {
+                self.0.detours.arrive(self.0.peer, data);
+            }
+        }
+    }
+
+    /// Sends a packet, or `part` of one, that this person hands on or gets from somebody else.
+    /// If it `is_own`, it belongs to a connection of the user, which has kept its pace already.
+    pub(crate) fn hand_on(&self, data: Bytes, part: u8, is_own: bool) {
+        if !is_own {
+            self.note(Way::Up, record::passed(data.len()));
+        }
+        if part == 0 && data.len() <= QUICK {
+            if !is_own {
+                self.0.line.spend(self.is_near(), data.len(), 1);
+            }
+            // Like in any other network, it can get lost.
+            drop(self.0.connection.send_datagram(data));
+            return;
+        }
+        let since = std::time::Instant::now();
+        let passing = Passing {
+            data,
+            since,
+            is_own,
+        };
+        drop(self.0.courier.send(Order::Pass(passing)));
     }
 
     /// Sends a picture. It leaves as soon as the network can take it without
@@ -468,8 +538,8 @@ pub(crate) async fn drive(
     let connection = link.0.connection.clone();
     let writer = tokio::spawn(write(link.clone(), ends.outbox));
     let (gauge, backlog) = (Arc::clone(&link.0.gauge), Arc::clone(&link.0.backlog));
-    let shared = Arc::clone(&link.0.line);
-    let courier = Courier::new(connection.clone(), gauge, shared, link.is_local(), backlog);
+    let lines = (Arc::clone(&link.0.line), Arc::clone(&link.0.detours));
+    let courier = Courier::new(connection.clone(), gauge, lines, link.is_local(), backlog);
     let courier = tokio::spawn(courier.run(ends.orders));
     let reader = tokio::spawn(read(link, incoming, ends.shelf, events));
     let error = connection.closed().await;

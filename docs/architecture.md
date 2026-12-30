@@ -57,6 +57,8 @@ This doesn't need any special rights. On Linux, it comes from [RealtimeKit](http
 | 12 | 0.2 to 0.3 s late, 90 % of it heard | 61 ms, all of it | 28 | 30 |
 | 24 | 0.3 s late, 5 to 10 % heard | 57 ms, all of it | 9 | 30 |
 
+**People in different networks** reach each other [through someone who is in both](protocol.md#through-someone-else). Nothing above the network has to know about that: [`detour.rs`](../crates/lanlah-net/src/detour.rs) looks like a socket to QUIC, where everyone who's reached that way has an address that exists nowhere else, and the connection on top of it is an ordinary one. Packets that are passed on for others wait for one's own calls, screens and files, and for a limit if there is one. As soon as there's a direct way, it takes over. When that breaks, LANlah goes back to someone in the middle, which takes about 15 seconds: ten until it's certain that nothing arrives anymore, three in case the direct way comes back, and the new connection. Who asks whom, and that nobody passes anything on without having agreed, is up to [`bridges.rs`](../crates/lanlah-engine/src/actor/bridges.rs).
+
 ## Message history
 
 A conversation isn't stored as a list of messages but as a log of operations: *posted*, *edited*, *reacted*, *member added*. Every author numbers and signs their own operations. This has three consequences:
@@ -72,6 +74,8 @@ Timestamps are hybrid logical clocks. They look like normal time but never run b
 **The chain.** Every operation also names the previous one by the same author and the latest ones by the others, and the author signs that too ([`log.rs`](../crates/lanlah-store/src/log.rs)). This fixes the past: changing something in it breaks every operation that came later, and other people have signed those. It's a blockchain without blocks and without mining, because nobody has to agree on a single order. The details are in [the protocol](protocol.md#the-chain). [`audit.rs`](../crates/lanlah-store/src/audit.rs) goes through a whole conversation and checks all of it again.
 
 **Catching up.** When clients connect, they tell each other what they have, and ask for what they're missing. [`backlog.rs`](../crates/lanlah-engine/src/backlog.rs) decides who to ask for what: everyone who has it, one portion at a time. It knows how much is still to come, and that's what the line in the window shows.
+
+**Names** get around in the same way, because in a group not everyone is connected to everyone else. Everyone signs their own, and [`names.rs`](../crates/lanlah-engine/src/actor/names.rs) compares and passes on what's newer. The rules are in [the protocol](protocol.md#names).
 
 **One person, two computers.** An identity can move to another computer in a file that only opens with a password ([`luggage.rs`](../crates/lanlah-engine/src/luggage.rs)). It uses the [age](https://c2sp.org/age) format with an ordinary archive inside, so nobody depends on LANlah to get their messages back. `lanlah-seal` implements the password part of that format, and is tested with the shared test vectors for age. On the other computer, everything is put in place at the next start, before anything else is read, and an interruption does no harm. From then on, either computer may be missing what was written on the other. Two operations with the same number would look like a forgery and one of them would be lost, so a computer that isn't sure yet [skips some numbers](protocol.md#catching-up) ([`copy.rs`](../crates/lanlah-store/src/copy.rs)).
 
@@ -97,11 +101,12 @@ Voice is worthless if it's late, and it has to share the network with video and 
 
 - [`steady.rs`](../crates/lanlah-net/src/flow/steady.rs) measures how long packets wait along the way and keeps that at a few milliseconds. It finds out by itself what a connection can carry, notices when that changes, and holds its own next to other traffic that fills the queue.
 - Wi-Fi holds everything up for a moment now and then. After that, all waiting packets arrive at once, late, but not because of a queue. The difference is easy to see: in a queue, the delay grows from packet to packet, while a pause is a silence followed by a jump. `steady.rs` ignores everything that was sent before the end of a pause.
+- On some connections, every packet takes a different time: 30 ms, then 48, then 35. That looks like a queue too, but sending less doesn't make it shorter. [`nature.rs`](../crates/lanlah-net/src/flow/nature.rs) wants to see two things before it calls that normal. Packets already arrived unevenly when there was only voice, and in the last rounds they didn't wait longer when more was sent. Then the slow packets of a round don't count anymore. The fastest one still does, because in a real queue all of them wait. That way a shared screen gets several times as much on these connections, and voice arrives only a few milliseconds later.
 - [`meter.rs`](../crates/lanlah-net/src/flow/meter.rs) passes everything large to the connection at that speed and no faster, with video before files. Anything that has to wait waits on your computer, where voice can overtake it.
 - Several connections over the same uplink, or on the same Wi-Fi, see the same queue, so they share it without having to coordinate.
 - Files get a share that grows until even the fastest packets run into a queue, because that means the queue is there all the time. A video frame only causes one for a moment, and files don't have to make way for that. While someone is sharing a screen, a quarter of the usual queue is enough to slow files down. That way files use most of the free capacity, a shared screen keeps nearly everything it had before, and voice arrives up to ten milliseconds later.
 
-This is tested in [a simulated network](../crates/lanlah-net/src/flow/sim.rs), where the real QUIC code runs over links with a rate, a buffer, delay, loss and pauses. A minute passes in an instant. `cargo test -p lanlah-net flow -- --show-output` prints the results. It's also tested with real clients: [`meeting.py`](../scripts/meeting.py) gives each of them its own network that's as slow as a real home connection, and measures how late voice and video arrive, even while people send each other large files.
+This is tested in [a simulated network](../crates/lanlah-net/src/flow/sim.rs), where the real QUIC code runs over links with a rate, a buffer, delay, loss, pauses and packets that take different times. A minute passes in an instant. `cargo test -p lanlah-net flow -- --show-output` prints the results. It's also tested with real clients: [`meeting.py`](../scripts/meeting.py) gives each of them its own network that's as slow as a real home connection, and measures how late voice and video arrive, even while people send each other large files.
 
 **When even voice is too much.** Some connections can't handle 91 kbit/s. People with one of those get lighter sound, and everyone else still gets good quality ([`conductor.rs`](../crates/lanlah-net/src/flow/conductor.rs)). There are four levels, from full quality down to 12 kbit/s, and the sound of a shared screen is reduced before the voice is. Ten times a second, the conductor checks how long packets wait on the way to each listener and how many get lost. It doesn't matter which side has the weak connection: a queue in front of the listener looks the same as one behind the speaker. The only way to find out whether a better level fits again is to send it. So one listener at a time gets the next better level, after a moment with every packet sent twice. If the queue grows, this stops immediately, and every failure doubles the time until the next attempt, from 15 seconds to eight minutes. If nothing helps, the problem is somewhere else, and everyone gets full quality back.
 
@@ -139,10 +144,17 @@ Every system has its own way of doing this:
 |---|---|---|---|
 | Choosing | A list with previews | The system's own window, since macOS 14 | The dialog of the desktop on Wayland, a list on X11 |
 | Capturing | Desktop Duplication for screens, Windows Graphics Capture for windows | ScreenCaptureKit | PipeWire on Wayland, memory shared with the server on X11 |
-| Encoding games and films | Media Foundation, on the graphics card that has the frames if it can do it | VideoToolbox | The processor |
+| Encoding games and films | Media Foundation, on the graphics card that has the frames if it can do it | VideoToolbox | Vulkan Video, on every graphics card whose driver can do it, otherwise the processor |
+| Decoding HEVC and H.264 | Media Foundation | VideoToolbox | Vulkan Video. Without it, everyone who shares sends AV1 |
 | Sound | WASAPI loopback, limited to certain processes | ScreenCaptureKit | The PulseAudio protocol, which PipeWire supports too |
 
 On Windows and macOS, a frame stays on the graphics card from the screen to the encoder. Some laptops have a second graphics card whose encoder refuses to work, even though a screen is connected to it. In that case the frames move to the other card, already scaled to the size they're shown in. That takes 3 to 5 ms, much less than the processor would need to encode them.
+
+On Linux, frames come through memory, and the processor only changes their colours. Everything after that happens on the graphics card, through Vulkan Video ([`vulkan`](../crates/lanlah-video/src/vulkan/mod.rs)), which is the same for NVIDIA, AMD and Intel. An RTX 2060 needs 6 ms for a frame with 720 lines in HEVC and 9 ms for one with 1080. The same code runs on Windows too, but only in the tests, because more people have such a graphics card there.
+
+Watching works the same way in reverse. Vulkan leaves the reading to the program, so LANlah reads the headers of both formats itself ([`read_hevc.rs`](../crates/lanlah-video/src/vulkan/read_hevc.rs), [`read_avc.rs`](../crates/lanlah-video/src/vulkan/read_avc.rs)), keeps track of which older frames each one builds on, and tells the graphics card. The driver only hears numbers that were checked before. An RTX 2060 needs 2.5 ms for a frame with 1080 lines, including the way back to memory.
+
+Drivers for Linux differ a lot, and one that shows something wrong without an error would be the worst of all. So before LANlah trusts a graphics card, it lets it decode four tiny frames that it knows ([`trial.rs`](../crates/lanlah-video/src/vulkan/trial.rs)). If one of them doesn't look as it should, LANlah says that it can only play AV1, as if there was no such card. What comes out is compared with the decoder of Windows, bit by bit, and with the official test streams of both formats: [download them](https://fate-suite.ffmpeg.org) with their [checksums](https://github.com/FFmpeg/FFmpeg/tree/master/tests/ref/fate) and run `it_understands_the_official_streams`, which says how.
 
 **Two kinds of content.** Text and moving pictures need different things. AV1 on the processor has tools for repeating letters and few colours, and keeps the colour of every single pixel. For a game that would be far too much work, so the graphics card does it, in the newest format that all viewers support: AV1, HEVC or H.264. [`mood.rs`](../crates/lanlah-video/src/mood.rs) detects what's on screen and switches between the two. In the settings, you can choose to always use one of them.
 
@@ -177,7 +189,7 @@ At 33 dB, small text is barely readable, and from 45 dB you can't see a differen
 
 **Good enough is enough.** When little is happening, an encoder spends all the bits it's allowed to on getting closer and closer to the original, far beyond what anyone can see. So there's a limit to how fine it can go. A slowly moving landscape then takes a tenth of the bits, and typing takes a third, with no visible difference. The savings are there for more viewers, for files, and for weak connections. Scenes that need more than there is stay as they are.
 
-**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
+**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows and Linux, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
 
 - The coarser a frame already is, the more every further step saves. That's true for text, films and sandstorms, just to a different degree, which it learns from the results.
 - Anything that was too large is made up for within a quarter of a second.
@@ -223,7 +235,7 @@ When a frame has been missing for longer than it takes to send it again, the vie
 
 Only text that has moved in the meantime starts from scratch, because that's just as small then, and sharper. While nothing at all gets through to a viewer, nothing is encoded for them. So a laptop that goes to sleep while watching doesn't cost the others anything.
 
-Only the processor does this. Graphics cards still use keyframes: on Windows, few of their encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
+The processor does this, and so does the graphics card on Linux, because Vulkan lets LANlah choose which older frame the next one builds on ([`shelf.rs`](../crates/lanlah-video/src/vulkan/shelf.rs)). Elsewhere, graphics cards still use keyframes: on Windows, few of their encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
 
 **Sound** is only recorded while someone is listening to it. For a window, it's the sound of its program. For a screen, it's everything except LANlah, so nobody hears their own voice come back.
 
@@ -257,15 +269,15 @@ This is how much of a 12.5 Mbit/s stream arrives in the simulated network, in ho
 
 | Viewers | Straight to everyone | Passed on |
 |---|---|---|
-| 2 people | 7.2 Mbit/s | 12.5 Mbit/s |
+| 2 people | 6.8 Mbit/s | 11.0 Mbit/s |
 | 4 people | 3.9 Mbit/s | 10.7 Mbit/s |
-| 6 people | 3.1 Mbit/s | 9.9 Mbit/s |
-| 10 people | 1.6 Mbit/s | 11.0 Mbit/s |
-| 20 people | 0.8 Mbit/s | 10.3 Mbit/s |
+| 6 people | 3.5 Mbit/s | 11.2 Mbit/s |
+| 10 people | 2.3 Mbit/s | 11.8 Mbit/s |
+| 20 people | 0.8 Mbit/s | 9.5 Mbit/s |
 
-Half of the frames are then at most 50 to 100 ms late, instead of 30 to 70. `cargo test -p lanlah-net flow::tests::crew -- --show-output` prints this, and what happens with weak, distant and wireless connections, or when someone disappears.
+Half of the frames are then at most 50 to 100 ms late, instead of 30 to 40. `cargo test -p lanlah-net flow::tests::crew -- --show-output` prints this, and what happens with weak, distant and wireless connections, or when someone disappears.
 
-It works with real clients too. In [a test call](../scripts/meeting.py) with six viewers in homes like these, everyone gets 2.0 Mbit/s without help, and 8.4 when they help each other. Voice arrives equally early in both cases, and when one of their computers is switched off in the middle, nobody else's video ever freezes for more than 170 ms.
+It works with real clients too. In [a test call](../scripts/meeting.py) with six viewers in homes like these, everyone gets 2.2 Mbit/s without help, and 10.8 when they help each other. Voice arrives equally early in both cases, and when one of their computers is switched off in the middle, nobody else's video ever freezes for more than 120 ms.
 
 ## Files
 

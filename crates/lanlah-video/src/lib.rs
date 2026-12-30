@@ -17,19 +17,22 @@ mod mood;
 mod pace;
 mod picture;
 mod purse;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod ration;
 mod scenery;
 mod studio;
-#[cfg(any(windows, target_os = "macos", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod units;
 mod viewer;
+// On Windows, it is only there to be tested, because more people have such an adapter there.
+#[cfg(any(target_os = "linux", all(windows, test)))]
+mod vulkan;
 #[cfg(windows)]
 mod windows;
 
 pub use capture::{Choice, Target, can_show, choose, has_dialog};
 pub use catalogue::{Catalogue, Offer, Source};
-pub use codec::{VideoError, known_formats};
+pub use codec::{VideoError, explore_formats, known_formats};
 pub use fidelity::{EncodedBy, Fidelity, Focus};
 pub use format::{Format, Formats};
 pub use making::{Maker, Making, Makings};

@@ -8,6 +8,7 @@
 //! first; the other side follows a moment later in case a firewall only lets its
 //! own calls through.
 
+mod detour;
 mod discovery;
 mod flow;
 mod line;

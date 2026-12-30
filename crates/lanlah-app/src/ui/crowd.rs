@@ -1,9 +1,4 @@
-//! Everybody who is around, standing on the line.
-//!
-//! Whoever comes steps onto it: their letter rises out of the line, and their name comes down
-//! from it. The others move together to make room.
-
-use std::collections::HashMap;
+//! Everybody who is around, standing on the line. How they come and go is up to [`Steps`].
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -12,16 +7,14 @@ use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::Element;
 use super::list::Key;
-use super::motion::{self, GLIDE, Pace, Spring};
 use super::opening::{self, Place, Way};
+use super::steps::Steps;
 use super::switchboard::{Contact, Socket};
 use super::wire::WIDTH;
 use crate::render::Renderer;
 
 /// Room between two rows of people.
 const SPACING: f32 = 28.0;
-/// How long somebody takes to step onto the line.
-const STEP: f32 = 0.45;
 
 /// Tiles of the same size that fill as many rows as they need. The line passes
 /// through every row at the same height.
@@ -65,45 +58,7 @@ struct State {
     rows: Vec<f32>,
     /// How many people stand next to each other.
     columns: usize,
-    /// Where everybody belongs, from the left side.
-    places: HashMap<Key, f32>,
-    /// How far they still are from there.
-    shifts: HashMap<Key, Spring>,
-    /// How far those have come who are stepping onto the line, from 0 to 1.
-    steps: HashMap<Key, Spring>,
-    pace: Pace,
-}
-
-impl State {
-    /// Takes note of who is there now, and where.
-    fn meet(&mut self, keys: &[(Key, bool)], places: Vec<f32>) {
-        let before = std::mem::take(&mut self.places);
-        let is_first = before.is_empty();
-        self.places = keys.iter().map(|(key, _)| *key).zip(places).collect();
-        self.shifts.retain(|key, _| self.places.contains_key(key));
-        self.steps.retain(|key, _| self.places.contains_key(key));
-        for (key, is_new) in keys {
-            match before.get(key) {
-                Some(from) => {
-                    let way = from - self.places[key];
-                    if way.abs() > 0.5 {
-                        let shift = self.shifts.entry(*key);
-                        shift.or_insert(Spring::at(0.0, GLIDE)).displace(way);
-                    }
-                }
-                None if (*is_new || !is_first) && motion::is_allowed() => {
-                    let mut step = Spring::at(0.0, STEP);
-                    step.aim(1.0);
-                    self.steps.insert(*key, step);
-                }
-                None => {}
-            }
-        }
-    }
-
-    fn is_moving(&self) -> bool {
-        !self.shifts.is_empty() || !self.steps.is_empty()
-    }
+    steps: Steps,
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
@@ -166,7 +121,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
             }
             y += height + SPACING;
         }
-        state.meet(&self.keys, places);
+        state.steps.meet(&self.keys, places);
         layout::Node::with_children(Size::new(width, (y - SPACING).max(0.0)), nodes)
     }
 
@@ -214,19 +169,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
             );
         }
         let state = tree.state.downcast_mut::<State>();
-        if let Event::Window(window::Event::RedrawRequested(now)) = event {
-            if state.is_moving() {
-                let seconds = state.pace.tick(*now);
-                for springs in [&mut state.shifts, &mut state.steps] {
-                    springs.retain(|_, spring| {
-                        spring.step(seconds);
-                        spring.is_moving()
-                    });
-                }
-                shell.request_redraw();
-            } else {
-                state.pace.rest();
-            }
+        if let Event::Window(window::Event::RedrawRequested(now)) = event
+            && state.steps.advance(*now)
+        {
+            shell.request_redraw();
         }
         let top = layout.bounds().y + self.stand + WIDTH / 2.0;
         let rows = state.rows.iter().map(|row| top + row).collect();
@@ -266,6 +212,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
+        let steps = &state.steps;
+        let origin = layout.position();
+        steps.draw_gone(renderer, viewport, origin, self.stand);
         let people = self.people.iter().zip(&self.keys);
         let people = people.zip(&tree.children).zip(layout.children());
         for (index, (((person, (key, _)), tree), layout)) in people.enumerate() {
@@ -276,17 +225,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
             };
             // They stand on the line, wherever it is on its way.
             let lift = Vector::new(
-                state.shifts.get(key).map_or(0.0, Spring::value),
+                steps.shift(*key),
                 self.socket.lift(index / state.columns.max(1)),
             );
-            let step = state.steps.get(key).map(Spring::value);
+            let step = steps.step(*key);
             if !opening::is_on() && step.is_none() {
                 let is_there = lift == Vector::ZERO;
                 let place = (!is_there).then_some(Place {
                     shift: lift,
                     clip: *viewport,
                 });
-                opening::draw_at(place, renderer, viewport, draw);
+                steps.remember(renderer, *key, origin, layout.bounds() + lift, |renderer| {
+                    opening::draw_at(place, renderer, viewport, draw);
+                });
                 continue;
             }
             // The letter rises out of the line, and the name comes down from it.

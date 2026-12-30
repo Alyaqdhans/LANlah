@@ -5,6 +5,10 @@
 //! is an order; positions are in the units of the interface:
 //!
 //! ```text
+//! press NAME        press whatever is called that, also by its explanation (also: `right` for its
+//!                   menu, and `over` to only go there). `@Name` is one of our phrases in the
+//!                   language of the window, `NAME #2` the second one of them, and `<NAME` is
+//!                   only looked for in the list of conversations
 //! move X Y          move the pointer
 //! click X Y         press the left button (also: double, menu for the right one)
 //! drag X Y X Y      press, move and release
@@ -25,6 +29,9 @@
 //! shot FILE         save a picture (PPM)
 //! open NAME         complain unless this menu or dialog is open, for instance Votes
 //! weather           pretend that the connections to others are better and worse ones
+//! apart WHAT        pretend that two others cannot reach each other and `ask`, that it is about
+//!                   `several` of them, that they do it through the user (`open`), or that one is
+//!                   reached `through` the other
 //! list FILE         pretend that this is the list of plugins that others have shared
 //! release FILE      pretend that this is what is new in versions that are newer than this one
 //! away PERCENT      pretend that the open conversation has caught up that far
@@ -42,6 +49,7 @@
 //! quit              close the window
 //! ```
 
+use std::any::Any;
 use std::collections::VecDeque;
 use std::io::BufRead;
 use std::path::PathBuf;
@@ -50,7 +58,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use iced::advanced::layout::{Layout, Limits, Node};
-use iced::advanced::widget::{Operation, Tree, Widget, tree};
+use iced::advanced::widget::{Id, Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
 use iced::keyboard::key::{Code, Named, NativeCode, Physical};
 use iced::keyboard::{self, Key, Location, Modifiers};
@@ -60,6 +68,9 @@ use lanlah_engine::{Hardware, Record, Second, Viewer, babble};
 
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
+use crate::ui::i18n::{Lang, Phrase};
+use crate::ui::steer::Sight;
+use crate::ui::switchboard::LIST;
 use crate::ui::{Element, motion};
 
 /// What still has to happen.
@@ -86,6 +97,8 @@ static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
 #[derive(Clone, Debug)]
 enum Step {
     Move(Point),
+    /// Goes to whatever is called something and does this there.
+    Find(Wanted, Vec<Step>),
     Input(Event),
     Wait(Duration),
     /// Something has to be here, or so much time has to pass.
@@ -96,6 +109,141 @@ enum Step {
     Windows,
     End,
     Order(Order),
+}
+
+/// How long something may take to appear before nothing is called like that.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Something in the window.
+#[derive(Clone, Debug)]
+struct Wanted {
+    name: String,
+    /// Which one, if several are called that. The first one is 0.
+    place: usize,
+    /// Whether it is in the list of conversations.
+    is_listed: bool,
+    patience: Duration,
+}
+
+impl Wanted {
+    fn read(text: &str) -> Self {
+        let listed = text.strip_prefix('<');
+        let (text, is_listed) = (listed.unwrap_or(text), listed.is_some());
+        let numbered = text.rsplit_once(" #");
+        let numbered = numbered.and_then(|(name, place)| Some((name, place.parse().ok()?)));
+        let (name, place): (_, usize) = numbered.unwrap_or((text, 1));
+        Self {
+            name: name.to_owned(),
+            place: place.saturating_sub(1),
+            is_listed,
+            patience: PATIENCE,
+        }
+    }
+
+    /// What it is called in the language of the window.
+    fn called(&self) -> String {
+        let Some(name) = self.name.strip_prefix('@') else {
+            return self.name.clone();
+        };
+        let mut all = Phrase::ALL.iter().map(|(phrase, _)| *phrase);
+        let phrase = all.find(|phrase| format!("{phrase:?}") == name);
+        phrase.map_or_else(|| self.name.clone(), |phrase| plain(phrase.get(language())))
+    }
+}
+
+/// A text without the marks that only say in which direction it is written.
+fn plain(text: &str) -> String {
+    let is_mark = |letter| matches!(letter, '\u{200e}'..='\u{200f}' | '\u{2066}'..='\u{2069}');
+    text.chars().filter(|letter| !is_mark(*letter)).collect()
+}
+
+/// The language of the window.
+static LANGUAGE: Mutex<Lang> = Mutex::new(Lang::En);
+
+fn language() -> Lang {
+    *LANGUAGE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn note_language(lang: Lang) {
+    *LANGUAGE.lock().unwrap_or_else(PoisonError::into_inner) = lang;
+}
+
+/// Looks for everything that is called something, in front of everything else.
+struct Search {
+    name: String,
+    /// Where it can be: in everything that can be scrolled here, and in the window.
+    areas: Vec<Rectangle>,
+    found: Vec<Point>,
+}
+
+impl Search {
+    fn new(wanted: &Wanted, mut area: Rectangle) -> Self {
+        if wanted.is_listed {
+            if language().is_rtl() {
+                area.x += area.width - LIST;
+            }
+            area.width = LIST;
+        }
+        Self {
+            name: wanted.called(),
+            areas: vec![area],
+            found: Vec::new(),
+        }
+    }
+
+    /// Lets the pointer go to what was found, and do what it should do `there`. Returns whether
+    /// that is settled, or whether it should look once more in a moment.
+    fn go_on(&self, mut wanted: Wanted, there: Vec<Step>) -> bool {
+        if let Some(place) = self.found.get(wanted.place) {
+            let steps = [Step::Move(*place)].into_iter().chain(there);
+            steps_mut(|queue| steps.rev().for_each(|step| queue.push_front(step)));
+            return true;
+        }
+        if wanted.patience.is_zero() {
+            tracing::error!(name = wanted.name, "nothing is called that");
+            return true;
+        }
+        wanted.patience = wanted.patience.saturating_sub(GLANCE);
+        steps_mut(|queue| queue.push_front(Step::Find(wanted, there)));
+        false
+    }
+}
+
+impl Operation for Search {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+        let middle = bounds.center();
+        let is_seen = self.areas.iter().all(|area| area.contains(middle));
+        if is_seen && plain(text) == self.name {
+            self.found.push(middle);
+        }
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, said: &mut dyn Any) {
+        match Sight::of(said) {
+            Some(Sight::Covered) => self.found.clear(),
+            Some(Sight::Framed) => self.areas.push(bounds),
+            Some(Sight::Free) => drop(self.areas.pop()),
+            None => {}
+        }
+    }
+}
+
+/// Something that only shows what it is called while the pointer rests on it.
+pub(crate) struct Called<'a, Message> {
+    content: Element<'a, Message>,
+    name: String,
+}
+
+impl<'a, Message> Called<'a, Message> {
+    pub(crate) fn new(content: Element<'a, Message>, name: &str) -> Self {
+        // The keys that do the same stand behind it, with a little more room.
+        let name = name.split("  ").next().unwrap_or(name).to_owned();
+        Self { content, name }
+    }
 }
 
 /// Something that others send to the open conversation.
@@ -170,6 +318,8 @@ pub(crate) enum Order {
     /// The menu or dialog that has to be open by now.
     Open(String),
     Weather,
+    /// What to pretend about two people in different networks.
+    Apart(String),
     /// The list of plugins.
     List(PathBuf),
     /// What is new in newer versions.
@@ -355,43 +505,49 @@ fn awaited(name: &str, rest: &str) -> Option<Step> {
     Some(Step::Await(thing, millis(patience)?))
 }
 
-fn parse(line: &str) -> Option<Vec<Step>> {
-    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
-    let numbers: Vec<f32> = rest
-        .split_whitespace()
-        .filter_map(|n| n.parse().ok())
-        .collect();
+/// What the mouse does: `move`, `click`, `double`, `menu`, `drag`, `wheel` with places, and `press`,
+/// `right` and `over` with names.
+fn by_mouse(name: &str, rest: &str) -> Option<Vec<Step>> {
+    let numbers = rest.split_whitespace().filter_map(|n| n.parse().ok());
+    let numbers: Vec<f32> = numbers.collect();
     let point = |at: usize| Some(Point::new(*numbers.get(at)?, *numbers.get(at + 1)?));
     let mouse = |event| Step::Input(Event::Mouse(event));
-    let click = |at, button| {
-        [
-            Step::Move(at),
-            mouse(mouse::Event::ButtonPressed(button)),
-            mouse(mouse::Event::ButtonReleased(button)),
-        ]
-    };
+    let down = |button| mouse(mouse::Event::ButtonPressed(button));
+    let up = |button| mouse(mouse::Event::ButtonReleased(button));
+    let (left, right) = (mouse::Button::Left, mouse::Button::Right);
+    let click = |at, button| vec![Step::Move(at), down(button), up(button)];
+    let find = |there| vec![Step::Find(Wanted::read(rest), there)];
     Some(match name {
-        "" => Vec::new(),
         "move" => vec![Step::Move(point(0)?)],
-        "click" => click(point(0)?, mouse::Button::Left).into(),
-        "double" => vec![click(point(0)?, mouse::Button::Left); 2].concat(),
-        "menu" => click(point(0)?, mouse::Button::Right).into(),
+        "press" => find(vec![down(left), up(left)]),
+        "right" => find(vec![down(right), up(right)]),
+        "over" => find(Vec::new()),
+        "click" => click(point(0)?, left),
+        "double" => vec![click(point(0)?, left); 2].concat(),
+        "menu" => click(point(0)?, right),
         "drag" => vec![
             Step::Move(point(0)?),
-            mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            down(left),
             Step::Move(point(2)?),
-            mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            up(left),
         ],
         "wheel" => {
-            let delta = mouse::ScrollDelta::Lines {
-                x: 0.0,
-                y: *numbers.get(2)?,
-            };
-            vec![
-                Step::Move(point(0)?),
-                mouse(mouse::Event::WheelScrolled { delta }),
-            ]
+            let (x, y) = (0.0, *numbers.get(2)?);
+            let delta = mouse::ScrollDelta::Lines { x, y };
+            let turn = mouse(mouse::Event::WheelScrolled { delta });
+            vec![Step::Move(point(0)?), turn]
         }
+        _ => return None,
+    })
+}
+
+fn parse(line: &str) -> Option<Vec<Step>> {
+    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+    if let Some(steps) = by_mouse(name, rest) {
+        return Some(steps);
+    }
+    Some(match name {
+        "" => Vec::new(),
         "type" => rest
             .chars()
             .map(|c| {
@@ -421,10 +577,11 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "switch" => vec![Step::Switch],
         "windows" => vec![Step::Windows],
         "end" => vec![Step::End],
-        "size" => vec![Step::Order(Order::Resize(Size::new(
-            *numbers.first()?,
-            *numbers.get(1)?,
-        )))],
+        "size" => {
+            let (width, height) = rest.split_once(' ')?;
+            let size = Size::new(width.parse().ok()?, height.parse().ok()?);
+            vec![Step::Order(Order::Resize(size))]
+        }
         // The picture is taken after this frame, which must stay as it is.
         "shot" => {
             vec![
@@ -451,6 +608,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
             vec![Step::Order(Order::Touch(choice))]
         }
         "notice" => vec![Step::Order(Order::Notice(rest.to_owned()))],
+        "apart" => vec![Step::Order(Order::Apart(rest.to_owned()))],
         "quit" => vec![Step::Order(Order::Quit)],
         _ => return None,
     })
@@ -650,6 +808,15 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
                 shell.request_redraw();
                 return;
             }
+            Some(Step::Find(wanted, there)) => {
+                let mut search = Search::new(&wanted, *viewport);
+                content.operate(&mut children[0], layout, renderer, &mut search);
+                if !search.go_on(wanted, there) {
+                    state.waits_until = Some(*now + GLANCE);
+                }
+                shell.request_redraw();
+                return;
+            }
             Some(Step::Move(position)) => {
                 state.pointer = Some(position);
                 Event::Mouse(mouse::Event::CursorMoved { position })
@@ -757,9 +924,125 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
     }
 }
 
+impl<Message> Widget<Message, Theme, Renderer> for Called<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
+        let content = self.content.as_widget_mut();
+        content.layout(tree, renderer, limits)
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.name);
+        let content = self.content.as_widget_mut();
+        content.operate(tree, layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        let content = self.content.as_widget();
+        content.mouse_interaction(tree, layout, cursor, viewport, renderer)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let content = self.content.as_widget();
+        content.draw(tree, renderer, theme, style, layout, cursor, viewport);
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let content = self.content.as_widget_mut();
+        content.overlay(tree, layout, renderer, viewport, translation)
+    }
+}
+
+impl<'a, Message: 'a> From<Called<'a, Message>> for Element<'a, Message> {
+    fn from(called: Called<'a, Message>) -> Self {
+        Self::new(called)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn things_have_names() {
+        let wanted = |text| Wanted::read(text);
+        assert_eq!(
+            (wanted("Maya").called(), wanted("Maya").place),
+            ("Maya".into(), 0)
+        );
+        assert_eq!(
+            (wanted("Maya #2").called(), wanted("Maya #2").place),
+            ("Maya".into(), 1)
+        );
+        // Somebody may be called like that.
+        assert_eq!(wanted("Room #a").called(), "Room #a");
+        assert_eq!(wanted("@Search").called(), "Search");
+        assert_eq!(plain("\u{2068}Maya\u{2069} (You)"), "Maya (You)");
+    }
 
     #[test]
     fn orders_are_understood() {

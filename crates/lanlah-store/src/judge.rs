@@ -164,7 +164,7 @@ pub(crate) fn judge(
 pub(crate) struct Verdicts {
     /// Whether anything is different from before.
     pub(crate) has_changed: bool,
-    /// Messages that came with files and count again.
+    /// Messages that came with files and count again, or are not deleted any more.
     pub(crate) with_files: Vec<OpId>,
 }
 
@@ -283,7 +283,7 @@ pub(crate) fn judge_again(
         }
     }
     for (message, is_changed) in touched {
-        verdicts.has_changed |= apply::redo(db, group, conversation, message, is_changed)?;
+        apply::redo(db, group, conversation, message, is_changed, &mut verdicts)?;
     }
     Ok(verdicts)
 }

@@ -27,13 +27,15 @@ pub struct Traffic {
     pub messages: u64,
     /// Files.
     pub files: u64,
+    /// What is handed on for others. Nobody knows what it is.
+    pub passed: u64,
 }
 
 impl Traffic {
     /// All of them.
     #[must_use]
     pub const fn sum(&self) -> u64 {
-        self.sound + self.pictures + self.messages + self.files
+        self.sound + self.pictures + self.messages + self.files + self.passed
     }
 }
 
@@ -46,6 +48,7 @@ impl Add for Traffic {
             pictures: self.pictures + rhs.pictures,
             messages: self.messages + rhs.messages,
             files: self.files + rhs.files,
+            passed: self.passed + rhs.passed,
         }
     }
 }
@@ -172,6 +175,7 @@ impl Past {
                 pictures: sum.pictures / count,
                 messages: sum.messages / count,
                 files: sum.files / count,
+                passed: sum.passed / count,
             }
         };
         Summary {
@@ -319,6 +323,14 @@ pub(crate) fn messages(bytes: usize) -> Traffic {
 pub(crate) fn files(bytes: usize) -> Traffic {
     Traffic {
         files: bytes as u64,
+        ..Traffic::default()
+    }
+}
+
+/// Something that is handed on for others.
+pub(crate) fn passed(bytes: usize) -> Traffic {
+    Traffic {
+        passed: bytes as u64,
         ..Traffic::default()
     }
 }

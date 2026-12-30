@@ -16,6 +16,10 @@
 //! rival who fills the queue no matter what, and the only way to keep a share is
 //! to do the same for a while.
 //!
+//! On some networks, every packet takes another time, and that does not change either when less is
+//! sent. [`Nature`] finds out how much of it is usual there. Voices should not suffer from that, so
+//! it only applies to the packets that are late: if even the quickest one waits, there is a queue.
+//!
 //! Files get a share of all this. It shrinks as soon as even the quickest packets find
 //! a queue, because then it is there all the time and not only behind a picture.
 //! Next to a show, a very short one is enough for that.
@@ -29,6 +33,7 @@ use quinn_proto::congestion::{Controller, ControllerFactory};
 use tokio::sync::Notify;
 
 use super::UNKNOWN_TRIP;
+use super::nature::Nature;
 use crate::record::Record;
 
 /// Packets that may always be on their way.
@@ -38,7 +43,7 @@ const INITIAL: f64 = 16.0;
 /// The largest window. Nobody can fill more.
 const MOST: f64 = 64.0 * 1024.0 * 1024.0;
 /// How long packets may wait in queues.
-const TARGET: f64 = 0.002;
+pub(super) const TARGET: f64 = 0.002;
 /// A slow network needs longer for every single packet. The time for this many
 /// is added.
 const TARGET_PACKETS: f64 = 1.5;
@@ -63,6 +68,8 @@ const TAKEN: f64 = 0.7;
 const STARVING: u32 = 8;
 /// The largest delay that is put down to how a network works.
 const USUAL_MOST: f64 = 0.03;
+/// Files only make use of this share of it. Nobody waits for them the way they do for a picture.
+const USUAL_PATIENT: f64 = 0.5;
 /// The window is reviewed after a round trip and this many seconds, so that
 /// short pauses of a wireless network do not matter.
 const ROUND: f64 = 0.02;
@@ -344,6 +351,9 @@ struct Steady {
     /// How much longer than the quickest packet the average one takes while next
     /// to nothing is sent. Mobile networks deliver in batches, for example.
     usual: f64,
+    /// What the network does to all packets of a round by itself, and to the quickest one.
+    every: Nature,
+    quickest: Nature,
     /// Average time there and back, in seconds.
     average: f64,
     /// How long packets have waited at least in the last two rounds, in seconds.
@@ -388,6 +398,8 @@ impl Steady {
             round: Round::new(now),
             trouble: None,
             usual: 0.0,
+            every: Nature::default(),
+            quickest: Nature::default(),
             average: 0.0,
             queue: 0.0,
             last: 0.0,
@@ -416,9 +428,19 @@ impl Steady {
     }
 
     /// How long packets may wait in queues, in seconds.
-    fn target(&self) -> f64 {
+    fn wait(&self) -> f64 {
         let packet = self.mtu * (self.lowest() + TARGET) / self.window;
-        (TARGET + TARGET_PACKETS * packet).min(TARGET_MOST) + self.usual
+        (TARGET + TARGET_PACKETS * packet).min(TARGET_MOST)
+    }
+
+    /// The same together with what the network usually adds to that.
+    fn target(&self) -> f64 {
+        self.wait() + self.usual()
+    }
+
+    /// How much longer than in an empty network packets usually take here.
+    fn usual(&self) -> f64 {
+        self.usual.max(self.every.usual())
     }
 
     fn set(&mut self, window: f64) {
@@ -443,11 +465,10 @@ impl Steady {
     /// Decides how large the share of files is from now on. Even the quickest packets have
     /// waited for `queue` seconds.
     fn share_out(&mut self, queue: f64, gently: bool, waiting: Option<Urgency>) {
-        let target = self.target() - self.usual;
         let limit = if gently {
-            TARGET_GENTLE * target
+            TARGET_GENTLE * self.wait()
         } else {
-            target
+            self.wait() + USUAL_PATIENT * self.quickest.usual()
         };
         self.patient = if queue > limit {
             let share = 1.0 - YIELD * (queue - limit) / queue;
@@ -474,12 +495,42 @@ impl Steady {
         is_lasting && (rate < TAKEN * self.best || self.starving > STARVING)
     }
 
+    /// The queue that matters, and how long it may be. Usually that is what packets have waited on
+    /// average. But if even the quickest one has waited for longer than it should, it is that.
+    fn excess(&self, queue: f64, least: f64) -> (f64, f64) {
+        let target = self.target();
+        if self.every.usual() > self.usual {
+            let standing = self.wait() + self.usual.max(self.quickest.usual());
+            if least - standing > queue - target {
+                return (least, standing);
+            }
+        }
+        (queue, target)
+    }
+
+    /// Finds out what the network does by itself, after a round in which something large was sent.
+    fn learn(&mut self, queue: f64, least: f64, waiting: Option<Urgency>) {
+        self.every.forget();
+        self.quickest.forget();
+        // Something had to wait, so all of the window was used, or all of what files have of it.
+        let share = match waiting {
+            Some(Urgency::Urgent) => 1.0,
+            Some(Urgency::Patient) => self.patient,
+            None => return,
+        };
+        let on_its_way = share * self.window;
+        let most = USUAL_MOST.min(self.lowest());
+        self.every.work(on_its_way, queue, most);
+        self.quickest.work(on_its_way, least, most);
+    }
+
     /// Decides how much may be on its way from now on.
     fn review(&mut self, now: Instant) {
         let round = std::mem::replace(&mut self.round, Round::new(now));
         let trip = round.trips.as_secs_f64() / f64::from(round.packets.max(1));
         let shortest = round.shortest.as_secs_f64().min(trip);
         let queue = (shortest + UNEVEN * (trip - shortest) - self.lowest()).max(0.0);
+        let least = (shortest - self.lowest()).max(0.0);
         let rate = round.delivered as f64 / (now - round.since).as_secs_f64();
         let (spent, waiting, peak, gently) = self.gauge.with(|figures| {
             figures.queue = Duration::from_secs_f64(queue);
@@ -506,6 +557,8 @@ impl Steady {
             self.growth = GROWTH_MOST;
             let usual = UNEVEN * (self.average - self.lowest()) - TARGET;
             self.usual = usual.clamp(0.0, USUAL_MOST);
+            self.every.rest(queue, gently);
+            self.quickest.rest(least, gently);
             self.patient = self.patient.min(PATIENT_AGAIN);
             self.set(self.window.max(INITIAL * self.mtu));
             return;
@@ -513,6 +566,7 @@ impl Steady {
         if queue < 0.7 * self.usual {
             self.usual += 0.05 * (queue - self.usual);
         }
+        self.learn(queue, least, waiting);
         let loss = self.lost / self.total.max(40.0 * self.mtu);
         self.lost *= 0.8;
         self.total *= 0.8;
@@ -535,8 +589,8 @@ impl Steady {
         } else {
             self.window
         };
-        let target = self.target();
-        self.share_out((shortest - self.lowest()).max(0.0), gently, waiting);
+        let (queue, target) = self.excess(queue, least);
+        self.share_out(least, gently, waiting);
         if loss > SCARCITY {
             self.growth = GROWTH;
             self.trouble = None;
@@ -608,7 +662,7 @@ impl Steady {
             .braked
             .is_some_and(|time| now.saturating_duration_since(time) < 2 * latest);
         let has_rival = self.rival.is_some_and(|until| now < until);
-        if trip - self.lowest() - self.usual > ALARMING && !is_done && !has_rival {
+        if trip - self.lowest() - self.usual() > ALARMING && !is_done && !has_rival {
             let time = (now - self.round.since).as_secs_f64();
             let rate = self.round.delivered as f64 / time.max(ROUND);
             let window = self.window;
@@ -635,6 +689,8 @@ impl Steady {
             self.rival = Some(now + RIVALRY);
         }
         self.foreign = Some(now);
+        self.every.begin_anew();
+        self.quickest.begin_anew();
         self.trouble = None;
         self.lowest = Lowest::new(now);
         self.lowest.see(now, shortest);

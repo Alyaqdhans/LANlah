@@ -333,6 +333,7 @@ impl Ration {
     }
 
     /// Nobody gets the picture that was taken at this time, nor any before it.
+    #[cfg(any(windows, test))]
     pub(crate) fn lose(&mut self, time: u64) {
         self.settle(time);
     }

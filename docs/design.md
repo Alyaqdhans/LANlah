@@ -15,7 +15,7 @@ The line isn't decoration. It shows you how the connection is doing:
 | Dots wait at the loose end | Messages that will be delivered once someone is back |
 | A dot runs along it | A message is on its way |
 | It ends below the page and continues in grey | This much of what you missed has arrived |
-| A letter stands on a piece of it | This person is online. Half a piece: away. A gap: do not disturb. None: offline |
+| A letter stands on a piece of it | This person is online, and the piece is green. Half a piece in amber: away. One with a gap in red: do not disturb. None: offline |
 | It curls under a menu or dialog | This belongs to what you pressed there |
 | It swells into a solid block | You can take the next step now |
 | It runs below a word | This option is selected |
@@ -31,6 +31,8 @@ People are shown as the first letter of their name. There are no frames, circles
 
 Size shows how much attention something needs: the open conversation is the largest row, unread ones come next, and everything else is a single line. The largest row doubles as the title, so no name appears twice.
 
+The list has two parts, **Groups** and **People**, because a room full of people and a single friend are different things. A small word stands above each of them, and pressing it folds the part up.
+
 ## Calls
 
 A line that connects people who are talking is a string. So it swings, and it sounds like a string too: joining, leaving and ringing are plucked notes. The swinging is drawn the way the eye sees it, as two waves with a haze between them, because a real string is too fast to follow. It passes behind the letters, which stay where they are.
@@ -38,6 +40,8 @@ A line that connects people who are talking is a string. So it swings, and it so
 People in a call stand next to each other above the page. The list shows the same thing in small, so you can always see who is talking where.
 
 ## Shared screens
+
+Before anyone watches it, a shared screen is a word below the name of the person who shares it, and a block at the end of the line: **Watch**. That's the next step for most people, so it looks like one.
 
 A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 
@@ -49,7 +53,7 @@ Choosing what to share looks the same in small: everything you can share hangs f
 
 ## Files and pictures
 
-Whatever you have stands on a line, just like people who are online. A file that's on its way has a grey line, and the copper reaches as far as the part that has arrived. A file you don't have has no line. There's no box around a file and no button on it, because its name is large enough to press.
+Whatever you have stands on a line, just like people who are online. A file that's on its way has a grey line, and the copper reaches as far as the part that has arrived. A file you don't have stands on a grey line that ends with the word **Download**, because nobody should have to guess that a name can be pressed. There's no box around a file. Whatever you can do with it is at the end of its line.
 
 A picture has its final size from the start, and its colours are already there, so nothing jumps when it arrives. It has no frame and no rounded corners.
 
@@ -97,7 +101,9 @@ The tray icon is the L of the line with a person standing on it, drawn for every
 
 ## Two colours
 
-Text and the line. Every other shade is mixed from these and the background. In the light theme, dark text is on a light sheet, and in the dark theme it's the other way round. Red and green only appear where something failed or worked. The colours people send are their own: emoji stay colourful in messages.
+Text and the line. Every other shade is mixed from these and the background. In the light theme, dark text is on a light sheet, and in the dark theme it's the other way round. Red and green only appear where something failed or worked, and below a letter, where they say whether someone is there. The colours people send are their own: emoji stay colourful in messages.
+
+The background has a trace of green, like old copper. There are four others, down to pure black, which lets the pixels of an OLED screen rest. By day, black is white. Menus and dialogs have a shade of their own, so you can always tell them from what they lie on.
 
 [`theme.rs`](../crates/lanlah-app/src/ui/theme.rs) is the only place with colour values, and a test checks that everything is readable in all combinations of background, line and theme.
 
@@ -115,21 +121,24 @@ Arabic is one weight heavier than the Latin text next to it, otherwise its dots 
 
 ## Movement
 
-Everything that moves is a spring that can be interrupted at any time and keeps its speed. The numbers are in [`motion.rs`](../crates/lanlah-app/src/ui/motion.rs).
+Everything that moves is a spring that can be interrupted at any time and keeps its speed. The numbers are in [`motion.rs`](../crates/lanlah-app/src/ui/motion.rs). Nothing is there or gone all of a sudden: rows know their names, so [`pile.rs`](../crates/lanlah-app/src/ui/pile.rs) and [`list.rs`](../crates/lanlah-app/src/ui/list.rs) unfold those that are new and fold up those that are gone, and the application only has to say what there is.
 
 | What moves | What it tells you |
 |---|---|
 | When LANlah starts, one line draws the window, and everything comes out of it | what everything hangs on, and that it starts with you |
 | The first page sinks into its line once it has a name, and the line runs off | that you're on the line now |
 | The line glides to the new row | who you're talking to now |
-| Someone who joins steps onto the line, and the others make room | who's there now |
+| Someone who joins steps onto the line, whoever leaves steps down, and the others make room | who's there now |
 | Colours fade into the new ones, and a moment later the new colour climbs up the line | that it's still the same window |
 | Rows glide to their new places | where something went |
+| What a switch brings along unfolds below it, and folds up again | what belongs to that switch |
+| A page or a chat comes from where its name stands in the list | which way you've gone |
 | A menu or dialog is unrolled by the line, like a blind, and rolled up again | what it belongs to, and where it has gone |
-| A short note comes out of a line of its own and goes back into it. Others make room | that something has happened, and that it's over |
+| A short note comes down from the line and goes back up behind it | that something has happened, and that it's over |
 | The text field grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
 | The button for the newest message comes down from the end of the line | that there's more further down |
 | The send button swells out of the line and sinks back | whether there's something to send |
+| A dot comes out of the line where the button was, waits a moment, and runs off to the others | that your message is on its way |
 | The conversation moves up | something new has arrived below |
 | Scrolling pushes the list, and its end gives a little | whether there's more |
 | The line swings like a string, as far as someone is loud | who's talking |
@@ -143,7 +152,9 @@ The window is only drawn like that when LANlah starts. It takes a second and a h
 
 What never moves: anything when a screen opens later on, text while you're reading it, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves. Things that swing by themselves for hours are drawn less often than things that follow your finger, and very rarely while another window is in front.
 
-**Nothing appears or disappears out of nowhere,** and nothing covers something you're reading. For the application, anything that closes is gone immediately, so nobody waits for it. Only its last picture stays for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
+**Nothing appears or disappears out of nowhere,** and nothing covers something you're reading. The strip below the line is there for everything that wants to be noticed for a moment: who's typing, how many hands are raised, that something was saved. Menus and dialogs end on the line, so they never cover it. For the application, anything that closes is gone immediately, so nobody waits for it. Only its last picture stays for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
+
+**Where a list goes on, it fades.** Half a row at the edge looks like a mistake, and a row that ends there looks like the last one.
 
 ## Rules for new screens
 

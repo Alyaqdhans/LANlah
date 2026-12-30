@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::file::{AttachmentId, Held};
 use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
+use crate::nameplate::Nameplate;
 use crate::op::{MAX_NAME, SignedOp, Timestamp};
 use crate::order::Rights;
 use crate::show::Codecs;
@@ -317,6 +318,27 @@ pub struct Way {
     pub age: u16,
 }
 
+/// What is said about a way to somebody whom one cannot connect to, because they are in another
+/// network. It leads through somebody who is connected to both and hands everything on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bridge {
+    /// The sender is connected to that person as well, and has not introduced the two to each
+    /// other with `Contacts`. Only the one with the lower identity hears that, and chooses if there
+    /// are several who could help.
+    Possible {
+        /// Whether their user has agreed to hand everything on. Otherwise, they are asked.
+        is_agreed: bool,
+    },
+    /// The sender cannot connect to that person, so the receiver should hand everything on.
+    Wanted,
+    /// The receiver does not have to do that, or not any more.
+    Unwanted,
+    /// The sender hands everything on from now on. Both hear that.
+    Open,
+    /// The sender does not, or not any more.
+    Closed,
+}
+
 /// A control message. New variants are only ever added at the end; peers skip
 /// variants they do not know.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -478,6 +500,14 @@ pub enum Control {
     },
     /// Something about the list of plugins that people share. Since 0.8.0.
     Catalogue(Catalogue),
+    /// The people in all groups that both sides are in, and when each of them has written the name
+    /// that the sender knows. That is zero if the sender knows none. Whoever has a newer one
+    /// answers with `Names`. Since 1.0.0.
+    Known(Vec<(PeerId, Timestamp)>),
+    /// What some of these people call themselves. Since 1.0.0.
+    Names(Vec<Nameplate>),
+    /// Something about a way to this person that leads through one of both sides. Since 1.0.0.
+    Bridge(PeerId, Bridge),
 }
 
 /// The largest list of plugins that anybody passes on, packed.

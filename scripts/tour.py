@@ -49,15 +49,18 @@ LIST = OWN.with_name("plugins.json")
 NEWER = OWN.with_name("newer.md")
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
-                "group": "Weekend", "search": "friday", "emoji": "cat"},
+                "group": "Weekend", "club": "Book club", "search": "friday", "emoji": "cat"},
     "arabic": {"name": "ريان", "message": "أراكم يوم **الجمعة**، سأحضر الـ cables",
-               "group": "ألعاب نهاية الأسبوع", "search": "friday", "emoji": "cat"},
+               "group": "ألعاب نهاية الأسبوع", "club": "نادي القراءة",
+               "search": "friday", "emoji": "cat"},
 }
 
 
 class Walk:
-    """A list of orders for the application. Everything is described for left to
-    right and mirrored for Arabic. Negative numbers count from the far edge."""
+    """A list of orders for the application. Things are pressed by what they are called: `@Name`
+    is a phrase of ours, whatever it is in the language of the window. Where that is not possible,
+    a place is described for left to right and mirrored for Arabic. Negative numbers count from
+    the far edge."""
 
     def __init__(self, is_mirrored, size):
         self.orders = []
@@ -75,6 +78,16 @@ class Walk:
 
     def wait(self, milliseconds=450):
         self.say(f"wait {milliseconds}")
+
+    def press(self, *names):
+        """One after the other."""
+        for name in names:
+            self.say(f"press {name}")
+            self.wait()
+
+    def open(self, name):
+        """Somebody or something in the list of conversations."""
+        self.press(f"<{name}")
 
     def click(self, x, y):
         self.say(f"click {self.place(x, y)}")
@@ -130,45 +143,45 @@ def tour(walk, texts, packed):
     walk.wait(700)
     walk.picture("home")
 
-    walk.click(140, 110)
+    walk.open("Friday gaming")
     walk.picture("new-messages")
     # One of the first messages was corrected.
     walk.menu(480, 365)
     walk.picture("message-menu", of="Message")
-    walk.click(560, 554)
+    walk.press("@EarlierVersions")
     walk.picture("versions", of="Versions")
     walk.key("Escape")
     walk.menu(480, 365)
-    walk.click(560, 590)
+    walk.press("@Details")
     walk.picture("origin", of="Origin")
     walk.key("Escape")
     walk.scroll(700, 300, -80)
     walk.wait()
     walk.hover(700, 300)
     walk.picture("group")
-    walk.click(140, 118)
+    walk.open("Friday gaming")
     walk.hover(-200, -20)
     walk.picture("details")
-    walk.click(140, 257)
+    walk.press("@RightsTitle")
     walk.wait()
     walk.picture("rights")
     walk.key("Escape")
     walk.wait()
-    walk.click(140, 295)
+    walk.press("@PinnedMessages")
     walk.picture("pinned", of="Pinned")
     walk.key("Escape")
     # What holds the group together, and how long it keeps messages.
-    walk.scroll(140, 400, -3)
-    walk.click(140, 404)
+    walk.scroll(140, 400, -4)
+    walk.press("@Chain")
     # The thread is woven while somebody looks at it.
     walk.wait(900)
     walk.picture("chain", of="Chain")
     walk.key("Escape")
-    walk.click(140, 442)
+    walk.press("@KeepMessages")
     walk.picture("keep", of="Keep")
     walk.key("Escape")
     # The others are waiting for this vote.
-    walk.click(430, 511)
+    walk.press("@Agree")
     walk.wait(700)
     walk.picture("agreed")
     # Who has voted when. The words before that are narrower in Arabic.
@@ -176,20 +189,20 @@ def tour(walk, texts, packed):
     walk.wait()
     walk.picture("voters", of="Votes")
     walk.click(638 if walk.is_mirrored else 675, 411)
-    walk.click(140, 442)
-    walk.click(200, 386)
+    walk.press("@KeepMessages")
+    walk.press("@ProposeRule")
     walk.wait()
     walk.click(300, 441)
     walk.picture("propose", of="Propose")
     walk.key("Escape")
-    walk.click(140, 118)
+    walk.open("Friday gaming")
     walk.say("away 28")
     walk.wait(900)
     walk.picture("catching-up")
     walk.say("away 100")
     walk.wait()
 
-    walk.click(-120, -63)
+    walk.press("@Emoji")
     walk.picture("emoji", of="Emoji")
     walk.type(texts["emoji"])
     walk.picture("emoji-search", of="Emoji")
@@ -199,9 +212,9 @@ def tour(walk, texts, packed):
     walk.type("🎮 👍🏽 🇴🇲")
     walk.picture("writing")
     # Controls unfold above the text, and it can have all the room there is.
-    walk.click(-216, -63)
+    walk.press("@Formatting")
     walk.picture("controls")
-    walk.click(736, -132)
+    walk.press("@Table")
     walk.picture("table-size", of="Table")
     walk.key("Enter")
     walk.key("ctrl+shift+e")
@@ -209,23 +222,21 @@ def tour(walk, texts, packed):
     walk.picture("writing-large")
     walk.key("Escape")
     walk.wait(700)
-    walk.click(-216, -63)
+    walk.press("@Formatting")
     walk.key("ctrl+a")
     walk.key("Backspace")
 
-    walk.click(278, 37)
+    walk.press("@Add")
     walk.picture("new", of="New")
-    walk.click(370, 88)
+    walk.press("@NewGroup")
     walk.type(texts["group"])
-    walk.click(500, 350)
-    walk.click(500, 408)
+    walk.press("Maya", "Salim Al Harthy")
     walk.picture("new-group", of="NewGroup")
     walk.key("Escape")
-    walk.click(278, 37)
-    walk.click(370, 126)
+    walk.press("@Add", "@AddByAddress")
     walk.picture("add-by-address", of="AddAddress")
     walk.key("Escape")
-    walk.click(120, -42)
+    walk.press(texts["name"])
     walk.picture("availability", of="Availability")
     walk.key("Escape")
     walk.key("ctrl+k")
@@ -234,15 +245,39 @@ def tour(walk, texts, packed):
     walk.picture("search")
     walk.key("Escape")
 
-    walk.click(278, -42)
+    # Two of them cannot reach each other, but the user could connect them.
+    walk.say("apart ask")
+    walk.wait(700)
+    walk.picture("others-apart")
+    # If it is about more of them, it is still one question, and the answer can be the last one.
+    walk.say("apart several")
+    walk.wait(700)
+    walk.press("@BridgeSettle")
+    walk.wait()
+    walk.picture("nobody-asks-again")
+    walk.press("@BridgeSettle")
+    walk.say("apart open")
+    walk.wait()
+    walk.picture("others-connected")
+    walk.press("@BridgeStop")
+    walk.say("apart none")
+    walk.wait(700)
+    walk.press("@HomeAgain")
+    walk.wait()
+    walk.open("Friday gaming")
+
+    walk.press("@Settings")
     walk.picture("settings-you")
-    pages = ["look", "chat", "notifications", "files", "voice", "showing", "keys", "graphics",
-             "network", "storage", "desktop", "plugins", "about"]
-    for index, page in enumerate(pages):
+    pages = {"look": "Appearance", "chat": "Chat", "notifications": "Notices", "files": "Files",
+             "voice": "Voice", "showing": "Show", "keys": "Keys", "graphics": "Graphics",
+             "network": "Network", "storage": "Storage", "desktop": "Desktop",
+             "plugins": "Plugins", "about": "About"}
+    for page, name in pages.items():
         if page == "desktop":
             # There are more than fit into a small window.
             walk.scroll(100, 400, -80)
-        walk.click(100, 177 + 46 * index if index < 10 else -30 - 46 * (len(pages) - 1 - index))
+        # The same word as for what is sent.
+        walk.press("@TrafficFiles" if page == "files" else f"@Page{name}")
         # Looking for graphics adapters takes a while.
         walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
@@ -250,7 +285,7 @@ def tour(walk, texts, packed):
             # Nobody says yes to that here.
             walk.scroll(700, 400, -80)
             walk.wait(700)
-            walk.click(-45, -203)
+            walk.press("@Delete #2")
             walk.wait()
             walk.picture("leaving-for-good", of="Confirm")
             walk.key("Escape")
@@ -268,26 +303,24 @@ def tour(walk, texts, packed):
     if "dice" in packed:
         roll(walk)
 
-    walk.click(140, 197)
+    walk.open("عمر البلوشي")
     walk.type(texts["message"])
     walk.key("Enter")
     walk.wait(1800)
     walk.picture("direct")
-    walk.menu(-80, -120)
-    walk.key("Escape")
 
     # Whoever gets a telephone calls, and in a group they gather in its voice.
     walk.type("📞")
     walk.key("Enter")
     walk.wait(1300)
     walk.picture("called")
-    walk.click(-78, 52)
+    walk.press("@AnswerCall")
     walk.wait(2200)
     walk.picture("talking")
-    walk.click(278, -100)
+    walk.press("@HangUp")
     walk.wait(900)
     walk.picture("hung-up")
-    walk.click(140, 184)
+    walk.open("Friday gaming")
     # Two of the others answer with everything Markdown can do.
     walk.type("📝")
     walk.key("Enter")
@@ -301,14 +334,13 @@ def tour(walk, texts, packed):
     walk.key("Enter")
     walk.wait(2000)
     walk.picture("voice")
-    walk.click(-67, 52)
+    walk.press("@JoinVoice")
     walk.wait(2500)
     # Others hear the noise around the user, and then nothing at all.
-    walk.click(192, -100)
+    walk.press("@NoiseIsRemoved")
     walk.wait(700)
     walk.picture("noise-kept")
-    walk.click(192, -100)
-    walk.click(222, -100)
+    walk.press("@NoiseIsKept", "@SoundIsOn")
     walk.wait(700)
     walk.picture("voice-muted")
     walk.click(368, 52)
@@ -318,11 +350,11 @@ def tour(walk, texts, packed):
     # How the connections are doing. Here all of them are perfect, so better pretend.
     walk.say("weather")
     walk.wait()
-    walk.click(90, -88)
+    walk.press("@SeeConnections")
     walk.say("weather")
     walk.wait(700)
     walk.picture("connections", of="Connections")
-    walk.click(200, -313)
+    walk.press("Salim Al Harthy")
     walk.say("weather")
     walk.wait(700)
     walk.picture("connection", of="Connection")
@@ -334,7 +366,7 @@ def tour(walk, texts, packed):
     walk.say("shows 2 60000")
     walk.wait(900)
     walk.picture("shows")
-    walk.click(372, 122)
+    walk.click(-90, 52)
     walk.say("watched 1 60000")
     walk.wait(1200)
     walk.picture("watching")
@@ -343,7 +375,7 @@ def tour(walk, texts, packed):
     walk.picture("watching-tools")
     # It can have a window of its own, and comes back when that is closed.
     walk.say("windows")
-    walk.click(742, 382)
+    walk.press("@DetachShow")
     walk.wait(2000)
     walk.say("switch")
     walk.wait()
@@ -356,7 +388,7 @@ def tour(walk, texts, packed):
     walk.click(372, 122)
     walk.wait(1500)
     walk.say("end")
-    walk.click(252, -102)
+    walk.press("@ShowIsOff")
     walk.wait(1500)
     walk.picture("what-to-show", of="Show")
     walk.click(370, 190)
@@ -364,15 +396,14 @@ def tour(walk, texts, packed):
     walk.picture("showing")
     # By now, those who watch hand it to each other.
     walk.wait(3000)
-    walk.click(880, 108)
+    walk.press("@ShowDetails")
     walk.wait(1500)
     walk.picture("handed-on", of="Show")
     walk.key("Escape")
     walk.wait()
-    walk.click(252, -102)
+    walk.press("@ShowIsOn")
     walk.wait(700)
-    walk.click(278, -42)
-    walk.click(100, 177 + 46 * 4)
+    walk.press("@Settings", "@PageVoice")
     walk.wait(700)
     walk.scroll(700, 400, -80)
     walk.picture("numbers")
@@ -380,19 +411,20 @@ def tour(walk, texts, packed):
 
     student(walk)
     teacher(walk, texts)
+    slow(walk, texts)
 
     walk.size(500, walk.height)
     walk.picture("small-window")
-    walk.click(200, 40)
+    walk.open(texts["group"])
     walk.picture("small-window-details")
-    walk.click(34, 40)
+    walk.press("@Back")
     walk.picture("small-window-list")
     walk.say("quit")
 
 
 def changes(walk):
     """What is new in every version, and in one that is newer than this."""
-    walk.click(854, 311)
+    walk.press("@WhatsNew")
     walk.wait()
     walk.picture("changes", of="Changes")
     walk.scroll(500, 300, -12)
@@ -402,7 +434,7 @@ def changes(walk):
     walk.say(f"release {NEWER.as_posix()}")
     walk.wait()
     walk.picture("newer-version")
-    walk.click(868, 311)
+    walk.press("@WhatsNew")
     walk.wait()
     walk.picture("newer-changes", of="Changes")
     walk.key("Escape")
@@ -411,7 +443,7 @@ def changes(walk):
 
 def plugins(walk, packed):
     """What others have made for LANlah, and what comes of adding it."""
-    walk.click(455, 104)
+    walk.press("@FindPlugins")
     walk.picture("plugins-question")
     walk.say(f"list {LIST.as_posix()}")
     walk.wait(700)
@@ -419,14 +451,14 @@ def plugins(walk, packed):
     walk.click(500, 345)
     walk.wait()
     walk.picture("plugin-offered")
-    walk.click(370, 104)
+    walk.press("@PluginsYours")
     for name, path in packed.items():
         # The question appears where the pointer is.
         walk.hover(100, 560)
         walk.say(f"drop {path.as_posix()}")
         walk.wait(900)
         walk.picture(f"adding-{name}", of="AddPlugin")
-        walk.click(501, 535)
+        walk.press("@Add")
         walk.wait(1300)
         walk.picture(f"added-{name}")
 
@@ -454,36 +486,31 @@ def student(walk):
     walk.type("🎓")
     walk.key("Enter")
     walk.wait(3500)
-    walk.click(140, 110)
+    walk.open("Physics")
     walk.wait(900)
     walk.picture("class")
-    walk.click(-67, 52)
+    walk.press("@JoinAndWatch")
     walk.wait(900)
-    walk.click(223, -104)
+    walk.press("@HandToWrite")
     walk.wait()
     walk.picture("raise-a-hand", of="Wish")
-    walk.click(330, -188)
+    walk.press("@HandToSpeak")
     walk.wait(700)
     walk.picture("hand-raised")
     # The teacher sees it, and says yes.
     walk.wait(2000)
     walk.picture("may-speak")
-    walk.click(278, -100)
+    walk.press("@LeaveVoice")
     walk.wait(700)
 
 
 def teacher(walk, texts):
     """A class of one's own."""
-    walk.click(278, 37)
-    walk.click(370, 88)
+    walk.press("@Add", "@NewGroup")
     walk.type(texts["group"])
-    # The words are narrower in Arabic.
-    walk.click(530 if walk.is_mirrored else 561, 244)
-    walk.click(600, 350)
-    walk.click(600, 408)
-    walk.click(600, 524)
+    walk.press("@AsClass", "Maya", "Salim Al Harthy", "نورة")
     walk.picture("new-class", of="NewGroup")
-    walk.click(763, 604)
+    walk.press("@Create")
     walk.wait(1200)
     walk.type("🌍")
     walk.key("Enter")
@@ -492,34 +519,61 @@ def teacher(walk, texts):
     walk.wait()
     walk.picture("raised-hands", of="Hands")
     walk.key("Escape")
-    walk.click(140, 118)
+    walk.open(texts["group"])
     walk.wait()
-    walk.click(100, 421)
+    walk.open("Maya")
     walk.wait()
     walk.picture("student", of="Person")
-    walk.click(100, 470)
+    walk.press("@Role")
     walk.wait()
     walk.picture("roles", of="Role")
     walk.key("Escape")
-    walk.click(140, 257)
+    walk.press("@RightsTitle")
     walk.wait()
-    walk.click(450, 380)
+    walk.press("@RightPin")
     walk.wait()
     walk.picture("rights-changed")
-    walk.click(700, 604)
+    walk.press("@Save")
     walk.wait(900)
     walk.scroll(450, 400, -80)
     walk.wait()
     walk.picture("limits")
     walk.key("Escape")
     walk.wait()
-    walk.click(140, 118)
+    walk.open(texts["group"])
+    walk.wait()
+
+
+def slow(walk, texts):
+    """Groups in which everybody waits between two messages."""
+    walk.press("@Add", "@NewGroup")
+    walk.type(texts["club"])
+    walk.press("Maya", "Salim Al Harthy", "@Create")
+    walk.wait(1200)
+    walk.open(texts["club"])
+    walk.wait()
+    walk.press("@SlowMode")
+    walk.picture("slow-mode", of="Slow")
+    walk.key("Escape")
+    # The details make room for the list again.
+    walk.open(texts["club"])
+    walk.wait()
+    # Whoever looks after the other group slows it down as soon as somebody asks for that.
+    walk.open("Friday gaming")
+    walk.type("⏳")
+    walk.key("Enter")
+    walk.wait(1500)
+    walk.type(texts["message"])
+    walk.key("Enter")
+    walk.wait(700)
+    walk.picture("slowed-down")
+    walk.open(texts["group"])
     walk.wait()
 
 
 def files(walk):
     """Everything about sending something."""
-    walk.click(-168, -63)
+    walk.press("@Attach")
     walk.picture("attach", of="Attach")
     walk.key("Escape")
     # The others send a few files, a folder and a film.
@@ -531,16 +585,16 @@ def files(walk):
     walk.hover(-5, 200)
     walk.picture("files")
     # The film is only fetched if somebody wants it.
-    walk.click(420, -118)
+    walk.press("@Download")
     walk.wait(1200)
     walk.hover(-5, 200)
     walk.picture("downloading")
     # Who has which parts of it.
-    walk.click(660, -180)
+    walk.press("28.6 MB")
     walk.wait(1200)
     walk.hover(-5, 200)
     walk.picture("file-details")
-    walk.click(662, 81)
+    walk.press("28.6 MB")
     walk.wait()
     walk.say(f"hold {OWN.as_posix()}")
     walk.wait()
@@ -576,30 +630,29 @@ def inside(walk):
     walk.key("Enter")
     walk.say("file 60000 summer festival")
     walk.wait(1500)
-    walk.click(527, -118)
+    walk.press("@LookInside")
     walk.wait(900)
     walk.hover(-5, 200)
     walk.picture("inside")
     # A folder in another one, and a single file.
-    walk.click(480, 306)
-    walk.click(950, 340)
-    walk.click(500, 476)
+    walk.press("Photos")
+    walk.press("@PickFolder #3", "قائمة الضيوف.xlsx")
     walk.hover(-5, 200)
     walk.picture("picked")
     walk.type("fire")
     walk.wait()
     walk.picture("found-inside")
-    walk.click(930, -36)
+    walk.press("@Download")
     walk.say("here 60000 summer festival")
     walk.wait(900)
     walk.hover(-5, 200)
     walk.picture("some-of-it")
     # What is here can be opened, and there is more to choose.
-    walk.click(450, -118)
+    walk.press("@PickMore")
     walk.wait(900)
-    walk.click(480, 306)
-    walk.click(500, 340)
-    walk.menu(560, 374)
+    walk.press("Photos", "Friday")
+    walk.say("right IMG_0008.jpg")
+    walk.wait()
     walk.picture("file-inside", of="Inside")
     walk.key("Escape")
     walk.key("Escape")
@@ -705,7 +758,7 @@ def go(walk, options, language, theme, has_name=True, leaves_after=None, upload=
         company.terminate()
         company.wait()
     shutil.rmtree(folder, ignore_errors=True)
-    if missed := re.findall(r"that is not open.*", log):
+    if missed := re.findall(r"(?:that is not open|nothing is called that|it has not come).*", log):
         sys.exit("a click missed: " + "\n".join(missed))
     return log, application, took
 

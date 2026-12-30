@@ -7,11 +7,12 @@ use iced::{Bottom, Center, Color, Fill, Padding, Top};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::order::{GroupKind, Right, Rights, Until};
-use lanlah_engine::{Content, Exception, Kind, Progress, Reason, Refusal};
+use lanlah_engine::{Content, Exception, Kind, Progress, Reason};
 use lanlah_plugins::{Resident, manifest};
 
 use super::{
-    INDENT, conversation_letter, details, field, file, origin, post, show, sidebar, text, voice,
+    INDENT, conversation_letter, details, field, file, is_tight, news_below, origin, post, show,
+    sidebar, text, voice,
 };
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, plugins, rights};
@@ -20,16 +21,18 @@ use crate::ui::controls::{Side, icon_button, tip, word};
 use crate::ui::desk::Desk;
 use crate::ui::field::{Choosing, Enter, Frame};
 use crate::ui::floating::Place;
+use crate::ui::fold::{Fold, named};
 use crate::ui::format::Format;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::note::Note;
-use crate::ui::orders;
-use crate::ui::switchboard::{EDGE, FOOT, Socket};
-use crate::ui::theme::{DISPLAY, MEDIUM, size};
+use crate::ui::pile::Pile;
+use crate::ui::switchboard::{BUTTON, EDGE, FOOT, Socket};
+use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::turn::Turn;
 use crate::ui::wire::{THIN, WIDTH};
 use crate::ui::{Element, Ui, filled, gap, icons};
 
@@ -40,15 +43,13 @@ const RESULT: Key = Key::MAX - 2;
 /// Lines the field grows to before it scrolls.
 const LINES: u16 = 9;
 /// Size of the block that sends.
-const SEND: (f32, f32) = (64.0, 56.0);
+const SEND: (f32, f32) = (BUTTON, 56.0);
 /// Height of what is below the line.
 const BELOW: f32 = FOOT - WIDTH / 2.0;
 /// Size of a control above the text.
 const CONTROL: f32 = 32.0;
 /// Height of a command above the text.
 const COMMAND: f32 = 38.0;
-/// In a window that is narrower, the controls need two rows.
-const NARROW_CONTROLS: f32 = 560.0;
 /// What sends a text with many lines.
 const SEND_KEYS: &str = if cfg!(target_os = "macos") {
     "⌘↩"
@@ -65,8 +66,8 @@ const ENLARGE_KEYS: &str = if cfg!(target_os = "macos") {
 /// What lies next to the list.
 pub(super) fn page<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
     Column::new()
-        .push(voice::stage(app, chat, socket.clone()))
-        .push(show::screens(app, chat, socket))
+        .push(Fold::new(voice::stage(app, chat, socket.clone())))
+        .push(Fold::new(show::screens(app, chat, socket)).hanging())
         .push(timeline(app, chat))
         .push(footer(app, chat))
         .width(Fill)
@@ -164,6 +165,8 @@ fn timeline<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
             ))
         })
         .on_sight(|sight| Message::Talk(Talk::See(sight)));
+    let place = app.place_in_list(chat);
+    let list = Turn::new(ui, list, chat.info.id, place).arriving();
 
     let mut layers = vec![list.into()];
     if is_target(app, chat) {
@@ -267,13 +270,24 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         .into()
 }
 
+/// Whether the newest message is somewhere below.
+fn leads_down(chat: &Chat) -> bool {
+    let is_somewhere = chat.is_loaded && chat.preview.is_none() && chat.sight.is_some();
+    is_somewhere && (chat.has_newer || !chat.sees_end())
+}
+
+/// How much room the way to the newest message takes at the end of the line.
+pub(super) fn room_for_way_down(app: &App) -> f32 {
+    let is_there = app.is_talking() && app.current().is_some_and(leads_down);
+    if is_there { 170.0 } else { 0.0 }
+}
+
 /// Leads back to the newest message, unless it is in sight. It hangs below the end of the line,
 /// where it covers nothing.
 fn way_down<'a>(app: &'a App, chat: &Chat) -> Option<Element<'a, Message>> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let is_somewhere = chat.is_loaded && chat.preview.is_none() && chat.sight.is_some();
-    if !is_somewhere || (!chat.has_newer && chat.sees_end()) {
+    if !leads_down(chat) {
         return None;
     }
     // Until the user has reached the end, everything since they left off counts.
@@ -410,7 +424,7 @@ fn progress(app: &App, progress: &Progress) -> String {
     if names.is_empty() {
         return count;
     }
-    let names = i18n::list(ui.lang, &names);
+    let names = i18n::everybody(ui.lang, &names);
     let from = ui.say(Phrase::CatchingUpFrom).replace("{a}", &names);
     format!("{count}{} {from}", ui.lang.comma())
 }
@@ -419,9 +433,17 @@ fn progress(app: &App, progress: &Progress) -> String {
 /// line.
 fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let ui = &app.ui;
+    // What has just happened stands here for a moment.
+    let has_news = news_below(app).is_some();
     let writers = chat.writers();
     let name = |position: usize| app.name(writers[position]);
+    let wait = wait(app, chat).filter(|_| chat.is_armed);
     let text = match writers.len() {
+        _ if has_news => String::new(),
+        _ if let Some(wait) = &wait => {
+            let left = i18n::seconds(ui.lang, wait.seconds);
+            i18n::tell(ui.lang, Phrase::SendsSoon, &left, "")
+        }
         _ if chat.catching_up.is_some() => {
             let text = chat.catching_up.as_ref();
             text.map_or_else(String::new, |known| progress(app, known))
@@ -433,10 +455,15 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
             Kind::Direct(peer) if !app.is_blocked(peer) && app.availability_of(peer).is_none() => {
                 ui.say(Phrase::WillBeDelivered).to_owned()
             }
-            _ => String::new(),
+            _ => app
+                .own_pause(chat.info.id)
+                .map_or_else(String::new, |pause| {
+                    let pause = i18n::seconds(ui.lang, pause);
+                    i18n::tell(ui.lang, Phrase::SlowModeOf, &pause, "")
+                }),
         },
     };
-    let color = if chat.catching_up.is_some() {
+    let color = if chat.catching_up.is_some() || wait.is_some() {
         ui.colors.ink
     } else {
         ui.colors.muted
@@ -453,7 +480,7 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     } else {
         line.into()
     };
-    let hands = hands(app, chat);
+    let hands = hands(app, chat).filter(|_| !has_news);
     let start = if hands.is_some() { 6.0 } else { INDENT };
     let hands = hands.unwrap_or_else(|| Space::new().into());
     let hands = container(hands).padding(ui.pad(0.0, 0.0, 0.0, INDENT - 12.0));
@@ -544,7 +571,6 @@ fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Mess
     let has_controls = app.settings.chat.controls;
     let is_correcting = matches!(chat.purpose, Purpose::Correct(_));
     let has_something = !chat.draft.is_blank() || !chat.files.is_empty();
-    let can_send = is_correcting || has_something && wait(app, chat).is_none();
     let is_picking = matches!(app.menu, Some((Menu::Emoji(EmojiFor::Writing), _)));
     let formatting = icon_button(ui, icons::A_LARGE_SMALL, 40.0)
         .selected(has_controls)
@@ -568,13 +594,31 @@ fn buttons<'a>(app: &'a App, chat: &'a Chat, is_large: bool) -> Element<'a, Mess
         icons::ARROW_RIGHT
     };
     let icon = if is_correcting { icons::CHECK } else { arrow };
-    let send = can_send.then_some(Message::Talk(Talk::Send));
-    let send = Block::new(ui, icon.inherit(23.0), send).sized(SEND.0, SEND.1);
-    let label = if is_large || !app.settings.chat.enter_sends {
-        with_keys(ui.say(Phrase::Send), Some(SEND_KEYS))
+    let wait = wait(app, chat).filter(|_| !is_correcting);
+    let send = Message::Talk(Talk::Send);
+    let (send, label) = if let Some(wait) = wait {
+        // The seconds stand where the arrow is otherwise. While they pass, the button grows out of
+        // the line, and when all of it is there, it can be pressed.
+        let left = Line::new(countdown(wait.seconds)).size(17.0).font(NAME);
+        let (message, phrase) = if chat.is_armed {
+            (Some(Message::Talk(Talk::Hold)), Phrase::HoldBack)
+        } else if has_something {
+            (Some(send), Phrase::SendWhenOver)
+        } else {
+            (None, Phrase::SlowMode)
+        };
+        let block = Block::new(ui, left, message).grown(wait.passed);
+        (block, ui.say(phrase).to_owned())
     } else {
-        ui.say(Phrase::Send).to_owned()
+        let send = (is_correcting || has_something).then_some(send);
+        let label = if is_large || !app.settings.chat.enter_sends {
+            with_keys(ui.say(Phrase::Send), Some(SEND_KEYS))
+        } else {
+            ui.say(Phrase::Send).to_owned()
+        };
+        (Block::new(ui, icon.inherit(23.0), send), label)
     };
+    let send = send.sized(SEND.0, SEND.1);
     // While the text is large, the controls are there anyway.
     let formatting = (!is_large).then_some(formatting);
     let small = formatting.into_iter().chain(attach).chain([emoji]);
@@ -638,7 +682,7 @@ fn controls<'a>(app: &'a App, chat: &'a Chat, is_shown: bool) -> Element<'a, Mes
     let enlarge = stands(ui, tip(ui, enlarge, label, Side::Top), false);
 
     let group = |items: Vec<Element<'a, Message>>| ui.row(items).into();
-    if app.width() < NARROW_CONTROLS {
+    if is_tight(app) {
         // One below the other, so that nothing has to be left out.
         let first = ui
             .row([group(styles), group(lines), gap(), enlarge])
@@ -689,7 +733,7 @@ fn stands<'a>(ui: &Ui, control: Element<'a, Message>, is_on: bool) -> Element<'a
 }
 
 /// What something does, and the keys for it.
-fn with_keys(label: &str, keys: Option<&str>) -> String {
+pub(super) fn with_keys(label: &str, keys: Option<&str>) -> String {
     match keys {
         Some(keys) => format!("{label}  {}", i18n::isolate(keys)),
         None => label.to_owned(),
@@ -713,25 +757,12 @@ fn result<'a>(ui: &Ui, preview: &'a Preview) -> Element<'a, Message> {
 }
 
 /// What has to be said above the text: what it is going to be, and what is sent along.
-fn notes<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
-    let notes = [
-        commands(app),
-        banner(app, chat),
-        waiting(app, chat),
-        file::drafts(app, chat),
-    ];
-    let notes: Vec<_> = notes.into_iter().flatten().collect();
-    (!notes.is_empty()).then(|| Column::with_children(notes).into())
-}
-
-/// How much room the list of commands takes, or the one that was chosen from it.
-pub(super) fn room_for_commands(app: &App) -> f32 {
-    let count = if app.begun_command().is_some() {
-        1
-    } else {
-        app.offered_commands().len()
-    };
-    count as f32 * COMMAND
+fn notes<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
+    let commands = commands(app).map(|commands| named("commands", commands));
+    let banner = banner(app, chat).map(|banner| named("banner", banner));
+    let files = file::drafts(app, chat).map(|files| named("files", files));
+    let notes = [commands, banner, files].into_iter().flatten();
+    Pile::new().extend(notes).width(Fill).into()
 }
 
 /// What plugins can do with what the user is writing, as soon as it begins with a `/`.
@@ -775,32 +806,31 @@ fn commands(app: &App) -> Option<Element<'_, Message>> {
     Some(container(rows).padding(ui.pad(8.0, 16.0, 0.0, 0.0)).into())
 }
 
-/// How many seconds the user has to wait before the next message.
-fn wait(app: &App, chat: &Chat) -> Option<u32> {
-    let now = app.ui.time.now();
-    let until = chat.info.waits_until.filter(|until| *until > now)?;
-    let seconds = until.since(now).as_secs_f32().ceil();
-    Some(seconds as u32)
+/// Until the user may write the next message.
+struct Wait {
+    seconds: u32,
+    /// How much of the pause is over, from 0 to 1.
+    passed: f32,
 }
 
-/// Says so, if there is anything to send.
-fn waiting<'a>(app: &App, chat: &Chat) -> Option<Element<'a, Message>> {
-    let ui = &app.ui;
-    let seconds = wait(app, chat)?;
-    if chat.draft.is_blank() && chat.files.is_empty() {
-        return None;
+fn wait(app: &App, chat: &Chat) -> Option<Wait> {
+    let now = app.ui.time.now();
+    let until = chat.info.waits_until.filter(|until| *until > now)?;
+    let left = until.since(now).as_secs_f32();
+    let pause = app.own_pause(chat.info.id).unwrap_or_default() as f32;
+    Some(Wait {
+        seconds: left.ceil() as u32,
+        passed: 1.0 - left / pause.max(left),
+    })
+}
+
+/// The same as on a clock, as short as possible.
+fn countdown(seconds: u32) -> String {
+    if seconds < 60 {
+        i18n::number(seconds.into())
+    } else {
+        i18n::duration(seconds.into())
     }
-    let text = orders::refusal(ui.lang, Refusal::TooSoon(seconds));
-    let text = Line::new(text)
-        .size(size::SMALL + 0.5)
-        .color(ui.colors.muted)
-        .fill(ui.start());
-    let row = ui.row([icons::TIMER.view(17.0, ui.colors.muted).into(), text.into()]);
-    Some(
-        row.spacing(10.0)
-            .padding(ui.pad(10.0, 16.0, 0.0, 0.0))
-            .into(),
-    )
 }
 
 /// Says what the text is going to be if it is not simply a new message.

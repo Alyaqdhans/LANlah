@@ -462,9 +462,15 @@ impl Worker {
                 // Nothing may stay the way it was because of that.
                 Ok(false) => self.touches = 0,
                 Err(error) if has_help && codec::needs_help(recipe, layer.formats) => {
-                    tracing::warn!(%error, "the graphics adapter does not encode");
                     (layer.encoder, layer.next) = (None, None);
-                    self.failures += 1;
+                    if let VideoError::Unsupported(why) = error {
+                        // Another try would not change that.
+                        tracing::info!(why, "the graphics adapter cannot encode this");
+                        self.failures = CHANCES;
+                    } else {
+                        tracing::warn!(%error, "the graphics adapter does not encode");
+                        self.failures += 1;
+                    }
                 }
                 Err(error) => return Err(error),
             }

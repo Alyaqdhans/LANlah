@@ -15,7 +15,7 @@ type Direct = ([u8; 16], [u8; 32], i64);
 type Own = ([u8; 16], i64, bool, bool, i64);
 
 /// What versions after 0.5.0 also want to know: tables and columns.
-const NEW: [(&str, &str, &str); 7] = [
+const NEW: [(&str, &str, &str); 8] = [
     // 0.6.0
     ("op", "arrived", "INTEGER"),
     ("op", "via", "INTEGER"),
@@ -25,6 +25,8 @@ const NEW: [(&str, &str, &str); 7] = [
     ("content", "picked", "BLOB"),
     ("content", "picked_size", "INTEGER"),
     ("content", "is_settled", "INTEGER NOT NULL DEFAULT 0"),
+    // 1.0.0
+    ("peer", "nameplate", "BLOB"),
 ];
 
 /// Adds what later versions also want to know. Earlier ones do not look at it, so they can

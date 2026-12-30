@@ -21,6 +21,7 @@ mod courier;
 mod crew;
 mod director;
 mod meter;
+mod nature;
 mod pacer;
 mod pilot;
 mod place;
@@ -34,7 +35,7 @@ mod upload;
 
 pub use conductor::{Ear, Hearing, LOOK, STEPS, conduct};
 pub use courier::{Backlog, Parcel};
-pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Turn};
+pub(crate) use courier::{Counter, Courier, LABEL, LARGEST, Load, Order, PARCEL, Passing, Turn};
 pub use crew::{Deal, Reach, Stuck};
 pub use director::{Cut, Director, LAYERS, Part, Seat};
 pub(crate) use meter::Meter;
@@ -52,6 +53,8 @@ const AROUND: f64 = 68.0;
 const VOICES: usize = 16 * 1024;
 /// How long a packet is supposed to take there and back until that is known.
 const UNKNOWN_TRIP: Duration = Duration::from_millis(50);
+/// How long somebody may take to say that a packet has arrived. That looks like a queue.
+const ACK_DELAY: Duration = Duration::from_millis(5);
 
 /// Bits per second that a connection has to carry for a sound with so many of them, in
 /// packets of this length.
@@ -63,8 +66,7 @@ pub fn need(bits: u32, packet: Duration) -> f64 {
 /// The settings of one connection, which reports to its own gauge.
 pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {
     let mut acknowledgements = AckFrequencyConfig::default();
-    // A late acknowledgement looks like a queue.
-    acknowledgements.max_ack_delay(Some(Duration::from_millis(5)));
+    acknowledgements.max_ack_delay(Some(ACK_DELAY));
     let controller = SteadyConfig {
         gauge: Arc::clone(gauge),
     };
@@ -82,5 +84,18 @@ pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {
         .send_window(16 * 1024 * 1024)
         .datagram_receive_buffer_size(Some(256 * 1024))
         .datagram_send_buffer_size(VOICES);
+    transport
+}
+
+/// The same for a connection that leads through somebody else. Its packets are as large as they
+/// can be everywhere, and small ones overtake large ones on the way, which does not mean that
+/// those are lost.
+pub(crate) fn detour(gauge: &Arc<Gauge>) -> TransportConfig {
+    let mut transport = transport(gauge);
+    transport
+        .packet_threshold(200)
+        .time_threshold(2.0)
+        .mtu_discovery_config(None)
+        .initial_rtt(2 * UNKNOWN_TRIP);
     transport
 }

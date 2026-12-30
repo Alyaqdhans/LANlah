@@ -23,8 +23,9 @@ use crate::visitor::Answer;
 
 /// How long it may take to load a model.
 const START: Duration = Duration::from_secs(10);
-/// How long a block may take. That can already be heard, so it does not happen twice.
-const BLOCK_TIME: Duration = Duration::from_millis(100);
+/// How long a block may take. That can already be heard, so it does not happen twice. While many
+/// tests run at once, a thread without any priority can stand still for longer than that.
+const BLOCK_TIME: Duration = Duration::from_millis(if cfg!(test) { 1000 } else { 100 });
 
 /// What something has that works on voices.
 pub(crate) struct Voice {

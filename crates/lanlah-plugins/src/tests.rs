@@ -244,7 +244,8 @@ impl Rig {
     }
 
     /// Lets the tester do something in the group, and returns what it writes down. It can hear
-    /// of something else in the meantime, which does not count.
+    /// of something else in the meantime, which does not count. `count` has to be all that it
+    /// writes, or else the rest turns up in what it does next.
     fn act(&mut self, id: &PluginId, name: &str, value: &str, count: usize) -> Vec<String> {
         let written = |rig: &Self| {
             let mut lines = rig.lines(id);
@@ -503,31 +504,29 @@ fn a_plugin_cannot_do_what_nobody_has_allowed() {
     let peer = rig.friend.peer().to_string();
     let one = rig.write(true, text("one")).id().to_string();
     for (name, value, count) in [
-        ("people", "", 1),
-        ("chats", "", 1),
-        ("busy", "", 1),
-        ("show", "", 1),
-        ("create", "Class|", 1),
-        ("change", "Others|", 5),
-        ("read", "", 2),
-        ("send", "hello", 1),
-        ("deal", "", 1),
-        ("touch", &one, 5),
-        ("votes", &one, 1),
-        ("voice", &peer, 4),
-        ("shows", &peer, 2),
-        ("files", &one, 3),
-        ("fetch", "https://example.org/", 1),
-        ("renew", "", 1),
+        ("people", "", 3),
+        ("chats", "", 3),
+        ("busy", "", 2),
+        ("show", "", 2),
+        ("create", "Class|", 2),
+        ("change", "Others|", 10),
+        ("read", "", 4),
+        ("send", "hello", 2),
+        ("deal", "", 2),
+        ("touch", &one, 10),
+        ("votes", &one, 3),
+        ("voice", &peer, 11),
+        ("shows", &peer, 7),
+        ("files", &one, 7),
+        ("fetch", "https://example.org/", 2),
+        ("renew", "", 2),
     ] {
-        // Every single call leaves a note of its own as well.
-        let lines = rig.act(&id, name, value, count * 2);
-        let answers = lines.iter().filter(|line| line.contains("NotAllowed"));
-        assert!(answers.count() >= count, "{name}: {lines:?}");
-        assert!(
-            !lines.iter().any(|line| line.contains("Ok(")),
-            "{name}: {lines:?}"
-        );
+        // Every single call leaves a note of its own next to the answer.
+        let lines = rig.act(&id, name, value, count);
+        for line in &lines {
+            let is_refused = line.contains("NotAllowed") || line.contains("is not allowed");
+            assert!(is_refused && !line.contains("Ok("), "{name}: {lines:?}");
+        }
     }
     let commands = rig.commands();
     assert!(commands.is_empty(), "{commands:?}");
@@ -565,8 +564,8 @@ fn some_things_are_allowed_in_some_conversations_only() {
     }
     let id = rig.tester(grants);
     let said = rig.write(true, text("one")).id();
-    // The deeds happen in the other group.
-    for (name, count) in [("read", 2), ("send", 1)] {
+    // The deeds happen in the other group. A refusal is one line more.
+    for (name, count) in [("read", 3), ("send", 2)] {
         let lines = rig.act(&id, name, "hello", count);
         assert!(
             lines.iter().any(|line| line.contains("NotAllowed")),
@@ -1055,12 +1054,11 @@ fn the_window_does_what_a_plugin_wants() {
         "{lines:?}"
     );
     let who = Who::Plugin(id.clone());
-    rig.until("everything", |rig| (rig.said.len() >= 8).then_some(()));
+    rig.until("everything", |rig| {
+        rig.said.retain(|news| !matches!(news, News::Added(_)));
+        (rig.said.len() >= 8).then_some(())
+    });
     let said = std::mem::take(&mut rig.said);
-    let said: Vec<_> = said
-        .iter()
-        .filter(|news| !matches!(news, News::Added(_)))
-        .collect();
     assert!(
         matches!(&said[..], [
         News::Say(from, text, NoteTone::Good),
@@ -1078,7 +1076,7 @@ fn the_window_does_what_a_plugin_wants() {
     // An address could carry something out, so a page is like any other server.
     rig.house()
         .allow(id.clone(), Need::Web, Extent::Everywhere(false));
-    let lines = rig.act(&id, "window", "", 6);
+    let lines = rig.act(&id, "window", "", 8);
     assert!(
         lines
             .iter()

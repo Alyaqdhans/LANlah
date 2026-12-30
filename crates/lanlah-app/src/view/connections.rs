@@ -10,10 +10,10 @@ use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Rectangle};
 use lanlah_engine::wire::clock::DRIFT;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Past, Record, Serving, Shape, Summary, Traffic};
+use lanlah_engine::{Connection, Past, Record, Serving, Shape, Summary, Traffic};
 
 use super::details::milliseconds;
-use super::{network_label, standing};
+use super::{bridge, network_label, standing};
 use crate::app::{App, Menu, Message};
 use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::floating::Place;
@@ -215,7 +215,8 @@ pub(super) fn all(app: &App) -> Element<'_, Message> {
         (key, person(app, *peer, record, past, top, place))
     });
     let rows: Vec<_> = rows.collect();
-    content = content.push(container(List::new(ui, rows).shrink()).max_height(360.0));
+    content = content
+        .push(container(List::new(ui, rows).on(ui.colors.raised).shrink()).max_height(360.0));
     content.push(verdict(app, &verdicts)).into()
 }
 
@@ -291,7 +292,7 @@ fn verdict<'a>(app: &App, verdicts: &[(PeerId, Verdict)]) -> Element<'a, Message
             text.push_str(ui.say(Phrase::EverybodyAffected));
         } else {
             let names: Vec<_> = bad.iter().map(|(peer, _)| app.name(*peer)).collect();
-            let names = i18n::list(ui.lang, &names);
+            let names = i18n::everybody(ui.lang, &names);
             text.push_str(&i18n::tell(ui.lang, Phrase::SomebodyAffected, &names, ""));
         }
     }
@@ -339,11 +340,15 @@ pub(super) fn one(app: &App, peer: PeerId) -> Element<'_, Message> {
         let text = ui.say(Phrase::LinkTooWeak);
         judgement = judgement.push(ui.paragraph(text, size::SMALL, ui.colors.muted));
     }
+    if let Some(through) = connection.through {
+        let text = i18n::tell(ui.lang, Phrase::ThroughHint, &app.name(through), "");
+        judgement = judgement.push(ui.paragraph(text, size::SMALL, ui.colors.muted));
+    }
     let facts = facts(app, peer, &past)
         .into_iter()
         .zip(0..)
         .map(|((name, value), key)| (key, fact(ui, name, value)));
-    let facts = List::new(ui, facts.collect()).shrink();
+    let facts = List::new(ui, facts.collect()).on(ui.colors.raised).shrink();
     // What matters most stays in sight in a small window.
     let room = (app.height() - 330.0).max(4.0 * ROW);
     content = content.push(
@@ -438,6 +443,7 @@ fn parts(ui: &Ui, traffic: Traffic) -> String {
         (traffic.pictures, Phrase::TrafficPictures),
         (traffic.messages, Phrase::TrafficMessages),
         (traffic.files, Phrase::TrafficFiles),
+        (traffic.passed, Phrase::TrafficPassed),
     ];
     parts.sort_by_key(|(bytes, _)| std::cmp::Reverse(*bytes));
     let named = parts
@@ -517,10 +523,7 @@ fn facts(app: &App, peer: PeerId, past: &Past) -> Vec<(Phrase, String)> {
             facts.push((Phrase::ShowForThem, show));
         }
     }
-    let address = connection.address.ip().to_canonical().to_string();
-    let network = network_label(ui, connection.kind);
-    let network = format!("{network} · {}", i18n::isolate(&address));
-    facts.push((Phrase::Connection, i18n::in_order(ui.lang, &network)));
+    facts.push((Phrase::Connection, network(app, peer, connection)));
     facts.push((Phrase::Encryption, i18n::isolate(ENCRYPTION)));
     let seconds = connection.since.elapsed().as_secs();
     facts.push((Phrase::ConnectedFor, i18n::duration(seconds)));
@@ -532,6 +535,17 @@ fn facts(app: &App, peer: PeerId, past: &Past) -> Vec<(Phrase, String)> {
         facts.push((Phrase::Version, version));
     }
     facts
+}
+
+/// Which way leads to somebody.
+pub(super) fn network(app: &App, peer: PeerId, connection: &Connection) -> String {
+    let ui = &app.ui;
+    bridge::through(app, peer).unwrap_or_else(|| {
+        let address = connection.address.ip().to_canonical().to_string();
+        let network = network_label(ui, connection.kind);
+        let network = format!("{network} · {}", i18n::isolate(&address));
+        i18n::in_order(ui.lang, &network)
+    })
 }
 
 /// Everything as text, for somebody who is asked for help.

@@ -56,7 +56,10 @@ fn shown<'a>(
     let first = first.map(|row| (key_of("unread"), row));
     let releases = releases.map(|one| (key_of(one.version), release(ui, one)));
     let rows = first.into_iter().chain(releases).collect();
-    let list = List::new(ui, rows).scope(key_of("changes")).pages();
+    let list = List::new(ui, rows)
+        .on(ui.colors.raised)
+        .scope(key_of("changes"))
+        .pages();
     let room = (app.height() - REST).clamp(ROOM.0, ROOM.1);
 
     let close = Message::Dialog(Action::Close);

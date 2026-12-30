@@ -90,6 +90,12 @@ pub(crate) fn slow_down(times: u32) {
     SLOWNESS.store(times.max(1), Ordering::Relaxed);
 }
 
+/// A way from 0 to 1 that sets off gently and arrives gently, for whatever takes a certain time.
+pub(crate) fn gently(share: f32) -> f32 {
+    let share = share.clamp(0.0, 1.0);
+    share * share * (3.0 - 2.0 * share)
+}
+
 /// A value that is pulled to its target and keeps its speed when that changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Spring {

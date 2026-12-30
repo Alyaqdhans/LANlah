@@ -1,11 +1,13 @@
 //! Complete clients talking to each other over the loopback interface.
 
+mod bridges;
 mod calm;
 mod catalogue;
 mod clocks;
 mod files;
 mod keeping;
 mod moving;
+mod names;
 mod narrow;
 mod passing;
 mod roles;
@@ -89,6 +91,8 @@ struct Client {
     events: mpsc::UnboundedReceiver<Event>,
     me: PeerId,
     port: u16,
+    /// Whom it knew when it started.
+    people: Vec<Person>,
     /// What the client plays, one channel.
     ears: Arc<Mutex<Vec<f32>>>,
     /// The clock of its computer.
@@ -207,6 +211,7 @@ impl Client {
             events,
             me: ready.me,
             port: ready.port,
+            people: ready.people,
             ears,
             clock,
             inside: None,

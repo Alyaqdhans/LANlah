@@ -22,6 +22,7 @@ use crate::ui::opening::{Emerge, Way};
 use crate::ui::switchboard::{Contact, FOOT, LIST, Socket};
 use crate::ui::theme::{DISPLAY, NAME, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::turn::Turn;
 use crate::ui::wire::{BEND, WIDTH};
 use crate::ui::{Element, Ui};
 
@@ -96,7 +97,8 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
     }
     // The first bend of the line lies between the list and the text.
     let page = container(content).padding(ui.pad(0.0, 28.0, FOOT + 20.0, INDENT + BEND));
-    List::page(ui, 0, page).into()
+    let page = List::page(ui, 0, page);
+    Turn::new(ui, page, "home", 0).arriving().still().into()
 }
 
 fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Message> {

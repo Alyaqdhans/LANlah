@@ -544,6 +544,7 @@ impl App {
         if !chat.info.joined {
             return;
         }
+        chat.is_armed = false;
         let mut commands = Vec::new();
         for path in paths {
             if chat.files.len() == MAX_ATTACHMENTS {
@@ -581,6 +582,7 @@ impl App {
         if !chat.info.joined || chat.files.len() == MAX_ATTACHMENTS {
             return;
         }
+        chat.is_armed = false;
         self.files.last += 1;
         chat.files.push(Attached {
             number: self.files.last,
@@ -748,7 +750,7 @@ impl App {
         let (tone, text, target) = match notice {
             Notice::NoFiles(peers) => {
                 let names: Vec<String> = peers.iter().map(|peer| self.name(*peer)).collect();
-                let names = i18n::list(lang, &names);
+                let names = i18n::everybody(lang, &names);
                 let text = self.ui.say(Phrase::NoFiles).replace("{a}", &names);
                 (Tone::Bad, text, None)
             }

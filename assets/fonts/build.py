@@ -89,7 +89,7 @@ signal-high signal-low signal-medium signal-zero sliders-horizontal smile smile-
 sparkles spell-check square square-code star star-off sticky-note store strikethrough
 sun sun-moon swords table tag target telescope terminal thermometer timer trash-2
 triangle-alert trophy type undo-2 upload user user-cog user-lock user-minus user-plus
-user-x users video video-off volume-1 volume-2 volume-x vote wand-sparkles webhook wifi
+user-x users video video-off volume-1 volume-2 volume-x vote wand-sparkles waypoints webhook wifi
 wifi-off wind worm x zap
 """.split()
 # Icons with something in front of lines of text. In Arabic, that is on the right.

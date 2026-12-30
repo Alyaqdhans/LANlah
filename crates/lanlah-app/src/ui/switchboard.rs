@@ -23,7 +23,7 @@ use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::bowstring::Tune;
-use super::motion::{GLIDE, PRESS, Pace, Spring, is_allowed, keep_swinging};
+use super::motion::{GLIDE, PRESS, Pace, Spring, gently, is_allowed, keep_swinging};
 use super::opening::{self, Course};
 use super::wire::{BEND, Path, Pen, THIN, WIDTH};
 use super::{Element, Ui};
@@ -40,10 +40,25 @@ pub(crate) const NARROW: f32 = 16.0;
 
 /// Where the line begins, from the side of the window.
 const START: f32 = 22.0;
-/// How long a message takes to run along the line, in seconds.
+/// How long a message that arrives takes to run along the line, in seconds.
 const RUN: f32 = 0.6;
-/// The shortest time between two messages that arrive.
+/// The shortest time between two of them.
 const NEXT: Duration = Duration::from_millis(220);
+/// When a message that has been sent comes out of the line, and when all of it is there, in
+/// seconds. By then, the button for sending has sunk into the line at the same place.
+const COMES_OUT: (f32, f32) = (0.2, 0.4);
+/// When it sets off, and how much later the next one does.
+const SETS_OFF: f32 = 0.5;
+const BEHIND: f32 = 0.4;
+/// How far it runs in a second, so that an eye can follow it, and how many seconds it takes at
+/// least and at most.
+const SPEED: f32 = 1000.0;
+const TAKES: (f32, f32) = (1.1, 2.2);
+/// Messages that wait for the one before them. More would still be running long after all of
+/// them have arrived.
+const QUEUE: u8 = 3;
+/// Width of the button for sending, which stands at the end of the line.
+pub(crate) const BUTTON: f32 = 64.0;
 /// Messages on the line that are drawn. More would not be counted anyway.
 const WAITING: usize = 6;
 /// Distance between them.
@@ -192,6 +207,42 @@ pub(crate) struct Connection {
     pub(crate) arrived: Option<f32>,
 }
 
+/// A message that has been sent, on its way to the others.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sent {
+    /// For how many seconds. Below zero, another one goes first.
+    age: f32,
+    /// How many seconds it runs.
+    takes: f32,
+}
+
+impl Sent {
+    /// One that has so far to go, behind the one before it. Nothing if too many wait already.
+    fn after(before: Option<&Self>, distance: f32) -> Option<Self> {
+        let age = before.map_or(0.0, |before| (before.age - BEHIND).min(0.0));
+        let latest = -BEHIND * (f32::from(QUEUE) + 0.5);
+        (age > latest).then(|| Self {
+            age,
+            takes: (distance / SPEED).clamp(TAKES.0, TAKES.1),
+        })
+    }
+
+    /// How much of it has come out of the line, from 0 to 1.
+    fn size(self) -> f32 {
+        let (from, to) = COMES_OUT;
+        gently((self.age - from) / (to - from))
+    }
+
+    /// How much of the way lies behind it, from 0 to 1.
+    fn way(self) -> f32 {
+        gently((self.age - SETS_OFF) / self.takes)
+    }
+
+    fn has_arrived(self) -> bool {
+        self.age >= SETS_OFF + self.takes
+    }
+}
+
 /// A list, a page, and the line that connects them.
 pub(crate) struct Switchboard<'a, Message> {
     /// The list, unless there is only room for the page, and the page.
@@ -203,6 +254,8 @@ pub(crate) struct Switchboard<'a, Message> {
     faint: Color,
     ink: Color,
     sheet: Color,
+    /// Whether there was a line in the same place just before.
+    goes_on: bool,
 }
 
 impl<'a, Message> Switchboard<'a, Message> {
@@ -222,7 +275,14 @@ impl<'a, Message> Switchboard<'a, Message> {
             faint: ui.colors.faint,
             ink: ui.colors.ink,
             sheet: ui.colors.sheet,
+            goes_on: false,
         }
+    }
+
+    /// Does not lay the line anew, because it takes the place of one that looks the same.
+    pub(crate) const fn going_on(mut self) -> Self {
+        self.goes_on = true;
+        self
     }
 
     /// Says how the connection is.
@@ -250,8 +310,8 @@ struct State {
     tune: Option<Instant>,
     /// How far the line is cut open.
     cut: Spring,
-    /// Messages on their way, from 0 to 1.
-    running: Vec<Spring>,
+    /// Messages on their way to the others, and how many have been sent.
+    running: Vec<Sent>,
     sent: u64,
     /// How much of the part below the page is there, from 0 to 1.
     grown: Spring,
@@ -404,12 +464,13 @@ impl State {
         ]
         .into_iter()
         .chain(&mut self.lifts)
-        .chain(&mut self.running)
         .chain(&mut self.arriving)
     }
 
     fn is_moving(&mut self) -> bool {
-        !self.former.is_empty() || self.springs().any(|spring| spring.is_moving())
+        !self.former.is_empty()
+            || !self.running.is_empty()
+            || self.springs().any(|spring| spring.is_moving())
     }
 
     fn step(&mut self, seconds: f32) {
@@ -423,9 +484,24 @@ impl State {
         for swing in self.swings.values_mut() {
             swing.step(seconds);
         }
+        for sent in &mut self.running {
+            sent.age += seconds;
+        }
         // They have arrived.
-        self.running.retain(Spring::is_moving);
+        self.running.retain(|sent| !sent.has_arrived());
         self.arriving.retain(Spring::is_moving);
+    }
+
+    /// Lets messages that have just been sent set off, on a line that is so long.
+    fn send(&mut self, sent: u64, length: f32) {
+        let new = sent.saturating_sub(self.sent);
+        self.sent = sent;
+        if is_allowed() {
+            for _ in 0..new.min(QUEUE.into()) {
+                let next = Sent::after(self.running.last(), length);
+                self.running.extend(next);
+            }
+        }
     }
 
     /// Lets the line grow as far as messages have arrived.
@@ -436,6 +512,8 @@ impl State {
             self.key = connection.key;
             self.grown.jump(arrived.unwrap_or(1.0));
             self.arriving.clear();
+            self.running.clear();
+            self.sent = connection.sent;
         }
         self.grown.aim(arrived.unwrap_or(1.0));
         let may_set_out = self.set_out.is_none_or(|last| now - last >= NEXT);
@@ -618,14 +696,15 @@ impl<Message> Switchboard<'_, Message> {
         }
         for (index, message) in state.running.iter().enumerate() {
             let goal = if is_stuck { slot(resting + index) } else { 0.0 };
-            let at = length + (goal - length) * message.value();
+            let from = length - BUTTON / 2.0;
+            let at = from + (goal - from) * message.way();
             // It shrinks when it arrives, unless it has to wait.
-            let size = if is_stuck {
+            let left = if is_stuck {
                 1.0
             } else {
                 ((at - goal) / 40.0).clamp(0.0, 1.0)
             };
-            self.draw_message(pen, whole.at(at), size);
+            self.draw_message(pen, whole.at(at), left * message.size());
         }
     }
 
@@ -851,7 +930,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         // Going from row to row, the list moves the line. Coming from somewhere
         // else, it is laid anew.
         if std::mem::discriminant(&contact) != std::mem::discriminant(&state.contact) {
-            state.laid.jump(0.0);
+            let goes_on = self.goes_on && state.contact == Contact::Nowhere;
+            state.laid.jump(if goes_on { 1.0 } else { 0.0 });
             state.laid.aim(1.0);
         }
         state.contact = contact;
@@ -868,12 +948,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         state
             .cut
             .aim(if self.connection.is_cut { 1.0 } else { 0.0 });
-        let new = self.connection.sent.saturating_sub(state.sent);
-        state.sent = self.connection.sent;
-        for _ in 0..new.min(3) {
-            let mut message = Spring::at(0.0, RUN);
-            message.aim(1.0);
-            state.running.push(message);
+        if self.connection.sent != state.sent {
+            let corners = self.corners(&state.contact, layout.bounds());
+            state.send(self.connection.sent, Path::through(&corners, BEND).length());
         }
 
         let track = self.socket.track();
@@ -1089,6 +1166,79 @@ mod tests {
         let all: Vec<_> = state.bands(100.0, c).between(0.0, 100.0).collect();
         let colors: Vec<_> = all.iter().map(|(_, _, color)| *color).collect();
         assert_eq!(colors, [c, b, a]);
+    }
+
+    #[test]
+    fn a_message_sets_off_when_the_button_has_sunk() {
+        let mut state = at_rest();
+        state.send(1, 1500.0);
+        let [message] = state.running[..] else {
+            panic!("{:?}", state.running);
+        };
+        assert_eq!((message.size(), message.way()), (0.0, 0.0));
+        // The button takes this long for most of its way.
+        state.step(GLIDE);
+        assert!(state.running[0].size() > 0.5);
+        assert_eq!(state.running[0].way(), 0.0);
+        state.step(SETS_OFF);
+        assert!(state.running[0].way() > 0.0);
+        assert!(state.is_moving());
+        state.step(1.5);
+        assert!(state.running.is_empty() && !state.is_moving());
+    }
+
+    #[test]
+    fn an_eye_can_follow_a_message() {
+        // From a small window to one that is as large as it gets.
+        for length in [900.0, 1500.0, 2200.0] {
+            let mut message = Sent::after(None, length).unwrap();
+            let mut fastest = 0.0_f32;
+            while !message.has_arrived() {
+                let before = message.way();
+                message.age += 0.01;
+                fastest = fastest.max((message.way() - before) * length / 0.01);
+            }
+            assert!(fastest < 1600.0, "{length}: {fastest}");
+            assert!(message.age < 3.0);
+        }
+    }
+
+    #[test]
+    fn messages_keep_a_distance() {
+        let mut state = at_rest();
+        state.send(2, 1500.0);
+        assert_eq!(state.running.len(), 2);
+        for _ in 0..20 {
+            state.step(0.05);
+        }
+        let [first, second] = state.running[..] else {
+            panic!("{:?}", state.running);
+        };
+        assert!(first.way() > second.way() + 0.05);
+        // Whoever sends one after the other sees some of them, but not for minutes.
+        for sent in 3..60 {
+            state.send(sent, 1500.0);
+        }
+        assert!(state.running.len() < 8, "{}", state.running.len());
+        let last = state.running.last().unwrap();
+        assert!(last.age > -2.0, "{last:?}");
+    }
+
+    #[test]
+    fn a_message_stays_in_its_own_conversation() {
+        let now = Instant::now();
+        let connection = |key, sent| Connection {
+            key,
+            sent,
+            ..Connection::default()
+        };
+        let mut state = at_rest();
+        state.catch_up(connection(1, 7), now);
+        assert_eq!(state.running, [], "all of that was somewhere else");
+        state.send(8, 1500.0);
+        assert_eq!(state.running.len(), 1);
+        state.catch_up(connection(2, 8), now);
+        assert_eq!(state.running, []);
     }
 
     #[test]
