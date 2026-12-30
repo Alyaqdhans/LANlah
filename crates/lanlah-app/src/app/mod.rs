@@ -22,6 +22,7 @@ pub(crate) mod plugins;
 pub(crate) mod preferences;
 pub(crate) mod rights;
 pub(crate) mod show;
+pub(crate) mod update;
 pub(crate) mod voice;
 mod writing;
 
@@ -635,8 +636,8 @@ impl App {
             fade,
             settings,
         };
+        app.wake_up();
         app.enter();
-        app.follow_autostart();
         let asked = Task::batch([app.ask_for_release(), app.open_market()]);
         let tasks = [
             open, arrivals, theme, knocks, touches, farewells, answers, letters, presses, picture,
@@ -648,14 +649,21 @@ impl App {
 
     // --- For the views --------------------------------------------------------
 
-    /// The title of a window. The main one says how many messages are unread.
+    /// The title of a window. The main one says how many messages are unread, which version this
+    /// is, and whether there is a newer one.
     pub(crate) fn title(&self, window: window::Id) -> String {
         if let Some(own) = self.show.own_window(window) {
             return self.name(own.peer);
         }
+        let mut title = format!("LANlah {}", lanlah_engine::VERSION);
+        if let Some(news) = self.news().filter(|news| !self.skips(news.version)) {
+            let newer = news.version.to_string();
+            title += " · ";
+            title += &i18n::tell(self.ui.lang, Phrase::NewerIsOut, &newer, "");
+        }
         match self.unread() {
-            0 => "LANlah".to_owned(),
-            unread => format!("({unread}) LANlah"),
+            0 => title,
+            unread => format!("({unread}) {title}"),
         }
     }
 
@@ -793,7 +801,8 @@ impl App {
             || shows_connection
             || self.watches_storage()
             || self.has_to_wait()
-            || self.sees_load();
+            || self.sees_load()
+            || matches!(self.news.update, update::Update::Coming(_));
         let pause = if is_somebody_writing || shows_seconds {
             1
         } else {
@@ -1337,7 +1346,7 @@ impl App {
                 } else {
                     self.refocus()
                 };
-                Task::batch([density, focus, self.tell_update()])
+                Task::batch([density, focus, self.tell_update(), self.tell_news()])
             }
             WindowEvent::Resized(size) => {
                 self.full_size = size * self.scale();

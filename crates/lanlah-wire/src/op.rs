@@ -361,8 +361,8 @@ pub enum Body {
         /// `true` to pin, `false` to unpin.
         on: bool,
     },
-    /// The author called the other person of a direct conversation. Written when
-    /// the call is over.
+    /// The author called the other person of a direct conversation, or was the last one in the
+    /// voice of a group. Written when the call is over.
     Called {
         /// How long they talked in seconds, or `None` when nobody answered.
         seconds: Option<u32>,

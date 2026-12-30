@@ -5,7 +5,9 @@
 //! that covers everything is drawn up in front of the window in the same way.
 
 use std::cell::RefCell;
+use std::f32::consts::PI;
 use std::hash::Hash;
+use std::time::{Duration, Instant};
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -15,7 +17,7 @@ use iced::{Border, Color, Event, Length, Point, Rectangle, Size, Theme, Vector, 
 
 use super::Element;
 use super::ghosts;
-use super::motion::{Pace, Spring, UNROLL};
+use super::motion::{Pace, Spring, UNROLL, gently};
 use super::steer;
 use super::switchboard::FOOT;
 use super::theme::Colors;
@@ -32,8 +34,22 @@ const GAP: f32 = 4.0;
 const REACH: f32 = 16.0;
 /// How long it takes to draw up a page, and how long it takes to let it down again. It has a
 /// longer way than a menu.
-const DRAW_UP: f32 = 0.38;
-const LET_DOWN: f32 = 0.28;
+const DRAW_UP: f32 = 0.62;
+const LET_DOWN: f32 = 0.42;
+/// How much later the far side of a page rises than the place it is pulled at.
+const LAG: f32 = 0.85;
+/// How round the edge is where it is pulled.
+const ROUND: f32 = 0.16;
+/// The points of its edge, and how wide the stripes are in which it becomes visible above the
+/// lowest one.
+const EDGE_POINTS: usize = 64;
+const STRIPE: f32 = 20.0;
+/// How far behind the edge its trails are.
+const TRAILS: [f32; 3] = [0.07, 0.14, 0.23];
+
+/// How quickly somebody has to press what a menu belongs to again for a double click. That is
+/// what Windows waits as well.
+const AGAIN: Duration = Duration::from_millis(500);
 
 /// Where something floats.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +155,7 @@ pub(crate) struct Floating<'a, Message> {
     line: Color,
     veil: Option<Color>,
     on_dismiss: Option<Message>,
+    on_again: Option<Message>,
     key: u64,
 }
 
@@ -162,6 +179,7 @@ impl<'a, Message> Floating<'a, Message> {
             line: colors.line,
             veil: None,
             on_dismiss: None,
+            on_again: None,
             key: 0,
         }
     }
@@ -183,6 +201,12 @@ impl<'a, Message> Floating<'a, Message> {
         self.on_dismiss = Some(message);
         self
     }
+
+    /// Sent instead when what it belongs to is pressed twice in a row.
+    pub(crate) fn on_again(mut self, message: Option<Message>) -> Self {
+        self.on_again = message;
+        self
+    }
 }
 
 struct State {
@@ -192,7 +216,8 @@ struct State {
     pace: Pace,
     /// Where the pointer was at the beginning.
     pointer: Option<Point>,
-    has_started: bool,
+    /// When it appeared.
+    since: Option<Instant>,
     hang: Hang,
     /// What it looked like the last time.
     seen: RefCell<Option<(Blind, Afterimage)>>,
@@ -208,7 +233,7 @@ impl Drop for State {
                     renderer.recall(&image, clip);
                 });
             };
-            if blind.is_page {
+            if blind.pulled.is_some() {
                 ghosts::leave_within(LET_DOWN, share, paint);
             } else {
                 ghosts::leave(share, paint);
@@ -225,8 +250,18 @@ struct Blind {
     fill: Color,
     line: Color,
     veil: Option<Color>,
-    /// Whether it covers everything. Then the line is only there while it moves.
-    is_page: bool,
+    /// Where it is pulled at, if it covers everything. Then the line is only there while it moves.
+    pulled: Option<f32>,
+}
+
+/// How high the edge of a page is at some place, as a share of the way. The line is pulled at one
+/// place, and the rest of it follows like a sail.
+fn rise(distance: f32, share: f32) -> f32 {
+    // The place itself is round, and not a tip.
+    let distance = (distance.hypot(ROUND) - ROUND) / (1_f32.hypot(ROUND) - ROUND);
+    let own = (share * (1.0 + LAG) - LAG * distance).clamp(0.0, 1.0);
+    let flutter = (distance * 9.0 - share * 11.0).sin() * 0.022 * (own * PI).sin();
+    (gently(own) + flutter).clamp(0.0, 1.0)
 }
 
 impl Blind {
@@ -250,7 +285,7 @@ impl Blind {
         renderer: &mut Renderer,
         viewport: &Rectangle,
         share: f32,
-        content: impl FnOnce(&mut Renderer, &Rectangle),
+        content: impl Fn(&mut Renderer, &Rectangle),
     ) {
         if let Some(veil) = self.veil {
             let everything = renderer::Quad {
@@ -260,11 +295,15 @@ impl Blind {
             renderer.fill_quad(everything, veil.scale_alpha(share.clamp(0.0, 1.0)));
         }
         let visible = self.unrolled(share);
+        if let Some(pulled) = self.pulled.filter(|_| share < 0.999) {
+            self.sweep(renderer, viewport, share, pulled, content);
+            return;
+        }
         if visible.height < 1.0 {
             return;
         }
         let radius = border::Radius::default();
-        let radius = if self.is_page {
+        let radius = if self.pulled.is_some() {
             radius
         } else if self.hang.is_right {
             radius.bottom_right(BEND)
@@ -285,7 +324,7 @@ impl Blind {
             return;
         };
         renderer.with_layer(clip, |renderer| content(renderer, &clip));
-        if self.is_page && share > 0.999 {
+        if self.pulled.is_some() {
             return;
         }
         renderer.with_layer(*viewport, |renderer| {
@@ -301,11 +340,94 @@ impl Blind {
                 Point::new(near, bottom),
                 Point::new(far, bottom),
             ];
-            // Of a page, one only sees the edge that moves.
-            let edge = [visible.x, visible.x + visible.width].map(|x| Point::new(x, visible.y));
-            let corners = if self.is_page { &edge[..] } else { &corners };
             let mut pen = Pen::new();
-            pen.line(&Path::through(corners, BEND), WIDTH, self.line);
+            pen.line(&Path::through(&corners, BEND), WIDTH, self.line);
+            pen.finish(renderer, *viewport);
+        });
+    }
+}
+
+impl Blind {
+    /// The edge of a page from left to right.
+    fn edge(&self, share: f32, pulled: f32) -> Vec<Point> {
+        let block = self.block;
+        let far = (pulled - block.x).max(block.x + block.width - pulled);
+        let at = |step: usize| {
+            let x = block.x + block.width * step as f32 / EDGE_POINTS as f32;
+            let height = rise((x - pulled).abs() / far.max(1.0), share);
+            Point::new(x, block.y + block.height * (1.0 - height))
+        };
+        (0..=EDGE_POINTS).map(at).collect()
+    }
+
+    /// Draws a page on its way up or down. `content` draws all of it.
+    fn sweep(
+        &self,
+        renderer: &mut Renderer,
+        viewport: &Rectangle,
+        share: f32,
+        pulled: f32,
+        content: impl Fn(&mut Renderer, &Rectangle),
+    ) {
+        if share <= 0.0 {
+            return;
+        }
+        let block = self.block;
+        let bottom = block.y + block.height;
+        let edge = self.edge(share, pulled);
+        let foot: Vec<Point> = edge
+            .iter()
+            .map(|point| Point::new(point.x, bottom))
+            .collect();
+        renderer.with_layer(*viewport, |renderer| {
+            let mut pen = Pen::new();
+            pen.haze(&edge, &foot, self.fill);
+            pen.finish(renderer, *viewport);
+        });
+        // All of it is there below the lowest place of the edge.
+        let lowest = edge
+            .iter()
+            .map(|point| point.y)
+            .fold(block.y, f32::max)
+            .ceil();
+        let whole = Rectangle {
+            y: lowest,
+            height: (bottom - lowest).max(0.0),
+            ..block
+        };
+        // Lists only stay within what they are told, so everybody gets to know the area.
+        renderer.with_layer(whole, |renderer| content(renderer, &whole));
+        // Above that, it appears in stripes, each of them as far as the edge has come.
+        let count = (block.width / STRIPE).ceil().max(1.0) as usize;
+        let border = |stripe: usize| (block.width * stripe as f32 / count as f32).round();
+        for stripe in 0..count {
+            let (from, to) = (block.x + border(stripe), block.x + border(stripe + 1));
+            let is_near = |point: &&Point| point.x > from - STRIPE && point.x < to + STRIPE;
+            let top = edge.iter().filter(is_near).map(|point| point.y);
+            let top = top.fold(block.y, f32::max).ceil();
+            let area = Rectangle {
+                x: from,
+                y: top,
+                width: to - from,
+                height: lowest - top,
+            };
+            if let Some(area) = area
+                .intersection(viewport)
+                .filter(|area| area.height >= 1.0)
+            {
+                renderer.with_layer(area, |renderer| content(renderer, &area));
+            }
+        }
+        renderer.with_layer(*viewport, |renderer| {
+            let mut pen = Pen::new();
+            // They are gone when it arrives.
+            let left = (share * PI).sin().max(0.0);
+            for (index, behind) in TRAILS.into_iter().enumerate() {
+                let trail = self.edge((share - behind).max(0.0), pulled);
+                let color = self.line.scale_alpha(left * 0.4 / (index + 1) as f32);
+                pen.strip(&Path::through(&trail, 0.0), 1.5, color);
+            }
+            pen.strip(&Path::through(&edge, 0.0), WIDTH, self.line);
             pen.finish(renderer, *viewport);
         });
     }
@@ -329,7 +451,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
             opening,
             pace: Pace::default(),
             pointer: None,
-            has_started: false,
+            since: None,
             hang: Hang {
                 corner: Point::ORIGIN,
                 is_right: self.rtl,
@@ -411,7 +533,8 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State>();
-        if !std::mem::replace(&mut state.has_started, true) {
+        if state.since.is_none() {
+            state.since = Some(Instant::now());
             state.pointer = cursor.land().position();
             if self.place == Place::Pointer {
                 shell.invalidate_layout();
@@ -438,6 +561,16 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
             viewport,
         );
         if shell.is_event_captured() {
+            return;
+        }
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
+            && let Some(message) = &self.on_again
+            && let Place::Beside(anchor) = self.place
+            && cursor.is_over(anchor)
+            && state.since.is_some_and(|since| since.elapsed() < AGAIN)
+        {
+            shell.capture_event();
+            shell.publish(message.clone());
             return;
         }
         let dismissed = match event {
@@ -514,17 +647,27 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
             fill: self.fill,
             line: self.line,
             veil: self.veil,
-            is_page: self.place == Place::Cover,
+            pulled: (self.place == Place::Cover).then(|| {
+                let side = if self.rtl {
+                    block.x + block.width
+                } else {
+                    block.x
+                };
+                state.pointer.map_or(side, |pointer| pointer.x)
+            }),
         };
-        let mut image = Afterimage::default();
+        // The first part is the largest one.
+        let image: RefCell<Option<Afterimage>> = RefCell::new(None);
         blind.draw(
             renderer,
             viewport,
             state.opening.value(),
             |renderer, clip| {
-                image = renderer.remember(|renderer| content(renderer, clip));
+                let drawn = renderer.remember(|renderer| content(renderer, clip));
+                image.borrow_mut().get_or_insert(drawn);
             },
         );
+        let image = image.take().unwrap_or_default();
         state.seen.replace(Some((blind, image)));
     }
 
@@ -557,6 +700,16 @@ mod tests {
     use super::*;
 
     const WINDOW: Size = Size::new(1000.0, 700.0);
+
+    #[test]
+    fn a_page_is_pulled_up_at_one_place_and_arrives_flat() {
+        for distance in [0.0, 0.3, 1.0] {
+            assert!(rise(distance, 0.0) < 0.001);
+            assert!(rise(distance, 1.0) > 0.999);
+        }
+        assert!(rise(0.0, 0.4) > rise(0.5, 0.4) + 0.2);
+        assert!(rise(0.5, 0.5) > rise(1.0, 0.5) + 0.1);
+    }
     const MENU: Size = Size::new(200.0, 300.0);
 
     #[test]
@@ -620,7 +773,7 @@ mod tests {
             fill: Color::WHITE,
             line: Color::BLACK,
             veil: None,
-            is_page: false,
+            pulled: None,
         };
         assert_eq!(blind.unrolled(0.25).y, 100.0);
         blind.hang.is_up = true;

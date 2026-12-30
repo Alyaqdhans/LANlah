@@ -560,6 +560,11 @@ pub(crate) fn describe(teller: &Teller<'_>, event: &Body, author: PeerId) -> Vec
             seconds: Some(seconds),
         } => {
             let time = i18n::duration((*seconds).into());
+            if teller.charter.is_some() {
+                // Nobody has called anybody there.
+                let text = i18n::tell(lang, Phrase::GroupTalked, &time, "");
+                return vec![(icons::PHONE_TWO, text)];
+            }
             (
                 icons::PHONE,
                 tell(pick(Phrase::TalkedByYou, Phrase::Talked), &time),

@@ -186,13 +186,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Hook<'_, Message> {
             ];
             let path = Path::through(&corners, BEND);
             pen.strip(&path, WIDTH, self.line);
-            pen.dot(corners[2], half, self.line);
+            pen.cap(corners[2], Vector::new(inwards, 0.0), half, self.line);
         } else {
             let corners = [Point::new(x, top), Point::new(x, bottom)];
             pen.strip(&Path::through(&corners, 0.0), WIDTH, self.line);
         }
         if self.is_first {
-            pen.dot(Point::new(x, top), half, self.line);
+            pen.cap(Point::new(x, top), Vector::new(0.0, -1.0), half, self.line);
         }
         pen.finish(renderer, *viewport);
     }

@@ -19,7 +19,8 @@
 //! raises a hand, and the teacher allows it. They understand the same in Arabic, see [`Wish`]. Everything they
 //! know is kept in the folder. With the name of a
 //! network, they stay away from all others; the first line they print does the same for the
-//! settings of the application. With `LANLAH_VERSION` they say that they are another version
+//! settings of the application. With `LANLAH_DISCOVERY`, the number of a port, only those find them
+//! who use the same one, and nobody's real LANlah meets them. With `LANLAH_VERSION` they say that they are another version
 //! than they are.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -207,6 +208,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .filter(|name| only.as_ref().is_some_and(|only| only != name))
         .collect();
     println!("ignored = {:?}", ignored.iter().collect::<Vec<_>>());
+    let discovery = std::env::var("LANLAH_DISCOVERY").ok();
+    let discovery: Option<u16> = discovery.map(|port| port.parse()).transpose()?;
     let mut company = Vec::new();
     for (index, character) in CAST.iter().enumerate() {
         let paths = Paths::within(&folder.join(index.to_string()));
@@ -215,6 +218,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         character.name.clone_into(&mut settings.profile.name);
         character.about.clone_into(&mut settings.profile.about);
         settings.network.ignored.clone_from(&ignored);
+        if let Some(port) = discovery {
+            settings.network.discovery_port = port;
+        }
         settings.voice.activation = Activation::Always;
         // They speak clearly, and all of them share one processor.
         settings.voice.noise = Noise::Kept;

@@ -437,6 +437,9 @@ def changes(walk):
     walk.press("@WhatsNew")
     walk.wait()
     walk.picture("newer-changes", of="Changes")
+    walk.press("@UpdateNow")
+    walk.wait()
+    walk.picture("update-comes", of="Changes")
     walk.key("Escape")
     walk.wait()
 
@@ -700,8 +703,11 @@ def is_empty(pixels):
 def start_company(program, folder, network):
     """Starts the others and returns them with the networks they stay away from."""
     command = [program, folder / "company"] + ([network] if network else [])
-    company = subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8")
-    ignored = company.stdout.readline().strip()
+    # Whoever uses this computer may have LANlah open, and must not meet anybody of them.
+    port = 48000 + os.getpid() % 1000
+    environment = os.environ | {"LANLAH_DISCOVERY": str(port)}
+    company = subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8", env=environment)
+    ignored = company.stdout.readline().strip() + f"\ndiscovery_port = {port}"
     # Nobody else reads what they print.
     threading.Thread(target=company.stdout.read, daemon=True).start()
     return company, ignored

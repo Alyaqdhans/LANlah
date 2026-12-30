@@ -769,6 +769,7 @@ fn a_group_has_a_voice_to_join_and_leave() {
 
     anna.send(Command::JoinVoice(group));
     bob.voices(|voices| voices.others.len() == 1 && voices.calls.is_empty());
+    let began = Instant::now();
     bob.send(Command::JoinVoice(group));
     anna.voices(|voices| voices.others.len() == 1);
     // Whoever is new in the group learns who is already talking.
@@ -794,6 +795,23 @@ fn a_group_has_a_voice_to_join_and_leave() {
     anna.hears_only(&["C"]);
     anna.send(Command::LeaveVoice);
     carol.voices(|voices| voices.own.is_some() && voices.others.is_empty());
+
+    // The last one says how long it was, without the time that they were alone.
+    std::thread::sleep(Duration::from_secs(3));
+    carol.send(Command::LeaveVoice);
+    let (author, seconds) = anna.wait("the call in the history", |event| match event {
+        Event::Entries { added, .. } => added.into_iter().find_map(|entry| match entry.content {
+            Content::Event(Body::Called { seconds }) => Some((entry.author, seconds)),
+            _ => None,
+        }),
+        _ => None,
+    });
+    assert_eq!(author, carol.me);
+    let whole = began.elapsed().as_secs() as u32;
+    assert!(
+        seconds.is_some_and(|seconds| seconds + 3 <= whole),
+        "{seconds:?} of {whole}"
+    );
 }
 
 #[test]

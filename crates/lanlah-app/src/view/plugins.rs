@@ -22,7 +22,7 @@ use crate::app::market::Action as Market;
 use crate::app::plugins::{Action, Stage};
 use crate::app::preferences::Change;
 use crate::app::{App, Menu, Message};
-use crate::ui::controls::{Side, icon_button, tip, word};
+use crate::ui::controls::{Side, decision, icon_button, tip, word};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
@@ -241,6 +241,21 @@ fn resident<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     named(id, Column::new().push(head).push(Fold::new(more)))
 }
 
+/// Fetches the newer version of a plugin, if there is one.
+fn newer<'a>(app: &App, resident: &Resident) -> Option<Element<'a, Message>> {
+    let ui = &app.ui;
+    let offer = app.update_for(resident)?;
+    let is_coming = app.market.coming.contains(&offer.id);
+    let label = if is_coming {
+        ui.say(Phrase::PluginComing).to_owned()
+    } else {
+        let version = i18n::isolate(&offer.version);
+        i18n::tell(ui.lang, Phrase::UpdateTo, &version, "")
+    };
+    let get = Message::Market(Market::Get(offer.id.clone()));
+    Some(decision(ui, None, label, false, (!is_coming).then_some(get)).into())
+}
+
 /// Everything about a plugin that the user has a look at.
 fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     let ui = &app.ui;
@@ -260,17 +275,7 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
         let why = i18n::tell(ui.lang, Phrase::PluginHarmful, manifest.name.say(lang), why);
         content = content.push(ui.paragraph(why, size::SMALL + 0.5, colors.bad));
     }
-    if let Some(offer) = app.update_for(resident) {
-        let is_coming = app.market.coming.contains(&offer.id);
-        let label = if is_coming {
-            ui.say(Phrase::PluginComing).to_owned()
-        } else {
-            let version = i18n::isolate(&offer.version);
-            i18n::tell(ui.lang, Phrase::UpdateTo, &version, "")
-        };
-        let get = Message::Market(Market::Get(offer.id.clone()));
-        content = content.push(word(ui, label, (!is_coming).then_some(get)));
-    }
+    content = content.push(newer(app, resident));
     content = content.push(ui.paragraph(manifest.about.say(lang), size::BODY, colors.ink));
     let author = i18n::embed(&manifest.author);
     let author = i18n::tell(ui.lang, Phrase::MadeBy, &author, "");

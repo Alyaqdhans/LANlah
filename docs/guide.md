@@ -45,6 +45,7 @@ One line runs from the person you're talking to down to the place where you writ
 | A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
+| A letter in a call has the colour of the line | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -84,7 +85,7 @@ You can turn off any network you don't want to use in **Settings → Network**.
 
 **In a group,** press the sound waves next to its name to start talking. Everyone in the call stands on the line at the top. The others see that in their list and can join with one press whenever they like. Nobody's computer rings for it.
 
-**To call one person,** press the phone next to their name. It rings on their side until they answer, decline, or 45 seconds have passed. A missed call is noted in the conversation and counts as unread.
+**To call one person,** press the phone next to their name. It rings on their side until they answer, decline, or 45 seconds have passed. A missed call is noted in the conversation and counts as unread. When a call is over, the chat says how long it was, in groups too.
 
 During a call, a row above your own name shows where you're talking, whatever else you're looking at. Use it to mute your microphone, stop hearing the others, or hang up.
 
@@ -208,7 +209,7 @@ If someone is offline, write to them anyway. The message waits on your computer 
 
 ## Sending files
 
-Drop files or folders into the window, or press the paper clip next to the text. They wait above the text until you send them, with or without a message, up to ten at a time. There's no size limit.
+Drop files or folders into the window, or press the paper clip next to the text. Double-click it to go straight to choosing files. They wait above the text until you send them, with or without a message, up to ten at a time. There's no size limit.
 
 ![Files in a conversation. A quarter of one of them has arrived, as the line below it shows](pictures/files.png)
 
@@ -458,7 +459,7 @@ Some desktops on Linux have no place for icons like this. GNOME gets one with th
 - Every conversation can have its own setting. Press its name and then **Notifications**: everything, only replies to you, or nothing.
 - LANlah uses the notifications of your system. Whatever you've set there applies too, such as not being disturbed during a game.
 
-**Starting with your computer.** In **Settings → Desktop**, you can let LANlah start as soon as you sign in, with or without its window.
+**Starting with your computer.** In **Settings → Desktop**, you can let LANlah start as soon as you sign in, with or without its window. The switch is also on the first screen, where you enter your name, and in the menu of the icon.
 
 ## Keyboard shortcuts
 
@@ -587,9 +588,17 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 ## Updates
 
-**LANlah tells you once** when there's a newer version. It hears about it from the people around you, as soon as one of them has it.
+**LANlah looks for a newer version** at every start and once a day. If there is one, a popup shows what's new in it, as soon as you're not in a call, in fullscreen or writing something:
 
-**To look yourself,** press **Check now** in **Settings → About**. LANlah then asks GitHub. If you'd like that to happen by itself, turn on **Check GitHub once a day**. It's off at first, because LANlah doesn't contact anyone on the internet by itself. GitHub sees where the question comes from, as every website does, but nothing about you.
+- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On macOS and Linux, the button opens the download page.
+- **Not now** asks again at the next start.
+- **Skip this version** keeps quiet until there's an even newer one.
+
+LANlah also hears about new versions from the people around you, as soon as one of them has it.
+
+**To switch that off,** go to **Settings → About** and turn off **Check for updates automatically**. LANlah asks GitHub, which sees where the question comes from, as every website does, but nothing about you.
+
+**To look yourself,** press **Check now** in **Settings → About**. That works even if the automatic check is off.
 
 **What's new,** right next to it, opens a list of all versions with their changes. The newest one is on top. What's new in your version and all versions before it is always there, even without internet. If there's a newer version, you can read about it before you download it.
 

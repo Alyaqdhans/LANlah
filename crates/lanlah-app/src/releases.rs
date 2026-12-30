@@ -1,14 +1,18 @@
 //! Which version of LANlah is the newest one.
 //!
-//! By itself, LANlah asks nobody on the internet for anything. If the user allows it, or presses
-//! a button, it asks the page of the project on GitHub, which answers with the address of the
-//! newest release. Then it can also ask what is new in it. Nothing about the user is part of these
-//! questions, but GitHub sees where they come from.
+//! At every start, once a day and when somebody presses a button, LANlah asks the page of the
+//! project on GitHub, which answers with the address of the newest release. Then it can also ask
+//! what is new in it. Nothing about the user is part of these questions, but GitHub sees where
+//! they come from. The user can switch that off, and then LANlah asks nobody on the internet for
+//! anything by itself. A newer version is only fetched if they want to have it.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ::aws_lc_rs::digest;
 use lanlah_engine::VERSION;
 use rustls::crypto::aws_lc_rs;
 use serde::{Deserialize, Serialize};
@@ -20,6 +24,11 @@ pub(crate) const PLACE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/
 /// How long an answer may take, and how many bytes it may have.
 const PATIENCE: Duration = Duration::from_secs(20);
 const MOST: u64 = 1 << 20;
+/// The same for a package, and how long nothing of it may arrive.
+const LARGEST: u64 = 512 << 20;
+const SILENCE: Duration = Duration::from_secs(30);
+/// Where the project says which package is genuine.
+const SUMS: &str = "SHA256SUMS.txt";
 
 /// The number of a release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -60,9 +69,18 @@ pub(crate) enum AskError {
     Web(#[from] ureq::Error),
     #[error("there is no release")]
     Nothing,
+    #[error(transparent)]
+    Disk(#[from] io::Error),
+    #[error("this is not the package that the project has published")]
+    Strange,
 }
 
 fn agent() -> Agent {
+    agent_with(PATIENCE, None)
+}
+
+/// Follows links to other places if there is a number of them that is fine.
+fn agent_with(patience: Duration, links: Option<u32>) -> Agent {
     let security = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .unversioned_rustls_crypto_provider(Arc::new(aws_lc_rs::default_provider()))
@@ -73,9 +91,11 @@ fn agent() -> Agent {
         .tls_config(security)
         .https_only(true)
         .user_agent("LANlah")
-        .timeout_global(Some(PATIENCE))
+        .timeout_global(links.is_none().then_some(patience))
+        .timeout_connect(Some(patience))
+        .timeout_recv_response(Some(patience))
         // Where the release is says enough.
-        .max_redirects(0)
+        .max_redirects(links.unwrap_or(0))
         .build()
         .into()
 }
@@ -106,6 +126,81 @@ pub(crate) fn changes(version: Version, is_arabic: bool) -> Result<String, AskEr
         }
     }
     Err(AskError::Nothing)
+}
+
+/// Fetches a package of a version into a folder, and says how much of it is here. If it is not
+/// exactly what the project has published, nothing stays. This waits until all of it is here.
+pub(crate) fn fetch(
+    version: Version,
+    name: &str,
+    folder: &Path,
+    share: impl Fn(f32),
+) -> Result<PathBuf, AskError> {
+    let agent = agent_with(SILENCE, Some(5));
+    let place = format!(
+        "{}/releases/download/v{version}",
+        env!("CARGO_PKG_REPOSITORY")
+    );
+    let mut sums = agent.get(format!("{place}/{SUMS}")).call()?;
+    let sums = sums.body_mut().with_config().limit(MOST).read_to_string()?;
+    let sum = sum_of(&sums, name).ok_or(AskError::Nothing)?;
+
+    let answer = agent.get(format!("{place}/{name}")).call()?;
+    let size = answer.body().content_length();
+    let mut body = answer
+        .into_body()
+        .into_with_config()
+        .limit(LARGEST)
+        .reader();
+    std::fs::create_dir_all(folder)?;
+    let path = folder.join(name);
+    let written = write_down(&mut body, &path, |here| {
+        share(
+            size.map_or(0.0, |size| here as f32 / size.max(1) as f32)
+                .min(1.0),
+        );
+    });
+    match written {
+        Ok(own) if own == sum => Ok(path),
+        other => {
+            // It must not be opened by mistake.
+            let _ = std::fs::remove_file(&path);
+            Err(other.map_or_else(AskError::Disk, |_strange| AskError::Strange))
+        }
+    }
+}
+
+/// Writes everything into a file and returns its sum.
+fn write_down(from: &mut impl Read, path: &Path, here: impl Fn(u64)) -> io::Result<String> {
+    let mut file = std::fs::File::create(path)?;
+    let mut sum = digest::Context::new(&digest::SHA256);
+    let mut part = vec![0; 1 << 16];
+    let mut all = 0;
+    loop {
+        let length = from.read(&mut part)?;
+        if length == 0 {
+            break;
+        }
+        sum.update(&part[..length]);
+        file.write_all(&part[..length])?;
+        all += length as u64;
+        here(all);
+    }
+    file.sync_all()?;
+    let sum = sum.finish();
+    Ok(sum.as_ref().iter().fold(String::new(), |mut text, byte| {
+        // Writing into a text never fails.
+        let _ = write!(text, "{byte:02x}");
+        text
+    }))
+}
+
+/// The sum of a package in a list of all of them, one per line and in front of its name.
+fn sum_of(sums: &str, name: &str) -> Option<String> {
+    let mut lines = sums.lines().filter_map(|line| line.split_once(' '));
+    let (sum, _) = lines.find(|(_, other)| other.trim_start_matches([' ', '*']) == name)?;
+    let is_sum = sum.len() == 64 && sum.bytes().all(|byte| byte.is_ascii_hexdigit());
+    is_sum.then(|| sum.to_ascii_lowercase())
 }
 
 /// The version at the end of the address of a release.
@@ -164,5 +259,39 @@ mod tests {
         }
         let nothing = changes(version("0.0.1"), true);
         assert!(matches!(nothing, Err(AskError::Nothing)));
+    }
+
+    #[test]
+    fn only_what_the_project_has_published_has_the_right_sum() {
+        // Of "abc", as everybody can look up.
+        let sum = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let sums = format!(
+            "{}  other.msi\n{sum} *some.msi\nabc  short.msi\n",
+            "0".repeat(64)
+        );
+        assert_eq!(sum_of(&sums, "some.msi").as_deref(), Some(sum));
+        assert_eq!(sum_of(&sums, "short.msi"), None);
+        assert_eq!(sum_of(&sums, "none.msi"), None);
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("some.msi");
+        assert_eq!(write_down(&mut &b"abc"[..], &path, |_| {}).unwrap(), sum);
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+        assert_ne!(write_down(&mut &b"abd"[..], &path, |_| {}).unwrap(), sum);
+    }
+
+    #[test]
+    #[ignore = "needs the internet"]
+    fn a_package_arrives_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let name = "lanlah_1.0.0_arm64.deb";
+        let last = std::cell::Cell::new(0.0);
+        let path = fetch(version("1.0.0"), name, folder.path(), |share| {
+            last.set(share);
+        })
+        .unwrap();
+        assert_eq!(std::fs::metadata(path).unwrap().len(), 20_508_480);
+        assert!((last.get() - 1.0).abs() < f32::EPSILON);
+        fetch(version("1.0.0"), "none.deb", folder.path(), |_| {}).unwrap_err();
     }
 }

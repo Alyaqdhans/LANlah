@@ -17,7 +17,7 @@ use super::{
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
 use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, plugins, rights};
 use crate::ui::block::Block;
-use crate::ui::controls::{Side, icon_button, tip, word};
+use crate::ui::controls::{Side, decision, icon_button, tip};
 use crate::ui::desk::Desk;
 use crate::ui::field::{Choosing, Enter, Frame};
 use crate::ui::floating::Place;
@@ -332,7 +332,13 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     };
     let content: Element<'a, Message> = if let Some(peer) = blocked {
         let text = Line::new(ui.say(Phrase::YouBlocked)).color(colors.muted);
-        let unblock = word(ui, ui.say(Phrase::Unblock), Some(Message::Unblock(peer)));
+        let unblock = decision(
+            ui,
+            None,
+            ui.say(Phrase::Unblock),
+            false,
+            Some(Message::Unblock(peer)),
+        );
         ui.row([text.into(), unblock.into()])
             .spacing(18.0)
             .height(SEND.1)
@@ -384,7 +390,7 @@ fn silence<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
             (Phrase::HandToWrite, Rights::from(Right::Write))
         };
         let raise = Message::Rights(rights::Action::Raise(id, wants));
-        word(ui, ui.say(phrase), Some(raise)).into()
+        decision(ui, Some(icons::HAND), ui.say(phrase), false, Some(raise)).into()
     });
     ui.row([text.into()].into_iter().chain(ask))
         .spacing(18.0)

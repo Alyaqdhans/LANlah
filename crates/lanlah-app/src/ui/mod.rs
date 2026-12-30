@@ -64,6 +64,7 @@ pub(crate) mod switchboard;
 pub(crate) mod table;
 pub(crate) mod theme;
 pub(crate) mod tile;
+pub(crate) mod tint;
 pub(crate) mod toggle;
 pub(crate) mod tongue;
 pub(crate) mod trace;

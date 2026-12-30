@@ -262,7 +262,7 @@ impl Change {
             Self::StartHidden(on) => settings.desktop.hidden = on,
             Self::Clicks(on) => settings.voice.clicks = on,
             Self::VersionsNearby(on) => settings.versions.nearby = on,
-            Self::VersionsOnline(on) => settings.versions.online = on,
+            Self::VersionsOnline(on) => settings.versions.checks = on,
             Self::Microphone(device) => settings.voice.microphone = device,
             Self::Speakers(device) => settings.voice.speakers = device,
             Self::Gain(percent) => settings.voice.gain = percent,

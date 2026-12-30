@@ -86,6 +86,8 @@ def chain(walk):
     walk.open("Friday gaming")
     walk.wait(600)
     walk.scroll(140, 400, -4)
+    # Rows may still be on their way, and a click would miss them.
+    walk.wait(900)
     walk.press("@Chain")
     walk.wait(1200)
     walk.hover(-300, -10)

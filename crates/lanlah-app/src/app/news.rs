@@ -1,7 +1,8 @@
-//! Newer versions of LANlah. Others say which one they have, and the project is only asked if
-//! the user allows it or presses a button.
+//! Newer versions of LANlah. Others say which one they have, and the project is asked as long as
+//! the user allows it, or when they press a button.
 
 use std::cmp::Reverse;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::Task;
@@ -10,6 +11,7 @@ use tokio::sync::oneshot;
 
 use super::changes::{self, Release};
 use super::dialog::Dialog;
+use super::update::Update;
 use super::{App, Message, Tone};
 use crate::releases::{self, Version};
 use crate::ui::i18n::{self, Lang, Phrase};
@@ -54,6 +56,12 @@ pub(crate) enum Action {
     Fetch,
     /// That is here, or nobody has answered.
     Fetched(Option<Vec<Release>>),
+    /// Replaces this version with the newest one.
+    Update,
+    /// Its package is here, or it is not coming.
+    Arrived(Option<PathBuf>),
+    /// The user does not want this one, but maybe the one after it.
+    Skip,
 }
 
 #[derive(Debug, Default)]
@@ -65,6 +73,9 @@ pub(crate) struct State {
     round: u64,
     /// The newest version that the user has heard about.
     told: Option<Version>,
+    /// The one that the user was asked about since the project has said something.
+    pub(super) offered: Option<Version>,
+    pub(crate) update: Update,
     /// Whether this version runs for the first time, after an older one.
     is_updated: bool,
     /// What is new in this version and in all before it, once the user wants to know.
@@ -125,11 +136,18 @@ impl App {
         let Some(news) = self.news() else {
             return Task::none();
         };
-        if self.news.told >= Some(news.version) {
+        if self.skips(news.version) {
             return Task::none();
+        }
+        let offer = self.offer(news.version);
+        if self.news.told >= Some(news.version) {
+            return offer.unwrap_or_else(Task::none);
         }
         self.news.told = Some(news.version);
         self.remember_news(news.version);
+        if let Some(offer) = offer {
+            return offer;
+        }
         let text = self.describe_news(news);
         self.toast_about(Tone::Good, text, Some(Message::News(Action::Open)))
     }
@@ -157,6 +175,16 @@ impl App {
                 Task::none()
             }
             Action::Fetch => self.fetch_changes(),
+            Action::Update => self.update_itself(),
+            Action::Arrived(file) => self.install(file),
+            Action::Skip => {
+                self.dialog = None;
+                if let Some(news) = self.news() {
+                    let skipped = news.version.to_string();
+                    self.configure(|settings| settings.versions.skipped = skipped);
+                }
+                Task::none()
+            }
             Action::Fetched(newer) => {
                 self.news.newer = newer.map_or(Newer::Silence, Newer::Known);
                 Task::none()
@@ -202,13 +230,14 @@ impl App {
         }
     }
 
-    /// Asks the project for the newest release if the user wants that. Whoever has waited for
+    /// Asks the project for the newest release unless the user does not want that. Whoever has waited for
     /// the next question gives up.
     pub(super) fn ask_for_release(&mut self) -> Task<Message> {
         self.news.round += 1;
         self.news.answer = Answer::None;
         self.news.is_asking = false;
-        if !self.settings.versions.online {
+        // Tests ask nobody.
+        if !self.settings.versions.checks || cfg!(feature = "remote") {
             return Task::none();
         }
         self.ask_project()
@@ -237,10 +266,11 @@ impl App {
         if round != self.news.round {
             return Task::none();
         }
+        self.news.offered = None;
         let pause = if version.is_some() { PAUSE } else { RETRY };
         self.news.is_asking = false;
         self.news.answer = version.map_or(Answer::Silence, Answer::Newest);
-        let again = self.settings.versions.online.then(|| {
+        let again = self.settings.versions.checks.then(|| {
             Task::perform(tokio::time::sleep(pause), move |()| {
                 Message::AskForRelease(round)
             })

@@ -207,3 +207,30 @@ fn the_history_of_older_versions_is_taken_over() {
     let again = Store::open(&path, bob.id()).unwrap();
     assert_eq!(again.timeline(direct, None, 9).unwrap().len(), 3);
 }
+
+#[test]
+fn a_conversation_with_oneself_goes_away_unless_something_is_written_in_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("history.db");
+    let me = Identity::generate().unwrap();
+    let (own, friend) = (me.peer(), Identity::generate().unwrap().peer());
+    let count = |store: &Store| store.conversations().unwrap().len();
+
+    let mut store = Store::open(&path, own).unwrap();
+    let monologue = store.open_direct(own).unwrap();
+    let chat = store.open_direct(friend).unwrap();
+    for (chat, seconds) in [(monologue, None), (monologue, Some(41)), (chat, None)] {
+        store.append(&me, chat, Body::Called { seconds }).unwrap();
+    }
+    assert_eq!(count(&store), 2);
+    drop(store);
+    let mut store = Store::open(&path, own).unwrap();
+    let left = store.conversations().unwrap();
+    assert_eq!(left.iter().map(|one| one.id).collect::<Vec<_>>(), [chat]);
+
+    // Nobody loses a note.
+    store.open_direct(own).unwrap();
+    store.append(&me, monologue, posted("buy milk")).unwrap();
+    drop(store);
+    assert_eq!(count(&Store::open(&path, own).unwrap()), 2);
+}

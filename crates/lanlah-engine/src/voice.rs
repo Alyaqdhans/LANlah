@@ -27,6 +27,8 @@ use crate::route::{self, Menu, Route, Serving, who};
 use crate::settings::{self, Settings};
 use crate::shows::Theatre;
 
+/// No call in a group is said to have taken longer than this.
+const LONGEST_CALL: Duration = Duration::from_hours(24);
 /// How long somebody whose connection broke still counts as being there.
 const GRACE: Duration = Duration::from_secs(12);
 /// How long it rings before the caller gives up.
@@ -160,6 +162,9 @@ struct Own {
     answered: Option<Instant>,
     /// When to give up waiting for an answer.
     deadline: Option<Instant>,
+    /// In a group: since when at least two people have been there, and until when, if the user
+    /// is alone again.
+    company: Option<(Instant, Option<Instant>)>,
 }
 
 struct Other {
@@ -460,6 +465,10 @@ impl Switchboard {
             is_caller: !is_answer,
             answered: is_answer.then_some(now),
             deadline: (!is_answer).then_some(now + PATIENCE),
+            company: partner
+                .is_none()
+                .then(|| self.company(conversation))
+                .flatten(),
         });
         self.audience.session.fetch_add(1, Ordering::Relaxed);
         let there = self.others.keys().copied().filter(is_there);
@@ -482,6 +491,42 @@ impl Switchboard {
         let outcomes = self.hang_up(true);
         self.settle();
         outcomes
+    }
+
+    /// Since when two people have been in the voice of a group that the user is about to join.
+    fn company(&self, conversation: ConversationId) -> Option<(Instant, Option<Instant>)> {
+        let there = self.others.values().map(|other| other.participation);
+        let there = there.filter(|there| there.conversation == conversation);
+        let mut since: Vec<Timestamp> = there.map(|there| there.since).collect();
+        since.sort_unstable();
+        let now = Instant::now();
+        // The clocks of others may be wrong, but nobody talks for longer than a day.
+        let ago = |since: &Timestamp| self.clock.now().since(*since).min(LONGEST_CALL);
+        let began = match since.as_slice() {
+            [] => return None,
+            [_] => now,
+            [_, second, ..] => now.checked_sub(ago(second)).unwrap_or(now),
+        };
+        Some((began, None))
+    }
+
+    /// Notices when the user is not alone any more in the voice of a group, and when they are.
+    fn count_company(&mut self) {
+        let Some(own) = self.own.as_mut().filter(|own| own.partner.is_none()) else {
+            return;
+        };
+        let here = own.participation.conversation;
+        let mut others = self.others.values();
+        let has_company = others.any(|other| other.participation.conversation == here);
+        let now = Instant::now();
+        match &mut own.company {
+            Some((_, until)) if has_company => *until = None,
+            Some((_, until)) => {
+                until.get_or_insert(now);
+            }
+            None if has_company => own.company = Some((now, None)),
+            None => {}
+        }
     }
 
     fn hang_up(&mut self, is_audible: bool) -> Vec<Outcome> {
@@ -508,6 +553,14 @@ impl Switchboard {
         let mut outcomes = vec![Outcome::Tell(conversation)];
         if own.is_caller {
             let seconds = own.answered.map(|time| time.elapsed().as_secs() as u32);
+            outcomes.push(Outcome::Called(conversation, seconds));
+        }
+        // The last one in a group writes down how long it was. Everybody else is still there.
+        let mut others = self.others.values();
+        let is_last = !others.any(|other| other.participation.conversation == conversation);
+        if let Some((began, until)) = own.company.filter(|_| is_last) {
+            let length = until.unwrap_or_else(Instant::now) - began;
+            let seconds = Some(length.as_secs() as u32);
             outcomes.push(Outcome::Called(conversation, seconds));
         }
         outcomes
@@ -752,6 +805,7 @@ impl Switchboard {
 
     /// Rings or stops to ring, and shows what has changed.
     fn settle(&mut self) {
+        self.count_company();
         let rings = self.calls.iter().any(|(_, is_audible)| *is_audible);
         if rings != self.is_ringing {
             self.is_ringing = rings;

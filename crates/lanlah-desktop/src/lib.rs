@@ -13,6 +13,7 @@ mod daylight;
 #[cfg(target_os = "macos")]
 mod dock;
 mod door;
+mod installed;
 mod load;
 mod notices;
 mod placement;
@@ -35,6 +36,7 @@ pub use crate::daylight::daylight;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
 pub use crate::door::{Door, Hatch, Knock, Line, ask_to_quit, come_in, hand_over, knock};
+pub use crate::installed::{Installed, installed};
 pub use crate::load::Load;
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
 pub use crate::placement::Placement;

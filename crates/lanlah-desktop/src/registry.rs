@@ -5,9 +5,9 @@ use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_READ, REG_ROUTINE_FLAGS, REG_SZ, RRF_RT_REG_BINARY,
-    RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegDeleteTreeW,
-    RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_ROUTINE_FLAGS, REG_SZ,
+    RRF_RT_REG_BINARY, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW,
+    RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
 };
 
 /// The longest text that is read, in units of UTF-16. Commands are not longer than this.
@@ -34,29 +34,47 @@ fn forgive(code: WIN32_ERROR) -> io::Result<()> {
     }
 }
 
+/// Whom something is about.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Whose {
+    /// The current user.
+    Own,
+    /// Everybody who uses this computer.
+    Everybody,
+}
+
 /// A text below a key, or `None` if there is none.
 pub(crate) fn text(key: &str, name: &str) -> Option<String> {
-    let text = units(key, name, RRF_RT_REG_SZ)?;
+    text_of(Whose::Own, key, name)
+}
+
+/// The same for somebody else.
+pub(crate) fn text_of(whose: Whose, key: &str, name: &str) -> Option<String> {
+    let text = units(whose, key, name, RRF_RT_REG_SZ)?;
     let length = text.iter().position(|unit| *unit == 0)?;
     Some(String::from_utf16_lossy(&text[..length]))
 }
 
 /// A list of texts below a key, which is empty if there is none.
 pub(crate) fn texts(key: &str, name: &str) -> Vec<String> {
-    let text = units(key, name, RRF_RT_REG_MULTI_SZ).unwrap_or_default();
+    let text = units(Whose::Own, key, name, RRF_RT_REG_MULTI_SZ).unwrap_or_default();
     let texts = text.split(|unit| *unit == 0);
     let texts = texts.filter(|text| !text.is_empty());
     texts.map(String::from_utf16_lossy).collect()
 }
 
 /// The units of UTF-16 below a key, if they are of this kind.
-fn units(key: &str, name: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u16>> {
+fn units(whose: Whose, key: &str, name: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u16>> {
+    let root = match whose {
+        Whose::Own => HKEY_CURRENT_USER,
+        Whose::Everybody => HKEY_LOCAL_MACHINE,
+    };
     let mut text = vec![0_u16; LONGEST];
     let mut size = (text.len() * 2) as u32;
     // SAFETY: There is room for as many bytes as it says.
     let code = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            root,
             wide(key).as_ptr(),
             wide(name).as_ptr(),
             kind,

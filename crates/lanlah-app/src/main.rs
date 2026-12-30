@@ -12,6 +12,7 @@ mod releases;
 #[cfg(feature = "remote")]
 mod remote;
 mod render;
+mod replace;
 mod transcript;
 mod ui;
 mod view;
@@ -47,6 +48,9 @@ const MORE_PATIENCE: Duration = Duration::from_secs(30);
 const SMALLEST: Size = Size::new(420.0, 480.0);
 
 fn main() -> ExitCode {
+    if let Some(code) = replace::take_over(std::env::args_os().skip(1)) {
+        return code;
+    }
     // Whatever takes time later is measured from here.
     logging::uptime();
     let options = match Request::parse(std::env::args_os().skip(1)) {

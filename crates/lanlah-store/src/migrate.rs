@@ -5,8 +5,10 @@ use lanlah_wire::op::{Body, Op, SignedOp, Timestamp};
 use rusqlite::{Connection, params};
 
 use crate::groups::{GOVERNING, Groups};
-use crate::log::kind;
-use crate::{Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert};
+use crate::log::{self, kind};
+use crate::{
+    Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert, keep,
+};
 
 /// A private conversation: its identifier, the other person, and since when it exists.
 type Direct = ([u8; 16], [u8; 32], i64);
@@ -85,6 +87,40 @@ pub(crate) fn read_more(db: &mut Connection, me: PeerId) -> Result<()> {
         apply::reconsider(&tx, &scope(me, &Groups::default()))?;
         tx.commit()?;
     }
+    Ok(())
+}
+
+/// Version 1.0.0 let users open a conversation with themselves. It goes away, unless they have
+/// written something in it that is still there.
+pub(crate) fn forget_monologue(db: &mut Connection, me: PeerId) -> Result<()> {
+    let Some(row) = log::conversation_row(db, ConversationId::direct(me, me))? else {
+        return Ok(());
+    };
+    let has_messages = db
+        .prepare(
+            "SELECT 1 FROM op LEFT JOIN state ON state.message = op.n
+             WHERE conversation = ?1 AND kind = ?2 AND NOT COALESCE(deleted, 0)",
+        )?
+        .exists([row, kind::MESSAGE])?;
+    if has_messages {
+        return Ok(());
+    }
+    let tx = db.transaction()?;
+    let all: Vec<i64> = tx
+        .prepare("SELECT n FROM op WHERE conversation = ?1")?
+        .query_map([row], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for one in all {
+        keep::drop(&tx, one)?;
+    }
+    for table in ["log", "gone", "expected", "flaw"] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE conversation = ?1"),
+            [row],
+        )?;
+    }
+    tx.execute("DELETE FROM conversation WHERE n = ?1", [row])?;
+    tx.commit()?;
     Ok(())
 }
 

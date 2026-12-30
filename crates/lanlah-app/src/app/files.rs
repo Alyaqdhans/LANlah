@@ -339,6 +339,11 @@ impl App {
                 let Some(conversation) = self.open else {
                     return Task::none();
                 };
+                if cfg!(feature = "remote") {
+                    // Tests stay out of the way of whoever is using the computer.
+                    tracing::info!(folder, "something would be chosen");
+                    return Task::none();
+                }
                 let dialog = rfd::AsyncFileDialog::new();
                 let chosen = async move {
                     let paths = |found: rfd::FileHandle| found.path().to_owned();

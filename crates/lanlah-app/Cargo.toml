@@ -23,6 +23,7 @@ remote = []
 [dependencies]
 anyhow.workspace = true
 arboard.workspace = true
+aws-lc-rs.workspace = true
 emojis.workspace = true
 iced = { workspace = true, features = [
     "advanced",

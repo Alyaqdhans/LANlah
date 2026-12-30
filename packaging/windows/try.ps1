@@ -10,6 +10,11 @@ param(
     [Parameter(Mandatory)][string] $Program
 )
 $ErrorActionPreference = 'Stop'
+# If something is wrong, whatever still runs would keep the whole step from ending.
+trap {
+    Get-Process lanlah, lanlah-updater, msiexec -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
+    break
+}
 
 function Assert-That([bool] $Condition, [string] $Problem) {
     if (-not $Condition) { throw $Problem }
@@ -412,6 +417,54 @@ foreach ($option in '', ' /REMOVEDATA') {
     Assert-Gone $folder $false
     Assert-Data (-not $option)
 }
+
+# What happens when somebody presses "Update" in LANlah: a copy of it waits for its end, installs
+# the package and starts what is there then.
+function Update-Itself([string] $Package, [string] $Folder) {
+    $place = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New-Guid))
+    Copy-Item $Program "$place\lanlah-updater.exe"
+    Copy-Item $Package $place
+    $data = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "my $(New-Guid)")
+    "[profile]`nname = `"Rayan`"" | Set-Content "$data\settings.toml"
+    $start = [Diagnostics.ProcessStartInfo]::new("$place\lanlah-updater.exe")
+    $start.RedirectStandardInput = $true
+    '--replace', "$place\$(Split-Path -Leaf $Package)", "$Folder\lanlah.exe", '--hidden', '--data', "$data" |
+        ForEach-Object { $start.ArgumentList.Add($_) }
+    $updater = [Diagnostics.Process]::Start($start)
+    Start-Sleep 2
+    Assert-That (-not $updater.HasExited) 'the updater does not wait'
+    $updater.StandardInput.Close()
+    Assert-That ($updater.WaitForExit(120000)) 'the updater does not end'
+    $trouble = Get-Content "$place\trouble.txt" -ErrorAction Ignore
+    Assert-That ($updater.ExitCode -eq 0) "the updater has failed: $trouble"
+    for ($seconds = 0; $seconds -lt 60; $seconds++) {
+        $isOpen = (Get-Content "$data\logs\*.log" -ErrorAction Ignore) -match 'everything is open'
+        if ($isOpen) { break }
+        Start-Sleep 1
+    }
+    Assert-That ([bool] $isOpen) 'the new version does not start by itself'
+    $said = (& "$Folder\lanlah.exe" --version | Out-String).Trim()
+    Assert-That ($said -eq "lanlah $Version") "it says '$said' after the update"
+    $found = @(Get-CimInstance Win32_Process -Filter 'Name = "lanlah.exe"')
+    Assert-That ($found.Count -eq 1) "$($found.Count) of them run after the update"
+    Stop-Process -Id $found[0].ProcessId -Force
+}
+
+'An update by LANlah itself'
+$folder = Join-Path ([IO.Path]::GetTempPath()) 'LANlah'
+Assert-That ((Invoke-Installer $setups[0] "$quietly /MERGETASKS=path") -eq 0) 'the older setup does not work'
+Update-Itself $setups[1] $folder
+Invoke-Installer "$folder\unins000.exe" '/VERYSILENT /REMOVEDATA' | Out-Null
+for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
+$folder = "$env:ProgramFiles\LANlah"
+Assert-That ((Invoke-Msi i $msis[0] 'ADDPATH=1') -eq 0) 'the older MSI package does not work'
+Update-Itself $msis[1] $folder
+Assert-That ((Invoke-Msi x $msis[1] 'REMOVEDATA=1') -eq 0) 'it cannot be removed after that'
+# Somebody has unpacked it, and keeps something of their own next to it.
+$folder = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) "My $(New-Guid)")
+'old', 'mine' | ForEach-Object { $_ | Set-Content "$folder\$(@{ old = 'lanlah.exe'; mine = 'notes.txt' }[$_])" }
+Update-Itself (Get-ChildItem $Packages -Filter '*-portable.zip' | Select-Object -First 1 -ExpandProperty FullName) $folder
+Assert-That ((Get-Content "$folder\notes.txt") -eq 'mine') 'somebody has lost their notes'
 
 Remove-Item -Recurse -Force $older
 'Everything was installed, updated and removed.'

@@ -111,8 +111,9 @@ fn refusal(
         // Whoever may only listen can still answer a question on a card.
         Some(Body::Reacted { on: true, .. } | Body::Moved { .. }) => Right::React.into(),
         Some(Body::Pinned { .. }) => return Ok(group.may_use(deed, Right::Pin, None).err()),
-        // Groups have no calls, only voices to join.
-        Some(Body::Called { .. }) => return Ok(Some(Refusal::Pointless)),
+        // Nobody rings there, so nobody can miss it. Versions before 1.0.1 have no calls in groups.
+        Some(Body::Called { seconds: None }) => return Ok(Some(Refusal::Pointless)),
+        Some(Body::Called { seconds: Some(_) }) => Right::Join.into(),
         Some(Body::Deleted { target }) => {
             // If the message has not arrived yet, nobody knows whose it is.
             let author: Option<[u8; 32]> = db

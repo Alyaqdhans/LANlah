@@ -15,7 +15,7 @@ use super::text::Hand;
 use crate::app::plugins::{Action, Canvas, Stage};
 use crate::app::{App, FieldName, Message};
 use crate::ui::choices::Choices;
-use crate::ui::controls::{Side, button, lined, tip, word};
+use crate::ui::controls::{Side, button, decision, lined, tip};
 use crate::ui::flow::Flow;
 use crate::ui::i18n;
 use crate::ui::letter::Letter;
@@ -199,7 +199,7 @@ impl<'a> Drawn<'a> {
         if one.is_main {
             button(ui, &*one.label, press).into()
         } else {
-            word(ui, &*one.label, press).into()
+            decision(ui, None, &*one.label, false, press).into()
         }
     }
 

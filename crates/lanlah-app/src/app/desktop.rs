@@ -41,11 +41,12 @@ pub(crate) enum Choice {
     Hidden,
     Settings,
     Quit,
+    Autostart,
 }
 
 impl Choice {
     /// Everything there is, with a name for tests.
-    pub(crate) const ALL: [(Self, &str); 13] = [
+    pub(crate) const ALL: [(Self, &str); 14] = [
         (Self::Open, "open"),
         (Self::Answer, "answer"),
         (Self::Decline, "decline"),
@@ -59,6 +60,7 @@ impl Choice {
         (Self::Hidden, "hidden"),
         (Self::Settings, "settings"),
         (Self::Quit, "quit"),
+        (Self::Autostart, "autostart"),
     ];
 
     /// The number by which the system knows it.
@@ -483,6 +485,11 @@ impl App {
                 text: ui.say(Phrase::HowYouAppear).to_owned(),
                 items: kinds.into(),
             },
+            Item::Line,
+        ]);
+        let starts = self.desktop.starts;
+        menu.extend(starts.map(|starts| Choice::Autostart.tick(ui.say(Phrase::Autostart), starts)));
+        menu.extend([
             Choice::Settings.offer(ui.say(Phrase::Settings)),
             Item::Line,
             Choice::Quit.offer(ui.say(Phrase::QuitLanlah)),
@@ -569,6 +576,7 @@ impl App {
                 Task::batch([raised, self.handle_preferences(open)])
             }
             Choice::Quit => self.quit(),
+            Choice::Autostart => self.set_autostart(self.desktop.starts != Some(true)),
             Choice::Mute => self.handle_voice(voice::Action::Mute),
             Choice::Deafen => self.handle_voice(voice::Action::Deafen),
             Choice::Noise => self.handle_voice(voice::Action::Noise),
@@ -702,6 +710,13 @@ impl App {
 
     // --- Starting together with the computer ----------------------------------------
 
+    /// Looks after what the last time has left on this computer.
+    pub(super) fn wake_up(&mut self) {
+        self.tidy_updates();
+        self.follow_autostart();
+        self.ask_autostart();
+    }
+
     /// What the system starts together with the computer.
     fn autostart(&self) -> std::io::Result<Autostart> {
         Autostart::new(self.options.at_start(self.settings.desktop.hidden))
@@ -744,7 +759,7 @@ impl App {
     }
 
     /// The program may be somewhere else than it was when that was switched on.
-    pub(super) fn follow_autostart(&self) {
+    fn follow_autostart(&self) {
         if cfg!(any(feature = "remote", debug_assertions)) {
             return;
         }

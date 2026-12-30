@@ -11,8 +11,9 @@ use super::{INDENT, origin};
 use crate::app::chat::Post;
 use crate::app::{App, Menu, Message, keeping};
 use crate::ui::ballot::{Ballot, LETTER, Stand};
-use crate::ui::controls::{Side, icon_button, segmented, tip};
+use crate::ui::controls::{Side, decision, icon_button, tip};
 use crate::ui::floating::Place;
+use crate::ui::fold::named;
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
@@ -59,17 +60,21 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
         .align_x(ui.start())
         .max_width(MEASURE);
     if let Some(own) = stand(proposal, app.me).filter(|_| is_open && is_member(app, post)) {
-        let vote = |phrase, stand, agrees| {
+        let vote = |icon, phrase, stand, agrees| {
             let vote = keeping::Action::Vote(post.entry.conversation, proposal.id, agrees);
-            (ui.say(phrase), own == stand, Message::Keeping(vote))
+            let vote = Some(Message::Keeping(vote));
+            named(
+                phrase,
+                decision(ui, Some(icon), ui.say(phrase), own == stand, vote),
+            )
         };
-        content = content.push(Space::new().height(3.0)).push(segmented(
-            ui,
-            [
-                vote(Phrase::Agree, Stand::Agrees, true),
-                vote(Phrase::Disagree, Stand::Disagrees, false),
-            ],
-        ));
+        let votes = [
+            vote(icons::CHECK, Phrase::Agree, Stand::Agrees, true),
+            vote(icons::X, Phrase::Disagree, Stand::Disagrees, false),
+        ];
+        content = content
+            .push(Space::new().height(8.0))
+            .push(ui.row(votes).spacing(10.0));
     }
     if app.settings.appearance.details {
         content = content

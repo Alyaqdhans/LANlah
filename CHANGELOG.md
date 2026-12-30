@@ -2,6 +2,23 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.0.1 (2026-12-30)
+
+Fixes and improvements from the first day.
+
+- **You're no longer in your own list of people.** After its first restart, version 1.0.0 took you for one of your friends, and you could even call yourself. If you did, that chat goes away, unless you wrote something in it
+- **The button for noise removal is the right way round:** crossed out means off, like the microphone next to it. It shows a broom now instead of the wind
+- **Start with the computer** is easier to find: on the first screen, where you enter your name, in the menu of the icon next to the clock, and at the top of **Settings → Desktop**
+- **Double-click the paper clip** to go straight to choosing files. One press still opens the menu
+- **LANlah checks for updates by itself now,** at every start and once a day. If there's a new version, a popup shows what's new in it, with **Update**, **Not now** and **Skip this version**. On Windows, that's all you have to press: **Update** downloads it and checks that it's genuine, then LANlah closes, replaces its files and comes back as the new version. You can switch the check off in **Settings → About**
+- The title of the window shows your version, and the newer one if there is one
+- **When someone in your call starts sharing,** you hear a sound, and a gust blows the colour of the line into their letter. It stays that way as long as they share
+- **Settings open like a sail:** the line sweeps up from the button you've pressed and pulls the page with it
+- Calls in groups have an icon of their own: two phones. When everyone has left, the chat says how long the call was, as it already did for calls between two people
+- **Buttons look like buttons:** agree and disagree in votes, raised hands, declining a call, connecting friends, buttons of plugins and more were only grey words. What you voted for is filled in now
+- The red button for leaving a call shows a crossed-out phone again
+- The line below the open chat comes in from the edge of the window, and during a call it has no patches anymore. Whatever you unfold in the list no longer covers a part of it
+
 ## 1.0.0 (2026-12-30)
 
 The final release: polished from the first screen to the last.
