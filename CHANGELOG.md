@@ -23,6 +23,7 @@ The final release: polished from the first screen to the last.
 - Leaving a call has a red button of its own, so nobody takes it for a switch anymore
 - The dot that shows a message on its way waits a moment and takes its time, so you can see it
 - When several people changed the rights in a group at the same moment, two members could end up seeing different rights. That can't happen anymore
+- If someone tried to delete a message just as they lost the right to do that, it could be missing for good for friends who came back later. Now everyone gets it
 - When two people react to a message at the same moment, everyone sees them in the same order
 - On Linux, a damaged message from another program can't cut LANlah off from the desktop anymore ([RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740))
 

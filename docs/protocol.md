@@ -394,7 +394,7 @@ What a plugin can do on a computer, what its file looks like and how other progr
 
 ## Deletion
 
-Every client deletes what's too old from its own computer. Everything that says who is in a group, who can do what, and what its rules are stays, and so do pinned messages. An exception that was only made for one call can go. When a message is deleted, its content is removed everywhere, and so are its other versions, whatever arrives first. A client that never had the message itself, and only knows that it was deleted, removes changes to it just the same. Others learn about all of this through `Gone`. A file is deleted together with the last message it belongs to.
+Every client deletes what's too old from its own computer. Everything that says who is in a group, who can do what, and what its rules are stays, and so do pinned messages. An exception that was only made for one call can go. When a message is deleted, its content is removed everywhere, and so are its other versions, whatever arrives first. Only the latest operation of its author keeps it until the next one, because nothing else proves yet that it existed. If it turns out that someone wasn't allowed to delete a message, everyone who has removed it asks the others for it, even if nothing by the same author follows. A client that never had the message itself, and only knows that it was deleted, removes changes to it just the same. Others learn about all of this through `Gone`. A file is deleted together with the last message it belongs to.
 
 ## Limits
 

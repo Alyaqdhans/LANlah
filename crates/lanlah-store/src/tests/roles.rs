@@ -8,6 +8,7 @@ use lanlah_wire::order::{GroupKind, Limit, Order, Rights, RoleId, Until};
 use lanlah_wire::{id::BlobHash, op::Rule};
 use proptest::prelude::*;
 
+use super::cards::{card, moved};
 use super::*;
 
 const DAY: i64 = 86_400_000;
@@ -645,6 +646,101 @@ fn a_message_comes_back_if_nobody_could_delete_it() {
     }
 }
 
+/// Something that was found by chance on 30 December 2026. If somebody hears that a message was
+/// deleted before they hear of the message, and it is the newest one of its author, its text was gone
+/// at once. When it turned out that nobody could delete it, nobody asked for it either.
+#[test]
+fn the_newest_message_comes_back_as_well() {
+    let (mut people, chat) = people(5);
+    let [alice, bob, carol, dave, erin] = people.as_mut_slice() else {
+        unreachable!()
+    };
+    alice.order(chat, &[give(bob.id(), RoleId::ADMIN)]);
+    for person in [&mut *bob, &mut *carol, &mut *dave, &mut *erin] {
+        person.pull(alice, chat);
+    }
+    let text = "something that Bob does not like";
+    let words = carol.write(chat, posted(text));
+    bob.pull(carol, chat);
+    let target = words.id();
+    let deletion = bob.write(chat, Body::Deleted { target });
+    let demotion = alice.order(chat, &[give(bob.id(), RoleId::MEMBER)]);
+    alice.pull(carol, chat);
+    alice.pull(bob, chat);
+    assert_eq!(alice.texts(chat), [text]);
+
+    let tell = |person: &mut Person, op: &Op| {
+        let outcome = person.store.insert(op, None).unwrap();
+        assert!(matches!(outcome, Inserted::Applied(_)), "{outcome:?}");
+    };
+    for person in [&mut *dave, &mut *erin] {
+        tell(person, &deletion);
+        tell(person, &words);
+        assert_eq!(person.texts(chat), ["<deleted>"]);
+    }
+    tell(dave, &demotion);
+    assert_eq!(dave.texts(chat), [text]);
+    assert_eq!(dave.store.search("Bob", None, 9).unwrap().len(), 1);
+
+    // This is what versions before 1.0.0 have made of it.
+    erin.store
+        .db
+        .execute(
+            "UPDATE op SET tail = x'', signature = x'' WHERE id = ?1",
+            [target.as_bytes()],
+        )
+        .unwrap();
+    tell(erin, &demotion);
+    assert_eq!(erin.texts(chat), [""; 0]);
+    let holes = erin.store.holes(chat).unwrap();
+    let pieces = alice.store.collect(chat, &holes, Access::Full, 10);
+    erin.take(&pieces.unwrap());
+    assert_eq!(erin.texts(chat), [text]);
+    assert_eq!(erin.store.holes(chat).unwrap(), []);
+    assert!(erin.store.audit(chat).unwrap().is_whole());
+}
+
+/// Somebody only has another text for a message, but not the message itself. That goes as well when
+/// they hear that it was deleted, so it has to come back together with the message.
+#[test]
+fn what_was_changed_about_a_message_comes_back_as_well() {
+    let (mut people, chat) = people(4);
+    let [alice, bob, carol, dave] = people.as_mut_slice() else {
+        unreachable!()
+    };
+    alice.order(chat, &[give(bob.id(), RoleId::ADMIN)]);
+    carol.pull(alice, chat);
+    let target = carol.say(chat, "something that Bob does not like");
+    let text = "something that Bob really does not like".to_owned();
+    carol.write(
+        chat,
+        Body::Edited {
+            target,
+            text: text.clone(),
+        },
+    );
+    alice.pull(carol, chat);
+    bob.pull(carol, chat);
+    bob.write(chat, Body::Deleted { target });
+    // Bob has nothing left but the change, and that only because it is the newest one by Carol.
+    dave.pull(bob, chat);
+    carol.say(chat, "and more");
+    dave.pull(carol, chat);
+    assert_eq!(dave.texts(chat), ["and more"]);
+    alice.order(chat, &[give(bob.id(), RoleId::MEMBER)]);
+    alice.pull(bob, chat);
+    alice.pull(carol, chat);
+    assert_eq!(alice.texts(chat), [text.as_str(), "and more"]);
+
+    dave.pull(alice, chat);
+    let holes = dave.store.holes(chat).unwrap();
+    let pieces = alice.store.collect(chat, &holes, Access::Full, 10);
+    dave.take(&pieces.unwrap());
+    assert_eq!(dave.texts(chat), [text.as_str(), "and more"]);
+    assert_eq!(dave.store.search("really", None, 9).unwrap().len(), 1);
+    assert!(dave.store.audit(chat).unwrap().is_whole());
+}
+
 #[test]
 fn there_is_room_for_everybody_but_not_for_more() {
     let mut alice = Person::new();
@@ -701,6 +797,9 @@ fn what_an_older_version_could_not_read_is_read_later() {
 #[derive(Debug, Clone)]
 enum Deed {
     Say,
+    /// A message with a card, and something that is done with one.
+    Deal,
+    Move(usize),
     React(usize),
     Pin(usize, bool),
     Delete(usize),
@@ -742,6 +841,8 @@ enum Manner {
 }
 
 const PEOPLE: usize = 5;
+/// How many come later, and hear of everything at once.
+const NEWCOMERS: usize = 3;
 
 fn who() -> impl Strategy<Value = usize> {
     0..PEOPLE
@@ -781,6 +882,8 @@ fn deed() -> impl Strategy<Value = Deed> {
     let plans = || prop_oneof![5 => vec_of(plan(), 1), 1 => vec_of(plan(), 2)];
     prop_oneof![
         5 => Just(Deed::Say),
+        1 => Just(Deed::Deal),
+        1 => what().prop_map(Deed::Move),
         1 => what().prop_map(Deed::React),
         1 => (what(), any::<bool>()).prop_map(|(what, on)| Deed::Pin(what, on)),
         2 => what().prop_map(Deed::Delete),
@@ -823,41 +926,49 @@ fn struggle() -> impl Strategy<Value = Vec<Step>> {
         1 => (who(), who()).prop_map(|(to, from)| Step::Meet(to, from)),
     ];
     let deeds = prop::collection::vec((powerful(), manner()), 1..3);
+    let said = prop_oneof![
+        3 => Just(Deed::Say),
+        1 => Just(Deed::Deal),
+        1 => (0..3_usize).prop_map(Deed::Move),
+    ];
     let parts = (
         1..3_usize,
         0..2_usize,
         deeds,
         taken,
         2..4_usize,
+        said,
         meeting,
         0..20_u64,
     );
-    parts.prop_map(move |(loser, above, deeds, taken, to, meeting, number)| {
-        let above = above.min(loser - 1);
-        let mut steps: Vec<Step> = deeds
-            .into_iter()
-            .map(|(deed, manner)| Step::Do(loser, deed, manner))
-            .collect();
-        let take = match taken {
-            Some(right) => OrderPlan::Allow(4 - loser.min(3), right, false),
-            None => OrderPlan::Give(loser, to),
-        };
-        steps.push(Step::Do(above, one(take), Manner::Honest));
-        steps.push(Step::Do(3, Deed::Say, Manner::Honest));
-        steps.push(meeting);
-        if number % 4 == 0 {
-            steps.push(Step::Do(
-                above,
-                one(OrderPlan::Hold(loser, number)),
-                Manner::Honest,
-            ));
-        }
-        // An admin, or the other role that has some powers.
-        let back = one(OrderPlan::Give(loser, if loser == 1 { 1 } else { 3 }));
-        steps.push(Step::Do(0, back, Manner::Honest));
-        steps.push(Step::Gather(PEOPLE - 1));
-        steps
-    })
+    parts.prop_map(
+        move |(loser, above, deeds, taken, to, said, meeting, number)| {
+            let above = above.min(loser - 1);
+            let mut steps: Vec<Step> = deeds
+                .into_iter()
+                .map(|(deed, manner)| Step::Do(loser, deed, manner))
+                .collect();
+            let take = match taken {
+                Some(right) => OrderPlan::Allow(4 - loser.min(3), right, false),
+                None => OrderPlan::Give(loser, to),
+            };
+            steps.push(Step::Do(above, one(take), Manner::Honest));
+            steps.push(Step::Do(3, said, Manner::Honest));
+            steps.push(meeting);
+            if number % 4 == 0 {
+                steps.push(Step::Do(
+                    above,
+                    one(OrderPlan::Hold(loser, number)),
+                    Manner::Honest,
+                ));
+            }
+            // An admin, or the other role that has some powers.
+            let back = one(OrderPlan::Give(loser, if loser == 1 { 1 } else { 3 }));
+            steps.push(Step::Do(0, back, Manner::Honest));
+            steps.push(Step::Gather(PEOPLE - 1));
+            steps
+        },
+    )
 }
 
 /// Nobody can decide much alone.
@@ -997,14 +1108,17 @@ fn body(
     deed: &Deed,
     number: usize,
 ) -> Option<Body> {
-    let message = |which: usize| {
+    let find = |which: usize, is_one: fn(&Content) -> bool| {
         let entries = person.store.timeline(chat, None, 20).unwrap().into_iter();
-        let is_message = |entry: &Entry| matches!(entry.content, Content::Message { .. });
-        let messages: Vec<Entry> = entries.filter(is_message).collect();
-        Some(messages.get(which % messages.len().max(1))?.id)
+        let found: Vec<Entry> = entries.filter(|entry| is_one(&entry.content)).collect();
+        Some(found.get(which % found.len().max(1))?.id)
     };
+    let message = |which| find(which, |content| matches!(content, Content::Message { .. }));
+    let has_card = |content: &Content| matches!(content, Content::Message { card: Some(_), .. });
     Some(match deed {
         Deed::Say => posted(&format!("number {number}")),
+        Deed::Deal => card(&format!("card {number}")),
+        Deed::Move(which) => moved(find(*which, has_card)?, &format!("move {number}")),
         Deed::React(which) => Body::Reacted {
             target: message(*which)?,
             emoji: "👍".into(),
@@ -1216,15 +1330,18 @@ fn agree(beginning: &[OrderPlan], steps: &[Step], seeds: [u64; 3]) -> Result<Vie
             }
         }
     }
-    // Everybody hears everything, and so do two who have never heard of the group before.
-    people.extend([Person::new(), Person::new()]);
+    // Everybody hears everything, and so do some who have never heard of the group before. Each of
+    // them hears it in another order.
+    people.extend((0..NEWCOMERS).map(|_| Person::new()));
     for (round, seed) in seeds.iter().enumerate() {
         for to in 0..people.len() {
             for from in 0..people.len() {
                 if let Ok([to, from]) = people.get_disjoint_mut([to, from])
                     && (round > 0 || from.store.conversation(chat).unwrap().is_some())
                 {
-                    let seed = seed.wrapping_add(from.id().as_bytes()[0].into());
+                    let [a, b, ..] = *from.id().as_bytes();
+                    let [c, d, ..] = *to.id().as_bytes();
+                    let seed = seed.wrapping_add(u32::from_le_bytes([a, b, c, d]).into());
                     tell(to, from, chat, seed);
                 }
             }

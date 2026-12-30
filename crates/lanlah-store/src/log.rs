@@ -682,14 +682,18 @@ impl Store {
         let Some(row) = conversation_row(&self.db, conversation)? else {
             return Ok(Vec::new());
         };
-        // What is right behind such a hole says whether it is worth asking for.
+        // What is right behind such a hole says whether it is worth asking for. There is nothing if
+        // it was the newest one that nobody could delete after all.
         let holes = self
             .db
             .prepare_cached(
                 "SELECT peer.id, first, last FROM gone
-                 JOIN op USING (conversation, author) JOIN peer ON peer.n = gone.author
+                 JOIN peer ON peer.n = gone.author JOIN log USING (conversation, author)
+                 LEFT JOIN op ON op.conversation = gone.conversation AND op.author = gone.author
+                   AND op.seq = last + 1
                  WHERE gone.conversation = ?1 AND is_own = 0
-                   AND op.seq = last + 1 AND COALESCE(op.date, op.time) >= ?2",
+                   AND (op.n IS NOT NULL OR log.seq = last)
+                   AND COALESCE(op.date, op.time, gone.time) >= ?2",
             )?
             .query_map(params![row, self.horizon(row)?.as_raw() as i64], |row| {
                 Ok(Stretch {

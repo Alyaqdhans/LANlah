@@ -419,22 +419,25 @@ pub(crate) fn redo(
         })
         .optional()?;
     let Some((row, author, kind, is_empty, was_deleted)) = found else {
+        let deletions = deletions(db, conversation, message)?;
+        let is_lost = |author| !deletions.iter().any(|deed| may_delete(group, deed, author));
+        let has_lost = bring_back(db, conversation, message, is_lost)?;
         forget_versions(db, group, conversation, message)?;
-        return Ok(false);
+        return Ok(has_lost);
     };
     if kind != kind::MESSAGE {
         return Ok(false);
     }
     let author = PeerId::from_bytes(author);
-    let is_deletion = |(_, _, op): &(i64, i64, Op)| {
-        matches!(op.body(), Some(Body::Deleted { .. })) && may_delete(group, &deed(op), author)
-    };
-    let is_deleted = changes(db, conversation, message)?.iter().any(is_deletion);
+    let deletions = deletions(db, conversation, message)?;
+    let is_deleted = deletions.iter().any(|deed| may_delete(group, deed, author));
     if is_deleted == was_deleted && (is_deleted || !is_changed) {
         return Ok(false);
     }
+    // The newest message of somebody is still here itself, but what others have done with its card
+    // can be gone all the same.
+    bring_back(db, conversation, message, |_| true)?;
     if is_empty {
-        bring_back(db, conversation, message)?;
         return Ok(true);
     }
     unindex(db, row)?;
@@ -456,20 +459,30 @@ pub(crate) fn redo(
     Ok(true)
 }
 
-/// Whoever has deleted a message was not allowed to do that, and its content is gone here. Others
-/// have heard of it in another order, so they still have it, and will be asked for it.
-fn bring_back(db: &Connection, conversation: i64, message: OpId) -> Result<()> {
-    let gone: Vec<(i64, i64, i64, [u8; 16], i64)> = db
+/// Whoever has deleted a message was not allowed to do that, and its content is gone here, or that
+/// of something about it. Others have heard of it in another order, so they still have it, and will
+/// be asked for it. `is_lost` says whose operations that is about. Returns whether there are any.
+fn bring_back(
+    db: &Connection,
+    conversation: i64,
+    message: OpId,
+    is_lost: impl Fn(PeerId) -> bool,
+) -> Result<bool> {
+    type Fields = (i64, i64, [u8; 32], i64, [u8; 16], i64);
+    let mut gone: Vec<Fields> = db
         .prepare_cached(
-            "SELECT n, author, seq, id, time FROM op
-             WHERE id IN (SELECT ?2 UNION ALL SELECT id FROM op WHERE target = ?2)
+            "SELECT op.n, author, peer.id, seq, op.id, time
+             FROM op JOIN peer ON peer.n = op.author
+             WHERE op.id IN (SELECT ?2 UNION ALL SELECT id FROM op WHERE target = ?2)
                AND conversation = ?1 AND signature = x''",
         )?
         .query_map(params![conversation, message.as_bytes()], |row| {
             row.try_into()
         })?
         .collect::<Result<_, _>>()?;
-    for (row, author, seq, id, time) in gone {
+    gone.retain(|(_, _, peer, ..)| is_lost(PeerId::from_bytes(*peer)));
+    let has_lost = !gone.is_empty();
+    for (row, author, _, seq, id, time) in gone {
         keep::drop(db, row)?;
         let place = Place {
             conversation,
@@ -484,7 +497,7 @@ fn bring_back(db: &Connection, conversation: i64, message: OpId) -> Result<()> {
         };
         log::dig(db, place, hole)?;
     }
-    Ok(())
+    Ok(has_lost)
 }
 
 /// Makes sure that there is a place for what has happened to a message.
@@ -603,14 +616,15 @@ pub(crate) fn posted(db: &Connection, message: i64) -> Result<Option<Message>> {
 
 /// Removes the content of a message that has been deleted, and of everything it said before.
 /// Only the newest operation of everybody keeps it until the next one, because nothing else
-/// proves yet that it has existed.
+/// proves yet that it has existed. The log may not know yet that it is the newest, so what counts
+/// is whether there is one behind it.
 pub(crate) fn forget_content(db: &Connection, message: OpId) -> Result<()> {
     db.prepare_cached(
         "UPDATE op SET tail = x'', signature = x''
          WHERE id IN (SELECT ?1 UNION ALL
                       SELECT id FROM op WHERE target = ?1 AND kind IN (-4, -9))
-           AND NOT EXISTS (SELECT 1 FROM log WHERE log.id = op.id
-                           AND log.conversation = op.conversation AND log.author = op.author)",
+           AND EXISTS (SELECT 1 FROM log WHERE log.conversation = op.conversation
+                       AND log.author = op.author AND log.seq > op.seq)",
     )?
     .execute([message.as_bytes()])?;
     // From now on, the message stands for them.
@@ -638,6 +652,15 @@ pub(crate) fn is_deleted(db: &Connection, conversation: i64, message: OpId) -> R
     Ok(deletion(db, conversation, message)? == Some(true))
 }
 
+/// Everything that counts and says that a message is deleted, whoever could do that.
+fn deletions(db: &Connection, conversation: i64, message: OpId) -> Result<Vec<Deed>> {
+    let changes = changes(db, conversation, message)?;
+    let deletions = changes
+        .iter()
+        .filter(|(_, _, op)| matches!(op.body(), Some(Body::Deleted { .. })));
+    Ok(deletions.map(|(_, _, op)| deed(op)).collect())
+}
+
 /// Removes everything that a message said before, if it has been deleted. The message itself
 /// may never have come here, because nobody had it any more. Then only the deletion and what
 /// was changed about it at the same time are known.
@@ -654,11 +677,7 @@ pub(crate) fn forget_versions(
     }
     // Only its author can have changed it. If somebody says that it is deleted who could not do
     // that, nothing happens.
-    let deletions: Vec<Deed> = changes(db, conversation, message)?
-        .iter()
-        .filter(|(_, _, op)| matches!(op.body(), Some(Body::Deleted { .. })))
-        .map(|(_, _, op)| deed(op))
-        .collect();
+    let deletions = deletions(db, conversation, message)?;
     if deletions.is_empty() {
         return Ok(());
     }
@@ -666,8 +685,8 @@ pub(crate) fn forget_versions(
         .prepare_cached(
             "SELECT op.n, peer.id FROM op JOIN peer ON peer.n = op.author
              WHERE target = ?1 AND +conversation = ?2 AND kind = -4 AND signature <> x''
-               AND NOT EXISTS (SELECT 1 FROM log WHERE log.id = op.id
-                               AND log.conversation = op.conversation AND log.author = op.author)",
+               AND EXISTS (SELECT 1 FROM log WHERE log.conversation = op.conversation
+                           AND log.author = op.author AND log.seq > op.seq)",
         )?
         .query_map(params![message.as_bytes(), conversation], |row| {
             row.try_into()
