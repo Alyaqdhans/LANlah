@@ -1,5 +1,8 @@
 //! People in different networks, and somebody who is in both of them.
 
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::*;
 use crate::settings::Bridging;
 
@@ -25,11 +28,23 @@ impl Client {
         self.online(peer).connection.unwrap().through
     }
 
+    /// Waits until somebody is connected through a certain person, or through nobody.
+    fn goes_through(&mut self, through: Option<PeerId>, peer: PeerId) {
+        self.wait("another way", |event| match event {
+            Event::Person(person) if person.id == peer => {
+                (person.connection?.through == through).then_some(())
+            }
+            _ => None,
+        });
+    }
+
     /// Waits until this is known about ways through this computer: whether there is a question,
-    /// or whether it is open.
-    fn bridges(&mut self, wanted: &[(Pair, bool)]) {
+    /// or whether it is open. Says whether there was any question until then.
+    fn bridges(&mut self, wanted: &[(Pair, bool)]) -> bool {
+        let mut is_asked = false;
         self.wait("a way for others", |event| match event {
             Event::Bridges(bridges) => {
+                is_asked |= bridges.iter().any(|one| one.record.is_none());
                 let state = bridges
                     .iter()
                     .map(|one| (one.between, one.record.is_some()));
@@ -37,6 +52,64 @@ impl Client {
             }
             _ => None,
         });
+        is_asked
+    }
+}
+
+/// A line to somebody that can be cut, while everybody else can still reach them.
+struct Cable {
+    /// Where the other one finds them.
+    address: SocketAddr,
+    is_cut: Arc<AtomicBool>,
+}
+
+impl Cable {
+    fn to(client: &Client) -> Self {
+        let socket = || {
+            let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let pause = Some(Duration::from_millis(50));
+            socket.set_read_timeout(pause).unwrap();
+            Arc::new(socket)
+        };
+        let (front, back) = (socket(), socket());
+        let address = front.local_addr().unwrap();
+        let there = SocketAddr::from((Ipv4Addr::LOCALHOST, client.port));
+        // Who has called.
+        let caller = Arc::new(Mutex::new(None));
+        let is_cut = Arc::<AtomicBool>::default();
+        let ways = [
+            (Arc::clone(&front), Arc::clone(&back), Some(there)),
+            (back, front, None),
+        ];
+        for (from, to, target) in ways {
+            let (caller, is_cut) = (Arc::clone(&caller), Arc::clone(&is_cut));
+            std::thread::spawn(move || {
+                let mut packet = vec![0; 65_536];
+                while !is_cut.load(Ordering::Relaxed) {
+                    // Now and then, there is nothing for a while.
+                    let Ok((size, sender)) = from.recv_from(&mut packet) else {
+                        continue;
+                    };
+                    if target.is_some() {
+                        *caller.lock().unwrap() = Some(sender);
+                    }
+                    if let Some(target) = target.or_else(|| *caller.lock().unwrap()) {
+                        drop(to.send_to(&packet[..size], target));
+                    }
+                }
+            });
+        }
+        Self { address, is_cut }
+    }
+
+    fn cut(&self) {
+        self.is_cut.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Cable {
+    fn drop(&mut self) {
+        self.cut();
     }
 }
 
@@ -108,6 +181,61 @@ fn whoever_is_in_the_middle_is_asked_first() {
         _ => None,
     };
     alice.wait("somebody going", is_gone);
+}
+
+#[test]
+fn whoever_has_helped_does_so_again() {
+    let Apart {
+        mut alice,
+        mut bob,
+        mut carol,
+        both,
+        ..
+    } = apart(|_, _| {});
+    bob.bridges(&[(both, false)]);
+    bob.send(Command::Bridge(both, true));
+    alice.goes_through(Some(bob.me), carol.me);
+    carol.goes_through(Some(bob.me), alice.me);
+
+    // They find each other after all, so he does not have to do it any more.
+    let cable = Cable::to(&carol);
+    alice.send(Command::Introduce(carol.me, cable.address));
+    alice.goes_through(None, carol.me);
+    carol.goes_through(None, alice.me);
+    bob.bridges(&[]);
+
+    // That does not last. He has agreed already, so he is not asked again.
+    cable.cut();
+    assert!(!bob.bridges(&[(both, true)]));
+    alice.goes_through(Some(bob.me), carol.me);
+    carol.goes_through(Some(bob.me), alice.me);
+}
+
+#[test]
+fn whoever_could_help_is_remembered() {
+    let change = |settings: &mut Settings| settings.network.bridging = Bridging::Always;
+    let mut bob = Client::with("Bob", change);
+    let (mut alice, mut carol) = (Client::with("Alice", hidden), Client::with("Carol", hidden));
+    alice.send(Command::CreateGroup {
+        name: "Weekend".to_owned(),
+        emblem: "🏕".to_owned(),
+        members: vec![bob.me, carol.me],
+        kind: GroupKind::Friends,
+    });
+    let group = alice.opened();
+    // Both have been connected directly from the beginning.
+    carol.trusts(&alice);
+    let cable = Cable::to(&carol);
+    alice.send(Command::Introduce(carol.me, cable.address));
+    carol.conversation(|c| c.id == group);
+    for client in [&mut alice, &mut carol] {
+        client.meet(&bob);
+        client.online(bob.me);
+    }
+    bob.conversation(|c| c.id == group);
+    cable.cut();
+    alice.goes_through(Some(bob.me), carol.me);
+    carol.goes_through(Some(bob.me), alice.me);
 }
 
 #[test]

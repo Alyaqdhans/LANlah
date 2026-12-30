@@ -73,7 +73,7 @@ LANlah remembers the last address of everyone you've met, so it finds them again
 - It uses some of your upload, but your own calls, screens and files always go first. You can set a limit.
 - Press the mark to see how much it is right now, or to stop it. Everything you've decided is in **Settings → Network → Connect others through you**, where you can also choose to always or never allow it.
 
-The other two see the same mark next to each other's names, and through whom they're connected. All three have to be in the same group and use LANlah 1.0 or later. Written messages reach everyone in a group in any case, because the members pass them on.
+The other two see the same mark next to each other's names, and through whom they're connected. If they find a direct way later, LANlah uses that instead, and comes back to you if it breaks. All three have to be in the same group and use LANlah 1.0 or later. Written messages reach everyone in a group in any case, because the members pass them on.
 
 You can turn off any network you don't want to use in **Settings → Network**.
 
@@ -645,7 +645,7 @@ An update keeps all of that, so you don't have to repeat it. `msiexec` ends with
 
 **Voices cut out.** Press [the small curve](#connection-quality) next to the time. If packets get lost or a lot is filled in, the network is the reason, often weak Wi-Fi. If someone else at home is using up the connection, voices arrive late, and there's little LANlah can do about that.
 
-**I can hear two people, but they can't hear each other.** Voice goes straight from one computer to the other. Two people who don't share a network can't reach each other, even if you can reach both. Meet on the same virtual network.
+**I can hear two people, but they can't hear each other.** Voice goes straight from one computer to the other, so they need a network in common. If each of them shares one with you, LANlah can [connect them through your computer](#virtual-networks): look for the small mark next to their names. All three need version 1.0 or later for that. Otherwise, meet on the same virtual network.
 
 **The picture is blurry or freezes now and then.** Move the pointer over it and press the gauge. The numbers show what arrives: the size, pictures and megabits per second, and the delay. If there are few megabits, one of the two connections is full. Usually it's the upload of the person sharing, which all viewers have to share. In that case it helps if all of them have version 0.7 or later, because they [pass it on](#sharing-your-screen) to each other.
 

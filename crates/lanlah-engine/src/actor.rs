@@ -490,6 +490,7 @@ impl Actor {
                 self.person(peer).preferences = preferences;
                 self.show_person(peer);
                 self.update_mesh()?;
+                self.wake_offers(peer);
             }
             Command::Introduce(peer, address) => self.mesh.learn(peer, address),
             Command::OpenDirect(peer) => {
@@ -1179,9 +1180,9 @@ impl Actor {
         self.watch_clock()?;
         match arrival {
             Arrival::Up(link) => self.greet(link),
-            Arrival::Down { peer, .. } => {
+            Arrival::Down { peer, farewell } => {
                 let session = self.sessions.remove(&peer);
-                self.lose_bridges(peer);
+                self.lose_bridges(peer, farewell);
                 self.lose_source(peer)?;
                 self.depot.lose(peer);
                 self.depot.hurry();

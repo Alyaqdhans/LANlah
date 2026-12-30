@@ -6,12 +6,15 @@
 //! one of them. Nothing is handed on before the user in the middle has agreed: they are asked about
 //! both by name, unless they have decided about that before. The network does the rest, see
 //! [`Mesh::bridge`](lanlah_net::Mesh::bridge) and [`Mesh::detour`](lanlah_net::Mesh::detour).
+//!
+//! A direct way is always better. Even so, whoever could help is remembered next to it, and asked
+//! as soon as it breaks.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
-use lanlah_net::{Link, Record};
+use lanlah_net::{Farewell, Link, Record};
 use lanlah_store::StoreError;
 use lanlah_wire::control::{Bridge as Word, Control};
 use lanlah_wire::id::PeerId;
@@ -21,12 +24,14 @@ use super::{Actor, Session};
 use crate::event::{Bridge, Event};
 use crate::settings::Bridging;
 
-/// How long two people have to find each other after somebody has offered to help, and after they
-/// were introduced to each other. In the second case, that nearly always works.
+/// How long two people have to find each other after somebody has offered to help or the direct way
+/// is broken, and after they were introduced to each other. In that case, it nearly always works.
 const HEAD_START: Duration = Duration::from_secs(3);
 const INTRODUCED: Duration = Duration::from_secs(15);
 /// When somebody does not answer for so long, the next one is asked as well.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How many of those who could help are remembered next to a direct way.
+const SPARE: usize = 4;
 
 /// Two people, the one with the lower identity first.
 pub(super) type Pair = (PeerId, PeerId);
@@ -49,7 +54,8 @@ enum State {
 struct Offer {
     through: PeerId,
     is_agreed: bool,
-    /// When it can be taken. Nothing as long as it is not known that both are in the same group.
+    /// When it can be taken. Nothing as long as there is a direct way, or it is not known that both
+    /// are in the same group.
     from: Option<Instant>,
     /// When they were asked for it.
     asked: Option<Instant>,
@@ -240,31 +246,36 @@ impl Actor {
 
     // --- At both ends ---------------------------------------------------------
 
-    /// Somebody could lead the user to somebody else.
+    /// Somebody could lead the user to somebody else, now or as soon as there is no direct way.
     fn note_offer(&mut self, through: PeerId, to: PeerId, is_agreed: bool, wait: Duration) {
+        let is_apart = self.is_apart_from(to);
         let offers = self.bridges.offers.entry(to).or_default();
         if let Some(known) = offers.iter_mut().find(|offer| offer.through == through) {
             known.is_agreed |= is_agreed;
-            return;
+        } else if is_apart || offers.len() < SPARE {
+            offers.push(Offer {
+                through,
+                is_agreed,
+                from: is_apart.then(|| Instant::now() + wait),
+                asked: None,
+                is_open: false,
+            });
         }
-        offers.push(Offer {
-            through,
-            is_agreed,
-            from: Some(Instant::now() + wait),
-            asked: None,
-            is_open: false,
-        });
     }
 
     /// Somebody has introduced somebody else. If that does not help, they can hand things on.
     pub(super) fn note_introduction(&mut self, by: PeerId, to: PeerId) {
-        if self.me < to && self.neighbour(by).is_some() && self.is_apart_from(to) {
+        if self.me < to && self.neighbour(by).is_some() {
             self.note_offer(by, to, false, INTRODUCED);
         }
     }
 
-    /// Somebody is in a group with the user now, so offers to reach them count.
+    /// Offers to reach somebody count from now on: they are in a group with the user, the direct
+    /// way to them is broken, or they are not blocked any more.
     pub(super) fn wake_offers(&mut self, to: PeerId) {
+        if !self.is_apart_from(to) {
+            return;
+        }
         for offer in self.bridges.offers.get_mut(&to).into_iter().flatten() {
             offer
                 .from
@@ -280,11 +291,8 @@ impl Actor {
             let Some(mut offers) = self.bridges.offers.remove(&to) else {
                 continue;
             };
-            if !self.is_apart_from(to) {
-                continue;
-            }
-            if !self.are_companions(self.me, to)? {
-                // The group may still be on its way.
+            if !self.is_apart_from(to) || !self.are_companions(self.me, to)? {
+                // The group may still be on its way, or the user may stop blocking them.
                 for offer in &mut offers {
                     offer.from = None;
                 }
@@ -325,7 +333,7 @@ impl Actor {
         }
         match word {
             Word::Possible { is_agreed } => {
-                if self.me < about && self.is_apart_from(about) {
+                if self.me < about {
                     self.note_offer(from, about, is_agreed, HEAD_START);
                 }
             }
@@ -337,27 +345,41 @@ impl Actor {
                 self.close_bridge(pair(from, about));
                 self.show_bridges();
             }
-            Word::Open if self.is_apart_from(about) && self.are_companions(self.me, about)? => {
-                self.mesh.detour(about, from, true);
-                let offers = self.bridges.offers.get_mut(&about).into_iter().flatten();
-                for offer in offers {
-                    if offer.through == from {
-                        offer.is_open = true;
-                    } else if offer.asked.take().is_some()
-                        && let Some(session) = self.sessions.get(&offer.through)
-                    {
-                        // Somebody else was faster.
-                        session.link.send(&Control::Bridge(about, Word::Unwanted));
-                    }
-                }
+            Word::Open if self.blocks(about) || !self.are_companions(self.me, about)? => {
+                link.send(&Control::Bridge(about, Word::Unwanted));
             }
-            Word::Open => link.send(&Control::Bridge(about, Word::Unwanted)),
+            Word::Open => self.take_bridge(about, from),
             Word::Closed => {
                 self.mesh.detour(about, from, false);
-                self.forget_offers(|to, through| to == about && through == from);
+                // Next to a direct way, that is only the answer to its end.
+                if self.is_apart_from(about) {
+                    self.forget_offers(|to, through| to == about && through == from);
+                }
             }
         }
         Ok(())
+    }
+
+    /// Somebody hands everything on from now on.
+    fn take_bridge(&mut self, to: PeerId, by: PeerId) {
+        // Whoever has the higher identity is not the one who asks. They may not even have noticed
+        // yet that the direct way is broken.
+        let mut is_wanted = to < self.me;
+        for offer in self.bridges.offers.get_mut(&to).into_iter().flatten() {
+            if offer.through == by {
+                // Otherwise, there is a better way by now, and they have been told so.
+                offer.is_open = offer.asked.is_some();
+                is_wanted |= offer.is_open;
+            } else if offer.asked.take().is_some()
+                && let Some(session) = self.sessions.get(&offer.through)
+            {
+                // Somebody else was faster.
+                session.link.send(&Control::Bridge(to, Word::Unwanted));
+            }
+        }
+        if is_wanted {
+            self.mesh.detour(to, by, true);
+        }
     }
 
     fn forget_offers(&mut self, is_over: impl Fn(PeerId, PeerId) -> bool) {
@@ -369,18 +391,32 @@ impl Actor {
 
     /// Somebody can be reached directly now, so nobody has to hand anything on any more.
     pub(super) fn end_detours(&mut self, peer: PeerId) {
-        for offer in self.bridges.offers.remove(&peer).into_iter().flatten() {
-            if offer.asked.is_some()
+        let Some(offers) = self.bridges.offers.get_mut(&peer) else {
+            return;
+        };
+        // Whoever has done it before would do it again.
+        offers.sort_by_key(|offer| !offer.is_open);
+        for offer in &mut *offers {
+            offer.is_agreed |= std::mem::take(&mut offer.is_open);
+            offer.from = None;
+            if offer.asked.take().is_some()
                 && let Some(session) = self.sessions.get(&offer.through)
             {
                 session.link.send(&Control::Bridge(peer, Word::Unwanted));
             }
         }
+        offers.truncate(SPARE);
     }
 
     /// Somebody is gone, and so is every way that leads through them.
-    pub(super) fn lose_bridges(&mut self, peer: PeerId) {
+    pub(super) fn lose_bridges(&mut self, peer: PeerId, farewell: Farewell) {
         self.forget_offers(|_, through| through == peer);
+        match farewell {
+            // When they are back, whoever could help says so again.
+            Farewell::Left | Farewell::Refused => drop(self.bridges.offers.remove(&peer)),
+            // They may still be there, and only the way to them is broken.
+            Farewell::Superseded | Farewell::TimedOut | Farewell::Broken => self.wake_offers(peer),
+        }
         if self
             .bridges
             .pairs

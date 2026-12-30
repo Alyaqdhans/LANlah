@@ -39,6 +39,7 @@ They agree on it with `Bridge`, which always names the third person:
 2. That person waits a few seconds, in case the two find each other after all, and then sends `Wanted` to one of those who could help: someone who has agreed rather than someone who has to be asked, and among those the closest one. If nobody answers for a minute, they ask the next one as well. If introducing them hasn't helped after 15 seconds, that counts as an offer too.
 3. The one in the middle asks their user, unless they've already decided, and sends `Open` to both. `Closed` means that they don't pass anything on, or have stopped.
 4. `Unwanted` ends it from the other side, for example as soon as the two have found a direct way.
+5. If the direct way breaks, the one with the lower ID gives it three seconds to come back, and then sends `Wanted` again to someone who could help. That's why offers are remembered next to a direct way as well.
 
 From then on, each of the two dials the other as usual. Their packets travel as datagrams in the connections to the one in the middle, behind a header of 12 bytes:
 

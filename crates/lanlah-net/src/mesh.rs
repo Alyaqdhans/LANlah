@@ -374,7 +374,8 @@ struct Route {
     link: Option<Link>,
     dialing: bool,
     failures: u32,
-    /// When to dial next.
+    /// When to dial next. While they are being dialed, that is because of an address which was
+    /// found in the meantime.
     due: Option<Instant>,
     last_attempt: Option<Instant>,
     /// Set while the better one of two simultaneous connections is awaited.
@@ -409,6 +410,47 @@ impl Route {
             count += usize::from(candidate.kind != NetworkKind::Detour);
             candidate.kind == NetworkKind::Detour || count <= CANDIDATES
         });
+    }
+
+    /// Plans the next attempt after somebody has heard of an address, or has seen them there.
+    fn plan(&mut self, is_known: bool, is_sighted: bool, head_start: Duration) {
+        let now = Instant::now();
+        let soon = now + head_start;
+        if !is_known {
+            self.failures = 0;
+        }
+        self.due = match self.due {
+            // That is where they are being dialed.
+            None if is_known && self.dialing => None,
+            None => Some(soon),
+            // A new address or a sign of life is a reason to try sooner.
+            Some(due) if !is_known => Some(due.min(soon)),
+            Some(due) if is_sighted => {
+                let earliest = self.last_attempt.map_or(now, |at| at + SIGHTED_BACKOFF);
+                Some(due.min(earliest.max(soon)))
+            }
+            due => due,
+        };
+    }
+
+    /// They are being dialed from now on.
+    fn begin(&mut self) {
+        self.dialing = true;
+        self.due = None;
+        self.last_attempt = Some(Instant::now());
+    }
+
+    /// Nobody has answered.
+    fn miss(&mut self) {
+        self.dialing = false;
+        self.failures = self.failures.saturating_add(1);
+        let pause = Duration::from_secs(1 << self.failures.min(6)).min(MAX_BACKOFF);
+        let next = Instant::now() + pause;
+        // What was found in the meantime does not have to wait for that.
+        self.due = Some(self.due.map_or(next, |due| due.min(next)));
+        let lasts = |c: &Candidate| c.kind == NetworkKind::Detour;
+        let is_fresh = |c: &Candidate| c.seen.elapsed() < STALE;
+        self.candidates.retain(|c| lasts(c) || is_fresh(c));
     }
 
     /// Whether there is a connection that leads through nobody else.
@@ -505,13 +547,7 @@ impl Actor {
             } => self.meet(connection, gauge, incoming).await,
             Input::Missed(peer) => {
                 if let Some(route) = self.routes.get_mut(&peer) {
-                    route.dialing = false;
-                    route.failures = route.failures.saturating_add(1);
-                    let pause = Duration::from_secs(1 << route.failures.min(6)).min(MAX_BACKOFF);
-                    route.due = Some(Instant::now() + pause);
-                    let lasts = |c: &Candidate| c.kind == NetworkKind::Detour;
-                    let is_fresh = |c: &Candidate| c.seen.elapsed() < STALE;
-                    route.candidates.retain(|c| lasts(c) || is_fresh(c));
+                    route.miss();
                 }
             }
             Input::Lost(peer, id, farewell) => self.lose(peer, id, farewell).await,
@@ -563,20 +599,8 @@ impl Actor {
         let route = self.routes.entry(peer).or_insert_with(Route::new);
         let known = route.candidates.iter().any(|c| c.address == address);
         route.learn(address, kind);
-
-        let now = Instant::now();
         let head_start = if self.me < peer { GATHER } else { HEAD_START };
-        let due = match route.due {
-            None => now + head_start,
-            // A new address or a sign of life is a reason to try sooner.
-            Some(due) if !known => due.min(now + head_start),
-            Some(due) if sighted => {
-                let earliest = route.last_attempt.map_or(now, |at| at + SIGHTED_BACKOFF);
-                due.min(earliest.max(now + head_start))
-            }
-            Some(due) => due,
-        };
-        route.due = Some(due);
+        route.plan(known, sighted, head_start);
     }
 
     /// Dials everybody who is due and gives up on connections that never came.
@@ -599,8 +623,7 @@ impl Actor {
                 route.due = None;
                 continue;
             }
-            route.dialing = true;
-            route.last_attempt = Some(now);
+            route.begin();
             let endpoints = (self.endpoint.clone(), self.tunnel.clone());
             let attempt = dial(endpoints, self.client.clone(), peer, addresses);
             let inputs = self.inputs.clone();
@@ -793,6 +816,35 @@ mod tests {
     use std::net::UdpSocket;
 
     use super::*;
+
+    #[test]
+    fn a_new_way_does_not_wait_for_an_old_one() {
+        let place = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let pause = |route: &Route| route.due.map(|due| due - Instant::now());
+        let mut route = Route::new();
+        route.learn(place(1), NetworkKind::Local);
+        route.plan(false, true, GATHER);
+        assert!(pause(&route) <= Some(GATHER));
+        // The longer nobody answers, the longer it takes until the next attempt.
+        for _ in 0..5 {
+            route.begin();
+            route.plan(true, true, GATHER);
+            assert_eq!(route.due, None);
+            route.miss();
+        }
+        assert!(pause(&route) > Some(Duration::from_secs(30)));
+        // Now there is another way, while they are being dialed at the old address.
+        route.begin();
+        route.learn(place(2), NetworkKind::Detour);
+        route.plan(false, false, GATHER);
+        route.plan(true, true, GATHER);
+        route.miss();
+        assert!(pause(&route) <= Some(GATHER));
+        // If that does not work either, it does not count as the sixth time.
+        route.begin();
+        route.miss();
+        assert!(pause(&route) < Some(Duration::from_secs(5)));
+    }
 
     /// Otherwise, somebody else would get what is meant for us, and nobody would notice.
     #[test]
