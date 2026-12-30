@@ -448,6 +448,70 @@ fn far_apart(pauses: f64, pause: u64) -> Net {
     net
 }
 
+/// Two homes. All packets of the first one take up to so many milliseconds longer, and all those
+/// that leave within so many milliseconds take equally long.
+fn uneven(jitter: u64, mood: u64, rate: f64) -> (Net, usize) {
+    let mut net = Net::new();
+    let restless = |rate| Line {
+        jitter: Duration::from_millis(jitter),
+        mood: Duration::from_millis(mood),
+        ..Line::new(rate, 250, 8000)
+    };
+    let (up, down) = (net.line(restless(rate)), net.line(restless(60.0)));
+    net.host(up, down, Style::Steady);
+    let quiet = |rate| Line::new(rate, 250, 9000);
+    let (up, down) = (net.line(quiet(30.0)), net.line(quiet(100.0)));
+    net.host(up, down, Style::Steady);
+    net.connect(0, 1);
+    let voice = net.send(0, 1, Load::Voice);
+    (net, voice)
+}
+
+/// How much longer packets take there at most, and for how long all of them do.
+const RESTLESS: [(u64, u64); 4] = [(10, 8), (20, 8), (10, 25), (20, 25)];
+
+/// Found between two real computers: every packet took another time, which was taken for a queue,
+/// so next to nothing was sent.
+#[test]
+fn a_restless_line_is_used() {
+    // A show gets 11 Mbit/s of 12 on average, and a file gets 12 of 30. It was 3.7 and 2.9 while
+    // everything was taken for a queue.
+    for (load, least, later) in [(None, 6.0, 14.0), (Some(Load::File), 6.0, 28.0)] {
+        let mut together = 0.0;
+        for (jitter, mood) in RESTLESS {
+            let title = format!("{jitter} ms more, for {mood} ms at a time, and {load:?}");
+            let (mut net, voice) = uneven(jitter, mood, 30.0);
+            net.measure("alone");
+            let alone = net.flow(voice).late();
+            let flow = match load {
+                Some(load) => net.send(0, 1, load),
+                None => net.stream(0, &[1], 12.0)[0],
+            };
+            net.measure(&title);
+            together += net.rate(flow);
+            assert!(net.flow(voice).late() < alone + later, "{title}");
+        }
+        let average = together / RESTLESS.len() as f64;
+        assert!(average > least, "{average} Mbit/s for {load:?}");
+    }
+}
+
+/// A line can be restless and full at the same time.
+#[test]
+fn a_queue_is_noticed_on_a_restless_line() {
+    for (jitter, mood) in RESTLESS {
+        let title = format!("a file through 6 Mbit/s, {jitter} ms more for {mood} ms at a time");
+        let (mut net, voice) = uneven(jitter, mood, 6.0);
+        net.measure("alone");
+        let alone = net.flow(voice).late();
+        let file = net.send(0, 1, Load::File);
+        net.measure(&title);
+        // Otherwise, it would fill the buffers, and voices would be 250 ms later.
+        assert!(net.flow(voice).late() < alone + 32.0, "{title}");
+        assert!(net.rate(file) > 1.5, "{title}");
+    }
+}
+
 /// Found between two real computers: a pause was taken for a queue, so next to nothing was sent.
 #[test]
 fn pauses_are_not_taken_for_a_queue() {

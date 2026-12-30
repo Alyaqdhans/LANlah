@@ -7,8 +7,9 @@ use std::time::Duration;
 use super::super::sim::{Kind, Line, Load, Net, Seen, Style};
 use super::SETTLE;
 
-/// Megabits per second that a stream should have.
+/// Megabits per second that a stream should have, and how many are good for everybody who watches.
 const MOST: f64 = 12.5;
+const GOOD: f64 = 9.0;
 /// The lines up and down of a home that can send 20 Mbit/s and receive 50. It takes 16 ms from
 /// one to another.
 const HOME: (Line, Line) = home(20.0);
@@ -114,10 +115,11 @@ fn compare(title: &str, lines: &[(Line, Line)]) -> [Outcome; 2] {
     })
 }
 
-/// It has to be so many times as good, with pictures and voices that are not too late.
+/// It has to be so many times as good, with pictures and voices that are not too late. Now and then,
+/// it goes well without help, so [`GOOD`] is always enough.
 fn check([straight, handed]: [Outcome; 2], times: f64, late: f64, voice: f64) {
     assert!(
-        handed.bits > times * straight.bits,
+        handed.bits > (times * straight.bits).min(GOOD),
         "{straight:?} {handed:?}"
     );
     assert!(

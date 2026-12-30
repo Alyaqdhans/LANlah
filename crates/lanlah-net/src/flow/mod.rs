@@ -21,6 +21,7 @@ mod courier;
 mod crew;
 mod director;
 mod meter;
+mod nature;
 mod pacer;
 mod pilot;
 mod place;
@@ -52,6 +53,8 @@ const AROUND: f64 = 68.0;
 const VOICES: usize = 16 * 1024;
 /// How long a packet is supposed to take there and back until that is known.
 const UNKNOWN_TRIP: Duration = Duration::from_millis(50);
+/// How long somebody may take to say that a packet has arrived. That looks like a queue.
+const ACK_DELAY: Duration = Duration::from_millis(5);
 
 /// Bits per second that a connection has to carry for a sound with so many of them, in
 /// packets of this length.
@@ -63,8 +66,7 @@ pub fn need(bits: u32, packet: Duration) -> f64 {
 /// The settings of one connection, which reports to its own gauge.
 pub(crate) fn transport(gauge: &Arc<Gauge>) -> TransportConfig {
     let mut acknowledgements = AckFrequencyConfig::default();
-    // A late acknowledgement looks like a queue.
-    acknowledgements.max_ack_delay(Some(Duration::from_millis(5)));
+    acknowledgements.max_ack_delay(Some(ACK_DELAY));
     let controller = SteadyConfig {
         gauge: Arc::clone(gauge),
     };

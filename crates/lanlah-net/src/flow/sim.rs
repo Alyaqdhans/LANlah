@@ -68,8 +68,11 @@ pub(super) struct Line {
     pub(super) pause: Duration,
     /// Time between two deliveries, as mobile networks do it.
     pub(super) batch: Duration,
-    /// How much longer than others a single packet takes at most, for no reason.
+    /// How much longer than others packets take at most, for no reason.
     pub(super) jitter: Duration,
+    /// For how long all of them take equally long then. If there is nothing, every packet takes
+    /// another time.
+    pub(super) mood: Duration,
 }
 
 impl Line {
@@ -84,6 +87,7 @@ impl Line {
             pause: Duration::ZERO,
             batch: Duration::ZERO,
             jitter: Duration::ZERO,
+            mood: Duration::ZERO,
         }
     }
 }
@@ -96,6 +100,8 @@ struct Wire {
     arrival: Instant,
     /// When things are held up next.
     pause: Instant,
+    /// How much longer packets take at the moment, as a share of the most, and until when.
+    mood: (f64, Instant),
     dropped: u64,
     /// Bytes that went through it.
     carried: u64,
@@ -350,6 +356,7 @@ impl Net {
             free: self.now,
             arrival: self.now,
             pause: self.now,
+            mood: (0.0, self.now),
             dropped: 0,
             carried: 0,
         });
@@ -719,8 +726,11 @@ impl Net {
         }
         let mut arrival = wire.free + line.delay;
         if !line.jitter.is_zero() {
-            // Most of them are quick.
-            arrival += line.jitter.mul_f64(self.random.share().powi(3));
+            if time >= wire.mood.1 {
+                // Most of them are quick.
+                wire.mood = (self.random.share().powi(3), time + line.mood);
+            }
+            arrival += line.jitter.mul_f64(wire.mood.0);
         }
         if !line.batch.is_zero() {
             let batches = (arrival - self.start)
