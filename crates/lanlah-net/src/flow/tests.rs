@@ -496,6 +496,33 @@ fn a_restless_line_is_used() {
     }
 }
 
+/// Found between two real computers: next to a show that took 1 of at least 10 Mbit/s, a file
+/// got 0.2, because the packets of their virtual network never take equally long.
+#[test]
+fn a_file_gets_what_a_show_leaves_on_a_restless_line() {
+    // Files got 1.0, 1.1 and 2.9 Mbit/s before, and they get 2.7, 12.7 and 8.9 now.
+    for (rate, most, least) in [(10.0, 1.5, 1.8), (30.0, 1.5, 7.0), (30.0, 6.0, 5.0)] {
+        let mut together = 0.0;
+        for (jitter, mood) in RESTLESS {
+            let title = format!("{rate} Mbit/s, {jitter} ms for {mood} ms, a show with {most}");
+            let (mut net, voice) = uneven(jitter, mood, rate);
+            // They have talked for a while already.
+            net.run(MEASURE);
+            let show = net.stream(0, &[1], most)[0];
+            net.measure("a show alone");
+            let (alone, late) = (net.rate(show), net.flow(voice).late());
+            let file = net.send(0, 1, Load::File);
+            net.run(SETTLE);
+            net.measure(&title);
+            together += net.rate(file);
+            assert!(net.rate(show) > 0.8 * alone, "{title}");
+            assert!(net.flow(voice).late() < late + 40.0, "{title}");
+        }
+        let average = together / RESTLESS.len() as f64;
+        assert!(average > least, "{average} Mbit/s of {rate} next to {most}");
+    }
+}
+
 /// A line can be restless and full at the same time.
 #[test]
 fn a_queue_is_noticed_on_a_restless_line() {

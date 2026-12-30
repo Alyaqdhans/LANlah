@@ -35,6 +35,8 @@ const LEARNING: f64 = 0.1;
 const SPAN: f64 = 4.0;
 /// If it is less than this many seconds, the network is quiet.
 const LITTLE: f64 = 0.005;
+/// For [`Nature::at_rest`], which allows less.
+const SOME: f64 = 0.004;
 /// The same while somebody shows something. Pictures make every network a little restless.
 const LITTLE_BUSY: f64 = 0.012;
 /// Less than this many seconds are not worth it. They would change nothing for a picture, but every
@@ -56,6 +58,12 @@ impl Nature {
     /// How long they usually wait, no matter how much is sent.
     pub(super) const fn usual(&self) -> f64 {
         self.learned
+    }
+
+    /// How long most of them waited when next to nothing was sent, or nothing on a quiet network.
+    /// Unlike what is [usual](Self::usual), it doesn't have to be proven while a lot is sent.
+    pub(super) fn at_rest(&self) -> f64 {
+        self.calm.most()
     }
 
     /// Next to nothing was sent in a round, and packets have waited so long. `is_busy` says whether
@@ -99,6 +107,17 @@ struct Calm {
 }
 
 impl Calm {
+    /// How long most packets wait.
+    fn most(&self) -> f64 {
+        if self.rounds < SKIPPED + EXPERIENCE {
+            return 0.0;
+        }
+        // With so few packets, the other side always takes its time to say that they are there.
+        let late = (self.average - ACK_DELAY.as_secs_f64()).max(0.0);
+        let most = late + DEVIATIONS * self.deviation;
+        if most < SOME { 0.0 } else { most }
+    }
+
     fn note(&mut self, wait: f64, is_busy: bool) {
         self.rounds = self.rounds.saturating_add(1);
         let rounds = self.rounds.saturating_sub(SKIPPED);
