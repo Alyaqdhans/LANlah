@@ -163,7 +163,7 @@ def tour(walk, texts, packed):
     walk.hover(-200, -20)
     walk.picture("details")
     # The rules of the group are below its members.
-    walk.scroll(140, 400, -9)
+    walk.scroll(140, 400, -6)
     walk.wait()
     walk.picture("details-below")
     walk.press("@RightsTitle")
@@ -177,7 +177,7 @@ def tour(walk, texts, packed):
     walk.picture("pinned", of="Pinned")
     walk.key("Escape")
     # What holds the group together, and how long it keeps messages.
-    walk.scroll(140, 400, -9)
+    walk.scroll(140, 400, -6)
     walk.wait()
     walk.press("@Chain")
     # The thread is woven while somebody looks at it.
@@ -557,6 +557,8 @@ def teacher(walk, texts):
     walk.wait()
     walk.picture("roles", of="Role")
     walk.key("Escape")
+    walk.scroll(140, 400, -5)
+    walk.wait()
     walk.press("@RightsTitle")
     walk.wait()
     walk.press("@RightPin")
@@ -580,6 +582,8 @@ def slow(walk, texts):
     walk.press("Maya", "Salim Al Harthy", "@Create")
     walk.wait(1200)
     walk.open(texts["club"])
+    walk.wait()
+    walk.scroll(140, 400, -5)
     walk.wait()
     walk.press("@SlowMode")
     walk.picture("slow-mode", of="Slow")
