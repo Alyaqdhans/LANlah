@@ -429,8 +429,9 @@ fn nothing_leaves_faster_than_the_user_allows() {
     let (saved, _) = bob.gets(of);
     let took = start.elapsed().as_secs_f64();
     assert_eq!(fs::read(saved).unwrap(), content);
-    // That is 1.6 seconds for the content alone.
-    assert!(took > 1.4 && took < 4.0, "{took:.1} s");
+    // That is 1.6 seconds for the content alone. A busy computer needs longer for everything
+    // around it.
+    assert!(took > 1.4 && took < 8.0, "{took:.1} s");
 }
 
 /// The next question about parts of something, and the way to answer it.
