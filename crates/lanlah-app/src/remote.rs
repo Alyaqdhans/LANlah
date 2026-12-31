@@ -85,6 +85,9 @@ static FILES: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 static SHOWS: Mutex<(usize, Vec<Arc<Viewer>>)> = Mutex::new((0, Vec::new()));
 /// How often somebody looks whether they are.
 const GLANCE: Duration = Duration::from_millis(100);
+/// The steps of something that is dragged, and the time between them.
+const DRAG: usize = 12;
+const FRAME: Duration = Duration::from_millis(16);
 /// Whether the orders are for the window that is not the main one.
 static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
 /// Whether somebody waits for the keys that should do something.
@@ -525,12 +528,16 @@ fn by_mouse(name: &str, rest: &str) -> Option<Vec<Step>> {
         "click" => click(point(0)?, left),
         "double" => vec![click(point(0)?, left); 2].concat(),
         "menu" => click(point(0)?, right),
-        "drag" => vec![
-            Step::Move(point(0)?),
-            down(left),
-            Step::Move(point(2)?),
-            up(left),
-        ],
+        "drag" => {
+            // A hand makes many small steps, and the window answers each of them.
+            let (from, to) = (point(0)?, point(2)?);
+            let way = (1..=DRAG).flat_map(|step| {
+                let at = from + (to - from) * (step as f32 / DRAG as f32);
+                [Step::Move(at), Step::Wait(FRAME)]
+            });
+            let way: Vec<Step> = way.collect();
+            [vec![Step::Move(from), down(left)], way, vec![up(left)]].concat()
+        }
         "wheel" => {
             let (x, y) = (0.0, *numbers.get(2)?);
             let delta = mouse::ScrollDelta::Lines { x, y };
