@@ -62,7 +62,7 @@ const QUEUE: u8 = 3;
 /// Width of the button for sending, which stands at the end of the line.
 pub(crate) const BUTTON: f32 = 64.0;
 /// Messages on the line that are drawn. More would not be counted anyway.
-const WAITING: usize = 6;
+pub(crate) const WAITING: usize = 6;
 /// Distance between them.
 const APART: f32 = 17.0;
 /// How far the line swings to each side at most.
@@ -130,6 +130,8 @@ struct Plug {
     lifts: Vec<f32>,
     track: Option<Track>,
     hang: Option<Hang>,
+    /// Where the messages are that wait on the line, in the window, once the line has said so.
+    beads: Option<Vec<Point>>,
 }
 
 /// Tells the line where it is plugged in. Whoever draws that place sets it.
@@ -168,6 +170,12 @@ impl Socket {
         let mut all = rows.iter().zip(&plug.lifts);
         let (y, lift) = if above { all.next() } else { all.next_back() }?;
         (lift.abs() > 0.5).then_some(y + lift)
+    }
+
+    /// Where the messages are that wait on the line, beginning at its loose end. Nothing if the
+    /// line has not said that yet.
+    pub(super) fn beads(&self) -> Option<Vec<Point>> {
+        self.0.borrow().beads.clone()
     }
 
     fn contact(&self) -> Contact {
@@ -642,6 +650,11 @@ fn opening(contact: &Contact, line: &Path) -> Option<(f32, f32)> {
     (to > from).then_some((from, to))
 }
 
+/// Where a message waits on a line whose loose end is there.
+fn slot(far: f32, index: usize) -> f32 {
+    far + 34.0 + index.min(WAITING) as f32 * APART
+}
+
 /// Which part of the way to the track is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
@@ -744,8 +757,8 @@ impl<Message> Switchboard<'_, Message> {
 
         // A cut line keeps what is sent; a whole one lets it through.
         let is_stuck = gap.is_some();
-        let resting = self.connection.waiting.saturating_sub(state.running.len());
-        let slot = |index: usize| far + 34.0 + index.min(WAITING) as f32 * APART;
+        let resting = self.resting(state);
+        let slot = |index: usize| slot(far, index);
         if is_stuck {
             for index in 0..resting.min(WAITING) {
                 self.draw_message(pen, whole.at(slot(index)), 1.0);
@@ -763,6 +776,25 @@ impl<Message> Switchboard<'_, Message> {
             };
             self.draw_message(pen, whole.at(at), left * message.size());
         }
+    }
+
+    /// How many messages wait on the line and have arrived there.
+    fn resting(&self, state: &State) -> usize {
+        let waiting = self.connection.waiting;
+        waiting.saturating_sub(state.running.len())
+    }
+
+    /// Where they are once the line is cut open.
+    fn beads(&self, state: &State, bounds: Rectangle) -> Vec<Point> {
+        let count = self.resting(state).min(WAITING);
+        if count == 0 || state.cut.value() < 0.99 {
+            return Vec::new();
+        }
+        let whole = Path::through(&self.corners(&state.contact, bounds), BEND);
+        let Some((_, far)) = opening(&state.contact, &whole) else {
+            return Vec::new();
+        };
+        (0..count).map(|index| whole.at(slot(far, index))).collect()
     }
 
     /// The corners of the way to the track above the page, and along it.
@@ -1047,6 +1079,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         state.hang = hang.or(state.hang);
         let swinging = state.listen(track.as_ref(), *now);
         state.track = track;
+        let beads = self.beads(state, layout.bounds());
+        self.socket.0.borrow_mut().beads = Some(beads);
 
         let is_moving = state.is_moving();
         if is_moving {

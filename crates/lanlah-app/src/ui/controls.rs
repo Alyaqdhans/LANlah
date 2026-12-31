@@ -1,14 +1,14 @@
 //! Buttons, switches and other small controls.
 
-use std::time::Duration;
-
-use iced::widget::{container, tooltip};
+use iced::widget::container;
 use iced::{Color, Size};
 
 use super::block::Block;
 use super::choices::Choices;
 use super::field::{Field, Frame};
 use super::flow::Flow;
+use super::hint::Hint;
+pub(crate) use super::hint::Side;
 use super::icon::Icon;
 use super::line::Line;
 use super::theme::{Colors, MEDIUM, size};
@@ -159,9 +159,6 @@ pub(crate) fn icon_button<'a, Message: Clone + 'a>(
         .centered()
 }
 
-/// Which side of something its explanation appears at.
-pub(crate) type Side = tooltip::Position;
-
 /// Explains something while the pointer rests on it.
 pub(crate) fn tip<'a, Message: 'a>(
     ui: &Ui,
@@ -172,17 +169,18 @@ pub(crate) fn tip<'a, Message: 'a>(
     let explanation = explanation.into();
     #[cfg(feature = "remote")]
     let content = crate::remote::Called::new(content.into(), &explanation);
-    let text = Line::new(explanation)
-        .size(size::SMALL)
-        .color(ui.colors.sheet);
-    let bubble = container(text)
-        .padding([5.0, 10.0])
-        .style(filled(ui.colors.ink));
-    tooltip(content, bubble, side)
-        .gap(6.0)
-        .padding(0.0)
-        .delay(Duration::from_millis(350))
-        .into()
+    let words = Line::new(explanation).size(size::SMALL);
+    explained(ui, content, words, side)
+}
+
+/// The same with anything as the explanation. It should inherit its colour.
+pub(crate) fn explained<'a, Message: 'a>(
+    ui: &Ui,
+    content: impl Into<Element<'a, Message>>,
+    words: impl Into<Element<'a, Message>>,
+    side: Side,
+) -> Element<'a, Message> {
+    Hint::new(&ui.colors, content, words, side).into()
 }
 
 /// Offers a few choices next to each other, in one box. The chosen one is solid.

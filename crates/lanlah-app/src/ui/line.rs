@@ -14,6 +14,9 @@ use crate::render::Renderer;
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
 
+/// How much of its colour is left for something less important.
+const SOFT: f32 = 0.72;
+
 /// A single line of text.
 pub(crate) struct Line {
     content: String,
@@ -24,6 +27,8 @@ pub(crate) struct Line {
     /// The height, relative to the size of the text.
     leading: f32,
     color: Option<Color>,
+    /// Whether it is less important than what stands next to it in the same colour.
+    is_soft: bool,
     align: Horizontal,
     width: Length,
     /// How many letters at the end are always shown.
@@ -42,6 +47,7 @@ impl Line {
             least_size: f32::INFINITY,
             leading: 1.4,
             color: None,
+            is_soft: false,
             align: Horizontal::Left,
             width: Length::Shrink,
             tail: 0,
@@ -89,6 +95,12 @@ impl Line {
     /// Changes the colour, which is inherited otherwise.
     pub(crate) fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// Steps back a little from what stands next to it in the same colour.
+    pub(crate) fn soft(mut self) -> Self {
+        self.is_soft = true;
         self
     }
 
@@ -270,6 +282,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
         viewport: &Rectangle,
     ) {
         let color = self.color.unwrap_or(style.text_color);
+        let color = color.scale_alpha(if self.is_soft { SOFT } else { 1.0 });
         let state = tree.state.downcast_ref::<State>();
         let room = layout.bounds();
         state.draw(renderer, room, self.align, color, *viewport);

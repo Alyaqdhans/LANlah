@@ -22,6 +22,8 @@ Easier to see, easier to find, and the first evening with real computers.
 - Pressing a picture that's still loading no longer sets its progress back. It opens as soon as it's here
 - A shared screen no longer grows and shrinks by a pixel while you watch
 - **Clear everything** clears everything, and chats with nothing in them no longer appear in Storage
+- **Hints come in a bubble that grows out of the button you're pointing at.** The line runs along it and dips down to the button. After the first one, the next ones don't make you wait
+- **The dots that wait on the line tell you what they are:** point at one to read the message and when you wrote it, or press it to go there
 - Code with long lines has its copy button again, and it stays in sight while you scroll
 - The wind is back for noise removal, and the headphones are next to the microphone
 

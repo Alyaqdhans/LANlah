@@ -6,6 +6,7 @@
 
 pub(crate) mod aside;
 pub(crate) mod ballot;
+pub(crate) mod beads;
 pub(crate) mod block;
 pub(crate) mod bowstring;
 pub(crate) mod braid;
@@ -29,6 +30,7 @@ pub(crate) mod frame;
 pub(crate) mod gallery;
 pub(crate) mod ghosts;
 pub(crate) mod grid;
+pub(crate) mod hint;
 pub(crate) mod i18n;
 pub(crate) mod icon;
 pub(crate) mod icons;

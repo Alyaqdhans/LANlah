@@ -146,6 +146,11 @@ impl Spring {
         }
     }
 
+    /// Takes so long from now on, in seconds.
+    pub(crate) const fn take(&mut self, response: f32) {
+        self.response = response;
+    }
+
     /// Is somewhere else at once.
     pub(crate) const fn jump(&mut self, value: f32) {
         self.value = value;

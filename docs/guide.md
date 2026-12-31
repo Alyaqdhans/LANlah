@@ -38,14 +38,14 @@ One line runs from the person you're talking to down to the place where you writ
 |---|---|
 | An unbroken line | You're connected directly |
 | A broken line | Nobody in this conversation can be reached right now |
-| Dots at the loose end | Messages that will be delivered later |
+| Dots at the loose end | Messages that will be delivered later. Point at one to see what it says and when you wrote it, or press it to go there |
 | The line ends below the page and continues in grey | You were away, and the messages you missed are arriving |
 | A green line under someone's letter | They're online |
 | Half a line, in yellow | They're away from their computer |
 | A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
-| A letter in a call has the colour of the line | This person is sharing their screen |
+| A letter in a call stands in a violet screen | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 

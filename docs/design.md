@@ -12,7 +12,8 @@ The line isn't decoration. It shows you how the connection is doing:
 |---|---|
 | The line is unbroken | You're connected directly right now |
 | It's broken, with a loose end | Nobody can be reached |
-| Dots wait at the loose end | Messages that will be delivered once someone is back |
+| Dots wait at the loose end | Messages that will be delivered once someone is back. Each says which one it is, and leads to it |
+| It runs along a bubble and dips down | These words are about what it points at |
 | A dot runs along it | A message is on its way |
 | It ends below the page and continues in grey | This much of what you missed has arrived |
 | A letter stands on a piece of it | This person is online, and the piece is green. Half a piece in amber: away. One with a gap in red: do not disturb. None: offline |
@@ -144,6 +145,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | What a switch brings along unfolds below it, and folds up again | what belongs to that switch |
 | A page or a chat comes from where its name stands in the list | which way you've gone |
 | A menu or dialog is unrolled by the line, like a blind, and rolled up again | what it belongs to, and where it has gone |
+| A hint begins where the line dips towards the button. The line runs apart, the bubble rises from it, and all of that goes back faster than it came | what the words are about |
 | A short note comes down from the line and goes back up behind it | that something has happened, and that it's over |
 | The text field grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
 | The button for the newest message comes down from the end of the line | that there's more further down |

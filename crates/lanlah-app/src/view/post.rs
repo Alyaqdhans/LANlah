@@ -124,15 +124,20 @@ const fn column(ui: &Ui) -> (f32, f32) {
     }
 }
 
-/// The time of day. Whoever points at it gets to know the whole date.
-fn time<'a>(ui: &Ui, at: &ZonedDateTime, size: f32) -> Element<'a, Message> {
-    let time = i18n::time_of_day(ui.lang, ui.clock, at);
-    let all = format!(
+/// The day and the time.
+pub(super) fn whole_time(ui: &Ui, at: &ZonedDateTime) -> String {
+    format!(
         "{}{} {}",
         i18n::full_day(ui.lang, at),
         ui.lang.comma(),
-        i18n::embed(&time)
-    );
+        i18n::embed(&i18n::time_of_day(ui.lang, ui.clock, at))
+    )
+}
+
+/// The time of day. Whoever points at it gets to know the whole date.
+fn time<'a>(ui: &Ui, at: &ZonedDateTime, size: f32) -> Element<'a, Message> {
+    let time = i18n::time_of_day(ui.lang, ui.clock, at);
+    let all = whole_time(ui, at);
     let time = Line::new(time).size(size).color(ui.colors.muted);
     tip(ui, time, all, Side::Top)
 }
