@@ -145,6 +145,11 @@ pub(crate) fn current() -> Option<Gpu> {
     CURRENT.read().ok()?.clone()
 }
 
+/// Whether the processor draws, because there is no driver for a graphics adapter.
+pub(crate) fn is_software() -> bool {
+    current().is_some_and(|gpu| gpu.kind == GpuKind::Software)
+}
+
 /// Whether there can be more than one window.
 ///
 /// Without a driver for a graphics adapter, Windows draws with the processor. That is
@@ -152,8 +157,7 @@ pub(crate) fn current() -> Option<Gpu> {
 /// of the window that was opened last. wgpu knows about it as "temporary CPU descriptors
 /// are still used by the runtime".
 pub(crate) fn has_windows() -> bool {
-    let is_software = current().is_some_and(|gpu| gpu.kind == GpuKind::Software);
-    !(cfg!(windows) && is_software)
+    !(cfg!(windows) && is_software())
 }
 
 /// Asks for a new picture from any thread, without rebuilding the interface.

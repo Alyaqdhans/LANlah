@@ -293,10 +293,15 @@ impl Reel {
     }
 }
 
-impl Pipeline for Projector {
-    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+impl Projector {
+    /// Gets ready to draw. If a processor does that, it has to be `plain`.
+    fn open(device: &wgpu::Device, format: wgpu::TextureFormat, is_plain: bool) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("film.wgsl"));
-        let is_linear = if format.is_srgb() { 1.0 } else { 0.0 };
+        let number = |is_so: bool| if is_so { 1.0 } else { 0.0 };
+        let constants = [
+            ("is_linear", number(format.is_srgb())),
+            ("is_plain", number(is_plain)),
+        ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shows"),
             layout: None,
@@ -316,7 +321,7 @@ impl Pipeline for Projector {
                 module: &module,
                 entry_point: Some("develop"),
                 compilation_options: wgpu::PipelineCompilationOptions {
-                    constants: &[("is_linear", is_linear)],
+                    constants: &constants,
                     ..<_>::default()
                 },
                 targets: &[Some(format.into())],
@@ -335,6 +340,12 @@ impl Pipeline for Projector {
             sampler,
             reels: HashMap::new(),
         }
+    }
+}
+
+impl Pipeline for Projector {
+    fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self::open(device, format, crate::render::is_software())
     }
 
     /// Forgets whatever nobody looks at any more. This is called after every window,
@@ -379,6 +390,52 @@ mod tests {
         }
     }
 
+    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+    /// Opens an adapter of this computer without a window.
+    fn open(adapter: &wgpu::Adapter) -> (wgpu::Device, wgpu::Queue) {
+        println!("{}", adapter.get_info().name);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let opened = runtime.block_on(adapter.request_device(&<_>::default()));
+        opened.unwrap()
+    }
+
+    /// What pictures are drawn on.
+    fn paper(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    }
+
+    /// Begins to draw on it.
+    fn pass<'a>(
+        encoder: &'a mut wgpu::CommandEncoder,
+        paper: &wgpu::Texture,
+    ) -> wgpu::RenderPass<'a> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &paper.create_view(&<_>::default()),
+                depth_slice: None,
+                resolve_target: None,
+                ops: <_>::default(),
+            })],
+            ..<_>::default()
+        })
+    }
+
     /// Shows pictures side by side without a window, each of them in a place of this size, as the
     /// slowest adapter of this computer does it. Returns the rows that the screen gets.
     fn show(pictures: Vec<Planes>, [width, height]: [u32; 2]) -> Vec<Vec<[u8; 4]>> {
@@ -391,28 +448,9 @@ mod tests {
             .iter()
             .max_by_key(|adapter| is_software(adapter))
             .unwrap();
-        println!("{}", adapter.get_info().name);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        let opened = runtime.block_on(adapter.request_device(&<_>::default()));
-        let (device, queue) = opened.unwrap();
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut projector = Projector::new(&device, &queue, format);
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: width * pictures.len() as u32,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        let (device, queue) = open(adapter);
+        let mut projector = Projector::open(&device, FORMAT, false);
+        let target = paper(&device, [width * pictures.len() as u32, height]);
         let slides = (0..).zip(pictures).map(|(key, planes)| Slide {
             key,
             planes: Arc::new(planes),
@@ -429,15 +467,7 @@ mod tests {
             mapped_at_creation: false,
         });
         let mut encoder = device.create_command_encoder(&<_>::default());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.create_view(&<_>::default()),
-                depth_slice: None,
-                resolve_target: None,
-                ops: <_>::default(),
-            })],
-            ..<_>::default()
-        });
+        let mut pass = pass(&mut encoder, &target);
         for (slide, place) in slides.iter().zip(0_u16..) {
             let left = f32::from(place) * width as f32;
             pass.set_viewport(left, 0.0, width as f32, height as f32, 0.0, 1.0);
@@ -537,6 +567,51 @@ mod tests {
             let most = light.iter().copied().fold(0.0, f64::max);
             println!("{width}: between {least:.2} and {most:.2} of the light");
             assert!(least > 0.85 && most < 1.4, "{width}: {light:?}");
+        }
+    }
+
+    /// How long every adapter of this computer needs to draw a picture, from the smallest place to
+    /// the largest one.
+    ///
+    /// ```sh
+    /// cargo test -p lanlah-app --profile fast how_long -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "measures, and does not know what is right"]
+    fn how_long_a_picture_takes() {
+        const TIMES: u32 = 200;
+
+        let _turn = crate::render::my_turn();
+        let instance = wgpu::Instance::default();
+        for adapter in instance.enumerate_adapters(wgpu::Backends::all()) {
+            let (device, queue) = open(&adapter);
+            let is_plain = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+            let mut projector = Projector::open(&device, FORMAT, is_plain);
+            for source in [Size::new(1920, 1080), Size::new(960, 540)] {
+                let slide = Slide {
+                    key: 0,
+                    planes: Arc::new(lines(source)),
+                };
+                projector.load(&device, &queue, &slide);
+                for place in [[668, 376], [1386, 780], [1920, 1080], [2560, 1440]] {
+                    let target = paper(&device, place);
+                    let draw = |times| {
+                        let mut encoder = device.create_command_encoder(&<_>::default());
+                        for _ in 0..times {
+                            let mut pass = pass(&mut encoder, &target);
+                            assert!(slide.draw(&projector, &mut pass));
+                        }
+                        let begin = Instant::now();
+                        queue.submit([encoder.finish()]);
+                        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+                        begin.elapsed().as_secs_f64() * 1000.0
+                    };
+                    // The first ones wake it up.
+                    let _ = draw(20);
+                    let each = draw(TIMES) / f64::from(TIMES);
+                    println!("{source:?} in {place:?}: {each:.3} ms");
+                }
+            }
         }
     }
 }

@@ -6,6 +6,8 @@
 
 // Whether the window wants light instead of numbers.
 override is_linear: bool = false;
+// Whether a processor does all of this. It would need a tenth of a second for a good picture.
+override is_plain: bool = false;
 
 struct Corner {
     @builtin(position) position: vec4<f32>,
@@ -31,30 +33,31 @@ fn weights(part: f32) -> vec4<f32> {
     return vec4<f32>(outer.x, inner.x, inner.y, outer.y) / 6.0;
 }
 
-// The brightness where a picture is seen larger than it is.
+// The brightness where a picture is seen larger than it is, from the sixteen pixels around it. They
+// come in four squares, because that takes a quarter of the time.
 fn enlarged(place: vec2<f32>) -> f32 {
-    let size = vec2<i32>(textureDimensions(brightness));
-    let at = place * vec2<f32>(size) - 0.5;
-    let first = vec2<i32>(floor(at)) - 1;
-    let across = weights(fract(at.x));
-    let down = weights(fract(at.y));
-    var sum = 0.0;
-    var low = 1.0;
-    var high = 0.0;
-    for (var row = 0; row < 4; row += 1) {
-        for (var column = 0; column < 4; column += 1) {
-            let pixel = clamp(first + vec2<i32>(column, row), vec2<i32>(0), size - 1);
-            let value = textureLoad(brightness, pixel, 0).r;
-            sum += value * across[column] * down[row];
-            if row % 3 != 0 && column % 3 != 0 {
-                low = min(low, value);
-                high = max(high, value);
-            }
-        }
-    }
+    let size = vec2<f32>(textureDimensions(brightness));
+    let at = place * size - 0.5;
+    let first = floor(at);
+    let across = weights(at.x - first.x);
+    let down = weights(at.y - first.y);
+    // Between four pixels. Each of these begins at the lower left and goes around: x, y, z, w.
+    let above = textureGather(0, brightness, smooth_edges, first / size);
+    let above_next = textureGather(0, brightness, smooth_edges, (first + vec2<f32>(2.0, 0.0)) / size);
+    let below = textureGather(0, brightness, smooth_edges, (first + vec2<f32>(0.0, 2.0)) / size);
+    let below_next = textureGather(0, brightness, smooth_edges, (first + 2.0) / size);
+    let rows = vec4<f32>(
+        dot(vec4<f32>(above.wz, above_next.wz), across),
+        dot(vec4<f32>(above.xy, above_next.xy), across),
+        dot(vec4<f32>(below.wz, below_next.wz), across),
+        dot(vec4<f32>(below.xy, below_next.xy), across),
+    );
+    let near = vec4<f32>(above.y, above_next.x, below.z, below_next.w);
+    let low = min(min(near.x, near.y), min(near.z, near.w));
+    let high = max(max(near.x, near.y), max(near.z, near.w));
     // Much brighter or darker than what is around it would be a halo.
     let room = 0.1 * (high - low);
-    return clamp(sum, low - room, high + room);
+    return clamp(dot(rows, down), low - room, high + room);
 }
 
 // Brightness and colour of a pixel of the screen.
@@ -63,13 +66,13 @@ fn look(place: vec2<f32>) -> vec3<f32> {
     let share = abs(vec2<f32>(dpdx(place.x), dpdy(place.y)));
     let dense = share * vec2<f32>(textureDimensions(brightness));
     let most = max(dense.x, dense.y);
-    if most <= 1.01 {
+    if is_plain || most <= 1.01 {
         let c = textureSampleLevel(colour, smooth_edges, place, 0.0).rg;
         var y = textureSampleLevel(brightness, smooth_edges, place, 0.0).r;
         // In its own size it is shown as it is, and there is no jump from that to a larger one.
         // To return early here and to mix both afterwards is too much for the software renderer
         // of Windows 10, which loses its device.
-        if most < 0.999 {
+        if !is_plain && most < 0.999 {
             let gain = min((1.0 / most - 1.0) * 4.0, 1.0);
             y += (enlarged(place) - y) * gain;
         }
