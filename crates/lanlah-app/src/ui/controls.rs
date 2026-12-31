@@ -28,7 +28,7 @@ pub(crate) fn button<'a, Message: Clone + 'a>(
     label: impl Into<String>,
     on_press: Option<Message>,
 ) -> Block<'a, Message> {
-    Block::new(ui, Line::new(label).font(MEDIUM), on_press)
+    Block::new(ui, Line::new(label).font(MEDIUM).whole(), on_press)
 }
 
 /// Something that decides about what is above it. Nobody may miss that it can be pressed, but it
@@ -109,7 +109,7 @@ fn labelled<'a, Message: Clone + 'a>(
     look: Look,
     on_press: Option<Message>,
 ) -> Tile<'a, Message> {
-    let label = Line::new(label).font(MEDIUM).into();
+    let label = Line::new(label).font(MEDIUM).whole().into();
     Tile::new(ui.row(icon.into_iter().chain([label])).spacing(8.0), look)
         .height(WORD)
         .padding([0.0, INSIDE])
@@ -169,7 +169,7 @@ pub(crate) fn link<'a, Message: Clone + 'a>(
         text_hovered: Some(colors.line),
         ..Look::default()
     };
-    let label = Line::new(label).font(MEDIUM).underlined();
+    let label = Line::new(label).font(MEDIUM).whole().underlined();
     Tile::new(label, look)
         .height(WORD)
         .centered()
@@ -244,7 +244,9 @@ pub(crate) fn choices_apart<'a, Message: Clone + 'a>(
     choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
 ) -> Element<'a, Message> {
     let (words, chosen) = options(ui, room, None, choices);
-    Choices::new(ui.row(words), chosen, ui.colors.line)
+    // They stand on one line, unless there is no room for that.
+    let words = Flow::new(ui, words, Size::ZERO);
+    Choices::new(words, chosen, ui.colors.line)
         .solid(&ui.colors, true)
         .into()
 }
@@ -280,7 +282,7 @@ fn options<'a, Message: Clone + 'a>(
             ..Look::default()
         };
         // The weight stays the same, or everything would shift.
-        Tile::new(Line::new(label).font(MEDIUM), look)
+        Tile::new(Line::new(label).font(MEDIUM).whole(), look)
             .height(WORD)
             .padding([0.0, room])
             .centered()

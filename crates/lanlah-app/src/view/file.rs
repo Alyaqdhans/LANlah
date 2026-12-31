@@ -412,8 +412,8 @@ fn audience<'a>(app: &'a App, of: AttachmentId, info: &FileInfo, side: Horizonta
             let give = Some(files::give(of, *peer, is_yes));
             verdict(ui, is_yes, label, false, give).into()
         };
-        let words = [answer(true, send), answer(false, refuse)];
-        let row = ui.row([text.into()].into_iter().chain(words)).spacing(6.0);
+        let words = vec![text.into(), answer(true, send), answer(false, refuse)];
+        let row = Flow::new(ui, words, Size::new(6.0, 4.0)).middle();
         container(row).align_x(side).into()
     }));
     items

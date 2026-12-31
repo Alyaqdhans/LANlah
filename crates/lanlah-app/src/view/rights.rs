@@ -5,7 +5,7 @@
 //! all of it does.
 
 use iced::widget::{Column, Space, container};
-use iced::{Fill, Shrink, Size};
+use iced::{Fill, Size};
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Order, Right, Rights, RoleId};
 use lanlah_engine::{Charter, Decree, Effect, Moment, Reason};
@@ -26,6 +26,7 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::orders;
+use crate::ui::pair::Pair;
 use crate::ui::pile::Pile;
 use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -104,9 +105,9 @@ pub(super) fn view<'a>(app: &'a App, page: &'a Page) -> Option<Element<'a, Messa
     let content = content
         .push(Space::new().height(10.0))
         .push(middle)
-        .push(foot(app, charter, page, moment))
-        .width(WIDTH.min(app.width() - 40.0))
-        .height(Shrink);
+        .width(Fill);
+    let content = Pair::above(content, foot(app, charter, page, moment));
+    let content = container(content).width(WIDTH.min(app.width() - 40.0));
     let floating = Floating::new(content, Place::Pointer, ui.rtl(), colors)
         .key("rights")
         .veil(colors.veil)

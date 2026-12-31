@@ -429,4 +429,4 @@ You can close the window while everything else keeps going, so the application d
 - Complete clients that talk to each other over the loopback interface. Their microphones only exist in memory: each of them hums its own tone, and the test listens for who can be heard. The screens they share are simulated dunes, with a number in the corner that shows which frame has arrived.
 - A simulated network for everything about congestion.
 - [`meeting.py`](../scripts/meeting.py) runs calls between real clients on slow networks, on Linux and by hand. They talk, share a screen and send files at the same time.
-- [`tour.py`](../scripts/tour.py) starts the real application together with four simulated people, goes through every screen and takes pictures. It runs on Windows, macOS and Linux for every change.
+- [`tour.py`](../scripts/tour.py) starts the real application together with four simulated people, goes through every screen and takes pictures. It complains when a button has no room for its words, also in the smallest window. It runs on Windows, macOS and Linux for every change.

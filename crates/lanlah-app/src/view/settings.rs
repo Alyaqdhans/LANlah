@@ -66,6 +66,7 @@ pub(super) fn view<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
         socket.set(Contact::Title(HEAD));
         let title = Line::new(ui.say(form.page.title()))
             .size(size::LARGE)
+            .at_least(size::TITLE)
             .font(DISPLAY);
         let back = Message::Preferences(Action::Leave);
         let content = Column::new()

@@ -535,7 +535,7 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
         choice(label, Some(time))
     });
     let agreed = choice(ui.say(Phrase::AsAgreedShort).to_owned(), None);
-    // All of them have to fit into the smallest window.
+    // In a small window, they stand closer so that they still fit on one line.
     let spacing = if is_tight(app) { 15.0 } else { 24.0 };
     let times = choices_apart(ui, spacing, [agreed].into_iter().chain(times));
     let hint = if own.is_none() {

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 
 use iced::widget::{Column, Space, container};
-use iced::{Bottom, Fill, Shrink};
+use iced::{Bottom, Fill, Size};
 
 use super::text;
 use crate::app::changes::Release;
@@ -15,10 +15,12 @@ use crate::app::{App, Message};
 use crate::releases::Version;
 use crate::ui::controls::{button, word};
 use crate::ui::floating::{Floating, Place};
+use crate::ui::flow::Flow;
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{List, key_of};
+use crate::ui::pair::Pair;
 use crate::ui::theme::{DISPLAY, size};
 use crate::ui::{Element, Ui, gap};
 
@@ -70,7 +72,7 @@ fn shown<'a>(
     let room = (app.height() - REST).clamp(ROOM.0, ROOM.1);
 
     let close = Message::Dialog(Action::Close);
-    let mut foot = vec![gap()];
+    let mut foot = Vec::with_capacity(2);
     let mut trouble = None;
     if let Some(news) = app.news() {
         let skip = (!app.skips(news.version)).then(|| {
@@ -83,11 +85,8 @@ fn shown<'a>(
         let later = word(ui, ui.say(Phrase::UpdateLater), Some(close.clone()));
         let (label, update) = step(app, Message::News(news::Action::Update));
         let update = named(Phrase::UpdateNow, button(ui, label, update));
-        // What leads away from it stands at the other end.
-        foot = skip
-            .into_iter()
-            .chain([gap(), later.into(), update])
-            .collect();
+        let next = ui.row([later.into(), update]).spacing(26.0);
+        foot.extend(skip.into_iter().chain([next.into()]));
         let remark = match app.news.update {
             Update::Failed => Some(Phrase::UpdateFailed),
             Update::Installing if cfg!(target_os = "linux") => Some(Phrase::UpdateAsks),
@@ -102,20 +101,19 @@ fn shown<'a>(
     } else {
         foot.push(button(ui, ui.say(Phrase::Close), Some(close.clone())).into());
     }
+    // What leads away from it stands at the other end.
+    let foot = Flow::new(ui, foot, Size::new(26.0, 2.0)).middle().far(1);
+    let foot = Column::new()
+        .push(trouble)
+        .push(Space::new().height(18.0))
+        .push(container(foot).padding(ui.pad(0.0, 0.0, 0.0, SIDE)));
     let content = Column::new()
         .push(Space::new().height(24.0))
         .push(container(title.fill(ui.start())).padding([0.0, SIDE]))
         .push(Space::new().height(16.0))
         .push(container(list).height(room))
-        .push(trouble)
-        .push(Space::new().height(18.0))
-        .push(
-            ui.row(foot)
-                .spacing(26.0)
-                .padding(ui.pad(0.0, 0.0, 0.0, SIDE)),
-        )
-        .width(WIDTH.min(app.width() - 40.0))
-        .height(Shrink);
+        .width(Fill);
+    let content = container(Pair::above(content, foot)).width(WIDTH.min(app.width() - 40.0));
     Floating::new(content, Place::Pointer, ui.rtl(), &ui.colors)
         .key("changes")
         .veil(ui.colors.veil)

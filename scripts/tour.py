@@ -28,6 +28,8 @@ from pathlib import Path
 
 # Small enough for every screen the walk takes place on.
 WIDTH, HEIGHT = 1000, 640
+# The smallest window that LANlah allows.
+SMALLEST = 420, 480
 # Several orders are carried out for the same picture, which looks like a window that never
 # comes to rest. And the screen of a test computer is not a real one.
 EXPECTED = "consecutive RedrawRequested events|winit::platform_impl::linux::x11"
@@ -47,6 +49,11 @@ OWN = Path(__file__).resolve()
 LIST = OWN.with_name("plugins.json")
 # What could be new in a version that nobody has written yet.
 NEWER = OWN.with_name("newer.md")
+# The pages of the settings and their phrases. One has the same word as the files that are sent.
+PAGES = {"look": "PageAppearance", "chat": "PageChat", "notifications": "PageNotices",
+         "files": "TrafficFiles", "voice": "PageVoice", "showing": "PageShow", "keys": "PageKeys",
+         "graphics": "PageGraphics", "network": "PageNetwork", "storage": "PageStorage",
+         "desktop": "PageDesktop", "plugins": "PagePlugins", "about": "PageAbout"}
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
                 "group": "Weekend", "club": "Book club", "search": "friday", "emoji": "cat", "setting": "start"},
@@ -286,16 +293,11 @@ def tour(walk, texts, packed):
     walk.click(150, 104)
     walk.key("ctrl+a")
     walk.key("Backspace")
-    pages = {"look": "Appearance", "chat": "Chat", "notifications": "Notices", "files": "Files",
-             "voice": "Voice", "showing": "Show", "keys": "Keys", "graphics": "Graphics",
-             "network": "Network", "storage": "Storage", "desktop": "Desktop",
-             "plugins": "Plugins", "about": "About"}
-    for page, name in pages.items():
+    for page, name in PAGES.items():
         if page in ("storage", "look"):
             # There are more than fit into a small window.
             walk.scroll(100, 400, -80 if page == "storage" else 80)
-        # The same word as for what is sent.
-        walk.press("@TrafficFiles" if page == "files" else f"@Page{name}")
+        walk.press(f"@{name}")
         # Looking for graphics adapters takes a while.
         walk.wait(3000 if page == "graphics" else 300)
         walk.picture(f"settings-{page}")
@@ -445,7 +447,25 @@ def tour(walk, texts, packed):
     walk.picture("small-window-details")
     walk.press("@Back")
     walk.picture("small-window-list")
+    smallest(walk)
     walk.say("quit")
+
+
+def smallest(walk):
+    """All settings in the smallest window there can be. No button may lose its words there."""
+    walk.size(*SMALLEST)
+    walk.press("@Settings")
+    walk.wait(700)
+    for page, name in PAGES.items():
+        if page in ("keys", "look"):
+            walk.scroll(100, 300, -80 if page == "keys" else 80)
+        walk.press(f"@{name}")
+        for step in range(9):
+            walk.say("words", f"wheel {walk.place(200, 300)} -4", "wait 60")
+            if (page, step) == ("storage", 0):
+                walk.wait()
+                walk.picture("smallest-window")
+        walk.press("@Back")
 
 
 def changes(walk):

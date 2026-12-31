@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use iced::widget::{Column, Space, container};
-use iced::{Fill, Shrink, Size};
+use iced::{Fill, Padding, Size};
 use lanlah_engine::Person;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{GroupKind, Right};
@@ -25,6 +25,7 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::orders;
+use crate::ui::pair::Pair;
 use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::{Element, Ui, gap, icons};
@@ -267,15 +268,14 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
     }
     let cancel = word(ui, ui.say(Phrase::Cancel), Some(close.clone()));
     let foot = ui.row([gap(), cancel.into(), submit.into()]).spacing(26.0);
+    let foot = foot.padding(Padding::ZERO.top(26.0));
     let content = Column::new()
         .push(Space::new().height(24.0))
         .push(inset(title))
         .push(Space::new().height(if is_question { 8.0 } else { 14.0 }))
         .push(body)
-        .push(Space::new().height(26.0))
-        .push(foot)
-        .width(width)
-        .height(Shrink);
+        .width(Fill);
+    let content = container(Pair::above(content, foot)).width(width);
     let key = std::mem::discriminant(dialog);
     Floating::new(content, Place::Pointer, ui.rtl(), &ui.colors)
         .key(key)
@@ -305,7 +305,7 @@ fn kinds<'a>(ui: &Ui, chosen: GroupKind) -> Element<'a, Message> {
     // The text always has the same room, so that nothing below it jumps.
     let hint = container(ui.hint(hint)).height(HINT).padding([6.0, 0.0]);
     Column::new()
-        .push(container(title.fill(ui.start())).padding(iced::Padding::ZERO.bottom(6.0)))
+        .push(container(title.fill(ui.start())).padding(Padding::ZERO.bottom(6.0)))
         .push(segmented(ui, choices))
         .push(hint)
         .align_x(ui.start())
