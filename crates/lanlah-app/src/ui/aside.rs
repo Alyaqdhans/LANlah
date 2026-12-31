@@ -12,6 +12,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::Element;
+use super::list::FADE;
 use crate::render::Renderer;
 
 /// How long the sign stands there.
@@ -47,7 +48,9 @@ fn shift(layout: Layout<'_>, viewport: &Rectangle) -> Vector {
     let tool = layout.children().nth(1);
     let height = tool.map_or(0.0, |tool| tool.bounds().height);
     let most = (bounds.height - height).max(0.0);
-    Vector::new(0.0, (viewport.y - bounds.y).clamp(0.0, most).round())
+    // Below the place where a list fades, or it would be hard to see.
+    let top = viewport.y + FADE;
+    Vector::new(0.0, (top - bounds.y).clamp(0.0, most).round())
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Aside<'_, Message> {
@@ -268,7 +271,7 @@ mod tests {
             .y
         };
         assert_eq!(seen(-50.0), 0.0);
-        assert_eq!(seen(70.0), 70.0);
+        assert_eq!(seen(70.0), 70.0 + FADE);
         assert_eq!(seen(190.0), 160.0);
     }
 }
