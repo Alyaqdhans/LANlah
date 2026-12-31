@@ -56,7 +56,7 @@ Whatever can be pressed has an edge that reaches a contrast of 3 : 1, on every b
 
 ## Shared screens
 
-Whoever shares a screen stands in one: thin violet sides grow out of the line around their letter and close at the top. Pressing the letter watches, and at your own letter a small sign counts who does. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
+The letter of whoever shares a screen is violet, and nothing else: a frame around it would be one line too many. Pressing the letter watches. A small violet circle stands on the line next to it, the only one there is. It appears under the pointer and leads to the details, and at your own letter it stays and counts who's watching. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
 
 A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 
@@ -165,6 +165,9 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | Coloured pieces move along the lines in its details | which parts go from whom to whom |
 | A picture fades in from its colours | that all of it is here now |
 | A shared screen is lowered, follows your hand on its rod, and is rolled up | that someone is sharing something, and that you decide how large it is |
+| A gust blows violet across a letter | who has just started to share |
+| A small circle rises out of the line next to a violet letter | how many are watching, and where the details are |
+| The line sweeps up like a sail, pulls the settings with it, and leaves at the top. When they close, it comes down again | that everything else is still there, below them |
 
 The window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own.
 

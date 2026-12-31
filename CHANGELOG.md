@@ -2,14 +2,21 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About and updates → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.0.3 (unreleased)
+## Unreleased
 
-There at once, gone at once, and what the first look at 1.0.2 has shown.
+There at once, gone at once, and calm in between.
 
 - **You see at once that LANlah is starting.** On Windows, the logo is there 30 ms after you've opened it, even if your graphics card needs a second to wake up: its ball falls in, draws the line and knocks on it. When the window is ready, the logo opens into it, and the ball takes the line along to your name. On Linux, the pointer shows that LANlah is on its way
 - **A closed window is gone at once,** also when the computer is busy
 - **A switch shows how things are now.** The bell is only crossed out when a chat is muted, a favourite has a filled star, and a pinned message a filled pin. The same goes for people you've muted for yourself, for what someone may do in a call, and for windows that stay on top
 - **Yes is green and no is red, everywhere:** when you vote, when someone raises their hand, asks you for a file, calls you or wants to connect through you. The votes themselves and their result have these colours, too
+- **A shared screen stays where it is.** In a window of its own and in full screen, the picture could shift back and forth without end, because both computers kept correcting each other. Now its place only depends on your window
+- **You get the size that was chosen,** no matter how large your window is. Until now, enlarging the window could even make the picture worse, and every change of it interrupted the others. Only the small pictures next to a large one are sent smaller
+- **Clearer in every size:** thin lines and small letters stay complete in a small window, and a picture that's smaller than its place gets clear edges instead of blurry ones
+- **The bar below a shared screen stays in your hand** while you pull it
+- **The wind blows again when someone starts to share,** and their letter stays violet for as long as they do. The frame around it is gone. A small circle on the line next to your own letter counts who's watching, and pressing it shows all the details
+- **The settings are pulled all the way up again,** and the line leaves the window there instead of turning around halfway
+- A name stays below its letter when someone mutes themselves. The icon stands behind it now
 - In menus, all icons are grey now, except for what deletes or ends something
 
 ## 1.0.2 (2026-12-31)

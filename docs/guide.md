@@ -45,7 +45,7 @@ One line runs from the person you're talking to down to the place where you writ
 | A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
-| A letter in a call stands in a violet screen | This person is sharing their screen |
+| A letter in a call is violet | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -135,13 +135,13 @@ In a call, everyone can share a screen or a window, and several people can do it
 | Pictures per second at most | 60 for games, 30 is enough for everything else |
 | With its sound | The others hear the program in the window, or your whole computer if you share a screen. They don't hear their own voices come back |
 
-Everyone gets as much as their connection can handle, and nobody gets more than fits into their window. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
+Everyone gets the size you've chosen here, as long as their connection can handle it. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
 
-Your own place on the line shows how many people are watching. Press it to share something else or to change the quality. To stop sharing, press the same button in the row above your name. Nothing leaves your computer until the first person starts watching.
+While you share, your letter is violet, and a small circle next to it counts who's watching. Press the circle for all the details, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. Nothing leaves your computer until the first person starts watching.
 
-**To watch,** press the letter of the person who's sharing. It stands in a violet screen. The picture is lowered from the line.
+**To watch,** press the letter of the person who's sharing. It's violet. The picture is lowered from the line, and the small circle next to the letter tells you all about it.
 
-- Drag the bar at its lower edge to make it larger or smaller. Push it all the way up to stop watching.
+- Drag the bar at its lower edge to make it larger or smaller. That changes nothing for the person sharing or for the others. Push it all the way up to stop watching.
 - Move the pointer over the picture for everything else: sound, connection details, a separate window and full screen. A double click also goes full screen, and Escape leaves it.
 - The separate window can stay on top of everything else, next to a game for example. Close it to bring the picture back.
 - If several people are sharing, press a small picture to make it the large one.
@@ -498,7 +498,7 @@ LANlah looks simple, but everything technical is one press away:
 |---|---|---|
 | A message | Right-click it, **Details** | Its place in the chain, when it was written and when it arrived, who passed it on, what it builds on, its size, fingerprint and signature |
 | A call | Press [the small curve](#connection-quality), then a person | Formats, bits per second, how much is held back, lost and filled in, and how much work the noise removal takes |
-| A shared screen | Move the pointer over it and press the gauge. For your own, press your place on the line | The format, what encodes and decodes it, size, pictures per second, speed, delay, how often something was missing, how many pictures didn't fit, and [who passes it on](#sharing-your-screen) |
+| A shared screen | Move the pointer over it and press the gauge, or press the circle next to the letter of the person sharing. For your own, press the circle next to your letter | The format, what encodes and decodes it, size, pictures per second, speed, delay, how often something was missing, how many pictures didn't fit, and [who passes it on](#sharing-your-screen) |
 | A file | [The small arrow](#sending-files) behind its size | Who has which parts, what's moving right now, and how fast |
 | A vote | The small arrow below it | Who voted, and when |
 | Messages you missed | Press the line while it grows | What comes from whom |
