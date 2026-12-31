@@ -342,6 +342,19 @@ mod tests {
     }
 
     #[test]
+    fn an_edge_is_as_wide_as_it_should_be_and_leaves_the_inside_alone() {
+        for width in [1.0, 2.0] {
+            let dots =
+                painted(|canvas| canvas.edge(area(10.0, 10.0, 80.0, 60.0), 16.0, width, RED));
+            assert_eq!((at(&dots, 9, 40), at(&dots, 50, 40)), (0.0, 0.0));
+            assert!(at(&dots, 10, 40) > 0.99 && at(&dots, 50, 69) > 0.99);
+            let all: f32 = dots.iter().sum();
+            let around = 2.0 * (48.0 + 28.0) + 2.0 * PI * (16.0 - width / 2.0);
+            assert!((all - around * width).abs() < 5.0, "{all} of {around}");
+        }
+    }
+
+    #[test]
     fn a_sheet_can_be_larger_than_the_paper() {
         let dots = painted(|canvas| canvas.sheet(area(-50.0, -9.0, 900.0, 500.0), 40.0, RED));
         assert!(dots.iter().all(|there| *there > 0.999));
