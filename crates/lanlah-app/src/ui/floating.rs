@@ -19,7 +19,7 @@ use super::Element;
 use super::ghosts;
 use super::motion::{Pace, Spring, UNROLL, gently};
 use super::steer;
-use super::switchboard::{self, FOOT};
+use super::switchboard::FOOT;
 use super::theme::Colors;
 use super::wire::{BEND, Path, Pen, WIDTH};
 use crate::render::{Afterimage, Renderer};
@@ -42,6 +42,9 @@ const LAG: f32 = 0.85;
 const ROUND: f32 = 0.16;
 /// From here on, nobody sees that it still moves.
 const ARRIVED: f32 = 0.999;
+/// How much further than the top of the window the line goes, as a share of the height. So it
+/// leaves while it is still quick, and does not stop there to vanish.
+const BEYOND: f32 = 0.08;
 /// The stripes in which it becomes visible above the lowest place of its edge.
 const STRIPES: usize = 8;
 /// The points of its edge.
@@ -225,16 +228,16 @@ struct State {
     since: Option<Instant>,
     hang: Hang,
     /// What it looked like the last time.
-    seen: RefCell<Option<Seen>>,
+    seen: RefCell<Option<(Blind, Afterimage)>>,
 }
 
 impl Drop for State {
     /// Nothing is there any more that could be drawn, so its last picture is rolled up.
     fn drop(&mut self) {
-        if let Some(Seen { blind, way, image }) = self.seen.take() {
+        if let Some((blind, image)) = self.seen.take() {
             let share = self.opening.value();
             let paint = move |renderer: &mut Renderer, viewport: &Rectangle, share: f32| {
-                blind.draw(renderer, viewport, share, way.as_ref(), |renderer, clip| {
+                blind.draw(renderer, viewport, share, |renderer, clip| {
                     renderer.recall(&image, clip);
                 });
             };
@@ -245,15 +248,6 @@ impl Drop for State {
             }
         }
     }
-}
-
-/// The last picture of something, for when it goes.
-struct Seen {
-    blind: Blind,
-    /// Where the line of a page is that has one.
-    way: Option<Path>,
-    /// Everything but that line.
-    image: Afterimage,
 }
 
 /// A block that hangs from the line, and the line around it.
@@ -301,7 +295,6 @@ impl Blind {
         renderer: &mut Renderer,
         viewport: &Rectangle,
         share: f32,
-        way: Option<&Path>,
         content: impl Fn(&mut Renderer, &Rectangle),
     ) {
         if let Some(veil) = self.veil {
@@ -313,7 +306,7 @@ impl Blind {
         }
         let visible = self.unrolled(share);
         if let Some(pulled) = self.pulled.filter(|_| share < ARRIVED) {
-            self.sweep(renderer, viewport, share, pulled, way, content);
+            self.sweep(renderer, viewport, share, pulled, content);
             return;
         }
         if visible.height < 1.0 {
@@ -368,14 +361,15 @@ impl Blind {
 }
 
 impl Blind {
-    /// The edge of a page from left to right.
+    /// The edge of a page from left to right. It is above the window in the end.
     fn edge(&self, share: f32, pulled: f32) -> Vec<Point> {
         let block = self.block;
         let far = (pulled - block.x).max(block.x + block.width - pulled);
+        let (bottom, way) = (block.y + block.height, block.height * (1.0 + BEYOND));
         let at = |step: usize| {
             let x = block.x + block.width * step as f32 / EDGE_POINTS as f32;
             let height = rise((x - pulled).abs() / far.max(1.0), share);
-            Point::new(x, block.y + block.height * (1.0 - height))
+            Point::new(x, bottom - way * height)
         };
         (0..=EDGE_POINTS).map(at).collect()
     }
@@ -387,7 +381,6 @@ impl Blind {
         viewport: &Rectangle,
         share: f32,
         pulled: f32,
-        way: Option<&Path>,
         content: impl Fn(&mut Renderer, &Rectangle),
     ) {
         if share <= 0.0 {
@@ -446,35 +439,10 @@ impl Blind {
                 let color = self.line.scale_alpha(left * 0.4 / (index + 1) as f32);
                 pen.strip(&Path::through(&trail, 0.0), 1.5, color);
             }
-            let edge = way.map_or_else(|| edge.clone(), |way| settling(&edge, way, share));
             pen.strip(&Path::through(&edge, 0.0), WIDTH, self.line);
             pen.finish(renderer, *viewport);
         });
     }
-}
-
-/// The edge of a page on its way to where the line of the page is. In the second half of the way
-/// it lets go of the page and lies down there, so there is only one line all the time.
-fn settling(edge: &[Point], way: &Path, share: f32) -> Vec<Point> {
-    /// Enough for round bends in a large window.
-    const POINTS: usize = 260;
-
-    let share = gently(((share - 0.45) / 0.55).clamp(0.0, 1.0));
-    let Some(last) = edge.len().checked_sub(1).filter(|_| share > 0.0) else {
-        return edge.to_vec();
-    };
-    let length = way.length();
-    let is_mirrored = way.at(0.0).x > way.at(length).x;
-    let point = |step: usize| {
-        let along = step as f32 / POINTS as f32;
-        let place = along * last as f32;
-        let index = (place as usize).min(last.saturating_sub(1));
-        let from =
-            edge[index] + (edge[(index + 1).min(last)] - edge[index]) * (place - index as f32);
-        let to = way.at(length * if is_mirrored { 1.0 - along } else { along });
-        from + (to - from) * share
-    };
-    (0..=POINTS).map(point).collect()
 }
 
 impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> {
@@ -708,33 +676,9 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Floating<'_, Message> 
             let drawn = renderer.remember(|renderer| content(renderer, clip));
             image.borrow_mut().get_or_insert(drawn);
         };
-        if self.place == Place::Cover {
-            // Where the line goes was the same in the picture before, if there was one.
-            let before = state.seen.take().and_then(|seen| seen.way);
-            let held = switchboard::without_line(|| {
-                blind.draw(renderer, viewport, share, before.as_ref(), paint);
-            });
-            let is_there = share >= ARRIVED;
-            let way = held.map(|(pen, way)| {
-                if is_there {
-                    renderer.with_layer(*viewport, |renderer| pen.finish(renderer, *viewport));
-                }
-                way
-            });
-            state.seen.replace(Some(Seen {
-                blind,
-                way,
-                image: image.take().unwrap_or_default(),
-            }));
-            return;
-        }
-        blind.draw(renderer, viewport, share, None, paint);
+        blind.draw(renderer, viewport, share, paint);
         let image = image.take().unwrap_or_default();
-        state.seen.replace(Some(Seen {
-            blind,
-            way: None,
-            image,
-        }));
+        state.seen.replace(Some((blind, image)));
     }
 
     fn overlay<'b>(
@@ -776,6 +720,32 @@ mod tests {
         assert!(rise(0.0, 0.4) > rise(0.5, 0.4) + 0.2);
         assert!(rise(0.5, 0.5) > rise(1.0, 0.5) + 0.1);
     }
+
+    #[test]
+    fn its_line_leaves_at_the_top_while_it_still_moves() {
+        let block = Rectangle::with_size(WINDOW);
+        let page = Blind {
+            block,
+            hang: Place::Cover.hang(WINDOW, WINDOW, false),
+            fill: Color::WHITE,
+            edge: None,
+            line: Color::BLACK,
+            veil: None,
+            pulled: Some(120.0),
+        };
+        // The lowest place of the edge, which is the last one that leaves.
+        let lowest = |share: f32| {
+            let edge = page.edge(share, 120.0);
+            edge.iter().map(|point| point.y).fold(f32::MIN, f32::max)
+        };
+        assert!(lowest(0.0) >= WINDOW.height && lowest(0.5) > 100.0);
+        let left = (0..1000).map(|step| step as f32 / 1000.0);
+        let left = left.clone().find(|share| lowest(*share) < -WIDTH).unwrap();
+        assert!(left < 0.95, "it is still there at {left}");
+        // In the time of one picture, it makes a step that everybody sees.
+        assert!(lowest(left - 0.02) - lowest(left) > 6.0);
+    }
+
     const MENU: Size = Size::new(200.0, 300.0);
 
     #[test]

@@ -302,34 +302,6 @@ impl<'a, Message> Switchboard<'a, Message> {
     }
 }
 
-/// Who draws the line of a page.
-#[derive(Default)]
-enum Held {
-    /// The page itself.
-    #[default]
-    Nobody,
-    /// Somebody else, who waits for it.
-    Awaited,
-    /// They have it, and its way.
-    Here(Pen, Path),
-}
-
-thread_local! {
-    /// The line of a page, while somebody else draws it.
-    static HELD: RefCell<Held> = const { RefCell::new(Held::Nobody) };
-}
-
-/// Draws something without the line that [goes on](Switchboard::going_on) in it. Returns that line
-/// as it would have been drawn, and its way.
-pub(super) fn without_line(draw: impl FnOnce()) -> Option<(Pen, Path)> {
-    HELD.set(Held::Awaited);
-    draw();
-    match HELD.take() {
-        Held::Here(pen, way) => Some((pen, way)),
-        Held::Nobody | Held::Awaited => None,
-    }
-}
-
 struct State {
     contact: Contact,
     /// How far each row of people still is from its place.
@@ -1142,11 +1114,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         let mut pen = Pen::new();
         self.draw_track(state, layout.bounds(), Part::Way, &mut pen);
         self.draw_line(state, layout.bounds(), &mut pen);
-        if self.goes_on && HELD.with_borrow(|held| !matches!(held, Held::Nobody)) {
-            let corners = self.corners(&state.contact, layout.bounds());
-            HELD.set(Held::Here(pen, Path::through(&corners, BEND)));
-            return;
-        }
         renderer.with_layer(*viewport, |renderer| pen.finish(renderer, *viewport));
     }
 
