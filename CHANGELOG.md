@@ -2,6 +2,16 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About and updates → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
+## 1.0.3 (unreleased)
+
+There at once, gone at once, and what the first look at 1.0.2 has shown.
+
+- **You see at once that LANlah is starting.** On Windows, the logo is there 30 ms after you've opened it, even if your graphics card needs a second to wake up: its ball falls in, draws the line and knocks on it. When the window is ready, the logo opens into it, and the ball takes the line along to your name. On Linux, the pointer shows that LANlah is on its way
+- **A closed window is gone at once,** also when the computer is busy
+- **A switch shows how things are now.** The bell is only crossed out when a chat is muted, a favourite has a filled star, and a pinned message a filled pin. The same goes for people you've muted for yourself, for what someone may do in a call, and for windows that stay on top
+- **Yes is green and no is red, everywhere:** when you vote, when someone raises their hand, asks you for a file, calls you or wants to connect through you. The votes themselves and their result have these colours, too
+- In menus, all icons are grey now, except for what deletes or ends something
+
 ## 1.0.2 (2026-12-31)
 
 Easier to see, easier to find, and the first evening with real computers.
