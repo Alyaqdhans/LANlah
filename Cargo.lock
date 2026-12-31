@@ -2600,7 +2600,6 @@ dependencies = [
  "lanlah-engine",
  "lanlah-keys",
  "lanlah-plugins",
- "lanlah-punctual",
  "lanlah-shield",
  "lexopt",
  "mimalloc",
