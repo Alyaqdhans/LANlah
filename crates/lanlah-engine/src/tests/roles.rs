@@ -136,8 +136,8 @@ fn only_those_show_something_who_may() {
     let teacher = anna.me;
     for client in [&mut bob, &mut carol] {
         client.shows(|shows| shows.others.len() == 1);
-        let screen = client.watch(teacher, 360);
-        next_picture(&screen, 360, 0);
+        let screen = client.watch(teacher, 180);
+        next_picture(&screen, 180, 0);
     }
     anna.shows(|shows| shows.audience.len() == 2);
     // Bob has to look away for a while.
@@ -154,8 +154,8 @@ fn only_those_show_something_who_may() {
     bob.shows(|shows| shows.others.is_empty() && shows.watched.is_empty());
     anna.send(go_on);
     bob.shows(|shows| shows.others.len() == 1);
-    let screen = bob.watch(teacher, 360);
-    next_picture(&screen, 360, 0);
+    let screen = bob.watch(teacher, 180);
+    next_picture(&screen, 180, 0);
 
     // The teacher lets Bob show something as well, and ends it again.
     let student = bob.me;
@@ -169,8 +169,8 @@ fn only_those_show_something_who_may() {
     assert_eq!(bob.rights().0, Rights::from(Right::Show));
     bob.send(Command::StartShow(DUNES));
     carol.shows(|shows| shows.others.len() == 2);
-    let screen = carol.watch(student, 360);
-    next_picture(&screen, 360, 0);
+    let screen = carol.watch(student, 180);
+    next_picture(&screen, 180, 0);
     anna.send(show(None));
     bob.shows(|shows| shows.own.is_none() && shows.others.len() == 1);
     carol.shows(|shows| shows.others.len() == 1 && shows.watched.len() == 1);

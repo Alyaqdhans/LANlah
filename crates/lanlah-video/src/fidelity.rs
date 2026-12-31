@@ -296,6 +296,21 @@ impl Tailor {
     }
 }
 
+/// Every size that a show of this source can have, beginning with the largest.
+#[cfg(test)]
+pub(crate) fn sizes(source: Size) -> impl Iterator<Item = Size> {
+    let heights = [None, Some(1440), Some(1080), Some(720), Some(480)];
+    heights.into_iter().flat_map(move |height| {
+        let fidelity = Fidelity {
+            height,
+            ..Fidelity::default()
+        };
+        let full = fidelity.size(source, Size::new(u32::MAX, u32::MAX));
+        (0..SIZES.len())
+            .map(move |step| Tailor::leave_out(step, full, &fidelity, Content::Lively).0)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

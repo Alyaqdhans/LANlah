@@ -21,10 +21,82 @@ fn stretch(@builtin(vertex_index) index: u32) -> Corner {
     return corner;
 }
 
+// How much four pixels in a row count for a place between the two in the middle. Edges stay sharp,
+// and some of the contrast comes back that was lost when the picture was made smaller.
+fn weights(part: f32) -> vec4<f32> {
+    let near = vec2<f32>(part, 1.0 - part);
+    let far = near + 1.0;
+    let inner = (7.5 * near - 15.0) * near * near + 7.0;
+    let outer = ((42.0 - 8.5 * far) * far - 66.0) * far + 32.0;
+    return vec4<f32>(outer.x, inner.x, inner.y, outer.y) / 6.0;
+}
+
+// The brightness where a picture is seen larger than it is.
+fn enlarged(place: vec2<f32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(brightness));
+    let at = place * vec2<f32>(size) - 0.5;
+    let first = vec2<i32>(floor(at)) - 1;
+    let across = weights(fract(at.x));
+    let down = weights(fract(at.y));
+    var sum = 0.0;
+    var low = 1.0;
+    var high = 0.0;
+    for (var row = 0; row < 4; row += 1) {
+        for (var column = 0; column < 4; column += 1) {
+            let pixel = clamp(first + vec2<i32>(column, row), vec2<i32>(0), size - 1);
+            let value = textureLoad(brightness, pixel, 0).r;
+            sum += value * across[column] * down[row];
+            if row % 3 != 0 && column % 3 != 0 {
+                low = min(low, value);
+                high = max(high, value);
+            }
+        }
+    }
+    // Much brighter or darker than what is around it would be a halo.
+    let room = 0.1 * (high - low);
+    return clamp(sum, low - room, high + room);
+}
+
+// Brightness and colour of a pixel of the screen.
+fn look(place: vec2<f32>) -> vec3<f32> {
+    // How much of the picture belongs to it, as a share and in pixels of the picture.
+    let share = abs(vec2<f32>(dpdx(place.x), dpdy(place.y)));
+    let dense = share * vec2<f32>(textureDimensions(brightness));
+    let most = max(dense.x, dense.y);
+    if most <= 1.01 {
+        let c = textureSampleLevel(colour, smooth_edges, place, 0.0).rg;
+        var y = textureSampleLevel(brightness, smooth_edges, place, 0.0).r;
+        // In its own size it is shown as it is, and there is no jump from that to a larger one.
+        // To return early here and to mix both afterwards is too much for the software renderer
+        // of Windows 10, which loses its device.
+        if most < 0.999 {
+            let gain = min((1.0 / most - 1.0) * 4.0, 1.0);
+            y += (enlarged(place) - y) * gain;
+        }
+        return vec3<f32>(y, c);
+    }
+    // The average of everything that belongs to it. Whoever only looks at the middle misses thin
+    // lines, and letters get holes.
+    let steps = vec2<i32>(clamp(ceil(dense - 0.01), vec2<f32>(1.0), vec2<f32>(8.0)));
+    var sum = vec3<f32>(0.0);
+    for (var row = 0; row < steps.y; row += 1) {
+        for (var column = 0; column < steps.x; column += 1) {
+            let step = (vec2<f32>(vec2<i32>(column, row)) + 0.5) / vec2<f32>(steps) - 0.5;
+            let at = place + step * share;
+            sum += vec3<f32>(
+                textureSampleLevel(brightness, smooth_edges, at, 0.0).r,
+                textureSampleLevel(colour, smooth_edges, at, 0.0).rg,
+            );
+        }
+    }
+    return sum / f32(steps.x * steps.y);
+}
+
 @fragment
 fn develop(corner: Corner) -> @location(0) vec4<f32> {
-    let y = (textureSample(brightness, smooth_edges, corner.place).r - 16.0 / 255.0) * 255.0 / 219.0;
-    let c = (textureSample(colour, smooth_edges, corner.place).rg - 128.0 / 255.0) * 255.0 / 224.0;
+    let seen = look(corner.place);
+    let y = (seen.r - 16.0 / 255.0) * 255.0 / 219.0;
+    let c = (seen.gb - 128.0 / 255.0) * 255.0 / 224.0;
     let light = vec3<f32>(
         y + 1.5748 * c.g,
         y - 0.1873 * c.r - 0.4681 * c.g,

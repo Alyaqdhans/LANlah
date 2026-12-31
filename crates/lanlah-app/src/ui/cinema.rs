@@ -11,7 +11,7 @@ use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
-use lanlah_engine::{Size as Pixels, Viewer};
+use lanlah_engine::Viewer;
 
 use super::film;
 use super::screens::Touch;
@@ -54,21 +54,24 @@ impl<'a, Message> Cinema<'a, Message> {
         }
     }
 
-    /// The largest place in the middle that has the shape of the picture.
+    /// The largest place in the middle that has the shape of what is shown.
     fn place(&self, bounds: Rectangle) -> Rectangle {
-        let size = self.viewer.figures().size;
-        let shape = if size.height == 0 {
-            16.0 / 9.0
-        } else {
-            size.width as f32 / size.height as f32
+        let size = film::fit(film::shape(&self.viewer), bounds.size(), self.density);
+        // A black line of a pixel at the edge looks like a mistake. Nobody sees that a picture is a
+        // pixel wider than it should be.
+        let fill = |own: f32, room: f32| {
+            let is_close = (room - own) * self.density < 2.5;
+            if is_close { room } else { own }
         };
-        let width = bounds.width.min(bounds.height * shape);
-        let height = width / shape;
-        let corner = Point::new(
-            bounds.x + (bounds.width - width) / 2.0,
-            bounds.y + (bounds.height - height) / 2.0,
+        let size = Size::new(
+            fill(size.width, bounds.width),
+            fill(size.height, bounds.height),
         );
-        Rectangle::new(corner, Size::new(width, height))
+        let corner = Point::new(
+            bounds.x + (bounds.width - size.width) / 2.0,
+            bounds.y + (bounds.height - size.height) / 2.0,
+        );
+        film::snap(Rectangle::new(corner, size), self.density)
     }
 }
 
@@ -77,7 +80,8 @@ struct State {
     /// When the pointer moved last, and where it was.
     moved: Option<(Instant, Point)>,
     is_awake: bool,
-    told: Pixels,
+    /// Whether others know that somebody looks at it closely.
+    is_told: bool,
     last_click: Option<mouse::Click>,
 }
 
@@ -208,12 +212,9 @@ impl<Message> Widget<Message, Theme, Renderer> for Cinema<'_, Message> {
                         shell.request_redraw();
                     }
                 }
-                let place = self.place(bounds);
-                let dots = |length: f32| (length * self.density).round() as u32;
-                let size = Pixels::new(dots(place.width), dots(place.height));
-                if size != state.told {
-                    state.told = size;
-                    shell.publish((self.on_touch)(Touch::Measure(self.key, size)));
+                if !std::mem::replace(&mut state.is_told, true) {
+                    let (key, is_large) = (self.key, true);
+                    shell.publish((self.on_touch)(Touch::Look { key, is_large }));
                 }
             }
             _ => {}

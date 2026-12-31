@@ -42,6 +42,9 @@ const LISTS: usize = 8;
 const REPAIR: usize = 4;
 /// Nobody holds anything back for longer than this, no matter what they say.
 const LONGEST_WAIT: Duration = Duration::from_secs(2);
+/// Whoever sees a show in a place up to this width and height only has a small picture of it next
+/// to a large one.
+const GLANCE: u16 = 480;
 
 /// Somebody who watches what the user shows.
 pub(super) struct Guest {
@@ -646,10 +649,18 @@ impl Audience {
                 let sides = watching.iter().map(side);
                 sides.max().map_or(0, u32::from)
             };
+            // Whoever looks at it closely gets all of it, however large their window is. Otherwise
+            // they would change what everybody sees by pulling at it, and older versions do.
+            let is_large = |watching: &Watching| watching.width.max(watching.height) > GLANCE;
+            let room = if watching.iter().any(is_large) {
+                Size::new(u32::MAX, u32::MAX)
+            } else {
+                Size::new(side(|w| w.width), side(|w| w.height))
+            };
             let known = watching.iter().map(|watching| formats(watching.codecs));
             let order = Order {
                 bits: cut.bits as u32,
-                room: Size::new(side(|w| w.width), side(|w| w.height)),
+                room,
                 formats: known.reduce(Formats::shared).unwrap_or_default(),
                 has_spares: cut.has_spares,
                 patience: patience.unwrap_or_default(),

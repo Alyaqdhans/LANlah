@@ -16,11 +16,14 @@ use lanlah_engine::{Catalogue, Command, Event, Passing, Shows, Size, Source, Tar
 use super::dialog::Dialog;
 use super::{App, Message, Shortcut, Tone, WindowEvent};
 use crate::ui::i18n::Phrase;
-use crate::ui::list;
 use crate::ui::screens::Touch;
+use crate::ui::{film, list};
 
-/// The size that is asked for until it is known how large a show is shown.
-const GUESS: Size = Size::new(1280, 720);
+/// What is asked for when somebody looks at a show: all of it. How large their window is does not
+/// matter, because every new size is a new start for everybody who watches.
+const ALL: Size = Size::new(u16::MAX as u32, u16::MAX as u32);
+/// The same for the small pictures next to the large one.
+const SMALL: Size = Size::new(480, 480);
 /// How long it may take until somebody is in a voice that they have joined to watch something.
 const JOINS: Duration = Duration::from_secs(10);
 /// Width of a new window for a show, and the smallest one.
@@ -218,7 +221,8 @@ impl App {
         };
         self.show.large = Some(*first);
         for peer in &offered {
-            self.send(Command::WatchShow(*peer, GUESS));
+            let size = if peer == first { ALL } else { SMALL };
+            self.send(Command::WatchShow(*peer, size));
         }
         true
     }
@@ -245,7 +249,7 @@ impl App {
             Action::Watch(peer) => {
                 self.menu = None;
                 self.show.large = Some(peer);
-                self.send(Command::WatchShow(peer, GUESS));
+                self.send(Command::WatchShow(peer, ALL));
             }
             Action::WatchAll => {
                 self.menu = None;
@@ -362,8 +366,9 @@ impl App {
                 let peer = self.show.find(key).filter(|_| self.show.filled.is_none());
                 return self.fill(peer);
             }
-            Touch::Measure(key, size) => {
+            Touch::Look { key, is_large } => {
                 if let Some(peer) = self.show.find(key) {
+                    let size = if is_large { ALL } else { SMALL };
                     self.send(Command::WatchShow(peer, size));
                 }
             }
@@ -385,10 +390,9 @@ impl App {
         if self.show.is_detached(peer) {
             return Task::none();
         }
-        let size = self.show.viewer(peer).map(|viewer| viewer.figures().size);
-        let shape = size
-            .filter(|size| size.width > 0 && size.height > 0)
-            .map_or(16.0 / 9.0, |size| size.width as f32 / size.height as f32);
+        let viewer = self.show.viewer(peer);
+        let shape = viewer.map_or(film::USUAL, |viewer| film::shape(viewer));
+        let shape = shape.width as f32 / shape.height as f32;
         let (id, open) = window::open(window::Settings {
             size: Room::new(WIDTH, (WIDTH / shape).clamp(SMALLEST.height, WIDTH)),
             min_size: Some(SMALLEST),

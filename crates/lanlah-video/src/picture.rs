@@ -56,12 +56,37 @@ impl Size {
     /// squares of four pixels.
     #[must_use]
     pub fn within(self, room: Self) -> Self {
-        let (width, height) = (f64::from(self.width.max(2)), f64::from(self.height.max(2)));
-        let scale = (f64::from(room.width) / width)
-            .min(f64::from(room.height) / height)
-            .min(1.0);
-        let even = |side: f64| ((side * scale / 2.0).round() as u32 * 2).max(2);
-        Self::new(even(width), even(height))
+        let (part, whole) = self.scale(room);
+        self.scaled(part.min(whole), whole)
+    }
+
+    /// The same, but it may be larger than this one. That says how large something is seen of
+    /// which only the shape is known.
+    #[must_use]
+    pub fn filling(self, room: Self) -> Self {
+        let (part, whole) = self.scale(room);
+        self.scaled(part, whole)
+    }
+
+    /// What all sides have to be multiplied with and divided by, so that they fit into `room`.
+    fn scale(self, room: Self) -> (u64, u64) {
+        let sides = |size: Self| (u64::from(size.width), u64::from(size.height));
+        let (width, height) = sides(Self::new(self.width.max(2), self.height.max(2)));
+        let (across, down) = sides(room);
+        if across * height <= down * width {
+            (across, width)
+        } else {
+            (down, height)
+        }
+    }
+
+    fn scaled(self, part: u64, whole: u64) -> Self {
+        // The closest even number. This is exact, so everybody who calculates it gets the same.
+        let even = |side: u32| {
+            let twice = (u64::from(side.max(2)) * part + whole) / (2 * whole);
+            u32::try_from(2 * twice).map_or(u32::MAX - 1, |side| side.max(2))
+        };
+        Self::new(even(self.width), even(self.height))
     }
 }
 
@@ -152,6 +177,17 @@ impl Planes {
     #[must_use]
     pub fn colour(&self) -> &[u8] {
         &self.data[self.size.pixels() as usize..]
+    }
+
+    /// Changes the brightness of every pixel, by its column and row.
+    pub fn draw(&mut self, brightness: impl Fn(u32, u32) -> u8) {
+        let width = self.size.width as usize;
+        let (pixels, _) = self.split_mut();
+        for (y, row) in (0..).zip(pixels.chunks_exact_mut(width.max(1))) {
+            for (x, pixel) in (0..).zip(row) {
+                *pixel = brightness(x, y);
+            }
+        }
     }
 
     /// Brightness and colour to write to.
@@ -246,6 +282,24 @@ mod tests {
         assert_eq!(screen.in_blocks(), Size::new(1920, 1088));
         let upright = Size::new(90, 160).around(Size::new(1280, 720));
         assert_eq!(upright, Size::new(405, 720));
+        let most = Size::new(u32::MAX, u32::MAX);
+        assert_eq!(most.within(most), Size::new(u32::MAX - 1, u32::MAX - 1));
+    }
+
+    #[test]
+    fn a_shape_is_enough_to_know_how_large_something_is_seen() {
+        let wide = Size::new(16, 9);
+        assert_eq!(wide.filling(Size::new(1920, 1080)), Size::new(1920, 1080));
+        assert_eq!(wide.filling(Size::new(1387, 780)), Size::new(1386, 780));
+        assert_eq!(wide.filling(Size::new(400, 9999)), Size::new(400, 226));
+        // The other side finds the same, although it calculates with the size of the screen.
+        for (width, height) in [(1920, 1080), (2560, 1440), (3840, 2160)] {
+            for room in 100..1000 {
+                let room = Size::new(room * 16 / 9 + room % 7, room);
+                let screen = Size::new(width, height);
+                assert_eq!(screen.within(room), wide.filling(room), "{room:?}");
+            }
+        }
     }
 
     #[test]

@@ -44,7 +44,7 @@ pub(crate) fn preview(target: &Target, room: Size) -> Result<Planes, VideoError>
     let Some(Image::Memory(pixels)) = capture.image() else {
         return Err(VideoError::Gone);
     };
-    let small = crate::convert::shrunk(&pixels, room);
+    let small = crate::convert::shrunk(&pixels, room)?;
     planes(&Pixels {
         size: room,
         stride: room.width as usize * 4,

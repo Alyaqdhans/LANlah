@@ -964,19 +964,27 @@ fn everybody_in_a_voice_can_watch_a_show() {
     bob.shows(|shows| shows.others == shown);
     carol.shows(|shows| shows.others == shown);
 
-    // Everybody gets what fits into the place where they watch.
-    let on_bobs_screen = bob.watch(anna.me, 360);
+    // Whoever has a small picture of it gets one that is not larger than that.
+    let on_bobs_screen = bob.watch(anna.me, 180);
     let watching = [bob.me];
     anna.shows(|shows| shows.audience == watching);
-    let first = next_picture(&on_bobs_screen, 360, 0);
-    next_picture(&on_bobs_screen, 360, first + 10);
-    let on_carols_screen = carol.watch(anna.me, 540);
-    next_picture(&on_carols_screen, 540, first + 10);
+    let first = next_picture(&on_bobs_screen, 180, 0);
+    next_picture(&on_bobs_screen, 180, first + 10);
+    // Whoever looks at it closely gets all of it, also in a small window.
+    let on_carols_screen = carol.watch(anna.me, 300);
+    let mut last = next_picture(&on_carols_screen, 720, first + 10);
     let makings = anna.shows(|shows| shows.audience.len() == 2).makings;
-    bob.send(Command::WatchShow(anna.me, Size::new(9999, 9999)));
-    next_picture(&on_bobs_screen, 720, first);
+    // What she does with that window is nothing that anybody else can see.
+    for height in [500, 620, 1400, 290] {
+        carol.send(Command::WatchShow(
+            anna.me,
+            Size::new(height * 16 / 9, height),
+        ));
+        last = next_picture(&on_carols_screen, 720, last + 5);
+        assert_eq!(on_carols_screen.figures().size.height, 720);
+    }
     // Whoever did not ask is not disturbed by that for long.
-    next_picture(&on_carols_screen, 720, first);
+    next_picture(&on_bobs_screen, 720, first);
     // Both sides know how it is going.
     let made = makings.unwrap().read();
     let figures = on_carols_screen.figures();
