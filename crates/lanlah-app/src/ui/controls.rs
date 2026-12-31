@@ -13,7 +13,7 @@ use super::icon::Icon;
 use super::line::Line;
 use super::theme::{Colors, MEDIUM, size};
 use super::tile::{Look, Tile};
-use super::{Element, Ui, filled};
+use super::{Element, Ui, filled, icons};
 
 /// Height of words that can be pressed.
 const WORD: f32 = 36.0;
@@ -40,12 +40,40 @@ pub(crate) fn decision<'a, Message: Clone + 'a>(
     is_chosen: bool,
     on_press: Option<Message>,
 ) -> Tile<'a, Message> {
+    let icon = icon.map(|icon| (icon, ui.colors.ending(icon)));
+    decided(ui, icon, label, is_chosen, on_press)
+}
+
+/// A yes or a no to a question. Everywhere, a yes has a green tick and a no has a red cross. The
+/// cross alone only closes something, so it has no colour of its own.
+pub(crate) fn verdict<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    is_yes: bool,
+    label: impl Into<String>,
+    is_chosen: bool,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
+    let (icon, color) = if is_yes {
+        (icons::CHECK, ui.colors.good)
+    } else {
+        (icons::X, ui.colors.bad)
+    };
+    decided(ui, Some((icon, Some(color))), label, is_chosen, on_press)
+}
+
+fn decided<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    icon: Option<(Icon, Option<Color>)>,
+    label: impl Into<String>,
+    is_chosen: bool,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
     let look = if is_chosen {
         solid(&ui.colors)
     } else {
         quiet(&ui.colors, ui.colors.ink, on_press.is_some())
     };
-    let icon = icon.map(|icon| match ui.colors.meaning(icon) {
+    let icon = icon.map(|(icon, color)| match color {
         Some(color) if !is_chosen && on_press.is_some() => icon.view(16.0, color),
         _ => icon.inherit(16.0),
     });
@@ -146,17 +174,30 @@ pub(crate) fn link<'a, Message: Clone + 'a>(
         .on_press_maybe(on_press)
 }
 
-/// A square button with an icon. Wrap it with [`tip`] to say what it does.
+/// A square button with an icon. Wrap it with [`tip`] to say what it does. An icon that ends or
+/// removes something is red here as well.
 pub(crate) fn icon_button<'a, Message: Clone + 'a>(
     ui: &Ui,
     icon: Icon,
     size: f32,
 ) -> Tile<'a, Message> {
+    icon_in(ui, icon, size, ui.colors.ending(icon).is_some())
+}
+
+/// The same for an icon that only removes something here, such as a cross.
+pub(crate) fn icon_in<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    icon: Icon,
+    size: f32,
+    removes: bool,
+) -> Tile<'a, Message> {
+    let mut look = Look::ghost(&ui.colors);
+    if removes {
+        look.text = Some(ui.colors.bad);
+        look.text_hovered = look.text;
+    }
     let icon = icon.inherit((size * 0.5).round().min(21.0));
-    Tile::new(icon, Look::ghost(&ui.colors))
-        .width(size)
-        .height(size)
-        .centered()
+    Tile::new(icon, look).width(size).height(size).centered()
 }
 
 /// Explains something while the pointer rests on it.

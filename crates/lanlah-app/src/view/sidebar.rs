@@ -515,7 +515,7 @@ fn summary(app: &App, chat: &Chat) -> String {
 fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
     let ui = &app.ui;
     let is_favorite = person.preferences.favorite;
-    let star = is_favorite.then(|| icons::STAR.view(15.0, ui.colors.muted).into());
+    let star = is_favorite.then(|| icons::STAR_FILLED.view(15.0, ui.colors.alert).into());
     let parts = Parts {
         letter: standing(app, person.id, letter_size(false)),
         name: person.name(),

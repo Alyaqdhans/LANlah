@@ -250,7 +250,14 @@ fn entrance(
     let join = button(ui, ui.say(phrase), Some(act(action)));
     let decline = caller.map(|peer| {
         let decline = Some(act(Action::Decline(peer)));
-        decision(ui, None, ui.say(Phrase::DeclineCall), false, decline).into()
+        decision(
+            ui,
+            Some(icons::PHONE_OFF),
+            ui.say(Phrase::DeclineCall),
+            false,
+            decline,
+        )
+        .into()
     });
     ui.row(decline.into_iter().chain([join.into()]))
         .spacing(14.0)
@@ -530,7 +537,13 @@ fn call(app: &App, peer: PeerId) -> Element<'_, Message> {
         Some(act(Action::Answer(peer))),
     );
     let decline = Some(act(Action::Decline(peer)));
-    let decline = decision(ui, None, ui.say(Phrase::DeclineCall), false, decline);
+    let decline = decision(
+        ui,
+        Some(icons::PHONE_OFF),
+        ui.say(Phrase::DeclineCall),
+        false,
+        decline,
+    );
     let row = ui
         .row([
             letter.into(),

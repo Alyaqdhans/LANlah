@@ -99,6 +99,8 @@ SIDED = ["list", "list-ordered", "list-todo"]
 CROSSED = ["wind"]
 # Icons that also stand for several of them, one behind the other.
 DOUBLED = ["phone"]
+# Icons that are solid while something is on.
+FILLED = ["pin", "star"]
 
 
 def points(ranges):
@@ -280,14 +282,30 @@ def double(font, name, codepoint):
     add_icon(font, f"{name}.two", pen.glyph(), font["hmtx"][name][0], codepoint)
 
 
+def fill(font, name, codepoint):
+    """Adds an icon without the holes in it."""
+    glyphs, unit = font.getGlyphSet(), font["head"].unitsPerEm / 24
+    path = pathops.Path()
+    glyphs[name].draw(path.getPen(glyphSet=glyphs))
+    outside = max(path.contours, key=lambda contour: abs(contour.area)).clockwise
+    solid = pathops.Path()
+    for contour in path.contours:
+        if contour.clockwise == outside:
+            contour.draw(solid.getPen(glyphSet=glyphs))
+    pen = TTGlyphPen(glyphs)
+    solid.draw(Cu2QuPen(pen, max_err=unit / 50, reverse_direction=False))
+    add_icon(font, f"{name}.filled", pen.glyph(), font["hmtx"][name][0], codepoint)
+
+
 def add_icon(font, name, glyph, width, codepoint):
     font["glyf"][name] = glyph
     font["hmtx"][name] = width, 0
+    known = dict(font.getBestCmap())
     font["cmap"].tables = [table for table in font["cmap"].tables if table.format != 12]
     if not hasattr(font, "wide"):
         font.wide = CmapSubtable.newSubtable(12)
         font.wide.platformID, font.wide.platEncID, font.wide.language = 3, 10, 0
-        font.wide.cmap = dict(font.getBestCmap())
+        font.wide.cmap = known
     font.wide.cmap[codepoint] = name
     font["cmap"].tables.append(font.wide)
 
@@ -312,6 +330,9 @@ def build_icons(source):
     for icon in DOUBLED:
         codepoints[f"{icon}-two"] = codepoints[icon] - 0xE000 + 0xF0000
         double(font, names[codepoints[icon]], codepoints[f"{icon}-two"])
+    for icon in FILLED:
+        codepoints[f"{icon}-filled"] = codepoints[icon] - 0xE000 + 0xF0000
+        fill(font, names[codepoints[icon]], codepoints[f"{icon}-filled"])
     # It claims that every icon begins at 0, and renderers would move them there.
     outlines = font["glyf"]
     for name in font.getGlyphOrder():
@@ -331,7 +352,7 @@ def build_icons(source):
         "",
     ]
     more = [*(f"{icon}-rtl" for icon in SIDED), *(f"{icon}-off" for icon in CROSSED),
-            *(f"{icon}-two" for icon in DOUBLED)]
+            *(f"{icon}-two" for icon in DOUBLED), *(f"{icon}-filled" for icon in FILLED)]
     for name in sorted([*ICONS, *more]):
         constant = name.replace("-", "_").upper()
         lines.append(f"pub(crate) const {constant}: Icon = Icon('\\u{{{codepoints[name]:x}}}');")

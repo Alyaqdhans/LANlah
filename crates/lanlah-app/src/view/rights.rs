@@ -16,7 +16,7 @@ use crate::app::dialog::{self, Question};
 use crate::app::rights::{self, About, Action, Change, Page, SECTIONS, Span, Standing, Way};
 use crate::app::{App, Message};
 use crate::ui::choices::Choices;
-use crate::ui::controls::{button, decision, word};
+use crate::ui::controls::{button, verdict, word};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
@@ -735,15 +735,15 @@ pub(super) fn hands(app: &App, group: ConversationId) -> Element<'_, Message> {
                 .grounded()
                 .into(),
             texts.into(),
-            decision(
+            verdict(
                 ui,
-                None,
+                false,
                 ui.say(Phrase::NotAtTheMoment),
                 false,
                 Some(not_now),
             )
             .into(),
-            decision(ui, None, ui.say(Phrase::AllowIt), false, Some(act(allow))).into(),
+            verdict(ui, true, ui.say(Phrase::AllowIt), false, Some(act(allow))).into(),
         ]);
         let row = row.spacing(10.0).height(56.0).padding([0.0, 20.0]);
         (list::key(peer.as_bytes()), row.into())

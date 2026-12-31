@@ -12,7 +12,7 @@ use super::{COLUMN, settings};
 use crate::app::bridges::{Action, Pair, Reply, STAYS, Shown};
 use crate::app::{App, Message};
 use crate::ui::bubble::Bubble;
-use crate::ui::controls::{Side, button, decision, tip, word};
+use crate::ui::controls::{Side, button, decision, tip, verdict, word};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::theme::{NAME, size};
@@ -118,7 +118,7 @@ fn question<'a>(app: &App) -> Element<'a, Message> {
     };
     let reply = |reply| Some(act(Action::Reply(reply)));
     let connect = button(ui, ui.say(connect), reply(Reply::Connect));
-    let refuse = decision(ui, None, ui.say(refuse), false, reply(Reply::Refuse));
+    let refuse = verdict(ui, false, ui.say(refuse), false, reply(Reply::Refuse));
     let once = (!is_last).then(|| {
         let once = decision(
             ui,

@@ -20,7 +20,7 @@ use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
 use crate::app::plugins::is_plugin;
 use crate::app::{App, Menu, Message, inside};
-use crate::ui::controls::{SMALL, Side, icon_button, tip};
+use crate::ui::controls::{SMALL, Side, icon_button, icon_in, tip, verdict};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
@@ -408,10 +408,11 @@ fn audience<'a>(app: &'a App, of: AttachmentId, info: &FileInfo, side: Horizonta
         let text = Line::new(text).size(size::SMALL).color(colors.ink);
         let send = ui.say(Phrase::SendIt);
         let refuse = ui.say(Phrase::DoNotSendIt);
-        let words = [
-            step(ui, icons::CHECK, send, files::give(of, *peer, true)),
-            aside(ui, icons::X, refuse, files::give(of, *peer, false)),
-        ];
+        let answer = |is_yes, label| {
+            let give = Some(files::give(of, *peer, is_yes));
+            verdict(ui, is_yes, label, false, give).into()
+        };
+        let words = [answer(true, send), answer(false, refuse)];
         let row = ui.row([text.into()].into_iter().chain(words)).spacing(6.0);
         container(row).align_x(side).into()
     }));
@@ -466,6 +467,13 @@ fn sign<'a>(ui: &Ui, icon: Icon, phrase: Phrase, message: Message) -> Element<'a
     tip(ui, button, ui.say(phrase), Side::Top)
 }
 
+/// Stops a download. If that deletes what is here already, it is red.
+fn cancel_sign<'a>(ui: &Ui, phrase: Phrase, message: Message) -> Element<'a, Message> {
+    let deletes = phrase == Phrase::CancelDeletes;
+    let button = icon_in(ui, icons::X, WORD, deletes).on_press(message);
+    tip(ui, button, ui.say(phrase), Side::Top)
+}
+
 /// Looks into a folder.
 const fn look(of: AttachmentId) -> Message {
     Message::Inside(inside::Action::Look(of))
@@ -490,7 +498,7 @@ fn end<'a>(
         } else {
             Phrase::Cancel
         };
-        sign(ui, icons::X, phrase, files::cancel(of))
+        cancel_sign(ui, phrase, files::cancel(of))
     };
     let ask = |label: String| step(ui, icons::MESSAGE_CIRCLE, label, files::ask_for(of));
     let items: Items<'a> = match state {
@@ -523,7 +531,7 @@ fn end<'a>(
             let label = ui.say(Phrase::TryAgain);
             let again = step(ui, icons::ROTATE_CCW, label, files::go_on(of));
             let phrase = Phrase::CancelDeletes;
-            let cancel = (!is_own).then(|| sign(ui, icons::X, phrase, files::cancel(of)));
+            let cancel = (!is_own).then(|| cancel_sign(ui, phrase, files::cancel(of)));
             cancel.into_iter().chain([again]).collect()
         }
         _ => Vec::new(),

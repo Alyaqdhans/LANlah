@@ -411,7 +411,7 @@ pub(super) fn own_window(app: &App, id: window::Id) -> Option<Element<'_, Messag
         ..
     } = *app.show.own_window(id)?;
     let (icon, phrase) = if app.settings.show.on_top {
-        (icons::PIN_OFF, Phrase::NotOnTop)
+        (icons::PIN_FILLED, Phrase::NotOnTop)
     } else {
         (icons::PIN, Phrase::StayOnTop)
     };

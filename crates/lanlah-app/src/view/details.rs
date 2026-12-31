@@ -135,19 +135,20 @@ fn pinned<'a>(app: &App) -> Element<'a, Message> {
 pub(super) fn favorite(person: &Person) -> Deed {
     let is_favorite = person.preferences.favorite;
     let (icon, phrase) = if is_favorite {
-        (icons::STAR_OFF, Phrase::RemoveFavorite)
+        (icons::STAR_FILLED, Phrase::RemoveFavorite)
     } else {
         (icons::STAR, Phrase::AddFavorite)
     };
-    Deed::new(icon, phrase, Message::SetFavorite(person.id, !is_favorite))
+    let change = Message::SetFavorite(person.id, !is_favorite);
+    Deed::new(icon, phrase, change).marked(is_favorite)
 }
 
 /// Silences a conversation, or not any more.
 pub(super) fn mute(info: &Conversation) -> Deed {
     let (icon, phrase, interest) = if info.interest == Interest::Nothing {
-        (icons::BELL, Phrase::Unmute, Interest::Everything)
+        (icons::BELL_OFF, Phrase::Unmute, Interest::Everything)
     } else {
-        (icons::BELL_OFF, Phrase::Mute, Interest::Nothing)
+        (icons::BELL, Phrase::Mute, Interest::Nothing)
     };
     Deed::new(icon, phrase, Message::SetInterest(info.id, interest))
 }
