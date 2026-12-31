@@ -234,7 +234,8 @@ pub struct Show {
 pub struct Watching {
     /// Which show.
     pub show: u32,
-    /// Width of the place it is shown in, in pixels. More would be wasted.
+    /// Width of the place it is seen in, in pixels. Up to 480 on both sides, it is only a small
+    /// picture. Everybody else gets all of it, no matter how large their window is.
     pub width: u16,
     /// Height of that place.
     pub height: u16,

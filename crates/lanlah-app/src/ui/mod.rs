@@ -5,6 +5,7 @@
 //! them.
 
 pub(crate) mod aside;
+pub(crate) mod badge;
 pub(crate) mod ballot;
 pub(crate) mod beads;
 pub(crate) mod block;
@@ -26,7 +27,6 @@ pub(crate) mod flow;
 pub(crate) mod fold;
 pub(crate) mod fonts;
 pub(crate) mod format;
-pub(crate) mod frame;
 pub(crate) mod gallery;
 pub(crate) mod ghosts;
 pub(crate) mod grid;

@@ -13,7 +13,7 @@ use iced::advanced::graphics::compositor::{self, Display, Information, SurfaceEr
 use iced::advanced::graphics::error::Reason;
 use iced::advanced::graphics::{self, Mesh, Shell, Viewport, mesh, text as raw};
 use iced::advanced::{image, renderer, text};
-use iced::window::raw_window_handle::RawWindowHandle;
+use iced::window::raw_window_handle::{RawWindowHandle, WindowHandle};
 use iced::{Background, Color, Font, Pixels, Point, Rectangle, Size, Transformation};
 use iced_wgpu::{primitive, wgpu};
 use lanlah_engine::settings::{Adapter, Backend, Graphics};
@@ -32,6 +32,8 @@ use self::afterimage::Stroke;
 use self::sight::Sight;
 use self::stage::Stage;
 use crate::logging::uptime;
+use crate::splash;
+use crate::ui::opening;
 
 /// iced's renderer on an adapter of our choice, for a single window.
 pub(crate) struct Renderer {
@@ -97,6 +99,10 @@ static IS_SHOWN: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// Whether the window that is being drawn looks the same as before.
     static IS_SAME: Cell<bool> = const { Cell::new(false) };
+    /// Whether the next window is the main one.
+    static IS_MAIN: Cell<bool> = const { Cell::new(false) };
+    /// The main window, as long as it is open.
+    static MAIN: Cell<Option<RawWindowHandle>> = const { Cell::new(None) };
 }
 
 /// A graphics adapter as offered in the settings.
@@ -139,6 +145,11 @@ pub(crate) fn current() -> Option<Gpu> {
     CURRENT.read().ok()?.clone()
 }
 
+/// Whether the processor draws, because there is no driver for a graphics adapter.
+pub(crate) fn is_software() -> bool {
+    current().is_some_and(|gpu| gpu.kind == GpuKind::Software)
+}
+
 /// Whether there can be more than one window.
 ///
 /// Without a driver for a graphics adapter, Windows draws with the processor. That is
@@ -146,8 +157,7 @@ pub(crate) fn current() -> Option<Gpu> {
 /// of the window that was opened last. wgpu knows about it as "temporary CPU descriptors
 /// are still used by the runtime".
 pub(crate) fn has_windows() -> bool {
-    let is_software = current().is_some_and(|gpu| gpu.kind == GpuKind::Software);
-    !(cfg!(windows) && is_software)
+    !(cfg!(windows) && is_software())
 }
 
 /// Asks for a new picture from any thread, without rebuilding the interface.
@@ -166,6 +176,22 @@ fn ask() {
 /// Leaves the window that is being drawn as it is.
 pub(crate) fn keep() {
     IS_SAME.set(true);
+}
+
+/// The next window that opens is the main one.
+pub(crate) fn expect_main() {
+    IS_MAIN.set(true);
+}
+
+/// Takes the main window off the screen at once. A graphics card can take a while until it has
+/// cleaned up, and nobody has to watch that. Has to come before the window is closed.
+pub(crate) fn put_away() {
+    let Some(window) = MAIN.take() else {
+        return;
+    };
+    // SAFETY: Whoever closes the window calls this before, so it still exists.
+    let window = unsafe { WindowHandle::borrow_raw(window) };
+    lanlah_desktop::put_away(&window);
 }
 
 /// Lists the graphics adapters of this computer, the most capable first. Takes a
@@ -385,8 +411,13 @@ impl compositor::Compositor for Compositor {
         width: u32,
         height: u32,
     ) -> Self::Surface {
-        self.window
-            .set(window.window_handle().ok().map(|window| window.as_raw()));
+        let handle = window.window_handle().ok().map(|window| window.as_raw());
+        self.window.set(handle);
+        if IS_MAIN.take() {
+            MAIN.set(handle);
+            // It is not shown yet, and nobody has to see it before there is something in it.
+            splash::veil(&window);
+        }
         let mut surface = self
             .stage
             .instance
@@ -443,13 +474,15 @@ impl compositor::Compositor for Compositor {
         let result = if IS_SAME.take() {
             Ok(())
         } else {
-            iced_wgpu::window::compositor::present(
+            let result = iced_wgpu::window::compositor::present(
                 &mut renderer.inner,
                 surface,
                 viewport,
                 background_color,
                 on_pre_present,
-            )
+            );
+            splash::is_there(opening::is_on());
+            result
         };
         turns::end();
         if !IS_SHOWN.swap(true, Ordering::Relaxed) {

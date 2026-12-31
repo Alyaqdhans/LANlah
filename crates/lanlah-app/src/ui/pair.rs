@@ -1,7 +1,7 @@
-//! Two things next to each other, of which only the first one gives way.
+//! Two things next to or above each other, of which only the first one gives way.
 //!
 //! A row lets whatever comes last give way. For the size of a file behind its name, that is
-//! the wrong one.
+//! the wrong one, and so it is for the buttons at the end of a dialog.
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
@@ -16,6 +16,8 @@ pub(crate) struct Pair<'a, Message> {
     parts: [Element<'a, Message>; 2],
     spacing: f32,
     is_mirrored: bool,
+    /// Whether the first one is above the second one.
+    is_upright: bool,
 }
 
 impl<'a, Message> Pair<'a, Message> {
@@ -29,6 +31,20 @@ impl<'a, Message> Pair<'a, Message> {
             parts: [first.into(), second.into()],
             spacing,
             is_mirrored: ui.rtl(),
+            is_upright: false,
+        }
+    }
+
+    /// Puts `first` above `second`, which is never cut off in a small window.
+    pub(crate) fn above(
+        first: impl Into<Element<'a, Message>>,
+        second: impl Into<Element<'a, Message>>,
+    ) -> Self {
+        Self {
+            parts: [first.into(), second.into()],
+            spacing: 0.0,
+            is_mirrored: false,
+            is_upright: true,
         }
     }
 }
@@ -57,11 +73,20 @@ impl<Message> Widget<Message, Theme, Renderer> for Pair<'_, Message> {
         let second = second
             .as_widget_mut()
             .layout(&mut other[0], renderer, &limits);
-        let taken = Size::new(second.size().width + self.spacing, 0.0);
+        let taken = if self.is_upright {
+            Size::new(0.0, second.size().height + self.spacing)
+        } else {
+            Size::new(second.size().width + self.spacing, 0.0)
+        };
         let first = first
             .as_widget_mut()
             .layout(&mut one[0], renderer, &limits.shrink(taken));
         let (one, other) = (first.size(), second.size());
+        if self.is_upright {
+            let top = one.height + self.spacing;
+            let size = Size::new(one.width.max(other.width), top + other.height);
+            return Node::with_children(size, vec![first, second.move_to(Point::new(0.0, top))]);
+        }
         let height = one.height.max(other.height);
         let width = one.width + self.spacing + other.width;
         let (x, after) = if self.is_mirrored {

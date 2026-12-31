@@ -1,5 +1,5 @@
 id = "reminder"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Reminder", ar = "تذكير" }
 about = { en = "Reminds you of something later, even if you close LANlah in the meantime.", ar = "يذكّرك بشيء لاحقًا، حتى لو أغلقت LANlah في هذه الأثناء." }

@@ -114,9 +114,9 @@ pub struct Remains {
 pub struct Figures {
     /// Size of the pictures.
     pub size: Size,
-    /// How much wider they are than high. That stays the same when they only get another size,
-    /// although their sides are rounded.
-    pub shape: f32,
+    /// Something of the same shape as what is shown. That stays the same when the pictures only get
+    /// another size, although their sides are rounded.
+    pub shape: Size,
     /// How they are encoded.
     pub format: Option<Format>,
     /// Who decodes them.
@@ -283,18 +283,42 @@ impl Drop for Viewer {
     }
 }
 
-/// The shape of a picture, or the one before it if both only differ because sides are rounded to
-/// even numbers. Otherwise, the edge of a picture would jump with every change of its size.
-fn shape(before: f32, size: Size) -> f32 {
-    let (width, height) = (size.width.max(1) as f32, size.height.max(1) as f32);
-    let own = width / height;
-    // Each side may be off by one, and so may those of the picture before.
-    let doubt = 2.0 * (1.0 / width + 1.0 / height);
-    if (own / before - 1.0).abs() <= doubt {
-        before
-    } else {
-        own
+/// The shapes of usual screens.
+const SCREENS: [Size; 9] = [
+    Size::new(16, 9),
+    Size::new(16, 10),
+    Size::new(3, 2),
+    Size::new(4, 3),
+    Size::new(5, 4),
+    Size::new(64, 27),
+    Size::new(43, 18),
+    Size::new(12, 5),
+    Size::new(32, 9),
+];
+
+/// How far the shape of a picture is from another one. Up to 1, that can come from its sides, which
+/// are rounded to even numbers.
+fn distance(size: Size, shape: Size) -> f64 {
+    let sides = [size.width, size.height, shape.width, shape.height];
+    let [width, height, across, down] = sides.map(|side| f64::from(side.max(1)));
+    // They were rounded once for the full size, and once more if this is a smaller one.
+    let doubt = 2.0 / width + 2.0 / height;
+    (width * down / (height * across) - 1.0).abs() / doubt
+}
+
+/// The shape of what is shown, if this is the size of a picture of it. As long as it can be the
+/// one from before, it is that one. Otherwise, everything would move a little with every size.
+fn shape(before: Size, size: Size) -> Size {
+    if before.pixels() > 0 && distance(size, before) <= 1.0 {
+        return before;
     }
+    let screens = SCREENS.iter();
+    let screens = screens.flat_map(|screen| [*screen, Size::new(screen.height, screen.width)]);
+    screens
+        .map(|screen| (distance(size, screen), screen))
+        .filter(|(distance, _)| *distance <= 1.0)
+        .min_by(|one, other| one.0.total_cmp(&other.0))
+        .map_or(size, |(_, screen)| screen)
 }
 
 /// The smallest difference between our clock and theirs.
@@ -1299,6 +1323,42 @@ mod tests {
         worker.missing = since.checked_sub(PATIENCE_PIECES).map(|since| (9, since));
         assert!(worker.catch_up());
         assert!(is_lost(&events), "nobody has noticed");
+    }
+
+    #[test]
+    fn a_show_is_seen_in_the_same_place_in_every_size() {
+        let screens = [
+            (1920, 1080),
+            (2560, 1440),
+            (1366, 768),
+            (1920, 1200),
+            (3440, 1440),
+            (2560, 1080),
+            (1280, 1024),
+            (3024, 1964),
+            (1080, 1920),
+            // Windows have any size.
+            (1003, 617),
+            (640, 1175),
+        ];
+        let rooms = [(1386, 780), (1920, 1080), (668, 376), (940, 1100)];
+        for (width, height) in screens {
+            let sizes: Vec<Size> = crate::fidelity::sizes(Size::new(width, height)).collect();
+            for (across, down) in rooms {
+                let mut known = Size::default();
+                let places = sizes.iter().map(|size| {
+                    known = shape(known, *size);
+                    known.filling(Size::new(across, down))
+                });
+                let mut places: Vec<Size> = places.collect();
+                places.dedup();
+                assert_eq!(places.len(), 1, "{width} x {height}: {places:?}");
+            }
+        }
+        // Something else has another shape at once.
+        let wide = shape(Size::default(), Size::new(720, 406));
+        assert_eq!(wide, Size::new(16, 9));
+        assert_eq!(shape(wide, Size::new(1200, 1000)), Size::new(1200, 1000));
     }
 
     #[test]

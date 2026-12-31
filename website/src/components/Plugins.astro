@@ -1,9 +1,11 @@
 ---
 /** Everything that others have made for LANlah. */
 import { getEntry, render } from 'astro:content';
+import Copy from './Copy.astro';
 import Ending from './Ending.astro';
 import Icon from './Icon.astro';
 import Logo from './Logo.astro';
+import Mark from './Mark.astro';
 import Search from './Search.astro';
 import Sheet from './Sheet.astro';
 import Shelf from './Shelf.astro';
@@ -18,6 +20,8 @@ interface Props {
 
 const { language } = Astro.props;
 const t = texts[language];
+/** The icons in the menu. */
+const MARKS = { things: 'dices', voice: 'mic', looks: 'palette', safety: 'shield-check', make: 'code' };
 const groups = (Object.keys(t.groups) as Group[])
     .map((group) => ({ group, ...t.groups[group], plugins: plugins.filter((one) => groupOf(one) === group) }))
     .filter((group) => group.plugins.length > 0);
@@ -37,6 +41,7 @@ const { Content: Safety } = await render(entry);
         <ul class="parts kinds">
             <li style={length(t.all)}>
                 <a href="#top" aria-current="true">
+                    <Mark name="puzzle" />
                     <span class="name">{t.all}</span>
                     <span class="hint">{t.count(plugins.length)}</span>
                 </a>
@@ -44,6 +49,7 @@ const { Content: Safety } = await render(entry);
             {groups.map(({ group, name, hint }) => (
                 <li style={length(name)}>
                     <a href={`#${group}`}>
+                        <Mark name={MARKS[group]} />
                         <span class="name">{name}</span>
                         <span class="hint">{hint}</span>
                     </a>
@@ -52,6 +58,7 @@ const { Content: Safety } = await render(entry);
             {[['safety', t.rating] as const, ['make', t.make] as const].map(([part, { name, hint }]) => (
                 <li style={length(name)}>
                     <a href={`#${part}`}>
+                        <Mark name={MARKS[part]} />
                         <span class="name">{name}</span>
                         <span class="hint">{hint}</span>
                     </a>
@@ -113,12 +120,13 @@ const { Content: Safety } = await render(entry);
                 </div>
             </form>
         </section>
+        <Copy language={language} />
         <Ending language={language} />
     </main>
 
     <Fragment slot="foot">
         <Search language={language} only="plugin" label={t.search} />
-        <a class="block" href="#make">
+        <a class="block quiet" href="#make">
             {t.make.add}
             <Icon name="down" />
         </a>

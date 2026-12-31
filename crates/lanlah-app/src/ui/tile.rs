@@ -26,6 +26,8 @@ pub(crate) struct Look {
     pub(crate) text: Option<Color>,
     /// Colour of the text inside while the pointer is on it.
     pub(crate) text_hovered: Option<Color>,
+    /// How round its corners are. Only small signs are.
+    pub(crate) radius: f32,
 }
 
 impl Look {
@@ -337,7 +339,7 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Tile<'_, Message> {
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: layout.bounds(),
-                    border: border.unwrap_or_default(),
+                    border: border.unwrap_or_default().rounded(look.radius),
                     ..renderer::Quad::default()
                 },
                 fill.unwrap_or(Color::TRANSPARENT),

@@ -33,9 +33,18 @@ impl Icon {
 }
 
 impl Colors {
+    /// The colour of something that can be done: red if it ends or removes something, and none
+    /// for everything else.
+    pub(crate) fn ending(&self, icon: Icon) -> Option<Color> {
+        self.meaning(icon).filter(|color| *color == self.bad)
+    }
+
     /// The colour of an icon that means the same everywhere: green begins something or is done,
     /// red ends or removes something, violet shares, blue is something to look at or listen to,
     /// and yellow wants attention. Plain tools have none.
+    ///
+    /// It says what something is or what has happened. Among things that can be done, a single
+    /// colour would look like a mistake, so there it is [`ending`](Self::ending) that counts.
     ///
     /// It is never the only sign. There is always the icon itself, and mostly a word.
     pub(crate) fn meaning(&self, icon: Icon) -> Option<Color> {

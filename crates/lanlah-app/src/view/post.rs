@@ -178,7 +178,7 @@ fn said<'a>(
         parts.extend(role.map(small));
         parts.push(time(ui, &post.at, size::TINY));
         if post.entry.pinned {
-            parts.push(icons::PIN.view(13.0, ui.colors.alert).into());
+            parts.push(icons::PIN_FILLED.view(13.0, ui.colors.alert).into());
         }
         content = content.push(ui.row(parts).spacing(10.0));
     }

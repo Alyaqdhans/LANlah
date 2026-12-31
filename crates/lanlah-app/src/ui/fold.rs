@@ -85,7 +85,7 @@ pub(super) fn name_of<Message>(element: &Element<'_, Message>) -> Option<Key> {
 /// Something has come to others that were there already, so it unfolds.
 pub(super) fn arrive(tree: &mut Tree) {
     let state = tree.state.downcast_mut::<State>();
-    (state.is_known, state.is_told) = (true, true);
+    (state.last, state.is_told) = (Last::Empty, true);
 }
 
 /// Whether there is still something to see of it.
@@ -106,6 +106,17 @@ pub(super) fn share(tree: &Tree) -> f32 {
 /// How long something is marked that somebody has looked for, in seconds.
 const FOUND: f32 = 2.4;
 
+/// What it was like the last time it was laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Last {
+    /// That never happened, or only in another width.
+    Unknown,
+    /// There was nothing in it.
+    Empty,
+    /// There was something in it.
+    Full,
+}
+
 struct State {
     name: Option<Key>,
     /// For how long it is still marked, because somebody has looked for it.
@@ -118,8 +129,9 @@ struct State {
     room: Option<f32>,
     /// Whether the application has said something new about it since then.
     is_told: bool,
-    /// Whether it has ever been laid out.
-    is_known: bool,
+    last: Last,
+    /// Whether it hangs, so that somebody can pull at it.
+    hangs: bool,
     pace: Pace,
     /// What it looked like the last time, and where that was.
     seen: RefCell<Option<(Point, Afterimage)>>,
@@ -134,7 +146,8 @@ impl State {
             size: Size::ZERO,
             room: None,
             is_told: false,
-            is_known: false,
+            last: Last::Unknown,
+            hangs: false,
             pace: Pace::default(),
             seen: RefCell::default(),
         }
@@ -144,7 +157,7 @@ impl State {
     fn fit(&mut self, room: f32) {
         let before = self.room.replace(room);
         if before.is_some_and(|before| (before - room).abs() > 0.5) {
-            self.is_known = false;
+            self.last = Last::Unknown;
         }
     }
 
@@ -152,17 +165,21 @@ impl State {
     fn aim(&mut self, size: Option<Size>) -> Size {
         let height = size.map_or(0.0, |size| size.height);
         let is_told = std::mem::take(&mut self.is_told);
-        if self.is_known && (is_told || self.height.is_moving()) {
-            if !self.height.aims_at(height) {
-                self.height.aim(height);
-            }
-        } else if self.is_known {
-            // Something in it unfolds, and that is movement enough.
-            self.height.jump(height);
+        let now = if size.is_some() {
+            Last::Full
         } else {
-            // Whatever comes into sight is the way it is.
-            self.is_known = true;
+            Last::Empty
+        };
+        let last = std::mem::replace(&mut self.last, now);
+        // Whoever pulls at it has it in their hand, and it has to stay there.
+        let is_pulled = self.hangs && (last, now) == (Last::Full, Last::Full);
+        let is_news = is_told || self.height.is_moving();
+        if last == Last::Unknown || is_pulled || !is_news {
+            // Whatever comes into sight is the way it is. And if something in it moves already,
+            // that is movement enough.
             self.height.jump(height);
+        } else if !self.height.aims_at(height) {
+            self.height.aim(height);
         }
         let shown = self.height.value().max(0.0).round();
         if let Some(size) = size {
@@ -216,6 +233,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Fold<'_, Message> {
         });
         let state = tree.state.downcast_mut::<State>();
         state.fit(room);
+        state.hangs = self.hangs;
         let size = state.aim(node.as_ref().map(Node::size));
         let node = node.map(|node| {
             let up = size.height - node.size().height;
@@ -447,6 +465,29 @@ mod tests {
             assert_eq!(state.aim(Some(size)), size);
         }
         assert!(state.is_whole());
+    }
+
+    #[test]
+    fn what_hangs_stays_in_the_hand_that_pulls_at_it() {
+        let mut state = State::new(None);
+        state.hangs = true;
+        state.aim(None);
+        // It comes down by itself.
+        state.is_told = true;
+        assert_eq!(state.aim(Some(Size::new(200.0, 80.0))).height, 0.0);
+        // Every step of the hand is told by the application, and nothing may be behind it.
+        for height in [81.0, 140.0, 60.0, 300.0] {
+            let size = Size::new(200.0, height);
+            state.is_told = true;
+            assert_eq!(state.aim(Some(size)), size);
+            assert!(state.is_whole());
+        }
+        // Without anything in it, it is rolled up as before.
+        state.is_told = true;
+        assert_eq!(state.aim(None).height, 300.0);
+        state.height.step(0.05);
+        let left = state.aim(None).height;
+        assert!(left > 1.0 && left < 300.0, "{left}");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 id = "clear"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Easy to read", ar = "سهل القراءة" }
 about = { en = "Black on white or white on black, with letters that are easy to tell apart. For poor eyesight, bright sunlight and bad screens.", ar = "أسود على أبيض أو أبيض على أسود، مع حروف لاتينية يسهل التمييز بينها. لضعف النظر والشمس الساطعة والشاشات الرديئة." }

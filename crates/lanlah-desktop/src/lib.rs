@@ -13,6 +13,8 @@ mod daylight;
 #[cfg(target_os = "macos")]
 mod dock;
 mod door;
+#[cfg(windows)]
+mod float;
 mod installed;
 mod load;
 mod notices;
@@ -26,7 +28,7 @@ mod sight;
 mod traces;
 mod tray;
 
-pub use crate::activation::activate;
+pub use crate::activation::{activate, token};
 pub use crate::autostart::Autostart;
 pub use crate::badge::wear;
 pub use crate::carrying::{Carrying, Watch, path_of};
@@ -36,10 +38,12 @@ pub use crate::daylight::daylight;
 #[cfg(target_os = "macos")]
 pub use crate::dock::watch_dock;
 pub use crate::door::{Door, Hatch, Knock, Line, ask_to_quit, come_in, hand_over, knock};
+#[cfg(windows)]
+pub use crate::float::{Area, Float, Screen, Veil, is_dark, starts_small};
 pub use crate::installed::{Installed, bundle, image, installed, tool};
 pub use crate::load::Load;
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};
-pub use crate::placement::Placement;
+pub use crate::placement::{Placement, put_away};
 pub use crate::reveal::reveal;
 pub use crate::shade::Shade;
 pub use crate::sight::is_hidden;

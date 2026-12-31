@@ -13,7 +13,7 @@ use super::icon::Icon;
 use super::line::Line;
 use super::theme::{Colors, MEDIUM, size};
 use super::tile::{Look, Tile};
-use super::{Element, Ui, filled};
+use super::{Element, Ui, filled, icons};
 
 /// Height of words that can be pressed.
 const WORD: f32 = 36.0;
@@ -28,7 +28,7 @@ pub(crate) fn button<'a, Message: Clone + 'a>(
     label: impl Into<String>,
     on_press: Option<Message>,
 ) -> Block<'a, Message> {
-    Block::new(ui, Line::new(label).font(MEDIUM), on_press)
+    Block::new(ui, Line::new(label).font(MEDIUM).whole(), on_press)
 }
 
 /// Something that decides about what is above it. Nobody may miss that it can be pressed, but it
@@ -40,12 +40,40 @@ pub(crate) fn decision<'a, Message: Clone + 'a>(
     is_chosen: bool,
     on_press: Option<Message>,
 ) -> Tile<'a, Message> {
+    let icon = icon.map(|icon| (icon, ui.colors.ending(icon)));
+    decided(ui, icon, label, is_chosen, on_press)
+}
+
+/// A yes or a no to a question. Everywhere, a yes has a green tick and a no has a red cross. The
+/// cross alone only closes something, so it has no colour of its own.
+pub(crate) fn verdict<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    is_yes: bool,
+    label: impl Into<String>,
+    is_chosen: bool,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
+    let (icon, color) = if is_yes {
+        (icons::CHECK, ui.colors.good)
+    } else {
+        (icons::X, ui.colors.bad)
+    };
+    decided(ui, Some((icon, Some(color))), label, is_chosen, on_press)
+}
+
+fn decided<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    icon: Option<(Icon, Option<Color>)>,
+    label: impl Into<String>,
+    is_chosen: bool,
+    on_press: Option<Message>,
+) -> Tile<'a, Message> {
     let look = if is_chosen {
         solid(&ui.colors)
     } else {
         quiet(&ui.colors, ui.colors.ink, on_press.is_some())
     };
-    let icon = icon.map(|icon| match ui.colors.meaning(icon) {
+    let icon = icon.map(|(icon, color)| match color {
         Some(color) if !is_chosen && on_press.is_some() => icon.view(16.0, color),
         _ => icon.inherit(16.0),
     });
@@ -81,7 +109,7 @@ fn labelled<'a, Message: Clone + 'a>(
     look: Look,
     on_press: Option<Message>,
 ) -> Tile<'a, Message> {
-    let label = Line::new(label).font(MEDIUM).into();
+    let label = Line::new(label).font(MEDIUM).whole().into();
     Tile::new(ui.row(icon.into_iter().chain([label])).spacing(8.0), look)
         .height(WORD)
         .padding([0.0, INSIDE])
@@ -98,6 +126,7 @@ fn solid(colors: &Colors) -> Look {
         edge: Some(colors.line),
         text: Some(colors.on_line),
         text_hovered: Some(colors.on_line),
+        radius: 0.0,
     }
 }
 
@@ -119,6 +148,7 @@ fn quiet(colors: &Colors, text: Color, is_active: bool) -> Look {
         edge: Some(colors.faint),
         text: Some(text),
         text_hovered: Some(text),
+        radius: 0.0,
     }
 }
 
@@ -139,27 +169,40 @@ pub(crate) fn link<'a, Message: Clone + 'a>(
         text_hovered: Some(colors.line),
         ..Look::default()
     };
-    let label = Line::new(label).font(MEDIUM).underlined();
+    let label = Line::new(label).font(MEDIUM).whole().underlined();
     Tile::new(label, look)
         .height(WORD)
         .centered()
         .on_press_maybe(on_press)
 }
 
-/// A square button with an icon. Wrap it with [`tip`] to say what it does.
+/// A square button with an icon. Wrap it with [`tip`] to say what it does. An icon that ends or
+/// removes something is red here as well.
 pub(crate) fn icon_button<'a, Message: Clone + 'a>(
     ui: &Ui,
     icon: Icon,
     size: f32,
 ) -> Tile<'a, Message> {
-    let icon = icon.inherit((size * 0.5).round().min(21.0));
-    Tile::new(icon, Look::ghost(&ui.colors))
-        .width(size)
-        .height(size)
-        .centered()
+    icon_in(ui, icon, size, ui.colors.ending(icon).is_some())
 }
 
-/// Explains something while the pointer rests on it.
+/// The same for an icon that only removes something here, such as a cross.
+pub(crate) fn icon_in<'a, Message: Clone + 'a>(
+    ui: &Ui,
+    icon: Icon,
+    size: f32,
+    removes: bool,
+) -> Tile<'a, Message> {
+    let mut look = Look::ghost(&ui.colors);
+    if removes {
+        look.text = Some(ui.colors.bad);
+        look.text_hovered = look.text;
+    }
+    let icon = icon.inherit((size * 0.5).round().min(21.0));
+    Tile::new(icon, look).width(size).height(size).centered()
+}
+
+/// Explains something while the pointer rests on it. Without an explanation, nothing appears.
 pub(crate) fn tip<'a, Message: 'a>(
     ui: &Ui,
     content: impl Into<Element<'a, Message>>,
@@ -167,10 +210,13 @@ pub(crate) fn tip<'a, Message: 'a>(
     side: Side,
 ) -> Element<'a, Message> {
     let explanation = explanation.into();
+    let is_on = !explanation.is_empty();
     #[cfg(feature = "remote")]
     let content = crate::remote::Called::new(content.into(), &explanation);
     let words = Line::new(explanation).size(size::SMALL);
-    explained(ui, content, words, side)
+    Hint::new(&ui.colors, content, words, side)
+        .when(is_on)
+        .into()
 }
 
 /// The same with anything as the explanation. It should inherit its colour.
@@ -198,7 +244,9 @@ pub(crate) fn choices_apart<'a, Message: Clone + 'a>(
     choices: impl IntoIterator<Item = (impl Into<String>, bool, Message)>,
 ) -> Element<'a, Message> {
     let (words, chosen) = options(ui, room, None, choices);
-    Choices::new(ui.row(words), chosen, ui.colors.line)
+    // They stand on one line, unless there is no room for that.
+    let words = Flow::new(ui, words, Size::ZERO);
+    Choices::new(words, chosen, ui.colors.line)
         .solid(&ui.colors, true)
         .into()
 }
@@ -234,7 +282,7 @@ fn options<'a, Message: Clone + 'a>(
             ..Look::default()
         };
         // The weight stays the same, or everything would shift.
-        Tile::new(Line::new(label).font(MEDIUM), look)
+        Tile::new(Line::new(label).font(MEDIUM).whole(), look)
             .height(WORD)
             .padding([0.0, room])
             .centered()

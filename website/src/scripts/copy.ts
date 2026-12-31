@@ -3,7 +3,7 @@
 const template = document.querySelector<HTMLTemplateElement>('#copy');
 const status = document.getElementById('copied');
 
-for (const code of template ? document.querySelectorAll('.sl-markdown-content pre') : []) {
+for (const code of template ? document.querySelectorAll('.sl-markdown-content pre, pre.order') : []) {
     const button = template?.content.firstElementChild?.cloneNode(true);
     if (!(button instanceof HTMLButtonElement)) continue;
     // Around it, because the code itself can be moved sideways.

@@ -38,8 +38,6 @@ const REACH: f32 = 9.0;
 const LOWEST: f32 = 90.0;
 /// Distance of the tools from the corner of a picture.
 const MARGIN: f32 = 10.0;
-/// What a picture is taken for until there is one.
-const USUAL: f32 = 16.0 / 9.0;
 
 /// A picture that hangs from the line.
 pub(crate) struct Hung<'a, Message> {
@@ -63,8 +61,8 @@ pub(crate) enum Touch {
     Enlarge(u64),
     /// This one should fill the screen.
     Fill(u64),
-    /// Nobody did anything, but it is shown in this size, in pixels.
-    Measure(u64, Pixels),
+    /// Nobody did anything, but it is seen now, as the large one or as a small one next to it.
+    Look { key: u64, is_large: bool },
 }
 
 /// All pictures that hang from the line.
@@ -136,22 +134,18 @@ impl<'a, Message> Screens<'a, Message> {
         self
     }
 
-    fn shapes(&self) -> Vec<f32> {
-        let shape = |(_, viewer): &(u64, Arc<Viewer>)| {
-            let figures = viewer.figures();
-            if figures.size.height == 0 {
-                USUAL
-            } else {
-                figures.shape
-            }
-        };
-        self.pictures.iter().map(shape).collect()
+    fn shapes(&self) -> Vec<Pixels> {
+        let viewers = self.pictures.iter().map(|(_, viewer)| viewer);
+        viewers.map(|viewer| film::shape(viewer)).collect()
     }
 }
 
 /// Where pictures hang in a room, counted from the side where reading starts.
 /// The first one is large, and the others share its height next to it.
-fn hang(room: Size, wish: Option<f32>, shapes: &[f32]) -> Vec<Rectangle> {
+fn hang(room: Size, wish: Option<f32>, shapes: &[Pixels]) -> Vec<Rectangle> {
+    let shapes = shapes.iter();
+    let shapes = shapes.map(|shape| shape.width as f32 / shape.height as f32);
+    let shapes: Vec<f32> = shapes.collect();
     let Some((first, others)) = shapes.split_first() else {
         return Vec::new();
     };
@@ -186,15 +180,17 @@ struct State {
     down: Spring,
     pace: Pace,
     /// The shapes everything was laid out for.
-    shapes: Vec<f32>,
+    shapes: Vec<Pixels>,
     /// Where the pictures are when they are all the way down.
     places: Vec<Rectangle>,
-    /// How far from the rod it was grabbed.
+    /// Pixels of the screen for every unit of the interface.
+    density: f32,
+    /// While the rod is held: where the pointer would be if the picture had no height at all.
     held: Option<f32>,
     /// The picture below the pointer.
     hovered: Option<usize>,
-    /// The size of every picture that others know about.
-    told: HashMap<u64, Pixels>,
+    /// Whether others know every picture as the large one.
+    told: HashMap<u64, bool>,
     last_click: Option<mouse::Click>,
 }
 
@@ -208,8 +204,12 @@ impl State {
     /// Where a picture is in the window, and how far it is still up.
     fn place(&self, index: usize, bounds: Rectangle) -> Option<Rectangle> {
         let up = (1.0 - self.down.value()) * self.height();
-        let place = self.places.get(index)?;
-        Some(*place + Vector::new(bounds.x, bounds.y - up))
+        let place = *self.places.get(index)? + Vector::new(bounds.x, bounds.y - up);
+        Some(if self.down.is_moving() {
+            place
+        } else {
+            film::snap(place, self.density)
+        })
     }
 
     /// Whether the rod of the large picture can be grabbed at a point.
@@ -239,6 +239,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Screens<'_, Message> {
             pace: Pace::default(),
             shapes: Vec::new(),
             places: Vec::new(),
+            density: self.density,
             held: None,
             hovered: None,
             told: HashMap::new(),
@@ -271,7 +272,14 @@ impl<Message> Widget<Message, Theme, Renderer> for Screens<'_, Message> {
         let width = limits.max().width;
         let room = Size::new(width, (limits.max().height - self.rest).max(LOWEST));
         state.shapes = self.shapes();
+        state.density = self.density;
         state.places = hang(room, self.wish, &state.shapes);
+        for (place, shape) in state.places.iter_mut().zip(&state.shapes) {
+            *place = Rectangle::new(
+                place.position(),
+                film::fit(*shape, place.size(), self.density),
+            );
+        }
         if self.rtl {
             for place in &mut state.places {
                 place.x = width - place.x - place.width;
@@ -406,7 +414,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Screens<'_, Message> {
                 until,
             });
         }
-        self.measure(state, shell);
+        self.tell(state, shell);
     }
 
     fn mouse_interaction(
@@ -533,8 +541,7 @@ impl<Message> Screens<'_, Message> {
                     return;
                 };
                 if state.is_rod(bounds, at) {
-                    let bottom = state.places[0].height;
-                    state.held = Some(at.y - bounds.y - bottom);
+                    state.held = Some(at.y - state.places[0].height);
                     state.last_click = None;
                     shell.capture_event();
                     return;
@@ -553,16 +560,16 @@ impl<Message> Screens<'_, Message> {
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
-                if let (Some(offset), Some(at)) = (state.held, cursor.land().position()) {
-                    let height = (at.y - bounds.y - offset).max(0.0);
+                if let (Some(start), Some(at)) = (state.held, cursor.land().position()) {
+                    let height = (at.y - start).max(0.0);
                     shell.publish((self.on_touch)(Touch::Pull(height)));
                     shell.capture_event();
                 }
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                if let (Some(offset), Some((key, _))) = (state.held.take(), self.pictures.first()) {
-                    let at = cursor.land().position().map_or(bounds.y, |at| at.y);
-                    if at - bounds.y - offset < LOWEST * 0.6 {
+                if let (Some(start), Some((key, _))) = (state.held.take(), self.pictures.first()) {
+                    let height = cursor.land().position().map_or(0.0, |at| at.y - start);
+                    if height < LOWEST * 0.6 {
                         shell.publish((self.on_touch)(Touch::RollUp(*key)));
                     }
                     shell.capture_event();
@@ -573,21 +580,15 @@ impl<Message> Screens<'_, Message> {
         }
     }
 
-    /// Says how large everything is shown once it has come to rest.
-    fn measure(&self, state: &mut State, shell: &mut Shell<'_, Message>) {
-        if state.down.is_moving() || state.held.is_some() {
-            return;
-        }
-        for ((key, _), place) in self.pictures.iter().zip(&state.places) {
-            let dots = |length: f32| (length * self.density).round() as u32;
-            let size = Pixels::new(dots(place.width), dots(place.height));
-            let is_known = state.told.get(key).is_some_and(|told| {
-                // A pixel more or less is not worth new pictures.
-                told.height.abs_diff(size.height) * 50 <= size.height
-            });
-            if !is_known {
-                state.told.insert(*key, size);
-                shell.publish((self.on_touch)(Touch::Measure(*key, size)));
+    /// Says which one is the large one. How large it is at the moment is up to the user, and
+    /// nothing that anybody else has to know.
+    fn tell(&self, state: &mut State, shell: &mut Shell<'_, Message>) {
+        let keys = || self.pictures.iter().map(|(key, _)| *key);
+        state.told.retain(|told, _| keys().any(|key| key == *told));
+        for (index, key) in keys().enumerate() {
+            let is_large = index == 0;
+            if state.told.insert(key, is_large) != Some(is_large) {
+                shell.publish((self.on_touch)(Touch::Look { key, is_large }));
             }
         }
     }
@@ -621,6 +622,7 @@ impl<'a, Message: 'a> From<Screens<'a, Message>> for Element<'a, Message> {
 
 #[cfg(test)]
 mod tests {
+    use super::film::USUAL;
     use super::*;
 
     const ROOM: Size = Size::new(720.0, 360.0);
@@ -640,7 +642,8 @@ mod tests {
 
     #[test]
     fn others_hang_next_to_the_large_one() {
-        for shapes in [&[USUAL, USUAL][..], &[USUAL, 0.6, 2.4, 1.0]] {
+        let [upright, wide, square] = [(6, 10), (24, 10), (10, 10)].map(|(w, h)| Pixels::new(w, h));
+        for shapes in [&[USUAL, USUAL][..], &[USUAL, upright, wide, square]] {
             let places = hang(ROOM, Some(300.0), shapes);
             assert_eq!(places.len(), shapes.len());
             let large = places[0];

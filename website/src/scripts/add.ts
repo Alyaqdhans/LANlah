@@ -1,14 +1,15 @@
 /** Calls LANlah to show a plugin, and says what to do if nobody answers. */
 
+import { isPhone, sends } from './send';
+
 const block = document.querySelector<HTMLAnchorElement>('[data-add]');
-const about = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
 
 if (block) {
-    const isPhone =
-        about.userAgentData?.mobile === true || /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
     const { elsewhere, elsewhereName } = block.dataset;
     const label = block.querySelector('[data-name]');
-    if (isPhone && elsewhere && label) {
+    if (sends(block)) {
+        // It says so itself.
+    } else if (isPhone && elsewhere && label) {
         // There is no LANlah for phones, so nobody would answer.
         block.href = elsewhere;
         label.textContent = elsewhereName ?? label.textContent;

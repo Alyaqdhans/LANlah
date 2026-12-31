@@ -169,9 +169,22 @@ lan-line .rest {
 
 .links a {
     /* As high as a finger needs it. */
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
     padding-block: 0.6rem;
     margin-block: -0.45rem;
     text-decoration: none;
+}
+
+.links .mark {
+    width: 1.05rem;
+    height: 1.05rem;
+    color: var(--muted);
+}
+
+.links a:hover .mark {
+    color: inherit;
 }
 
 .links button {
@@ -231,6 +244,18 @@ lan-line .rest {
     transition:
         background-color 100ms,
         scale 140ms var(--settle);
+}
+
+/* On a page where most people want something else, it does not call them. */
+.block.quiet {
+    border: 2px solid var(--line);
+    background: var(--sheet);
+    color: var(--ink);
+}
+
+.block.quiet:hover {
+    background: color-mix(in srgb, var(--line) 14%, var(--sheet));
+    color: var(--ink);
 }
 
 .block:hover {
@@ -455,11 +480,23 @@ lan-line .rest {
 
     .links {
         flex-wrap: nowrap;
-        gap: 0.8rem;
+        gap: 1.1rem;
         padding-block: 0.75rem 0;
         justify-content: flex-start;
-        font-size: 0.9rem;
+        font-size: 0.8125rem;
         white-space: nowrap;
+    }
+
+    /* The icon stands above its word, so there is room for all of them. */
+    .links a {
+        flex-direction: column;
+        gap: 0.2rem;
+        margin-block: 0;
+    }
+
+    .links .mark {
+        width: 1.25rem;
+        height: 1.25rem;
     }
 
     /* All of them stay in one row. The source code is at the end of every page as well. */

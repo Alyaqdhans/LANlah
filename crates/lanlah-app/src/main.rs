@@ -13,6 +13,7 @@ mod releases;
 mod remote;
 mod render;
 mod replace;
+mod splash;
 mod swap;
 mod transcript;
 mod ui;
@@ -27,7 +28,9 @@ use iced::{Pixels, Size, window};
 use lanlah_desktop::{Autostart, Curfew};
 use lanlah_engine::load_settings;
 use lanlah_engine::settings::Language;
-use lanlah_engine::{Bell, Engine, Event, Lock, Paths, StartError, Surroundings, VERSION};
+use lanlah_engine::{
+    Bell, Engine, Event, Lock, Paths, Settings, StartError, Surroundings, VERSION,
+};
 use mimalloc::MiMalloc;
 use tokio::sync::mpsc;
 
@@ -171,6 +174,10 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     };
     logging::start(&paths.logs())?;
     tracing::info!(VERSION, os = std::env::consts::OS, "starting");
+    // Nobody should have to wonder whether anything happens.
+    if !options.is_hidden {
+        greet(&paths, &load_settings(&paths));
+    }
     // An installer may need the files while everything here is still being opened.
     lanlah_desktop::come_back(&options.at_start(options.is_hidden));
     let (ask, farewells) = mpsc::unbounded_channel();
@@ -188,6 +195,9 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     let settings = load_settings(&paths);
     // Whoever has never been here has to see something.
     let is_hidden = options.is_hidden && !settings.profile.name.is_empty();
+    if options.is_hidden && !is_hidden {
+        greet(&paths, &settings);
+    }
     render::wish(settings.graphics.clone(), !is_hidden);
     let surroundings = Surroundings {
         #[cfg(feature = "remote")]
@@ -242,6 +252,16 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     .subscription(App::subscription)
     .run()
     .context("the window could not be opened")
+}
+
+/// Shows the logo until there is a window.
+fn greet(paths: &Paths, settings: &Settings) {
+    app::greet(
+        paths,
+        settings,
+        &Worn::at_first(paths, settings),
+        Duration::ZERO,
+    );
 }
 
 /// Tells the one that is running why somebody has started another one.
@@ -337,6 +357,7 @@ fn complain(error: &anyhow::Error, paths: Option<&Paths>) {
 
 /// Says something without a window.
 fn tell(level: rfd::MessageLevel, text: &str) {
+    splash::end();
     if cfg!(feature = "remote") {
         // Tests stay out of the way of whoever is using the computer.
         let _ = answer(text, ExitCode::SUCCESS);

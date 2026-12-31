@@ -1,5 +1,5 @@
 id = "list"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Lists", ar = "قوائم" }
 about = { en = "A shared list for shopping, chores or anything else. Everyone in the conversation can tick things off and add more.", ar = "قائمة مشتركة للتسوق أو المهام أو غيرها. يستطيع كل من في المحادثة أن ينجز بنودها ويضيف إليها." }

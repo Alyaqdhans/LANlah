@@ -93,6 +93,12 @@ fn place(start: f32, own: f32, width: f32, rtl: bool) -> f32 {
     if rtl { width - start - own } else { start }
 }
 
+/// What somebody is built from, from the outside to the letter in the middle.
+fn parts(tree: &Tree) -> Vec<tree::Tag> {
+    let parts = std::iter::successors(Some(tree), |tree| tree.children.first());
+    parts.map(|tree| tree.tag).collect()
+}
+
 /// Who is there, and how they have got there.
 struct State {
     keys: Vec<u64>,
@@ -132,6 +138,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
                 None => end.take(),
             };
             let child = child.map(|mut child| {
+                // With other parts, they would be somebody else, and nothing about them could
+                // change slowly. What stands at the end may be anything.
+                debug_assert!(
+                    position == state.keys.len() || parts(&child) == parts(&Tree::new(item)),
+                    "somebody on the line is built in another way now"
+                );
                 child.diff(item);
                 child
             });

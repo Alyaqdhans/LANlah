@@ -235,6 +235,15 @@ jobs:
           "$RUNNER_TEMP/own/LANlah.AppImage" --appimage-extract-and-run --swap "$RUNNER_TEMP"/newer/*.AppImage
           cmp "$RUNNER_TEMP/own/LANlah.AppImage" "$RUNNER_TEMP"/newer/*.AppImage
           "$RUNNER_TEMP/own/LANlah.AppImage" --appimage-extract-and-run --version
+      - name: Let the package become a layer of a whole system, and replace itself there
+        # Only these computers can run another system in themselves.
+        if: matrix.machine == 'x86_64'
+        timeout-minutes: 25
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends qemu-system-x86 qemu-utils jq xz-utils
+          sudo chmod 666 /dev/kvm
+          packaging/linux/try-layer.sh dist/*.rpm "$VERSION" "$RUNNER_TEMP"/newer/*.rpm 99.0.0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux-${{ matrix.machine }}

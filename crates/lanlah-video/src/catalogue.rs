@@ -140,7 +140,7 @@ fn preview(target: &Target, room: Size) -> Result<Planes, VideoError> {
             let top = (all.height - part.height) as usize / 2;
             pixels.data = &data[top * pixels.stride + left * 4..];
             pixels.size = part;
-            let small = crate::convert::shrunk(&pixels, room);
+            let small = crate::convert::shrunk(&pixels, room)?;
             planes(&whole(room, &small))
         }
         #[cfg(target_os = "linux")]

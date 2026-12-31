@@ -1148,6 +1148,9 @@ phrases! {
     Opening: "Opening animation", "حركة الافتتاح";
     OpeningHint: "When LANlah starts, one line draws the window",
         "حين يبدأ LANlah يرسم خط واحد النافذة كلها";
+    Splash: "Logo while opening", "الشعار أثناء الفتح";
+    SplashHint: "You see at once that LANlah is starting, even if the graphics card takes a moment",
+        "ترى فورًا أن LANlah يبدأ، حتى إن احتاجت بطاقة الرسومات إلى لحظة";
     Language: "Language", "اللغة";
     LanguageSystem: "System", "النظام";
     Size: "Size", "الحجم";
@@ -1259,10 +1262,13 @@ phrases! {
     UpdateSkip: "Skip this version", "تخطي هذا الإصدار";
     UpdateComes: "Downloading {a}", "جارٍ التنزيل {a}";
     UpdateInstalls: "Installing", "جارٍ التثبيت";
+    UpdateInstalled: "Installed", "تم التثبيت";
     UpdateReopen: "Reopen LANlah", "إعادة فتح LANlah";
     UpdateAsks: "Your system may ask for your password.", "قد يطلب نظامك كلمة المرور.";
     UpdateReady: "The new version is installed. Finish what you're doing and reopen LANlah whenever you like.",
         "تم تثبيت الإصدار الجديد. أكمل ما تفعله ثم أعد فتح LANlah متى شئت.";
+    UpdateWaits: "The new version is installed. You'll have it the next time you start your computer.",
+        "تم تثبيت الإصدار الجديد، وستجده عند تشغيل جهازك في المرة القادمة.";
     UpdateFailed: "The update didn't work. You can get it from the website instead.",
         "لم ينجح التحديث. يمكنك الحصول عليه من الموقع بدلًا من ذلك.";
     CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";

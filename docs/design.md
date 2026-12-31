@@ -46,13 +46,17 @@ Everyone stands on the same side, so you read from top to bottom without looking
 
 ## Colours
 
-There's still one ink and one line. Next to them, five colours each mean one thing everywhere: green begins something or is done, red ends or deletes, violet shares, blue is something to look at or listen to, and yellow wants attention. Plain tools have no colour. No colour is ever the only sign, and violet gives way to another shade if the line is too close to it.
+There's still one ink and one line. Next to them, five colours each mean one thing everywhere: green says yes or is done, red says no, ends or deletes, violet shares, blue is something to look at or listen to, and yellow wants attention or is something you've marked. No colour is ever the only sign, and violet gives way to another shade if the line is too close to it.
+
+Colour says what something **is**, or what an answer means. Whatever can merely be **done** is grey: one coloured icon in a menu of grey ones looks like a mistake. The only exception is red for what deletes or ends something.
+
+**A switch shows how things are now,** and its words say what a press does. A bell means that a chat makes itself heard, a crossed-out one that it's muted, and "Unmute" stands next to it. A favourite has a filled star, everything else an empty one.
 
 Whatever can be pressed has an edge that reaches a contrast of 3 : 1, on every background. What's chosen is filled with the colour of the line.
 
 ## Shared screens
 
-Whoever shares a screen stands in one: thin violet sides grow out of the line around their letter and close at the top. Pressing the letter watches, and at your own letter a small sign counts who does. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
+The letter of whoever shares a screen is violet, and nothing else: a frame around it would be one line too many. Pressing the letter watches. A small violet circle stands on the line next to it, the only one there is. It appears under the pointer and leads to the details, and at your own letter it stays and counts who's watching. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
 
 A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 
@@ -136,6 +140,8 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 
 | What moves | What it tells you |
 |---|---|
+| Until there's a window, the ball of the logo falls in, draws the line, and knocks on it. The line carries that away in both directions | that LANlah is starting, and what it's about: you knock, and the line tells the others |
+| When the window is ready, the plate of the logo opens into it, and the ball jumps to your name and pulls the line along | that it's the same line, and where it begins |
 | When LANlah starts, one line draws the window, and everything comes out of it | what everything hangs on, and that it starts with you |
 | The first page sinks into its line once it has a name, and the line runs off | that you're on the line now |
 | The line glides to the new row | who you're talking to now |
@@ -159,6 +165,9 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | Coloured pieces move along the lines in its details | which parts go from whom to whom |
 | A picture fades in from its colours | that all of it is here now |
 | A shared screen is lowered, follows your hand on its rod, and is rolled up | that someone is sharing something, and that you decide how large it is |
+| A gust blows violet across a letter | who has just started to share |
+| A small circle rises out of the line next to a violet letter | how many are watching, and where the details are |
+| The line sweeps up like a sail, pulls the settings with it, and leaves at the top. When they close, it comes down again | that everything else is still there, below them |
 
 The window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own.
 

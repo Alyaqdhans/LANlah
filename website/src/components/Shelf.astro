@@ -1,8 +1,10 @@
 ---
 /** Plugins below each other, as LANlah lists them. */
+import Icon from './Icon.astro';
 import Mark from './Mark.astro';
 import Points from './Points.astro';
 import { say, type Plugin } from '../plugins/list';
+import { texts } from '../plugins/texts';
 import { address, type Language } from '../words';
 
 interface Props {
@@ -25,8 +27,10 @@ const { language, plugins } = Astro.props;
                     <span class="about">
                         <bdi>{say(plugin.about, language)}</bdi>
                     </span>
+                    <span class="asks">{texts[language].permissions(plugin.needs.length)}</span>
                 </span>
                 <Points language={language} points={plugin.rating.points} />
+                <Icon name="next" />
             </a>
         </li>
     ))}

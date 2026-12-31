@@ -17,11 +17,11 @@ use crate::app::chat::Chat;
 use crate::app::show::{Action, OwnWindow};
 use crate::app::{App, Menu, Message};
 use crate::render;
+use crate::ui::badge::{Badge, SIGN};
 use crate::ui::block::Block;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{Side, icon_button, raised, tip};
 use crate::ui::floating::Place;
-use crate::ui::frame::{Frame, SIGN};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
@@ -29,7 +29,7 @@ use crate::ui::list::List;
 use crate::ui::screens::{Hung, Screens, Touch};
 use crate::ui::slider::Slider;
 use crate::ui::switchboard::{EDGE, Socket};
-use crate::ui::theme::{MEDIUM, NAME, size};
+use crate::ui::theme::{MEDIUM, NAME, mix, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::BEND;
 use crate::ui::{Element, icons, list};
@@ -411,7 +411,7 @@ pub(super) fn own_window(app: &App, id: window::Id) -> Option<Element<'_, Messag
         ..
     } = *app.show.own_window(id)?;
     let (icon, phrase) = if app.settings.show.on_top {
-        (icons::PIN_OFF, Phrase::NotOnTop)
+        (icons::PIN_FILLED, Phrase::NotOnTop)
     } else {
         (icons::PIN, Phrase::StayOnTop)
     };
@@ -497,9 +497,10 @@ pub(super) fn invitation(app: &App) -> Option<Element<'_, Message>> {
     Some(block.max_width(INVITATION).into())
 }
 
-/// Puts the letter of somebody into a screen while they show something. A sign says that one can
-/// watch, and at the user's own letter how many people do.
-pub(super) fn framed<'a>(
+/// Puts a sign next to the letter of somebody who shows something. It leads to everything about
+/// that, and at the user's own letter it counts who watches. What nobody watches yet can be watched
+/// with it.
+pub(super) fn signed<'a>(
     app: &'a App,
     peer: PeerId,
     letter: impl Into<Element<'a, Message>>,
@@ -507,46 +508,54 @@ pub(super) fn framed<'a>(
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let audience = app.show.shows.audience.len();
     let is_own = peer == app.me;
+    let audience = app.show.shows.audience.len();
     let is_counted = is_own && audience > 0;
+    let look = Look {
+        idle: Some(colors.share),
+        hovered: Some(mix(colors.share, colors.ink, 0.3)),
+        pressed: Some(mix(colors.share, colors.ink, 0.5)),
+        text: Some(colors.sheet),
+        radius: SIGN / 2.0,
+        ..Look::default()
+    };
+    let has_details = is_own || app.show.is_watched(peer);
     let sign: Element<'a, Message> = if is_counted {
         let count = Line::new(audience.to_string()).size(size::SMALL);
-        count.font(MEDIUM).color(colors.sheet).into()
+        count.font(MEDIUM).into()
+    } else if has_details {
+        icons::GAUGE.inherit(13.0).into()
     } else {
-        let icon = match () {
-            () if is_own => icons::SCREEN_SHARE,
-            () if app.show.is_detached(peer) => icons::PICTURE_IN_PICTURE_2,
-            () if app.show.is_watched(peer) => icons::MAXIMIZE_2,
-            () => icons::PLAY,
-        };
-        icon.view(12.0, colors.sheet).into()
+        icons::PLAY.inherit(12.0).into()
     };
-    let color = colors.share;
-    let sign = container(sign)
-        .center(SIGN)
-        .style(move |_| container::Style {
-            background: Some(color.into()),
-            border: iced::border::rounded(SIGN / 2.0),
-            ..container::Style::default()
-        });
-    Frame::new(letter, sign, color, shows, ui.rtl())
+    let sign = Tile::new(sign, look).width(SIGN).height(SIGN).centered();
+    let (sign, hint) = if has_details {
+        let open = move |area| Message::OpenMenu(Menu::Show(peer), Place::Beside(area));
+        (sign.on_press_at(open), Phrase::ShowDetails)
+    } else {
+        (sign.on_press(act(Action::Watch(peer))), Phrase::Watch)
+    };
+    let sign = tip(ui, sign, ui.say(hint), Side::Top);
+    let is_near = is_own || app.voice.is_with(peer);
+    Badge::new(letter, sign, shows && is_near, ui.rtl())
         .stays(is_counted)
         .into()
 }
 
-/// What happens when the letter of somebody is pressed who shows something, and what to call that.
-/// To press it twice does the same.
-pub(super) fn looking(app: &App, peer: PeerId) -> Option<(Message, Phrase)> {
+/// What happens when the letter of somebody is pressed who shows something, and what to call that,
+/// if it still makes a difference. To press it twice does the same.
+pub(super) fn looking(app: &App, peer: PeerId) -> Option<(Message, Option<Phrase>)> {
     if peer == app.me {
         app.show.shows.own?;
-        return Some((act(Action::Choose), Phrase::ShowSomethingElse));
+        return Some((act(Action::Choose), Some(Phrase::ShowSomethingElse)));
     }
     app.show.of(peer).filter(|_| app.voice.is_with(peer))?;
     let (action, phrase) = if app.show.is_detached(peer) {
-        (Action::Attach(peer), Phrase::AttachShow)
+        (Action::Attach(peer), Some(Phrase::AttachShow))
     } else {
-        (Action::Watch(peer), Phrase::Watch)
+        let hung = app.show.hung();
+        let is_large = hung.first().is_some_and(|(large, _)| *large == peer);
+        (Action::Watch(peer), (!is_large).then_some(Phrase::Watch))
     };
     Some((act(action), phrase))
 }

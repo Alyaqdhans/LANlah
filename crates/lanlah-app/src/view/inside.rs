@@ -4,7 +4,7 @@
 //! everywhere else, and a press opens it. A press on anything else picks it.
 
 use iced::widget::{Column, Space, container};
-use iced::{Fill, Shrink};
+use iced::{Fill, Padding};
 use lanlah_engine::wire::op::Attachment;
 
 use super::file::{amount, icon};
@@ -16,6 +16,7 @@ use crate::ui::floating::{Floating, Place};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{Key, List};
+use crate::ui::pair::Pair;
 use crate::ui::rows::Rows;
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
@@ -106,11 +107,9 @@ pub(super) fn view<'a>(app: &'a App, inside: &'a Inside) -> Option<Element<'a, M
             .pages();
         content = content.push(steady(list.into()));
     }
-    content = content
-        .push(Space::new().height(18.0))
-        .push(foot(ui, inside))
-        .width(WIDTH.min(app.width() - 40.0))
-        .height(Shrink);
+    let foot = container(foot(ui, inside)).padding(Padding::ZERO.top(18.0));
+    let content = container(Pair::above(content.width(Fill), foot));
+    let content = content.width(WIDTH.min(app.width() - 40.0));
     let floating = Floating::new(content, Place::Pointer, ui.rtl(), colors)
         .key("inside")
         .veil(colors.veil)

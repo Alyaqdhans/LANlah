@@ -1,22 +1,12 @@
 /** Offers the file for the system of the visitor. Without scripts, the block leads to all of them. */
 
+import { isPhone, sends } from './send';
+
 const block = document.querySelector<HTMLAnchorElement>('[data-get]');
 const about = navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } };
 const system = `${about.userAgentData?.platform ?? ''} ${navigator.userAgent}`;
-const isPhone = about.userAgentData?.mobile === true || /Android|iPhone|iPad|Mobile/.test(system);
 
-if (block && isPhone && 'share' in navigator) {
-    // None of the files is for a phone, but the page can go where they are.
-    const label = block.querySelector('[data-name]');
-    if (label) label.textContent = block.dataset.send ?? label.textContent;
-    block.setAttribute('data-sends', '');
-    block.addEventListener('click', (event) => {
-        event.preventDefault();
-        const url = document.querySelector<HTMLLinkElement>('link[rel=canonical]')?.href ?? location.href;
-        // Whoever changes their mind has not done anything wrong.
-        navigator.share({ title: document.title, url }).catch(() => undefined);
-    });
-}
+if (block) sends(block);
 
 if (block && !isPhone) {
     const kind = /Windows/.test(system)

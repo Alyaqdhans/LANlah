@@ -1,5 +1,7 @@
 //! Turns pictures of screens into what the AV1 encoder wants, with the processor.
 
+use fast_image_resize::images::{CroppedImage, Image as Canvas, ImageRef};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use yuv::{BufferStoreMut, YuvConversionMode, YuvPlanarImageMut, YuvRange, YuvStandardMatrix};
 
 use crate::codec::{Image, VideoError};
@@ -37,21 +39,14 @@ pub(crate) struct Converter {
     press: Option<crate::windows::Press>,
     /// The picture in its new size.
     small: Vec<u8>,
-    /// Which columns of the source belong to a column of the result.
-    columns: Vec<(usize, usize)>,
-}
-
-/// The parts of a length that belong to each step of a smaller one.
-fn parts(from: u32, to: u32) -> impl Iterator<Item = (usize, usize)> {
-    let edge = move |step: u32| (u64::from(step) * u64::from(from) / u64::from(to.max(1))) as usize;
-    (0..to).map(move |step| (edge(step), edge(step + 1).max(edge(step) + 1)))
+    resizer: Resizer,
 }
 
 /// Makes a picture smaller.
-pub(crate) fn shrunk(pixels: &Pixels<'_>, size: Size) -> Vec<u8> {
+pub(crate) fn shrunk(pixels: &Pixels<'_>, size: Size) -> Result<Vec<u8>, VideoError> {
     let mut converter = Converter::default();
-    converter.shrink(pixels, size);
-    converter.small
+    converter.shrink(pixels, size)?;
+    Ok(converter.small)
 }
 
 impl Converter {
@@ -81,7 +76,7 @@ impl Converter {
         if pixels.size == size {
             return separate(pixels, tables);
         }
-        self.shrink(pixels, size);
+        self.shrink(pixels, size)?;
         let small = Pixels {
             size,
             stride: size.width as usize * 4,
@@ -90,37 +85,36 @@ impl Converter {
         separate(&small, tables)
     }
 
-    /// Every pixel becomes the average of those it stands for.
-    fn shrink(&mut self, pixels: &Pixels<'_>, size: Size) {
-        self.columns.clear();
-        self.columns.extend(parts(pixels.size.width, size.width));
-        let stride = size.width as usize * 4;
-        self.small.resize(stride * size.height as usize, 0);
-        let mut sums = vec![[0_u32; 3]; size.width as usize];
-        let rows = parts(pixels.size.height, size.height);
-        for ((top, bottom), target) in rows.zip(self.small.chunks_exact_mut(stride)) {
-            sums.fill([0; 3]);
-            for row in top..bottom {
-                let (row, _) = pixels.row(row).as_chunks::<4>();
-                for (sum, (left, right)) in sums.iter_mut().zip(&self.columns) {
-                    for pixel in &row[*left..*right] {
-                        for (sum, value) in sum.iter_mut().zip(pixel) {
-                            *sum += u32::from(*value);
-                        }
-                    }
-                }
-            }
-            let (target, _) = target.as_chunks_mut::<4>();
-            for ((sum, pixel), (left, right)) in sums.iter().zip(target).zip(&self.columns) {
-                let count = ((right - left) * (bottom - top)) as u32;
-                *pixel = [
-                    (sum[0] / count) as u8,
-                    (sum[1] / count) as u8,
-                    (sum[2] / count) as u8,
-                    255,
-                ];
-            }
-        }
+    /// Every pixel becomes the average of those it stands for, and of its neighbours only as much
+    /// as belongs to it. Whoever takes whole pixels instead moves everything a little, and
+    /// differently for every size.
+    fn shrink(&mut self, pixels: &Pixels<'_>, size: Size) -> Result<(), VideoError> {
+        let broken = |error: &dyn std::fmt::Display| VideoError::Broken(error.to_string());
+        let (own, kind) = (pixels.size, PixelType::U8x4);
+        let rows = own.height as usize;
+        let copy;
+        // Rows may go on behind what can be seen of them, but the last one can end there.
+        let is_whole = pixels.stride % 4 == 0 && pixels.data.len() >= pixels.stride * rows;
+        let (data, across) = if is_whole {
+            (pixels.data, (pixels.stride / 4) as u32)
+        } else {
+            let rows: Vec<&[u8]> = (0..rows).map(|row| pixels.row(row)).collect();
+            copy = rows.concat();
+            (&copy[..], own.width)
+        };
+        let whole = ImageRef::new(across, own.height, data, kind);
+        let whole = whole.map_err(|error| broken(&error))?;
+        let seen = CroppedImage::new(&whole, 0, 0, own.width, own.height);
+        let seen = seen.map_err(|error| broken(&error))?;
+        self.small.resize(size.pixels() as usize * 4, 0);
+        let small = Canvas::from_slice_u8(size.width, size.height, &mut self.small, kind);
+        let mut small = small.map_err(|error| broken(&error))?;
+        // Nobody looks at the fourth value.
+        let options = ResizeOptions::new()
+            .resize_alg(ResizeAlg::Convolution(FilterType::Hamming))
+            .use_alpha(false);
+        let result = self.resizer.resize(&seen, &mut small, &options);
+        result.map_err(|error| broken(&error))
     }
 }
 
@@ -206,29 +200,87 @@ mod tests {
 
     #[test]
     fn shrinking_averages() {
-        let size = Size::new(12, 6);
-        let mut data = filled(size, [0, 0, 0, 0]);
-        for (position, pixel) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            // A board of black and white squares, and a white right half.
-            let (column, row) = (position % 12, position / 12);
-            if column >= 6 || (column + row) % 2 == 0 {
-                pixel.fill(255);
+        let size = Size::new(24, 12);
+        // There is more behind every row, which nobody may see.
+        let stride = 30 * 4;
+        let mut data = vec![0; stride * 12];
+        for (row, pixels) in data.chunks_exact_mut(stride).enumerate() {
+            let (pixels, _) = pixels.as_chunks_mut::<4>();
+            for (column, pixel) in pixels.iter_mut().enumerate() {
+                // A board of black and white squares, and a white right half.
+                let is_white = (12..24).contains(&column) || (column + row) % 2 == 0;
+                pixel.fill(if is_white && column < 24 { 255 } else { 0 });
             }
         }
-        let tables = converted(size, &data, Size::new(4, 2), Colours::Shared);
-        // Five of the nine squares are white.
-        let brightness = tables.brightness;
-        assert!((136..=138).contains(&brightness[0]), "{}", brightness[0]);
-        assert_eq!(brightness[3], 235);
+        let small = Size::new(8, 4);
+        let mut tables = Tables::new(small, Colours::Shared);
+        let pixels = Pixels {
+            size,
+            stride,
+            data: &data,
+        };
+        Converter::default().run(&pixels, &mut tables).unwrap();
+        let grey = tables.brightness[9];
+        assert!((119..=133).contains(&grey), "{grey}");
+        assert_eq!(tables.brightness[7], 235);
+    }
+
+    /// Where the thin white lines of a black picture are, in shares of its width.
+    fn lines(tables: &Tables, count: usize) -> Vec<f64> {
+        let row = &tables.brightness[..tables.size.width as usize];
+        let part = row.len() / count;
+        let light = |value: &u8| f64::from(value.saturating_sub(16));
+        let middle = |(number, values): (usize, &[u8])| {
+            let sum: f64 = values.iter().map(light).sum();
+            let places = (0_u32..).map(|place| f64::from(place) + 0.5);
+            let all: f64 = values
+                .iter()
+                .map(light)
+                .zip(places)
+                .map(|(l, p)| l * p)
+                .sum();
+            ((number * part) as f64 + all / sum) / row.len() as f64
+        };
+        row.chunks_exact(part)
+            .take(count)
+            .enumerate()
+            .map(middle)
+            .collect()
     }
 
     #[test]
-    fn every_part_of_the_source_is_used() {
-        for (from, to) in [(1920, 1280), (1080, 720), (7, 4), (100, 99)] {
-            let parts: Vec<_> = parts(from, to).collect();
-            assert_eq!(parts[0].0, 0);
-            assert_eq!(parts.last().unwrap().1, from as usize);
-            assert!(parts.windows(2).all(|w| w[0].1 == w[1].0), "{from} {to}");
+    fn nothing_moves_when_a_picture_gets_another_size() {
+        // The lines are never closer to each other than eight pixels of the smallest size.
+        const LINES: usize = 40;
+        for width in [1920_u32, 2560, 1720] {
+            let size = Size::new(width, 4);
+            let apart = width as usize / LINES;
+            // Every line is somewhere else within its part.
+            let at = |line: usize| line * apart + apart / 4 + line * 7 % (apart / 2);
+            let mut data = filled(size, [0, 0, 0, 255]);
+            let (pixels, _) = data.as_chunks_mut::<4>();
+            for (position, pixel) in pixels.iter_mut().enumerate() {
+                if (0..LINES).any(|line| at(line) == position % width as usize) {
+                    *pixel = [255; 4];
+                }
+            }
+            for share in [0.75, 0.6, 0.5, 0.375, 0.25] {
+                // All parts have the same width in every size.
+                let across = (f64::from(width) * share / LINES as f64).round() as u32;
+                let small = Size::new(across * LINES as u32, 4);
+                let tables = converted(size, &data, small, Colours::Shared);
+                let lines = lines(&tables, LINES);
+                let away = lines.into_iter().enumerate().map(|(line, found)| {
+                    let wanted = (at(line) as f64 + 0.5) / f64::from(width);
+                    (found - wanted) * f64::from(small.width)
+                });
+                let away: Vec<f64> = away.collect();
+                let all = away.iter().sum::<f64>() / LINES as f64;
+                let worst = away.iter().map(|away| away.abs()).fold(0.0, f64::max);
+                println!("{width} to {}: all {all:+.3}, one {worst:.3}", small.width);
+                assert!(all.abs() < 0.06, "everything has moved: {all}");
+                assert!(worst < 0.25, "a line has moved: {worst}");
+            }
         }
     }
 }

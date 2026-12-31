@@ -1,5 +1,5 @@
 id = "voices"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Voice changer", ar = "مغيّر الصوت" }
 about = { en = "Changes how you sound: deeper, higher, like a robot, like an old radio, or like you're in a large hall.", ar = "يغيّر صوتك: أعمق أو أحدّ، أو كروبوت، أو كمذياع قديم، أو كأنك في قاعة كبيرة." }

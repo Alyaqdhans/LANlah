@@ -35,6 +35,9 @@ pub(crate) struct Line {
     tail: usize,
     /// Whether there is a thin line below it.
     is_underlined: bool,
+    /// Whether nothing of it may be missing.
+    #[cfg(feature = "remote")]
+    is_whole: bool,
 }
 
 impl Line {
@@ -52,7 +55,23 @@ impl Line {
             width: Length::Shrink,
             tail: 0,
             is_underlined: false,
+            #[cfg(feature = "remote")]
+            is_whole: false,
         }
+    }
+
+    /// Says what happens when something is pressed. Nobody presses three dots, so tests complain
+    /// if there is no room for all of it.
+    #[cfg_attr(
+        not(feature = "remote"),
+        expect(unused_mut, reason = "only tests look for it")
+    )]
+    pub(super) fn whole(mut self) -> Self {
+        #[cfg(feature = "remote")]
+        {
+            self.is_whole = true;
+        }
+        self
     }
 
     /// Puts a thin line below it, so that one sees that it can be pressed.
@@ -190,6 +209,16 @@ impl State {
         self.short.as_ref().map_or(&self.full, |(_, short)| short)
     }
 
+    /// Whether something had to be left out.
+    #[cfg(feature = "remote")]
+    fn is_cut(&self) -> bool {
+        let text = |shape: &Paragraph| {
+            let line = shape.buffer().lines.first();
+            line.map(|line| line.text().to_owned())
+        };
+        text(self.shown()) != text(&self.full)
+    }
+
     /// Gets a line ready for so much room. Returns how much of that it takes.
     pub(super) fn arrange(&mut self, line: &Line, available: f32) -> Size {
         let look = Some((line.font, line.text_size, fonts::edition()));
@@ -263,12 +292,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
     #[cfg(feature = "remote")]
     fn operate(
         &mut self,
-        _tree: &mut Tree,
+        tree: &mut Tree,
         layout: Layout<'_>,
         _renderer: &Renderer,
         operation: &mut dyn iced::advanced::widget::Operation,
     ) {
         operation.text(None, layout.bounds(), &self.content);
+        if self.is_whole && tree.state.downcast_ref::<State>().is_cut() {
+            let mut cut = crate::remote::Cut(self.content.clone());
+            operation.custom(None, layout.bounds(), &mut cut);
+        }
     }
 
     fn draw(

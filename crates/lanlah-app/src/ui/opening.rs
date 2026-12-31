@@ -21,6 +21,7 @@ use super::motion::{self, Pace};
 use super::switchboard::{Socket, beginning};
 use super::wire::{BEND, Path, Pen, WIDTH};
 use crate::render::Renderer;
+use crate::splash::{self, Flight};
 
 /// How long there is nobody but the user, in seconds. The system is still busy with showing the
 /// window during most of that.
@@ -37,6 +38,8 @@ const ENOUGH: f32 = 0.86;
 const PASSES: f32 = 0.3;
 /// How long somebody may take to find out where the line leads.
 const PATIENCE: f32 = 0.6;
+/// How long the ball of the logo may take to set off.
+const LOST: f32 = 1.5;
 /// The longest step between two pictures. On a slow computer it has fewer of them, and is over
 /// in time.
 const LONGEST: f32 = 0.2;
@@ -86,6 +89,8 @@ struct Entrance {
     course: Course,
     /// When the pen sets off.
     begin: f32,
+    /// Whether the ball of the logo brings the dot, so that it does not have to come by itself.
+    is_brought: bool,
     /// The way of the line in the window.
     corners: Vec<Point>,
     path: Path,
@@ -187,6 +192,7 @@ pub(crate) fn heed<Message>(event: &Event, shell: &mut Shell<'_, Message>) -> bo
         return false;
     }
     ENTRANCE.with_borrow_mut(|entrance| *entrance = Entrance::default());
+    splash::end();
     shell.request_redraw();
     if is_escape {
         shell.capture_event();
@@ -280,14 +286,23 @@ impl Entrance {
             return true;
         }
         if self.phase == Phase::Announced {
+            self.begin = match splash::flight(corners[0]) {
+                Flight::None => match course {
+                    Course::Stays | Course::Passes => EMPTY + DOT,
+                    Course::Outside => NOTHING,
+                },
+                // The ball of the logo has to see the window before it sets off.
+                Flight::Waits if self.time < LOST => return true,
+                Flight::Waits => EMPTY + DOT,
+                Flight::Lands(left) => {
+                    self.is_brought = true;
+                    left.as_secs_f32()
+                }
+            };
             self.phase = Phase::Goes;
             self.time = 0.0;
         }
         self.course = course;
-        self.begin = match course {
-            Course::Stays | Course::Passes => EMPTY + DOT,
-            Course::Outside => NOTHING,
-        };
         self.path = Path::through(&corners, BEND);
         self.corners = corners;
         if self.time > self.begin + self.duration() + REST {
@@ -352,7 +367,13 @@ impl Entrance {
             });
         }
         let begun = self.time - self.begin;
-        let size = pull(begun + DOT, 0.17) * (1.0 - pull(begun - 0.02, 0.3));
+        let come = if self.is_brought {
+            // Until then, it is a ball.
+            f32::from(u8::from(begun >= 0.0))
+        } else {
+            pull(begun + DOT, 0.17)
+        };
+        let size = come * (1.0 - pull(begun - 0.02, 0.3));
         if let Some(&start) = self.corners.first()
             && size > 0.02
         {

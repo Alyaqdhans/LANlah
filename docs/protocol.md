@@ -71,7 +71,7 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Voice` | Which call the sender is in, since when, and whether they're muted or deafened. Empty when they've left |
 | `Decline` | The sender doesn't want to answer a call |
 | `Show` | What the sender is sharing, since when, whether it's a screen or a window, and whether it has sound. Empty when it's over |
-| `Watch` | The sender wants to watch what the receiver is sharing: at what size, in which formats, and whether with sound. The size is 0 × 0 while they can't see it, and the message is empty when they stop watching |
+| `Watch` | The sender wants to watch what the receiver is sharing: how large they see it, in which formats, and whether with sound. The size is 0 × 0 while they can't see it, up to 480 × 480 for a small picture next to a large one, and anything above that asks for the full size, and the message is empty when they stop watching |
 | `Refresh` | The sender has missed frames and needs a keyframe |
 | `Repair` | The sender has missed frames but still has some older ones that were kept. A frame that builds on any of those is enough. Since version 0.7.0 |
 | `Style` | How the sender would like others to see what they're sharing: right away, about a second later so that it's clear, or whatever fits. In the end, every viewer decides. Without this message, it's up to them. Since version 0.7.0 |
@@ -120,7 +120,7 @@ The previous packet is included while more than 1 % of the packets get lost. A p
 
 ## Screen sharing
 
-Anyone in a call can share something with everyone else in it, and announces it with `Show`. Nothing is sent until someone asks for it with `Watch`. That message is sent again when something about it changes, such as the size, and after a new connection.
+Anyone in a call can share something with everyone else in it, and announces it with `Show`. Nothing is sent until someone asks for it with `Watch`. That message is sent again when something about it changes, for example when a small picture becomes the large one, and after a new connection. Up to version 1.0.2, it had the exact size of the place on screen, and was sent again with every change of it.
 
 A viewer who can't see it at the moment, because their window is minimised or behind another one, says that it's 0 × 0 pixels large. They still get the sound, but no frames until they send another size. Versions before 0.6.0 don't know this, so clients don't send it to them.
 

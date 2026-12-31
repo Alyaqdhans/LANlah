@@ -4,7 +4,8 @@
 //! somebody else reaches through the user. Pressing the second one says more about it, right below
 //! their letter.
 
-use iced::widget::Column;
+use iced::widget::{Column, container};
+use iced::{Padding, Size};
 use lanlah_engine::Bridge;
 use lanlah_engine::wire::id::PeerId;
 
@@ -12,7 +13,8 @@ use super::{COLUMN, settings};
 use crate::app::bridges::{Action, Pair, Reply, STAYS, Shown};
 use crate::app::{App, Message};
 use crate::ui::bubble::Bubble;
-use crate::ui::controls::{Side, button, decision, tip, word};
+use crate::ui::controls::{Side, button, decision, tip, verdict, word};
+use crate::ui::flow::Flow;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;
 use crate::ui::theme::{NAME, size};
@@ -118,7 +120,7 @@ fn question<'a>(app: &App) -> Element<'a, Message> {
     };
     let reply = |reply| Some(act(Action::Reply(reply)));
     let connect = button(ui, ui.say(connect), reply(Reply::Connect));
-    let refuse = decision(ui, None, ui.say(refuse), false, reply(Reply::Refuse));
+    let refuse = verdict(ui, false, ui.say(refuse), false, reply(Reply::Refuse));
     let once = (!is_last).then(|| {
         let once = decision(
             ui,
@@ -129,14 +131,14 @@ fn question<'a>(app: &App) -> Element<'a, Message> {
         );
         tip(ui, once, ui.say(Phrase::BridgeOnceHint), Side::Top)
     });
-    let choices = once
-        .into_iter()
-        .chain([refuse.into(), gap(), connect.into()]);
+    // The list is narrow. What does not fit next to the others gets a line of its own.
+    let choices = once.into_iter().chain([refuse.into(), connect.into()]);
+    let choices = Flow::new(ui, choices.collect(), Size::new(8.0, 6.0));
     Column::new()
         .push(title)
         .push(hint)
         .push(settle)
-        .push(ui.row(choices).spacing(8.0))
+        .push(container(choices.middle().far(1)).padding(Padding::ZERO.top(4)))
         .spacing(6.0)
         .align_x(ui.start())
         .into()

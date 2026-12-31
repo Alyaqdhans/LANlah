@@ -11,7 +11,7 @@ use super::{INDENT, origin};
 use crate::app::chat::Post;
 use crate::app::{App, Menu, Message, keeping};
 use crate::ui::ballot::{Ballot, LETTER, Stand};
-use crate::ui::controls::{SMALL, Side, decision, icon_button, tip};
+use crate::ui::controls::{SMALL, Side, icon_button, tip, verdict};
 use crate::ui::floating::Place;
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Counted, Phrase};
@@ -60,17 +60,17 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
         .align_x(ui.start())
         .max_width(MEASURE);
     if let Some(own) = stand(proposal, app.me).filter(|_| is_open && is_member(app, post)) {
-        let vote = |icon, phrase, stand, agrees| {
+        let vote = |phrase, stand, agrees| {
             let vote = keeping::Action::Vote(post.entry.conversation, proposal.id, agrees);
             let vote = Some(Message::Keeping(vote));
             named(
                 phrase,
-                decision(ui, Some(icon), ui.say(phrase), own == stand, vote),
+                verdict(ui, agrees, ui.say(phrase), own == stand, vote),
             )
         };
         let votes = [
-            vote(icons::CHECK, Phrase::Agree, Stand::Agrees, true),
-            vote(icons::X, Phrase::Disagree, Stand::Disagrees, false),
+            vote(Phrase::Agree, Stand::Agrees, true),
+            vote(Phrase::Disagree, Stand::Disagrees, false),
         ];
         content = content
             .push(Space::new().height(8.0))
@@ -82,7 +82,12 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
             .push(voters(app, proposal).max_width(WIDTH - 40.0))
             .extend(origin::trace(app, &post.entry));
     }
-    let color = if is_open { colors.line } else { colors.muted };
+    let color = match outcome {
+        Outcome::Open => colors.line,
+        Outcome::Accepted(_) => colors.good,
+        Outcome::Rejected => colors.bad,
+        Outcome::Expired => colors.muted,
+    };
     let icon = container(icons::VOTE.view(18.0, color)).center_x(48.0);
     ui.row([icon.into(), content.into()])
         .spacing(14.0)
@@ -108,16 +113,17 @@ fn voters<'a>(
             name
         };
         let small = |text: String| Line::new(text).size(size::SMALL + 0.5);
-        let opinion = ui.say(match says {
-            Some(vote) if vote.agrees => Phrase::VoteAgrees,
-            Some(_) => Phrase::VoteDisagrees,
-            None => Phrase::HasNotVoted,
-        });
+        let (opinion, color) = match says {
+            Some(vote) if vote.agrees => (Phrase::VoteAgrees, colors.good),
+            Some(_) => (Phrase::VoteDisagrees, colors.bad),
+            None => (Phrase::HasNotVoted, colors.muted),
+        };
+        let opinion = ui.say(opinion);
         let time = says.map(|vote| i18n::exactly(ui.lang, &i18n::local(vote.time), &ui.now()));
         let parts = [
             letter.into(),
             small(name).font(NAME).fill(ui.start()).into(),
-            small(opinion.to_owned()).color(colors.muted).into(),
+            small(opinion.to_owned()).color(color).into(),
         ];
         let time = time.map(|time| small(time).into());
         let row = ui.row(parts.into_iter().chain(time)).spacing(10.0);

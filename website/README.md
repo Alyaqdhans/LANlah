@@ -45,7 +45,8 @@ It's LANlah's window with a page in it. The [design rules](../docs/design.md) ap
 - On a phone, the next step is to send the page to your computer, because none of the files is for a phone.
 - When you search, the line rises above the search field, and higher above the results.
 - Pictures hang from it, like shared screens.
-- The parts in the menu have the same icons as in the app, and the same colours where a colour means something: violet for sharing, blue for files, green for what keeps you safe.
+- Everything in a menu has the same icon as in the app, and all of them have one colour. A few coloured ones among many would look like a mistake.
+- What decides stands first: a plugin says at the top how safe it is and what it asks for, and its pictures come after that.
 - The safety score of a plugin is a piece of line too, solid as far as the score goes.
 - On a page that doesn't exist, the line is broken.
 

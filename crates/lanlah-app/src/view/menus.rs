@@ -226,12 +226,12 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     }
     if may(Right::Pin) {
         let (icon, phrase) = if message.pinned {
-            (icons::PIN_OFF, Phrase::Unpin)
+            (icons::PIN_FILLED, Phrase::Unpin)
         } else {
             (icons::PIN, Phrase::Pin)
         };
         let pin = Deed::new(icon, phrase, talk(Talk::Pin(id, !message.pinned)));
-        items.push(pin.in_menu(ui));
+        items.push(pin.marked(message.pinned).in_menu(ui));
     }
     let text = post.text().unwrap_or_default().to_owned();
     if !text.is_empty() {
@@ -395,9 +395,9 @@ fn in_group<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Items<'a> {
             continue;
         };
         let (icon, phrase) = if is_allowed {
-            (off, stop)
+            (on, stop)
         } else {
-            (on, let_them)
+            (off, let_them)
         };
         let has_asked = wants.has(right);
         let color = if has_asked {
@@ -485,9 +485,9 @@ fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
     }
     content = content.push(space());
     let (icon, phrase) = if preferences.muted {
-        (icons::VOLUME_2, Phrase::HearSomebody)
+        (icons::VOLUME_X, Phrase::HearSomebody)
     } else {
-        (icons::VOLUME_X, Phrase::SilenceSomebody)
+        (icons::VOLUME_2, Phrase::SilenceSomebody)
     };
     let silence = Message::Voice(Action::Silence(peer, !preferences.muted));
     vec![

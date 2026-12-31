@@ -5,7 +5,7 @@
 //! all of it does.
 
 use iced::widget::{Column, Space, container};
-use iced::{Fill, Shrink, Size};
+use iced::{Fill, Size};
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Order, Right, Rights, RoleId};
 use lanlah_engine::{Charter, Decree, Effect, Moment, Reason};
@@ -16,7 +16,7 @@ use crate::app::dialog::{self, Question};
 use crate::app::rights::{self, About, Action, Change, Page, SECTIONS, Span, Standing, Way};
 use crate::app::{App, Message};
 use crate::ui::choices::Choices;
-use crate::ui::controls::{button, decision, word};
+use crate::ui::controls::{button, verdict, word};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
@@ -26,6 +26,7 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::orders;
+use crate::ui::pair::Pair;
 use crate::ui::pile::Pile;
 use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
@@ -104,9 +105,9 @@ pub(super) fn view<'a>(app: &'a App, page: &'a Page) -> Option<Element<'a, Messa
     let content = content
         .push(Space::new().height(10.0))
         .push(middle)
-        .push(foot(app, charter, page, moment))
-        .width(WIDTH.min(app.width() - 40.0))
-        .height(Shrink);
+        .width(Fill);
+    let content = Pair::above(content, foot(app, charter, page, moment));
+    let content = container(content).width(WIDTH.min(app.width() - 40.0));
     let floating = Floating::new(content, Place::Pointer, ui.rtl(), colors)
         .key("rights")
         .veil(colors.veil)
@@ -735,15 +736,15 @@ pub(super) fn hands(app: &App, group: ConversationId) -> Element<'_, Message> {
                 .grounded()
                 .into(),
             texts.into(),
-            decision(
+            verdict(
                 ui,
-                None,
+                false,
                 ui.say(Phrase::NotAtTheMoment),
                 false,
                 Some(not_now),
             )
             .into(),
-            decision(ui, None, ui.say(Phrase::AllowIt), false, Some(act(allow))).into(),
+            verdict(ui, true, ui.say(Phrase::AllowIt), false, Some(act(allow))).into(),
         ]);
         let row = row.spacing(10.0).height(56.0).padding([0.0, 20.0]);
         (list::key(peer.as_bytes()), row.into())

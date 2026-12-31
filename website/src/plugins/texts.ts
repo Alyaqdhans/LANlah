@@ -39,6 +39,8 @@ interface Texts {
     get: string;
     file: string;
     rests: string;
+    /** What one of them may do, in the list and at the top of its page. */
+    permissions: (count: number) => string;
     safe: string;
     more: string;
     wants: string;
@@ -62,7 +64,7 @@ const en: Texts = {
         'Add something new to LANlah. GitHub builds every plugin from its public source, and each one has a safety score that tells you what it could do.',
     list: 'Kinds of plugins',
     all: 'All plugins',
-    headline: 'Make it yours.',
+    headline: 'Make it yours, with plugins.',
     lead: 'Plugins change how LANlah looks, sounds and works. They run in a sandbox and can only do what you allow. One click adds a plugin, and another one removes it.',
     search: 'Find a plugin',
     nothing: 'The list can’t be loaded right now. You can also find it in LANlah, under Settings, Plugins.',
@@ -98,6 +100,12 @@ const en: Texts = {
     get: 'Get the latest version',
     file: 'Download the file',
     rests: 'This plugin is paused for now:',
+    permissions: (count) =>
+        count === 0
+            ? 'Needs no permissions'
+            : count === 1
+              ? 'Asks for 1 permission'
+              : `Asks for ${count} permissions`,
     safe: 'How safe it is',
     more: 'What the score means',
     wants: 'It asks for permission to',
@@ -143,14 +151,14 @@ const ar: Texts = {
         'أضف شيئًا جديدًا إلى LANlah. يبني GitHub كل إضافة من شيفرتها المنشورة، ولكل واحدة درجة أمان تخبرك بما تستطيع فعله.',
     list: 'أنواع الإضافات',
     all: 'كل الإضافات',
-    headline: 'اجعله على ذوقك.',
+    headline: 'اجعله على ذوقك بالإضافات.',
     lead: 'تغيّر الإضافات مظهر LANlah وأصواته وطريقة عمله. تعمل في بيئة معزولة ولا تفعل إلا ما تسمح به. تضيفها بضغطة، وتزيلها بضغطة.',
     search: 'ابحث عن إضافة',
     nothing: 'تعذّر تحميل القائمة الآن. تجدها أيضًا داخل LANlah، في الإعدادات ثم الإضافات.',
     safety: 'الأمان',
     points: (points) => `درجة الأمان: ${points} من 10`,
     groups: {
-        things: { name: 'للاستخدام', hint: 'ألعاب وقوائم وتذكيرات' },
+        things: { name: 'أدوات وألعاب', hint: 'نرد وقوائم وتذكيرات' },
         voice: { name: 'الصوت', hint: 'مؤثرات وإزالة ضجيج' },
         looks: { name: 'المظهر واللغات', hint: 'ألوان وخطوط وأصوات ولغات' },
     },
@@ -182,6 +190,16 @@ const ar: Texts = {
     get: 'نزّل أحدث إصدار',
     file: 'نزّل الملف',
     rests: 'هذه الإضافة موقوفة مؤقتًا:',
+    permissions: (count) =>
+        count === 0
+            ? 'لا تطلب أي صلاحية'
+            : count === 1
+              ? 'تطلب صلاحية واحدة'
+              : count === 2
+                ? 'تطلب صلاحيتين'
+                : count <= 10
+                  ? `تطلب ${count} صلاحيات`
+                  : `تطلب ${count} صلاحية`,
     safe: 'مدى أمانها',
     more: 'ماذا تعني الدرجة',
     wants: 'تطلب إذنك في',

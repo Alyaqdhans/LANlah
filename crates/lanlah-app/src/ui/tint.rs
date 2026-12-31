@@ -26,10 +26,12 @@ const LATEST: f32 = 0.42;
 /// The threads that fly past.
 const THREADS: usize = 7;
 
-/// Something whose text has the colour `color` as long as `is_on` holds.
+/// Something whose text has another colour as long as `is_on` holds. In the end, it has the one of
+/// what is around it, so that it can answer the pointer.
 pub(crate) struct Tint<'a, Message> {
     content: Element<'a, Message>,
-    color: Color,
+    /// The colour from before, and the other one.
+    colors: [Color; 2],
     is_on: bool,
     rtl: bool,
 }
@@ -37,13 +39,13 @@ pub(crate) struct Tint<'a, Message> {
 impl<'a, Message> Tint<'a, Message> {
     pub(crate) fn new(
         content: impl Into<Element<'a, Message>>,
-        color: Color,
+        colors: [Color; 2],
         is_on: bool,
         rtl: bool,
     ) -> Self {
         Self {
             content: content.into(),
-            color,
+            colors,
             is_on,
             rtl,
         }
@@ -177,14 +179,16 @@ impl<Message> Widget<Message, Theme, Renderer> for Tint<'_, Message> {
                 viewport,
             );
         };
+        let [plain, tinted] = self.colors;
         if !self.is_on || level >= 1.0 {
-            draw(renderer, mix(style.text_color, self.color, gently(level)));
+            let left = if self.is_on { 0.0 } else { gently(level) };
+            draw(renderer, mix(style.text_color, tinted, left));
             return;
         }
         let place = layout.bounds();
         for part in 0..PARTS {
             let [before, behind] = split(place, part, level, self.rtl);
-            for (area, color) in [(before, style.text_color), (behind, self.color)] {
+            for (area, color) in [(before, plain), (behind, style.text_color)] {
                 if let Some(area) = area.intersection(viewport).filter(|area| area.width > 0.0) {
                     renderer.with_layer(area, |renderer| draw(renderer, color));
                 }
@@ -193,7 +197,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Tint<'_, Message> {
         renderer.with_layer(*viewport, |renderer| {
             let mut pen = Pen::new();
             for thread in 0..THREADS {
-                blow(&mut pen, place, thread, level, self.rtl, self.color);
+                blow(&mut pen, place, thread, level, self.rtl, tinted);
             }
             pen.finish(renderer, *viewport);
         });

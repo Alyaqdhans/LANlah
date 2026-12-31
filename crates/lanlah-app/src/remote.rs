@@ -27,6 +27,7 @@
 //! slow N            let everything move N times slower
 //! count             log how many pictures were drawn since the last time
 //! shot FILE         save a picture (PPM)
+//! words             complain if a button has no room for its words. Every picture does that, too
 //! open NAME         complain unless this menu or dialog is open, for instance Votes
 //! weather           pretend that the connections to others are better and worse ones
 //! apart WHAT        pretend that two others cannot reach each other and `ask`, that it is about
@@ -85,6 +86,9 @@ static FILES: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
 static SHOWS: Mutex<(usize, Vec<Arc<Viewer>>)> = Mutex::new((0, Vec::new()));
 /// How often somebody looks whether they are.
 const GLANCE: Duration = Duration::from_millis(100);
+/// The steps of something that is dragged, and the time between them.
+const DRAG: usize = 12;
+const FRAME: Duration = Duration::from_millis(16);
 /// Whether the orders are for the window that is not the main one.
 static IS_ELSEWHERE: AtomicBool = AtomicBool::new(false);
 /// Whether somebody waits for the keys that should do something.
@@ -104,6 +108,8 @@ enum Step {
     /// Something has to be here, or so much time has to pass.
     Await(Thing, Duration),
     Pretend(Pretence),
+    /// All words of buttons have to be there.
+    Words,
     Switch,
     /// What comes now needs more than one window.
     Windows,
@@ -168,11 +174,69 @@ pub(crate) fn note_language(lang: Lang) {
     *LANGUAGE.lock().unwrap_or_else(PoisonError::into_inner) = lang;
 }
 
+/// What somebody can see who goes through the window from the back to the front.
+struct Eyes {
+    /// Everything that can be scrolled here, and the window.
+    areas: Vec<Rectangle>,
+}
+
+impl Eyes {
+    fn see(&self, bounds: Rectangle) -> bool {
+        let middle = bounds.center();
+        self.areas.iter().all(|area| area.contains(middle))
+    }
+
+    /// Returns whether something new covers everything until now.
+    fn go_on(&mut self, bounds: Rectangle, said: &mut dyn Any) -> bool {
+        match Sight::of(said) {
+            Some(Sight::Covered) => return true,
+            Some(Sight::Framed) => self.areas.push(bounds),
+            Some(Sight::Free) => drop(self.areas.pop()),
+            None => {}
+        }
+        false
+    }
+}
+
+/// The words of something that can be pressed, which don't have enough room.
+pub(crate) struct Cut(pub(crate) String);
+
+/// Looks for all of them that can be seen.
+struct Cuts {
+    eyes: Eyes,
+    found: Vec<String>,
+}
+
+impl Cuts {
+    fn new(window: Rectangle) -> Self {
+        let eyes = Eyes {
+            areas: vec![window],
+        };
+        let found = Vec::new();
+        Self { eyes, found }
+    }
+}
+
+impl Operation for Cuts {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, said: &mut dyn Any) {
+        if let Some(Cut(words)) = said.downcast_ref() {
+            if self.eyes.see(bounds) {
+                self.found.push(words.clone());
+            }
+        } else if self.eyes.go_on(bounds, said) {
+            self.found.clear();
+        }
+    }
+}
+
 /// Looks for everything that is called something, in front of everything else.
 struct Search {
     name: String,
-    /// Where it can be: in everything that can be scrolled here, and in the window.
-    areas: Vec<Rectangle>,
+    eyes: Eyes,
     found: Vec<Point>,
 }
 
@@ -186,7 +250,7 @@ impl Search {
         }
         Self {
             name: wanted.called(),
-            areas: vec![area],
+            eyes: Eyes { areas: vec![area] },
             found: Vec::new(),
         }
     }
@@ -215,19 +279,14 @@ impl Operation for Search {
     }
 
     fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
-        let middle = bounds.center();
-        let is_seen = self.areas.iter().all(|area| area.contains(middle));
-        if is_seen && plain(text) == self.name {
-            self.found.push(middle);
+        if self.eyes.see(bounds) && plain(text) == self.name {
+            self.found.push(bounds.center());
         }
     }
 
     fn custom(&mut self, _id: Option<&Id>, bounds: Rectangle, said: &mut dyn Any) {
-        match Sight::of(said) {
-            Some(Sight::Covered) => self.found.clear(),
-            Some(Sight::Framed) => self.areas.push(bounds),
-            Some(Sight::Free) => drop(self.areas.pop()),
-            None => {}
+        if self.eyes.go_on(bounds, said) {
+            self.found.clear();
         }
     }
 }
@@ -525,12 +584,16 @@ fn by_mouse(name: &str, rest: &str) -> Option<Vec<Step>> {
         "click" => click(point(0)?, left),
         "double" => vec![click(point(0)?, left); 2].concat(),
         "menu" => click(point(0)?, right),
-        "drag" => vec![
-            Step::Move(point(0)?),
-            down(left),
-            Step::Move(point(2)?),
-            up(left),
-        ],
+        "drag" => {
+            // A hand makes many small steps, and the window answers each of them.
+            let (from, to) = (point(0)?, point(2)?);
+            let way = (1..=DRAG).flat_map(|step| {
+                let at = from + (to - from) * (step as f32 / DRAG as f32);
+                [Step::Move(at), Step::Wait(FRAME)]
+            });
+            let way: Vec<Step> = way.collect();
+            [vec![Step::Move(from), down(left)], way, vec![up(left)]].concat()
+        }
         "wheel" => {
             let (x, y) = (0.0, *numbers.get(2)?);
             let delta = mouse::ScrollDelta::Lines { x, y };
@@ -574,6 +637,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         "count" => vec![Step::Pretend(Pretence::Count)],
         "cover" => vec![Step::Pretend(Pretence::Cover(rest == "on"))],
         "choose" => vec![Step::Pretend(Pretence::Choose(rest.into()))],
+        "words" => vec![Step::Words],
         "switch" => vec![Step::Switch],
         "windows" => vec![Step::Windows],
         "end" => vec![Step::End],
@@ -585,6 +649,7 @@ fn parse(line: &str) -> Option<Vec<Step>> {
         // The picture is taken after this frame, which must stay as it is.
         "shot" => {
             vec![
+                Step::Words,
                 Step::Order(Order::Shot(rest.into())),
                 Step::Wait(Duration::from_millis(150)),
             ]
@@ -755,6 +820,10 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
             .operate(&mut tree.children[0], layout, renderer, operation);
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one short arm per order reads best in one place"
+    )]
     fn update(
         &mut self,
         tree: &mut Tree,
@@ -852,6 +921,15 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
             Some(Step::Switch) => {
                 IS_ELSEWHERE.store(self.is_main, Ordering::Relaxed);
                 render::redraw();
+                return;
+            }
+            Some(Step::Words) => {
+                let mut cuts = Cuts::new(*viewport);
+                content.operate(&mut children[0], layout, renderer, &mut cuts);
+                for words in cuts.found {
+                    tracing::error!(words, "a button has no room for its words");
+                }
+                shell.request_redraw();
                 return;
             }
             Some(Step::Order(order)) => {

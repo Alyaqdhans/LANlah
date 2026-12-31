@@ -45,7 +45,7 @@ One line runs from the person you're talking to down to the place where you writ
 | A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
-| A letter in a call stands in a violet screen | This person is sharing their screen |
+| A letter in a call is violet | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -135,13 +135,13 @@ In a call, everyone can share a screen or a window, and several people can do it
 | Pictures per second at most | 60 for games, 30 is enough for everything else |
 | With its sound | The others hear the program in the window, or your whole computer if you share a screen. They don't hear their own voices come back |
 
-Everyone gets as much as their connection can handle, and nobody gets more than fits into their window. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
+Everyone gets the size you've chosen here, as long as their connection can handle it. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
 
-Your own place on the line shows how many people are watching. Press it to share something else or to change the quality. To stop sharing, press the same button in the row above your name. Nothing leaves your computer until the first person starts watching.
+While you share, your letter is violet, and a small circle next to it counts who's watching. Press the circle for all the details, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. Nothing leaves your computer until the first person starts watching.
 
-**To watch,** press the letter of the person who's sharing. It stands in a violet screen. The picture is lowered from the line.
+**To watch,** press the letter of the person who's sharing. It's violet. The picture is lowered from the line, and the small circle next to the letter tells you all about it.
 
-- Drag the bar at its lower edge to make it larger or smaller. Push it all the way up to stop watching.
+- Drag the bar at its lower edge to make it larger or smaller. That changes nothing for the person sharing or for the others. Push it all the way up to stop watching.
 - Move the pointer over the picture for everything else: sound, connection details, a separate window and full screen. A double click also goes full screen, and Escape leaves it.
 - The separate window can stay on top of everything else, next to a game for example. Close it to bring the picture back.
 - If several people are sharing, press a small picture to make it the large one.
@@ -498,7 +498,7 @@ LANlah looks simple, but everything technical is one press away:
 |---|---|---|
 | A message | Right-click it, **Details** | Its place in the chain, when it was written and when it arrived, who passed it on, what it builds on, its size, fingerprint and signature |
 | A call | Press [the small curve](#connection-quality), then a person | Formats, bits per second, how much is held back, lost and filled in, and how much work the noise removal takes |
-| A shared screen | Move the pointer over it and press the gauge. For your own, press your place on the line | The format, what encodes and decodes it, size, pictures per second, speed, delay, how often something was missing, how many pictures didn't fit, and [who passes it on](#sharing-your-screen) |
+| A shared screen | Move the pointer over it and press the gauge, or press the circle next to the letter of the person sharing. For your own, press the circle next to your letter | The format, what encodes and decodes it, size, pictures per second, speed, delay, how often something was missing, how many pictures didn't fit, and [who passes it on](#sharing-your-screen) |
 | A file | [The small arrow](#sending-files) behind its size | Who has which parts, what's moving right now, and how fast |
 | A vote | The small arrow below it | Who voted, and when |
 | Messages you missed | Press the line while it grows | What comes from whom |
@@ -510,7 +510,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **You.** Your name, a line about yourself, and your ID, which lets others be sure that it's you. This is also where you [move to another computer](#moving-to-another-computer).
 
-**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that.
+**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that. On Windows, you can also choose whether you see the logo until the window is ready.
 
 **Chat.** What Enter does, whether others see that you've read something or are typing, and whether the formatting buttons are shown.
 
@@ -590,7 +590,7 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 **LANlah looks for a newer version** at every start and once a day. If there is one, a popup shows what's new in it, as soon as you're not in a call, in fullscreen or writing something:
 
-- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On Linux and macOS, LANlah installs it while it's running, so you can finish your call, and then only opens itself again. On Linux, your desktop asks for your password for the RPM and DEB packages. If LANlah was installed in any other way, the button opens the download page.
+- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On Linux and macOS, LANlah installs it while it's running, so you can finish your call, and then only opens itself again. On Linux, your desktop asks for your password for the RPM and DEB packages. On Bazzite, Silverblue and other atomic desktops, the new version is there at once too, unless your system has an update of its own waiting. Then LANlah tells you that you'll have it the next time you start your computer. If LANlah was installed in any other way, the button opens the download page.
 - **Not now** asks again at the next start.
 - **Skip this version** keeps quiet until there's an even newer one.
 
@@ -614,7 +614,7 @@ Uninstall it like any other program. Your data stays in [its folders](#your-data
 |---|---|
 | Windows | **Settings → Apps → Installed apps**. It asks whether to delete your data as well, so you don't need the button |
 | macOS | Drag LANlah from **Applications** to the bin |
-| Linux | `sudo apt remove lanlah` or `sudo dnf remove lanlah`. An AppImage is a single file that you can just delete |
+| Linux | `sudo apt remove lanlah`, `sudo dnf remove lanlah` or, on atomic desktops, `rpm-ostree uninstall lanlah`. An AppImage is a single file that you can just delete |
 
 **In scripts,** `lanlah --remove-data` does the same as the button, without asking. If LANlah is running, it closes first. The uninstaller of the setup is `unins000.exe`: with `/VERYSILENT` it doesn't ask anything, and with `/VERYSILENT /REMOVEDATA` it deletes everything. For the MSI package, that's `msiexec /x <package> /qn`, with or without `REMOVEDATA=1`.
 

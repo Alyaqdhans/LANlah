@@ -1,5 +1,5 @@
 id = "shore"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Shore", ar = "الشاطئ" }
 about = { en = "The colours of sand and sea, and water drops as the sounds for calls.", ar = "ألوان الرمل والبحر، وصوت قطرات الماء للمكالمات." }

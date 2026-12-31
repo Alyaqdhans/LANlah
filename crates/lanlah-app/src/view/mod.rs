@@ -381,13 +381,16 @@ fn network_label(ui: &Ui, kind: NetworkKind) -> &'static str {
     }
 }
 
-/// Something that can be done.
+/// Something that can be done. If it turns something on and off, the icon shows how that is now,
+/// and the words say what a press does.
 struct Deed {
     icon: Icon,
     phrase: Phrase,
     message: Message,
     /// Whether it destroys something.
     is_bad: bool,
+    /// Whether it is about something that the user has marked.
+    is_marked: bool,
 }
 
 impl Deed {
@@ -397,7 +400,14 @@ impl Deed {
             phrase,
             message,
             is_bad: false,
+            is_marked: false,
         }
+    }
+
+    /// The same for something that is marked right now, such as a favourite.
+    const fn marked(mut self, is_marked: bool) -> Self {
+        self.is_marked = is_marked;
+        self
     }
 
     const fn bad(icon: Icon, phrase: Phrase, message: Message) -> Self {
@@ -406,6 +416,7 @@ impl Deed {
             phrase,
             message,
             is_bad: true,
+            is_marked: false,
         }
     }
 
@@ -430,7 +441,8 @@ impl Deed {
         if self.is_bad {
             (ui.colors.bad, ui.colors.bad)
         } else {
-            let mark = ui.colors.meaning(self.icon);
+            let mark = self.is_marked.then_some(ui.colors.alert);
+            let mark = mark.or_else(|| ui.colors.ending(self.icon));
             (mark.unwrap_or(ui.colors.muted), ui.colors.ink)
         }
     }

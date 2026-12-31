@@ -10,6 +10,7 @@ import Sheet from './Sheet.astro';
 import Stays from './Stays.astro';
 import { LIST, nameOf, plugins, say, type Plugin } from '../plugins/list';
 import { texts } from '../plugins/texts';
+import { texts as landing } from '../landing/texts';
 import { address, length, type Language } from '../words';
 import '../styles/plugins.css';
 
@@ -53,6 +54,7 @@ const wants = plugin.needs.map((need) => ({
         <ul class="parts others-too">
             <li style={length(t.all)}>
                 <a href={address(language, 'plugins/')}>
+                    <Mark name="puzzle" />
                     <span class="name">{t.all}</span>
                 </a>
             </li>
@@ -62,6 +64,7 @@ const wants = plugin.needs.map((need) => ({
                         href={address(language, `plugins/${other.id}/`)}
                         aria-current={other.id === plugin.id ? 'page' : undefined}
                     >
+                        <Mark name={other.icon} />
                         <span class="name">
                             <bdi>{say(other.name, language)}</bdi>
                         </span>
@@ -80,6 +83,16 @@ const wants = plugin.needs.map((need) => ({
             </h1>
             <p class="lead">
                 <bdi>{about}</bdi>
+            </p>
+            <p class="glance" data-pagefind-ignore>
+                <a href="#safety">
+                    <Mark name="shield-check" />
+                    {t.points(plugin.rating.points)}
+                </a>
+                <a href="#wants">
+                    <Mark name="key-round" />
+                    {t.permissions(plugin.needs.length)}
+                </a>
             </p>
             <ul class="facts" data-pagefind-ignore>
                 <li>
@@ -171,15 +184,24 @@ const wants = plugin.needs.map((need) => ({
         <section class="rest" data-pagefind-ignore>
             <ul class="ways">
                 <li>
-                    <a href={plugin.source}>{t.source}</a>
+                    <a href={plugin.source}>
+                        <Mark name="code" />
+                        {t.source}
+                    </a>
                 </li>
                 {plugin.talk && (
                     <li>
-                        <a href={`${LIST}/issues/${plugin.talk}`}>{t.talk}</a>
+                        <a href={`${LIST}/issues/${plugin.talk}`}>
+                            <Mark name="message-square" />
+                            {t.talk}
+                        </a>
                     </li>
                 )}
                 <li>
-                    <a href={`${LIST}/issues/new?template=report.yml&plugin=${plugin.id}`}>{t.report}</a>
+                    <a href={`${LIST}/issues/new?template=report.yml&plugin=${plugin.id}`}>
+                        <Mark name="flag" />
+                        {t.report}
+                    </a>
                 </li>
             </ul>
             <details class="others">
@@ -248,6 +270,7 @@ const wants = plugin.needs.map((need) => ({
                 data-get
                 data-elsewhere={address(language, '#get')}
                 data-elsewhere-name={t.get}
+                data-send={landing[language].download.send}
             >
                 <span data-name>{t.add}</span>
                 <Icon name="down" />

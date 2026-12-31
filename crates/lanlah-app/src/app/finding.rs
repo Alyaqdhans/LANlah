@@ -36,6 +36,8 @@ const ALL: &[Entry] = &[
     plain(Page::Appearance, Phrase::ClockSetting),
     known(Page::Appearance, Phrase::Motion, Phrase::MotionHint),
     known(Page::Appearance, Phrase::Opening, Phrase::OpeningHint),
+    #[cfg(windows)]
+    known(Page::Appearance, Phrase::Splash, Phrase::SplashHint),
     known(Page::Appearance, Phrase::Everything, Phrase::EverythingHint),
     plain(Page::Appearance, Phrase::Fonts),
     plain(Page::Notices, Phrase::NoticeWording),
