@@ -1,5 +1,5 @@
 id = "dice"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Dice", ar = "نرد" }
 about = { en = "Roll dice that everyone can see. Others can join in with one press.", ar = "ارمِ النرد أمام الجميع، ويستطيع الآخرون أن يرموا معك بضغطة." }

@@ -1,5 +1,5 @@
 id = "four"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Four in a row", ar = "أربعة في صف" }
 about = { en = "A game for two in any conversation. The first person to answer plays, and everyone else can watch.", ar = "لعبة لشخصين في أي محادثة. أول من يرد يلعب معك، ويشاهد البقية." }

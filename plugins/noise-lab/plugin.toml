@@ -1,5 +1,5 @@
 id = "noise-lab"
-version = "1.0.1"
+version = "1.0.2"
 interface = "0.8"
 name = { en = "Noise lab", ar = "مختبر الضجيج" }
 about = { en = "Two more ways to remove noise from your voice: the original RNNoise, and a gentle one with adjustable strength.", ar = "طريقتان إضافيتان لإزالة الضجيج من صوتك: RNNoise الأصلية، وأخرى لطيفة تضبط قوتها بنفسك." }

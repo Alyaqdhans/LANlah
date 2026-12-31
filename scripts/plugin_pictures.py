@@ -94,14 +94,14 @@ def reminder(walk):
 
 
 def shortcuts(walk):
-    walk.press("Text shortcuts")
-    walk.wait(900)
-    walk.scroll(700, 400, -5)
+    # Whatever was just added is unfolded already.
+    walk.scroll(700, 400, -2)
     rest(walk, "words")
 
 
 def voices(walk):
     page(walk, "@PageVoice")
+    walk.scroll(700, 400, -6)
     walk.press("Robot")
     walk.wait(700)
     rest(walk, "effects")
@@ -109,6 +109,7 @@ def voices(walk):
 
 def noise(walk):
     page(walk, "@PageVoice")
+    walk.scroll(700, 400, -6)
     walk.press("RNNoise")
     walk.wait(700)
     rest(walk, "voice")
@@ -116,7 +117,7 @@ def noise(walk):
 
 def looks(name, label):
     def take(walk):
-        page(walk, "@PageLook")
+        page(walk, "@PageAppearance")
         walk.press(label)
         walk.wait(1500)
         group(walk)
