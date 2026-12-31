@@ -23,13 +23,14 @@ use windows_sys::Win32::Graphics::Gdi::{
     MonitorFromRect, SelectObject,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
-    HWND_TOPMOST, IsZoomed, MSG, PM_REMOVE, PeekMessageW, RegisterClassExW, SW_HIDE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, ULW_ALPHA,
-    UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    HWND_TOPMOST, IsZoomed, MSG, PM_REMOVE, PeekMessageW, RegisterClassExW, SW_HIDE, SW_MINIMIZE,
+    SW_SHOWMINIMIZED, SW_SHOWMINNOACTIVE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows_sys::core::BOOL;
 
@@ -449,6 +450,17 @@ pub(crate) fn put_away(handle: RawWindowHandle) {
         // SAFETY: Nothing happens if the window is gone.
         unsafe { ShowWindow(handle.hwnd.get() as HWND, SW_HIDE) };
     }
+}
+
+/// Whether somebody has started this program so that its window is not to be seen at first, for
+/// instance with a shortcut that says "minimised".
+#[must_use]
+pub fn starts_small() -> bool {
+    let mut how = STARTUPINFOW::default();
+    // SAFETY: There is room for the answer.
+    unsafe { GetStartupInfoW(&raw mut how) };
+    let small = [SW_HIDE, SW_SHOWMINIMIZED, SW_MINIMIZE, SW_SHOWMINNOACTIVE];
+    how.dwFlags & STARTF_USESHOWWINDOW != 0 && small.contains(&i32::from(how.wShowWindow))
 }
 
 /// Whether the user likes programs to be dark. Nothing, if they have never said so.

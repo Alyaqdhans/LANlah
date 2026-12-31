@@ -39,7 +39,7 @@ pub use crate::daylight::daylight;
 pub use crate::dock::watch_dock;
 pub use crate::door::{Door, Hatch, Knock, Line, ask_to_quit, come_in, hand_over, knock};
 #[cfg(windows)]
-pub use crate::float::{Area, Float, Screen, Veil, is_dark};
+pub use crate::float::{Area, Float, Screen, Veil, is_dark, starts_small};
 pub use crate::installed::{Installed, bundle, image, installed, tool};
 pub use crate::load::Load;
 pub use crate::notices::{Answer, Button, Herald, Notice, Reply, Urgency};

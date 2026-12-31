@@ -93,6 +93,10 @@ impl Drop for Curtain {
 
 /// Shows the logo, unless it is there already.
 pub(crate) fn begin(look: Look) {
+    // That only says how the first window opens, and the logo of that one has no patience.
+    if look.patience.is_zero() && lanlah_desktop::starts_small() {
+        return;
+    }
     if IS_ON.swap(true, Ordering::AcqRel) {
         return;
     }
