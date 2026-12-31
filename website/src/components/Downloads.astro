@@ -47,7 +47,7 @@ const systems = Object.entries(t.systems) as [System, (typeof t.systems)[System]
                                         ].join(', ')}
                                     >
                                         <Icon name="down" />
-                                        {files.length > 1 && <bdi>{file.processor}</bdi>}
+                                        {files.length > 1 && <bdi>{file.processor}</bdi>}{' '}
                                         <bdi class="size">{file.size}</bdi>
                                     </a>
                                 ))}

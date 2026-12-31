@@ -23,7 +23,7 @@ const AROUND: f32 = 10.0;
 
 /// Things above the messages on the line, beginning with the one closest to the loose end.
 pub(crate) struct Beads<'a, Message> {
-    beads: Vec<Element<'a, Message>>,
+    all: Vec<Element<'a, Message>>,
     socket: Socket,
     line: Color,
     sheet: Color,
@@ -33,7 +33,7 @@ impl<'a, Message> Beads<'a, Message> {
     /// Every element should be [`REACH`] wide and high.
     pub(crate) fn new(ui: &Ui, beads: Vec<Element<'a, Message>>, socket: Socket) -> Self {
         Self {
-            beads,
+            all: beads,
             socket,
             line: ui.wire,
             sheet: ui.colors.sheet,
@@ -79,11 +79,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Beads<'_, Message> {
     }
 
     fn children(&self) -> Vec<Tree> {
-        self.beads.iter().map(Tree::new).collect()
+        self.all.iter().map(Tree::new).collect()
     }
 
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(&self.beads);
+        tree.diff_children(&self.all);
     }
 
     fn size(&self) -> Size<Length> {
@@ -92,7 +92,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Beads<'_, Message> {
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &Limits) -> Node {
         let one = Limits::new(Size::ZERO, Size::new(REACH, REACH));
-        let beads = self.beads.iter_mut().zip(&mut tree.children);
+        let beads = self.all.iter_mut().zip(&mut tree.children);
         let nodes = beads.map(|(bead, tree)| bead.as_widget_mut().layout(tree, renderer, &one));
         Node::with_children(limits.max(), nodes.collect())
     }
@@ -127,7 +127,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Beads<'_, Message> {
         if let Some(places) = self.socket.beads() {
             state.places = places;
         }
-        state.places.truncate(self.beads.len());
+        state.places.truncate(self.all.len());
         let near = cursor.position().and_then(|at| closest(&state.places, at));
         if let Some(now) = picture {
             if let Some(near) = near.filter(|near| *near != state.near) {
@@ -148,7 +148,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Beads<'_, Message> {
             shell.request_redraw();
         }
         let bounds = layout.bounds();
-        let beads = self.beads.iter_mut().zip(&mut tree.children);
+        let beads = self.all.iter_mut().zip(&mut tree.children);
         let beads = beads.zip(layout.children()).zip(&state.places);
         for (index, (((bead, tree), layout), place)) in beads.enumerate() {
             let shift = shift(*place, bounds);
@@ -215,7 +215,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Beads<'_, Message> {
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
         let places = &tree.state.downcast_ref::<State>().places;
         let bounds = layout.bounds();
-        let beads = self.beads.iter_mut().zip(&mut tree.children);
+        let beads = self.all.iter_mut().zip(&mut tree.children);
         let beads = beads.zip(layout.children()).zip(places);
         let all: Vec<_> = beads
             .filter_map(|(((bead, tree), layout), place)| {

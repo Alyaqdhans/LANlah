@@ -332,13 +332,13 @@ struct Place {
 }
 
 impl Place {
-    fn find(target: Rectangle, size: Size, window: Size, side: Side) -> Self {
+    fn find(target: Rectangle, extent: Size, window: Size, side: Side) -> Self {
         let away = GAP + DIP;
         let room = |side| match side {
-            Side::Top => target.y - away - size.height,
-            Side::Bottom => window.height - target.y - target.height - away - size.height,
-            Side::Left => target.x - away - size.width,
-            Side::Right => window.width - target.x - target.width - away - size.width,
+            Side::Top => target.y - away - extent.height,
+            Side::Bottom => window.height - target.y - target.height - away - extent.height,
+            Side::Left => target.x - away - extent.width,
+            Side::Right => window.width - target.x - target.width - away - extent.width,
         };
         let other = side.other();
         let side = if room(side) < MARGIN && room(other) > room(side) {
@@ -351,16 +351,28 @@ impl Place {
         };
         let middle = target.center();
         let (x, y) = match side {
-            Side::Top => (middle.x - size.width / 2.0, target.y - away - size.height),
-            Side::Bottom => (middle.x - size.width / 2.0, target.y + target.height + away),
-            Side::Left => (target.x - away - size.width, middle.y - size.height / 2.0),
-            Side::Right => (target.x + target.width + away, middle.y - size.height / 2.0),
+            Side::Top => (
+                middle.x - extent.width / 2.0,
+                target.y - away - extent.height,
+            ),
+            Side::Bottom => (
+                middle.x - extent.width / 2.0,
+                target.y + target.height + away,
+            ),
+            Side::Left => (
+                target.x - away - extent.width,
+                middle.y - extent.height / 2.0,
+            ),
+            Side::Right => (
+                target.x + target.width + away,
+                middle.y - extent.height / 2.0,
+            ),
         };
         let at = Point::new(
-            within(x, size.width, window.width),
-            within(y, size.height, window.height),
+            within(x, extent.width, window.width),
+            within(y, extent.height, window.height),
         );
-        let body = Rectangle::new(at, size);
+        let body = Rectangle::new(at, extent);
         let (from, length, middle) = if side.is_upright() {
             (body.x, body.width, middle.x)
         } else {
@@ -491,12 +503,12 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Bubble<'_, '_, Mess
             pen.finish(renderer, window);
         });
         // The words follow last, and never stand outside of the bubble.
-        let there = gently((self.share - 0.45) / 0.5);
-        let Some(clip) = clip(&far, &near).filter(|_| there > 0.0) else {
+        let seen = gently((self.share - 0.45) / 0.5);
+        let Some(clip) = clip(&far, &near).filter(|_| seen > 0.0) else {
             return;
         };
         let style = renderer::Style {
-            text_color: paint.ink.scale_alpha(there),
+            text_color: paint.ink.scale_alpha(seen),
         };
         renderer.with_layer(clip, |renderer| {
             let words = self.words.as_widget();
