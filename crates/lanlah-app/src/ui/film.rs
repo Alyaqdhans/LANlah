@@ -295,7 +295,7 @@ impl Reel {
 
 impl Projector {
     /// Gets ready to draw. If a processor does that, it has to be `plain`.
-    fn open(device: &wgpu::Device, format: wgpu::TextureFormat, is_plain: bool) -> Self {
+    pub(crate) fn open(device: &wgpu::Device, format: wgpu::TextureFormat, is_plain: bool) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("film.wgsl"));
         let number = |is_so: bool| if is_so { 1.0 } else { 0.0 };
         let constants = [

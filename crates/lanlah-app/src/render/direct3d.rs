@@ -187,7 +187,10 @@ mod tests {
             picture.iter().step_by(4).any(|red| *red > 0),
             "an empty picture"
         );
-        drop(Projector::new(&stage.device, &stage.queue, stage.format));
+        // Pictures are drawn in a simpler way where there is no graphics card.
+        for is_plain in [false, true] {
+            drop(Projector::open(&stage.device, stage.format, is_plain));
+        }
         drop(Press::new(&stage.device, &stage.queue, stage.format));
         let missing = MISSING.lock().unwrap();
         if begins_anew() {
