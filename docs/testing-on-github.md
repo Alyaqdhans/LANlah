@@ -306,3 +306,4 @@ The file was only on that branch, so it's gone too. Pictures are deleted after t
 
 - [`checks.yml`](../.github/workflows/checks.yml) formats, lints and tests every pull request on all three systems.
 - [`release.yml`](../.github/workflows/release.yml) builds the packages. `gh workflow run release.yml --ref <branch>` does everything except publishing them, and installs and starts each package once. It's a rehearsal for a release.
+- [`try-layer.sh`](../packaging/linux/try-layer.sh) is part of that. The Linux machines can run another computer inside of them, so it starts Fedora CoreOS there, which works like Bazzite and Silverblue. LANlah is installed, replaces itself with a newer version, and has to survive three restarts.
