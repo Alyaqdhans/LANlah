@@ -84,7 +84,7 @@ When people in the same house talk to each other online, their voices usually tr
 
 LANlah takes the short way, from your computer to theirs.
 
-| | LANlah | Cloud chat services | Your own voice server |
+| What matters to you | LANlah | Cloud chat services | Your own voice server |
 |---|---|---|---|
 | **Account** | None | Required | Often a password |
 | **Server** | None | Theirs | Yours, and it has to stay on |
@@ -550,7 +550,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 
 ## Differences between systems
 
-| | Windows | macOS | Linux |
+| Feature | Windows | macOS | Linux |
 |---|---|---|---|
 | **Choosing what to share** | A list with previews | The system's own dialog | The desktop's dialog on Wayland, a list on X11 |
 | **Capturing** | Desktop Duplication, Windows Graphics Capture | ScreenCaptureKit | PipeWire on Wayland, shared memory on X11 |

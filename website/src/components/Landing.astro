@@ -6,6 +6,7 @@ import Downloads from './Downloads.astro';
 import Ending from './Ending.astro';
 import Icon from './Icon.astro';
 import Logo from './Logo.astro';
+import Mark from './Mark.astro';
 import Scene from './Scene.astro';
 import Sheet from './Sheet.astro';
 import Shelf from './Shelf.astro';
@@ -24,6 +25,19 @@ interface Props {
 const { language } = Astro.props;
 const t = texts[language];
 const order = Object.keys(t.parts) as Part[];
+/** The same icons as in LANlah, with the same colours where a colour means something. */
+const MARKS: Record<Part, { icon: string; tone?: 'share' | 'media' | 'good' }> = {
+    talk: { icon: 'mic' },
+    show: { icon: 'screen-share', tone: 'share' },
+    write: { icon: 'message-square' },
+    send: { icon: 'file', tone: 'media' },
+    decide: { icon: 'link-2' },
+    change: { icon: 'puzzle' },
+    numbers: { icon: 'gauge' },
+    between: { icon: 'lock', tone: 'good' },
+    get: { icon: 'download' },
+    questions: { icon: 'circle-question-mark' },
+};
 
 /** A part of the documentation, for what is said there already. */
 async function borrow(id: string) {
@@ -61,7 +75,8 @@ const setup = release?.files.find((file) => file.kind === 'setup');
             </li>
             {order.map((part) => (
                 <li style={length(t.parts[part].name)}>
-                    <a href={`#${part}`}>
+                    <a href={`#${part}`} data-tone={MARKS[part].tone}>
+                        <Mark name={MARKS[part].icon} />
                         <span class="name">{t.parts[part].name}</span>
                         <span class="hint">{t.parts[part].hint}</span>
                     </a>
@@ -286,6 +301,7 @@ const setup = release?.files.find((file) => file.kind === 'setup');
             data-windows={setup?.link}
             data-macos={release?.files.find((file) => file.kind === 'dmg')?.link}
             data-linux="#get"
+            data-send={t.download.send}
             data-names={JSON.stringify(t.download.button)}
             data-sizes={JSON.stringify(
                 Object.fromEntries(

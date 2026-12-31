@@ -18,7 +18,9 @@ const say = words[language];
     <a href={address(language, 'guide/the-line/')}>{say.guide}</a>
     <a href={address(language, 'plugins/')}>{say.plugins}</a>
     <a href={address(language, 'inside/how-it-works/')}>{say.inside}</a>
-    <a href={GITHUB}>GitHub</a>
+    <a class="source" href={GITHUB}>
+        GitHub
+    </a>
     <a href={address(other, path)} hreflang={other} lang={other} dir={languages[other].dir}>
         {languages[other].name}
     </a>

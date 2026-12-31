@@ -7,7 +7,45 @@
 }
 
 .parts a {
-    padding-block: 0.4rem;
+    --pad: 0.4rem;
+    --mark: 1.15rem;
+    --before: 1.9rem;
+    /* As large as it fits on one line. */
+    --large: clamp(1.0625rem, (100cqi - var(--before)) / (var(--letters) * var(--wide)), 1.75rem);
+    padding-block: var(--pad);
+}
+
+.parts a:not(.brand) {
+    position: relative;
+    padding-inline-start: var(--before);
+}
+
+/* It stands in the middle of the name, whatever size that has. */
+.parts .mark {
+    position: absolute;
+    inset-block-start: calc(var(--pad) + (1.0625rem * 1.25 - var(--mark)) / 2);
+    inset-inline-start: 0;
+    width: var(--mark);
+    height: var(--mark);
+    color: var(--muted);
+    transition: inset-block-start 200ms var(--settle);
+}
+
+.parts [aria-current] .mark {
+    inset-block-start: calc(var(--pad) + (var(--large) * 1.25 - var(--mark)) / 2);
+    color: var(--ink);
+}
+
+.parts [data-tone='share'] .mark {
+    color: var(--share);
+}
+
+.parts [data-tone='media'] .mark {
+    color: var(--media);
+}
+
+.parts [data-tone='good'] .mark {
+    color: var(--good);
 }
 
 .parts li {
@@ -15,8 +53,6 @@
 }
 
 .parts .name {
-    /* As large as it fits on one line. */
-    --large: clamp(1.0625rem, 100cqi / (var(--letters) * var(--wide)), 1.75rem);
     display: block;
     font: 500 1.0625rem/1.25 var(--display);
     /* The larger it is, the more it matters right now. */
@@ -63,7 +99,7 @@
     }
 
     .parts a:not(.brand) {
-        padding-block: 0.32rem;
+        --pad: 0.32rem;
     }
 }
 
@@ -381,19 +417,82 @@ summary:hover {
 }
 
 .system li {
-    padding-block: 0.5rem;
+    padding-block: 0.6rem;
     line-height: 1.4;
 }
 
-.system li span {
+.system li p {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.1rem 1.1rem;
-    color: var(--muted);
-    font-size: 0.875rem;
+    align-items: baseline;
+    gap: 0 0.7rem;
+    margin: 0 0 0.4rem;
 }
 
-.system li span a {
+.system li em {
+    color: var(--good);
+    font-size: 0.875rem;
+    font-style: normal;
+    font-weight: 500;
+}
+
+.system li div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+/* One sees that it can be pressed, and there is enough of it for a finger. */
+.system li a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.3rem 0.9rem 0.3rem 0.7rem;
+    border: 1px solid var(--faint);
+    color: var(--ink);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 100ms;
+}
+
+[dir='rtl'] .system li a {
+    padding-inline: 0.7rem 0.9rem;
+}
+
+.system li a:hover {
+    background: var(--hover);
+}
+
+.system li a:active {
+    background: var(--pressed);
+}
+
+.system li a .icon {
+    width: 1.1rem;
+    height: 1.1rem;
+}
+
+.system li .size {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+/* What most people need, on the computer they are using. */
+.system.is-yours .is-first a {
+    border: 2px solid var(--line);
+}
+
+.versions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.8rem;
+    margin-block-start: 2rem;
+}
+
+.versions a {
+    padding-block: 0.3rem;
     color: var(--ink);
 }
 
@@ -513,6 +612,11 @@ footer {
 .hope[data-goes] p:first-child {
     visibility: hidden;
     translate: 0 -100%;
+}
+
+/* On a phone, the page goes away from here instead. */
+[data-get][data-sends] .icon {
+    rotate: 180deg;
 }
 
 /* The arrow falls through the line, and the next one comes. */

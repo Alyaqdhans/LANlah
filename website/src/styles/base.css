@@ -18,6 +18,10 @@
     --wide: 0.56;
     --line: light-dark(#9f4417, #e98b55);
     --on-line: var(--sheet);
+    /* Colours that mean something, as in LANlah: sharing, files and pictures, all is well. */
+    --share: light-dark(#6a3cc0, #b99cf6);
+    --media: light-dark(#1d5a9c, #7db6f0);
+    --good: light-dark(#146b47, #6fd3a0);
     --hover: color-mix(in srgb, var(--ink) 6%, transparent);
     --pressed: color-mix(in srgb, var(--ink) 11.5%, transparent);
     --selection: color-mix(in srgb, var(--line) 28%, transparent);
