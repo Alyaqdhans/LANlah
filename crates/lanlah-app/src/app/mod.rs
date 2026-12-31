@@ -60,6 +60,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::options::Options;
 use crate::releases::Version;
 use crate::render::{self, Gpu};
+use crate::splash;
 use crate::ui::field::Draft;
 use crate::ui::floating::Place;
 use crate::ui::fonts::Lettering;
@@ -70,6 +71,7 @@ use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
 use crate::ui::{Ui, emoji, fonts, meant, orders};
 use chat::{Chat, Purpose};
+pub(crate) use desktop::greet;
 use dialog::{Dialog, Question};
 use looks::Worn;
 use preferences::{Change, Form, Page};
@@ -568,8 +570,16 @@ fn first_window(
     if is_hidden {
         (window::Id::unique(), Task::none())
     } else {
-        desktop::open_window(paths, settings)
+        let (id, opened) = desktop::open_window(paths, settings);
+        // Until then, some desktops show with the pointer that something is on its way.
+        let there = desktop::show_token(id, lanlah_desktop::token());
+        (id, opened.chain(there))
     }
+}
+
+/// A conversation with its identity.
+fn keyed(info: Conversation) -> (ConversationId, Chat) {
+    (info.id, Chat::new(info))
 }
 
 /// The adapter that draws the window also encodes what the user shows.
@@ -620,11 +630,11 @@ impl App {
         let arrivals = Task::run(batches, |(events, altered)| {
             Message::Engine(events, altered)
         });
-        let chats = ready.conversations.into_iter().map(Chat::new);
         let news = news::State::new(desktop::told_version(&paths), desktop::is_updated(&paths));
         motion::allow(settings.appearance.motion);
-        // The answer to what the system prefers arrives a moment later.
-        let fade = Fade::at(&colors(&settings, &worn, None));
+        // Where nobody can say that at once, the answer arrives a moment later.
+        let system_is_dark = desktop::is_dark();
+        let fade = Fade::at(&colors(&settings, &worn, system_is_dark));
         let mut app = Self {
             ui: style(&settings, &worn, &fade, &ready.clock),
             drawn_with: settings.graphics.clone(),
@@ -636,7 +646,7 @@ impl App {
             port: ready.port,
             availability: Availability::Online,
             people: ready.people.into_iter().map(|one| (one.id, one)).collect(),
-            chats: chats.map(|chat| (chat.info.id, chat)).collect(),
+            chats: ready.conversations.into_iter().map(keyed).collect(),
             networks: Vec::new(),
             adapters: None,
             voice: voice::State::new(ears),
@@ -670,7 +680,7 @@ impl App {
             full_size: SIZE,
             full_density: 1.0,
             is_focused: !is_hidden,
-            system_is_dark: None,
+            system_is_dark,
             worn,
             market: market::State::default(),
             fade,
@@ -1515,6 +1525,9 @@ impl App {
 
     /// Says goodbye and closes the window.
     fn quit(&mut self) -> Task<Message> {
+        // The user sees that first. Everything else may take a moment.
+        splash::end();
+        render::put_away();
         self.settle();
         self.delete_now();
         // It has to end before the connection of the window does.
@@ -1530,6 +1543,8 @@ impl App {
     /// Quits because somebody else is waiting for the data. Nothing is written any more, and the
     /// lock is only given up at the very end.
     fn make_way(&mut self) -> Task<Message> {
+        splash::end();
+        render::put_away();
         self.desktop.watch = None;
         self.close_house();
         if let Some(engine) = self.engine.take() {

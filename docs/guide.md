@@ -510,7 +510,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **You.** Your name, a line about yourself, and your ID, which lets others be sure that it's you. This is also where you [move to another computer](#moving-to-another-computer).
 
-**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that.
+**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that. On Windows, you can also choose whether you see the logo until the window is ready.
 
 **Chat.** What Enter does, whether others see that you've read something or are typing, and whether the formatting buttons are shown.
 

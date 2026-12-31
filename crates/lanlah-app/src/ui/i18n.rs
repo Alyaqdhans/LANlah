@@ -1148,6 +1148,9 @@ phrases! {
     Opening: "Opening animation", "حركة الافتتاح";
     OpeningHint: "When LANlah starts, one line draws the window",
         "حين يبدأ LANlah يرسم خط واحد النافذة كلها";
+    Splash: "Logo while opening", "الشعار أثناء الفتح";
+    SplashHint: "You see at once that LANlah is starting, even if the graphics card takes a moment",
+        "ترى فورًا أن LANlah يبدأ، حتى إن احتاجت بطاقة الرسومات إلى لحظة";
     Language: "Language", "اللغة";
     LanguageSystem: "System", "النظام";
     Size: "Size", "الحجم";

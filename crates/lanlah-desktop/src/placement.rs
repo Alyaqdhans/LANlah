@@ -38,6 +38,24 @@ impl Placement {
     }
 }
 
+/// Takes a window off the screen before it is closed. What belongs to it can take a while to
+/// clean up, and nobody has to watch that. Has to be called on its thread.
+///
+/// On Linux, only the desktop can do that, so there it is gone when it is closed.
+pub fn put_away(window: &(impl HasWindowHandle + ?Sized)) {
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    #[cfg(windows)]
+    crate::float::put_away(handle.as_raw());
+    #[cfg(target_os = "macos")]
+    if let Some(window) = system::window(handle.as_raw()) {
+        window.orderOut(None);
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = handle;
+}
+
 #[cfg(windows)]
 mod system {
     use raw_window_handle::RawWindowHandle;

@@ -181,10 +181,7 @@ impl Door {
 ///
 /// Fails when nobody opens, for instance because it is just about to quit.
 pub fn knock(folder: &Path) -> io::Result<()> {
-    // Desktops give this to whatever the user starts.
-    let token =
-        std::env::var("XDG_ACTIVATION_TOKEN").or_else(|_| std::env::var("DESKTOP_STARTUP_ID"));
-    say(folder, token.unwrap_or_default())
+    say(folder, crate::activation::token().unwrap_or_default())
 }
 
 /// Asks the client that keeps everything in this folder to open a file, by its whole path, or a

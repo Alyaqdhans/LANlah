@@ -6,8 +6,9 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_ROUTINE_FLAGS, REG_SZ,
-    RRF_RT_REG_BINARY, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW,
-    RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+    RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RegCloseKey,
+    RegDeleteKeyValueW, RegDeleteTreeW, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+    RegSetKeyValueW,
 };
 
 /// The longest text that is read, in units of UTF-16. Commands are not longer than this.
@@ -106,6 +107,26 @@ pub(crate) fn first_byte(key: &str, name: &str) -> Option<u8> {
     };
     check(code).ok()?;
     (size > 0).then_some(bytes[0])
+}
+
+/// A number below a key, or `None` if there is none.
+pub(crate) fn number(key: &str, name: &str) -> Option<u32> {
+    let mut number = 0_u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: There is room for as many bytes as it says.
+    let code = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(key).as_ptr(),
+            wide(name).as_ptr(),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&raw mut number).cast(),
+            &raw mut size,
+        )
+    };
+    check(code).ok()?;
+    Some(number)
 }
 
 /// The names of all keys right below a key.
@@ -213,7 +234,9 @@ pub(crate) fn remove_all(key: &str) -> io::Result<()> {
 /// Only for tests, which write what usually others do.
 #[cfg(test)]
 pub(crate) mod tests {
-    use windows_sys::Win32::System::Registry::{REG_BINARY, REG_MULTI_SZ, REG_VALUE_TYPE};
+    use windows_sys::Win32::System::Registry::{
+        REG_BINARY, REG_DWORD, REG_MULTI_SZ, REG_VALUE_TYPE,
+    };
 
     use super::*;
 
@@ -250,6 +273,10 @@ pub(crate) mod tests {
         set_text(&key, Some("a"), "سلام").unwrap();
         set_text(&key, None, "own").unwrap();
         set_bytes(&key, "b", &[3, 0]);
+        set(&key, "n", REG_DWORD, &7_u32.to_le_bytes());
+        assert_eq!(number(&key, "n"), Some(7));
+        assert_eq!(number(&key, "a"), None, "it is a text");
+        remove(&key, "n").unwrap();
         assert_eq!(text(&key, "a").as_deref(), Some("سلام"));
         assert_eq!(text(&key, "").as_deref(), Some("own"));
         assert_eq!(first_byte(&key, "b"), Some(3));

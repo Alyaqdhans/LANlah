@@ -553,6 +553,22 @@ fn appearance(app: &App) -> Sections<'_> {
         setting(app, Phrase::Size, Some(Phrase::SizeHint), stepper(app)),
         setting(app, Phrase::Density, None, segmented(ui, densities)),
         setting(app, Phrase::ClockSetting, None, segmented(ui, clocks)),
+    ]);
+    sections.extend(movement(app));
+    sections.extend([toggle(
+        ui,
+        Phrase::Everything,
+        Some(Phrase::EverythingHint),
+        look.details,
+        Change::Everything,
+    )]);
+    sections
+}
+
+/// What moves, and when.
+fn movement(app: &App) -> Sections<'_> {
+    let (ui, look) = (&app.ui, &app.settings.appearance);
+    vec![
         toggle(
             ui,
             Phrase::Motion,
@@ -567,15 +583,15 @@ fn appearance(app: &App) -> Sections<'_> {
             look.opening,
             Change::Opening,
         ),
+        #[cfg(windows)]
         toggle(
             ui,
-            Phrase::Everything,
-            Some(Phrase::EverythingHint),
-            look.details,
-            Change::Everything,
+            Phrase::Splash,
+            Some(Phrase::SplashHint),
+            look.splash,
+            Change::Splash,
         ),
-    ]);
-    sections
+    ]
 }
 
 /// What a colour of the line is called.

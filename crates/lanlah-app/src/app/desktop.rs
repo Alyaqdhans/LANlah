@@ -3,10 +3,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use iced::futures::stream;
 use iced::window::{self, Mode};
-use iced::{Size, Task};
+use iced::{Point, Rectangle, Size, Task};
 use lanlah_desktop::{
     Autostart, Carrying, Curfew, Face, Item, Picture, Placement, Shade, Token, Touch, Tray, Watch,
 };
@@ -18,12 +19,19 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use super::files::Action;
+use super::looks::Worn;
 use super::preferences::{self, Page};
 use super::{App, Message, SIZE, Tone, plugins, scale, voice};
 use crate::releases::Version;
+use crate::render;
+use crate::splash;
 use crate::ui::i18n::{Counted, Phrase};
 use crate::ui::opening;
 use crate::ui::sign::{self, Mood, Paint};
+
+/// How long a window that comes back has to be there before the logo appears instead. Many
+/// graphics cards do not need that long.
+const SHORTLY: Duration = Duration::from_millis(200);
 
 /// What can be chosen in the menu of the icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,15 +300,55 @@ pub(super) fn is_updated(paths: &Paths) -> bool {
     was_here && known.version < version
 }
 
+/// Shows the logo until there is a window, if the user likes that. The window has to be there
+/// without it for so long.
+pub(crate) fn greet(paths: &Paths, settings: &Settings, worn: &Worn, patience: Duration) {
+    let look = &settings.appearance;
+    if !look.splash || cfg!(test) {
+        return;
+    }
+    let colors = super::colors(settings, worn, is_dark());
+    let memory = Memory::read(&memory(paths));
+    let place = memory.placement().map(|place| Rectangle {
+        x: place.x as f32,
+        y: place.y as f32,
+        width: place.width as f32,
+        height: place.height as f32,
+    });
+    // The windows of tests are where nobody sees them, and so is this.
+    let away = Rectangle::new(Point::new(-5000.0, 0.0), SIZE);
+    splash::begin(splash::Look {
+        sheet: colors.sheet,
+        ink: colors.ink,
+        line: colors.line,
+        faint: colors.faint,
+        rtl: worn.lang(look).is_rtl(),
+        moves: look.motion,
+        scale: scale(settings),
+        place: place.or(cfg!(feature = "remote").then_some(away)),
+        is_maximized: memory.is_maximized,
+        patience,
+    });
+}
+
+/// Whether the system wants everything to be dark, as far as anybody can say that at once.
+pub(super) fn is_dark() -> Option<bool> {
+    #[cfg(windows)]
+    return lanlah_desktop::is_dark();
+    #[cfg(not(windows))]
+    None
+}
+
 /// Opens the main window where it was.
 pub(super) fn open_window(paths: &Paths, settings: &Settings) -> (window::Id, Task<Message>) {
+    render::expect_main();
     let memory = Memory::read(&memory(paths));
     let (id, opened) = window::open(memory.window(scale(settings)));
     (id, opened.then(move |id| memory.restore(id)))
 }
 
 /// Some desktops want to know why a window should come to the front.
-fn show_token<T: Send + 'static>(id: window::Id, token: Token) -> Task<T> {
+pub(super) fn show_token<T: Send + 'static>(id: window::Id, token: Token) -> Task<T> {
     token.map_or_else(Task::none, |token| {
         window::run(id, move |window| lanlah_desktop::activate(window, &token)).discard()
     })
@@ -627,6 +675,9 @@ impl App {
 
     /// Closes the window, and everything else goes on.
     pub(super) fn hide(&mut self) -> Task<Message> {
+        // The user sees that first. Everything else may take a moment.
+        splash::end();
+        render::put_away();
         let closed = self.remember_window().chain(window::close(self.window));
         self.end_trial();
         self.desktop.has_window = false;
@@ -696,6 +747,7 @@ impl App {
                 .chain(window::gain_focus(self.window))
                 .chain(show_token(self.window, token));
         }
+        greet(&self.paths, &self.settings, &self.worn, SHORTLY);
         let (id, opened) = open_window(&self.paths, &self.settings);
         let opened = opened.chain(show_token(id, token));
         self.window = id;

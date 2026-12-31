@@ -13,3 +13,4 @@ Keywords=chat;voice;call;screen;lan;vpn;friends;
 Keywords[ar]=دردشة;صوت;اتصال;شاشة;شبكة;أصدقاء;
 MimeType=application/vnd.lanlah.plugin+gzip;x-scheme-handler/lanlah;
 StartupWMClass=lanlah
+StartupNotify=true

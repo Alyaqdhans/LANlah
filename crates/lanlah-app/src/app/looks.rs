@@ -113,19 +113,28 @@ fn wardrobe(found: &Found, name: &str) -> Option<Wardrobe> {
     Some(all.collect())
 }
 
+/// What is in a plugin, before the house of the plugins is open.
+fn look_up(paths: &Paths, plugin: &PluginId) -> Option<Found> {
+    let (manifest, hash, files) = peek(paths, plugin)?;
+    Some(Found {
+        manifest,
+        hash,
+        files,
+    })
+}
+
 impl Worn {
+    /// Only the colours and the language, for whoever cannot wait for anything else.
+    pub(crate) fn at_first(paths: &Paths, settings: &Settings) -> Self {
+        let mut worn = Self::default();
+        worn.renew(settings, &|plugin| look_up(paths, plugin));
+        worn
+    }
+
     /// Puts on what has to be right from the first picture on. The house is not open yet.
     pub(crate) fn at_start(paths: &Paths, settings: &Settings) -> Self {
-        let mut worn = Self::default();
-        let find = |plugin: &PluginId| {
-            let (manifest, hash, files) = peek(paths, plugin)?;
-            Some(Found {
-                manifest,
-                hash,
-                files,
-            })
-        };
-        worn.renew(settings, &find);
+        let mut worn = Self::at_first(paths, settings);
+        let find = |plugin: &PluginId| look_up(paths, plugin);
         let made = settings.appearance.fonts.as_ref();
         if worn.fonts.follow(made, &find, wardrobe)
             && let Some(wardrobe) = &worn.fonts.what

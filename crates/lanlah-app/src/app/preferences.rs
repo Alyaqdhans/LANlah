@@ -158,6 +158,8 @@ pub(crate) enum Change {
     Clock(Clock),
     Motion(bool),
     Opening(bool),
+    #[cfg(windows)]
+    Splash(bool),
     EnterSends(bool),
     ReadReceipts(bool),
     TypingNotices(bool),
@@ -282,6 +284,8 @@ impl Change {
             Self::Clock(clock) => settings.appearance.clock = clock,
             Self::Motion(on) => settings.appearance.motion = on,
             Self::Opening(on) => settings.appearance.opening = on,
+            #[cfg(windows)]
+            Self::Splash(on) => settings.appearance.splash = on,
             Self::EnterSends(on) => settings.chat.enter_sends = on,
             Self::ReadReceipts(on) => settings.chat.read_receipts = on,
             Self::TypingNotices(on) => settings.chat.typing_notices = on,

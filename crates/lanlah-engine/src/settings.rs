@@ -211,6 +211,10 @@ pub enum Density {
 }
 
 /// How the window looks.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they do not depend on each other"
+)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Appearance {
@@ -238,6 +242,8 @@ pub struct Appearance {
     pub motion: bool,
     /// Let one line draw the window when LANlah starts. That needs `motion` as well.
     pub opening: bool,
+    /// Show the logo until the window is there. Only Windows needs that.
+    pub splash: bool,
     /// Show everything that is technical from the start, and not only when somebody asks.
     pub details: bool,
 }
@@ -262,6 +268,7 @@ impl Default for Appearance {
             clock: Clock::default(),
             motion: true,
             opening: true,
+            splash: true,
             details: false,
         }
     }
