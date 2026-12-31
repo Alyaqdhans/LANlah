@@ -39,19 +39,21 @@ mod welcome;
 
 pub(crate) use post::describe;
 
-use iced::widget::{Column, Space, Stack, container, keyed, opaque};
+use iced::widget::{Column, Space, Stack, container, keyed, mouse_area, opaque};
 use iced::{Color, Fill, window};
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
-use crate::app::chat::Chat;
-use crate::app::{App, FieldName, Menu, Message, Toast, Tone};
+use crate::app::chat::{Chat, Post, gist};
+use crate::app::{App, FieldName, Menu, Message, Talk, Toast, Tone};
+use crate::ui::beads::{Beads, REACH};
+use crate::ui::controls::{Side, explained};
 use crate::ui::easel::Easel;
 use crate::ui::field::Field;
 use crate::ui::floating::Place;
 use crate::ui::ghosts::Ghosts;
-use crate::ui::i18n::{self, Phrase};
+use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
@@ -59,7 +61,7 @@ use crate::ui::list;
 use crate::ui::note::Note;
 use crate::ui::opening::{Emerge, Thread, Way};
 use crate::ui::steer::Steer;
-use crate::ui::switchboard::{Connection, Contact, EDGE, FOOT, LIST, Socket, Switchboard};
+use crate::ui::switchboard::{Connection, Contact, EDGE, FOOT, LIST, Socket, Switchboard, WAITING};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::WIDTH;
@@ -159,8 +161,17 @@ fn is_tight(app: &App) -> bool {
 }
 
 fn main(app: &App) -> Element<'_, Message> {
-    let ui = &app.ui;
     let socket = Socket::default();
+    let sides = sides(app, socket.clone());
+    let waiting = app.current().map(|chat| waiting(app, chat));
+    let beads = beads(app, &waiting.unwrap_or_default());
+    // It is always there, so that nothing below starts anew when the first one comes.
+    Stack::with_children([sides, Beads::new(&app.ui, beads, socket).into()]).into()
+}
+
+/// The list, and what was picked there.
+fn sides(app: &App, socket: Socket) -> Element<'_, Message> {
+    let ui = &app.ui;
     if is_narrow(app) {
         let Some(chat) = app.current() else {
             let line = Thread::passing(ui.colors.line, ui.rtl());
@@ -186,33 +197,64 @@ fn main(app: &App) -> Element<'_, Message> {
 
 /// Whether anybody hears what the user writes.
 fn connection(app: &App, chat: &Chat) -> Connection {
-    let others = chat.info.members.iter().filter(|peer| **peer != app.me);
-    let is_somebody_there = others
-        .clone()
-        .any(|peer| app.availability_of(*peer).is_some());
+    let mut others = chat.info.members.iter().filter(|peer| **peer != app.me);
+    let is_somebody_there = others.any(|peer| app.availability_of(*peer).is_some());
     // Whoever hands something over does not have to say that they are there.
     let arrived = chat.catching_up.as_ref();
     let arrived = arrived.map(|progress| progress.done as f32 / progress.total.max(1) as f32);
     let is_cut = arrived.is_none() && (!is_somebody_there || !chat.info.joined);
+    Connection {
+        key: list::key(chat.info.id.as_bytes()),
+        arrived,
+        is_cut,
+        waiting: if is_cut { waiting(app, chat).len() } else { 0 },
+        sent: app.sent,
+    }
+}
+
+/// What the user has written since anybody else was there, beginning with the oldest.
+fn waiting<'a>(app: &App, chat: &'a Chat) -> Vec<&'a Post> {
+    let others = chat.info.members.iter().filter(|peer| **peer != app.me);
     let last_heard = others
         .filter_map(|peer| app.people.get(peer))
         .map(|person| person.last_seen)
         .max()
         .unwrap_or_default();
-    let unheard = |post: &&crate::app::chat::Post| {
+    let unheard = |post: &&Post| {
         post.entry.author == app.me && post.text().is_some() && post.entry.time > last_heard
     };
-    Connection {
-        key: list::key(chat.info.id.as_bytes()),
-        arrived,
-        is_cut,
-        waiting: if is_cut {
-            chat.posts.iter().rev().take(20).filter(unheard).count()
+    let mut waiting: Vec<_> = chat.posts.iter().rev().take(20).filter(unheard).collect();
+    waiting.reverse();
+    waiting
+}
+
+/// Says what waits on the line, and leads to it in the conversation.
+fn beads<'a>(app: &'a App, waiting: &[&'a Post]) -> Vec<Element<'a, Message>> {
+    let ui = &app.ui;
+    // It stands on the side of the page, where there is always room.
+    let side = if ui.rtl() { Side::Left } else { Side::Right };
+    let bead = |(index, post): (usize, &&'a Post)| {
+        // The last one stands for all that have no place anymore.
+        let rest = waiting.len() - index;
+        let text = if index + 1 == WAITING && rest > 1 {
+            Counted::Messages.say(ui.lang, rest)
         } else {
-            0
-        },
-        sent: app.sent,
-    }
+            let files = post.attachments().iter().map(|file| file.name.clone());
+            let files: Vec<_> = files.collect();
+            gist(ui.lang, post.text().unwrap_or_default(), &files)
+        };
+        let small = |text: String| Line::new(text).size(size::SMALL).soft();
+        let words = Column::with_children([
+            Line::new(text).size(size::SMALL).font(MEDIUM).into(),
+            small(post::whole_time(ui, &post.at)).into(),
+            small(ui.say(Phrase::WillBeDelivered).to_owned()).into(),
+        ]);
+        let words = words.spacing(1.0).align_x(ui.start());
+        let area = mouse_area(Space::new().width(REACH).height(REACH))
+            .on_press(Message::Talk(Talk::GoTo(post.entry.id, post.entry.place)));
+        explained(ui, area, container(words).max_width(300.0), side)
+    };
+    waiting.iter().take(WAITING).enumerate().map(bead).collect()
 }
 
 /// What has just happened stands below the line for a while, where nothing else is. Whatever is
@@ -384,11 +426,12 @@ impl Deed {
             .into()
     }
 
-    const fn colors(&self, ui: &Ui) -> (Color, Color) {
+    fn colors(&self, ui: &Ui) -> (Color, Color) {
         if self.is_bad {
             (ui.colors.bad, ui.colors.bad)
         } else {
-            (ui.colors.muted, ui.colors.ink)
+            let mark = ui.colors.meaning(self.icon);
+            (mark.unwrap_or(ui.colors.muted), ui.colors.ink)
         }
     }
 }

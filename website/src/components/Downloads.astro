@@ -1,5 +1,6 @@
 ---
 /** Every file of the newest release, by system. */
+import Icon from './Icon.astro';
 import { release, type System } from '../landing/release';
 import { texts } from '../landing/texts';
 import { address, GITHUB, type Language } from '../words';
@@ -29,20 +30,28 @@ const systems = Object.entries(t.systems) as [System, (typeof t.systems)[System]
                 <h3>{name}</h3>
                 <p class="needs">{needs}</p>
                 <ul>
-                    {kinds(system).map(({ kind, files }) => (
-                        <li>
-                            {files.length > 1 ? t.files[kind] : <a href={files[0]?.link}>{t.files[kind]}</a>}
-                            <span>
-                                {files.map((file) =>
-                                    files.length > 1 ? (
-                                        <bdi>
-                                            <a href={file.link}>{file.processor}</a> {file.size}
-                                        </bdi>
-                                    ) : (
-                                        <bdi>{file.size}</bdi>
-                                    ),
-                                )}
-                            </span>
+                    {kinds(system).map(({ kind, files }, index, all) => (
+                        <li class:list={{ 'is-first': index === 0 }}>
+                            <p>
+                                {t.files[kind]}
+                                {index === 0 && all.length > 1 && <em>{t.recommended}</em>}
+                            </p>
+                            <div>
+                                {files.map((file) => (
+                                    <a
+                                        href={file.link}
+                                        aria-label={[
+                                            name,
+                                            t.files[kind],
+                                            `${files.length > 1 ? `${file.processor} ` : ''}${file.size}`,
+                                        ].join(', ')}
+                                    >
+                                        <Icon name="down" />
+                                        {files.length > 1 && <bdi>{file.processor}</bdi>}{' '}
+                                        <bdi class="size">{file.size}</bdi>
+                                    </a>
+                                ))}
+                            </div>
                         </li>
                     ))}
                 </ul>
@@ -52,6 +61,14 @@ const systems = Object.entries(t.systems) as [System, (typeof t.systems)[System]
 ) : (
     <p>
         <a href={`${GITHUB}/releases/latest`}>{t.offline}</a>
+    </p>
+)}
+{release && (
+    <p class="versions">
+        <a href={address(language, 'guide/whats-new/')}>
+            {t.news} (<bdi>{release.version}</bdi>)
+        </a>
+        <a href={`${GITHUB}/releases`}>{t.all}</a>
     </p>
 )}
 <p class="note">
@@ -73,9 +90,6 @@ const systems = Object.entries(t.systems) as [System, (typeof t.systems)[System]
                     </div>
                 ))}
             </dl>
-            <p class="note">
-                <a href={`${GITHUB}/releases`}>{t.all}</a>
-            </p>
         </div>
     </details>
 )}

@@ -9,6 +9,7 @@ pub(crate) mod chat;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
+pub(crate) mod finding;
 pub(crate) mod inside;
 pub(crate) mod keeping;
 pub(crate) mod keys;
@@ -64,7 +65,7 @@ use crate::ui::floating::Place;
 use crate::ui::fonts::Lettering;
 use crate::ui::format::Format;
 use crate::ui::i18n::{self, Phrase};
-use crate::ui::list::Sight;
+use crate::ui::list::{Sight, key_of};
 use crate::ui::motion;
 use crate::ui::theme::{Colors, Fade};
 use crate::ui::{Ui, emoji, fonts, meant, orders};
@@ -79,6 +80,8 @@ const TELL_TYPING: Duration = Duration::from_secs(3);
 const JUST_AFTER: Duration = Duration::from_millis(120);
 /// How long a toast stays.
 const TOAST: Duration = Duration::from_secs(4);
+/// How long nobody has to write anything in the settings before it is saved.
+const SETTLES: Duration = Duration::from_millis(900);
 /// Toasts on screen at once.
 const TOASTS: usize = 4;
 /// Longest search that is accepted, in characters.
@@ -103,6 +106,8 @@ pub(crate) enum FieldName {
     Emoji,
     /// Above the list of plugins.
     Market,
+    /// Above the pages of the settings.
+    Settings,
     Name,
     About,
     Address,
@@ -123,6 +128,7 @@ impl FieldName {
             Self::Inside => "inside",
             Self::Emoji => "emoji",
             Self::Market => "market",
+            Self::Settings => "settings",
             Self::Name => "name",
             Self::About => "about",
             Self::Address => "address",
@@ -368,6 +374,14 @@ pub(crate) enum Message {
     DismissToast(u64),
     /// Goes to what a toast is about.
     FollowToast(u64),
+    /// Deletes a message, unless the user changes their mind within a moment.
+    Delete(ConversationId, OpId),
+    /// They have not.
+    DeleteNow(OpId),
+    /// They have.
+    Undelete(OpId),
+    /// Shows all members of a group, or only the first ones again.
+    AllMembers,
     Restart,
     TakePicture(window::Id, PathBuf),
     Picture(PathBuf, Screenshot),
@@ -465,6 +479,10 @@ pub(crate) struct App {
 
     pub(crate) open: Option<ConversationId>,
     pub(crate) shows_details: bool,
+    /// Whether all members are shown there, and not only the first ones.
+    pub(crate) all_members: bool,
+    /// Messages that are about to be deleted, and where they are.
+    pub(crate) removing: HashMap<OpId, ConversationId>,
     /// Messages the user has sent since the start.
     pub(crate) sent: u64,
     pub(crate) search: Draft,
@@ -541,6 +559,28 @@ const fn about_the_clock() -> Message {
     Message::Preferences(preferences::Action::Open(Page::Network))
 }
 
+/// The window that is there from the start, unless nobody wants to see it yet.
+fn first_window(
+    is_hidden: bool,
+    paths: &Paths,
+    settings: &Settings,
+) -> (window::Id, Task<Message>) {
+    if is_hidden {
+        (window::Id::unique(), Task::none())
+    } else {
+        desktop::open_window(paths, settings)
+    }
+}
+
+/// The adapter that draws the window also encodes what the user shows.
+fn choose_card(settings: &Settings) {
+    let adapter = settings.graphics.adapter.as_ref();
+    lanlah_engine::encode_on(adapter.map(|adapter| lanlah_engine::Card {
+        vendor: adapter.vendor,
+        device: adapter.device,
+    }));
+}
+
 impl App {
     /// The application as it is when the window opens.
     pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
@@ -558,18 +598,16 @@ impl App {
             farewells,
         } = start;
         let ears = Arc::<voice::Ears>::default();
-        let theme = system_theme();
-        let knocks = Task::run(knocks(paths.data().to_owned()), Message::Knocked);
-        let (window, open) = if is_hidden {
-            (window::Id::unique(), Task::none())
-        } else {
-            desktop::open_window(&paths, &settings)
-        };
+        let system = Task::batch([
+            system_theme(),
+            Task::run(knocks(paths.data().to_owned()), Message::Knocked),
+            Task::run(desktop::arrivals(farewells), |()| {
+                Message::Touched(Touch::Quit)
+            }),
+        ]);
+        let (window, open) = first_window(is_hidden, &paths, &settings);
         let (desktop, list) = desktop::State::new(!is_hidden, curfew);
         let touches = Task::run(desktop::arrivals(list), Message::Touched);
-        let farewells = Task::run(desktop::arrivals(farewells), |()| {
-            Message::Touched(Touch::Quit)
-        });
         let (notices, list) = notices::State::new();
         let answers = Task::run(desktop::arrivals(list), Message::Answered);
         let letters = Task::run(desktop::arrivals(fonts::news()), Message::Lettered);
@@ -614,6 +652,8 @@ impl App {
             bridges: bridges::Bridges::default(),
             open: None,
             shows_details: false,
+            all_members: false,
+            removing: HashMap::new(),
             sent: 0,
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
@@ -637,11 +677,11 @@ impl App {
             settings,
         };
         app.wake_up();
+        choose_card(&app.settings);
         app.enter();
         let asked = Task::batch([app.ask_for_release(), app.open_market()]);
         let tasks = [
-            open, arrivals, theme, knocks, touches, farewells, answers, letters, presses, picture,
-            asked, wishes,
+            open, arrivals, system, touches, answers, letters, presses, picture, asked, wishes,
         ];
         tracing::info!(after = ?crate::logging::uptime(), "everything is open");
         (app, Task::batch(tasks))
@@ -777,6 +817,7 @@ impl App {
             FieldName::Inside => self.inside.as_ref().map(|inside| &inside.query),
             FieldName::Emoji => Some(&self.picker.query),
             FieldName::Market => Some(&self.market.query),
+            FieldName::Settings => self.form.as_ref().map(|form| &form.query),
             FieldName::Name if self.is_new() => Some(&self.introduction),
             FieldName::Name => self.form.as_ref().map(|form| &form.name),
             FieldName::About => self.form.as_ref().map(|form| &form.about),
@@ -1089,6 +1130,21 @@ impl App {
                 let target = toast.and_then(|toast| toast.target);
                 target.map_or_else(Task::none, |target| self.handle(target))
             }
+            Message::Delete(conversation, message) => self.delete(conversation, message),
+            Message::DeleteNow(message) => {
+                if let Some(conversation) = self.removing.remove(&message) {
+                    self.send(Command::Delete(conversation, message));
+                }
+                Task::none()
+            }
+            Message::Undelete(message) => {
+                self.removing.remove(&message);
+                Task::none()
+            }
+            Message::AllMembers => {
+                self.all_members = !self.all_members;
+                Task::none()
+            }
             Message::Restart => self.restart(),
             Message::TakePicture(window, path) => window::screenshot(window)
                 .map(move |picture| Message::Picture(path.clone(), picture)),
@@ -1279,6 +1335,7 @@ impl App {
         motion::allow(self.settings.appearance.motion);
         self.wear();
         self.dress(true);
+        choose_card(&self.settings);
         self.send(Command::Configure(Box::new(self.settings.clone())));
         if let Some(house) = &self.plugins.house {
             house.configure(&self.settings);
@@ -1458,6 +1515,8 @@ impl App {
 
     /// Says goodbye and closes the window.
     fn quit(&mut self) -> Task<Message> {
+        self.settle();
+        self.delete_now();
         // It has to end before the connection of the window does.
         self.desktop.watch = None;
         self.close_house();
@@ -1496,11 +1555,7 @@ impl App {
 
     fn restart(&mut self) -> Task<Message> {
         let quit = self.quit();
-        let started = std::env::current_exe().and_then(|program| {
-            std::process::Command::new(program)
-                .args(self.options.again())
-                .spawn()
-        });
+        let started = crate::swap::reopen(self.options.again().into_iter());
         if let Err(error) = started {
             tracing::error!(%error, "could not start again");
         }
@@ -1763,6 +1818,28 @@ impl App {
         self.refocus()
     }
 
+    /// Hides a message at once, and deletes it for everyone if the user does not change their mind.
+    fn delete(&mut self, conversation: ConversationId, message: OpId) -> Task<Message> {
+        self.menu = None;
+        if let Some(chat) = self.chats.get_mut(&conversation)
+            && chat.purpose == Purpose::Correct(message)
+        {
+            chat.just_say();
+        }
+        self.removing.insert(message, conversation);
+        let late = Task::perform(tokio::time::sleep(TOAST * 2), move |()| {
+            Message::DeleteNow(message)
+        });
+        Task::batch([late, self.refocus()])
+    }
+
+    /// Whoever leaves has not changed their mind.
+    fn delete_now(&mut self) {
+        for (message, conversation) in std::mem::take(&mut self.removing) {
+            self.send(Command::Delete(conversation, message));
+        }
+    }
+
     /// Sends what has been written.
     fn say(&mut self, conversation: ConversationId) -> Task<Message> {
         let Some(chat) = self.chats.get_mut(&conversation) else {
@@ -1774,8 +1851,7 @@ impl App {
         let waits_until = chat.info.waits_until.filter(|_| !is_correction);
         if text.is_empty() && (is_correction || chat.files.is_empty()) {
             if let Purpose::Correct(message) = purpose {
-                let question = Question::DeleteMessage(conversation, message);
-                return self.handle_dialog(dialog::Action::Ask(question));
+                return self.delete(conversation, message);
             }
             return Task::none();
         }
@@ -1906,6 +1982,10 @@ impl App {
                 }
             }
             FieldName::Inside => return self.search_inside(),
+            FieldName::Name if self.is_new() => {}
+            FieldName::Name | FieldName::About | FieldName::Port | FieldName::DiscoveryPort => {
+                return self.written(field);
+            }
             FieldName::Emoji => self.picker.found = emoji::find(&self.picker.query.text()),
             FieldName::Dialog => {
                 if let Some(Dialog::MoveIn { step, .. }) = &mut self.dialog
@@ -1933,13 +2013,18 @@ impl App {
                 }
                 Task::none()
             }
-            FieldName::Name | FieldName::About => {
-                self.handle_preferences(preferences::Action::SaveProfile)
+            FieldName::Name | FieldName::About | FieldName::Port | FieldName::DiscoveryPort => {
+                self.settle();
+                Task::none()
+            }
+            FieldName::Settings => {
+                let query = self.draft(field).map_or_default(Draft::text);
+                let found = finding::find(&query, self.ui.lang);
+                found.first().map_or_else(Task::none, |(page, title, _)| {
+                    self.handle_preferences(preferences::Action::Find(*page, *title))
+                })
             }
             FieldName::Address => self.handle_preferences(preferences::Action::AddAddress),
-            FieldName::Port | FieldName::DiscoveryPort => {
-                self.handle_preferences(preferences::Action::SavePorts)
-            }
             FieldName::Emoji => {
                 let best = self.picker.found.first().map(|emoji| emoji.as_str());
                 match (best, &self.menu) {
@@ -2215,13 +2300,11 @@ impl App {
                 for conversation in self.chats.keys() {
                     self.send(Command::Clear(*conversation));
                 }
+                self.dialog = None;
+                self.inspect();
+                return self.toast(Tone::Good, self.ui.say(Phrase::HasCleared));
             }
             other => {
-                if let Question::DeleteMessage(..) = other
-                    && let Some(chat) = self.current_mut()
-                {
-                    chat.just_say();
-                }
                 if let Some(command) = other.command(self.me) {
                     self.send(command);
                 }
@@ -2240,7 +2323,48 @@ impl App {
 
     // --- Settings -------------------------------------------------------------
 
+    /// Something was written in the settings. It is saved as soon as nobody goes on with it.
+    fn written(&mut self, field: FieldName) -> Task<Message> {
+        let Some(form) = &mut self.form else {
+            return Task::none();
+        };
+        let count = form.written.0 + 1;
+        (form.written, form.saved) = ((count, Some(field)), None);
+        // The beginning of a port looks like another port.
+        let is_port = matches!(field, FieldName::Port | FieldName::DiscoveryPort);
+        let pause = if is_port { SETTLES * 3 } else { SETTLES };
+        Task::perform(tokio::time::sleep(pause), move |()| {
+            Message::Preferences(preferences::Action::Settle(count))
+        })
+    }
+
+    /// Saves what was written in the settings, if it makes sense.
+    fn settle(&mut self) {
+        let Some(form) = &mut self.form else {
+            return;
+        };
+        let profile = form
+            .has_new_profile(&self.settings)
+            .then(|| (form.name.text(), form.about.text()));
+        let ports = form.new_ports(&self.settings);
+        if profile.is_none() && ports.is_none() {
+            return;
+        }
+        form.saved = form.written.1;
+        self.configure(|settings| {
+            if let Some((name, about)) = profile {
+                settings.profile.name = clean(&name, MAX_NAME);
+                about.trim().clone_into(&mut settings.profile.about);
+            }
+            if let Some((port, discovery)) = ports {
+                settings.network.port = port;
+                settings.network.discovery_port = discovery;
+            }
+        });
+    }
+
     fn open_page(&mut self, page: Page) -> Task<Message> {
+        self.settle();
         if page == Page::Voice {
             self.send(Command::ListDevices);
         } else {
@@ -2283,6 +2407,7 @@ impl App {
             Action::Open(page) => return self.open_page(page),
             Action::Leave => {
                 self.end_trial();
+                self.settle();
                 if let Some(form) = &mut self.form {
                     form.is_inside = false;
                 }
@@ -2290,19 +2415,21 @@ impl App {
             }
             Action::Close => {
                 self.end_trial();
+                self.settle();
                 self.form = None;
                 return self.refocus();
             }
-            Action::SaveProfile => {
-                if let Some(form) = &self.form
-                    && form.has_new_profile(&self.settings)
+            Action::Find(page, title) => {
+                let opened = self.open_page(page);
+                return opened.chain(crate::ui::steer::reveal(key_of(title)));
+            }
+            Action::Settle(count) => {
+                if self
+                    .form
+                    .as_ref()
+                    .is_some_and(|form| form.written.0 == count)
                 {
-                    let (name, about) = (form.name.text(), form.about.text());
-                    self.configure(|settings| {
-                        settings.profile.name = clean(&name, MAX_NAME);
-                        about.trim().clone_into(&mut settings.profile.about);
-                    });
-                    return self.toast(Tone::Good, self.ui.say(Phrase::Saved));
+                    self.settle();
                 }
             }
             Action::Change(Change::Autostart(is_on)) => return self.set_autostart(is_on),
@@ -2326,17 +2453,6 @@ impl App {
                 {
                     form.address.set("");
                     return self.look_for(address);
-                }
-            }
-            Action::SavePorts => {
-                if let Some(form) = &self.form
-                    && let Some((port, discovery)) = form.new_ports(&self.settings)
-                {
-                    self.configure(|settings| {
-                        settings.network.port = port;
-                        settings.network.discovery_port = discovery;
-                    });
-                    return self.toast(Tone::Good, self.ui.say(Phrase::Saved));
                 }
             }
         }

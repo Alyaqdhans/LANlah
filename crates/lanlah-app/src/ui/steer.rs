@@ -9,7 +9,7 @@ use std::any::Any;
 use std::cell::Cell;
 
 use iced::advanced::layout::{Layout, Limits, Node};
-use iced::advanced::widget::operation::Focusable;
+use iced::advanced::widget::operation::{Focusable, Outcome};
 use iced::advanced::widget::{Id, Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::keyboard::key::Named;
@@ -73,6 +73,70 @@ struct ViewEnd;
 /// Whatever comes next is in a row of a list that only has those in sight, until there is
 /// nothing.
 struct InRow(Option<u64>);
+
+/// Something with a name is here.
+struct Label {
+    name: u64,
+    /// Whether somebody was looking for it.
+    is_found: bool,
+}
+
+/// Says what something is called, so that it can be [found](reveal). Returns whether somebody has
+/// just looked for it.
+pub(crate) fn name(operation: &mut dyn Operation, bounds: Rectangle, name: u64) -> bool {
+    let is_found = false;
+    let mut named = Label { name, is_found };
+    operation.custom(None, bounds, &mut named);
+    named.is_found
+}
+
+/// Brings something with a name into sight, wherever the list is that it is in.
+pub(crate) fn reveal<Message: Send + 'static>(name: u64) -> iced::Task<Message> {
+    iced::advanced::widget::operate(Search {
+        name,
+        survey: Survey::default(),
+        scroll: None,
+    })
+}
+
+struct Search {
+    name: u64,
+    survey: Survey,
+    /// Which list has to be scrolled, and how far.
+    scroll: Option<(usize, f32)>,
+}
+
+impl<T: 'static> Operation<T> for Search {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
+    }
+
+    fn custom(&mut self, id: Option<&Id>, bounds: Rectangle, state: &mut dyn Any) {
+        if let Some(named) = state.downcast_mut::<Label>()
+            && named.name == self.name
+            && self.scroll.is_none()
+            && let Some((view, frame)) = self.survey.open.last().copied()
+        {
+            named.is_found = true;
+            // A third from the top, where people look first.
+            self.scroll = Some((view, bounds.y - frame.y - frame.height / 3.0));
+        } else {
+            Operation::<()>::custom(&mut self.survey, id, bounds, state);
+        }
+    }
+
+    fn finish(&self) -> Outcome<T> {
+        let Some(scroll) = self.scroll else {
+            return Outcome::None;
+        };
+        let order = Order {
+            scroll: Some(scroll),
+            keeps_fields: true,
+            ..Order::default()
+        };
+        Outcome::Chain(Box::new(order))
+    }
+}
 
 /// Says that there is something the keyboard should reach.
 pub(crate) fn stop(operation: &mut dyn Operation, bounds: Rectangle, kind: Kind) {
@@ -198,8 +262,8 @@ impl Survey {
     }
 }
 
-impl Operation for Survey {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+impl<T: 'static> Operation<T> for Survey {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
         operate(self);
     }
 
@@ -234,16 +298,21 @@ struct Order {
     field: Option<usize>,
     /// Which list is scrolled, and how far.
     scroll: Option<(usize, f32)>,
+    /// Whether whoever writes somewhere goes on with that.
+    keeps_fields: bool,
     fields: usize,
     views: usize,
 }
 
-impl Operation for Order {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+impl<T: 'static> Operation<T> for Order {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
         operate(self);
     }
 
     fn focusable(&mut self, _id: Option<&Id>, _bounds: Rectangle, state: &mut dyn Focusable) {
+        if self.keeps_fields {
+            return;
+        }
         if self.field == Some(self.fields) {
             state.focus();
         } else if state.is_focused() {

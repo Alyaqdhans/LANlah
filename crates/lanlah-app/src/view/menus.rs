@@ -17,11 +17,11 @@ use super::{
     inside, keeping, nothing, origin, plugins, proposal, rights, show, slow, standing,
 };
 use crate::app::chat::{Chat, Post};
-use crate::app::dialog::{self, Dialog, Question};
+use crate::app::dialog::{self, Dialog};
 use crate::app::preferences::{self, Change, Page};
 use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk, files};
 use crate::ui::choices::Choices;
-use crate::ui::controls::{Side, icon_button, lined, tip};
+use crate::ui::controls::{SMALL, Side, icon_button, lined, tip};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::format::Format;
 use crate::ui::grid::Grid;
@@ -135,12 +135,21 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
     } else {
         container(content.width(Shrink)).padding(padding).into()
     };
-    // Most of the time, it is about files.
-    let is_attaching = matches!(menu, Menu::Attach);
+    // Most of the time, attaching is about files.
     let files = Message::Files(files::Action::Search { folder: false });
+    let again = match menu {
+        Menu::Attach => Some(files),
+        // The own letter among those who talk leads to what can be shared.
+        Menu::Person(peer) if *peer == app.me => {
+            let place = app.voice.place();
+            let may = place.is_some_and(|place| app.may(place, app.me, Right::Show));
+            may.then_some(Message::Show(crate::app::show::Action::Choose))
+        }
+        _ => None,
+    };
     Floating::new(content, place, ui.rtl(), &ui.colors)
         .key(format!("{menu:?}"))
-        .on_again(is_attaching.then_some(files))
+        .on_again(again)
         .on_dismiss(Message::CloseMenu)
         .into()
 }
@@ -242,8 +251,8 @@ fn message(app: &App, id: OpId) -> Items<'_> {
     let spot = Spot::Message((group.to_string(), id.to_string()));
     items.extend(added(app, Where::Message, Some(spot)));
     if may_delete && chat.info.joined {
-        let ask = dialog::Action::Ask(Question::DeleteMessage(chat.info.id, id));
-        let delete = Deed::bad(icons::TRASH_2, Phrase::Delete, Message::Dialog(ask));
+        let delete = Message::Delete(chat.info.id, id);
+        let delete = Deed::bad(icons::TRASH_2, Phrase::Delete, delete);
         items.push(delete.in_menu(ui));
     }
     items
@@ -295,6 +304,17 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
         items.push(container(text).padding([2.0, 18.0]).into());
     }
     items.push(space());
+    let shows = if is_me {
+        app.show.shows.own.is_some()
+    } else {
+        app.show.of(peer).is_some() && app.voice.is_with(peer)
+    };
+    if shows {
+        let place = app.menu.as_ref();
+        let place = place.map_or(Place::Pointer, |(_, place)| *place);
+        let numbers = Message::OpenMenu(Menu::Show(peer), place);
+        items.push(Deed::new(icons::GAUGE, Phrase::ShowDetails, numbers).in_menu(ui));
+    }
     if is_me {
         let open = Message::Preferences(preferences::Action::Open(Page::Profile));
         items.push(Deed::new(icons::PENCIL, Phrase::Edit, open).in_menu(ui));
@@ -797,7 +817,7 @@ fn excerpt<'a>(
     ];
     if may_unpin {
         let unpin =
-            icon_button(ui, icons::PIN_OFF, 28.0).on_press(Message::Talk(Talk::Pin(id, false)));
+            icon_button(ui, icons::PIN_OFF, SMALL).on_press(Message::Talk(Talk::Pin(id, false)));
         first.push(tip(ui, unpin, ui.say(Phrase::Unpin), Side::Top));
     }
     let text = markup::plain(post.text().unwrap_or_default());

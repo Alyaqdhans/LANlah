@@ -38,14 +38,14 @@ One line runs from the person you're talking to down to the place where you writ
 |---|---|
 | An unbroken line | You're connected directly |
 | A broken line | Nobody in this conversation can be reached right now |
-| Dots at the loose end | Messages that will be delivered later |
+| Dots at the loose end | Messages that will be delivered later. Point at one to see what it says and when you wrote it, or press it to go there |
 | The line ends below the page and continues in grey | You were away, and the messages you missed are arriving |
 | A green line under someone's letter | They're online |
 | Half a line, in yellow | They're away from their computer |
 | A red line with a gap | They don't want to be disturbed |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
-| A letter in a call has the colour of the line | This person is sharing their screen |
+| A letter in a call stands in a violet screen | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -89,7 +89,7 @@ You can turn off any network you don't want to use in **Settings → Network**.
 
 During a call, a row above your own name shows where you're talking, whatever else you're looking at. Use it to mute your microphone, stop hearing the others, or hang up.
 
-Press someone's letter on the line to change how loud they are for you, from silent to twice as loud. LANlah remembers it.
+Press someone's name on the line to change how loud they are for you, from silent to twice as loud. LANlah remembers it.
 
 LANlah notices when you talk and sends nothing in between. If it cuts you off, you can change that in **Settings → Voice**: set how loud you have to be, or hold a key while you talk. The [key](#keyboard-shortcuts) also works while you're in a game.
 
@@ -139,13 +139,13 @@ Everyone gets as much as their connection can handle, and nobody gets more than 
 
 Your own place on the line shows how many people are watching. Press it to share something else or to change the quality. To stop sharing, press the same button in the row above your name. Nothing leaves your computer until the first person starts watching.
 
-**To watch,** press **Watch** under the name of the person who's sharing. The picture is lowered from the line.
+**To watch,** press the letter of the person who's sharing. It stands in a violet screen. The picture is lowered from the line.
 
 - Drag the bar at its lower edge to make it larger or smaller. Push it all the way up to stop watching.
 - Move the pointer over the picture for everything else: sound, connection details, a separate window and full screen. A double click also goes full screen, and Escape leaves it.
 - The separate window can stay on top of everything else, next to a game for example. Close it to bring the picture back.
 - If several people are sharing, press a small picture to make it the large one.
-- Press someone's letter on the line to change how loud their shared sound is, separately from their voice.
+- Press someone's name on the line to change how loud their shared sound is, separately from their voice.
 - **Quick or clear?** While people are talking, you see everything right away. If nobody is talking and the connection is bad, the picture arrives up to two seconds late, but it doesn't freeze and it's sharper. This happens automatically. If you'd rather decide yourself, press the numbers next to the name while they're visible, and choose **Quick** or **Clear** at the top. The person sharing can recommend one of them in **Settings → Screen sharing**, for a lecture for example.
 - While you can't see the picture, because LANlah is minimised, closed or completely covered by another window, you only get the sound. The picture comes back as soon as you do. If another program records LANlah in the background, turn this off in **Settings → Screen sharing**.
 
@@ -289,7 +289,7 @@ While you wait, the seconds count down where the send button is. You can go on w
 
 ## Roles and rights
 
-Press the name of a group and then **Rights**. Everyone can look at this page. If you're allowed to change something, press it and then **Save**.
+Press the name of a group and then **Rights**, below its members. Everyone can look at this page. If you're allowed to change something, press it and then **Save**.
 
 ![The rights of students in a class](pictures/rights.png)
 
@@ -362,7 +362,7 @@ Press the name of a conversation and then **Chain** to see it:
 
 If something doesn't add up, LANlah tells you right away. From then on there's a red mark next to **Chain**, and the sentence below the number explains it. There are two possible reasons. Either someone signed two different things with the same number, which happens when the same `identity.key` is used on two computers at once. Or an entry claims to be older than the message it replies to, which no version of LANlah would do by itself.
 
-An edited message keeps its earlier versions. Right-click it and choose **Earlier versions**. When a message is deleted, all of its versions disappear for everyone.
+An edited message keeps its earlier versions. Right-click it and choose **Earlier versions**. When a message is deleted, all of its versions disappear for everyone. For 8 seconds, **Undo** next to it brings it back.
 
 People with a version older than 0.4 can still take part. What they write is signed but doesn't name what came before, so only the messages written after it hold it in place. They don't see votes either, so they count as undecided.
 
@@ -449,7 +449,7 @@ lanlah follow messages voice               # everything that happens, as JSON
 
 **When you close the window,** messages, calls and files keep going. The icon next to the clock, or in the menu bar on macOS, lights up when there's something new and swings while you're in a call. Press it to get the window back, just as you left it. Starting LANlah again does the same.
 
-The menu of the icon has everything that doesn't need a window: answer a call, mute your microphone, leave a call, set your status, and **Quit LANlah**, which really closes it. If closing the window should always do that, choose it in **Settings → Desktop**.
+The menu of the icon has everything that doesn't need a window: answer a call, mute your microphone, leave a call, set your status, and **Quit LANlah**, which really closes it. If closing the window should always do that, choose it in **Settings → Startup and window**.
 
 Some desktops on Linux have no place for icons like this. GNOME gets one with the extension [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/). Without it, closing the window quits LANlah, unless you choose otherwise.
 
@@ -459,7 +459,7 @@ Some desktops on Linux have no place for icons like this. GNOME gets one with th
 - Every conversation can have its own setting. Press its name and then **Notifications**: everything, only replies to you, or nothing.
 - LANlah uses the notifications of your system. Whatever you've set there applies too, such as not being disturbed during a game.
 
-**Starting with your computer.** In **Settings → Desktop**, you can let LANlah start as soon as you sign in, with or without its window. The switch is also on the first screen, where you enter your name, and in the menu of the icon.
+**Starting with your computer.** In **Settings → Startup and window**, you can let LANlah start as soon as you sign in, with or without its window. The switch is also on the first screen, where you enter your name, and in the menu of the icon.
 
 ## Keyboard shortcuts
 
@@ -502,7 +502,7 @@ LANlah looks simple, but everything technical is one press away:
 | A file | [The small arrow](#sending-files) behind its size | Who has which parts, what's moving right now, and how fast |
 | A vote | The small arrow below it | Who voted, and when |
 | Messages you missed | Press the line while it grows | What comes from whom |
-| LANlah itself | **Settings → About** | How much of the processor, the memory and the network it's using right now |
+| LANlah itself | **Settings → About and updates** | How much of the processor, the memory and the network it's using right now |
 
 If you want to see all of this right away, turn on **Always show technical details** in **Settings → Look**.
 
@@ -576,9 +576,9 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 ## Moving to another computer
 
-**To take everything with you,** open **Settings → You**, press **Save as a file** and choose a password. The file contains your ID, your settings, the people you know, your groups, all of your messages, and your plugins with what they've saved. Without the password nobody can open it, not even you.
+**To take everything with you,** open **Settings → Profile**, press **Save as a file** and choose a password. The file contains your ID, your settings, the people you know, your groups, all of your messages, and your plugins with what they've saved. Without the password nobody can open it, not even you.
 
-**On the other computer,** press **I use LANlah on another computer** when it starts for the first time, or **Bring a file here** in **Settings → You**. LANlah restarts, and you carry on where you left off. Small files come back by themselves from whoever still has them. The originals of large files stay where they are. If someone has used LANlah on that computer before, nothing is lost: their data is moved to a folder called `before`, right next to it.
+**On the other computer,** press **I use LANlah on another computer** when it starts for the first time, or **Bring a file here** in **Settings → Profile**. LANlah restarts, and you carry on where you left off. Small files come back by themselves from whoever still has them. The originals of large files stay where they are. If someone has used LANlah on that computer before, nothing is lost: their data is moved to a folder called `before`, right next to it.
 
 **Use LANlah on one of your computers at a time.** If both are running, others only find one of them, and LANlah tells you. Apart from that, you can switch between them whenever you like: what you've written on one reaches the other through the people you wrote to.
 
@@ -590,15 +590,15 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 **LANlah looks for a newer version** at every start and once a day. If there is one, a popup shows what's new in it, as soon as you're not in a call, in fullscreen or writing something:
 
-- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On macOS and Linux, the button opens the download page.
+- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On Linux and macOS, LANlah installs it while it's running, so you can finish your call, and then only opens itself again. On Linux, your desktop asks for your password for the RPM and DEB packages. If LANlah was installed in any other way, the button opens the download page.
 - **Not now** asks again at the next start.
 - **Skip this version** keeps quiet until there's an even newer one.
 
 LANlah also hears about new versions from the people around you, as soon as one of them has it.
 
-**To switch that off,** go to **Settings → About** and turn off **Check for updates automatically**. LANlah asks GitHub, which sees where the question comes from, as every website does, but nothing about you.
+**To switch that off,** go to **Settings → About and updates** and turn off **Check for updates automatically**. LANlah asks GitHub, which sees where the question comes from, as every website does, but nothing about you.
 
-**To look yourself,** press **Check now** in **Settings → About**. That works even if the automatic check is off.
+**To look yourself,** press **Check now** in **Settings → About and updates**. That works even if the automatic check is off.
 
 **What's new,** right next to it, opens a list of all versions with their changes. The newest one is on top. What's new in your version and all versions before it is always there, even without internet. If there's a newer version, you can read about it before you download it.
 

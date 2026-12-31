@@ -29,8 +29,8 @@ use crate::shows::Theatre;
 
 /// No call in a group is said to have taken longer than this.
 const LONGEST_CALL: Duration = Duration::from_hours(24);
-/// How long somebody whose connection broke still counts as being there.
-const GRACE: Duration = Duration::from_secs(12);
+/// How long a call waits for somebody whose connection broke. Tests have less time.
+pub const GRACE: Duration = Duration::from_secs(if cfg!(test) { 12 } else { 120 });
 /// How long it rings before the caller gives up.
 const PATIENCE: Duration = Duration::from_secs(45);
 /// Everything there is to know about voices.
@@ -517,7 +517,9 @@ impl Switchboard {
         };
         let here = own.participation.conversation;
         let mut others = self.others.values();
-        let has_company = others.any(|other| other.participation.conversation == here);
+        // Whoever has lost the connection does not talk with anybody.
+        let has_company =
+            others.any(|other| other.lost.is_none() && other.participation.conversation == here);
         let now = Instant::now();
         match &mut own.company {
             Some((_, until)) if has_company => *until = None,

@@ -1,4 +1,5 @@
-//! A few choices next to each other. The chosen one stands on the line.
+//! A few choices next to each other. The chosen one stands on the line, or lies on a block of its
+//! colour.
 //!
 //! When another one is chosen, the line glides there. The end in front runs
 //! ahead and the other one follows, so it stretches on its way.
@@ -10,6 +11,7 @@ use iced::{Color, Event, Length, Rectangle, Size, Theme, Vector, border, window}
 
 use super::Element;
 use super::motion::{GLIDE, Pace, Spring};
+use super::theme::Colors;
 use super::wire::WIDTH;
 use crate::render::Renderer;
 
@@ -21,6 +23,17 @@ pub(crate) struct Choices<'a, Message> {
     items: Element<'a, Message>,
     chosen: Option<usize>,
     line: Color,
+    solid: Option<Solid>,
+}
+
+/// How choices look that have a box.
+#[derive(Clone, Copy)]
+struct Solid {
+    /// What the others are written in, and the chosen one.
+    text: Color,
+    on_line: Color,
+    /// The line around all of them, if they have one box together.
+    edge: Option<Color>,
 }
 
 impl<'a, Message> Choices<'a, Message> {
@@ -34,7 +47,19 @@ impl<'a, Message> Choices<'a, Message> {
             items: items.into(),
             chosen,
             line,
+            solid: None,
         }
+    }
+
+    /// Puts the chosen one on a block instead. Either all of them have one box together, or each of
+    /// them has its own.
+    pub(crate) fn solid(mut self, colors: &Colors, is_joined: bool) -> Self {
+        self.solid = Some(Solid {
+            text: colors.ink,
+            on_line: colors.on_line,
+            edge: is_joined.then_some(colors.faint),
+        });
+        self
     }
 }
 
@@ -42,8 +67,9 @@ struct State {
     items: Tree,
     /// Both ends of the line, from the left.
     ends: Option<(Spring, Spring)>,
-    /// Where the chosen one stands, from the top.
+    /// Where the chosen one stands, from the top, and how high it is.
     ground: f32,
+    height: f32,
     pace: Pace,
 }
 
@@ -57,6 +83,7 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
             items: Tree::new(&self.items),
             ends: None,
             ground: 0.0,
+            height: 0.0,
             pace: Pace::default(),
         })
     }
@@ -77,7 +104,7 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
         let chosen = self.chosen.and_then(|index| node.children().get(index));
         state.ends = chosen.map(|item| {
             let item = item.bounds();
-            state.ground = item.y + item.height;
+            (state.ground, state.height) = (item.y + item.height, item.height);
             let (left, right) = (item.x, item.x + item.width);
             let Some((mut first, mut last)) = state.ends else {
                 return (Spring::at(left, GLIDE), Spring::at(right, GLIDE));
@@ -174,6 +201,52 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for Choices<'a, Message> 
         viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_ref::<State>();
+        if let Some(solid) = self.solid {
+            let below = layout.child(0);
+            let write = |renderer: &mut Renderer, text_color, viewport: &Rectangle| {
+                let (items, style) = (self.items.as_widget(), renderer::Style { text_color });
+                items.draw(
+                    &state.items,
+                    renderer,
+                    theme,
+                    &style,
+                    below,
+                    cursor,
+                    viewport,
+                );
+            };
+            write(renderer, solid.text, viewport);
+            let bounds = layout.bounds();
+            if let Some(edge) = solid.edge {
+                let around = renderer::Quad {
+                    bounds,
+                    border: border::width(1.0).color(edge),
+                    ..renderer::Quad::default()
+                };
+                renderer.fill_quad(around, Color::TRANSPARENT);
+            }
+            let Some((first, last)) = &state.ends else {
+                return;
+            };
+            let block = Rectangle {
+                x: bounds.x + first.value(),
+                y: bounds.y + state.ground - state.height,
+                width: (last.value() - first.value()).max(WIDTH),
+                height: state.height,
+            };
+            // Whatever the block covers is written on it, also while it is on its way.
+            if let Some(clip) = block.intersection(viewport) {
+                renderer.with_layer(clip, |renderer| {
+                    let quad = renderer::Quad {
+                        bounds: block,
+                        ..renderer::Quad::default()
+                    };
+                    renderer.fill_quad(quad, self.line);
+                    write(renderer, solid.on_line, &clip);
+                });
+            }
+            return;
+        }
         self.items.as_widget().draw(
             &state.items,
             renderer,

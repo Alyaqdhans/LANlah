@@ -143,7 +143,13 @@ fn somebody<'a>(
         None
     };
     let label = if one.is_lost {
-        ui.say(Phrase::LostTheLine).to_owned()
+        let left = app.voice.waits_for(one.peer).unwrap_or_default();
+        i18n::tell(
+            ui.lang,
+            Phrase::LostTheLine,
+            &i18n::duration(left.as_secs()),
+            "",
+        )
     } else if one.peer == app.me {
         ui.say(Phrase::You).to_owned()
     } else {
@@ -164,23 +170,32 @@ fn somebody<'a>(
     let way = bridge::passed_on(app, one.peer, Side::Bottom);
     let caption = ui.row(mark.into_iter().chain([label.into()]).chain(way));
     let caption = caption.spacing(5.0);
-    let picture = Tint::new(picture, colors.line, shows, ui.rtl());
-    let content = Column::new()
-        .push(picture)
-        .push(Space::new().height(WIDTH + 11.0))
-        .push(container(caption).padding(ui.pad(0.0, 8.0, 0.0, 0.0)))
-        .align_x(ui.start());
     let peer = one.peer;
-    let tile = Tile::new(content, Look::letter(colors))
-        .on_press_at(move |area| Message::OpenMenu(Menu::Person(peer), Place::Beside(area)))
-        .on_menu(move |at| Message::OpenMenu(Menu::Person(peer), Place::At(at)));
-    let content = Column::new()
-        .push(tile)
-        .push(super::show::rolled_up(app, peer))
-        .spacing(6.0)
-        .align_x(ui.start());
+    let picture = Tint::new(picture, colors.share, shows, ui.rtl());
+    let picture = super::show::framed(app, peer, picture, shows);
+    let person = |content: Element<'a, Message>| {
+        Tile::new(content, Look::letter(colors))
+            .on_menu(move |at| Message::OpenMenu(Menu::Person(peer), Place::At(at)))
+    };
+    let open = move |area| Message::OpenMenu(Menu::Person(peer), Place::Beside(area));
+    let caption = container(caption).padding(ui.pad(WIDTH + 11.0, 8.0, 0.0, 0.0));
+    // The screen is what most people want then. Everything else is at the name.
+    let content: Element<'a, Message> = if let Some((look, hint)) = super::show::looking(app, peer)
+    {
+        let picture = person(picture).on_press(look);
+        Column::new()
+            .push(tip(ui, picture, ui.say(hint), Side::Top))
+            .push(person(caption.into()).on_press_at(open))
+            .align_x(ui.start())
+            .into()
+    } else {
+        let content = Column::new().push(picture).push(caption);
+        person(content.align_x(ui.start()).into())
+            .on_press_at(open)
+            .into()
+    };
     Speaker {
-        content: content.into(),
+        content,
         key: list::key(peer.as_bytes()),
         width,
         loudness: if one.peer == app.me {
@@ -289,8 +304,8 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     );
     let noise = switch(
         app.settings.voice.noise == Noise::Kept,
-        icons::BRUSH_CLEANING_OFF,
-        icons::BRUSH_CLEANING,
+        icons::WIND_OFF,
+        icons::WIND,
         (Phrase::NoiseIsKept, Phrase::NoiseIsRemoved),
         Action::Noise,
     );
@@ -302,6 +317,7 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     // This cannot be switched on and off like everything next to it, so it looks different.
     let (surface, bad) = (ui.colors.hover, ui.colors.bad);
     let look = Look {
+        edge: None,
         idle: Some(surface),
         hovered: Some(mix(surface, bad, 0.2)),
         pressed: Some(mix(surface, bad, 0.32)),
@@ -329,8 +345,8 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     let all = [
         hand,
         microphone,
-        noise,
         headphones,
+        noise,
         screen,
         apart,
         Some(out),

@@ -49,6 +49,8 @@ pub(crate) struct State {
     pub(crate) voices: Voices,
     /// Since when the user has been where they are now.
     pub(super) since: Option<Instant>,
+    /// Who has lost the line, and since when.
+    lost: HashMap<PeerId, Instant>,
     pub(crate) ears: Arc<Ears>,
     pub(crate) receptions: HashMap<PeerId, Reception>,
     /// What it takes to remove the noise around the user.
@@ -148,6 +150,12 @@ impl State {
             .others
             .iter()
             .any(|(other, participation, _)| *other == peer && is_here(participation))
+    }
+
+    /// How long the call still waits for somebody who has lost the line.
+    pub(crate) fn waits_for(&self, peer: PeerId) -> Option<Duration> {
+        let since = self.lost.get(&peer)?;
+        Some(lanlah_engine::GRACE.saturating_sub(since.elapsed()))
     }
 
     /// How long the user has been there.
@@ -261,6 +269,10 @@ impl App {
         let state = &mut self.voice;
         match event {
             Event::Voices(voices) => {
+                let gone = voices.others.iter().filter(|(_, _, is_lost)| *is_lost);
+                let now = Instant::now();
+                let gone = gone.map(|(peer, ..)| (*peer, *state.lost.get(peer).unwrap_or(&now)));
+                state.lost = gone.collect();
                 let is_called = voices
                     .calls
                     .iter()

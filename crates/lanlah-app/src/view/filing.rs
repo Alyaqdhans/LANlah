@@ -11,12 +11,12 @@ use lanlah_engine::{Kind, Stored};
 
 use super::connections::fact;
 use super::keeping;
-use super::settings::{Sections, change, heading, many, spaced, texts, toggle};
+use super::settings::{Sections, change, heading, spaced, texts, toggle};
 use crate::app::dialog::Topic;
 use crate::app::files::Action;
 use crate::app::preferences::Change;
 use crate::app::{App, Message};
-use crate::ui::controls::word;
+use crate::ui::controls::{many, word};
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::line::Line;

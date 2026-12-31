@@ -50,6 +50,10 @@ interface Texts {
         systems: Record<'windows' | 'macos' | 'linux', { name: string; needs: string }>;
         files: Record<string, string>;
         button: Record<'windows' | 'macos' | 'linux' | 'other', string>;
+        recommended: string;
+        /** On a phone, which cannot use any of the files. */
+        send: string;
+        news: string;
         unsigned: string;
         how: string;
         sums: string;
@@ -81,7 +85,7 @@ const en: Texts = {
     },
     parts: {
         talk: {
-            name: 'Talk',
+            name: 'Voice',
             hint: 'only your voice gets through',
             headline: 'Only your voice gets through.',
             text: [
@@ -90,7 +94,7 @@ const en: Texts = {
             ],
         },
         show: {
-            name: 'Share',
+            name: 'Screens',
             hint: 'ten watch, you send it once',
             headline: 'Ten people watch, and you send it about once.',
             text: [
@@ -108,7 +112,7 @@ const en: Texts = {
             ],
         },
         send: {
-            name: 'Send',
+            name: 'Files',
             hint: 'any size, uploaded once',
             headline: 'Send a film to five friends, and upload it about once.',
             text: [
@@ -117,7 +121,7 @@ const en: Texts = {
             ],
         },
         decide: {
-            name: 'Trust',
+            name: 'History',
             hint: 'nobody rewrites the past',
             headline: 'Nobody can rewrite the past.',
             text: [
@@ -126,7 +130,7 @@ const en: Texts = {
             ],
         },
         change: {
-            name: 'Extend',
+            name: 'Plugins',
             hint: 'plugins with a safety score',
             headline: 'Make it yours.',
             text: [
@@ -135,7 +139,7 @@ const en: Texts = {
             ],
         },
         numbers: {
-            name: 'In numbers',
+            name: 'Speed',
             hint: 'measured, not promised',
             headline: 'Measured, not promised.',
             text: [
@@ -143,8 +147,8 @@ const en: Texts = {
             ],
         },
         between: {
-            name: 'In between',
-            hint: 'nothing at all',
+            name: 'Privacy',
+            hint: 'nothing in between',
             headline: 'What’s between you and your friends? Nothing.',
             text: [
                 'Everything you say, write and share stays on your computers. There is no copy anywhere else.',
@@ -253,6 +257,9 @@ const en: Texts = {
             linux: 'Download for Linux',
             other: 'Get it for your computer',
         },
+        recommended: 'Recommended',
+        send: 'Send it to your computer',
+        news: 'What’s new',
         unsigned:
             'The files aren’t signed with a paid certificate, so Windows and macOS will warn you the first time you open them. You can check for yourself that they were built from the published code.',
         how: 'How to install it, step by step',
@@ -283,7 +290,7 @@ const ar: Texts = {
     },
     parts: {
         talk: {
-            name: 'تحدّث',
+            name: 'الصوت',
             hint: 'لا يصل سوى صوتك',
             headline: 'لا يصل إليهم سوى صوتك.',
             text: [
@@ -292,7 +299,7 @@ const ar: Texts = {
             ],
         },
         show: {
-            name: 'شارك',
+            name: 'الشاشات',
             hint: 'عشرة يشاهدون، وترسلها مرة',
             headline: 'عشرة يشاهدون شاشتك، وترسلها مرة واحدة تقريبًا.',
             text: [
@@ -301,7 +308,7 @@ const ar: Texts = {
             ],
         },
         write: {
-            name: 'دردش',
+            name: 'الدردشة',
             hint: 'لغتان في سطر واحد',
             headline: 'العربية والإنجليزية في جملة واحدة.',
             text: [
@@ -310,7 +317,7 @@ const ar: Texts = {
             ],
         },
         send: {
-            name: 'أرسل',
+            name: 'الملفات',
             hint: 'أي حجم، وترفعه مرة',
             headline: 'أرسل فيلمًا إلى خمسة أصدقاء، وارفعه مرة واحدة تقريبًا.',
             text: [
@@ -319,7 +326,7 @@ const ar: Texts = {
             ],
         },
         decide: {
-            name: 'اطمئن',
+            name: 'السجل',
             hint: 'لا أحد يغيّر ما مضى',
             headline: 'لا أحد يستطيع تغيير ما مضى.',
             text: [
@@ -328,7 +335,7 @@ const ar: Texts = {
             ],
         },
         change: {
-            name: 'أضف',
+            name: 'الإضافات',
             hint: 'إضافات بدرجة أمان',
             headline: 'اجعله على ذوقك.',
             text: [
@@ -337,7 +344,7 @@ const ar: Texts = {
             ],
         },
         numbers: {
-            name: 'بالأرقام',
+            name: 'السرعة',
             hint: 'قياسات لا وعود',
             headline: 'قياسات لا وعود.',
             text: [
@@ -345,13 +352,13 @@ const ar: Texts = {
             ],
         },
         between: {
-            name: 'ما بينكم',
-            hint: 'لا شيء إطلاقًا',
+            name: 'الخصوصية',
+            hint: 'لا شيء بينكم',
             headline: 'ماذا بينك وبين أصدقائك؟ لا شيء.',
             text: ['كل ما تقوله وتكتبه وتشاركه يبقى على أجهزتكم، ولا توجد منه نسخة في أي مكان آخر.'],
         },
         get: {
-            name: 'نزّله',
+            name: 'التنزيل',
             hint: '‏Windows وmacOS وLinux',
             headline: 'افتحه، وستجد أصدقاءك هناك.',
             text: [
@@ -451,6 +458,9 @@ const ar: Texts = {
             linux: 'نزّله على Linux',
             other: 'نزّله على حاسوبك',
         },
+        recommended: 'الأنسب لك',
+        send: 'أرسله إلى حاسوبك',
+        news: 'ما الجديد',
         unsigned:
             'الملفات غير موقّعة بشهادة مدفوعة، لذلك سيحذّرك Windows وmacOS أول مرة تفتحها. ويمكنك أن تتحقق بنفسك من أنها بُنيت من الشيفرة المنشورة.',
         how: 'طريقة التثبيت خطوة بخطوة',

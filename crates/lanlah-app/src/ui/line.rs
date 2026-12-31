@@ -3,7 +3,7 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Alignment, LineHeight, Paragraph as _, Renderer as _};
 use iced::advanced::widget::{Tree, Widget, tree};
-use iced::advanced::{Text, mouse, renderer};
+use iced::advanced::{Renderer as _, Text, mouse, renderer};
 use iced::alignment::{Horizontal, Vertical};
 use iced::{Color, Element, Font, Length, Pixels, Point, Rectangle, Size, Theme};
 use unicode_segmentation::UnicodeSegmentation;
@@ -13,6 +13,9 @@ use super::theme::{SANS, size};
 use crate::render::Renderer;
 
 type Paragraph = <Renderer as text::Renderer>::Paragraph;
+
+/// How much of its colour is left for something less important.
+const SOFT: f32 = 0.72;
 
 /// A single line of text.
 pub(crate) struct Line {
@@ -24,10 +27,14 @@ pub(crate) struct Line {
     /// The height, relative to the size of the text.
     leading: f32,
     color: Option<Color>,
+    /// Whether it is less important than what stands next to it in the same colour.
+    is_soft: bool,
     align: Horizontal,
     width: Length,
     /// How many letters at the end are always shown.
     tail: usize,
+    /// Whether there is a thin line below it.
+    is_underlined: bool,
 }
 
 impl Line {
@@ -40,10 +47,18 @@ impl Line {
             least_size: f32::INFINITY,
             leading: 1.4,
             color: None,
+            is_soft: false,
             align: Horizontal::Left,
             width: Length::Shrink,
             tail: 0,
+            is_underlined: false,
         }
+    }
+
+    /// Puts a thin line below it, so that one sees that it can be pressed.
+    pub(crate) fn underlined(mut self) -> Self {
+        self.is_underlined = true;
+        self
     }
 
     /// Leaves something out in the middle if there is no room for all of it, because what a
@@ -80,6 +95,12 @@ impl Line {
     /// Changes the colour, which is inherited otherwise.
     pub(crate) fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// Steps back a little from what stands next to it in the same colour.
+    pub(crate) fn soft(mut self) -> Self {
+        self.is_soft = true;
         self
     }
 
@@ -261,8 +282,29 @@ impl<Message> Widget<Message, Theme, Renderer> for Line {
         viewport: &Rectangle,
     ) {
         let color = self.color.unwrap_or(style.text_color);
+        let color = color.scale_alpha(if self.is_soft { SOFT } else { 1.0 });
         let state = tree.state.downcast_ref::<State>();
-        state.draw(renderer, layout.bounds(), self.align, color, *viewport);
+        let room = layout.bounds();
+        state.draw(renderer, room, self.align, color, *viewport);
+        if self.is_underlined {
+            let width = state.shown().min_width();
+            let slack = room.width - width;
+            let x = match self.align {
+                Horizontal::Left => 0.0,
+                Horizontal::Center => slack / 2.0,
+                Horizontal::Right => slack,
+            };
+            let below = renderer::Quad {
+                bounds: Rectangle {
+                    x: room.x + x,
+                    y: (room.y + room.height - 1.0).round(),
+                    width,
+                    height: 1.0,
+                },
+                ..renderer::Quad::default()
+            };
+            renderer.fill_quad(below, color.scale_alpha(0.6));
+        }
     }
 }
 

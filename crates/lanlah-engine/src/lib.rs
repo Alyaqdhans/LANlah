@@ -55,8 +55,9 @@ pub use lanlah_store::{
     Whereabouts, fold,
 };
 pub use lanlah_video::{
-    Catalogue, Choice, Colours, Figures, Format, Label, Maker, Making, Makings, Offer, Planes,
-    Scene, Scenery, Size, Source, Target, VideoError, Viewer, can_show, choose, has_dialog,
+    Card, Catalogue, Choice, Colours, Figures, Format, Label, Maker, Making, Makings, Offer,
+    Planes, Scene, Scenery, Size, Source, Target, VideoError, Viewer, can_show, choose, encode_on,
+    has_dialog,
 };
 pub use lanlah_wire as wire;
 
@@ -74,7 +75,7 @@ pub use crate::paths::Paths;
 pub use crate::route::Serving;
 pub use crate::settings::Settings;
 pub use crate::shows::{Bell, Flow, Passing, Share, Shows};
-pub use crate::voice::Voices;
+pub use crate::voice::{GRACE, Voices};
 
 use crate::clocks::Clocks;
 use crate::depot::{Depot, Rack};

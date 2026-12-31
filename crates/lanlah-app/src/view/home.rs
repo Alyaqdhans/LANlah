@@ -7,14 +7,14 @@ use std::time::Duration;
 
 use iced::Fill;
 use iced::widget::{Column, Space, container};
-use lanlah_engine::Person;
+use lanlah_engine::{NetworkKind, Person};
 
-use super::{INDENT, availability_phrase, availability_text, standing};
+use super::{INDENT, availability_phrase, availability_text, network_label, standing};
 use crate::app::{App, Menu, Message, dialog};
-use crate::ui::controls::word;
+use crate::ui::controls::{SMALL, Side, button, icon_button, tip};
 use crate::ui::crowd::Crowd;
 use crate::ui::floating::Place;
-use crate::ui::i18n::Phrase;
+use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
@@ -24,7 +24,7 @@ use crate::ui::theme::{DISPLAY, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::turn::Turn;
 use crate::ui::wire::{BEND, WIDTH};
-use crate::ui::{Element, Ui};
+use crate::ui::{Element, Ui, icons};
 
 /// Size of the number.
 const NUMBER: f32 = 148.0;
@@ -52,9 +52,9 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
             .align_x(ui.start())
             .push(title)
             .push(Space::new().height(8.0))
-            .push(ui.paragraph(ui.say(Phrase::NobodyNearbyHint), size::BODY, colors.muted))
-            .push(Space::new().height(10.0))
-            .push(word(ui, ui.say(Phrase::AddByAddress), Some(add)));
+            .extend(networks(app))
+            .push(Space::new().height(16.0))
+            .push(button(ui, ui.say(Phrase::AddByAddress), Some(add)));
         content = content
             .push(Space::new().height(178.0))
             .push(Emerge::new(Way::Hangs, remark).uncovered(socket));
@@ -99,6 +99,61 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
     let page = container(content).padding(ui.pad(0.0, 28.0, FOOT + 20.0, INDENT + BEND));
     let page = List::page(ui, 0, page);
     Turn::new(ui, page, "home", 0).arriving().still().into()
+}
+
+/// Where people are looked for, and at which address they find the user there.
+fn networks(app: &App) -> Vec<Element<'_, Message>> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let known = app.networks.iter();
+    let known: Vec<_> = known
+        .filter(|network| network.kind != NetworkKind::Loopback)
+        .collect();
+    if known.is_empty() {
+        let text = ui.paragraph(ui.say(Phrase::NoNetworks), size::BODY, colors.muted);
+        return vec![text.into()];
+    }
+    let mut rows: Vec<Element<'_, Message>> = vec![
+        ui.paragraph(ui.say(Phrase::LookingOn), size::BODY, colors.muted)
+            .into(),
+        Space::new().height(8.0).into(),
+    ];
+    rows.extend(known.into_iter().map(|network| {
+        let is_used = !app.settings.network.ignored.contains(&network.name);
+        let (icon, color) = if is_used {
+            (icons::CHECK, colors.good)
+        } else {
+            (icons::X, colors.bad)
+        };
+        let label = match network.kind {
+            NetworkKind::Local | NetworkKind::Tunnel | NetworkKind::Virtual => {
+                i18n::embed(&network.name)
+            }
+            kind => network_label(ui, kind).to_owned(),
+        };
+        let address = network.address.to_string();
+        let about = if is_used {
+            i18n::isolate(&address)
+        } else {
+            ui.say(Phrase::NetworkUnused).to_owned()
+        };
+        let about = Line::new(about).size(size::SMALL).color(colors.muted);
+        let copy = is_used.then(|| {
+            let copy = icon_button(ui, icons::COPY, SMALL).on_press(Message::Copy(address));
+            tip(ui, copy, ui.say(Phrase::CopyAddress), Side::Top)
+        });
+        let parts = [
+            icon.view(17.0, color).into(),
+            Line::new(label).into(),
+            about.into(),
+        ];
+        let row = ui.row(parts.into_iter().chain(copy)).spacing(12.0);
+        row.height(SMALL + 2.0).into()
+    }));
+    rows.push(Space::new().height(8.0).into());
+    let hint = ui.paragraph(ui.say(Phrase::SameNetwork), size::BODY, colors.muted);
+    rows.push(container(hint).max_width(520.0).into());
+    rows
 }
 
 fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Message> {

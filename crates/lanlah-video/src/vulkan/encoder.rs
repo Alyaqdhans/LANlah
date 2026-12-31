@@ -369,6 +369,66 @@ mod tests {
         }
     }
 
+    /// A dark window over which a thin, faint line moves up and vanishes, like the settings do.
+    fn sweep(share: Option<f32>) -> Vec<u8> {
+        let size = Scenery::size();
+        let (width, height) = (size.width as usize, size.height as usize);
+        let mut picture = [32, 33, 24, 255].repeat(width * height);
+        for x in 0..width {
+            let Some(share) = share else { break };
+            let slope = 0.35 * x as f32 / width as f32;
+            for (behind, strength) in [(0.0, 1.0), (0.07, 0.3), (0.14, 0.16), (0.23, 0.1)] {
+                let y = (1.0 - share + behind + slope) * height as f32;
+                for (row, part) in [(y as usize, 1.0), (y as usize + 1, 0.6)] {
+                    let Some(at) = (row < height).then_some((row * width + x) * 4) else {
+                        continue;
+                    };
+                    for (channel, line) in [(0, 85.0), (1, 139.0), (2, 233.0)] {
+                        let old = f32::from(picture[at + channel]);
+                        let new = old + (line - old) * strength * part;
+                        picture[at + channel] = new as u8;
+                    }
+                }
+            }
+        }
+        picture
+    }
+
+    #[test]
+    fn nothing_stays_behind_when_everything_stands_still() {
+        let size = Size::new(1920, 1080);
+        for format in [Format::Hevc, Format::H264] {
+            for bits in [600_000, 2_000_000, 8_000_000] {
+                let Some((mut encoder, shelf)) = start(format, size, bits) else {
+                    continue;
+                };
+                let mut decoder = codec::decoder(format).unwrap();
+                let mut time = 0;
+                let mut last = None;
+                for number in 0..46_u32 {
+                    let is_moving = (4..40).contains(&number);
+                    let share = is_moving.then(|| (number - 4) as f32 / 36.0 * 1.6);
+                    let picture = sweep(share);
+                    time += if number < 40 { 16_667 } else { 120_000 };
+                    encoder.encode(image(&picture), time, Base::Last).unwrap();
+                    let shot = shelf.lock().unwrap().remove(0);
+                    last = decoder.decode(&shot.data, Some(shot.size)).unwrap();
+                }
+                let last = last.unwrap();
+                let mut wanted = Tables::new(size, Colours::Shared);
+                let still = sweep(None);
+                Converter::default()
+                    .take(image(&still), &mut wanted)
+                    .unwrap();
+                let pairs = last.brightness().iter().zip(&wanted.brightness);
+                let wrong: Vec<u8> = pairs.map(|(is, should)| is.abs_diff(*should)).collect();
+                // The brightness has 256 steps, and nobody sees so few of them.
+                let most = *wrong.iter().max().unwrap();
+                assert!(most <= 6, "{} at {bits}: {most}", format.name());
+            }
+        }
+    }
+
     /// Somebody misses some pictures, and goes on from an older one that they have.
     #[test]
     fn whoever_has_missed_something_goes_on_from_an_older_one() {

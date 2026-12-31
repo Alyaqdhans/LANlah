@@ -1,7 +1,9 @@
 //! Replaces LANlah with a newer version, if somebody presses the button for that.
 //!
-//! On Windows, nobody has to do anything else. LANlah fetches the package, ends, and is there
-//! again as the new version, see `replace.rs`. Everybody else gets to the page with all packages.
+//! Nobody has to do anything else. On Windows, LANlah fetches the package, ends, and is there
+//! again as the new version, see `replace.rs`. On Linux and macOS, the new version is installed
+//! while LANlah runs, see `swap.rs`, and it only opens itself again after that. Whoever has
+//! installed it in another way gets to the page with all packages.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +18,7 @@ use super::news::{self, Action};
 use super::{App, Message, files};
 use crate::releases::{self, Version};
 use crate::replace;
+use crate::swap::{self, Outcome};
 
 /// How long the last update may still need its files.
 const MOMENT: Duration = Duration::from_secs(5);
@@ -27,18 +30,30 @@ pub(crate) enum Update {
     None,
     /// So many thousandths of it are here.
     Coming(Arc<AtomicU32>),
+    /// It is here and takes the place of this version. The system may ask for a password.
+    Installing,
+    /// It is installed. LANlah has to be opened again, but somebody is busy with this one.
+    Ready,
     /// It has not arrived, or it was not what the project has published.
     Failed,
 }
 
 /// The name of the package that replaces this LANlah, if there is one that can do that.
 fn package(version: Version, installed: Option<Installed>) -> Option<String> {
-    let kind = match installed? {
-        Installed::Setup => "-setup.exe",
-        Installed::Package => ".msi",
-        Installed::Portable => "-portable.zip",
+    // Debian has names of its own for processors.
+    let (machine, debian) = match std::env::consts::ARCH {
+        "aarch64" => ("aarch64", "arm64"),
+        _ => ("x86_64", "amd64"),
     };
-    Some(format!("LANlah-{version}-windows-x64{kind}"))
+    Some(match installed? {
+        Installed::Setup => format!("LANlah-{version}-windows-x64-setup.exe"),
+        Installed::Package => format!("LANlah-{version}-windows-x64.msi"),
+        Installed::Portable => format!("LANlah-{version}-windows-x64-portable.zip"),
+        Installed::Rpm => format!("lanlah-{version}-1.{machine}.rpm"),
+        Installed::Debian => format!("lanlah_{version}_{debian}.deb"),
+        Installed::AppImage => format!("LANlah-{version}-linux-{machine}.AppImage"),
+        Installed::Bundle => format!("LANlah-{version}-macos-universal.dmg"),
+    })
 }
 
 impl App {
@@ -84,8 +99,10 @@ impl App {
         let Some(news) = self.news() else {
             return Task::none();
         };
-        if matches!(self.news.update, Update::Coming(_)) {
-            return Task::none();
+        match self.news.update {
+            Update::Coming(_) | Update::Installing => return Task::none(),
+            Update::Ready => return self.restart(),
+            Update::None | Update::Failed => {}
         }
         if cfg!(feature = "remote") {
             // Tests replace nothing.
@@ -118,6 +135,18 @@ impl App {
     /// The package is here and is what the project has published, or nothing is.
     pub(super) fn install(&mut self, file: Option<PathBuf>) -> Task<Message> {
         self.news.update = Update::None;
+        let installed = lanlah_desktop::installed();
+        if let (Some(file), Some(installed)) = (&file, installed)
+            && installed.changes_in_place()
+        {
+            self.news.update = Update::Installing;
+            let file = file.clone();
+            let work = tokio::task::spawn_blocking(move || swap::install(&file, installed));
+            return Task::perform(work, |outcome| {
+                let outcome = outcome.unwrap_or(Outcome::Failed);
+                Message::News(Action::Installed(outcome))
+            });
+        }
         let begun = file.is_some_and(|file| {
             let options = self.options.at_start(!self.desktop.has_window);
             let begun = replace::prepare(&file, options);
@@ -131,6 +160,28 @@ impl App {
             return Task::none();
         }
         self.quit()
+    }
+
+    /// The newer version has taken the place of this one, or it has not.
+    pub(super) fn installed(&mut self, outcome: Outcome) -> Task<Message> {
+        self.news.update = match outcome {
+            Outcome::Done => Update::Ready,
+            Outcome::Declined => Update::None,
+            Outcome::Failed => Update::Failed,
+        };
+        if outcome != Outcome::Done || self.is_busy() {
+            return Task::none();
+        }
+        self.restart()
+    }
+
+    /// Whether the user talks to somebody, shares or watches something or is writing. Nothing may
+    /// end that by itself.
+    fn is_busy(&self) -> bool {
+        let mut chats = self.chats.values();
+        self.voice.voices.own.is_some()
+            || !self.voice.voices.calls.is_empty()
+            || chats.any(|chat| !chat.draft.text().trim().is_empty() || !chat.files.is_empty())
     }
 
     /// Removes what the last update has left.
@@ -173,5 +224,27 @@ mod tests {
             Some("LANlah-1.2.3-windows-x64-portable.zip")
         );
         assert_eq!(named(None), None);
+        // The names that `build.sh` gives them. This is the only place that knows them otherwise.
+        let is_arm = cfg!(target_arch = "aarch64");
+        let pick = |x86, arm| Some(if is_arm { arm } else { x86 });
+        assert_eq!(
+            named(Some(Installed::Rpm)).as_deref(),
+            pick("lanlah-1.2.3-1.x86_64.rpm", "lanlah-1.2.3-1.aarch64.rpm")
+        );
+        assert_eq!(
+            named(Some(Installed::Debian)).as_deref(),
+            pick("lanlah_1.2.3_amd64.deb", "lanlah_1.2.3_arm64.deb")
+        );
+        assert_eq!(
+            named(Some(Installed::AppImage)).as_deref(),
+            pick(
+                "LANlah-1.2.3-linux-x86_64.AppImage",
+                "LANlah-1.2.3-linux-aarch64.AppImage"
+            )
+        );
+        assert_eq!(
+            named(Some(Installed::Bundle)).as_deref(),
+            Some("LANlah-1.2.3-macos-universal.dmg")
+        );
     }
 }

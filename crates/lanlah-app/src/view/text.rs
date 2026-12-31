@@ -6,7 +6,8 @@ use iced::{Center, Color, Fill, Shrink, Top};
 use lanlah_engine::wire::id::OpId;
 
 use crate::app::{Menu, Message, Talk};
-use crate::ui::controls::{Side, icon_button, raised, tip};
+use crate::ui::aside::Aside;
+use crate::ui::controls::{SMALL, Side, icon_button, raised, tip};
 use crate::ui::floating::Place;
 use crate::ui::i18n::Phrase;
 use crate::ui::line::Line;
@@ -276,7 +277,7 @@ fn bullet<'a>(ui: &Ui, depth: usize) -> Element<'a, Message> {
 
 /// Code with the name of its language and a way to copy it.
 fn code_block<'a>(ui: &Ui, code: &'a Code) -> Element<'a, Message> {
-    const COPY: f32 = 28.0;
+    const COPY: f32 = SMALL;
 
     let words = Prose::new(&code.spans, size::SMALL + 0.5, &ui.colors).font(MONO);
     let mut content = Column::new();
@@ -290,11 +291,8 @@ fn code_block<'a>(ui: &Ui, code: &'a Code) -> Element<'a, Message> {
     let content = container(content.push(words)).padding([11.0, 16.0]);
     let copy = icon_button(ui, icons::COPY, COPY).on_press(Message::Copy(code.text()));
     let copy = container(tip(ui, copy, ui.say(Phrase::Copy), Side::Top)).padding([5.0, 6.0]);
-    let row = iced::widget::Row::new()
-        .push(content)
-        .push(copy)
-        .align_y(Top);
-    raised(ui, row).into()
+    let done = container(icons::CHECK.view(COPY * 0.5, ui.colors.line)).center(COPY);
+    raised(ui, Aside::new(content, copy, done)).into()
 }
 
 /// The markup of something that is still being written.

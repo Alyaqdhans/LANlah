@@ -96,7 +96,7 @@ wifi-off wind worm x zap
 # Icons with something in front of lines of text. In Arabic, that is on the right.
 SIDED = ["list", "list-ordered", "list-todo"]
 # Icons that are needed crossed out as well, which Lucide does not have.
-CROSSED = ["brush-cleaning"]
+CROSSED = ["wind"]
 # Icons that also stand for several of them, one behind the other.
 DOUBLED = ["phone"]
 
@@ -252,7 +252,7 @@ def double(font, name, codepoint):
     """Adds an icon with another one of the same kind behind it."""
     glyphs, unit = font.getGlyphSet(), font["head"].unitsPerEm / 24
     bottom = font["hhea"].ascent - 24 * unit
-    size = 0.66
+    size = 0.82
 
     def copy_at(x, y):
         path = pathops.Path()
@@ -267,9 +267,13 @@ def double(font, name, codepoint):
         return pathops.op(path, edge, pathops.PathOp.UNION)
 
     # Smaller ones would have thinner lines than all other icons.
-    front = grown(copy_at(0, 0), 0.6)
-    behind = grown(copy_at(8, 8), 0.6)
-    behind = pathops.op(behind, grown(front, 2.2), pathops.PathOp.DIFFERENCE)
+    thicker = 2 * (1 - size)
+    front, behind = (grown(copy_at(place, place), thicker) for place in (0, 4.3))
+    # What is behind the one in front cannot be seen, not even through the gaps in it.
+    contours = max(front.contours, key=lambda contour: abs(contour.area))
+    filled = pathops.Path()
+    contours.draw(filled.getPen(glyphSet=glyphs))
+    behind = pathops.op(behind, grown(filled, 2.2), pathops.PathOp.DIFFERENCE)
     both = pathops.op(front, behind, pathops.PathOp.UNION)
     pen = TTGlyphPen(glyphs)
     both.draw(Cu2QuPen(pen, max_err=unit / 50, reverse_direction=False))

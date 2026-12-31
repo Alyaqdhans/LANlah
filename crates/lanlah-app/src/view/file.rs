@@ -20,7 +20,7 @@ use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
 use crate::app::plugins::is_plugin;
 use crate::app::{App, Menu, Message, inside};
-use crate::ui::controls::{Side, icon_button, tip};
+use crate::ui::controls::{SMALL, Side, icon_button, tip};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
@@ -37,7 +37,7 @@ use crate::ui::{Element, Ui, filled, icons};
 /// Size of names.
 const TITLE: f32 = 17.0;
 /// Height of what can be done with a file.
-const WORD: f32 = 28.0;
+const WORD: f32 = SMALL;
 /// The widest file above the text that is being written.
 const DRAFT: f32 = 280.0;
 /// Room between files of the same message.
@@ -92,11 +92,7 @@ pub(super) fn amount(ui: &Ui, file: &Attachment) -> String {
 pub(super) fn all<'a>(app: &'a App, post: &'a Post) -> Element<'a, Message> {
     let ui = &app.ui;
     let author = post.entry.author;
-    let side = if author == app.me {
-        ui.end()
-    } else {
-        ui.start()
-    };
+    let side = ui.start();
     let files = post.attachments().iter().enumerate();
     let files = files.map(|(position, file)| {
         let of = AttachmentId {
@@ -223,7 +219,7 @@ fn view<'a>(
     let state = info.map_or(&FileState::Away, |info| &info.state);
     let footing = footing(state);
     let is_there = footing != Footing::Nowhere;
-    let (name_color, mark_color) = if is_there {
+    let (name_color, plain) = if is_there {
         (colors.ink, colors.muted)
     } else {
         (colors.muted, colors.faint)
@@ -233,7 +229,9 @@ fn view<'a>(
         .font(NAME)
         .color(name_color)
         .middle();
-    let mark = icon(&file.name, Some(&file.media)).view(18.0, mark_color);
+    let kind = icon(&file.name, Some(&file.media));
+    let mark_color = colors.meaning(kind).filter(|_| is_there);
+    let mark = kind.view(18.0, mark_color.unwrap_or(plain));
     let name = ui.row([mark.into(), name.into()]).spacing(9.0);
     let look = Look {
         hovered: Some(colors.hover),
@@ -693,7 +691,7 @@ fn draft<'a>(app: &'a App, chat: &Chat, file: &'a Attached) -> Element<'a, Messa
     let name = Line::new(i18n::embed(name)).font(NAME).middle();
     let about = Line::new(about).size(size::TINY).color(colors.muted);
     let take_back = Message::Files(Action::TakeBack(chat.info.id, file.number));
-    let take_back = icon_button(ui, icons::X, 24.0).on_press(take_back);
+    let take_back = icon_button(ui, icons::X, SMALL).on_press(take_back);
     let nothing = AttachmentId {
         message: OpId::from_bytes([0; 16]),
         position: 0,

@@ -385,6 +385,35 @@ fn it_can_wait_and_be_called_off() {
 }
 
 #[test]
+fn whoever_asks_again_does_not_begin_again() {
+    let clients = ["Alice", "Bob"].map(|name| {
+        Client::with(name, |settings| {
+            settings.files.large = 1;
+            settings.files.upload = 40;
+        })
+    });
+    let ([mut alice, mut bob], chat) = friends(clients);
+    let desk = tempfile::tempdir().unwrap();
+    let path = write(desk.path(), "large.bin", &noise(6, 24_000_000));
+    let of = first(alice.share(chat, &[&path]));
+    bob.file(of, |info| !info.standings.is_empty());
+    bob.fetch(of);
+    let last = std::cell::Cell::new(0);
+    // Somebody is impatient. Whatever they get to see only goes up.
+    for goal in [4_000_000, 8_000_000, 12_000_000, 16_000_000] {
+        bob.file(of, |info| {
+            if let FileState::Arriving(way) = info.state {
+                assert!(way.done >= last.get(), "{} after {}", way.done, last.get());
+                last.set(way.done);
+            }
+            last.get() > goal
+        });
+        bob.fetch(of);
+    }
+    bob.gets(of);
+}
+
+#[test]
 fn they_hand_it_to_each_other() {
     const SIZE: usize = 12_000_000;
     let clients = ["Alice", "Bob", "Carol", "Dana"].map(|name| {

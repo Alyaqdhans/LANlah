@@ -159,7 +159,7 @@ Messages that are more than two minutes old don't cause events. They've only jus
 
 ## Panels and pages
 
-A plugin says what's there, and LANlah draws it. That's why it looks like the rest of the app, in both text directions, light and dark, large and small, and why it works with screen readers. You can't draw single pixels, except in pictures.
+A plugin says what's there, and LANlah draws it. That's why it looks like the rest of the app, in both text directions, light and dark, large and small. LANlah doesn't work with screen readers yet. You can't draw single pixels, except in pictures.
 
 `panels.draw` returns a view: a list of parts, and the numbers of the ones that go below each other. LANlah calls it when a panel or a page opens, after everything the user does in there, and after `window.redraw`.
 

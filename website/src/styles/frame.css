@@ -169,7 +169,8 @@ lan-line .rest {
 
 .links a {
     /* As high as a finger needs it. */
-    padding-block: 0.15rem;
+    padding-block: 0.6rem;
+    margin-block: -0.45rem;
     text-decoration: none;
 }
 
@@ -453,8 +454,21 @@ lan-line .rest {
     }
 
     .links {
+        flex-wrap: nowrap;
+        gap: 0.8rem;
         padding-block: 0.75rem 0;
         justify-content: flex-start;
+        font-size: 0.9rem;
+        white-space: nowrap;
+    }
+
+    /* All of them stay in one row. The source code is at the end of every page as well. */
+    .links .source {
+        display: none;
+    }
+
+    .links button {
+        margin-inline-start: auto;
     }
 
     :root:not([data-theme]) lan-line::before {

@@ -11,7 +11,7 @@ use super::{INDENT, origin};
 use crate::app::chat::Post;
 use crate::app::{App, Menu, Message, keeping};
 use crate::ui::ballot::{Ballot, LETTER, Stand};
-use crate::ui::controls::{Side, decision, icon_button, tip};
+use crate::ui::controls::{SMALL, Side, decision, icon_button, tip};
 use crate::ui::floating::Place;
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Counted, Phrase};
@@ -34,7 +34,7 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
     let who = keeping::proposer(ui.lang, proposal, app.me, &app.name(proposal.author));
     let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
     let id = proposal.id;
-    let details = icon_button(ui, icons::INFO, 26.0)
+    let details = icon_button(ui, icons::INFO, SMALL)
         .on_press_at(move |area| Message::OpenMenu(Menu::Votes(id), Place::Beside(area)));
     let first = ui
         .row([

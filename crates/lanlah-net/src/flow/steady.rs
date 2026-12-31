@@ -94,6 +94,11 @@ const GROWTH_PATIENT: f64 = 0.1;
 const LEAP: f64 = 1.5;
 /// Next to a show, files make way as soon as the queue reaches this share of the target.
 const TARGET_GENTLE: f64 = 0.25;
+/// They also wait as long as most packets did before there were any files, but not longer than this
+/// many seconds. On a virtual network, that is most of the time, and not a queue.
+const REST_MOST: f64 = 0.008;
+/// Whoever has not had a picture that had to wait for so long does not send a show.
+const PICTURED: Duration = Duration::from_secs(5);
 /// The smallest share of the window that files get.
 const PATIENT_LEAST: f64 = 0.1;
 /// And the largest one that they begin with again after a break, as others may have taken the
@@ -364,6 +369,8 @@ struct Steady {
     best: f64,
     /// For how many rounds next to nothing was on its way.
     starving: u32,
+    /// When a picture had to wait here the last time.
+    pictured: Option<Instant>,
     /// When a queue was found to be the work of somebody else.
     foreign: Option<Instant>,
     /// Until when a rival is taken for granted.
@@ -405,6 +412,7 @@ impl Steady {
             last: 0.0,
             best: 0.0,
             starving: 0,
+            pictured: None,
             foreign: None,
             rival: None,
             braked: None,
@@ -464,9 +472,9 @@ impl Steady {
 
     /// Decides how large the share of files is from now on. Even the quickest packets have
     /// waited for `queue` seconds.
-    fn share_out(&mut self, queue: f64, gently: bool, waiting: Option<Urgency>) {
+    fn share_out(&mut self, now: Instant, queue: f64, gently: bool, waiting: Option<Urgency>) {
         let limit = if gently {
-            TARGET_GENTLE * self.wait()
+            TARGET_GENTLE * self.wait() + self.rest(now)
         } else {
             self.wait() + USUAL_PATIENT * self.quickest.usual()
         };
@@ -480,6 +488,19 @@ impl Steady {
             let room = (2.0 - 2.0 * queue / limit).min(1.0);
             (self.patient + room * (0.2 * self.patient + 0.02)).min(1.0)
         };
+    }
+
+    /// How long files may let packets wait next to a show because that is usual on this network.
+    ///
+    /// That is only for whoever sends the show, because they notice at once when it suffers. The
+    /// files of others may take the same air from it without knowing.
+    fn rest(&self, now: Instant) -> f64 {
+        let is_recent = |time: Instant| now.saturating_duration_since(time) < PICTURED;
+        if self.pictured.is_some_and(is_recent) {
+            self.quickest.at_rest().min(REST_MOST)
+        } else {
+            0.0
+        }
     }
 
     /// Whether there is a queue that somebody else makes, because next to nothing is sent
@@ -567,6 +588,9 @@ impl Steady {
             self.usual += 0.05 * (queue - self.usual);
         }
         self.learn(queue, least, waiting);
+        if waiting == Some(Urgency::Urgent) {
+            self.pictured = Some(now);
+        }
         let loss = self.lost / self.total.max(40.0 * self.mtu);
         self.lost *= 0.8;
         self.total *= 0.8;
@@ -590,7 +614,7 @@ impl Steady {
             self.window
         };
         let (queue, target) = self.excess(queue, least);
-        self.share_out(least, gently, waiting);
+        self.share_out(now, least, gently, waiting);
         if loss > SCARCITY {
             self.growth = GROWTH;
             self.trouble = None;

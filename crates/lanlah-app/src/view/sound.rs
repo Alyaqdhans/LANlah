@@ -8,14 +8,14 @@ use lanlah_keys::Reach;
 use lanlah_plugins::needs::Need;
 
 use super::settings::{
-    Sections, change, choice, heading, many, setting, spaced, texts, toggle, with_ours,
+    Sections, change, choice, heading, setting, spaced, texts, toggle, with_ours,
 };
 use super::{connections, keys};
 use crate::app::keys::Act;
 use crate::app::preferences::Change;
 use crate::app::voice::Action;
 use crate::app::{App, Message};
-use crate::ui::controls::{decision, segmented};
+use crate::ui::controls::{decision, many, segmented};
 use crate::ui::fold::{Fold, named};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icons;

@@ -114,6 +114,8 @@ pub(crate) enum Action {
     Paste(ConversationId, Arc<Raw>),
     /// Shows a picture with as much room as there is, or nothing any more.
     Look(Option<AttachmentId>),
+    /// Shows a picture as soon as it is here, or does not wait for that any more.
+    Await(AttachmentId),
     /// Goes on to the next picture, or back to the one before.
     Turn(bool),
     /// Copies a picture, so that it can be pasted somewhere else.
@@ -177,6 +179,8 @@ pub(crate) struct State {
     pub(crate) is_hovered: bool,
     /// The picture that has all the room there is.
     pub(crate) viewed: Option<AttachmentId>,
+    /// The picture that is shown like that as soon as it is here, and where it was pressed.
+    awaited: Option<(AttachmentId, ConversationId)>,
     /// How files get around whose details are shown.
     details: HashMap<AttachmentId, FileDetails>,
     /// Files whose details the user has opened, or closed if they are open otherwise.
@@ -374,7 +378,13 @@ impl App {
                 }
             }
             Action::Paste(conversation, picture) => self.paste(conversation, picture),
+            Action::Await(of) => {
+                let is_awaited = self.files.awaited.is_some_and(|(before, _)| before == of);
+                let place = self.open.filter(|_| !is_awaited);
+                self.files.awaited = place.map(|place| (of, place));
+            }
             Action::Look(of) => {
+                self.files.awaited = None;
                 self.files.viewed = of;
                 if of.is_some() {
                     return super::release_focus();
@@ -687,7 +697,17 @@ impl App {
     pub(super) fn hear_files(&mut self, event: Event) -> Result<Task<Message>, Event> {
         match event {
             Event::Files(news) => {
-                if !self.files.hear(news) {
+                let has_begun = self.files.hear(news);
+                if let Some((of, place)) = self.files.awaited
+                    && self.files.path(of).is_some()
+                {
+                    self.files.awaited = None;
+                    // Whoever has gone on to something else is not called back.
+                    if self.open == Some(place) && self.is_talking() {
+                        return Ok(self.handle_files(Action::Look(Some(of))));
+                    }
+                }
+                if !has_begun {
                     return Ok(Task::none());
                 }
                 // If it takes longer after all, there is something to say about it.

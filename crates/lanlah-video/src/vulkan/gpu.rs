@@ -8,6 +8,7 @@ use ash::{khr, vk};
 
 use super::profile;
 use super::work::PICTURES;
+use crate::card;
 use crate::codec::VideoError;
 use crate::format::{Format, Formats};
 
@@ -84,14 +85,18 @@ impl Library {
 }
 
 impl Library {
-    /// All adapters, those that save power first.
+    /// All adapters: the one that the user has chosen, and then those that save power.
     fn adapters(&self) -> Result<Vec<vk::PhysicalDevice>, VideoError> {
         // SAFETY: Plain calls about adapters that were just returned.
         unsafe {
             let mut all = self.instance.enumerate_physical_devices()?;
             all.sort_by_key(|adapter| {
                 let about = self.instance.get_physical_device_properties(*adapter);
-                about.device_type != vk::PhysicalDeviceType::INTEGRATED_GPU
+                let is_wished = card::aimed().is_some_and(|card| {
+                    (card.vendor, card.device) == (about.vendor_id, about.device_id)
+                });
+                let is_own = about.device_type != vk::PhysicalDeviceType::INTEGRATED_GPU;
+                (!is_wished, is_own)
             });
             Ok(all)
         }

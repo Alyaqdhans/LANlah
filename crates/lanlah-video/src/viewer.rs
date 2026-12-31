@@ -114,6 +114,9 @@ pub struct Remains {
 pub struct Figures {
     /// Size of the pictures.
     pub size: Size,
+    /// How much wider they are than high. That stays the same when they only get another size,
+    /// although their sides are rounded.
+    pub shape: f32,
     /// How they are encoded.
     pub format: Option<Format>,
     /// Who decodes them.
@@ -277,6 +280,20 @@ impl Drop for Viewer {
         if let Some(thread) = self.thread.take() {
             drop(thread.join());
         }
+    }
+}
+
+/// The shape of a picture, or the one before it if both only differ because sides are rounded to
+/// even numbers. Otherwise, the edge of a picture would jump with every change of its size.
+fn shape(before: f32, size: Size) -> f32 {
+    let (width, height) = (size.width.max(1) as f32, size.height.max(1) as f32);
+    let own = width / height;
+    // Each side may be off by one, and so may those of the picture before.
+    let doubt = 2.0 * (1.0 / width + 1.0 / height);
+    if (own / before - 1.0).abs() <= doubt {
+        before
+    } else {
+        own
     }
 }
 
@@ -748,6 +765,7 @@ impl Worker {
         };
         let mut shared = self.shared();
         shared.figures.size = picture.size();
+        shared.figures.shape = shape(shared.figures.shape, picture.size());
         shared.figures.format = Some(format);
         shared.figures.maker = Some(maker);
         shared.picture = Some(picture);

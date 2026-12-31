@@ -22,7 +22,7 @@ use crate::app::market::Action as Market;
 use crate::app::plugins::{Action, Stage};
 use crate::app::preferences::Change;
 use crate::app::{App, Menu, Message};
-use crate::ui::controls::{Side, decision, icon_button, tip, word};
+use crate::ui::controls::{SMALL, Side, danger, decision, icon_button, link, tip, word};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
 use crate::ui::fold::{Fold, named};
@@ -167,7 +167,7 @@ fn own(app: &App) -> Sections<'_> {
     let guide = Message::OpenLink(GUIDE.to_owned());
     let row = ui.row([
         word(ui, ui.say(Phrase::FollowFolder), Some(follow)).into(),
-        word(ui, ui.say(Phrase::HowToWrite), Some(guide)).into(),
+        link(ui, ui.say(Phrase::HowToWrite), Some(guide)).into(),
         gap(),
     ]);
     sections.push(named(Phrase::FollowFolder, row.spacing(26.0)));
@@ -343,10 +343,10 @@ fn more<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     });
     let source = manifest.source.as_ref().map(|source| {
         let open = Message::OpenLink(source.clone());
-        word(ui, ui.say(Phrase::SourceCode), Some(open)).into()
+        link(ui, ui.say(Phrase::SourceCode), Some(open)).into()
     });
     let remove = Message::Dialog(crate::app::dialog::Action::RemovePlugin(id.clone()));
-    let remove = word(ui, ui.say(Phrase::Remove), Some(remove)).into();
+    let remove = danger(ui, ui.say(Phrase::Remove), Some(remove)).into();
     let row = ui.row(detail.into_iter().chain(source).chain([remove]));
     content.push(row.spacing(22.0)).into()
 }
@@ -572,7 +572,7 @@ fn details<'a>(app: &'a App, resident: &'a Resident) -> Element<'a, Message> {
     let lines = status.lines();
     if !lines.is_empty() {
         let copy: Vec<_> = lines.iter().map(|line| line.text.clone()).collect();
-        let copy = icon_button(ui, icons::COPY, 28.0).on_press(Message::Copy(copy.join("\n")));
+        let copy = icon_button(ui, icons::COPY, SMALL).on_press(Message::Copy(copy.join("\n")));
         let title = small(ui, Phrase::PluginNotes);
         let head = ui.row([title, tip(ui, copy, ui.say(Phrase::Copy), Side::Top)]);
         content = content.push(head);

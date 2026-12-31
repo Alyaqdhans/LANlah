@@ -67,7 +67,7 @@ const BELOW: f32 = 56.0;
 /// Rows that glide further than this pass in front of the others.
 const LEAP: f32 = 60.0;
 /// Where a list goes on, it fades within this distance of its edge.
-const FADE: f32 = 30.0;
+pub(super) const FADE: f32 = 30.0;
 
 /// Where to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

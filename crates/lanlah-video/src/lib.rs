@@ -3,6 +3,7 @@
 mod audit;
 mod av1;
 mod capture;
+mod card;
 mod catalogue;
 mod codec;
 mod convert;
@@ -25,12 +26,13 @@ mod studio;
 mod units;
 mod viewer;
 // On Windows, it is only there to be tested, because more people have such an adapter there.
-#[cfg(any(target_os = "linux", all(windows, test)))]
+#[cfg(any(target_os = "linux", windows))]
 mod vulkan;
 #[cfg(windows)]
 mod windows;
 
 pub use capture::{Choice, Target, can_show, choose, has_dialog};
+pub use card::{Card, encode_on};
 pub use catalogue::{Catalogue, Offer, Source};
 pub use codec::{VideoError, explore_formats, known_formats};
 pub use fidelity::{EncodedBy, Fidelity, Focus};

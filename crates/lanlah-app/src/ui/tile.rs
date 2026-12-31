@@ -20,6 +20,8 @@ pub(crate) struct Look {
     pub(crate) hovered: Option<Color>,
     /// Fill while it is pressed, selected or its menu is open.
     pub(crate) pressed: Option<Color>,
+    /// A thin line around it, so that everybody sees that it can be pressed.
+    pub(crate) edge: Option<Color>,
     /// Colour of the text inside, inherited otherwise.
     pub(crate) text: Option<Color>,
     /// Colour of the text inside while the pointer is on it.
@@ -330,13 +332,15 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Tile<'_, Message> {
         } else {
             look.idle
         };
-        if let Some(fill) = fill {
+        if fill.is_some() || look.edge.is_some() {
+            let border = look.edge.map(|edge| iced::border::width(1.0).color(edge));
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: layout.bounds(),
+                    border: border.unwrap_or_default(),
                     ..renderer::Quad::default()
                 },
-                fill,
+                fill.unwrap_or(Color::TRANSPARENT),
             );
         }
         let lit = hovered || self.selected;

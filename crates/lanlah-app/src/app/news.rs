@@ -14,6 +14,7 @@ use super::dialog::Dialog;
 use super::update::Update;
 use super::{App, Message, Tone};
 use crate::releases::{self, Version};
+use crate::swap::Outcome;
 use crate::ui::i18n::{self, Lang, Phrase};
 
 /// How often the project is asked.
@@ -60,6 +61,8 @@ pub(crate) enum Action {
     Update,
     /// Its package is here, or it is not coming.
     Arrived(Option<PathBuf>),
+    /// It has taken the place of this version, or could not.
+    Installed(Outcome),
     /// The user does not want this one, but maybe the one after it.
     Skip,
 }
@@ -177,6 +180,7 @@ impl App {
             Action::Fetch => self.fetch_changes(),
             Action::Update => self.update_itself(),
             Action::Arrived(file) => self.install(file),
+            Action::Installed(outcome) => self.installed(outcome),
             Action::Skip => {
                 self.dialog = None;
                 if let Some(news) = self.news() {

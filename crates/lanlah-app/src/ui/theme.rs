@@ -83,7 +83,8 @@ pub(crate) struct Colors {
     pub(crate) ink: Color,
     /// Text and icons that stand back.
     pub(crate) muted: Color,
-    /// What cannot be used, and lines nobody has to see.
+    /// What cannot be used, thin lines, and the edges of whatever can be pressed. All of that can
+    /// still be told from what it lies on.
     pub(crate) faint: Color,
     /// The line, and whatever hangs on it.
     pub(crate) line: Color,
@@ -95,6 +96,12 @@ pub(crate) struct Colors {
     pub(crate) good: Color,
     /// Something failed, or destroys something.
     pub(crate) bad: Color,
+    /// Screens that are shared, and whoever shares one.
+    pub(crate) share: Color,
+    /// Pictures, films and sounds.
+    pub(crate) media: Color,
+    /// Something wants attention, or is worth keeping.
+    pub(crate) alert: Color,
     /// Below somebody who can be reached.
     there: Color,
     /// Below somebody who has stepped away.
@@ -171,6 +178,10 @@ impl Colors {
             selection: { selections }.find(is_fine).unwrap_or(mixed.selection),
             good: legible(palette.good.map_or(mixed.good, color), &sheets, 4.6),
             bad: legible(palette.bad.map_or(mixed.bad, color), &sheets, 4.6),
+            faint: legible(mixed.faint, &sheets, EDGE),
+            share: legible(mixed.share, &sheets, 4.6),
+            media: legible(mixed.media, &sheets, 4.6),
+            alert: legible(mixed.alert, &sheets, 4.6),
             there: legible(mixed.there, &sheets, 4.6),
             away: legible(mixed.away, &sheets, 4.6),
             busy: legible(mixed.busy, &sheets, 4.6),
@@ -180,23 +191,28 @@ impl Colors {
 
     /// Everything that follows from what is written on, with what, and the line.
     fn mixed(dark: bool, sheet: Color, ink: Color, line: Color) -> Self {
+        let raised = if dark {
+            // Next to black, a little light is nearly nothing.
+            let share = if sheet == Color::BLACK { 0.1 } else { 0.065 };
+            mix(sheet, Color::WHITE, share)
+        } else if contrast(sheet, Color::WHITE) < 1.05 {
+            // Nothing is lighter than white, and one should see where a menu ends.
+            mix(sheet, ink, 0.05)
+        } else {
+            mix(sheet, Color::WHITE, 0.62)
+        };
         Self {
             night: if dark { 1.0 } else { 0.0 },
             sheet,
-            raised: if dark {
-                mix(sheet, Color::WHITE, 0.065)
-            } else if contrast(sheet, Color::WHITE) < 1.05 {
-                // Nothing is lighter than white, and one should see where a menu ends.
-                mix(sheet, ink, 0.05)
-            } else {
-                mix(sheet, Color::WHITE, 0.62)
-            },
+            raised,
             hover: ink.scale_alpha(0.06),
             pressed: ink.scale_alpha(0.115),
             veil: sheet.scale_alpha(0.7),
             ink,
             muted: mix(ink, sheet, if dark { 0.34 } else { 0.3 }),
-            faint: mix(ink, sheet, 0.62),
+            faint: toward(mix(ink, sheet, 0.62), ink, |color| {
+                contrast(color, sheet).min(contrast(color, raised)) >= EDGE
+            }),
             line,
             on_line: sheet,
             selection: line.scale_alpha(0.28),
@@ -209,6 +225,17 @@ impl Colors {
                 color!(0xff8590)
             } else {
                 color!(0xab1235)
+            },
+            share: share_color(dark, line),
+            media: if dark {
+                color!(0x7db6f0)
+            } else {
+                color!(0x1d5a9c)
+            },
+            alert: if dark {
+                color!(0xe5c065)
+            } else {
+                color!(0x7a5200)
             },
             // There can be many of them at once, so they are quieter than good and bad news.
             there: if dark {
@@ -265,6 +292,9 @@ impl Colors {
             selection: mix(self.selection, other.selection),
             good: mix(self.good, other.good),
             bad: mix(self.bad, other.bad),
+            share: mix(self.share, other.share),
+            media: mix(self.media, other.media),
+            alert: mix(self.alert, other.alert),
             there: mix(self.there, other.there),
             away: mix(self.away, other.away),
             busy: mix(self.busy, other.busy),
@@ -311,6 +341,29 @@ impl Colors {
             },
         )
     }
+}
+
+/// The least contrast of an edge that shows where something can be pressed, as in WCAG 1.4.11.
+const EDGE: f32 = 3.05;
+
+/// The colour of whatever is shared. It is never mistaken for the line, whichever that is.
+fn share_color(dark: bool, line: Color) -> Color {
+    let colors = if dark {
+        [color!(0xb99cf6), color!(0xe79be0)]
+    } else {
+        [color!(0x6a3cc0), color!(0x93278a)]
+    };
+    let [violet, orchid] = colors;
+    if distance(violet, line) < 0.45 {
+        orchid
+    } else {
+        violet
+    }
+}
+
+/// How far two colours are apart.
+fn distance(a: Color, b: Color) -> f32 {
+    (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
 }
 
 /// How long one set of colours takes to become another, in seconds.
@@ -467,10 +520,6 @@ mod tests {
         Availability::Hidden,
     ];
 
-    fn distance(a: Color, b: Color) -> f32 {
-        (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
-    }
-
     /// Whether everything can be read, and what is in the way if not.
     fn check(c: &Colors, name: &str, ink: [f32; 2]) {
         let check = |what: &str, text, behind, least: f32| {
@@ -495,6 +544,10 @@ mod tests {
             check("line", c.line, behind, 4.5);
             check("good", c.good, behind, 4.5);
             check("bad", c.bad, behind, 4.5);
+            check("share", c.share, behind, 4.5);
+            check("media", c.media, behind, 4.5);
+            check("alert", c.alert, behind, 4.5);
+            check("an edge", c.faint, behind, 3.0);
             for mode in MODES {
                 check("a mode", c.mode(mode), behind, 4.5);
             }
@@ -624,6 +677,17 @@ mod tests {
                 let distance = distance(c.bad, c.line);
                 // Rose is a choice; there, words and icons have to do.
                 assert!(distance > 0.2 || wire == Wire::Rose, "{wire:?}: {distance}");
+            }
+        }
+    }
+
+    #[test]
+    fn whoever_shares_does_not_look_like_the_line() {
+        for dark in [false, true] {
+            for wire in Wire::ALL {
+                let c = Colors::new(dark, Sheet::default(), wire);
+                let distance = distance(c.share, c.line);
+                assert!(distance > 0.4, "{wire:?}, dark: {dark}: {distance}");
             }
         }
     }

@@ -42,8 +42,10 @@ It's LANlah's window with a page in it. The [design rules](../docs/design.md) ap
 - It starts below the open page in the menu, which is the largest entry there.
 - Along the bottom, it's copper as far as you've read, and grey from there on. That's how missed messages arrive in LANlah.
 - At its end is the next step. It becomes solid when the line gets there.
+- On a phone, the next step is to send the page to your computer, because none of the files is for a phone.
 - When you search, the line rises above the search field, and higher above the results.
 - Pictures hang from it, like shared screens.
+- The parts in the menu have the same icons as in the app, and the same colours where a colour means something: violet for sharing, blue for files, green for what keeps you safe.
 - The safety score of a plugin is a piece of line too, solid as far as the score goes.
 - On a page that doesn't exist, the line is broken.
 

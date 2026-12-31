@@ -305,7 +305,7 @@ fn kinds<'a>(ui: &Ui, chosen: GroupKind) -> Element<'a, Message> {
     // The text always has the same room, so that nothing below it jumps.
     let hint = container(ui.hint(hint)).height(HINT).padding([6.0, 0.0]);
     Column::new()
-        .push(title.fill(ui.start()))
+        .push(container(title.fill(ui.start())).padding(iced::Padding::ZERO.bottom(6.0)))
         .push(segmented(ui, choices))
         .push(hint)
         .align_x(ui.start())

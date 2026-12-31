@@ -517,11 +517,23 @@ impl Actor {
                     Report::Twin(address) => self.emit(Event::Twin(address)).await,
                     Report::Networks(attached) => {
                         self.attached.clone_from(&attached);
+                        self.try_again();
                         self.emit(Event::Networks(attached)).await;
                     }
                 },
                 () = sleep_until(wake) => self.attend().await,
             }
+        }
+    }
+
+    /// There is another network than before, or one is back. Whoever could not be reached may be
+    /// there now, so nobody waits for their turn.
+    fn try_again(&mut self) {
+        let now = Instant::now();
+        let away = self.routes.values_mut().filter(|route| !route.is_direct());
+        for route in away.filter(|route| !route.candidates.is_empty()) {
+            route.failures = 0;
+            route.due = Some(now);
         }
     }
 

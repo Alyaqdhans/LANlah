@@ -134,8 +134,8 @@ phrases! {
     /// Another computer
     IAmElsewhere: "I use LANlah on another computer", "أستخدم LANlah على حاسوب آخر";
     AnotherComputer: "On another computer", "على حاسوب آخر";
-    AnotherComputerHint: "Carry on there as the same person, with your settings, the people you know, your groups and all messages. Everything is in one file that only opens with a password.",
-        "تابع هناك بهويتك نفسها، مع إعداداتك ومن تعرفهم ومجموعاتك وكل رسائلك. كل ذلك في ملف واحد لا يُفتح إلا بكلمة مرور.";
+    AnotherComputerHint: "Carry on there with your people, groups and messages. The file only opens with a password.",
+        "تابع هناك مع أصدقائك ومجموعاتك ورسائلك. لا يُفتح الملف إلا بكلمة مرور.";
     TakeAlong: "Save as a file", "حفظ في ملف";
     BringAlong: "Bring a file here", "إحضار ملف إلى هنا";
     TakeAlongTitle: "A password for the file", "كلمة مرور للملف";
@@ -164,8 +164,8 @@ phrases! {
 
     /// Plugins
     PagePlugins: "Plugins", "الإضافات";
-    PluginsHint: "Plugins add something to LANlah or change it. Each one runs in a sandbox and only gets what you allow. You can change that at any time.",
-        "تضيف الإضافات شيئًا إلى LANlah أو تغيّره. تعمل كل إضافة في بيئة معزولة ولا تحصل إلا على ما تسمح به، ويمكنك تغيير ذلك متى شئت.";
+    PluginsHint: "Plugins add something to LANlah. Each one only gets what you allow.",
+        "الإضافات تزيد شيئًا إلى LANlah، ولا تحصل أي منها إلا على ما تسمح به.";
     AddPlugin: "Add a plugin", "تثبيت إضافة";
     NoPlugins: "No plugins yet", "لا توجد إضافات بعد";
     NoPluginsHint: "Look under “Find more”, open a file that ends in .lanlah, or drop one into this window.",
@@ -187,8 +187,8 @@ phrases! {
     PluginsYours: "Yours", "إضافاتك";
     FindPlugins: "Find more", "اكتشاف المزيد";
     MarketTitle: "A list anyone can add to", "قائمة يستطيع أي شخص النشر فيها";
-    MarketHint: "GitHub builds every plugin in it from its public source code, tests it and gives it a safety score. LANlah loads the list once a day and when you open it. It sends nothing about you, but GitHub sees your address, as every website does.",
-        "يبني GitHub كل إضافة فيها من شيفرتها المنشورة، ويختبرها ويعطيها درجة أمان. يحمّل LANlah القائمة مرة كل يوم وعندما تفتحها. لا يرسل شيئًا عنك، لكن GitHub يرى عنوانك كما يراه أي موقع.";
+    MarketHint: "Every plugin is built from public source code and tested. GitHub sees your address when LANlah loads the list, but nothing else about you.",
+        "كل إضافة تُبنى من مصدر مفتوح وتُختبر. يرى GitHub عنوانك عند تحميل القائمة ولا يعرف عنك غير ذلك.";
     ShowMarket: "Show the list", "عرض القائمة";
     MarketComing: "Loading the list", "جارٍ تحميل القائمة";
     MarketSilent: "The list can't be loaded: {a}", "تعذر تحميل القائمة: {a}";
@@ -265,8 +265,8 @@ phrases! {
     HowToWrite: "How to make a plugin", "كيف تصنع إضافة";
     OtherPrograms: "Other programs", "البرامج الأخرى";
     LetProgramsIn: "Allow other programs to use LANlah", "السماح للبرامج الأخرى باستخدام LANlah";
-    LetProgramsInHint: "Scripts, bots, macro keypads or the command line. Each program has to ask you once and only gets what you allow. Nobody can get in from another computer.",
-        "السكربتات أو البوتات أو لوحات الأزرار أو سطر الأوامر. يستأذنك كل برنامج مرة واحدة ولا يحصل إلا على ما تسمح به. ولا يدخل أحد من جهاز آخر.";
+    LetProgramsInHint: "Each program has to ask you once and only gets what you allow. Nobody gets in from another computer.",
+        "على كل برنامج أن يستأذنك مرة، ولا يحصل إلا على ما تسمح به. لا يدخل أحد من جهاز آخر.";
     ForgetProgram: "Take back its access. It has to ask again.",
         "إلغاء السماح له، وعليه أن يسأل من جديد.";
     ProgramAsks: "{a} wants to use LANlah", "يريد {a} استخدام LANlah";
@@ -325,8 +325,8 @@ phrases! {
     /// Keys
     PageKeys: "Shortcuts", "الاختصارات";
     KeysEverywhere: "In any program", "في أي برنامج";
-    KeysEverywhereHint: "They work in games too, and the game still receives them. LANlah only asks the system about these keys, and never looks at any others.",
-        "تعمل داخل الألعاب أيضًا، وتصل إلى اللعبة كذلك. لا يسأل LANlah النظام إلا عن هذه المفاتيح، ولا يطّلع على غيرها أبدًا.";
+    KeysEverywhereHint: "They work in games too. LANlah never looks at any other keys.",
+        "تعمل في الألعاب أيضًا، ولا ينظر LANlah إلى أي مفاتيح أخرى.";
     KeysAskingHint: "Here, only the desktop can listen for keys. It asks you which ones you want to use.",
         "هنا لا يستطيع متابعة المفاتيح إلا سطح المكتب، وسيسألك أيها تريد استخدامه.";
     KeysAsk: "Let the desktop listen for them", "السماح لسطح المكتب بمتابعتها";
@@ -356,7 +356,7 @@ phrases! {
     KeySize: "Larger, smaller, normal size", "تكبير، تصغير، الحجم المعتاد";
 
     /// The desktop
-    PageDesktop: "Desktop", "سطح المكتب";
+    PageDesktop: "Startup and window", "بدء التشغيل والنافذة";
     WindowTitle: "Window", "النافذة";
     WhenClosed: "When you close it", "عند إغلاقها";
     WhenClosedHint: "Messages, calls and files can keep going without it",
@@ -381,8 +381,15 @@ phrases! {
     /// Home
     OnTheLineNow: "on the line right now", "على الخط الآن";
     NobodyNearby: "Nobody else is on the line yet", "لا أحد غيرك على الخط بعد";
-    NobodyNearbyHint: "Anyone who opens LANlah on one of your networks shows up here.",
-        "كل من يفتح LANlah على إحدى شبكاتك يظهر هنا.";
+    LookingOn: "LANlah is looking on these networks:", "يبحث LANlah في هذه الشبكات:";
+    NetworkUnused: "switched off in the settings", "موقوفة في الإعدادات";
+    SameNetwork: "Is your friend in one of them, with LANlah open? If you still don't see each other, add their address.",
+        "هل صديقك في إحداها وLANlah مفتوح لديه؟ إن لم يظهر أحدكما للآخر، فأضف عنوانه.";
+    CopyAddress: "Copy my address", "نسخ عنواني";
+    NobodyFound: "Try part of a name or a word from a message.",
+        "جرّب جزءًا من اسم أو كلمة من رسالة.";
+    GroupPart: "Group", "المجموعة";
+    RulesPart: "Rules and storage", "القواعد والتخزين";
     NotNow: "Not on the line", "ليسوا على الخط";
 
     /// Sidebar
@@ -409,6 +416,7 @@ phrases! {
     EmptyChat: "Nothing here yet. Say hello!", "لا شيء هنا بعد، ألقِ التحية!";
     NotMember: "You're no longer in this group", "لم تعد عضوًا في هذه المجموعة";
     MessageDeleted: "Message deleted", "حُذفت الرسالة";
+    Undo: "Undo", "تراجع";
     MessageMissing: "The original message isn't here", "الرسالة الأصلية غير موجودة";
     BlockedMessage: "Message from someone you've blocked", "رسالة من شخص حظرته";
     Edited: "edited", "معدّلة";
@@ -474,8 +482,8 @@ phrases! {
     Details: "Details", "التفاصيل";
     HideDetails: "Close the details", "إغلاق التفاصيل";
     DetailsTitle: "Always open the details of files", "فتح تفاصيل الملفات دائمًا";
-    DetailsHint: "Who has which parts, what's moving right now, and how fast. The small arrow next to a file opens and closes them too.",
-        "من لديه أي الأجزاء، وما ينتقل الآن، وبأي سرعة. والسهم الصغير بجانب الملف يفتحها ويغلقها أيضًا.";
+    DetailsHint: "Who has which parts, and how fast they move",
+        "من لديه أي الأجزاء، وبأي سرعة تنتقل";
     FileParts: "Parts", "الأجزاء";
     Each: "{a} each", "كل جزء {a}";
     PartsMoving: "On their way", "في الطريق الآن";
@@ -573,7 +581,7 @@ phrases! {
     ShowIsOff: "Screen sharing is off", "مشاركة الشاشة متوقفة";
     Sound: "Sound", "الصوت";
     NoiseRemoval: "Noise removal", "إزالة الضجيج";
-    LostTheLine: "Connection lost…", "انقطع الاتصال…";
+    LostTheLine: "Waiting {a}", "في الانتظار {a}";
     CallDeclined: "{a} can't talk right now", "لا يستطيع {a} التحدث الآن";
     NoAnswer: "{a} didn't answer", "لم يُجب {a}";
     NoVoice: "{a} needs a newer version of LANlah to talk",
@@ -859,8 +867,8 @@ phrases! {
     BridgeOpen: "{a} and {b} are connected through you", "{a} و{b} متصلان عبر جهازك";
     BridgeStop: "Stop", "إيقاف";
     Bridging: "Connect others through you", "وصل الآخرين عبر جهازك";
-    BridgingHint: "When two people from your groups are in different networks and you're in both, they can reach each other through your computer. You can't hear or read what they send.",
-        "إذا كان شخصان من مجموعاتك في شبكتين مختلفتين وأنت فيهما معًا، فيمكنهما التواصل عبر جهازك. لن تسمع ما يرسلانه ولن تقرأه.";
+    BridgingHint: "For two people in your groups who only meet through you. You can't hear or read what they send.",
+        "لشخصين في مجموعاتك لا يصل أحدهما إلى الآخر إلا عبرك. لا يمكنك سماع ما يرسلانه أو قراءته.";
     BridgingAsk: "Ask me", "اسألني";
     BridgeLimit: "Maximum megabits per second for them", "أقصى ميغابت في الثانية لهما";
     BridgeLimitHint: "Your own calls, screens and files always go first.",
@@ -915,8 +923,6 @@ phrases! {
     AddressHint: "IP address or host name", "عنوان IP أو اسم الجهاز";
     AddressText: "For networks where LANlah doesn't find people by itself. Your friend's address is in their network settings.",
         "للشبكات التي لا يعثر فيها LANlah على الأشخاص تلقائيًا. ستجد عنوان صديقك في إعدادات الشبكة لديه.";
-    DeleteMessageTitle: "Delete this message?", "حذف هذه الرسالة؟";
-    DeleteMessageText: "It disappears for everyone.", "ستختفي لدى الجميع.";
     LeaveGroupTitle: "Leave this group?", "مغادرة هذه المجموعة؟";
     LeaveGroupText: "You need an invitation to come back.", "ستحتاج إلى دعوة للعودة.";
     ClearHistoryTitle: "Clear this chat?", "مسح هذه المحادثة؟";
@@ -933,7 +939,14 @@ phrases! {
     Messages: "Messages", "الرسائل";
 
     /// Settings
-    PageProfile: "You", "أنت";
+    PagesYou: "You", "أنت";
+    PagesTalking: "Talking", "التواصل";
+    PagesComputer: "This computer", "هذا الجهاز";
+    PagesProgram: "LANlah", "LANlah";
+    NoSettingFound: "Try another word, such as \"noise\" or \"port\".",
+        "جرّب كلمة أخرى مثل «الضوضاء» أو «المنفذ».";
+    SearchSettings: "Search settings", "ابحث في الإعدادات";
+    PageProfile: "Profile", "ملفك الشخصي";
     PageAppearance: "Look", "المظهر";
     PageChat: "Chat", "الدردشة";
     PageVoice: "Voice", "الصوت";
@@ -941,19 +954,19 @@ phrases! {
     PageGraphics: "Graphics", "الرسومات";
     PageNetwork: "Network", "الشبكة";
     PageStorage: "Storage", "التخزين";
-    PageAbout: "About", "حول";
+    PageAbout: "About and updates", "حول LANlah والتحديثات";
 
     /// How files are sent and kept
     SmallFiles: "Small files", "الملفات الصغيرة";
-    SmallFilesHint: "Everyone in a conversation gets them and can pass them on to people who come back later. LANlah stores them by itself.",
-        "تصل إلى كل من في المحادثة، ويستطيع كلٌّ منهم تمريرها إلى من يعود لاحقًا. ويخزّنها LANlah تلقائيًا.";
+    SmallFilesHint: "Everyone in a chat gets them, also those who come back later",
+        "يحصل عليها كل من في المحادثة، حتى من يعود لاحقًا";
     FetchTitle: "Download automatically", "التنزيل التلقائي";
     FetchEverything: "Everything", "كل شيء";
     FetchPictures: "Pictures", "الصور";
     FetchNothing: "Nothing", "لا شيء";
     RoomTitle: "Space for them", "المساحة المخصصة لها";
-    RoomHint: "When it's full, files that nobody has opened for the longest time are deleted first, and pinned ones last. Groups can vote on a limit of their own.",
-        "عند امتلائها يُحذف أولًا ما لم يُفتح منذ أطول مدة، وتبقى الملفات المثبتة إلى الأخير. وتستطيع المجموعات الاتفاق على حد خاص بها.";
+    RoomHint: "When it's full, the files opened longest ago are deleted first, pinned ones last",
+        "عند الامتلاء تُحذف أولًا الملفات التي لم تُفتح منذ أطول مدة، والمثبتة أخيرًا";
     LargeFiles: "Large files", "الملفات الكبيرة";
     LargeFilesHint: "They're only sent once, to people who are online. Everyone else sees that something was sent, and can ask for it.",
         "تُرسل مرة واحدة إلى المتصلين حينها. ويرى الآخرون أن شيئًا أُرسل، ويستطيعون طلبه.";
@@ -1000,11 +1013,11 @@ phrases! {
     ShowBitrateHint: "For each viewer. LANlah uses less when the network is full",
         "لكل مشاهد. ويستخدم LANlah أقل من ذلك عندما تمتلئ الشبكة";
     ShowEncodedBy: "Encoded by", "الترميز بواسطة";
-    ShowEncodedByHint: "The processor makes smaller, sharper pictures. The graphics card keeps the processor free for other things, such as games. Automatic uses the processor for text and the graphics card for motion",
-        "يصنع المعالج صورًا أصغر حجمًا وأوضح، أما بطاقة الرسومات فتتركه متفرغًا لما عدا ذلك كالألعاب. الوضع التلقائي يختار الأول للنصوص والثانية للحركة";
+    ShowEncodedByHint: "Processor: sharper text. Graphics card: better for games",
+        "المعالج: نص أوضح. بطاقة الرسومات: أفضل للألعاب";
     ShowStyle: "Quick or clear", "سريع أم واضح";
-    ShowStyleHint: "While people are talking, quick is best. Clear arrives about a second later, but it's sharp and never freezes, even on a bad connection. Automatic notices whether anyone is talking, and viewers can choose for themselves",
-        "السريع أفضل أثناء الحديث. أما الواضح فيتأخر نحو ثانية، لكنه حاد ولا يتجمد حتى مع اتصال ضعيف. الوضع التلقائي ينتبه إلى وجود حديث، ويستطيع كل مشاهد أن يختار بنفسه";
+    ShowStyleHint: "Automatic is quick while people talk. Clear is sharper, but a second behind",
+        "التلقائي سريع أثناء الكلام. الواضح أدق لكنه متأخر ثانية";
     StyleQuick: "Quick", "سريع";
     StyleClear: "Clear", "واضح";
     ShowPointer: "Show the mouse pointer", "إظهار مؤشر الفأرة";
@@ -1013,11 +1026,11 @@ phrases! {
         "صوت الجهاز كله، أو صوت النافذة التي تشاركها فقط، دون أصوات الآخرين";
     ShowSoundBitrate: "Kilobits per second of the sound", "كيلوبت في الثانية للصوت";
     PauseUnseen: "Pause screens you can't see", "إيقاف الشاشات التي لا تراها";
-    PauseUnseenHint: "While LANlah is minimised or behind another window, you only get the sound of shared screens. Turn this off if another program records this window",
-        "عندما تكون نافذة LANlah مصغّرة أو خلف نافذة أخرى، لا يصلك من الشاشات المشتركة سوى الصوت. أوقف هذا الخيار إذا كان برنامج آخر يسجّل هذه النافذة";
+    PauseUnseenHint: "While LANlah is hidden, you only get the sound. Turn this off if you record the window",
+        "عندما يكون LANlah مخفيًا يصلك الصوت فقط. أوقفه إذا كنت تسجل النافذة";
     HandOn: "Pass on what you watch", "تمرير ما تشاهده";
-    HandOnHint: "When too many people are watching for one connection, everyone passes part of it on to the others. Voice and your own screen always go first",
-        "عندما يشاهد عدد أكبر مما يتحمله اتصال واحد، يمرّر كل مشاهد جزءًا إلى الآخرين. وللصوت وشاشتك أنت الأولوية دائمًا";
+    HandOnHint: "With many viewers, everyone passes on a part. Voice always goes first",
+        "مع كثرة المشاهدين يمرر كل واحد جزءًا، والصوت له الأولوية دائمًا";
     WithSound: "With sound", "مع الصوت";
     MicrophoneTitle: "Microphone", "الميكروفون";
     SpeakersTitle: "Speakers", "السماعات";
@@ -1157,8 +1170,8 @@ phrases! {
     ControlsHint: "Bold text, lists, tables and more, right above the text field. The Aa button next to it does the same.",
         "نص عريض وقوائم وجداول وغيرها، فوق حقل الكتابة مباشرة. والزر Aa بجانبه يفعل الشيء نفسه.";
     GraphicsAdapter: "Graphics card", "بطاقة الرسومات";
-    GraphicsAdapterHint: "Draws the window. On a laptop, the integrated one saves battery.",
-        "ترسم النافذة. في الحاسوب المحمول توفّر المدمجة طاقة البطارية.";
+    GraphicsAdapterHint: "Draws the window and encodes your shared screen. On a laptop, the integrated one saves battery.",
+        "ترسم النافذة وترمّز شاشتك المشاركة. في الحاسوب المحمول توفّر المدمجة طاقة البطارية.";
     AdapterAutomatic: "Automatic", "تلقائي";
     AdapterAutomaticHint: "Prefers the one that saves power", "يفضّل البطاقة الموفرة للطاقة";
     AdapterDedicated: "High performance", "أداء عالٍ";
@@ -1216,16 +1229,18 @@ phrases! {
     EveryConversation: "Every conversation", "كل محادثة";
     KeptFor: "{a}, kept {b}", "{a}، تُحفظ {b}";
     RemoveAll: "Delete all data", "حذف كل البيانات";
-    RemoveAllHint: "Do this before you uninstall LANlah for good. Your ID, messages, settings and small files are deleted from this computer. Files you've downloaded stay.",
-        "افعل ذلك قبل إزالة LANlah نهائيًا. يُحذف من هذا الجهاز معرّفك ورسائلك وإعداداتك والملفات الصغيرة، ويبقى ما نزّلته.";
+    RemoveAllHint: "Your ID, messages, settings and small files are deleted from this computer. Downloaded files stay.",
+        "يُحذف معرّفك ورسائلك وإعداداتك وملفاتك الصغيرة من هذا الجهاز، وتبقى الملفات التي نزّلتها.";
     RemoveAllTitle: "Delete all data from this computer?", "حذف كل البيانات من هذا الجهاز؟";
     RemoveAllText: "Nobody can bring it back, and to others you'll be a new person. If you might come back one day, save everything as a file first. LANlah closes afterwards. Your downloads stay where they are.",
         "لا يستطيع أحد استعادتها، وستكون للآخرين شخصًا جديدًا. إن كنت قد تعود يومًا فاحفظ كل شيء في ملف أولًا. بعد ذلك يُغلق LANlah، وتبقى تنزيلاتك في مكانها.";
     AllRemoved: "Everything is deleted. You can uninstall LANlah now.",
         "حُذف كل شيء. يمكنك الآن إزالة برنامج LANlah.";
     NotAllRemoved: "Not everything could be deleted", "لم يُحذف كل شيء";
+    NothingStored: "No messages or files", "لا رسائل ولا ملفات";
+    HasCleared: "All messages are deleted from this computer", "حُذفت كل الرسائل من هذا الجهاز";
     ClearEverything: "Clear everything", "مسح كل شيء";
-    ClearEverythingHint: "All messages are deleted from this computer. The others keep theirs.",
+    ClearEverythingHint: "All messages are deleted from this computer. The others keep theirs, and the people you know and your groups stay.",
         "تُحذف كل الرسائل من هذا الجهاز وتبقى لدى الآخرين.";
     EveryConversationHint: "Press one to keep it longer or shorter, or to clear it.",
         "اضغط على إحداها للاحتفاظ بها مدة أطول أو أقصر أو لمسحها.";
@@ -1243,8 +1258,13 @@ phrases! {
     UpdateLater: "Not now", "ليس الآن";
     UpdateSkip: "Skip this version", "تخطي هذا الإصدار";
     UpdateComes: "Downloading {a}", "جارٍ التنزيل {a}";
-    UpdateFailed: "The update couldn't be downloaded. You can get it from the website instead.",
-        "تعذر تنزيل التحديث. يمكنك الحصول عليه من الموقع بدلًا من ذلك.";
+    UpdateInstalls: "Installing", "جارٍ التثبيت";
+    UpdateReopen: "Reopen LANlah", "إعادة فتح LANlah";
+    UpdateAsks: "Your system may ask for your password.", "قد يطلب نظامك كلمة المرور.";
+    UpdateReady: "The new version is installed. Finish what you're doing and reopen LANlah whenever you like.",
+        "تم تثبيت الإصدار الجديد. أكمل ما تفعله ثم أعد فتح LANlah متى شئت.";
+    UpdateFailed: "The update didn't work. You can get it from the website instead.",
+        "لم ينجح التحديث. يمكنك الحصول عليه من الموقع بدلًا من ذلك.";
     CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";
     CheckHint: "This asks GitHub. It sees your address, but nothing else about you.",
         "يُسأل GitHub عن ذلك. يرى عنوانك، ولا يعرف عنك شيئًا آخر.";
@@ -1261,8 +1281,8 @@ phrases! {
     VersionsNearbyHint: "People nearby tell you which version they have anyway",
         "كل من حولك يخبرك أصلًا بالإصدار الذي لديه";
     VersionsOnline: "Check for updates automatically", "البحث عن التحديثات تلقائيًا";
-    VersionsOnlineHint: "At every start and once a day, LANlah asks GitHub. It sees your address, but nothing else about you. Nothing is installed without asking you.",
-        "يسأل LANlah موقع GitHub عند كل تشغيل ومرة في اليوم. يرى GitHub عنوانك، ولا يعرف عنك شيئًا آخر. ولا يُثبَّت شيء دون سؤالك.";
+    VersionsOnlineHint: "At every start and once a day. GitHub sees your address, but nothing else about you.",
+        "عند كل تشغيل ومرة في اليوم. يرى GitHub عنوانك ولا يعرف عنك غير ذلك.";
     IsNewest: "This is the latest version", "هذا أحدث إصدار";
     GithubIsSilent: "GitHub can't be reached right now. Is there an internet connection?",
         "يتعذر الوصول إلى GitHub الآن. هل أنت متصل بالإنترنت؟";

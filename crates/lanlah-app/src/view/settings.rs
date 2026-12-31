@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, Stack, container};
-use iced::{Bottom, Fill, Size};
+use iced::{Bottom, Fill};
 use lanlah_engine::settings::{Bridging, Clock, Density, Language, Made, Sheet, Theme, Wire};
 use lanlah_engine::{Network, VERSION};
 
@@ -17,23 +17,24 @@ use super::{
     HEAD, INDENT, bridge, connections, desktop, field, filing, is_narrow, is_tight, keeping, keys,
     menus, network_label, plugins, showing, sound,
 };
+use crate::app::finding;
 use crate::app::looks::Offered;
 use crate::app::news::{self, Answer};
 use crate::app::preferences::{Action, Change, Form, Page, next_scale};
 use crate::app::{App, FieldName, Menu, Message, bridges, moving};
 use crate::render::{self, Gpu, GpuKind};
 use crate::ui::block::HEIGHT;
-use crate::ui::choices::Choices;
-use crate::ui::controls::{Side, button, decision, icon_button, lined, segmented, tip, word};
+use crate::ui::controls::{
+    SMALL, Side, button, decision, icon_button, lined, link, many, segmented, tip, word,
+};
 use crate::ui::field::{Draft, Enter};
 use crate::ui::floating::{Floating, Place};
-use crate::ui::flow::Flow;
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
-use crate::ui::list::{Key, List, Target};
+use crate::ui::list::{Key, List, Target, key_of};
 use crate::ui::logo::Logo;
 use crate::ui::pile::Pile;
 use crate::ui::sample::Sample;
@@ -45,6 +46,9 @@ use crate::ui::turn::Turn;
 use crate::ui::wire::WIDTH;
 use crate::ui::{Element, Ui, gap, icons};
 
+/// Height of the field to search in.
+const SEARCH: f32 = 48.0;
+
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 pub(super) fn view<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
@@ -53,7 +57,7 @@ pub(super) fn view<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
     let socket = Socket::default();
     let is_small = is_narrow(app);
     let everything: Element<'a, Message> = if !is_small {
-        let pages = navigation(app, form.page, socket.clone());
+        let pages = navigation(app, form, socket.clone());
         // As the page is drawn up, it seems to be the same line.
         Switchboard::new(ui, Some(pages), page(app, form), socket)
             .going_on()
@@ -69,7 +73,7 @@ pub(super) fn view<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
             .push(page(app, form));
         Switchboard::new(ui, None, content.into(), socket).into()
     } else {
-        navigation(app, form.page, socket)
+        navigation(app, form, socket)
     };
     let back = if is_small && form.is_inside {
         Message::Preferences(Action::Leave)
@@ -96,60 +100,127 @@ fn leading<'a>(ui: &Ui, back: Message, phrase: Phrase, title: Line) -> Element<'
         .into()
 }
 
-/// The pages as words. The one that is open is the title of what is next to it.
-fn navigation(app: &App, current: Page, socket: Socket) -> Element<'_, Message> {
+/// Height of a page in the list, of the one that is open, and of the name of a group.
+const ROW: f32 = 36.0;
+const OPEN: f32 = 48.0;
+const GROUP: f32 = 34.0;
+
+/// The pages in groups, and what the user looks for among all settings. The one that is open is
+/// the title of what is next to it.
+fn navigation<'a>(app: &'a App, form: &'a Form, socket: Socket) -> Element<'a, Message> {
     let ui = &app.ui;
+    let current = form.page;
     let is_small = is_narrow(app);
-    let rows = Page::ALL.into_iter().map(|page| {
-        let is_current = page == current && !is_small;
-        let label = Line::new(ui.say(page.title())).font(DISPLAY);
-        let (label, height) = if is_current {
-            // Not every language has a short word for everything.
-            (label.size(size::LARGE + 4.0).at_least(size::TITLE), 66.0)
-        } else {
-            (label.size(size::TITLE - 1.0), 46.0)
-        };
-        let look = Look {
-            text: Some(if is_current {
-                ui.colors.ink
-            } else {
-                ui.colors.muted
-            }),
-            text_hovered: Some(ui.colors.ink),
-            ..Look::row(&ui.colors)
-        };
-        let row = Tile::new(label.fill(ui.start()), look)
-            .height(height)
-            .padding([0.0, 22.0])
-            .width(Fill)
-            .on_press(Message::Preferences(Action::Open(page)));
-        (page as Key, row.into())
-    });
-    let plug = (!is_small).then_some(current as Key);
-    let mut list = List::new(ui, rows.collect())
+    let query = form.query.text();
+    let is_searching = !query.trim().is_empty();
+    let rows = if is_searching {
+        results(ui, finding::find(&query, ui.lang))
+    } else {
+        pages(ui, (!is_small).then_some(current))
+    };
+    let plug = (!is_small && !is_searching).then_some(current as Key);
+    if !is_small && is_searching {
+        // The line begins at what is being looked for.
+        socket.set(Contact::Row(HEAD + SEARCH - 4.0));
+    }
+    let mut list = List::new(ui, rows)
+        .scope(Key::from(is_searching))
         .margin(4.0)
         .glides()
         .plug(plug, socket);
-    if is_small && current != Page::Profile {
+    if is_small && current != Page::Profile && !is_searching {
         // Whoever comes back finds the list the way it was.
         let (key, flash) = (current as Key, false);
         list = list.go(1, Target::Row { key, flash });
     }
     let title = Line::new(ui.say(Phrase::Settings)).color(ui.colors.muted);
     let close = Message::Preferences(Action::Close);
+    let search = field(app, FieldName::Settings).map_or_else(gap, |field| {
+        lined(ui, field.placeholder(ui.say(Phrase::SearchSettings))).into()
+    });
+    let icon = icons::SEARCH.view(18.0, ui.colors.muted);
+    let search = ui.row([icon.into(), search]).spacing(12.0);
     Column::new()
         .push(leading(ui, close, Phrase::Close, title.fill(ui.start())))
+        .push(search.height(SEARCH).padding(ui.pad(0.0, 24.0, 8.0, 22.0)))
         .push(list)
         .width(Fill)
         .height(Fill)
         .into()
 }
 
+/// Every page below the name of its group.
+fn pages<'a>(ui: &Ui, current: Option<Page>) -> Vec<(Key, Element<'a, Message>)> {
+    let mut rows = Vec::new();
+    for (index, (group, pages)) in Page::GROUPS.into_iter().enumerate() {
+        let name = Line::new(ui.say(group))
+            .size(size::SMALL)
+            .font(MEDIUM)
+            .color(ui.colors.muted)
+            .fill(ui.start());
+        let name = container(name)
+            .height(GROUP)
+            .align_y(Bottom)
+            .padding(ui.pad(0.0, 22.0, 5.0, 22.0));
+        rows.push((Key::MAX - index as Key, name.into()));
+        for page in pages {
+            let is_current = current == Some(*page);
+            let label = Line::new(ui.say(page.title()));
+            let (label, height) = if is_current {
+                // Not every language has a short word for everything.
+                let label = label.font(DISPLAY).size(size::TITLE);
+                (label.at_least(size::BODY), OPEN)
+            } else {
+                (label, ROW)
+            };
+            let color = if is_current {
+                ui.colors.line
+            } else {
+                ui.colors.muted
+            };
+            let icon = container(page.icon().view(18.0, color)).center_x(22.0);
+            let row = ui.row([icon.into(), label.fill(ui.start()).into()]);
+            let row = Tile::new(row.spacing(13.0), Look::row(&ui.colors))
+                .height(height)
+                .padding([0.0, 22.0])
+                .width(Fill)
+                .on_press(Message::Preferences(Action::Open(*page)));
+            rows.push((*page as Key, row.into()));
+        }
+    }
+    rows
+}
+
+/// What fits to what the user looks for, and on which page that is.
+fn results<'a>(ui: &Ui, found: Vec<finding::Entry>) -> Vec<(Key, Element<'a, Message>)> {
+    if found.is_empty() {
+        let hint = Some(Phrase::NoSettingFound);
+        return vec![(0, super::nothing(ui, Phrase::NoResults, hint))];
+    }
+    let rows = found.into_iter().map(|(page, title, _)| {
+        let name = Line::new(ui.say(title)).fill(ui.start());
+        let place = Line::new(ui.say(page.title()))
+            .size(size::SMALL)
+            .color(ui.colors.muted)
+            .fill(ui.start());
+        let texts = Column::new().push(name).push(place);
+        let icon = container(page.icon().view(18.0, ui.colors.muted)).center_x(22.0);
+        let row = ui.row([icon.into(), texts.into()]).spacing(13.0);
+        let row = Tile::new(row, Look::row(&ui.colors))
+            .height(52.0)
+            .padding([0.0, 22.0])
+            .width(Fill)
+            .on_press(Message::Preferences(Action::Find(page, title)));
+        (key_of((page as usize, title)), row.into())
+    });
+    rows.collect()
+}
+
 /// What can be changed, and at the end of the line what has to be confirmed.
 fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
     let ui = &app.ui;
     let sections = match form.page {
-        Page::Profile => profile(app),
+        Page::Profile => profile(app, form),
         Page::Appearance => appearance(app),
         Page::Chat => chat(app),
         Page::Notices => desktop::notices(app),
@@ -174,16 +245,6 @@ fn page<'a>(app: &'a App, form: &'a Form) -> Element<'a, Message> {
     let list = Turn::new(ui, list, form.page as usize, form.page as usize);
 
     let next = match form.page {
-        Page::Profile => {
-            let is_new = form.has_new_profile(&app.settings);
-            let save = is_new.then_some(Message::Preferences(Action::SaveProfile));
-            Some((Phrase::Save, save))
-        }
-        Page::Network => {
-            let ports = form.new_ports(&app.settings);
-            let save = ports.map(|_| Message::Preferences(Action::SavePorts));
-            save.map(|save| (Phrase::Save, Some(save)))
-        }
         Page::Graphics if app.needs_restart() => Some((Phrase::RestartNow, Some(Message::Restart))),
         _ => None,
     };
@@ -304,29 +365,6 @@ pub(super) fn choice<'a>(
     named(title, spaced(content))
 }
 
-/// Choices on as many lines as they need.
-pub(super) fn many<'a>(
-    ui: &Ui,
-    choices: impl IntoIterator<Item = (String, bool, Message)>,
-) -> Element<'a, Message> {
-    let mut chosen = None;
-    let words = choices.into_iter().enumerate();
-    let words = words.map(|(number, (label, is_chosen, message))| {
-        if is_chosen {
-            chosen = Some(number);
-        }
-        Tile::new(Line::new(label).font(MEDIUM), Look::word(&ui.colors))
-            .height(36.0)
-            .centered()
-            .selected(is_chosen)
-            .on_press(message)
-            .into()
-    });
-    let words = words.collect();
-    let words = Flow::new(ui, words, Size::new(24.0, 2.0));
-    Choices::new(words, chosen, ui.colors.line).into()
-}
-
 pub(super) fn change(change: Change) -> Message {
     Message::Preferences(Action::Change(change))
 }
@@ -344,26 +382,33 @@ pub(super) fn toggle<'a>(
     named(title, bead.beside(texts))
 }
 
-/// A text field with its name above it.
+/// A text field with its name above it. What was written there is saved by itself, and it says so.
 fn labelled<'a>(
     ui: &Ui,
     title: Phrase,
+    is_saved: bool,
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let label = Line::new(ui.say(title))
-        .size(size::SMALL)
-        .color(ui.colors.muted);
-    Column::new()
-        .push(label.fill(ui.start()))
+    let small = |text| Line::new(ui.say(text)).size(size::SMALL);
+    let label = small(title).color(ui.colors.muted).fill(ui.start());
+    let saved = is_saved.then(|| {
+        let icon = icons::CHECK.view(14.0, ui.colors.good);
+        let text = small(Phrase::Saved).color(ui.colors.good);
+        ui.row([icon.into(), text.into()]).spacing(5.0).into()
+    });
+    let head = [label.into()].into_iter().chain(saved);
+    let content = Column::new()
+        .push(ui.row(head).spacing(12.0))
         .push(control)
-        .width(Fill)
-        .into()
+        .width(Fill);
+    named(title, content)
 }
 
 // --- Pages --------------------------------------------------------------------
 
-fn profile(app: &App) -> Sections<'_> {
+fn profile<'a>(app: &'a App, form: &Form) -> Sections<'a> {
     let ui = &app.ui;
+    let is_saved = |field| form.saved == Some(field);
     let input = |name, placeholder: Phrase, lines, text_size| {
         field(app, name).map_or_else(gap, |field| {
             let field = field.placeholder(ui.say(placeholder)).size(text_size);
@@ -381,13 +426,16 @@ fn profile(app: &App) -> Sections<'_> {
         .hug();
     let name = input(FieldName::Name, Phrase::YourNameHint, 1, size::TITLE);
     let head = ui
-        .row([letter.into(), labelled(ui, Phrase::YourName, name)])
+        .row([letter.into(), {
+            let is_saved = is_saved(FieldName::Name);
+            labelled(ui, Phrase::YourName, is_saved, name)
+        }])
         .spacing(28.0)
         .align_y(Bottom);
     let about = input(FieldName::About, Phrase::AboutYouHint, 4, size::BODY);
 
     let id = app.me.to_string();
-    let copy = icon_button(ui, icons::COPY, 32.0).on_press(Message::Copy(id.clone()));
+    let copy = icon_button(ui, icons::COPY, SMALL).on_press(Message::Copy(id.clone()));
     let id = ui
         .row([
             Line::new(id)
@@ -401,7 +449,7 @@ fn profile(app: &App) -> Sections<'_> {
     vec![
         head.into(),
         Space::new().height(26.0).into(),
-        labelled(ui, Phrase::AboutYou, about),
+        labelled(ui, Phrase::AboutYou, is_saved(FieldName::About), about),
         heading(ui, Phrase::YourId, Some(Phrase::YourIdHint)),
         id.into(),
         heading(
@@ -897,7 +945,7 @@ fn network<'a>(app: &'a App, form: &'a Form) -> Sections<'a> {
     sections.extend(others(app));
 
     sections.push(heading(ui, Phrase::Ports, None));
-    sections.push(ports(app));
+    sections.push(ports(app, form));
 
     sections.push(heading(ui, Phrase::Time, None));
     sections.push(toggle(
@@ -1023,11 +1071,11 @@ fn attached<'a>(app: &App, network: &Network) -> Element<'a, Message> {
     named(&network.name, toggle)
 }
 
-fn ports(app: &App) -> Element<'_, Message> {
+fn ports<'a>(app: &'a App, form: &Form) -> Element<'a, Message> {
     let ui = &app.ui;
     let input = |name, title| {
         let field = field(app, name).map_or_else(gap, |field| lined(ui, field).into());
-        labelled(ui, title, field)
+        labelled(ui, title, form.saved == Some(name), field)
     };
     let listening = format!("{} {}", ui.say(Phrase::ListeningOn), app.port);
     let fields = [
@@ -1095,7 +1143,7 @@ fn versions(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let versions = &app.settings.versions;
     let see = Message::News(news::Action::Open);
-    let see = word(ui, ui.say(Phrase::WhatsNew), Some(see));
+    let see = link(ui, ui.say(Phrase::WhatsNew), Some(see));
     let (texts, next) = if let Some(news) = app.news() {
         let update = Message::News(news::Action::Update);
         let (label, update) = super::changes::step(app, update);

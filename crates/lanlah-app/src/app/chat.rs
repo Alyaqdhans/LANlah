@@ -161,8 +161,6 @@ pub(crate) enum Row {
         index: usize,
         /// Whether the author and time are shown.
         is_head: bool,
-        /// Whether the next post does not belong to it.
-        is_tail: bool,
     },
 }
 
@@ -740,14 +738,7 @@ impl Chat {
                     && apart(post, p) < TOGETHER
             });
             let is_head = is_new_day || is_first_unread || !continues;
-            if !is_head && let Some((_, Row::Post { is_tail, .. })) = rows.last_mut() {
-                *is_tail = false;
-            }
-            let row = Row::Post {
-                index,
-                is_head,
-                is_tail: true,
-            };
+            let row = Row::Post { index, is_head };
             rows.push((key(post.entry.id), row));
             previous = Some(post);
         }
@@ -868,11 +859,6 @@ mod tests {
             })
             .collect();
         assert_eq!(heads, [true, false, true, false, true]);
-        let tails = chat.rows(ME).into_iter().filter_map(|(_, row)| match row {
-            Row::Post { is_tail, .. } => Some(is_tail),
-            _ => None,
-        });
-        assert!(tails.eq([false, true, false, true, true]));
         assert_eq!(chat.rows(ME)[0].1, Row::Day(0));
     }
 
@@ -985,21 +971,17 @@ mod tests {
         assert_eq!(chat.news(ME), 2);
         let rows = chat.rows(ME);
         let kinds: Vec<_> = rows.iter().map(|(_, row)| row).collect();
-        let post = |index, is_head, is_tail| Row::Post {
-            index,
-            is_head,
-            is_tail,
-        };
+        let post = |index, is_head| Row::Post { index, is_head };
         let expected = [
             Row::Day(0),
-            post(0, true, true),
+            post(0, true),
             Row::Day(1),
-            post(1, true, true),
+            post(1, true),
             Row::Day(2),
             Row::New,
-            post(2, true, false),
-            post(3, false, true),
-            post(4, true, true),
+            post(2, true),
+            post(3, false),
+            post(4, true),
         ];
         assert_eq!(kinds, expected.iter().collect::<Vec<_>>());
         let keys: HashSet<Key> = rows.iter().map(|(key, _)| *key).collect();

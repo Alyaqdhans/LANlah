@@ -238,6 +238,9 @@ def teach(walk, texts):
     walk.wait(700)
     walk.open(texts["class"])
     walk.wait(700)
+    # The rights are below the members.
+    walk.scroll(140, 400, -6)
+    walk.wait(700)
     walk.press("@RightsTitle")
     walk.wait(900)
     walk.hover(-20, -10)

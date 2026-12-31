@@ -17,7 +17,7 @@ use crate::app::keeping::{self, Action};
 use crate::app::preferences::{self, Page};
 use crate::app::{App, Menu, Message};
 use crate::ui::braid::{self, Braid};
-use crate::ui::controls::{Side, choices_apart, icon_button, tip, word};
+use crate::ui::controls::{Side, choices_apart, danger, icon_button, link, tip, word};
 use crate::ui::floating::Place;
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Counted, Phrase};
@@ -569,9 +569,9 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
     if let Some(stored) = stored {
         sections.extend(filing::usage(app, stored));
         let more = Message::Preferences(preferences::Action::Open(Page::Files));
-        let more = word(ui, ui.say(Phrase::FileSettings), Some(more));
+        let more = link(ui, ui.say(Phrase::FileSettings), Some(more));
         let ask = Message::Dialog(dialog::Action::Ask(Question::RemoveFiles));
-        let clear = word(ui, ui.say(Phrase::RemoveFiles), Some(ask));
+        let clear = danger(ui, ui.say(Phrase::RemoveFiles), Some(ask));
         let clear = (stored.kept > 0).then(|| clear.into());
         let words = [more.into()].into_iter().chain(clear).chain([gap()]);
         let words = ui.row(words).spacing(24.0);
@@ -591,18 +591,29 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
         let most = most.max().unwrap_or(1);
         let known = usage
             .iter()
-            .filter_map(|usage| Some((usage, app.chats.get(&usage.conversation)?)));
-        sections.extend(known.map(|(usage, chat)| conversation(app, chat, usage, most)));
+            // What is left of a chat that was cleared are the last links of its chain.
+            .filter(|usage| usage.messages > 0 || usage.files > 0)
+            .filter_map(|usage| Some((usage, app.chats.get(&usage.conversation)?)))
+            .collect::<Vec<_>>();
+        if known.is_empty() {
+            let nothing = ui.say(Phrase::NothingStored);
+            sections.push(ui.paragraph(nothing, size::BODY, ui.colors.muted).into());
+        }
+        sections.extend(
+            known
+                .into_iter()
+                .map(|(usage, chat)| conversation(app, chat, usage, most)),
+        );
         let (title, hint) = (Phrase::ClearEverything, Phrase::ClearEverythingHint);
         let ask = dialog::Action::Ask(Question::ClearEverything);
-        let clear = word(ui, ui.say(Phrase::Delete), Some(Message::Dialog(ask)));
+        let clear = danger(ui, ui.say(Phrase::Delete), Some(Message::Dialog(ask)));
         let texts = settings::texts(ui, ui.say(title), Some(ui.say(hint)));
         sections.push(named(hint, Space::new().height(18.0)));
         let row = settings::spaced(ui.row([texts, clear.into()]).spacing(24.0));
         sections.push(named(title, row));
     }
     let ask = dialog::Action::Ask(Question::RemoveEverything);
-    let remove = word(ui, ui.say(Phrase::Delete), Some(Message::Dialog(ask)));
+    let remove = danger(ui, ui.say(Phrase::Delete), Some(Message::Dialog(ask)));
     let hint = Some(ui.say(Phrase::RemoveAllHint));
     let texts = settings::texts(ui, ui.say(Phrase::RemoveAll), hint);
     let row = settings::spaced(ui.row([texts, remove.into()]).spacing(24.0));

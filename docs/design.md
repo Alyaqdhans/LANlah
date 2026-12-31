@@ -12,7 +12,8 @@ The line isn't decoration. It shows you how the connection is doing:
 |---|---|
 | The line is unbroken | You're connected directly right now |
 | It's broken, with a loose end | Nobody can be reached |
-| Dots wait at the loose end | Messages that will be delivered once someone is back |
+| Dots wait at the loose end | Messages that will be delivered once someone is back. Each says which one it is, and leads to it |
+| It runs along a bubble and dips down | These words are about what it points at |
 | A dot runs along it | A message is on its way |
 | It ends below the page and continues in grey | This much of what you missed has arrived |
 | A letter stands on a piece of it | This person is online, and the piece is green. Half a piece in amber: away. One with a gap in red: do not disturb. None: offline |
@@ -39,9 +40,19 @@ A line that connects people who are talking is a string. So it swings, and it so
 
 People in a call stand next to each other above the page. The list shows the same thing in small, so you can always see who is talking where.
 
+## Messages
+
+Everyone stands on the same side, so you read from top to bottom without looking for the next message. Letter, name and time come first, and your own letter has the colour of the line. Whatever follows within a few minutes shows its time only while the pointer is on it. Calls, votes and deleted messages begin at the same edge as the words.
+
+## Colours
+
+There's still one ink and one line. Next to them, five colours each mean one thing everywhere: green begins something or is done, red ends or deletes, violet shares, blue is something to look at or listen to, and yellow wants attention. Plain tools have no colour. No colour is ever the only sign, and violet gives way to another shade if the line is too close to it.
+
+Whatever can be pressed has an edge that reaches a contrast of 3 : 1, on every background. What's chosen is filled with the colour of the line.
+
 ## Shared screens
 
-Before anyone watches it, a shared screen is a word below the name of the person who shares it, and a block at the end of the line: **Watch**. That's the next step for most people, so it looks like one.
+Whoever shares a screen stands in one: thin violet sides grow out of the line around their letter and close at the top. Pressing the letter watches, and at your own letter a small sign counts who does. As long as nobody has decided, there's also a block at the end of the line, because watching is the next step for most people.
 
 A shared screen is a projection screen. It's lowered from the line that people stand on, with a rod at its lower edge. The rod is the control: pull it to make the picture larger or smaller, or push it all the way up to roll it up. The name of the person sharing is below, like everywhere else.
 
@@ -134,6 +145,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | What a switch brings along unfolds below it, and folds up again | what belongs to that switch |
 | A page or a chat comes from where its name stands in the list | which way you've gone |
 | A menu or dialog is unrolled by the line, like a blind, and rolled up again | what it belongs to, and where it has gone |
+| A hint begins where the line dips towards the button. The line runs apart, the bubble rises from it, and all of that goes back faster than it came | what the words are about |
 | A short note comes down from the line and goes back up behind it | that something has happened, and that it's over |
 | The text field grows with every line, and the conversation glides out of its way | what belongs to the text, and that nothing is lost |
 | The button for the newest message comes down from the end of the line | that there's more further down |

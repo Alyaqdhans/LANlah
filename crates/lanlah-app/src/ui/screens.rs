@@ -138,11 +138,11 @@ impl<'a, Message> Screens<'a, Message> {
 
     fn shapes(&self) -> Vec<f32> {
         let shape = |(_, viewer): &(u64, Arc<Viewer>)| {
-            let size = viewer.figures().size;
-            if size.height == 0 {
+            let figures = viewer.figures();
+            if figures.size.height == 0 {
                 USUAL
             } else {
-                size.width as f32 / size.height as f32
+                figures.shape
             }
         };
         self.pictures.iter().map(shape).collect()
