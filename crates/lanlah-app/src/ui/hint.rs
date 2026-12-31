@@ -76,6 +76,8 @@ impl Side {
 pub(crate) struct Hint<'a, Message> {
     /// The thing, and the words.
     parts: [Element<'a, Message>; 2],
+    /// Whether there is anything to say about it at the moment.
+    is_on: bool,
     side: Side,
     paint: Paint,
 }
@@ -98,6 +100,7 @@ impl<'a, Message> Hint<'a, Message> {
     ) -> Self {
         Self {
             parts: [content.into(), words.into()],
+            is_on: true,
             side,
             paint: Paint {
                 fill: colors.raised,
@@ -106,6 +109,12 @@ impl<'a, Message> Hint<'a, Message> {
                 ink: colors.ink,
             },
         }
+    }
+
+    /// Says something about it, or nothing at the moment.
+    pub(crate) const fn when(mut self, is_on: bool) -> Self {
+        self.is_on = is_on;
+        self
     }
 }
 
@@ -217,7 +226,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Hint<'_, Message> {
             let state = tree.state.downcast_mut::<State>();
             let now = picture.unwrap_or_else(Instant::now);
             let was_shown = state.is_shown();
-            let is_over = cursor.is_over(layout.bounds());
+            let is_over = self.is_on && cursor.is_over(layout.bounds());
             let is_pressed = matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)));
             state.look(is_over, is_pressed, now);
             if picture.is_some() && state.share.is_moving() {

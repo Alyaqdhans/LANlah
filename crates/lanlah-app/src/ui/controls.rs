@@ -126,6 +126,7 @@ fn solid(colors: &Colors) -> Look {
         edge: Some(colors.line),
         text: Some(colors.on_line),
         text_hovered: Some(colors.on_line),
+        radius: 0.0,
     }
 }
 
@@ -147,6 +148,7 @@ fn quiet(colors: &Colors, text: Color, is_active: bool) -> Look {
         edge: Some(colors.faint),
         text: Some(text),
         text_hovered: Some(text),
+        radius: 0.0,
     }
 }
 
@@ -200,7 +202,7 @@ pub(crate) fn icon_in<'a, Message: Clone + 'a>(
     Tile::new(icon, look).width(size).height(size).centered()
 }
 
-/// Explains something while the pointer rests on it.
+/// Explains something while the pointer rests on it. Without an explanation, nothing appears.
 pub(crate) fn tip<'a, Message: 'a>(
     ui: &Ui,
     content: impl Into<Element<'a, Message>>,
@@ -208,10 +210,13 @@ pub(crate) fn tip<'a, Message: 'a>(
     side: Side,
 ) -> Element<'a, Message> {
     let explanation = explanation.into();
+    let is_on = !explanation.is_empty();
     #[cfg(feature = "remote")]
     let content = crate::remote::Called::new(content.into(), &explanation);
     let words = Line::new(explanation).size(size::SMALL);
-    explained(ui, content, words, side)
+    Hint::new(&ui.colors, content, words, side)
+        .when(is_on)
+        .into()
 }
 
 /// The same with anything as the explanation. It should inherit its colour.

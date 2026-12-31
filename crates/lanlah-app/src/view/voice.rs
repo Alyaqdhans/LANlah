@@ -5,7 +5,7 @@
 //! part, a row above their own name says where, whatever else is open.
 
 use iced::widget::{Column, Space, container};
-use iced::{Bottom, Fill, Shrink};
+use iced::{Bottom, Color, Fill, Shrink};
 use lanlah_engine::Kind;
 use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
@@ -30,7 +30,7 @@ use crate::ui::theme::{NAME, mix, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::tint::Tint;
 use crate::ui::wire::{THIN, WIDTH};
-use crate::ui::{Element, filled, gap, icons};
+use crate::ui::{Element, Ui, filled, gap, icons};
 
 /// Size of the letters on the line, and the smallest one in a crowd.
 const LETTER: f32 = 62.0;
@@ -87,12 +87,13 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     let stand = Letter::person(ui, "", letter).grounded().height();
     let stage = Stage::new(people, end, stand, ui.rtl(), socket);
     let stage = container(stage).padding(ui.pad(24.0, EDGE, 14.0, INDENT + 4.0));
-    let Some(invitation) = invitation else {
-        return Some(stage.width(Fill).into());
-    };
     // Where the controls stand at the end of the line already, it gets a row of its own.
-    let invitation = container(invitation).align_x(ui.end()).width(Fill);
-    let invitation = invitation.padding(ui.pad(0.0, EDGE, 14.0, INDENT));
+    let invitation = invitation.map(|invitation| {
+        let invitation = container(invitation).align_x(ui.end()).width(Fill);
+        invitation.padding(ui.pad(0.0, EDGE, 14.0, INDENT))
+    });
+    // It is always a column. Otherwise everybody on the line would be somebody else when the
+    // invitation comes, and nothing could change slowly.
     let stage = Column::new().push(stage.width(Fill)).push(invitation);
     Some(stage.into())
 }
@@ -120,10 +121,15 @@ fn somebody<'a>(
     };
     let picture = Letter::person(ui, &name, letter).grounded().hug();
     let width = picture.wide();
-    let picture = if one.is_lost {
-        picture.color(colors.faint)
-    } else if is_silent && !shows {
-        picture.color(colors.muted)
+    let plain = if one.is_lost {
+        colors.faint
+    } else if is_silent {
+        colors.muted
+    } else {
+        colors.ink
+    };
+    let picture = if one.is_lost || is_silent && !shows {
+        picture.color(plain)
     } else {
         picture
     };
@@ -168,34 +174,24 @@ fn somebody<'a>(
     };
     let mark = mark.map(|icon: Icon| icon.view(mark_size, mark_color).into());
     let way = bridge::passed_on(app, one.peer, Side::Bottom);
-    let caption = ui.row(mark.into_iter().chain([label.into()]).chain(way));
-    let caption = caption.spacing(5.0);
+    // The name stays below the letter, whatever somebody switches off. What stands behind it is
+    // laid out first, so that only the name gives way when there is little room.
+    let caption = way.into_iter().chain(mark).chain([label.into()]);
+    let caption = Ui::row_of(!ui.rtl(), caption).spacing(5.0);
     let peer = one.peer;
-    let picture = Tint::new(picture, colors.share, shows, ui.rtl());
-    let picture = super::show::framed(app, peer, picture, shows);
-    let person = |content: Element<'a, Message>| {
-        Tile::new(content, Look::letter(colors))
-            .on_menu(move |at| Message::OpenMenu(Menu::Person(peer), Place::At(at)))
-    };
     let open = move |area| Message::OpenMenu(Menu::Person(peer), Place::Beside(area));
-    let caption = container(caption).padding(ui.pad(WIDTH + 11.0, 8.0, 0.0, 0.0));
-    // The screen is what most people want then. Everything else is at the name.
-    let content: Element<'a, Message> = if let Some((look, hint)) = super::show::looking(app, peer)
-    {
-        let picture = person(picture).on_press(look);
-        Column::new()
-            .push(tip(ui, picture, ui.say(hint), Side::Top))
-            .push(person(caption.into()).on_press_at(open))
-            .align_x(ui.start())
-            .into()
+    // A press on the letter does something else then, so only one of them answers the pointer.
+    let caption: Element<'a, Message> = if shows {
+        let caption = Tile::new(caption, Look::letter(colors));
+        caption.on_press_at(open).into()
     } else {
-        let content = Column::new().push(picture).push(caption);
-        person(content.align_x(ui.start()).into())
-            .on_press_at(open)
-            .into()
+        caption.into()
     };
+    let content = figure(app, peer, (picture, plain), caption, shows)
+        .on_press_at(open)
+        .on_menu(move |at| Message::OpenMenu(Menu::Person(peer), Place::At(at)));
     Speaker {
-        content,
+        content: content.into(),
         key: list::key(peer.as_bytes()),
         width,
         loudness: if one.peer == app.me {
@@ -205,6 +201,47 @@ fn somebody<'a>(
         },
         tune: app.voice.voices.calls.contains(&peer).then_some(Tune::Ring),
     }
+}
+
+/// A letter on the line with something below it. Everybody is built in the same way, whatever they
+/// do at the moment. Otherwise they would be somebody else as soon as they show something, and
+/// whoever is new begins the way it ends, without any wind.
+fn figure<'a>(
+    app: &'a App,
+    peer: PeerId,
+    (letter, plain): (Letter, Color),
+    caption: impl Into<Element<'a, Message>>,
+    shows: bool,
+) -> Tile<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let picture = Tint::new(letter, [plain, colors.share], shows, ui.rtl());
+    let look = Look {
+        text: shows.then_some(colors.share),
+        text_hovered: Some(if shows {
+            mix(colors.share, colors.ink, 0.4)
+        } else {
+            colors.line
+        }),
+        ..Look::default()
+    };
+    // The screen is what most people want then. Everything else is at the sign and the name.
+    let (watch, hint) = super::show::looking(app, peer).unzip();
+    let picture = Tile::new(picture, look).on_press_maybe(watch);
+    let hint = hint.flatten().map_or("", |hint| ui.say(hint));
+    let picture = tip(ui, picture, hint, Side::Top);
+    let picture = super::show::signed(app, peer, picture, shows);
+    let caption = container(caption).padding(ui.pad(WIDTH + 11.0, 8.0, 0.0, 0.0));
+    let content = Column::new()
+        .push(picture)
+        .push(caption)
+        .align_x(ui.start());
+    let look = if shows {
+        Look::default()
+    } else {
+        Look::letter(colors)
+    };
+    Tile::new(content, look)
 }
 
 /// Somebody who has not answered yet.
@@ -218,13 +255,8 @@ fn expected(app: &App, peer: PeerId, letter: f32) -> Speaker<'_, Message> {
     let caption = Line::new(ui.say(Phrase::Calling))
         .size(size::SMALL + 0.5)
         .color(ui.colors.muted);
-    let content = Column::new()
-        .push(picture)
-        .push(Space::new().height(WIDTH + 11.0))
-        .push(caption)
-        .align_x(ui.start());
     Speaker {
-        content: content.into(),
+        content: figure(app, peer, (picture, ui.colors.faint), caption, false).into(),
         key: list::key(peer.as_bytes()),
         width,
         loudness: Loudness::default(),
@@ -330,6 +362,7 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
         pressed: Some(mix(surface, bad, 0.32)),
         text: Some(bad),
         text_hovered: Some(bad),
+        radius: 0.0,
     };
     let out = Tile::new(icons::PHONE_OFF.inherit(18.0), look)
         .width(width + 8.0)
