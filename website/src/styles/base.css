@@ -18,9 +18,7 @@
     --wide: 0.56;
     --line: light-dark(#9f4417, #e98b55);
     --on-line: var(--sheet);
-    /* Colours that mean something, as in LANlah: sharing, files and pictures, all is well. */
-    --share: light-dark(#6a3cc0, #b99cf6);
-    --media: light-dark(#1d5a9c, #7db6f0);
+    /* All is well, as in LANlah. */
     --good: light-dark(#146b47, #6fd3a0);
     --hover: color-mix(in srgb, var(--ink) 6%, transparent);
     --pressed: color-mix(in srgb, var(--ink) 11.5%, transparent);
@@ -317,5 +315,69 @@ summary::after {
     ::after {
         transition-duration: 1ms !important;
         animation: none !important;
+    }
+}
+
+/* --- Copying a piece of code -------------------------------------------------------------- */
+
+.code {
+    position: relative;
+}
+
+.copy {
+    position: absolute;
+    inset: 0.35rem 0.35rem auto auto;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    color: var(--muted);
+}
+
+.copy:hover {
+    color: var(--line);
+}
+
+.copy .icon {
+    grid-area: 1 / 1;
+    font-size: 0.95rem;
+    transition: scale 140ms var(--settle);
+}
+
+.copy:active .icon {
+    scale: 0.82;
+}
+
+/* One sheet goes into the other, and the line ticks it off. */
+.copy .icon:first-child {
+    transition:
+        clip-path 160ms var(--settle),
+        scale 140ms var(--settle);
+}
+
+.copy[data-copied] .icon:first-child {
+    clip-path: inset(0 0 100%);
+}
+
+.copy .icon:last-child path {
+    stroke: var(--line);
+    stroke-dasharray: 1 2;
+    stroke-dashoffset: 1.1;
+}
+
+.copy[data-copied] .icon:last-child path {
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 260ms var(--settle) 60ms;
+}
+
+@media (hover: hover) {
+    .copy:not(:focus-visible, [data-copied]) {
+        opacity: 0;
+        transition: opacity 100ms linear;
+    }
+
+    .code:hover .copy {
+        opacity: 1;
     }
 }

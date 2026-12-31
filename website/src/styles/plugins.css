@@ -11,6 +11,8 @@
 .over {
     max-width: 52rem;
     margin-block: 1.5rem 0.25rem;
+    /* It stands above the numbers, which have an arrow behind them. */
+    padding-inline-end: 2.35rem;
     color: var(--muted);
     font-size: 0.875rem;
     text-align: end;
@@ -29,11 +31,13 @@
 
 .shelf a {
     display: grid;
-    grid-template-columns: 1.625rem minmax(0, 1fr) 5.5rem;
+    grid-template-columns: 1.625rem minmax(0, 1fr) 5.5rem 1.1rem;
     column-gap: 1.25rem;
     align-items: center;
-    padding-block: 0.85rem;
+    margin-inline: -0.9rem;
+    padding: 0.85rem 0.9rem;
     text-decoration: none;
+    transition: background-color 100ms;
 }
 
 .shelf .mark {
@@ -54,12 +58,35 @@
     text-wrap: pretty;
 }
 
+/* What it wants to be allowed is known before one opens it. */
+.shelf .asks {
+    display: block;
+    margin-block-start: 0.2rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    text-align: start;
+}
+
+.shelf .icon {
+    width: 1.1rem;
+    height: 1.1rem;
+    color: var(--faint);
+}
+
+.shelf a:hover {
+    background: var(--hover);
+}
+
+.shelf a:active {
+    background: var(--pressed);
+}
+
 /* Only the one that is looked at has the colour of the line. */
 .shelf a:hover {
     color: inherit;
 }
 
-.shelf a:is(:hover, :focus-visible) :is(.name, .mark) {
+.shelf a:is(:hover, :focus-visible) :is(.name, .mark, .icon) {
     color: var(--line);
 }
 
@@ -119,8 +146,10 @@
     display: block;
 }
 
+/* What one has come for stands below it, so it leaves room for that. */
 .plain h1 {
-    font-size: clamp(2.6rem, 0.6rem + 5.7vw, 6rem);
+    max-width: none;
+    font-size: clamp(2.4rem, 1rem + 3.4vw, 4.25rem);
 }
 
 main > .kind {
@@ -144,21 +173,27 @@ main > .kind {
 .order {
     width: fit-content;
     max-width: 100%;
-    margin: 2rem 0 0;
-    padding: 0.9rem 1.25rem;
+    margin: 0;
+    padding: 0.9rem 4rem 0.9rem 1.25rem;
     overflow-x: auto;
     background: var(--raised);
     font-size: 0.9375rem;
 }
 
-.order + .more {
+.text + :is(.code, .order) {
+    width: fit-content;
+    max-width: 100%;
+    margin-block-start: 2rem;
+}
+
+:is(.code, .order) + .more {
     margin-block-start: 1.75rem;
 }
 
 /* --- One of them -------------------------------------------------------------------------- */
 
-.others-too a {
-    padding-block: 0.3rem;
+.parts.others-too a {
+    --pad: 0.3rem;
 }
 
 .others-too .name {
@@ -219,6 +254,54 @@ main > .kind {
     max-width: none;
     font-size: clamp(2.6rem, 1rem + 4.4vw, 5rem);
     overflow-wrap: break-word;
+}
+
+/* What decides whether one wants it stands before everything else, and leads to the reasons. */
+.glance,
+.ways {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: 0;
+}
+
+.one .glance {
+    margin-block-start: 1.75rem;
+}
+
+.glance a,
+.ways a,
+.field button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.3rem 0.95rem;
+    border: 1px solid var(--faint);
+    color: var(--ink);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 100ms;
+}
+
+.glance a:hover,
+.ways a:hover,
+.field button:hover {
+    background: var(--hover);
+    color: var(--ink);
+}
+
+.glance a:active,
+.ways a:active,
+.field button:active {
+    background: var(--pressed);
+}
+
+:is(.glance, .ways) .mark {
+    width: 1.1rem;
+    height: 1.1rem;
+    color: var(--muted);
 }
 
 .one .facts a {
@@ -304,10 +387,6 @@ main > .kind {
 }
 
 .ways {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 2rem;
-    margin: 0;
     padding: 0;
     list-style: none;
 }
@@ -337,6 +416,14 @@ main > .kind {
         grid-template-columns: 1.5rem minmax(0, 1fr) 3.6rem;
         column-gap: 0.9rem;
         align-items: start;
+    }
+
+    .shelf .icon {
+        display: none;
+    }
+
+    .over {
+        padding-inline-end: 0;
     }
 
     .shelf .mark {
@@ -501,14 +588,5 @@ main > .kind {
 }
 
 .field button {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    height: 3rem;
-    padding: 0;
-    font-weight: 500;
-}
-
-.field button:hover {
-    color: var(--line);
+    margin-block-end: 0.5rem;
 }

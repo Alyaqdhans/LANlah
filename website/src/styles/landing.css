@@ -36,18 +36,6 @@
     color: var(--ink);
 }
 
-.parts [data-tone='share'] .mark {
-    color: var(--share);
-}
-
-.parts [data-tone='media'] .mark {
-    color: var(--media);
-}
-
-.parts [data-tone='good'] .mark {
-    color: var(--good);
-}
-
 .parts li {
     container-type: inline-size;
 }

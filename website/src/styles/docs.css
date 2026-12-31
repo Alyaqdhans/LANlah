@@ -282,64 +282,6 @@
     margin-block: 0;
 }
 
-.copy {
-    position: absolute;
-    inset: 0.35rem 0.35rem auto auto;
-    display: grid;
-    place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    padding: 0;
-    color: var(--muted);
-}
-
-.copy:hover {
-    color: var(--line);
-}
-
-.copy .icon {
-    grid-area: 1 / 1;
-    font-size: 0.95rem;
-    transition: scale 140ms var(--settle);
-}
-
-.copy:active .icon {
-    scale: 0.82;
-}
-
-/* One sheet goes into the other, and the line ticks it off. */
-.copy .icon:first-child {
-    transition:
-        clip-path 160ms var(--settle),
-        scale 140ms var(--settle);
-}
-
-.copy[data-copied] .icon:first-child {
-    clip-path: inset(0 0 100%);
-}
-
-.copy .icon:last-child path {
-    stroke: var(--line);
-    stroke-dasharray: 1 2;
-    stroke-dashoffset: 1.1;
-}
-
-.copy[data-copied] .icon:last-child path {
-    stroke-dashoffset: 0;
-    transition: stroke-dashoffset 260ms var(--settle) 60ms;
-}
-
-@media (hover: hover) {
-    .copy:not(:focus-visible, [data-copied]) {
-        opacity: 0;
-        transition: opacity 100ms linear;
-    }
-
-    .code:hover .copy {
-        opacity: 1;
-    }
-}
-
 .sl-markdown-content details:not(:where(.not-content *)) {
     padding: 0;
     border: 0;

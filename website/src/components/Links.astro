@@ -1,6 +1,7 @@
 ---
 /** Where else one can go, at the top of every page. */
 import Icon from './Icon.astro';
+import Mark from './Mark.astro';
 import { address, GITHUB, languages, words, type Language } from '../words';
 
 interface Props {
@@ -15,14 +16,25 @@ const say = words[language];
 ---
 
 <nav class="links" aria-label={say.elsewhere}>
-    <a href={address(language, 'guide/the-line/')}>{say.guide}</a>
-    <a href={address(language, 'plugins/')}>{say.plugins}</a>
-    <a href={address(language, 'inside/how-it-works/')}>{say.inside}</a>
+    <a href={address(language, 'guide/the-line/')}>
+        <Mark name="book-open" />
+        {say.guide}
+    </a>
+    <a href={address(language, 'plugins/')}>
+        <Mark name="puzzle" />
+        {say.plugins}
+    </a>
+    <a href={address(language, 'inside/how-it-works/')}>
+        <Mark name="network" />
+        {say.inside}
+    </a>
     <a class="source" href={GITHUB}>
+        <Mark name="code" />
         GitHub
     </a>
-    <a href={address(other, path)} hreflang={other} lang={other} dir={languages[other].dir}>
-        {languages[other].name}
+    <a href={address(other, path)} hreflang={other} lang={other}>
+        <Mark name="languages" />
+        <bdi>{languages[other].name}</bdi>
     </a>
     <button type="button" data-theme-switch title={say.theme} aria-label={say.theme}>
         <span class="by-day">
