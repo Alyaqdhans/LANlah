@@ -817,7 +817,8 @@ cargo run --package lanlah-engine --example company friends
 | [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | العثور على الأشخاص عبر NetBird دون كتابة عنوان، والجديد في كل إصدار، ومعالج تثبيت لحزمة MSI، وكلمات أوضح في كل مكان | صدر |
 | [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | وصل أصدقائك في شبكات مختلفة عبر جهازك، والوضع البطيء، وبطاقات الرسومات على Linux، وبث مستقر عبر Wi-Fi وVPN، وصقل كل الشاشات | صدر |
 | [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | إصلاحات صغيرة من اليوم الأول | صدر |
-| [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | واجهة أوضح، وبحث في الإعدادات، وتراجع عن الحذف، وتحديثات تثبّت نفسها على كل الأنظمة | **أحدث إصدار** |
+| [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | واجهة أوضح، وبحث في الإعدادات، وتراجع عن الحذف، وتحديثات تثبّت نفسها على كل الأنظمة | صدر |
+| [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | يظهر فور تشغيله، وشاشات مشاركة ثابتة وواضحة، ومفاتيح تُظهر الحال الآن | **أحدث إصدار** |
 
 تجد كل خطوة في [المسألة 33](https://github.com/Alyaqdhans/LANlah/issues/33)، وجديد كل إصدار في [سجل التغييرات](CHANGELOG.ar.md).
 

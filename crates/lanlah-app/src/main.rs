@@ -31,6 +31,8 @@ use lanlah_engine::settings::Language;
 use lanlah_engine::{
     Bell, Engine, Event, Lock, Paths, Settings, StartError, Surroundings, VERSION,
 };
+#[cfg(windows)]
+use lanlah_punctual::Turn;
 use mimalloc::MiMalloc;
 use tokio::sync::mpsc;
 
@@ -174,6 +176,11 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
     };
     logging::start(&paths.logs())?;
     tracing::info!(VERSION, os = std::env::consts::OS, "starting");
+    // Whoever presses something waits for this thread, and it has little to do, because the
+    // graphics adapter draws. Elsewhere, the system knows that by itself, or threads that come
+    // later would go first as well.
+    #[cfg(windows)]
+    Turn::Early.take();
     // Nobody should have to wonder whether anything happens.
     if !options.is_hidden {
         greet(&paths, &load_settings(&paths));

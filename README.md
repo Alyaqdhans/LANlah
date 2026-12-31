@@ -798,7 +798,8 @@ Before a version is released, every package is built, installed, started and rem
 | [0.9.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v0.9.0) | NetBird without typing an address, what's new in every version, a setup wizard for the MSI package, plainer words everywhere | Released |
 | [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | Friends in different networks connected through you, slow mode, graphics cards on Linux, steady streams over Wi-Fi and VPNs, and every screen polished | Released |
 | [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | Released |
-| [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | A clearer interface, a search for settings, undo, and updates that install themselves everywhere | **Latest release** |
+| [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | A clearer interface, a search for settings, undo, and updates that install themselves everywhere | Released |
+| [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | There at once when you start it, shared screens that stay calm and clear, and switches that show how things are | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 
