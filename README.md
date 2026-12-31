@@ -324,6 +324,7 @@ There are two other ways:
 - **Debian and Ubuntu:** `sudo apt install ./lanlah_…_amd64.deb`
 - **Fedora, RHEL 10 and relatives:** `sudo dnf install ./lanlah-….x86_64.rpm`
 - **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./lanlah-….x86_64.rpm`
+- **Bazzite, Silverblue and other atomic desktops:** `rpm-ostree install --apply-live ./lanlah-….x86_64.rpm`, and it's there without a restart
 
 If you use a firewall, allow UDP on the ports 47101 and 47110 to 47119. On Wayland, sharing your screen goes through PipeWire and the portal of your desktop, which nearly every distribution includes.
 

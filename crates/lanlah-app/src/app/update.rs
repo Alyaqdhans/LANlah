@@ -15,10 +15,11 @@ use lanlah_desktop::Installed;
 use tokio::sync::oneshot;
 
 use super::news::{self, Action};
-use super::{App, Message, files};
+use super::{App, Message, Tone, files};
 use crate::releases::{self, Version};
 use crate::replace;
 use crate::swap::{self, Outcome};
+use crate::ui::i18n::Phrase;
 
 /// How long the last update may still need its files.
 const MOMENT: Duration = Duration::from_secs(5);
@@ -34,6 +35,8 @@ pub(crate) enum Update {
     Installing,
     /// It is installed. LANlah has to be opened again, but somebody is busy with this one.
     Ready,
+    /// It is installed, and it is there when the computer starts the next time.
+    Waits,
     /// It has not arrived, or it was not what the project has published.
     Failed,
 }
@@ -49,7 +52,7 @@ fn package(version: Version, installed: Option<Installed>) -> Option<String> {
         Installed::Setup => format!("LANlah-{version}-windows-x64-setup.exe"),
         Installed::Package => format!("LANlah-{version}-windows-x64.msi"),
         Installed::Portable => format!("LANlah-{version}-windows-x64-portable.zip"),
-        Installed::Rpm => format!("lanlah-{version}-1.{machine}.rpm"),
+        Installed::Rpm | Installed::Layer => format!("lanlah-{version}-1.{machine}.rpm"),
         Installed::Debian => format!("lanlah_{version}_{debian}.deb"),
         Installed::AppImage => format!("LANlah-{version}-linux-{machine}.AppImage"),
         Installed::Bundle => format!("LANlah-{version}-macos-universal.dmg"),
@@ -100,7 +103,7 @@ impl App {
             return Task::none();
         };
         match self.news.update {
-            Update::Coming(_) | Update::Installing => return Task::none(),
+            Update::Coming(_) | Update::Installing | Update::Waits => return Task::none(),
             Update::Ready => return self.restart(),
             Update::None | Update::Failed => {}
         }
@@ -166,9 +169,18 @@ impl App {
     pub(super) fn installed(&mut self, outcome: Outcome) -> Task<Message> {
         self.news.update = match outcome {
             Outcome::Done => Update::Ready,
+            Outcome::Waits => Update::Waits,
             Outcome::Declined => Update::None,
             Outcome::Failed => Update::Failed,
         };
+        if outcome == Outcome::Waits {
+            // Nobody has to be asked again until then.
+            if let Some(version) = self.news().map(|news| news.version.to_string()) {
+                self.configure(|settings| settings.versions.skipped = version);
+            }
+            let text = self.ui.say(Phrase::UpdateWaits).to_owned();
+            return self.toast(Tone::Good, text);
+        }
         if outcome != Outcome::Done || self.is_busy() {
             return Task::none();
         }
@@ -231,6 +243,7 @@ mod tests {
             named(Some(Installed::Rpm)).as_deref(),
             pick("lanlah-1.2.3-1.x86_64.rpm", "lanlah-1.2.3-1.aarch64.rpm")
         );
+        assert_eq!(named(Some(Installed::Layer)), named(Some(Installed::Rpm)));
         assert_eq!(
             named(Some(Installed::Debian)).as_deref(),
             pick("lanlah_1.2.3_amd64.deb", "lanlah_1.2.3_arm64.deb")

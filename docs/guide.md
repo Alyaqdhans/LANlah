@@ -590,7 +590,7 @@ Connections are encrypted. The history on your disk isn't, so anyone who can use
 
 **LANlah looks for a newer version** at every start and once a day. If there is one, a popup shows what's new in it, as soon as you're not in a call, in fullscreen or writing something:
 
-- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On Linux and macOS, LANlah installs it while it's running, so you can finish your call, and then only opens itself again. On Linux, your desktop asks for your password for the RPM and DEB packages. If LANlah was installed in any other way, the button opens the download page.
+- **Update** downloads it and checks that it's genuine. Then LANlah closes, replaces its files and comes back by itself. That works with the setup, the MSI package and the portable version. If LANlah is installed for everyone on the computer, Windows asks for your permission. On Linux and macOS, LANlah installs it while it's running, so you can finish your call, and then only opens itself again. On Linux, your desktop asks for your password for the RPM and DEB packages. On Bazzite, Silverblue and other atomic desktops, the new version is there at once too, unless your system has an update of its own waiting. Then LANlah tells you that you'll have it the next time you start your computer. If LANlah was installed in any other way, the button opens the download page.
 - **Not now** asks again at the next start.
 - **Skip this version** keeps quiet until there's an even newer one.
 
@@ -614,7 +614,7 @@ Uninstall it like any other program. Your data stays in [its folders](#your-data
 |---|---|
 | Windows | **Settings → Apps → Installed apps**. It asks whether to delete your data as well, so you don't need the button |
 | macOS | Drag LANlah from **Applications** to the bin |
-| Linux | `sudo apt remove lanlah` or `sudo dnf remove lanlah`. An AppImage is a single file that you can just delete |
+| Linux | `sudo apt remove lanlah`, `sudo dnf remove lanlah` or, on atomic desktops, `rpm-ostree uninstall lanlah`. An AppImage is a single file that you can just delete |
 
 **In scripts,** `lanlah --remove-data` does the same as the button, without asking. If LANlah is running, it closes first. The uninstaller of the setup is `unins000.exe`: with `/VERYSILENT` it doesn't ask anything, and with `/VERYSILENT /REMOVEDATA` it deletes everything. For the MSI package, that's `msiexec /x <package> /qn`, with or without `REMOVEDATA=1`.
 

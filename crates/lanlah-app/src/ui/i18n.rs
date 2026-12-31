@@ -1262,10 +1262,13 @@ phrases! {
     UpdateSkip: "Skip this version", "تخطي هذا الإصدار";
     UpdateComes: "Downloading {a}", "جارٍ التنزيل {a}";
     UpdateInstalls: "Installing", "جارٍ التثبيت";
+    UpdateInstalled: "Installed", "تم التثبيت";
     UpdateReopen: "Reopen LANlah", "إعادة فتح LANlah";
     UpdateAsks: "Your system may ask for your password.", "قد يطلب نظامك كلمة المرور.";
     UpdateReady: "The new version is installed. Finish what you're doing and reopen LANlah whenever you like.",
         "تم تثبيت الإصدار الجديد. أكمل ما تفعله ثم أعد فتح LANlah متى شئت.";
+    UpdateWaits: "The new version is installed. You'll have it the next time you start your computer.",
+        "تم تثبيت الإصدار الجديد، وستجده عند تشغيل جهازك في المرة القادمة.";
     UpdateFailed: "The update didn't work. You can get it from the website instead.",
         "لم ينجح التحديث. يمكنك الحصول عليه من الموقع بدلًا من ذلك.";
     CheckForUpdates: "Look for a newer version", "البحث عن إصدار أحدث";

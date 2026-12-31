@@ -326,6 +326,7 @@
 - ‏**Debian وUbuntu:** ثبّت ملف `deb` بالأمر `sudo apt install`.
 - ‏**Fedora وRHEL 10 وما يشبههما:** ثبّت ملف `rpm` بالأمر `sudo dnf install`.
 - ‏**openSUSE:** ثبّت ملف `rpm` بالأمر `sudo zypper install --allow-unsigned-rpm`.
+- ‏**Bazzite وSilverblue وما يشبههما:** ثبّت ملف `rpm` بالأمر `rpm-ostree install --apply-live`، فتجده فورًا دون إعادة تشغيل الجهاز.
 
 إن كنت تستخدم جدار حماية فاسمح لبروتوكول UDP بالمنفذ 47101 والمنافذ من 47110 إلى 47119. وعلى Wayland تمر مشاركة الشاشة عبر PipeWire وبوابة سطح المكتب، وهما موجودان في كل التوزيعات تقريبًا.
 

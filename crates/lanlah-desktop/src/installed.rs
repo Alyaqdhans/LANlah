@@ -14,6 +14,9 @@ pub enum Installed {
     Portable,
     /// The RPM package, for instance on Fedora and openSUSE.
     Rpm,
+    /// The same package on a system that is one whole, such as Bazzite and Silverblue. It is a layer
+    /// on top of that.
+    Layer,
     /// The package for Debian, Ubuntu and their relatives.
     Debian,
     /// Nothing. It is a single file on Linux.
@@ -29,7 +32,7 @@ impl Installed {
     pub const fn changes_in_place(self) -> bool {
         matches!(
             self,
-            Self::Rpm | Self::Debian | Self::AppImage | Self::Bundle
+            Self::Rpm | Self::Layer | Self::Debian | Self::AppImage | Self::Bundle
         )
     }
 }
@@ -79,11 +82,8 @@ fn look() -> Option<Installed> {
             .then_some(Installed::AppImage);
     }
     let program = std::env::current_exe().ok()?;
-    // Some systems cannot be changed while they run, and without this one nobody could agree.
-    let is_fixed = Path::new("/run/ostree-booted").exists();
-    if is_fixed || tool("pkexec").is_none() {
-        return None;
-    }
+    // Without this one, nobody could agree.
+    tool("pkexec")?;
     let says = |name: &str, arguments: &[&str], owner: &str| {
         let output = tool(name).and_then(|tool| {
             let mut question = Command::new(tool);
@@ -94,7 +94,12 @@ fn look() -> Option<Installed> {
             output.status.success() && text.trim_start().starts_with(owner)
         })
     };
-    if says("rpm", &["-qf", "--qf", "%{NAME}\\n"], "lanlah\n") {
+    let is_rpm = says("rpm", &["-qf", "--qf", "%{NAME}\\n"], "lanlah\n");
+    if Path::new("/run/ostree-booted").exists() {
+        let has_layers = is_rpm && tool("rpm-ostree").is_some();
+        return has_layers.then_some(Installed::Layer);
+    }
+    if is_rpm {
         return Some(Installed::Rpm);
     }
     says("dpkg-query", &["-S"], "lanlah:").then_some(Installed::Debian)

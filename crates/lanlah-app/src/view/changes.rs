@@ -92,6 +92,7 @@ fn shown<'a>(
             Update::Failed => Some(Phrase::UpdateFailed),
             Update::Installing if cfg!(target_os = "linux") => Some(Phrase::UpdateAsks),
             Update::Ready => Some(Phrase::UpdateReady),
+            Update::Waits => Some(Phrase::UpdateWaits),
             _ => None,
         };
         trouble = remark.map(|remark| {
@@ -130,6 +131,7 @@ pub(super) fn step(app: &App, update: Message) -> (Cow<'static, str>, Option<Mes
         Update::Failed => (ui.say(Phrase::Download).to_owned().into(), Some(update)),
         Update::Installing => (ui.say(Phrase::UpdateInstalls).to_owned().into(), None),
         Update::Ready => (ui.say(Phrase::UpdateReopen).to_owned().into(), Some(update)),
+        Update::Waits => (ui.say(Phrase::UpdateInstalled).to_owned().into(), None),
         Update::Coming(share) => {
             let share = i18n::isolate(&format!("{} %", share.load(Ordering::Relaxed) / 10));
             let text = i18n::tell(ui.lang, Phrase::UpdateComes, &share, "");

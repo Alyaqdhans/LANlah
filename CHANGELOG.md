@@ -7,7 +7,7 @@ Every version of LANlah and what's new in it. You can also read this in LANlah i
 There at once, gone at once, and calm in between.
 
 - **You see at once that LANlah is starting.** On Windows, the logo is there 30 ms after you've opened it, even if your graphics card needs a second to wake up: its ball falls in, draws the line and knocks on it. When the window is ready, the logo opens into it, and the ball takes the line along to your name. On Linux, the pointer shows that LANlah is on its way
-- **A closed window is gone at once,** also when the computer is busy
+- **A closed window is gone at once**
 - **A switch shows how things are now.** The bell is only crossed out when a chat is muted, a favourite has a filled star, and a pinned message a filled pin. The same goes for people you've muted for yourself, for what someone may do in a call, and for windows that stay on top
 - **Yes is green and no is red, everywhere:** when you vote, when someone raises their hand, asks you for a file, calls you or wants to connect through you. The votes themselves and their result have these colours, too
 - **A shared screen stays where it is.** In a window of its own and in full screen, the picture could shift back and forth without end, because both computers kept correcting each other. Now its place only depends on your window
@@ -16,6 +16,7 @@ There at once, gone at once, and calm in between.
 - **The bar below a shared screen stays in your hand** while you pull it
 - **The wind blows again when someone starts to share,** and their letter stays violet for as long as they do. The frame around it is gone. A small circle on the line next to your own letter counts who's watching, and pressing it shows all the details
 - **The settings are pulled all the way up again,** and the line leaves the window there instead of turning around halfway
+- **Updates without a restart on Bazzite, Silverblue and other atomic desktops:** the RPM package replaces itself there too, while everything runs. If your system has an update of its own waiting, LANlah says that you'll have the new version after the next restart. This works from the next update on
 - A name stays below its letter when someone mutes themselves. The icon stands behind it now
 - In menus, all icons are grey now, except for what deletes or ends something
 

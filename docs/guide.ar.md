@@ -592,7 +592,7 @@ lanlah follow messages voice               # everything that happens, as JSON
 
 **يبحث LANlah عن إصدار أحدث** عند كل تشغيل ومرة في اليوم. وإن وجده ظهرت نافذة بما فيه من جديد، ما لم تكن في مكالمة أو في وضع ملء الشاشة أو تكتب شيئًا:
 
-- **تحديث** ينزّله ويتأكد من سلامته، ثم يُغلق LANlah ويستبدل ملفاته ويعود تلقائيًا. يعمل ذلك مع برنامج الإعداد وحزمة MSI والنسخة المحمولة. وإن كان LANlah مثبّتًا لكل مستخدمي الجهاز فسيطلب Windows إذنك. وعلى Linux وmacOS يثبّته LANlah وهو يعمل، فتستطيع أن تكمل مكالمتك، ثم يعيد فتح نفسه فقط. وعلى Linux يطلب سطح المكتب كلمة المرور لحزم RPM وDEB. وإن كان LANlah مثبّتًا بطريقة أخرى فيفتح الزر صفحة التنزيل.
+- **تحديث** ينزّله ويتأكد من سلامته، ثم يُغلق LANlah ويستبدل ملفاته ويعود تلقائيًا. يعمل ذلك مع برنامج الإعداد وحزمة MSI والنسخة المحمولة. وإن كان LANlah مثبّتًا لكل مستخدمي الجهاز فسيطلب Windows إذنك. وعلى Linux وmacOS يثبّته LANlah وهو يعمل، فتستطيع أن تكمل مكالمتك، ثم يعيد فتح نفسه فقط. وعلى Linux يطلب سطح المكتب كلمة المرور لحزم RPM وDEB. وعلى Bazzite وSilverblue وما يشبههما تجد الإصدار الجديد فورًا أيضًا، إلا إن كان لنظامك تحديث ينتظر. عندها يخبرك LANlah أنك ستجده عند تشغيل جهازك في المرة القادمة. وإن كان LANlah مثبّتًا بطريقة أخرى فيفتح الزر صفحة التنزيل.
 - **ليس الآن** يسألك مجددًا عند التشغيل القادم.
 - **تخطي هذا الإصدار** يسكت حتى يصدر ما هو أحدث منه.
 
@@ -616,7 +616,7 @@ lanlah follow messages voice               # everything that happens, as JSON
 |---|---|
 | Windows | **Settings → Apps → Installed apps**. ويسألك هل تُحذف بياناتك أيضًا، فلا تحتاج إلى الزر |
 | macOS | اسحب LANlah من **Applications** إلى سلة المهملات |
-| Linux | `sudo apt remove lanlah` أو `sudo dnf remove lanlah`. أما AppImage فملف واحد تحذفه فقط |
+| Linux | `sudo apt remove lanlah` أو `sudo dnf remove lanlah`، وعلى Bazzite وSilverblue `rpm-ostree uninstall lanlah`. أما AppImage فملف واحد تحذفه فقط |
 
 **في السكربتات** يفعل الأمر <code dir="ltr">lanlah --remove-data</code> ما يفعله الزر دون أن يسأل، ويغلق LANlah أولًا إن كان يعمل. وبرنامج الإزالة هو `unins000.exe`: مع <code dir="ltr">/VERYSILENT</code> لا يسأل عن شيء، ومع <code dir="ltr">/VERYSILENT /REMOVEDATA</code> يحذف كل شيء. ولحزمة MSI يؤدي ذلك الأمر <code dir="ltr">msiexec /x &lt;package&gt; /qn</code>، مع <code dir="ltr">REMOVEDATA=1</code> أو بدونه.
 
