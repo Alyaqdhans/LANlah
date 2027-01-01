@@ -25,7 +25,7 @@ const TOP: f32 = 0.34;
 const FLASH: f32 = 0.2;
 /// How soon a line that goes on is open, and when it has closed again.
 const OPENS: f32 = 0.05;
-const HEALS: f32 = 0.85;
+const HEALS: f32 = 0.64;
 /// How wide it is open at most, and how long the ends are that swing there.
 const GAP: f32 = 52.0;
 pub(super) const LOOSE: f32 = 44.0;

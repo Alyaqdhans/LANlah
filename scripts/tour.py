@@ -469,22 +469,25 @@ def tour(walk, texts, packed):
 def gone(walk, texts):
     """One of the others goes offline two seconds after somebody has wished for that. The line is cut
     where she has stood."""
-    # Whoever has time hears of a newer version first.
-    walk.press("@HomeAgain")
-    walk.wait(900)
+    def wish(what):
+        walk.open(texts["group"])
+        walk.type(what)
+        walk.key("Enter")
+        walk.press("@HomeAgain")
+
+    # The first news about anybody also brings the news about a newer version.
+    wish("🌙")
+    walk.wait(3500)
     walk.press("@UpdateLater")
-    walk.open(texts["group"])
-    walk.type("🌙")
-    walk.key("Enter")
-    walk.press("@HomeAgain")
+    wish("🌞")
+    walk.wait(900)
+    wish("🌙")
     walk.wait(1600)
     walk.picture("gone")
     walk.wait(1200)
     walk.picture("without-her")
+    wish("🌞")
     walk.open(texts["group"])
-    walk.type("🌞")
-    walk.key("Enter")
-    walk.wait()
 
 
 def smallest(walk):

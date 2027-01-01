@@ -11,7 +11,7 @@
 //! the page, like a track behind a switch. They stand on it, and it swings below
 //! whoever is heard.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
@@ -343,6 +343,9 @@ struct State {
     cut: Spring,
     /// What flies off because that has just happened.
     sparks: Option<Sparks>,
+    /// Where the page has cut the line in the last picture. What is drawn behind the page does not
+    /// hear of the newest one in time.
+    last_cut: Cell<Option<(Point, Sparks)>>,
     /// Which conversation it was about the last time, and whether the line was cut.
     before: (u64, bool),
     /// Messages on their way to the others, and how many have been sent.
@@ -654,6 +657,35 @@ fn opening(contact: &Contact, line: &Path) -> Option<(f32, f32)> {
     (to > from).then_some((from, to))
 }
 
+/// A line that has just been cut: up to where it is as before, its two loose ends, and from where it
+/// is as before again.
+struct Cut {
+    at: Point,
+    until: f32,
+    ends: [Path; 2],
+    from: f32,
+}
+
+impl Cut {
+    fn new(line: &Path, (place, sparks): (Point, Sparks)) -> Self {
+        let at = line.nearest(place);
+        let (open, swings) = sparks.ends();
+        let [before, after] = swings.map(|swing| Vector::new(0.0, swing));
+        let (until, from) = (at - open - LOOSE, at + open + LOOSE);
+        let one = line.part(until, at - open).fine(4.0);
+        let other = line.part(at + open, from).fine(4.0);
+        Self {
+            at: line.at(at),
+            until,
+            ends: [
+                one.slack(false, LOOSE, before),
+                other.slack(true, LOOSE, after),
+            ],
+            from,
+        }
+    }
+}
+
 /// Where a message waits on a line whose loose end is there.
 fn slot(far: f32, index: usize) -> f32 {
     far + 34.0 + index.min(WAITING) as f32 * APART
@@ -757,15 +789,14 @@ impl<Message> Switchboard<'_, Message> {
                 let middle = whole.at(from.midpoint(to));
                 sparks.draw(pen, middle, Vector::new(56.0, 34.0), self.line);
             }
-        } else if let Some((place, sparks)) = self.socket.0.borrow().cut {
-            let at = whole.nearest(place);
-            let (open, swings) = sparks.ends();
-            let [before, after] = swings.map(|swing| Vector::new(0.0, swing));
-            let end = whole.part(0.0, (at - open).min(tip)).fine(5.0);
-            draw(pen, &end.slack(false, LOOSE, before), 0.0);
-            let end = whole.part(at + open, tip).fine(5.0);
-            draw(pen, &end.slack(true, LOOSE, after), at + open);
-            sparks.draw(pen, whole.at(at), REACH, self.line);
+        } else if let Some(cut) = self.socket.0.borrow().cut.filter(|_| is_forth) {
+            let open = Cut::new(&whole, cut);
+            draw(pen, &whole.part(0.0, open.until), 0.0);
+            for end in &open.ends {
+                pen.line(end, WIDTH, self.line);
+            }
+            draw(pen, &whole.part(open.from, tip), open.from);
+            cut.1.draw(pen, open.at, REACH, self.line);
         } else {
             draw(pen, &whole.part(0.0, tip), 0.0);
         }
@@ -875,6 +906,10 @@ impl<Message> Switchboard<'_, Message> {
             return;
         };
         if part == Part::Way {
+            if let Some((place, sparks)) = self.socket.0.borrow().cut {
+                let at = whole.at(whole.nearest(place));
+                sparks.draw(pen, at, REACH * 0.75, self.line);
+            }
             // While the line is cut, this is what it goes on as.
             let is_cut = state.cut.value() > 0.001 && matches!(state.contact, Contact::Row(_));
             let from = if is_cut { 0.0 } else { leaves };
@@ -902,6 +937,12 @@ impl<Message> Switchboard<'_, Message> {
                 (sway > 0.15).then_some((a.min(b), a.max(b), sway))
             })
             .collect();
+        // Where somebody has just left the call, nothing swings but the two loose ends.
+        let cut = state.last_cut.get().map(|cut| Cut::new(&whole, cut));
+        if let Some(cut) = &cut {
+            swinging.retain(|(from, to, _)| *to < cut.until || *from > cut.from);
+            swinging.push((cut.until, cut.from, 0.0));
+        }
         swinging.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut done = floor;
         for (from, to, sway) in swinging {
@@ -910,7 +951,12 @@ impl<Message> Switchboard<'_, Message> {
             }
             draw(pen, &whole, done, from);
             let color = bands.at(below + from.midpoint(to));
-            pen.swing(whole.at(from), whole.at(to), sway, WIDTH, color);
+            match &cut {
+                Some(cut) if sway <= 0.0 => {
+                    cut.ends.iter().for_each(|end| pen.line(end, WIDTH, color));
+                }
+                _ => pen.swing(whole.at(from), whole.at(to), sway, WIDTH, color),
+            }
             done = to;
         }
         draw(pen, &whole, done, laid);
@@ -949,6 +995,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             tune: None,
             cut: Spring::at(if self.connection.is_cut { 1.0 } else { 0.0 }, GLIDE),
             sparks: None,
+            last_cut: Cell::new(None),
             before: (self.connection.key, self.connection.is_cut),
             running: Vec::new(),
             sent: self.connection.sent,
@@ -1176,7 +1223,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         let mut pen = Pen::new();
         self.draw_track(state, layout.bounds(), Part::Way, &mut pen);
         self.draw_line(state, layout.bounds(), &mut pen);
-        self.socket.0.borrow_mut().cut = None;
+        state.last_cut.set(self.socket.0.borrow_mut().cut.take());
         renderer.with_layer(*viewport, |renderer| pen.finish(renderer, *viewport));
     }
 
@@ -1272,6 +1319,7 @@ mod tests {
             tune: None,
             cut: Spring::at(0.0, GLIDE),
             sparks: None,
+            last_cut: Cell::new(None),
             before: (0, false),
             running: Vec::new(),
             sent: 0,

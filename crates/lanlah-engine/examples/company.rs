@@ -481,6 +481,7 @@ async fn fulfil(
             let availability = if matches!(wish, Wish::Sleep) {
                 // There is time to look somewhere else.
                 sleep(Duration::from_secs(2)).await;
+                actor.engine.send(Command::LeaveVoice);
                 Availability::Hidden
             } else {
                 Availability::Online
