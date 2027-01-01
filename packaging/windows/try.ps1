@@ -20,9 +20,54 @@ function Assert-That([bool] $Condition, [string] $Problem) {
     if (-not $Condition) { throw $Problem }
 }
 
+# Everybody who has a file open, as far as an installer is concerned: it closes all of them.
+Add-Type -Namespace Lanlah -Name Users -UsingNamespace System.Collections.Generic, System.Text -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+struct Program {
+    public int Id; public uint Since; public uint Before;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Name;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+    public int Kind; public uint Status; public uint Session; public int CanReturn;
+}
+[DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint session, int flags, StringBuilder key);
+[DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint session, int count, string[] files, int programs, IntPtr program, int services, IntPtr service);
+[DllImport("rstrtmgr.dll")] static extern int RmGetList(uint session, out uint needed, ref uint count, [In, Out] Program[] programs, out uint reasons);
+[DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint session);
+public static List<string> Of(string[] files) {
+    var names = new List<string>();
+    uint session, needed, reasons, count = 64;
+    if (RmStartSession(out session, 0, new StringBuilder(64)) != 0) return names;
+    var programs = new Program[count];
+    if (RmRegisterResources(session, files.Length, files, 0, IntPtr.Zero, 0, IntPtr.Zero) == 0 && RmGetList(session, out needed, ref count, programs, out reasons) == 0)
+        for (int i = 0; i < count; i++)
+            // Nobody can close what is critical, and the desktop comes back by itself.
+            if (programs[i].Kind != 1000 && programs[i].Kind != 4)
+                try { names.Add(System.Diagnostics.Process.GetProcessById(programs[i].Id).ProcessName); } catch (ArgumentException) { }
+    RmEndSession(session);
+    return names;
+}
+'@
+
+# GitHub has a program on its computers that looks into everything that uses the network. If an
+# installer begins in that moment, Windows closes this program together with LANlah, and the
+# computer is never heard of again. So nothing begins before everybody else is done.
+function Wait-Calm {
+    $files = @("$env:ProgramFiles\LANlah", "$env:SystemDrive\My programs\LANlah", (Join-Path ([IO.Path]::GetTempPath()) 'LANlah') |
+        ForEach-Object { "$_\lanlah.exe", "$_\lanlah.com" } | Where-Object { Test-Path $_ })
+    if (-not $files) { return }
+    $own = 'lanlah', 'lanlah-updater', 'msiexec', 'unins000', 'StartMenuExperienceHost'
+    for ($tries = $calm = 0; $calm -lt 10; $tries++) {
+        $others = @([Lanlah.Users]::Of($files) | Where-Object { $_ -notin $own })
+        $calm = if ($others) { 0 } else { $calm + 1 }
+        Assert-That ($tries -lt 400) "$others does not let go of LANlah"
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 # Runs an installer and returns the code it ends with. Start-Process could wait as well, but then
 # it also waits for everything that the installer has started, such as LANlah.
 function Invoke-Installer([string] $File, [string] $Arguments) {
+    Wait-Calm
     $installer = Start-Process -PassThru $File $Arguments
     $null = $installer.Handle
     Assert-That ($installer.WaitForExit(180000)) "'$File $Arguments' does not come to an end"
@@ -197,15 +242,47 @@ Add-Type -Namespace Lanlah -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
 [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)] public static extern IntPtr SendText(IntPtr window, uint message, IntPtr a, string text);
 [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int what);
+[DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint what);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint how);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+[StructLayout(LayoutKind.Sequential)] public struct Place { public int X; public int Y; }
+[DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Place place);
 '@
 
+# The computers of GitHub have a terminal on their desktop. When it comes to the front, a press that
+# was meant for the wizard lands there.
+foreach ($class in 'CASCADIA_HOSTING_WINDOW_CLASS', 'ConsoleWindowClass') {
+    foreach ($terminal in $ui::RootElement.FindAll('Children', [System.Windows.Automation.PropertyCondition]::new($ui::ClassNameProperty, $class))) {
+        $null = [Lanlah.Window]::ShowWindow($terminal.Current.NativeWindowHandle, 7)
+    }
+}
+
+# Presses something with the mouse, but only if it is really what lies below the pointer. The
+# wizard stays in front of everything else for that.
 function Push-Button($Part) {
-    $place = $Part.Current.BoundingRectangle
-    $null = [Lanlah.Window]::SetCursorPos($place.X + $place.Width / 2, $place.Y + $place.Height / 2)
-    Start-Sleep -Milliseconds 80
-    [Lanlah.Window]::mouse_event(2, 0, 0, 0, 0)
-    [Lanlah.Window]::mouse_event(4, 0, 0, 0, 0)
-    Start-Sleep -Milliseconds 200
+    Wait-Calm
+    $handle = [IntPtr] $Part.Current.NativeWindowHandle
+    $window = [Lanlah.Window]::GetAncestor($handle, 2)
+    for ($tries = 0; $tries -lt 40; $tries++) {
+        $null = [Lanlah.Window]::SetWindowPos($window, -1, 0, 0, 0, 0, 0x13)
+        $place = $Part.Current.BoundingRectangle
+        $middle = [Lanlah.Window+Place] @{ X = $place.X + $place.Width / 2; Y = $place.Y + $place.Height / 2 }
+        $null = [Lanlah.Window]::SetCursorPos($middle.X, $middle.Y)
+        Start-Sleep -Milliseconds 80
+        if ([Lanlah.Window]::WindowFromPoint($middle) -eq $handle) {
+            [Lanlah.Window]::mouse_event(2, 0, 0, 0, 0)
+            [Lanlah.Window]::mouse_event(4, 0, 0, 0, 0)
+            Start-Sleep -Milliseconds 200
+            return
+        }
+    }
+    Save-Screen "covered $($Part.Current.Name)" | Out-Null
+    throw "something lies above '$($Part.Current.Name)'"
+}
+
+# Whether something can still be seen and pressed. What belongs to a page that is gone cannot.
+function Test-There($Part) {
+    try { $Part.Current.IsEnabled -and -not $Part.Current.IsOffscreen } catch { $false }
 }
 
 # Whether a button is a box that can be ticked.
@@ -276,7 +353,17 @@ function Step-Page([string] $Text, [string] $Button, $Boxes = @{}, [string] $Fol
     }
     Start-Sleep -Milliseconds 300
     Save-Screen "$('{0:00}' -f (Get-ChildItem $pictures).Count) $Text" $page
-    Push-Button (Get-Part $page $Button)
+    # A press can get lost while the page is still appearing.
+    $next = Get-Part $page $Button
+    for ($tries = 0; $tries -lt 3; $tries++) {
+        Push-Button $next
+        for ($wait = 0; $wait -lt 20; $wait++) {
+            if (-not (Test-There $next)) { return }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    Save-Screen "deaf $Text" | Out-Null
+    throw "'$Button' does not listen"
 }
 
 # Which boxes of a page are on.
@@ -302,6 +389,15 @@ $older = New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) (New
 & "$PSScriptRoot\build.ps1" 0.0.1 $older $Program | Out-Null
 $setups, $msis = '*-setup.exe', '*.msi' | ForEach-Object { , ($older, $Packages | Get-ChildItem -Filter $_ | ForEach-Object FullName) }
 
+'Nobody restarts the computer'
+$view = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase($msis[1], 0).OpenView("SELECT Value FROM Property WHERE Property = 'REBOOT'")
+$view.Execute()
+$restart = $view.Fetch()
+Assert-That ($restart -and $restart.StringData(1) -eq 'ReallySuppress') 'the MSI package may restart the computer'
+$view.Close()
+$view = $restart = $null
+[GC]::Collect()
+
 'The MSI package'
 $folder = "$env:ProgramFiles\LANlah"
 $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\LANlah.lnk"
@@ -318,7 +414,7 @@ Assert-That (Test-Path $shortcut) 'it is not in the start menu'
 $rules = @(Get-NetFirewallRule -DisplayName LANlah -ErrorAction Ignore)
 Assert-That ($rules.Count -eq 1 -and $rules[0].Action -eq 'Allow') "there are $($rules.Count) rules in the firewall"
 Assert-That ((Invoke-Msi i $msis[0]) -ne 0) 'a newer version was replaced by an older one'
-$code = Invoke-Installer $setups[1] '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER'
+$code = Invoke-Installer $setups[1] '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /NORESTART'
 Assert-That ($code -ne 0) 'the setup has installed it a second time'
 Assert-Installed ($Version -replace '-.*') $folder
 New-Data
@@ -396,7 +492,7 @@ Assert-That (-not $left) "this is still there: $left"
 
 'The setup'
 $folder = Join-Path ([IO.Path]::GetTempPath()) 'LANlah'
-$quietly = "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /DIR=`"$folder`""
+$quietly = "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /NORESTART /DIR=`"$folder`""
 Assert-That ((Invoke-Installer $setups[0] "$quietly /MERGETASKS=path") -eq 0) 'an older version cannot be installed'
 Assert-Installed 0.0.1 $folder
 Assert-Known $folder
@@ -410,10 +506,10 @@ Assert-Installed $Version $folder
 New-Data
 foreach ($option in '', ' /REMOVEDATA') {
     if ($option) { Assert-That ((Invoke-Installer $setups[1] $quietly) -eq 0) 'it cannot be installed again' }
-    Invoke-Installer "$folder\unins000.exe" "/VERYSILENT$option" | Out-Null
+    Invoke-Installer "$folder\unins000.exe" "/VERYSILENT /NORESTART$option" | Out-Null
     Assert-Ended $process
     # The uninstaller removes itself a moment later.
-    for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
+    for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 60; $seconds++) { Start-Sleep 1 }
     Assert-Gone $folder $false
     Assert-Data (-not $option)
 }
@@ -433,6 +529,7 @@ function Update-Itself([string] $Package, [string] $Folder) {
     $updater = [Diagnostics.Process]::Start($start)
     Start-Sleep 2
     Assert-That (-not $updater.HasExited) 'the updater does not wait'
+    Wait-Calm
     $updater.StandardInput.Close()
     Assert-That ($updater.WaitForExit(120000)) 'the updater does not end'
     $trouble = Get-Content "$place\trouble.txt" -ErrorAction Ignore
@@ -454,8 +551,8 @@ function Update-Itself([string] $Package, [string] $Folder) {
 $folder = Join-Path ([IO.Path]::GetTempPath()) 'LANlah'
 Assert-That ((Invoke-Installer $setups[0] "$quietly /MERGETASKS=path") -eq 0) 'the older setup does not work'
 Update-Itself $setups[1] $folder
-Invoke-Installer "$folder\unins000.exe" '/VERYSILENT /REMOVEDATA' | Out-Null
-for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 10; $seconds++) { Start-Sleep 1 }
+Invoke-Installer "$folder\unins000.exe" '/VERYSILENT /NORESTART /REMOVEDATA' | Out-Null
+for ($seconds = 0; (Test-Path $folder) -and $seconds -lt 60; $seconds++) { Start-Sleep 1 }
 $folder = "$env:ProgramFiles\LANlah"
 Assert-That ((Invoke-Msi i $msis[0] 'ADDPATH=1') -eq 0) 'the older MSI package does not work'
 Update-Itself $msis[1] $folder
