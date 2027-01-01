@@ -145,6 +145,8 @@ LANlah takes the short way, from your computer to theirs.
 - Every part is checked, and a download continues where it stopped, even after a restart.
 - **See exactly what is happening,** if you like. A small arrow opens the details of a file: who has which parts, what is moving between whom right now, and how fast.
 - **Pictures show up right in the chat,** animated ones too, and open as large as your window.
+- **Videos play right in the chat** while they arrive, straight from someone who has them. Jump anywhere in them, and download only the ones you want to keep.
+- **Send only a part of a video.** Cut it out in seconds, without encoding it again, so the picture stays exactly as good as it was.
 - **Your disk doesn't fill up.** Small files share 5 GB, and old ones make room for new ones. Large files are sent once, to those who are there, and everyone else can ask for them.
 - Calls and screens go first. Files take what's left.
 
@@ -535,6 +537,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 | **Decoding video** | rav1d for AV1, the graphics card for HEVC and H.264 | rav1d is dav1d in Rust |
 | **Files** | BLAKE3, a tree of 256 KiB parts | Each part is checked on its own, and several people can send different parts at once |
 | **Pictures in chats** | JPEG XL, AVIF, WebP, PNG, JPEG, GIF, BMP, TIFF, ICO, QOI | Pasted ones become JPEG XL without losing anything. [ThumbHash](https://evanw.github.io/thumbhash/) shows their colours until they arrive |
+| **Videos in chats** | MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG, 3GP and OGV, with H.264, HEVC, AV1, VP9 and most older formats | FFmpeg in a process of its own, rav1d for AV1, and the graphics card where it can |
 | **Messages** | [postcard](https://postcard.jamesmunns.com/wire-format), signed with Ed25519 | Each one names those before it. Older versions skip what they don't know |
 | **Hashes** | BLAKE3 | Messages, files and chats are identified by them, and the chain is made of them |
 | **History and search** | SQLite with FTS5 | Trigrams find any part of a word, which Arabic needs |
@@ -738,7 +741,7 @@ cargo run --package lanlah-engine --example company friends
 
 ## Project layout
 
-LANlah is a workspace of 16 crates. Dependencies between them only go one way, so you can read and test each one on its own.
+LANlah is a workspace of 17 crates. Dependencies between them only go one way, so you can read and test each one on its own.
 
 | Crate | What it does |
 |---|---|
@@ -751,6 +754,7 @@ LANlah is a workspace of 16 crates. Dependencies between them only go one way, s
 | [`lanlah-video`](crates/lanlah-video) | Captures, encodes and decodes screens |
 | [`lanlah-files`](crates/lanlah-files) | Splits files into parts, checks them and puts them back together |
 | [`lanlah-pictures`](crates/lanlah-pictures) | Opens pictures in all formats and saves pasted ones |
+| [`lanlah-films`](crates/lanlah-films) | Plays, previews and cuts videos, in a process of its own |
 | [`lanlah-store`](crates/lanlah-store) | History, contacts, permissions and search |
 | [`lanlah-desktop`](crates/lanlah-desktop) | The tray icon, notifications, starting with the computer, dropped files |
 | [`lanlah-keys`](crates/lanlah-keys) | Global hotkeys |
@@ -933,7 +937,7 @@ LANlah builds on the work of many people, among them the authors of these projec
 | Window | [iced](https://github.com/iced-rs/iced), [wgpu](https://github.com/gfx-rs/wgpu) |
 | Network | [quinn](https://github.com/quinn-rs/quinn), [rustls](https://github.com/rustls/rustls), [AWS-LC](https://github.com/aws/aws-lc), [Tokio](https://tokio.rs) |
 | Sound | [Opus](https://opus-codec.org), [Sonora](https://github.com/dignifiedquire/sonora), [NetEq](https://github.com/security-union/videocall-rs), [DPDFNet](https://github.com/ceva-ip/DPDFNet), [nnnoiseless](https://github.com/jneem/nnnoiseless), [cpal](https://github.com/RustAudio/cpal) |
-| Screens and pictures | [libaom](https://aomedia.googlesource.com/aom), [rav1d](https://github.com/memorysafety/rav1d), [jxl-rs](https://github.com/libjxl/jxl-rs), [image](https://github.com/image-rs/image) |
+| Screens and pictures | [libaom](https://aomedia.googlesource.com/aom), [rav1d](https://github.com/memorysafety/rav1d), [FFmpeg](https://ffmpeg.org), [jxl-rs](https://github.com/libjxl/jxl-rs), [image](https://github.com/image-rs/image) |
 | Files | [BLAKE3](https://github.com/BLAKE3-team/BLAKE3), [age](https://age-encryption.org) |
 | Desktop | [zbus](https://github.com/z-galaxy/zbus), [ksni](https://github.com/iovxw/ksni), [objc2](https://github.com/madsmtm/objc2), [windows-rs](https://github.com/microsoft/windows-rs) |
 | History | [SQLite](https://sqlite.org), [rusqlite](https://github.com/rusqlite/rusqlite) |

@@ -249,6 +249,8 @@ pub(crate) enum Change {
     Adapter(Option<Adapter>),
     Backend(Backend),
     Vsync(bool),
+    /// Whether the graphics card decodes films.
+    FilmsOnCard(bool),
     Visible(bool),
     CommonTime(bool),
     SendLimit(u16),
@@ -358,6 +360,7 @@ impl Change {
             Self::Adapter(adapter) => settings.graphics.adapter = adapter,
             Self::Backend(backend) => settings.graphics.backend = backend,
             Self::Vsync(on) => settings.graphics.vsync = on,
+            Self::FilmsOnCard(on) => settings.graphics.films = on,
             Self::Visible(on) => settings.network.visible = on,
             Self::CommonTime(on) => settings.network.common_time = on,
             Self::SendLimit(megabits) => settings.network.upload = megabits,

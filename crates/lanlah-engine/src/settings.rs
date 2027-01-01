@@ -897,6 +897,8 @@ pub struct Graphics {
     pub backend: Backend,
     /// Wait for the screen before showing a new picture.
     pub vsync: bool,
+    /// Whether a graphics card decodes films, if it can.
+    pub films: bool,
 }
 
 impl Default for Graphics {
@@ -905,6 +907,8 @@ impl Default for Graphics {
             adapter: None,
             backend: Backend::default(),
             vsync: true,
+            // Nobody has tried that with enough drivers for Linux yet.
+            films: !cfg!(target_os = "linux"),
         }
     }
 }

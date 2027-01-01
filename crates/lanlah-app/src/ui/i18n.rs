@@ -1217,6 +1217,9 @@ phrases! {
     GraphicsBackendHint: "Try another one if the window flickers or stays black",
         "جرّب غيرها إذا ومضت النافذة أو بقيت سوداء";
     Automatic: "Automatic", "تلقائي";
+    FilmsOnCard: "Play videos with the graphics card", "تشغيل الفيديو ببطاقة الرسومات";
+    FilmsOnCardHint: "Saves power, most of all with 4K. Turn it off if videos look wrong",
+        "يوفر الطاقة، خصوصًا مع دقة 4K. أوقفه إن ظهرت المقاطع بشكل خاطئ";
     Vsync: "Vertical sync", "المزامنة الرأسية";
     VsyncHint: "Avoids tearing. Turning it off reduces the delay a little.",
         "تمنع تمزق الصورة، وإيقافها يقلل التأخير قليلًا.";

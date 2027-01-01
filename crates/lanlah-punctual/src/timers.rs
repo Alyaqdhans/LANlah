@@ -6,6 +6,8 @@
 //! as soon as nobody can see the windows of a program, for instance behind a game, and lets it work
 //! slower altogether. Both cost a little power, so they are only asked for while somebody talks,
 //! shows or watches something.
+//!
+//! Linux is always exact. On a Mac, it depends on the [turn](crate::Turn) of a thread.
 
 /// Timers are exact to a millisecond while this exists, and this program works as fast as it can,
 /// no matter whether anybody sees its windows.

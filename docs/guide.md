@@ -548,7 +548,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **Shortcuts.** The ones that work in any program, and a list of all the others. [More above](#keyboard-shortcuts).
 
-**Graphics.** Which graphics card draws the window. Laptops usually have two: the integrated one saves battery, and the dedicated one is fast. Chat doesn't need much, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface.
+**Graphics.** Which graphics card draws the window. Laptops usually have two: the integrated one saves battery, and the dedicated one is fast. Chat doesn't need much, so the automatic choice saves battery. If the window flickers or stays black, try another graphics interface. The card can also play your videos, which saves power. Turn that off if they look wrong.
 
 **Network.** Which networks are used, addresses to look for, how much your computer may upload per second, and ports. The upload limit covers screens and files together, on every network, and voice is never held back. Everyone has to use the same discovery port to find each other. This is also where you choose whether LANlah uses the others' clocks when yours is [wrong](#wrong-clocks).
 

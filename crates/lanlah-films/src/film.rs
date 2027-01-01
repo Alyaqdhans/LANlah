@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use lanlah_punctual::Turn;
+use lanlah_punctual::{Precision, Turn};
 use serde::{Deserialize, Serialize};
 
 use crate::booth::{Booth, Projection, Watchman};
@@ -652,9 +652,17 @@ impl Desk {
 
     /// Shows every picture when it is its turn.
     fn show(&self) {
-        Turn::Early.take();
+        // This takes next to no time. All pictures are there already.
+        Turn::First.take();
+        // While it plays, a sixtieth of a second matters.
+        let mut exact = None;
         let mut shared = lock(&self.shared);
         while !shared.is_quitting {
+            if shared.clock.is_running() {
+                exact.get_or_insert_with(Precision::new);
+            } else {
+                exact = None;
+            }
             let now = Instant::now();
             let before = (shared.state.is_waiting, shared.state.is_over);
             let has_painted = self.advance(&mut shared, now);

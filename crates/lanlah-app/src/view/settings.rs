@@ -815,6 +815,13 @@ fn graphics(app: &App) -> Sections<'_> {
             graphics.vsync,
             Change::Vsync,
         ),
+        toggle(
+            ui,
+            Phrase::FilmsOnCard,
+            Some(Phrase::FilmsOnCardHint),
+            graphics.films,
+            Change::FilmsOnCard,
+        ),
     ]);
     sections
 }

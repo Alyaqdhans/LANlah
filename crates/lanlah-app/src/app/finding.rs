@@ -125,6 +125,7 @@ const ALL: &[Entry] = &[
         Phrase::GraphicsBackendHint,
     ),
     known(Page::Graphics, Phrase::Vsync, Phrase::VsyncHint),
+    known(Page::Graphics, Phrase::FilmsOnCard, Phrase::FilmsOnCardHint),
     known(Page::Network, Phrase::Visible, Phrase::VisibleHint),
     known(Page::Network, Phrase::Networks, Phrase::NetworksHint),
     known(

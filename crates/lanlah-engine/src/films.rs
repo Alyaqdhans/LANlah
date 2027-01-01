@@ -253,10 +253,12 @@ impl Screening {
     }
 }
 
-/// How a film is opened to look at many places of it.
+/// How a film is opened to look at many places of it. A graphics card may be busy with a game, and is
+/// not any faster with single pictures.
 fn wish() -> Wish {
     Wish {
         threads: 4,
+        has_help: false,
         piece: 1 << 20,
         ..Wish::default()
     }

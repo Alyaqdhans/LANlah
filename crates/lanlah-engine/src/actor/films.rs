@@ -178,6 +178,7 @@ impl Actor {
             wish: Wish {
                 // As large as the parts that others hand over.
                 piece: 256 * 1024,
+                has_help: self.settings.graphics.films,
                 ..Wish::default()
             },
             begin,
