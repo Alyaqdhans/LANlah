@@ -534,6 +534,7 @@ fn roles_can_have_limits() {
             size: mebibytes << 20,
             media: Media::File,
             is_once: false,
+            film: None,
         };
         Body::Posted(Message {
             attachments: vec![file],
@@ -667,6 +668,7 @@ fn the_newest_message_comes_back_as_well() {
         size: 5,
         media: Media::File,
         is_once: false,
+        film: None,
     };
     let words = carol.write(
         chat,

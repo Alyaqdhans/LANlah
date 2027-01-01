@@ -253,8 +253,79 @@ fn is_harmless(name: &str) -> bool {
 pub struct AttachmentId {
     /// The message.
     pub message: OpId,
-    /// The position among everything that was sent with it.
+    /// The position among everything that was sent with it. The [trailer](Trailer) of a film stands
+    /// [further behind](Self::trailer).
     pub position: u8,
+}
+
+/// So much further behind than a film stands its trailer.
+pub(crate) const BEHIND: u8 = 128;
+
+impl AttachmentId {
+    /// The trailer that belongs to a film.
+    #[must_use]
+    pub const fn trailer(self) -> Self {
+        Self {
+            message: self.message,
+            position: self.position | BEHIND,
+        }
+    }
+
+    /// The film that this belongs to, if it is a trailer.
+    #[must_use]
+    pub const fn film(self) -> Option<Self> {
+        if self.position & BEHIND == 0 {
+            return None;
+        }
+        Some(Self {
+            message: self.message,
+            position: self.position & !BEHIND,
+        })
+    }
+}
+
+/// A small file that shows what is in a film before any of it has arrived. It is handed around like
+/// every other file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trailer {
+    /// A picture that says what the film is about, encoded as AV1, without anything around it.
+    #[serde(with = "serde_bytes")]
+    pub poster: Vec<u8>,
+    /// What the film looks like at many times, encoded in the same way: small pictures of the same
+    /// size, one next to the other, row by row.
+    #[serde(with = "serde_bytes")]
+    pub strip: Vec<u8>,
+    /// How many of them a row has.
+    pub columns: u16,
+    /// When each of them is seen, in milliseconds.
+    pub times: Vec<u32>,
+}
+
+/// What the file begins with. Whatever comes after it in a later version is skipped.
+const TRAILER: &[u8; 16] = b"LANlah trailer 1";
+
+impl Trailer {
+    /// Most small pictures.
+    pub const MOST: usize = 400;
+
+    /// The content of the file.
+    #[must_use]
+    pub fn encode(&self) -> Vec<u8> {
+        let content = postcard::to_stdvec(self).unwrap_or_default();
+        [&TRAILER[..], &content].concat()
+    }
+
+    /// Reads the content of a file. Returns nothing if it cannot be a trailer.
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        let data = data.strip_prefix(TRAILER)?;
+        let (trailer, _unknown) = postcard::take_from_bytes::<Self>(data).ok()?;
+        let count = trailer.times.len();
+        let is_possible = count <= Self::MOST
+            && (1..=count.max(1)).contains(&usize::from(trailer.columns))
+            && trailer.times.is_sorted();
+        is_possible.then_some(trailer)
+    }
 }
 
 /// What somebody has of an attachment. The parts of a folder are counted through all of
@@ -312,6 +383,42 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn trailers_stand_behind_their_films() {
+        let film = AttachmentId {
+            message: OpId::from_bytes([3; 16]),
+            position: 2,
+        };
+        assert_eq!(film.trailer().position, 130);
+        assert_eq!(film.trailer().film(), Some(film));
+        assert_eq!(film.film(), None);
+
+        let trailer = Trailer {
+            poster: vec![1; 900],
+            strip: vec![2; 5000],
+            columns: 10,
+            times: (0..32).map(|number| number * 1000).collect(),
+        };
+        let mut file = trailer.encode();
+        assert_eq!(Trailer::decode(&file), Some(trailer.clone()));
+        // A later version may say more.
+        file.extend(b"more");
+        assert_eq!(Trailer::decode(&file), Some(trailer.clone()));
+        assert_eq!(Trailer::decode(&file[..700]), None);
+        assert_eq!(Trailer::decode(b"something else"), None);
+        let odd = |columns, times| {
+            let odd = Trailer {
+                columns,
+                times,
+                ..trailer.clone()
+            };
+            Trailer::decode(&odd.encode()).is_some()
+        };
+        assert!(odd(1, Vec::new()) && odd(2, vec![0, 9]));
+        assert!(!odd(0, vec![0, 9]) && !odd(3, vec![0, 9]) && !odd(1, vec![9, 0]));
+        assert!(!odd(9, vec![5; Trailer::MOST + 1]));
+    }
 
     /// Something that does not repeat itself.
     fn content(size: usize) -> Vec<u8> {

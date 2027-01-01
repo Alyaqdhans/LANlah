@@ -332,6 +332,7 @@ fn attachment() -> Attachment {
         size: 5,
         media: Media::File,
         is_once: false,
+        film: None,
     }
 }
 

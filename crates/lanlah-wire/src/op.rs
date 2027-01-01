@@ -16,6 +16,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
 use crate::card::{Card, MAX_MOVE};
+use crate::file::BEHIND;
 use crate::id::{BlobHash, ConversationId, OpId, PeerId, Stub};
 use crate::identity::{Identity, Signature};
 use crate::order::{MAX_ORDERS, Order};
@@ -34,6 +35,8 @@ pub const MAX_MEMBERS: usize = 100;
 pub const MAX_FILE_NAME: usize = 255;
 /// Largest preview of an image that is part of a message, in bytes.
 pub const MAX_PREVIEW: usize = 1_024;
+/// Largest [trailer](Playbill::trailer) of a film, in bytes.
+pub const MAX_TRAILER: u32 = 4 * 1024 * 1024;
 /// Most operations by others that one names. There is seldom more than one that nobody
 /// else has named, and what does not fit is named by the next.
 pub const MAX_SEEN: usize = 12;
@@ -182,7 +185,52 @@ pub struct Attachment {
     /// It stands [behind the message](Extra), so versions before 0.5.0 can still read that.
     #[serde(skip)]
     pub is_once: bool,
+    /// What is known about it if it is a film. It stands [behind the message](Extra) as well, so
+    /// versions before 1.0.4 show a file.
+    #[serde(skip)]
+    pub film: Option<Playbill>,
 }
+
+/// What is known about a film before any of it has arrived. Nothing of that has to be right: it is
+/// only what its sender says, and everybody finds out when they watch it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Playbill {
+    /// How long it is, in milliseconds, or 0 if nobody knows.
+    pub length: u64,
+    /// What everybody sees of it, in pixels from left to right.
+    pub width: u32,
+    /// The same from top to bottom.
+    pub height: u32,
+    /// An encoded [`Glimpse`], possibly empty.
+    #[serde(with = "serde_bytes")]
+    pub preview: Vec<u8>,
+    /// A [small file](crate::file::Trailer) that shows what it looks like from the beginning to the
+    /// end, by its hash and its size in bytes. It was sent with the message as well, [behind the
+    /// film](crate::file::AttachmentId::trailer).
+    pub trailer: Option<(BlobHash, u32)>,
+}
+
+impl Playbill {
+    /// Whether there can be a film like that. Nobody has to believe in any other.
+    #[must_use]
+    pub fn is_possible(&self) -> bool {
+        const LONGEST: u64 = 1000 * 60 * 60 * 24 * 100;
+        const MOST: u32 = 65_536;
+
+        let is_side = |side: u32| (1..=MOST).contains(&side);
+        self.length <= LONGEST
+            && is_side(self.width)
+            && is_side(self.height)
+            && self.preview.len() <= MAX_PREVIEW
+            && self.trailer.is_none_or(|(_, size)| size <= MAX_TRAILER)
+    }
+}
+
+/// What stands in front of the [`Playbill`]s of a message, behind its card. Versions before 1.0.4
+/// look for a card there, and would throw away a message with one that makes no sense. So this
+/// cannot be read as one: first comes what they take for a key, and then a name that is longer than
+/// any message.
+const PLAYBILLS: &[u8; 37] = b"LANlah films since version 1.0.4\xff\xff\xff\xff\x0f";
 
 /// What stands between a [`Body`] and its [`Links`]. Versions before 0.5.0 skip it, and so do
 /// later ones with whatever they do not know. It is left out if there is nothing in it.
@@ -268,6 +316,47 @@ pub struct Message {
     /// before 0.8.0 show the text.
     #[serde(skip)]
     pub card: Option<Card>,
+}
+
+impl Message {
+    /// Everything that was sent with it, and the trailers of films as files of their own, each with
+    /// its [position](crate::file::AttachmentId::position).
+    pub fn files(&self) -> impl Iterator<Item = (u8, Attachment)> {
+        let files = (0_u8..).zip(&self.attachments);
+        let trailers = files.clone().filter_map(|(position, file)| {
+            let (hash, size) = file.film.as_ref()?.trailer?;
+            let trailer = Attachment {
+                hash,
+                // Nobody ever sees that.
+                name: "trailer".to_owned(),
+                size: size.into(),
+                media: Media::File,
+                is_once: false,
+                film: None,
+            };
+            Some((position | BEHIND, trailer))
+        });
+        let files = files.map(|(position, file)| (position, file.clone()));
+        files.chain(trailers)
+    }
+
+    /// Reads what stands behind the card. Whatever makes no sense is left out, because older
+    /// versions accept the message as well.
+    fn read_playbills(&mut self, data: &[u8]) {
+        let Some(data) = data.strip_prefix(PLAYBILLS) else {
+            return;
+        };
+        let Ok((films, _unknown)) = postcard::take_from_bytes::<Vec<(u8, Playbill)>>(data) else {
+            return;
+        };
+        for (position, film) in films {
+            if let Some(file) = self.attachments.get_mut(usize::from(position))
+                && film.is_possible()
+            {
+                file.film = Some(film);
+            }
+        }
+    }
 }
 
 /// What everybody in a group agrees on. New variants are only ever added at the end.
@@ -425,8 +514,10 @@ impl Written {
         }
         let mut known = None;
         if let Body::Posted(message) = &mut body {
-            let card = postcard::take_from_bytes::<Card>(more).ok();
-            message.card = card.map(|(card, _unknown)| card);
+            let (card, more) = postcard::take_from_bytes::<Card>(more)
+                .map_or((None, more), |(card, more)| (Some(card), more));
+            message.card = card;
+            message.read_playbills(more);
         } else if let Ok((found, _unknown)) = postcard::take_from_bytes::<Known>(more) {
             known = Some(found);
         }
@@ -466,7 +557,11 @@ impl Body {
             encoded.extend(bytes.map_err(|_rejected| OpError::Malformed)?);
             Ok(())
         };
-        if !extra.is_empty() || known.is_some() || card.is_some() {
+        let films = files.iter().enumerate();
+        let films =
+            films.filter_map(|(position, file)| Some((position as u8, file.film.as_ref()?)));
+        let films: Vec<(u8, &Playbill)> = films.collect();
+        if !extra.is_empty() || known.is_some() || card.is_some() || !films.is_empty() {
             write(postcard::to_stdvec(&extra))?;
         }
         // Nothing has both of them: messages are not about the group.
@@ -474,6 +569,10 @@ impl Body {
             write(postcard::to_stdvec(card))?;
         } else if let Some(known) = known {
             write(postcard::to_stdvec(known))?;
+        }
+        if !films.is_empty() {
+            write(Ok(PLAYBILLS.to_vec()))?;
+            write(postcard::to_stdvec(&films))?;
         }
         Ok(())
     }
@@ -543,6 +642,7 @@ impl Body {
                     && message.attachments.iter().all(|file| {
                         !file.name.is_empty()
                             && text(&file.name, MAX_FILE_NAME)
+                            && file.film.as_ref().is_none_or(Playbill::is_possible)
                             && match &file.media {
                                 Media::Image { preview, .. } => preview.len() <= MAX_PREVIEW,
                                 Media::File | Media::Audio { .. } | Media::Folder { .. } => true,
@@ -992,6 +1092,7 @@ mod tests {
             size: 7,
             media: Media::File,
             is_once,
+            film: None,
         };
         let body = |is_once| {
             Body::Posted(Message {
@@ -1081,6 +1182,90 @@ mod tests {
         };
         assert_eq!(moved(MAX_MOVE), Ok(()));
         assert_eq!(moved(MAX_MOVE + 1), Err(OpError::OutOfLimits));
+    }
+
+    #[test]
+    fn older_versions_take_films_for_files() {
+        let identity = Identity::generate().unwrap();
+        let header = header(&identity, 1);
+        let film = Playbill {
+            length: 95_000,
+            width: 1920,
+            height: 1080,
+            preview: vec![7; 28],
+            trailer: Some((BlobHash::of(b"trailer"), 90_000)),
+        };
+        let file = |name: &str, film: Option<&Playbill>| Attachment {
+            hash: BlobHash::of(name.as_bytes()),
+            name: name.to_owned(),
+            size: 5_000_000,
+            media: Media::File,
+            is_once: false,
+            film: film.cloned(),
+        };
+        let card = Card {
+            plugin: PluginId {
+                author: PeerId::from_bytes([5; 32]),
+                name: "list".into(),
+            },
+            kind: "to-do".into(),
+            data: b"milk".to_vec(),
+        };
+        let body = |film: Option<&Playbill>, card: Option<&Card>| {
+            Body::Posted(Message {
+                text: "look".into(),
+                attachments: vec![file("notes.txt", None), file("holiday.mp4", film)],
+                card: card.cloned(),
+                ..Message::default()
+            })
+        };
+        for card in [None, Some(&card)] {
+            let op = Op::sign(header, body(Some(&film), card), links(), &identity).unwrap();
+            assert_eq!(op.signed().clone().verify().unwrap(), op);
+            assert_eq!(op.links(), Some(&links()));
+            let (tail, _) = op.signed().parts().unwrap();
+            assert_eq!(Body::read(tail), Some(body(Some(&film), card)));
+            // This is how versions from 0.8.0 to 1.0.3 read it. What they take for a card has to be
+            // none, because they would not accept the message with an impossible one.
+            let (older, rest) = postcard::take_from_bytes::<Body>(tail).unwrap();
+            assert_eq!(older, body(None, None));
+            let rest = &rest[..Links::find(rest).unwrap().start];
+            let (_, more) = postcard::take_from_bytes::<Extra>(rest).unwrap();
+            let found = postcard::take_from_bytes::<Card>(more).ok();
+            assert_eq!(found.map(|(card, _)| card).as_ref(), card);
+        }
+
+        // The trailer is a file of its own, which has nothing to do with how many others there are.
+        let Body::Posted(message) = body(Some(&film), None) else {
+            unreachable!()
+        };
+        let files: Vec<_> = message.files().collect();
+        let positions: Vec<u8> = files.iter().map(|(position, _)| *position).collect();
+        assert_eq!(positions, [0, 1, 129]);
+        assert_eq!(files[2].1.hash, BlobHash::of(b"trailer"));
+        assert_eq!(files[2].1.size, 90_000);
+
+        // Nobody can send a film that cannot be, and if somebody does so anyway, it is a file.
+        let odd = Playbill {
+            width: 0,
+            ..film.clone()
+        };
+        let signed = Op::sign(header, body(Some(&odd), None), links(), &identity);
+        assert_eq!(signed.map(drop), Err(OpError::OutOfLimits));
+        let mut message = Message {
+            attachments: vec![file("holiday.mp4", None)],
+            ..Message::default()
+        };
+        let read = |message: &mut Message, films: &[(u8, Playbill)]| {
+            let films = postcard::to_stdvec(films).unwrap();
+            message.read_playbills(&[&PLAYBILLS[..], &films].concat());
+            message.attachments[0].film.clone()
+        };
+        assert_eq!(read(&mut message, &[(0, odd), (9, film.clone())]), None);
+        message.read_playbills(b"something else");
+        message.read_playbills(PLAYBILLS);
+        assert_eq!(message.attachments[0].film, None);
+        assert_eq!(read(&mut message, &[(0, film.clone())]), Some(film));
     }
 
     #[test]
