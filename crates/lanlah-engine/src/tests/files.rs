@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 use lanlah_net::{Answer, Config, Event as Arrival, Link, Mesh};
-use lanlah_wire::control::{Control, Hello, Presence, Profile, Show, Subject};
+use lanlah_wire::control::{Control, Hello, Profile, Show, Subject};
 use lanlah_wire::file::{AttachmentId, COMING, Held, Request};
 use lanlah_wire::id::{BlobHash, OpId};
 use lanlah_wire::identity::Identity;
