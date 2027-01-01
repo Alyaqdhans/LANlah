@@ -135,12 +135,14 @@ fn size(bits: f32) -> f32 {
 }
 
 /// Finds out how many bits movement needs where an encoder decides itself how coarse pictures are.
+#[cfg(windows)]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Watcher {
     usual: Option<Curve>,
     spare: Option<Curve>,
 }
 
+#[cfg(windows)]
 impl Watcher {
     /// A picture of a kind was this coarse, and had so many bytes.
     pub(crate) fn learn(&mut self, kind: Kind, step: u32, bytes: usize) {
