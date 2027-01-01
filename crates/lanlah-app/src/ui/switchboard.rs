@@ -25,10 +25,13 @@ use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 use super::bowstring::Tune;
 use super::motion::{GLIDE, PRESS, Pace, Spring, gently, is_allowed, keep_swinging};
 use super::opening::{self, Course};
+use super::sparks::{LOOSE, REACH, Sparks};
 use super::wire::{BEND, Path, Pen, THIN, WIDTH};
 use super::{Element, Ui};
 use crate::render::Renderer;
 
+/// How long the line of a page that somebody leaves takes to go, in seconds.
+const LEAVE: f32 = 0.22;
 /// Width of the list.
 pub(crate) const LIST: f32 = 312.0;
 /// Distance of the lower part of the line from the bottom of the window.
@@ -132,6 +135,8 @@ struct Plug {
     hang: Option<Hang>,
     /// Where the messages are that wait on the line, in the window, once the line has said so.
     beads: Option<Vec<Point>>,
+    /// Where somebody has just gone who stood on it.
+    cut: Option<(Point, Sparks)>,
 }
 
 /// Tells the line where it is plugged in. Whoever draws that place sets it.
@@ -170,6 +175,20 @@ impl Socket {
         let mut all = rows.iter().zip(&plug.lifts);
         let (y, lift) = if above { all.next() } else { all.next_back() }?;
         (lift.abs() > 0.5).then_some(y + lift)
+    }
+
+    /// Cuts the line for a picture, close to where somebody has stood on it until now.
+    pub(super) fn cut(&self, place: Point, sparks: Sparks) {
+        self.0.borrow_mut().cut = Some((place, sparks));
+    }
+
+    /// The heights at which the line leads along a page, the highest one first.
+    pub(super) fn floors(&self, page: Rectangle) -> Vec<f32> {
+        match &self.0.borrow().contact {
+            Contact::Nowhere => Vec::new(),
+            Contact::Everybody { rows, .. } => rows.clone(),
+            Contact::Row(_) | Contact::Title(_) => vec![page.y + page.height - FOOT],
+        }
     }
 
     /// Where the messages are that wait on the line, beginning at its loose end. Nothing if the
@@ -309,6 +328,8 @@ struct State {
     track: Option<Track>,
     /// How much of the line has been laid.
     laid: Spring,
+    /// Where it was on the last page, and how much of that is still there.
+    leaving: Option<(Path, Spring)>,
     /// How much of the track above the page has been laid.
     raised: Spring,
     /// Where pictures hang, and how much of the way there has been laid.
@@ -320,6 +341,10 @@ struct State {
     tune: Option<Instant>,
     /// How far the line is cut open.
     cut: Spring,
+    /// What flies off because that has just happened.
+    sparks: Option<Sparks>,
+    /// Which conversation it was about the last time, and whether the line was cut.
+    before: (u64, bool),
     /// Messages on their way to the others, and how many have been sent.
     running: Vec<Sent>,
     sent: u64,
@@ -478,13 +503,20 @@ impl State {
     }
 
     fn is_moving(&mut self) -> bool {
-        !self.former.is_empty()
+        self.sparks.is_some()
+            || self.leaving.is_some()
+            || !self.former.is_empty()
             || !self.running.is_empty()
             || self.springs().any(|spring| spring.is_moving())
     }
 
     fn step(&mut self, seconds: f32) {
         self.springs().for_each(|spring| spring.step(seconds));
+        self.sparks.take_if(|sparks| !sparks.step(seconds));
+        self.leaving.take_if(|(_, left)| {
+            left.step(seconds);
+            !left.is_moving()
+        });
         for former in &mut self.former {
             let waited = former.waits.min(seconds);
             former.waits -= waited;
@@ -664,6 +696,10 @@ impl<Message> Switchboard<'_, Message> {
 
     /// Draws the line in window coordinates.
     fn draw_line(&self, state: &State, bounds: Rectangle, pen: &mut Pen) {
+        if let Some((path, left)) = &state.leaving {
+            let part = path.part(0.0, path.length() * left.value());
+            pen.line(&part, WIDTH, self.line);
+        }
         if opening::is_on() {
             opening::write(pen, self.line);
             return;
@@ -717,6 +753,19 @@ impl<Message> Switchboard<'_, Message> {
             let loose = whole.part(far, tip).fine(5.0);
             let push = Vector::new(sideways * 11.0 * cut, 0.0);
             draw(pen, &loose.slack(true, 34.0, push), far);
+            if let Some(sparks) = &state.sparks {
+                let middle = whole.at(from.midpoint(to));
+                sparks.draw(pen, middle, Vector::new(56.0, 34.0), self.line);
+            }
+        } else if let Some((place, sparks)) = self.socket.0.borrow().cut {
+            let at = whole.nearest(place);
+            let (open, swings) = sparks.ends();
+            let [before, after] = swings.map(|swing| Vector::new(0.0, swing));
+            let end = whole.part(0.0, (at - open).min(tip)).fine(5.0);
+            draw(pen, &end.slack(false, LOOSE, before), 0.0);
+            let end = whole.part(at + open, tip).fine(5.0);
+            draw(pen, &end.slack(true, LOOSE, after), at + open);
+            sparks.draw(pen, whole.at(at), REACH, self.line);
         } else {
             draw(pen, &whole.part(0.0, tip), 0.0);
         }
@@ -892,12 +941,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             lifts: Vec::new(),
             track: None,
             laid: Spring::at(0.0, GLIDE),
+            leaving: None,
             raised: Spring::at(0.0, GLIDE),
             hang: None,
             back: Spring::at(0.0, GLIDE),
             swings: HashMap::new(),
             tune: None,
             cut: Spring::at(if self.connection.is_cut { 1.0 } else { 0.0 }, GLIDE),
+            sparks: None,
+            before: (self.connection.key, self.connection.is_cut),
             running: Vec::new(),
             sent: self.connection.sent,
             grown: Spring::at(self.connection.arrived.unwrap_or(1.0), GLIDE),
@@ -1014,6 +1066,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         // Going from row to row, the list moves the line. Coming from somewhere
         // else, it is laid anew.
         if std::mem::discriminant(&contact) != std::mem::discriminant(&state.contact) {
+            let corners = self.corners(&state.contact, layout.bounds());
+            if opening::is_on() && corners.len() > 1 {
+                // It goes back to where it came from, and takes the last page along.
+                let mut left = Spring::at(1.0, LEAVE);
+                left.aim(0.0);
+                state.leaving = Some((Path::through(&corners, BEND), left));
+            }
             let goes_on = self.goes_on && state.contact == Contact::Nowhere;
             state.laid.jump(if goes_on { 1.0 } else { 0.0 });
             state.laid.aim(1.0);
@@ -1029,9 +1088,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         }
         state.recolour(self.line);
         state.catch_up(self.connection, *now);
-        state
-            .cut
-            .aim(if self.connection.is_cut { 1.0 } else { 0.0 });
+        let Connection { key, is_cut, .. } = self.connection;
+        if std::mem::replace(&mut state.before, (key, is_cut)) == (key, false) && is_cut {
+            // Somebody has gone whose conversation is open.
+            state.sparks = Sparks::new();
+        }
+        state.cut.aim(if is_cut { 1.0 } else { 0.0 });
         if self.connection.sent != state.sent {
             let corners = self.corners(&state.contact, layout.bounds());
             state.send(self.connection.sent, Path::through(&corners, BEND).length());
@@ -1114,6 +1176,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         let mut pen = Pen::new();
         self.draw_track(state, layout.bounds(), Part::Way, &mut pen);
         self.draw_line(state, layout.bounds(), &mut pen);
+        self.socket.0.borrow_mut().cut = None;
         renderer.with_layer(*viewport, |renderer| pen.finish(renderer, *viewport));
     }
 
@@ -1200,6 +1263,7 @@ mod tests {
             contact: Contact::Nowhere,
             lifts: Vec::new(),
             track: None,
+            leaving: None,
             laid: Spring::at(1.0, GLIDE),
             raised: Spring::at(0.0, GLIDE),
             hang: None,
@@ -1207,6 +1271,8 @@ mod tests {
             swings: HashMap::new(),
             tune: None,
             cut: Spring::at(0.0, GLIDE),
+            sparks: None,
+            before: (0, false),
             running: Vec::new(),
             sent: 0,
             grown: Spring::at(1.0, GLIDE),

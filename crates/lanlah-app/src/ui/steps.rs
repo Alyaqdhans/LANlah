@@ -11,8 +11,11 @@ use iced::advanced::Renderer as _;
 use iced::time::Instant;
 use iced::{Point, Rectangle, Vector};
 
+use super::Ui;
 use super::list::Key;
 use super::motion::{self, GLIDE, Pace, Spring};
+use super::sparks::Sparks;
+use super::switchboard::Socket;
 use super::wire::WIDTH;
 use crate::render::{Afterimage, Renderer};
 
@@ -28,6 +31,34 @@ struct Seen {
     image: Afterimage,
 }
 
+/// The line on which everybody stands.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Floor {
+    /// How far it is below the upper end of everybody.
+    pub(super) stand: f32,
+    rtl: bool,
+}
+
+impl Floor {
+    pub(super) const fn new(ui: &Ui, stand: f32) -> Self {
+        Self {
+            stand,
+            rtl: ui.rtl(),
+        }
+    }
+
+    /// About where the middle of a letter is that stands on it.
+    fn middle(self, whole: Rectangle) -> Point {
+        let half = 0.4 * self.stand;
+        let x = if self.rtl {
+            whole.x + whole.width - half
+        } else {
+            whole.x + half
+        };
+        Point::new(x, whole.y + self.stand + WIDTH / 2.0)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Steps {
     /// Where everybody belongs, from the left side.
@@ -38,6 +69,8 @@ pub(super) struct Steps {
     coming: HashMap<Key, Spring>,
     /// The same for whoever is stepping down from it.
     gone: Vec<(Spring, Seen)>,
+    /// Where the line was cut because of that, as they stood there.
+    cut: Option<(Seen, Sparks)>,
     seen: RefCell<HashMap<Key, Seen>>,
     pace: Pace,
 }
@@ -70,6 +103,9 @@ impl Steps {
         let seen = self.seen.get_mut();
         let gone = before.keys().filter(|key| !self.places.contains_key(key));
         for seen in gone.filter_map(|key| seen.remove(key)) {
+            if self.cut.is_none() {
+                self.cut = Sparks::new().map(|sparks| (seen.clone(), sparks));
+            }
             let mut step = Spring::at(1.0, DOWN);
             step.aim(0.0);
             if step.is_moving() {
@@ -79,7 +115,8 @@ impl Steps {
     }
 
     pub(super) fn is_moving(&self) -> bool {
-        !self.shifts.is_empty() || !self.coming.is_empty() || !self.gone.is_empty()
+        let is_cut = self.cut.is_some();
+        is_cut || !self.shifts.is_empty() || !self.coming.is_empty() || !self.gone.is_empty()
     }
 
     /// Moves everybody on. Returns whether another picture is needed.
@@ -99,6 +136,7 @@ impl Steps {
             spring.step(seconds);
             spring.is_moving()
         });
+        self.cut.take_if(|(_, sparks)| !sparks.step(seconds));
         true
     }
 
@@ -127,19 +165,20 @@ impl Steps {
         self.seen.borrow_mut().insert(key, seen);
     }
 
-    /// Draws whoever is stepping down from the line, which is `stand` below their upper end.
+    /// Draws whoever is stepping down from the line, and cuts it there.
     pub(super) fn draw_gone(
         &self,
         renderer: &mut Renderer,
         viewport: &Rectangle,
         origin: Point,
-        stand: f32,
+        floor: Floor,
+        socket: &Socket,
     ) {
         for (step, seen) in &self.gone {
             let at = seen.at + (origin - Point::ORIGIN);
             let there = at - seen.whole.position();
             let whole = seen.whole + there;
-            for (clip, way) in sides(whole, stand, *viewport) {
+            for (clip, way) in sides(whole, floor.stand, *viewport) {
                 let shift = there + Vector::new(0.0, (way * (1.0 - step.value())).round());
                 let Some(clip) = clip.intersection(viewport) else {
                     continue;
@@ -150,6 +189,12 @@ impl Steps {
                     });
                 });
             }
+        }
+        if let Some((seen, sparks)) = &self.cut {
+            let at = seen.at + (origin - Point::ORIGIN);
+            let whole = Rectangle::new(at, seen.whole.size());
+            // The line is drawn by somebody else.
+            socket.cut(floor.middle(whole), *sparks);
         }
     }
 }

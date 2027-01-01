@@ -16,8 +16,9 @@
 //! pictures!", pictures, and with a 📁 or "How was the festival?", a folder with more in it than
 //! most people want to have. A 🎓 or "Teach us something!" makes one of them hold a class, in
 //! which nobody else may write, speak or show anything. Whoever is a student and wants to do that
-//! raises a hand, and the teacher allows it. They understand the same in Arabic, see [`Wish`]. Everything they
-//! know is kept in the folder. With the name of a
+//! raises a hand, and the teacher allows it. With a 🌙 or "Good night!", one of them goes offline,
+//! and comes back with a 🌞 or "Good morning!". They understand the same in Arabic, see [`Wish`].
+//! Everything they know is kept in the folder. With the name of a
 //! network, they stay away from all others; the first line they print does the same for the
 //! settings of the application. With `LANLAH_DISCOVERY`, the number of a port, only those find them
 //! who use the same one, and nobody's real LANlah meets them. With `LANLAH_VERSION` they say that they are another version
@@ -31,7 +32,7 @@ use std::time::Duration;
 
 use lanlah_engine::babble;
 use lanlah_engine::settings::{Activation, Noise, Settings};
-use lanlah_engine::wire::control::Hand;
+use lanlah_engine::wire::control::{Availability, Hand, Presence};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Rule, Timestamp};
 use lanlah_engine::wire::order::{GroupKind, Limit, Order, Right, Rights, RoleId, Until};
@@ -291,6 +292,9 @@ enum Wish {
     Learn,
     /// Slow mode, or an end to it.
     Pause,
+    /// To be left alone by one of them, or not any more.
+    Sleep,
+    Wake,
 }
 
 impl Wish {
@@ -309,6 +313,10 @@ impl Wish {
             Self::Learn
         } else if says('⏳', ["Slow down!", "تمهّلوا!"]) {
             Self::Pause
+        } else if says('🌙', ["Good night!", "تصبحون على خير!"]) {
+            Self::Sleep
+        } else if says('🌞', ["Good morning!", "صباح الخير!"]) {
+            Self::Wake
         } else if says('📞', ["Shall we talk?", "هل نتحدث؟"]) {
             Self::Talk
         } else if says('📺', ["Show us!", "اعرضوا لنا!"]) {
@@ -468,6 +476,19 @@ async fn fulfil(
             };
             let order = Command::Order(conversation, vec![limit]);
             actor.engine.send(order);
+        }
+        Wish::Sleep | Wish::Wake if index == 1 => {
+            let availability = if matches!(wish, Wish::Sleep) {
+                // There is time to look somewhere else.
+                sleep(Duration::from_secs(2)).await;
+                Availability::Hidden
+            } else {
+                Availability::Online
+            };
+            actor.engine.send(Command::SetPresence(Presence {
+                availability,
+                note: String::new(),
+            }));
         }
         Wish::Know => {
             if let Some(plan) = PLANS.get(index) {

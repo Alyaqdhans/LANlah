@@ -454,6 +454,7 @@ def tour(walk, texts, packed):
     student(walk)
     teacher(walk, texts)
     slow(walk, texts)
+    gone(walk, texts)
 
     walk.size(500, walk.height)
     walk.picture("small-window")
@@ -463,6 +464,27 @@ def tour(walk, texts, packed):
     walk.picture("small-window-list")
     smallest(walk)
     walk.say("quit")
+
+
+def gone(walk, texts):
+    """One of the others goes offline two seconds after somebody has wished for that. The line is cut
+    where she has stood."""
+    # Whoever has time hears of a newer version first.
+    walk.press("@HomeAgain")
+    walk.wait(900)
+    walk.press("@UpdateLater")
+    walk.open(texts["group"])
+    walk.type("🌙")
+    walk.key("Enter")
+    walk.press("@HomeAgain")
+    walk.wait(1600)
+    walk.picture("gone")
+    walk.wait(1200)
+    walk.picture("without-her")
+    walk.open(texts["group"])
+    walk.type("🌞")
+    walk.key("Enter")
+    walk.wait()
 
 
 def smallest(walk):

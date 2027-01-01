@@ -175,7 +175,7 @@ fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Me
         (key, is_new, member(app, person, letter, cell))
     });
     let stand = Letter::person(&app.ui, "", letter).grounded().height();
-    Crowd::new(tiles, cell, stand, app.ui.rtl(), socket).into()
+    Crowd::new(&app.ui, tiles, cell, stand, socket).into()
 }
 
 /// Somebody on the line, with their name below it.

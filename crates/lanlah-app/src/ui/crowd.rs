@@ -5,12 +5,12 @@ use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
-use super::Element;
 use super::list::Key;
 use super::opening::{self, Place, Way};
-use super::steps::Steps;
+use super::steps::{Floor, Steps};
 use super::switchboard::{Contact, Socket};
 use super::wire::WIDTH;
+use super::{Element, Ui};
 use crate::render::Renderer;
 
 /// Room between two rows of people.
@@ -23,8 +23,8 @@ pub(crate) struct Crowd<'a, Message> {
     keys: Vec<(Key, bool)>,
     people: Vec<Element<'a, Message>>,
     cell: f32,
-    /// Where the line passes, from the top of a tile.
-    stand: f32,
+    /// Where the line passes.
+    floor: Floor,
     rtl: bool,
     socket: Socket,
 }
@@ -32,10 +32,10 @@ pub(crate) struct Crowd<'a, Message> {
 impl<'a, Message> Crowd<'a, Message> {
     /// Tells `socket` where the line has to pass.
     pub(crate) fn new(
+        ui: &Ui,
         people: impl Iterator<Item = (Key, bool, Element<'a, Message>)>,
         cell: f32,
         stand: f32,
-        rtl: bool,
         socket: Socket,
     ) -> Self {
         let (keys, people) = people
@@ -45,8 +45,8 @@ impl<'a, Message> Crowd<'a, Message> {
             keys,
             people,
             cell,
-            stand,
-            rtl,
+            floor: Floor::new(ui, stand),
+            rtl: ui.rtl(),
             socket,
         }
     }
@@ -174,7 +174,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
         {
             shell.request_redraw();
         }
-        let top = layout.bounds().y + self.stand + WIDTH / 2.0;
+        let top = layout.bounds().y + self.floor.stand + WIDTH / 2.0;
         let rows = state.rows.iter().map(|row| top + row).collect();
         let count = self.people.len();
         self.socket.set(Contact::Everybody { rows, count });
@@ -214,7 +214,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
         let state = tree.state.downcast_ref::<State>();
         let steps = &state.steps;
         let origin = layout.position();
-        steps.draw_gone(renderer, viewport, origin, self.stand);
+        steps.draw_gone(renderer, viewport, origin, self.floor, &self.socket);
         let people = self.people.iter().zip(&self.keys);
         let people = people.zip(&tree.children).zip(layout.children());
         for (index, (((person, (key, _)), tree), layout)) in people.enumerate() {
@@ -242,7 +242,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
             }
             // The letter rises out of the line, and the name comes down from it.
             let whole = layout.bounds() + lift;
-            let line = whole.y + self.stand;
+            let line = whole.y + self.floor.stand;
             let above = Rectangle {
                 y: line - viewport.height,
                 height: viewport.height,
@@ -254,19 +254,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Crowd<'_, Message> {
                 ..whole
             };
             let letter = Rectangle {
-                height: self.stand,
+                height: self.floor.stand,
                 ..whole
             };
             let name = Rectangle {
-                height: whole.height - self.stand - WIDTH,
+                height: whole.height - self.floor.stand - WIDTH,
                 ..below
             };
             for (side, part, way) in [(above, letter, Way::Stands), (below, name, Way::Hangs)] {
                 let missing = 1.0 - step.unwrap_or(1.0);
                 let far = if way == Way::Stands {
-                    self.stand
+                    self.floor.stand
                 } else {
-                    -self.stand
+                    -self.floor.stand
                 };
                 let stepping = Place {
                     shift: Vector::new(0.0, far * missing),

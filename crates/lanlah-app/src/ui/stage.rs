@@ -8,12 +8,12 @@ use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
-use super::Element;
 use super::bowstring::Tune;
 use super::loudness::Loudness;
-use super::steps::{self, Steps};
+use super::steps::{self, Floor, Steps};
 use super::switchboard::{Footing, Socket, Track};
 use super::wire::WIDTH;
+use super::{Element, Ui};
 use crate::render::Renderer;
 
 /// How much wider than a letter the part of the line is that swings below it.
@@ -55,8 +55,8 @@ pub(crate) struct Stage<'a, Message> {
     /// Everybody, and last what stands at the end.
     items: Vec<Element<'a, Message>>,
     footings: Vec<(u64, f32, Loudness, Option<Tune>)>,
-    /// Where the line passes, from the top.
-    stand: f32,
+    /// Where the line passes.
+    floor: Floor,
     rtl: bool,
     socket: Socket,
 }
@@ -66,8 +66,8 @@ impl<'a, Message> Stage<'a, Message> {
     pub(crate) fn new(
         people: Vec<Speaker<'a, Message>>,
         end: Element<'a, Message>,
+        ui: &Ui,
         stand: f32,
-        rtl: bool,
         socket: Socket,
     ) -> Self {
         let mut items = Vec::with_capacity(people.len() + 1);
@@ -80,8 +80,8 @@ impl<'a, Message> Stage<'a, Message> {
         Self {
             items,
             footings,
-            stand,
-            rtl,
+            floor: Floor::new(ui, stand),
+            rtl: ui.rtl(),
             socket,
         }
     }
@@ -172,7 +172,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
         let end = end.as_widget_mut().layout(end_tree, renderer, &loose);
         let end_size = end.size();
         let (cell, is_beside) = share(people.len(), end_size.width, width);
-        let mut height = self.stand + WIDTH;
+        let mut height = self.floor.stand + WIDTH;
         let mut nodes = Vec::with_capacity(people.len() + 1);
         let mut places = Vec::with_capacity(people.len());
         for (position, (person, tree)) in people.iter_mut().zip(trees).enumerate() {
@@ -189,7 +189,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
         // What stands at the end stands on the line as well, if it can.
         let x = place(width - end_size.width, end_size.width, width, self.rtl);
         let y = if is_beside {
-            self.stand + WIDTH / 2.0 - end_size.height
+            self.floor.stand + WIDTH / 2.0 - end_size.height
         } else {
             height + APART
         };
@@ -270,7 +270,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
             })
             .collect();
         self.socket.lay(Track {
-            y: layout.bounds().y + self.stand + WIDTH / 2.0,
+            y: layout.bounds().y + self.floor.stand + WIDTH / 2.0,
             people,
         });
     }
@@ -307,7 +307,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
     ) {
         let state = tree.state.downcast_ref::<State>();
         let (steps, origin) = (&state.steps, layout.position());
-        steps.draw_gone(renderer, viewport, origin, self.stand);
+        steps.draw_gone(renderer, viewport, origin, self.floor, &self.socket);
         let items = self.items.iter().zip(&tree.children);
         for (position, ((item, tree), layout)) in items.zip(layout.children()).enumerate() {
             let draw = |renderer: &mut Renderer, viewport: &Rectangle| {
@@ -333,7 +333,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
                 });
                 continue;
             };
-            for (clip, way) in steps::sides(whole, self.stand, *viewport) {
+            for (clip, way) in steps::sides(whole, self.floor.stand, *viewport) {
                 let shift = lift + Vector::new(0.0, (way * (1.0 - step)).round());
                 if let Some(clip) = clip.intersection(viewport) {
                     renderer.with_layer(clip, |renderer| {

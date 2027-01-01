@@ -57,6 +57,8 @@ const WET: f32 = 6.0;
 const DRY: f32 = 0.1;
 /// How far the pen has to be away for the full thickness, because it ends in a point.
 const POINT: f32 = 26.0;
+/// How many times faster everything is when somebody only goes from one page to another.
+const HASTE: f32 = 2.6;
 /// The furthest something comes out sideways.
 const ASIDE: f32 = 340.0;
 /// How much later the lower end of a sheet follows its upper one, so that it stretches.
@@ -84,6 +86,8 @@ struct Entrance {
     /// Seconds since the first picture.
     time: f32,
     pace: Pace,
+    /// Whether it is only about the page next to the list.
+    is_turn: bool,
     /// Whether anybody has said lately where the line leads.
     is_drawn: bool,
     course: Course,
@@ -167,6 +171,25 @@ pub(crate) fn announce() {
     }
 }
 
+/// Lets a page come out of its line, because somebody has gone there from another one. Everything
+/// else stays as it is. Returns false if nothing like that happens.
+pub(crate) fn turn() -> bool {
+    motion::is_allowed()
+        && ENTRANCE.with_borrow_mut(|entrance| {
+            // While the window opens, all of it does so already.
+            let is_free = entrance.phase == Phase::Over || entrance.is_turn;
+            if is_free {
+                *entrance = Entrance {
+                    phase: Phase::Goes,
+                    begin: DOT,
+                    is_turn: true,
+                    ..Entrance::default()
+                };
+            }
+            is_free
+        })
+}
+
 /// Whether the window is still being drawn.
 pub(crate) fn is_on() -> bool {
     ENTRANCE.with_borrow(|entrance| entrance.phase != Phase::Over)
@@ -188,7 +211,9 @@ pub(crate) fn heed<Message>(event: &Event, shell: &mut Shell<'_, Message>) -> bo
             | Event::Keyboard(keyboard::Event::KeyPressed { .. })
             | Event::Touch(touch::Event::FingerPressed { .. })
     );
-    if !is_busy || !is_on() {
+    // Between two pages, nothing has to be ended. Everything works meanwhile.
+    let is_opening = ENTRANCE.with_borrow(|entrance| !entrance.is_turn);
+    if !is_busy || !is_on() || !is_opening {
         return false;
     }
     ENTRANCE.with_borrow_mut(|entrance| *entrance = Entrance::default());
@@ -226,6 +251,8 @@ pub(crate) fn place(area: Rectangle, way: Way) -> Option<Place> {
     ENTRANCE.with_borrow(|entrance| match entrance.phase {
         Phase::Over => None,
         Phase::Announced => Some(HIDDEN),
+        // The list is there all the time.
+        Phase::Goes if entrance.is_turn && matches!(way, Way::Begins | Way::Near) => None,
         Phase::Goes => entrance.find(area, way).map_or_else(
             // There is no line next to it, so it comes when all of it has been written.
             || (!entrance.is_written()).then_some(HIDDEN),
@@ -274,7 +301,8 @@ struct Straight {
 
 impl Entrance {
     fn go_on(&mut self, now: Instant, course: Course, corners: Vec<Point>) -> bool {
-        self.time += self.pace.tick_within(now, LONGEST);
+        let haste = if self.is_turn { HASTE } else { 1.0 };
+        self.time += self.pace.tick_within(now, LONGEST) * haste;
         // Nobody knows yet where it leads.
         let is_lost = corners.len() < 2;
         if self.phase == Phase::Over || !motion::is_allowed() || (is_lost && self.time > PATIENCE) {
@@ -889,6 +917,26 @@ mod tests {
             assert!(entrance.since(entrance.tip()).abs() < 0.01, "{seconds}");
             assert!(entrance.since(entrance.tip() + 50.0) < 0.0);
         }
+    }
+
+    #[test]
+    fn between_two_pages_it_is_over_soon_and_the_list_stays() {
+        assert!(turn());
+        let area = Rectangle::new(Point::new(0.0, 80.0), Size::new(300.0, 500.0));
+        assert_eq!(place(area, Way::Near), None);
+        assert_eq!(place(area, Way::Stands), Some(HIDDEN));
+        let mut now = Instant::now();
+        let mut pictures = 0;
+        while go_on(now, Course::Stays, corners()) {
+            now += Duration::from_millis(16);
+            pictures += 1;
+            if pictures == 15 {
+                // Somebody goes back again in the middle of it.
+                assert!(turn());
+            }
+        }
+        assert!(!is_on());
+        assert!((35..=75).contains(&pictures), "{pictures}");
     }
 
     #[test]

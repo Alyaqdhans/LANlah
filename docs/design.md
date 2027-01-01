@@ -173,10 +173,13 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | A gust blows violet across a letter | who has just started to share |
 | A small circle rises out of the line next to a violet letter | how many are watching, and where to see who |
 | The line sweeps up like a sail, pulls the settings with it, and leaves at the top. When they close, it comes down again | that everything else is still there, below them |
+| A chat sinks into its line, which runs back and takes it along. Then the line is drawn to the people who are around, and they come out of it | that you're leaving the chat, and where it went |
+| The letter and the name of a row grow when it's opened, while those of the last one shrink | that it's still the same chat |
+| The line is cut where someone stood. A few crumbs fly up and fall, and it closes again | that they're gone |
 
-The window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own.
+The whole window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own. Between a chat and the start page, only the page does the same, almost three times as fast.
 
-What never moves: anything when a screen opens later on, text while you're reading it, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves. Things that swing by themselves for hours are drawn less often than things that follow your finger, and very rarely while another window is in front.
+What never moves: text while you're reading it, and everything once "Movement" is switched off in the settings. Nothing is drawn while nothing moves. Things that swing by themselves for hours are drawn less often than things that follow your finger, and very rarely while another window is in front.
 
 **Nothing appears or disappears out of nowhere,** and nothing covers something you're reading. The strip below the line is there for everything that wants to be noticed for a moment: who's typing, how many hands are raised, that something was saved. Menus and dialogs end on the line, so they never cover it. For the application, anything that closes is gone immediately, so nobody waits for it. Only its last picture stays for a sixth of a second, and is rolled up ([`ghosts.rs`](../crates/lanlah-app/src/ui/ghosts.rs)).
 

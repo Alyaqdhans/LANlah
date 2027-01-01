@@ -85,7 +85,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
         invitation.take().unwrap_or_else(|| Space::new().into())
     };
     let stand = Letter::person(ui, "", letter).grounded().height();
-    let stage = Stage::new(people, end, stand, ui.rtl(), socket);
+    let stage = Stage::new(people, end, ui, stand, socket);
     let stage = container(stage).padding(ui.pad(24.0, EDGE, 14.0, INDENT + 4.0));
     // Where the controls stand at the end of the line already, it gets a row of its own.
     let invitation = invitation.map(|invitation| {
