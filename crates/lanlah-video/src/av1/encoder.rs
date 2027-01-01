@@ -73,7 +73,10 @@ pub(crate) struct Encoder {
 }
 
 /// Turns the code of a call into a result.
-fn check(context: &aom::aom_codec_ctx_t, code: aom::aom_codec_err_t) -> Result<(), VideoError> {
+pub(crate) fn check(
+    context: &aom::aom_codec_ctx_t,
+    code: aom::aom_codec_err_t,
+) -> Result<(), VideoError> {
     if code == aom::AOM_CODEC_OK {
         return Ok(());
     }

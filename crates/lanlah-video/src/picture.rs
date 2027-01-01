@@ -155,6 +155,19 @@ impl Planes {
         }
     }
 
+    /// A picture with these values, the brightness first. Returns nothing if there are not as many
+    /// as there should be.
+    #[must_use]
+    pub fn of(size: Size, colours: Colours, data: Vec<u8>) -> Option<Self> {
+        let is_even = size.width.is_multiple_of(2) && size.height.is_multiple_of(2);
+        let values = size.pixels() + 2 * colours.count(size).pixels();
+        (is_even && data.len() as u64 == values).then_some(Self {
+            size,
+            colours,
+            data,
+        })
+    }
+
     /// How large it is.
     #[must_use]
     pub const fn size(&self) -> Size {

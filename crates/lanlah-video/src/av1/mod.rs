@@ -13,5 +13,5 @@ mod novelty;
 mod references;
 
 pub(crate) use decoder::Decoder;
-pub(crate) use encoder::Encoder;
+pub(crate) use encoder::{Encoder, check};
 pub(crate) use references::KEPT;

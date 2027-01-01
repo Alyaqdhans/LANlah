@@ -8,7 +8,7 @@ use std::path::Path;
 use lanlah_shield::shielded;
 
 use crate::open::{read, shrink};
-use crate::{Picture, fit};
+use crate::{Picture, Raw, fit};
 
 /// The largest picture that a hash can be made of.
 const ROOM: (u32, u32) = (100, 100);
@@ -47,6 +47,20 @@ pub fn look(path: &Path) -> Option<Look> {
         height: full_height,
         blur,
     })
+}
+
+/// What a picture roughly looks like that is in memory already, for [`blurred`]. Returns nothing if
+/// there are not as many pixels as there should be.
+#[must_use]
+pub fn blur(raw: &Raw) -> Option<Vec<u8>> {
+    let image = image::RgbaImage::from_raw(raw.width, raw.height, raw.pixels.clone())?;
+    let (width, height) = fit((raw.width, raw.height), ROOM);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let image = image::imageops::thumbnail(&image, width, height);
+    let hash = thumbhash::rgba_to_thumb_hash(width as usize, height as usize, &image);
+    Some(hash)
 }
 
 /// Shows roughly what a picture looks like. Nobody has to believe that `blur` makes sense.
@@ -89,6 +103,10 @@ mod tests {
         let (pixels, _) = blurred.pixels.as_chunks::<4>();
         let (sky, sand) = (pixels[0], pixels[pixels.len() - 1]);
         assert!(sky[2] > sky[0] && sand[0] > sand[2], "{sky:?} {sand:?}");
+        let mut raw = crate::unpack(&path).unwrap();
+        assert!(blur(&raw).unwrap().len() <= LONGEST);
+        raw.pixels.pop();
+        assert_eq!(blur(&raw), None);
         std::fs::write(&path, "no picture").unwrap();
         assert_eq!(super::look(&path), None);
     }
