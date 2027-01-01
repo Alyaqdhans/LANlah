@@ -2695,6 +2695,7 @@ dependencies = [
  "image",
  "lanlah-audio",
  "lanlah-files",
+ "lanlah-films",
  "lanlah-keys",
  "lanlah-net",
  "lanlah-pictures",
@@ -2732,6 +2733,21 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "lanlah-films"
+version = "1.0.3"
+dependencies = [
+ "cc",
+ "lanlah-punctual",
+ "libc",
+ "postcard",
+ "rav1d",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tracing",
 ]
 
 [[package]]

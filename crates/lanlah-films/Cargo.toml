@@ -1,0 +1,33 @@
+[package]
+name = "lanlah-films"
+description = "Plays films of all kinds while they arrive, and cuts parts out of them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+[dependencies]
+lanlah-punctual.workspace = true
+postcard.workspace = true
+rav1d.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+
+[lints]
+workspace = true
