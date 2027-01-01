@@ -48,6 +48,8 @@ SolidCompression=yes
 ; A LANlah that runs says goodbye, and is there again after an update.
 CloseApplications=yes
 RestartApplications=yes
+; Nothing here is worth a restart of the computer, and a quiet setup would not even ask.
+RestartIfNeededByRun=no
 ; Tells everybody else right away.
 ChangesAssociations=yes
 ChangesEnvironment=yes
