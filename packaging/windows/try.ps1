@@ -51,12 +51,12 @@ public static List<string> Of(string[] files) {
 # GitHub has a program on its computers that looks into everything that uses the network. If an
 # installer begins in that moment, Windows closes this program together with LANlah, and the
 # computer is never heard of again. So nothing begins before everybody else is done.
-function Wait-Calm {
+function Wait-Calm([int] $Long = 10) {
     $files = @("$env:ProgramFiles\LANlah", "$env:SystemDrive\My programs\LANlah", (Join-Path ([IO.Path]::GetTempPath()) 'LANlah') |
         ForEach-Object { "$_\lanlah.exe", "$_\lanlah.com" } | Where-Object { Test-Path $_ })
     if (-not $files) { return }
     $own = 'lanlah', 'lanlah-updater', 'msiexec', 'unins000', 'StartMenuExperienceHost'
-    for ($tries = $calm = 0; $calm -lt 10; $tries++) {
+    for ($tries = $calm = 0; $calm -lt $Long; $tries++) {
         $others = @([Lanlah.Users]::Of($files) | Where-Object { $_ -notin $own })
         $calm = if ($others) { 0 } else { $calm + 1 }
         Assert-That ($tries -lt 400) "$others does not let go of LANlah"
@@ -64,10 +64,25 @@ function Wait-Calm {
     }
 }
 
+# Somebody has had a file open all the same. The installer says so with 3010, and the file goes away
+# when the computer starts the next time. This does what Windows does then.
+function Complete-Work {
+    $session = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+    Wait-Calm 30
+    foreach ($entry in @((Get-ItemProperty $session).PendingFileRenameOperations) -match 'lanlah') {
+        $path = $entry -replace '^[!*\d]*\\\?\?\\'
+        "$path was still in use" | Out-Host
+        Remove-Item -Recurse -Force $path
+        $folder = Split-Path $path
+        if ((Test-Path $folder) -and -not (Get-ChildItem $folder)) { Remove-Item $folder }
+    }
+    Remove-ItemProperty $session PendingFileRenameOperations
+}
+
 # Runs an installer and returns the code it ends with. Start-Process could wait as well, but then
 # it also waits for everything that the installer has started, such as LANlah.
 function Invoke-Installer([string] $File, [string] $Arguments) {
-    Wait-Calm
+    Wait-Calm 25
     $installer = Start-Process -PassThru $File $Arguments
     $null = $installer.Handle
     Assert-That ($installer.WaitForExit(180000)) "'$File $Arguments' does not come to an end"
@@ -77,6 +92,10 @@ function Invoke-Installer([string] $File, [string] $Arguments) {
 function Invoke-Msi([string] $Action, [string] $File, [string] $More) {
     $log = Join-Path ([IO.Path]::GetTempPath()) 'lanlah-msi.txt'
     $code = Invoke-Installer msiexec "/$Action `"$File`" /qn /norestart /l*v `"$log`" $More"
+    if ($code -eq 3010) {
+        Complete-Work
+        $code = 0
+    }
     # The reason of a failure is above the first line with "value 3".
     if ($code) { Select-String 'value 3\.' $log -Context 12, 0 | Select-Object -First 1 | Out-Host }
     $code
@@ -382,6 +401,10 @@ function Open-Wizard([string] $Command) {
 
 function Assert-Finished($Wizard, [int] $Code = 0) {
     Assert-That ($Wizard.WaitForExit(20000)) 'the wizard is still open'
+    if ($Wizard.ExitCode -eq 3010 -and -not $Code) {
+        Complete-Work
+        return
+    }
     Assert-That ($Wizard.ExitCode -eq $Code) "the wizard ended with $($Wizard.ExitCode)"
 }
 
@@ -529,7 +552,7 @@ function Update-Itself([string] $Package, [string] $Folder) {
     $updater = [Diagnostics.Process]::Start($start)
     Start-Sleep 2
     Assert-That (-not $updater.HasExited) 'the updater does not wait'
-    Wait-Calm
+    Wait-Calm 25
     $updater.StandardInput.Close()
     Assert-That ($updater.WaitForExit(120000)) 'the updater does not end'
     $trouble = Get-Content "$place\trouble.txt" -ErrorAction Ignore
