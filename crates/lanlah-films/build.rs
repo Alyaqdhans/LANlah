@@ -150,6 +150,8 @@ fn compiler(source: &Path, config: &Path) -> cc::Build {
         build
             .define("PIC", None)
             .flag("-w")
+            // Not every compiler refuses what would go wrong later.
+            .flag("-Werror=implicit-function-declaration")
             .flag("-fno-math-errno")
             .flag("-fno-signed-zeros")
             .flag("-fomit-frame-pointer")
