@@ -1,4 +1,4 @@
-"""Keeps the copies of other people's crates in `vendor/` honest.
+"""Keeps the copies of other people's crates in `vendor/` honest, and those of FFmpeg.
 
     python scripts/vendor.py check                   is every copy what was published, plus our patch?
     python scripts/vendor.py patch                   writes the patches after a copy was changed
@@ -22,14 +22,38 @@ from pathlib import Path
 VENDOR = Path(__file__).resolve().parent.parent / "vendor"
 LIST = VENDOR / "crates.toml"
 SOURCE = "https://static.crates.io/crates/{name}/{name}-{version}.crate"
+# Not a crate, and nothing in it was changed.
+FFMPEG = VENDOR / "ffmpeg"
+
+
+def download(address):
+    request = urllib.request.Request(address, headers={"User-Agent": "lanlah-dev"})
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        return answer.read()
+
+
+def check_ffmpeg():
+    """What is wrong with the copy of FFmpeg and what it needs."""
+    wrong = []
+    for name, source in tomllib.loads((FFMPEG / "sources.toml").read_text("utf-8")).items():
+        published, prefix = {}, source["folder"] + "/"
+        with tarfile.open(fileobj=io.BytesIO(download(source["archive"]))) as archive:
+            own = {file.relative_to(FFMPEG / name).as_posix(): file
+                   for file in (FFMPEG / name).rglob("*") if file.is_file()}
+            for entry in archive:
+                path = entry.name.removeprefix(prefix)
+                if entry.isfile() and path in own:
+                    published[path] = tidy(archive.extractfile(entry).read())
+        for path, file in own.items():
+            if tidy(file.read_bytes()) != published.get(path):
+                wrong.append(f"vendor/ffmpeg/{name}/{path} is not what was published")
+        print(f"ffmpeg/{name}: {len(own)} files")
+    return wrong
 
 
 def fetch(name, version):
     """Everything in a published crate, by its path, and the checksum of the archive."""
-    request = urllib.request.Request(SOURCE.format(name=name, version=version),
-                                     headers={"User-Agent": "lanlah-dev"})
-    with urllib.request.urlopen(request, timeout=60) as answer:
-        archive = answer.read()
+    archive = download(SOURCE.format(name=name, version=version))
     files = {}
     with tarfile.open(fileobj=io.BytesIO(archive)) as crate:
         for entry in crate:
@@ -113,7 +137,7 @@ def main():
     crates = tomllib.loads(LIST.read_text("utf-8"))
     if options.order == "renew":
         return renew(crates, options.name, options.version)
-    wrong = []
+    wrong = check_ffmpeg() if options.order == "check" else []
     for name, entry in crates.items():
         patch, written, needed = compare(name, entry)
         if options.order == "patch":

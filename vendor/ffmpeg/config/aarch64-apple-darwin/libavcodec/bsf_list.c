@@ -1,0 +1,15 @@
+static const FFBitStreamFilter * const bitstream_filters[] = {
+    &ff_aac_adtstoasc_bsf,
+    &ff_av1_frame_merge_bsf,
+    &ff_av1_frame_split_bsf,
+    &ff_extract_extradata_bsf,
+    &ff_h264_mp4toannexb_bsf,
+    &ff_hevc_mp4toannexb_bsf,
+    &ff_mpeg4_unpack_bframes_bsf,
+    &ff_null_bsf,
+    &ff_pgs_frame_merge_bsf,
+    &ff_vp9_superframe_bsf,
+    &ff_vp9_superframe_split_bsf,
+    &ff_source_bsf,
+    &ff_sink_bsf,
+    NULL };

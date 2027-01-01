@@ -52,6 +52,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
 
+FFMPEG = ("FFmpeg", (ROOT / "vendor/ffmpeg/src/RELEASE").read_text("utf-8").strip())
+
+
 def crates(target):
     """Everything that is linked into the application for a target."""
     command = ["cargo", "metadata", "--locked", "--format-version", "1",
@@ -121,6 +124,11 @@ def main():
     for target in sys.argv[2:]:
         everything.update(crates(target))
     own = {key: texts(package) for key, package in everything.items()}
+    # Not a crate, but inside all the same.
+    everything[FFMPEG] = {"repository": "https://ffmpeg.org", "license": "LGPL-2.1-or-later"}
+    folder = ROOT / "vendor/ffmpeg/src"
+    own[FFMPEG] = [(folder / name).read_text("utf-8").strip()
+                   for name in ("COPYING.LGPLv2.1", "CREDITS")]
     known = [text for found in own.values() for text in found]
     families = {(everything[key]["repository"], everything[key]["license"]): found
                 for key, found in own.items() if found and everything[key]["repository"]}
