@@ -636,8 +636,11 @@ async fn give_files(actor: &mut Actor, index: usize, conversation: ConversationI
             send_files(actor, conversation, "", &files).await;
         }
         2 => {
-            let files = [("harbour trailer.mp4", 30_000_000)];
-            send_files(actor, conversation, "look at this 🔥", &files).await;
+            let name = "harbour trailer.mp4";
+            if let Err(error) = write_film(&actor.desk.join(name), 30_000_000) {
+                println!("{name} could not be written: {error}");
+            }
+            send_files(actor, conversation, "look at this 🔥", &[(name, 0)]).await;
         }
         _ => {}
     }
@@ -692,7 +695,7 @@ async fn send_files(
     let mut paths: Vec<PathBuf> = Vec::new();
     for (name, size) in files {
         let path = actor.desk.join(name);
-        // Pictures are there already.
+        // Pictures and films are there already.
         if *size > 0
             && let Err(error) = write_noise(&path, *size)
         {
@@ -872,9 +875,29 @@ fn bounce(path: &Path) -> std::io::Result<()> {
 }
 
 fn write_noise(path: &Path, size: usize) -> std::io::Result<()> {
+    write(path, &noise(size))
+}
+
+fn write(path: &Path, content: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
+    std::fs::write(path, content)
+}
+
+/// Writes a film that can really be watched. Like all large ones, it takes a while to fetch: a part
+/// that every player skips makes it as large as it should be.
+fn write_film(path: &Path, size: usize) -> std::io::Result<()> {
+    let mut film = include_bytes!("harbour.mp4").to_vec();
+    let rest = size.saturating_sub(film.len()).max(8);
+    film.extend_from_slice(&(rest as u32).to_be_bytes());
+    film.extend_from_slice(b"free");
+    film.extend(noise(rest - 8));
+    write(path, &film)
+}
+
+/// So many bytes that nobody can make fewer.
+fn noise(size: usize) -> Vec<u8> {
     let mut state = size as u64 | 1;
     let words = std::iter::repeat_with(|| {
         state ^= state << 13;
@@ -882,8 +905,7 @@ fn write_noise(path: &Path, size: usize) -> std::io::Result<()> {
         state ^= state << 17;
         state.to_le_bytes()
     });
-    let content: Vec<u8> = words.take(size.div_ceil(8)).flatten().take(size).collect();
-    std::fs::write(path, content)
+    words.take(size.div_ceil(8)).flatten().take(size).collect()
 }
 
 fn show(actor: &Actor, seed: u32) {

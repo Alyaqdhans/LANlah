@@ -77,6 +77,11 @@ impl Cinema {
     }
 }
 
+/// Bytes of something that are here already.
+fn size_here(holding: &Holding) -> u64 {
+    bookmark(holding).map_or(holding.size, |known| known.size(holding.size))
+}
+
 impl Actor {
     /// The user wants to watch something that was sent, from a time on in microseconds.
     pub(super) fn watch(&mut self, of: AttachmentId, begin: i64) -> Result<(), StoreError> {
@@ -343,7 +348,7 @@ impl Actor {
         let latest = now.shifted(-(KEEP.as_millis() as i64));
         let mut taken = 0_u64;
         for holding in self.store.watched()? {
-            let size = bookmark(&holding).map_or(holding.size, |known| known.size(holding.size));
+            let size = size_here(&holding);
             taken = taken.saturating_add(size);
             let is_old = holding.used < latest;
             if (is_old || taken > most) && !self.cinema.shows(holding.hash) {
@@ -354,6 +359,11 @@ impl Actor {
             }
         }
         Ok(())
+    }
+
+    /// Bytes that are left of films which were only watched.
+    pub(super) fn size_of_films(&self) -> Result<u64, StoreError> {
+        Ok(self.store.watched()?.iter().map(size_here).sum())
     }
 
     /// Something that the user wants to have may still be where it was only watched.

@@ -7,7 +7,6 @@
 //! have changed. When it has not, what is on the screen stays there.
 
 use std::cell::{Cell, RefCell};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iced::advanced::layout::{Layout, Limits, Node};
@@ -16,7 +15,6 @@ use iced::advanced::widget::{Operation, Widget};
 use iced::advanced::{Clipboard, Shell, mouse, overlay, renderer};
 use iced::window::{self, RedrawRequest};
 use iced::{Event, Length, Rectangle, Size, Theme, Vector};
-use lanlah_engine::Planes;
 
 use super::{Element, film, opening};
 use crate::render::{self, Renderer};
@@ -47,20 +45,20 @@ struct State {
     /// The counters of other threads.
     calls: render::Calls,
     /// The pictures of shows in the window.
-    pictures: RefCell<Vec<Arc<Planes>>>,
+    pictures: RefCell<Vec<film::Sheet>>,
     drawn: Cell<Option<Instant>>,
 }
 
 impl State {
     /// Whether the window has to be drawn, now that it is known what shows look like.
-    fn is_due(&self, pictures: &[Arc<Planes>], renderer: &Renderer) -> bool {
+    fn is_due(&self, pictures: &[film::Sheet], renderer: &Renderer) -> bool {
         // Whoever shows something is asked again and again until somebody can see it.
         if !pictures.is_empty() && renderer.is_hidden() {
             return self.has_changed.get();
         }
         let before = self.pictures.borrow();
-        let is_same = before.len() == pictures.len()
-            && before.iter().zip(pictures).all(|(a, b)| Arc::ptr_eq(a, b));
+        let is_same =
+            before.len() == pictures.len() && before.iter().zip(pictures).all(|(a, b)| a.is(b));
         let is_recent = |drawn: Instant| drawn.elapsed() < REST;
         !is_same || self.has_changed.get() || !self.drawn.get().is_some_and(is_recent)
     }

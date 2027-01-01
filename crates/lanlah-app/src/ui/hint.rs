@@ -82,12 +82,24 @@ pub(crate) struct Hint<'a, Message> {
     paint: Paint,
 }
 
+/// The colours of a bubble.
 #[derive(Clone, Copy)]
-struct Paint {
+pub(crate) struct Paint {
     fill: Color,
     edge: Color,
     line: Color,
-    ink: Color,
+    pub(crate) ink: Color,
+}
+
+impl Paint {
+    pub(crate) const fn of(colors: &Colors) -> Self {
+        Self {
+            fill: colors.raised,
+            edge: colors.faint,
+            line: colors.line,
+            ink: colors.ink,
+        }
+    }
 }
 
 impl<'a, Message> Hint<'a, Message> {
@@ -102,12 +114,7 @@ impl<'a, Message> Hint<'a, Message> {
             parts: [content.into(), words.into()],
             is_on: true,
             side,
-            paint: Paint {
-                fill: colors.raised,
-                edge: colors.faint,
-                line: colors.line,
-                ink: colors.ink,
-            },
+            paint: Paint::of(colors),
         }
     }
 
@@ -333,14 +340,61 @@ struct Bubble<'a, 'b, Message> {
 
 /// Where a bubble is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Place {
-    body: Rectangle,
+pub(crate) struct Place {
+    pub(crate) body: Rectangle,
     side: Side,
     /// Where it points at the thing, along its side.
     tip: f32,
 }
 
 impl Place {
+    /// Above a point of a line, for whoever draws on their own what is in it. It stays within the
+    /// width of `row`.
+    pub(crate) fn above(at: Point, extent: Size, row: Rectangle) -> Self {
+        let most = (row.x + row.width - extent.width).max(row.x);
+        let x = (at.x - extent.width / 2.0).clamp(row.x, most).round();
+        let y = at.y - GAP - DIP - extent.height;
+        let body = Rectangle::new(Point::new(x, y), extent);
+        Self {
+            body,
+            side: Side::Top,
+            tip: Self::tip(at.x, x, extent.width),
+        }
+    }
+
+    /// Where it can point at something, if it goes on from here for so long.
+    fn tip(at: f32, from: f32, length: f32) -> f32 {
+        let least = (ROUND + HALF).min(length / 2.0);
+        at.clamp(from + least, from + length - least)
+    }
+
+    /// Draws as much of the bubble as is there. Returns where something in it can be seen, and how
+    /// much there is to see of that.
+    pub(crate) fn draw(
+        &self,
+        renderer: &mut Renderer,
+        paint: &Paint,
+        share: f32,
+        viewport: Rectangle,
+    ) -> Option<(Rectangle, f32)> {
+        let [near, far] = self.outline(share);
+        renderer.with_layer(viewport, |renderer| {
+            let mut pen = Pen::new();
+            // Everything lies around the middle, so that a fan covers all of it.
+            let outline: Vec<Point> = near.iter().chain(far.iter().rev()).copied().collect();
+            let middle = vec![self.point(self.tip, 0.0); outline.len()];
+            pen.haze(&middle, &outline, paint.fill);
+            pen.strip(&Path::through(&far, 0.0), 1.0, paint.edge);
+            let line = paint.line.scale_alpha((share * 4.0).min(1.0));
+            pen.line(&Path::through(&near, 0.0), THIN, line);
+            pen.finish(renderer, viewport);
+        });
+        // What is in it follows last, and never stands outside of it.
+        let seen = gently((share - 0.45) / 0.5);
+        let clip = clip(&far, &near).and_then(|clip| clip.intersection(&viewport));
+        clip.filter(|_| seen > 0.0).map(|clip| (clip, seen))
+    }
+
     fn find(target: Rectangle, extent: Size, window: Size, side: Side) -> Self {
         let away = GAP + DIP;
         let room = |side| match side {
@@ -387,8 +441,7 @@ impl Place {
         } else {
             (body.y, body.height, middle.y)
         };
-        let least = (ROUND + HALF).min(length / 2.0);
-        let tip = middle.clamp(from + least, from + length - least);
+        let tip = Self::tip(middle, from, length);
         Self { body, side, tip }
     }
 
@@ -498,26 +551,11 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for Bubble<'_, '_, Mess
         let window = layout.bounds();
         let body = layout.child(0);
         let place = Place::find(self.target, body.bounds().size(), window.size(), self.side);
-        let [near, far] = place.outline(self.share);
-        let paint = self.paint;
-        renderer.with_layer(window, |renderer| {
-            let mut pen = Pen::new();
-            // Everything lies around the middle, so that a fan covers all of it.
-            let outline: Vec<Point> = near.iter().chain(far.iter().rev()).copied().collect();
-            let middle = vec![place.point(place.tip, 0.0); outline.len()];
-            pen.haze(&middle, &outline, paint.fill);
-            pen.strip(&Path::through(&far, 0.0), 1.0, paint.edge);
-            let line = paint.line.scale_alpha((self.share * 4.0).min(1.0));
-            pen.line(&Path::through(&near, 0.0), THIN, line);
-            pen.finish(renderer, window);
-        });
-        // The words follow last, and never stand outside of the bubble.
-        let seen = gently((self.share - 0.45) / 0.5);
-        let Some(clip) = clip(&far, &near).filter(|_| seen > 0.0) else {
+        let Some((clip, seen)) = place.draw(renderer, &self.paint, self.share, window) else {
             return;
         };
         let style = renderer::Style {
-            text_color: paint.ink.scale_alpha(seen),
+            text_color: self.paint.ink.scale_alpha(seen),
         };
         renderer.with_layer(clip, |renderer| {
             let words = self.words.as_widget();
@@ -561,6 +599,17 @@ mod tests {
         let [near, _] = place.outline(1.0);
         let lowest = near.iter().map(|point| point.y).fold(0.0, f32::max);
         assert!((lowest - (150.0 - GAP)).abs() < 0.01, "{lowest}");
+    }
+
+    #[test]
+    fn it_points_at_every_place_of_a_line() {
+        let row = Rectangle::new(Point::new(40.0, 0.0), Size::new(300.0, 200.0));
+        for x in [40.0, 60.0, 190.0, 340.0] {
+            let place = Place::above(Point::new(x, 180.0), WORDS, row);
+            assert!(place.body.x >= 40.0 && place.body.x + place.body.width <= 340.0);
+            assert!((place.tip - x).abs() <= ROUND + HALF);
+            assert_eq!(place.body.y + place.body.height, 180.0 - GAP - DIP);
+        }
     }
 
     #[test]

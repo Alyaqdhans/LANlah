@@ -479,6 +479,8 @@ impl Files {
     pub const ROOMS: [u32; 6] = [1 << 10, 2 << 10, 5 << 10, 10 << 10, 20 << 10, 50 << 10];
     /// Limits that are offered for large files, in mebibytes.
     pub const LARGE_ROOMS: [u32; 6] = [10 << 10, 25 << 10, 50 << 10, 100 << 10, 250 << 10, 1 << 20];
+    /// Limits that are offered for films that were only watched, in mebibytes.
+    pub const FILM_ROOMS: [u32; 6] = [512, 1 << 10, 2 << 10, 5 << 10, 10 << 10, 25 << 10];
     /// Sizes that are offered from which on a file is large, in mebibytes.
     pub const LARGE: [u32; 6] = [10, 25, 50, 100, 250, 500];
     /// Speeds that are offered, in megabits per second.

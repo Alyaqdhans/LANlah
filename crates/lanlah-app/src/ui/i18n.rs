@@ -450,6 +450,9 @@ phrases! {
     PauseKeeps: "Pause, and keep what has arrived", "إيقاف مؤقت مع الاحتفاظ بما وصل";
     CancelDeletes: "Cancel, and delete what has arrived", "إلغاء وحذف ما وصل";
     GoOn: "Resume", "متابعة";
+    PauseDownload: "Pause the download", "إيقاف التنزيل مؤقتًا";
+    GoOnDownload: "Resume the download", "متابعة التنزيل";
+    CancelDownload: "Cancel the download", "إلغاء التنزيل";
     LookInside: "Look inside", "تصفح المحتوى";
     PickFolder: "Select everything in it", "تحديد كل ما فيه";
     DropFolder: "Select nothing in it", "إلغاء تحديد ما فيه";
@@ -618,7 +621,14 @@ phrases! {
     ShowNumbers: "Connection details", "تفاصيل الاتصال";
     DetachShow: "Open in a separate window", "فتح في نافذة مستقلة";
     AttachShow: "Bring it back", "إعادته إلى مكانه";
-    ShowIsApart: "Own window", "نافذة مستقلة";
+    PlayFilm: "Play", "تشغيل";
+    FilmIsApart: "Playing in its own window", "يعمل في نافذة مستقلة";
+    FilmSilent: "Turn the sound off", "كتم الصوت";
+    FilmAloud: "Turn the sound on", "تشغيل الصوت";
+    FilmBroken: "This video is damaged", "هذا الفيديو تالف";
+    FilmUnknown: "LANlah can't play this kind of video. You can still download it", "لا يستطيع LANlah تشغيل هذا النوع من الفيديو، لكنك تستطيع تنزيله";
+    SoundOfFilm: "Sound track", "المسار الصوتي";
+    FilmWaits: "Nobody who has this video is online. It goes on as soon as someone comes back", "لا أحد ممن لديهم هذا الفيديو متصل الآن. سيستمر حالما يعود أحدهم";
     StayOnTop: "Keep on top", "إبقاؤه في المقدمة";
     NotOnTop: "Don't keep on top", "عدم إبقائه في المقدمة";
     HearShow: "Turn on its sound", "تشغيل صوت الشاشة";
@@ -979,6 +989,16 @@ phrases! {
     GiveAgain: "Send them again without asking me", "إرسالها مجددًا دون سؤالي";
     GiveAgainHint: "People who missed one of your files get it as soon as they ask for it",
         "من فاته أحد ملفاتك يحصل عليه حالما يطلبه";
+    Films: "Videos", "الفيديوهات";
+    FilmsHint: "They play right in the chat, straight from someone who has them. Download only what you want to keep.",
+        "تعمل داخل المحادثة مباشرة ممن لديه نسخة منها، فلا تنزّل إلا ما تريد الاحتفاظ به.";
+    FetchFilms: "Download small videos automatically", "تنزيل الفيديوهات الصغيرة تلقائيًا";
+    FetchFilmsHint: "Like other small files, so they play even when nobody else is online",
+        "مثل بقية الملفات الصغيرة، فتعمل حتى دون أن يكون أحد متصلًا";
+    FilmRoom: "Space for videos you watched", "المساحة المخصصة لما شاهدته";
+    FilmRoomHint: "What you didn't download is deleted after a day, or earlier if this is full",
+        "ما لم تنزّله يُحذف بعد يوم، أو قبل ذلك إذا امتلأت";
+    FilmsWatched: "Videos you watched", "فيديوهات شاهدتها";
     Downloads: "Downloads", "التنزيلات";
     DownloadFolder: "Downloads folder", "مجلد التنزيلات";
     ChangeFolder: "Change", "تغيير";

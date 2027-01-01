@@ -71,11 +71,20 @@ pub(crate) enum Action {
     End,
 }
 
-/// A window that shows nothing but a show, for instance on a second screen.
+/// Something that can fill the screen, or have a window of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Screened {
+    /// What somebody shows.
+    Show(PeerId),
+    /// The film that the user watches.
+    Film,
+}
+
+/// A window that shows nothing but a show or a film, for instance on a second screen.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct OwnWindow {
     pub(crate) id: window::Id,
-    pub(crate) peer: PeerId,
+    pub(crate) sight: Screened,
     pub(crate) is_full: bool,
     /// Its width as if the size of everything were 100%.
     pub(crate) width: f32,
@@ -91,8 +100,8 @@ pub(crate) struct State {
     large: Option<PeerId>,
     /// How high it should be, once its rod was pulled.
     pub(crate) height: Option<f32>,
-    /// The one that fills the screen.
-    pub(crate) filled: Option<PeerId>,
+    /// What fills the screen.
+    pub(crate) filled: Option<Screened>,
     windows: Vec<OwnWindow>,
     pub(crate) has_numbers: bool,
     /// What the user has shown last.
@@ -147,7 +156,12 @@ impl State {
 
     /// Whether what somebody shows has a window of its own.
     pub(crate) fn is_detached(&self, peer: PeerId) -> bool {
-        self.windows.iter().any(|own| own.peer == peer)
+        self.has_window(Screened::Show(peer))
+    }
+
+    /// Whether something has a window of its own.
+    pub(crate) fn has_window(&self, sight: Screened) -> bool {
+        self.windows.iter().any(|own| own.sight == sight)
     }
 
     /// All windows besides the main one.
@@ -260,14 +274,18 @@ impl App {
                 self.show.refused.extend(known);
                 self.show.height = None;
                 self.send(Command::LeaveShow(peer));
-                if self.show.filled == Some(peer) {
+                if self.show.filled == Some(Screened::Show(peer)) {
                     return self.fill(None);
                 }
             }
             Action::Touch(touch) => return self.touch(touch),
-            Action::Fill(peer) => return self.fill(peer),
-            Action::Detach(peer) => return self.detach(peer),
-            Action::Attach(peer) => return self.attach(|own| own.peer == peer),
+            Action::Fill(peer) => return self.fill(peer.map(Screened::Show)),
+            Action::Detach(peer) => {
+                let viewer = self.show.viewer(peer);
+                let shape = viewer.map_or(film::USUAL, |viewer| film::shape(viewer));
+                return self.detach(Screened::Show(peer), shape);
+            }
+            Action::Attach(peer) => return self.attach(Screened::Show(peer)),
             Action::Stretch(id) => return self.stretch(id),
             Action::StayOnTop => {
                 self.configure(|settings| settings.show.on_top = !settings.show.on_top);
@@ -364,7 +382,7 @@ impl App {
             Touch::Enlarge(key) => self.show.large = self.show.find(key),
             Touch::Fill(key) => {
                 let peer = self.show.find(key).filter(|_| self.show.filled.is_none());
-                return self.fill(peer);
+                return self.fill(peer.map(Screened::Show));
             }
             Touch::Look { key, is_large } => {
                 if let Some(peer) = self.show.find(key) {
@@ -376,22 +394,20 @@ impl App {
         Task::none()
     }
 
-    /// Lets a show fill the screen, or puts everything back.
-    fn fill(&mut self, peer: Option<PeerId>) -> Task<Message> {
-        if self.show.filled == peer {
+    /// Lets something fill the screen, or puts everything back.
+    pub(super) fn fill(&mut self, sight: Option<Screened>) -> Task<Message> {
+        if self.show.filled == sight {
             return Task::none();
         }
-        self.show.filled = peer;
-        cover(self.window, peer.is_some())
+        self.show.filled = sight;
+        cover(self.window, sight.is_some())
     }
 
-    /// Gives a show a window of its own.
-    fn detach(&mut self, peer: PeerId) -> Task<Message> {
-        if self.show.is_detached(peer) {
+    /// Gives something of this shape a window of its own.
+    pub(super) fn detach(&mut self, sight: Screened, shape: Size) -> Task<Message> {
+        if self.show.has_window(sight) {
             return Task::none();
         }
-        let viewer = self.show.viewer(peer);
-        let shape = viewer.map_or(film::USUAL, |viewer| film::shape(viewer));
         let shape = shape.width as f32 / shape.height as f32;
         let (id, open) = window::open(window::Settings {
             size: Room::new(WIDTH, (WIDTH / shape).clamp(SMALLEST.height, WIDTH)),
@@ -401,7 +417,7 @@ impl App {
         });
         self.show.windows.push(OwnWindow {
             id,
-            peer,
+            sight,
             is_full: false,
             width: WIDTH,
             density: 1.0,
@@ -410,9 +426,14 @@ impl App {
         Task::batch([open.discard(), back])
     }
 
+    /// Closes the window of something, which is in the main window again after that.
+    pub(super) fn attach(&mut self, sight: Screened) -> Task<Message> {
+        self.close_windows(|own| own.sight == sight)
+    }
+
     /// Closes windows. What they show hangs in the main window again, if it is still
     /// watched.
-    fn attach(&mut self, is_meant: impl Fn(&OwnWindow) -> bool) -> Task<Message> {
+    fn close_windows(&mut self, is_meant: impl Fn(&OwnWindow) -> bool) -> Task<Message> {
         let gone = self.show.windows.extract_if(.., |own| is_meant(own));
         Task::batch(gone.map(|own| window::close(own.id)).collect::<Vec<_>>())
     }
@@ -453,7 +474,12 @@ impl App {
             }
             WindowEvent::Resized(size) => own.width = size.width * scale,
             WindowEvent::Rescaled(factor) => own.density = factor,
-            WindowEvent::CloseRequested => return self.attach(|own| own.id == id),
+            WindowEvent::CloseRequested => {
+                if own.sight == Screened::Film {
+                    self.leave_film_window();
+                }
+                return self.close_windows(|own| own.id == id);
+            }
             WindowEvent::Focused(_) => {}
         }
         Task::none()
@@ -497,10 +523,10 @@ impl App {
             self.show.height = None;
         }
         self.watch_as_promised();
-        let is_over = self
-            .show
-            .filled
-            .is_some_and(|peer| !self.show.is_watched(peer));
+        let is_over = match self.show.filled {
+            Some(Screened::Show(peer)) => !self.show.is_watched(peer),
+            _ => false,
+        };
         let back = if is_over {
             self.fill(None)
         } else {
@@ -513,7 +539,10 @@ impl App {
             .iter()
             .map(|(who, _)| *who)
             .collect();
-        let closed = self.attach(|own| !watched.contains(&own.peer));
+        let closed = self.close_windows(|own| match own.sight {
+            Screened::Show(peer) => !watched.contains(&peer),
+            Screened::Film => false,
+        });
         Ok(Task::batch([back, closed]))
     }
 }

@@ -24,6 +24,7 @@ The line isn't decoration. It shows you how the connection is doing:
 | It swings below a letter | This is who you hear |
 | It comes back below the people, and a screen hangs from it | Someone is sharing their screen |
 | A file or a picture stands on it | You have it. While it's on its way, the line is as long as the part that has arrived |
+| A video stands on it, and a ball rolls along | The line is its time. What you've seen is solid, and what has arrived is a little stronger than the rest |
 | It's plucked again and again | Someone is calling, or being called |
 
 ## Letters instead of pictures
@@ -71,6 +72,8 @@ Choosing what to share looks the same in small: everything you can share hangs f
 Whatever you have stands on a line, just like people who are online. A file that's on its way has a grey line, and the copper reaches as far as the part that has arrived. A file you don't have stands on a grey line that ends with the word **Download**, because nobody should have to guess that a name can be pressed. There's no box around a file. Whatever you can do with it is at the end of its line.
 
 A picture has its final size from the start, and its colours are already there, so nothing jumps when it arrives. It has no frame and no rounded corners.
+
+A video stands on its line too, and there the line is time. The ball from the logo sits on it with a play sign inside, because a line alone doesn't say that there's something to play. Once it plays, the ball gets small and rolls along. What happens at a place rises out of the line as a small picture, in the same bubble as every other explanation. Time runs from left to right in Arabic as well, as in every other player, so this is the only line that isn't mirrored.
 
 If something arrives within a moment, nothing is said about it. Only if it takes longer does a line of text tell you how it's going.
 

@@ -9,6 +9,7 @@ pub(crate) mod chat;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
+pub(crate) mod films;
 pub(crate) mod finding;
 pub(crate) mod inside;
 pub(crate) mod keeping;
@@ -352,6 +353,7 @@ pub(crate) enum Message {
     /// A key went down or up in the window, where nobody else can say that.
     TalkKey(KeyName, bool),
     Show(show::Action),
+    Film(films::Action),
     Keeping(keeping::Action),
     Files(files::Action),
     Inside(inside::Action),
@@ -469,6 +471,7 @@ pub(crate) struct App {
     pub(crate) adapters: Option<Vec<Gpu>>,
     pub(crate) voice: voice::State,
     pub(crate) show: show::State,
+    pub(crate) film: films::State,
     pub(crate) keeping: keeping::State,
     pub(crate) files: files::State,
     pub(crate) desktop: desktop::State,
@@ -593,6 +596,10 @@ fn choose_card(settings: &Settings) {
 
 impl App {
     /// The application as it is when the window opens.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "everything begins here, one thing after the other"
+    )]
     pub(crate) fn boot(start: Start) -> (Self, Task<Message>) {
         let Start {
             mut options,
@@ -651,6 +658,7 @@ impl App {
             adapters: None,
             voice: voice::State::new(ears),
             show: show::State::default(),
+            film: films::State::default(),
             keeping: keeping::State::default(),
             files: files::State::default(),
             desktop,
@@ -703,7 +711,10 @@ impl App {
     /// is, and whether there is a newer one.
     pub(crate) fn title(&self, window: window::Id) -> String {
         if let Some(own) = self.show.own_window(window) {
-            return self.name(own.peer);
+            return match own.sight {
+                show::Screened::Show(peer) => self.name(peer),
+                show::Screened::Film => self.film_name(),
+            };
         }
         let mut title = format!("LANlah {}", lanlah_engine::VERSION);
         if let Some(news) = self.news().filter(|news| !self.skips(news.version)) {
@@ -871,6 +882,12 @@ impl App {
         } else {
             time::every(Duration::from_millis(20)).map(|_| Message::RemoteOutside)
         };
+        // The time of a film is written next to it.
+        let seconds = if self.film.is_playing() {
+            time::every(Duration::from_millis(250)).map(|_| Message::Film(films::Action::Tick))
+        } else {
+            Subscription::none()
+        };
         let fades = if self.fade.is_moving() {
             window::frames().map(Message::Faded)
         } else {
@@ -882,6 +899,7 @@ impl App {
             event::listen_with(listen),
             self.key_subscription(),
             ticks,
+            seconds,
             #[cfg(feature = "remote")]
             orders,
         ])
@@ -986,6 +1004,7 @@ impl App {
                 Task::batch([shown, self.talk(Talk::GoTo(message, time))])
             }
             Message::Leave => {
+                self.leave_film();
                 if let Some(chat) = self.current_mut() {
                     chat.leave();
                 }
@@ -1103,6 +1122,7 @@ impl App {
                 Task::none()
             }
             Message::Show(action) => self.handle_show(action),
+            Message::Film(action) => self.handle_film(action),
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
             Message::Inside(action) => self.handle_inside(action),
@@ -1305,6 +1325,7 @@ impl App {
         self.rights = None;
         self.files.viewed = None;
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
+            self.leave_film();
             if let Some(previous) = self.current_mut() {
                 previous.leave();
             }
@@ -1588,6 +1609,10 @@ impl App {
             Err(event) => event,
         };
         let event = match self.hear_show(event) {
+            Ok(task) => return task,
+            Err(event) => event,
+        };
+        let event = match self.hear_film(event) {
             Ok(task) => return task,
             Err(event) => event,
         };

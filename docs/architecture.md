@@ -15,6 +15,7 @@ LANlah is a single program without a server. This page explains how it's built. 
 | [`lanlah-video`](../crates/lanlah-video) | Captures, encodes and decodes shared screens | shield, punctual |
 | [`lanlah-files`](../crates/lanlah-files) | Splits files into parts, checks them, and puts them back together | wire, punctual |
 | [`lanlah-pictures`](../crates/lanlah-pictures) | Opens pictures in many formats, and encodes the ones people paste | shield |
+| [`lanlah-films`](../crates/lanlah-films) | Plays videos in many formats while they arrive, and cuts parts out of them | punctual |
 | [`lanlah-seal`](../crates/lanlah-seal) | Files that only open with a password | nothing |
 | [`lanlah-shield`](../crates/lanlah-shield) | Ends the program after a panic, unless a decoder panicked on data from someone else | nothing |
 | [`lanlah-punctual`](../crates/lanlah-punctual) | Threads that run on time, and timers that fire when they should | nothing |
@@ -306,6 +307,27 @@ A file is identified by its content, not by its name. [`pack.rs`](../crates/lanl
 Files never get in the way of voice, because they go through the same [queue](#voice) and come last there.
 
 **Pictures** are opened on a separate thread, no larger than they're shown and the right way up ([`open.rs`](../crates/lanlah-pictures/src/open.rs)). They come from other people, so none of the decoders is written in C, their memory is limited, and one that panics doesn't take LANlah down with it. JPEG, PNG, GIF, WebP, BMP, TIFF, ICO and QOI use [image](https://github.com/image-rs/image), AVIF uses [rav1d](https://github.com/memorysafety/rav1d), and JPEG XL uses [jxl-rs](https://github.com/libjxl/jxl-rs), the same decoder that browsers use.
+
+## Videos
+
+```
+ parts that arrive ─► demand ─► projector ─► pictures ─► window
+        ▲                │      (a process   sound ────► speakers
+        └── which parts ─┘       of its own)
+            are needed
+```
+
+**A video is a file,** and its [parts](#files) can come in any order, from anyone who has them. So watching one only means asking for the right parts: first the ones the player is waiting for, then the next 30 seconds ([`demand.rs`](../crates/lanlah-engine/src/depot/demand.rs)). If you jump somewhere else, everything that's no longer needed is called off. Whatever has arrived is stored like a file of which you only want some parts, so **Download** gets the rest, and nothing comes twice.
+
+**FFmpeg plays it.** Nothing else knows as many formats as [FFmpeg](https://ffmpeg.org), and it's fast: on one thread, it decodes 120 frames of H.264 in 1080p per second, while decoders written in Rust manage 32 to 36. LANlah contains the parts of it that it needs, under the LGPL and compiled from source ([`vendor/ffmpeg`](../vendor/ffmpeg/README.md)). Only AV1 is decoded by [rav1d](https://github.com/memorysafety/rav1d) if the graphics card can't do it.
+
+**In a process of its own.** FFmpeg is written in C, and videos come from other people. So LANlah starts itself once more to open one ([`booth.rs`](../crates/lanlah-films/src/booth.rs)). That process gets bytes and returns pictures and sound ([`projector.rs`](../crates/lanlah-films/src/projector.rs)). If a damaged video or a driver crashes it, LANlah says so, and everything else goes on.
+
+**Sound sets the pace.** You can hear it when sound is stretched, but nobody sees that a picture is a few milliseconds early. So the clock of a video follows what the speakers have played ([`clock.rs`](../crates/lanlah-films/src/clock.rs)), and every picture is shown when it's its turn ([`film.rs`](../crates/lanlah-films/src/film.rs)). If something is missing, both wait.
+
+**Jumping around.** A video can only begin at a keyframe, and those are often many seconds apart. While you drag along the line, you see the closest one right away. When you let go, LANlah decodes from the keyframe before that place up to the exact picture. Some formats have no list of their keyframes. There, it goes a little back from that place, and further if that wasn't enough.
+
+**Everyone gets a trailer.** While the sender's computer calculates the hashes of a video, it also looks at up to 100 places in it, for four seconds at most ([`films.rs`](../crates/lanlah-engine/src/films.rs)). That results in a small file with one large picture and many small ones, about 100 kB, which everyone gets along with the message. So you can look through a video before any of it has arrived.
 
 ## Startup
 

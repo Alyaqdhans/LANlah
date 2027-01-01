@@ -77,7 +77,7 @@ pub(super) fn page(app: &App) -> Sections<'_> {
         0 => ui.say(Phrase::NoLimit).to_owned(),
         megabits => megabits.to_string(),
     };
-    vec![
+    let mut sections = vec![
         heading(ui, Phrase::SmallFiles, Some(Phrase::SmallFilesHint)),
         choice(app, Phrase::FetchTitle, None, fetches),
         choice(
@@ -118,6 +118,9 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             files.give,
             Change::Give,
         ),
+    ];
+    sections.extend(films(app));
+    sections.extend([
         heading(ui, Phrase::Downloads, None),
         folder(app),
         toggle(
@@ -148,6 +151,30 @@ pub(super) fn page(app: &App) -> Sections<'_> {
             files.details,
             Change::Details,
         ),
+    ]);
+    sections
+}
+
+/// What happens with films, which nobody has to fetch.
+fn films(app: &App) -> [Element<'_, Message>; 3] {
+    let ui = &app.ui;
+    let files = &app.settings.files;
+    let rooms = values(
+        &Files::FILM_ROOMS,
+        files.film_room,
+        amount,
+        Change::FilmRoom,
+    );
+    [
+        heading(ui, Phrase::Films, Some(Phrase::FilmsHint)),
+        toggle(
+            ui,
+            Phrase::FetchFilms,
+            Some(Phrase::FetchFilmsHint),
+            files.fetch_films,
+            Change::FetchFilms,
+        ),
+        choice(app, Phrase::FilmRoom, Some(Phrase::FilmRoomHint), rooms),
     ]
 }
 
@@ -181,13 +208,19 @@ fn folder(app: &App) -> Element<'_, Message> {
 // --- How much room files take --------------------------------------------------------------
 
 /// What files take on this computer, as parts of what they may take.
-pub(super) fn usage<'a>(app: &App, stored: &Stored) -> [Element<'a, Message>; 2] {
+pub(super) fn usage<'a>(app: &App, stored: &Stored) -> Vec<Element<'a, Message>> {
     let files = &app.settings.files;
-    [
-        (Phrase::SmallFiles, stored.kept, files.room),
-        (Phrase::LargeFiles, stored.saved, files.large_room),
-    ]
-    .map(|(name, taken, most)| part(app, name, taken, u64::from(most) << 20))
+    let films = (Phrase::FilmsWatched, stored.watched, files.film_room);
+    let parts = [
+        Some((Phrase::SmallFiles, stored.kept, files.room)),
+        Some((Phrase::LargeFiles, stored.saved, files.large_room)),
+        // Most of the time, nothing is left of them.
+        (stored.watched > 0).then_some(films),
+    ];
+    let parts = parts.into_iter().flatten();
+    parts
+        .map(|(name, taken, most)| part(app, name, taken, u64::from(most) << 20))
+        .collect()
 }
 
 fn part<'a>(app: &App, name: Phrase, taken: u64, most: u64) -> Element<'a, Message> {

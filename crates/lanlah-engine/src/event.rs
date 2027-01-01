@@ -162,6 +162,8 @@ pub struct Stored {
     pub kept: u64,
     /// Bytes that files take which the user wanted to have, most of them large.
     pub saved: u64,
+    /// Bytes that are left of films which the user has only watched.
+    pub watched: u64,
     /// What every conversation has to do with that, the largest first.
     pub usage: Vec<Usage>,
 }

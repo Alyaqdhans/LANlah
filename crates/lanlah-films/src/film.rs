@@ -101,6 +101,8 @@ pub struct State {
     pub maker: String,
     /// Where it is, in microseconds.
     pub time: i64,
+    /// When the picture begins that is seen at the moment.
+    pub seen: i64,
     /// Whether it should be playing.
     pub is_playing: bool,
     /// Whether it cannot, because something of it is not there yet.
@@ -286,6 +288,7 @@ impl Film {
     pub fn state(&self) -> State {
         let shared = lock(&self.desk.shared);
         let mut state = shared.state.clone();
+        state.seen = shared.seen;
         if !state.is_sought {
             state.time = shared.time(Instant::now());
         }
@@ -498,6 +501,7 @@ impl Desk {
                     return self.changed.notify_all();
                 };
                 if shared.way == Way::Key {
+                    shared.seen = time;
                     shared.picture = Some(canvas);
                     drop(shared);
                     return (self.report)(FilmEvent::Painted);

@@ -73,8 +73,8 @@ pub use crate::event::{Handover, Inside, Insight, Notice, Partner, Person, Porti
 pub use crate::farewell::remove_everything;
 pub use crate::files::{Lock, load_settings};
 pub use crate::films::{
-    Booth, Contents, FilmPreview, FilmState, FilmTrouble, Screening, Track, TrackKind, is_film,
-    project,
+    Booth, Canvas, Contents, FilmPreview, FilmState, FilmTrouble, Screening, Track, TrackKind,
+    is_film, project,
 };
 pub use crate::luggage::{Guest, LuggageError, move_in, turn_away, unpack, welcome};
 pub use crate::paths::Paths;

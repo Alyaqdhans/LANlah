@@ -186,12 +186,12 @@ fn contrast(canvas: &Canvas) -> f32 {
     (distance.sum::<f32>() / count).sqrt()
 }
 
-/// The time at which a film shows what it is about: after a tenth of it, or the first time after
-/// that when there is something to see.
+/// The time at which a film shows what it is about: after roughly a tenth of it, or the first time
+/// after that when there is something to see.
 fn telling(tiles: &[Tile], duration: i64) -> Option<i64> {
     let begin = tiles
         .iter()
-        .position(|tile| tile.time >= duration / 10)
+        .position(|tile| tile.time >= duration / 12)
         .unwrap_or(0);
     let (before, after) = tiles.split_at_checked(begin)?;
     let mut in_turn = after.iter().chain(before);

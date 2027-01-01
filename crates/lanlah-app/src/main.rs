@@ -29,7 +29,7 @@ use lanlah_desktop::{Autostart, Curfew};
 use lanlah_engine::load_settings;
 use lanlah_engine::settings::Language;
 use lanlah_engine::{
-    Bell, Engine, Event, Lock, Paths, Settings, StartError, Surroundings, VERSION,
+    Bell, Booth, Engine, Event, Lock, Paths, Settings, StartError, Surroundings, VERSION,
 };
 use mimalloc::MiMalloc;
 use tokio::sync::mpsc;
@@ -51,7 +51,16 @@ const MORE_PATIENCE: Duration = Duration::from_secs(30);
 /// The smallest window everything still fits into.
 const SMALLEST: Size = Size::new(420.0, 480.0);
 
+/// Starts LANlah only to open a film for another one, see [`lanlah_engine::project`].
+const PROJECTOR: &str = "--projector";
+
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|word| word == PROJECTOR)
+    {
+        return lanlah_engine::project();
+    }
     if let Some(code) = replace::take_over(std::env::args_os().skip(1)) {
         return code;
     }
@@ -85,6 +94,20 @@ fn main() -> ExitCode {
     tracing::error!("could not start: {error:#}");
     complain(&error, paths.as_ref());
     ExitCode::FAILURE
+}
+
+/// Where films are opened. They come from others, so that happens in a process of its own.
+fn booth() -> Booth {
+    match std::env::current_exe() {
+        Ok(program) => Booth::Process {
+            program,
+            words: vec![PROJECTOR.into()],
+        },
+        Err(error) => {
+            tracing::warn!(%error, "nobody knows where LANlah is");
+            Booth::Here
+        }
+    }
 }
 
 /// Does something without a window, and says how that went.
@@ -205,6 +228,7 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         #[cfg(not(feature = "remote"))]
         hardware: lanlah_engine::Hardware::Real,
         bell: Bell::new(render::next_picture),
+        booth: booth(),
         ..Surroundings::default()
     };
     let (engine, mut events) = Engine::start_in(paths.clone(), settings.clone(), surroundings)?;

@@ -5,8 +5,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use iced::Fill;
 use iced::widget::{Column, container};
-use iced::{Fill, window};
 use lanlah_engine::settings::Style;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Figures, Format, Maker, Makings, Size, Viewer};
@@ -390,8 +390,7 @@ pub(super) fn volume<'a>(app: &App, peer: PeerId) -> Option<Slider<'a, Message>>
 const LARGE: f32 = 40.0;
 
 /// The show that fills the screen.
-pub(super) fn filled_screen(app: &App) -> Option<Element<'_, Message>> {
-    let peer = app.show.filled?;
+pub(super) fn filled_screen(app: &App, peer: PeerId) -> Option<Element<'_, Message>> {
     let action = Action::Fill(None);
     let end = tool(app, LARGE, icons::MINIMIZE, Phrase::LeaveFullScreen, action);
     let touch = |touch| act(Action::Touch(touch));
@@ -399,17 +398,21 @@ pub(super) fn filled_screen(app: &App) -> Option<Element<'_, Message>> {
 }
 
 /// A show in a window of its own.
-pub(super) fn own_window(app: &App, id: window::Id) -> Option<Element<'_, Message>> {
+pub(super) fn own_window<'a>(
+    app: &'a App,
+    own: &OwnWindow,
+    peer: PeerId,
+) -> Option<Element<'a, Message>> {
     /// Below this width, there is no room for a slider.
     const NARROW: f32 = 620.0;
 
     let OwnWindow {
-        peer,
+        id,
         is_full,
         width,
         density,
         ..
-    } = *app.show.own_window(id)?;
+    } = *own;
     let (icon, phrase) = if app.settings.show.on_top {
         (icons::PIN_FILLED, Phrase::NotOnTop)
     } else {

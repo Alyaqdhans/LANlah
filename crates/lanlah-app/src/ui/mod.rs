@@ -52,6 +52,7 @@ pub(crate) mod press;
 pub(crate) mod print;
 pub(crate) mod prose;
 pub(crate) mod rack;
+pub(crate) mod reel;
 pub(crate) mod row;
 pub(crate) mod rows;
 pub(crate) mod sample;

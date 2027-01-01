@@ -11,12 +11,15 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use lanlah_engine::FilmPreview;
 use lanlah_engine::pictures::{self, Movie, Picture};
 
 use crate::render;
 
 /// Bytes that all pictures may take together.
 const ROOM: usize = 192 << 20;
+/// Films of which it is known what they look like. Each of them takes about three megabytes.
+const FILMS: usize = 24;
 /// Pictures of a movie that are opened before they are needed.
 const AHEAD: usize = 2;
 /// The longest side that every graphics adapter can show.
@@ -50,6 +53,10 @@ struct State {
     entries: HashMap<PathBuf, Entry>,
     /// What has to be opened, the most urgent one last.
     waiting: Vec<(PathBuf, (u32, u32))>,
+    /// What films look like, and when somebody has looked at that.
+    films: HashMap<PathBuf, (Option<Arc<FilmPreview>>, Instant)>,
+    /// Trailers that have to be read.
+    trailers: Vec<PathBuf>,
     blurs: HashMap<Vec<u8>, Option<Arc<Picture>>>,
 }
 
@@ -106,6 +113,26 @@ pub(crate) fn exhibit(path: &Path, room: (u32, u32)) -> Exhibit {
     exhibit
 }
 
+/// What a film looks like according to its trailer. As soon as that is known, all windows are drawn
+/// again.
+pub(crate) fn preview(trailer: &Path) -> Option<Arc<FilmPreview>> {
+    let (preview, is_new) = with(|state| {
+        if let Some((preview, used)) = state.films.get_mut(trailer) {
+            *used = Instant::now();
+            return (preview.clone(), false);
+        }
+        state
+            .films
+            .insert(trailer.to_owned(), (None, Instant::now()));
+        state.trailers.push(trailer.to_owned());
+        (None, true)
+    });
+    if is_new && let Some(gallery) = GALLERY.get() {
+        gallery.alarm.notify_one();
+    }
+    preview
+}
+
 /// Roughly what a picture looks like that is not here.
 pub(crate) fn blurred(blur: &[u8]) -> Option<Arc<Picture>> {
     with(|state| {
@@ -125,6 +152,17 @@ impl State {
     fn ask(&mut self, path: &Path, room: (u32, u32)) {
         self.waiting.retain(|(waiting, _)| waiting != path);
         self.waiting.push((path.to_owned(), room));
+    }
+
+    /// The same for films.
+    fn trim_films(&mut self) {
+        while self.films.len() > FILMS {
+            let oldest = self.films.iter().min_by_key(|(_, (_, used))| *used);
+            let Some(oldest) = oldest.map(|(path, _)| path.clone()) else {
+                return;
+            };
+            self.films.remove(&oldest);
+        }
     }
 
     /// Forgets what nobody has looked at for the longest time until the rest fits.
@@ -153,10 +191,20 @@ fn open_all() {
     loop {
         let (path, room) = {
             let state = gallery.state.lock().unwrap_or_else(PoisonError::into_inner);
-            let state = gallery
-                .alarm
-                .wait_while(state, |state| state.waiting.is_empty());
+            let state = gallery.alarm.wait_while(state, |state| {
+                state.waiting.is_empty() && state.trailers.is_empty()
+            });
             let mut state = state.unwrap_or_else(PoisonError::into_inner);
+            if let Some(trailer) = state.trailers.pop() {
+                drop(state);
+                let preview = FilmPreview::read(&trailer).map(Arc::new);
+                with(|state| {
+                    state.films.insert(trailer, (preview, Instant::now()));
+                    state.trim_films();
+                });
+                render::redraw();
+                continue;
+            }
             match state.waiting.pop() {
                 Some(next) => next,
                 None => continue,

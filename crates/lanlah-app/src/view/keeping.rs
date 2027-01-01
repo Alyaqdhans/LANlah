@@ -519,7 +519,8 @@ fn version_row<'a>(app: &App, version: &Version, now: &ZonedDateTime) -> Element
 pub(super) fn page(app: &App) -> settings::Sections<'_> {
     let ui = &app.ui;
     let stored = app.keeping.stored.as_ref();
-    let sum = stored.map(|stored| i18n::bytes(stored.size + stored.kept + stored.saved));
+    let sum =
+        stored.map(|stored| i18n::bytes(stored.size + stored.kept + stored.saved + stored.watched));
     let sum = sum.unwrap_or_else(|| "…".to_owned());
     let sum = Line::new(sum).size(54.0).font(DISPLAY).fill(ui.start());
 
@@ -572,7 +573,7 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
         let more = link(ui, ui.say(Phrase::FileSettings), Some(more));
         let ask = Message::Dialog(dialog::Action::Ask(Question::RemoveFiles));
         let clear = danger(ui, ui.say(Phrase::RemoveFiles), Some(ask));
-        let clear = (stored.kept > 0).then(|| clear.into());
+        let clear = (stored.kept + stored.watched > 0).then(|| clear.into());
         let words = [more.into()].into_iter().chain(clear).chain([gap()]);
         let words = ui.row(words).spacing(24.0);
         sections.push(named(Phrase::FileSettings, words));

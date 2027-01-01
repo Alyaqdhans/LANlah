@@ -11,6 +11,7 @@
 - [Writing messages](#writing-messages)
 - [Sending files](#sending-files)
 - [Pictures](#pictures)
+- [Videos](#videos)
 - [Groups](#groups)
 - [Roles and rights](#roles-and-rights)
 - [Votes](#votes)
@@ -246,7 +247,7 @@ If you've put a file of your own into such a folder and then download one with t
 
 **Small files** belong to everyone in the conversation. They download by themselves, LANlah keeps them, and anyone who comes back later gets them from whoever has them. They can use up to 5 GB. When that's full, the files that nobody has opened for the longest time are deleted first, and files in pinned messages last.
 
-**Large files,** from 100 MB, are only sent once, to the people who are online. That way nobody has to store everyone else's films. They go to your downloads folder when you press **Download**. People who weren't there can see what was sent and by whom, but they can't download it. They can ask the sender for it, who then decides.
+**Large files,** from 100 MB, are only sent once, to the people who are online. That way nobody has to store everyone else's films. They go to your downloads folder when you press **Download**. People who weren't there can see what was sent and by whom, but they can't download it. They can ask the sender for it, who then decides. Everyone can [watch videos](#videos), though.
 
 Your own large files stay where they are, so don't move them until the others have them. Below the file you can see who has it and who can still get it.
 
@@ -265,6 +266,22 @@ Pictures appear in the conversation as soon as they arrive, and animated ones pl
 ![A picture in the large view, with the other pictures of the conversation below it](pictures/viewer.png)
 
 Turn the mouse wheel to zoom, and drag the picture to see another part of it. The arrow keys go to the next one, and Escape goes back. The buttons at the bottom copy the picture, save it somewhere else, or show it in its folder. You can also save a JPEG XL as PNG, for programs that can't open it yet.
+
+## Videos
+
+Videos play right in the conversation. They come straight from someone who has them while you watch, so you don't have to download anything, however large they are:
+
+![A video in a conversation. The pointer is on its line, and a small picture shows that moment](pictures/video.png)
+
+- **Press it** to play or to pause. Press twice to fill the screen, or give it a window of its own.
+- **The line below it is its time.** Point at it to see what happens there, and press or drag to go there. The part that's already on your computer is a little stronger.
+- **Press Download** if you want to keep it. What you've only watched is deleted after a day, or when everything you've watched takes more than 2 GB. You can change that in **Settings → Files**.
+- **Right-click it** to change the volume, up to 200 %, or to choose another sound track.
+- **You can watch large videos too,** even if you weren't there when they were sent. Someone who has them just needs to be online.
+
+If a video fills the screen or has its own window, Space pauses it, the arrow keys go five seconds back or forward, F changes between the window and the whole screen, and M turns the sound off.
+
+LANlah plays MP4, MKV, WebM, MOV, AVI, WMV, FLV, MPEG and TS, with H.264, HEVC, AV1, VP9 and most older codecs in them. If it can't play one, download it and open it with another program.
 
 ## Groups
 
@@ -485,6 +502,7 @@ On Linux with Wayland, only the desktop may listen for keys, so it asks you whic
 | Ctrl+Shift+E | Use the whole window for writing, or go back to the conversation |
 | Ctrl+V with a copied picture | Add it to your next message |
 | Left and right in a picture | Previous or next picture |
+| Space, left and right, F, M in a large video | Pause, five seconds back or forward, fill the screen, sound on or off |
 
 The shortcuts for bold text, lists and so on are [above](#writing-messages). On a Mac, use Command instead of Ctrl. To write, just start typing. You don't have to click into the text field first.
 

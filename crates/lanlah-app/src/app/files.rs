@@ -1009,6 +1009,7 @@ mod tests {
                 state: news,
                 picked: None,
                 standings,
+                watched: None,
             };
             state.hear(vec![(of(position), info)])
         };

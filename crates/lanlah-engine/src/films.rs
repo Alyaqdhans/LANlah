@@ -16,13 +16,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lanlah_audio::Tape;
-use lanlah_films::{Canvas, Ear, Film, FilmEvent, LocalFile, Source, Tile, look};
+use lanlah_films::{Ear, Film, FilmEvent, LocalFile, Source, Tile, look};
 use lanlah_pictures::Raw;
 use lanlah_video::{Colours, Planes, decode_still, encode_still};
 use lanlah_wire::file::Trailer;
 use lanlah_wire::op::{Glimpse, MAX_TRAILER, Playbill};
 
-pub use lanlah_films::{Booth, Contents, Kind as TrackKind, State as FilmState, Track, Wish};
+pub use lanlah_films::{
+    Booth, Canvas, Contents, Kind as TrackKind, State as FilmState, Track, Wish,
+};
 pub use lanlah_films::{Trouble as FilmTrouble, project};
 
 use crate::{Bell, Size};
@@ -251,29 +253,52 @@ impl FilmPreview {
         })
     }
 
-    /// Which small picture comes closest to a time in milliseconds: its corner and its size in the
-    /// strip.
+    /// Which small picture comes closest to a time in milliseconds. They are counted from the
+    /// beginning.
     #[must_use]
-    pub fn at(&self, time: u32) -> Option<((u32, u32), Size)> {
-        let strip = self.strip.as_ref()?.size();
+    pub fn closest(&self, time: u32) -> Option<usize> {
+        self.strip.as_ref()?;
         let next = self.times.partition_point(|known| *known <= time);
         let before = next.saturating_sub(1);
         let is_closer = |next: &u32| *next - time < time.saturating_sub(self.times[before]);
-        let place = match self.times.get(next) {
+        Some(match self.times.get(next) {
             Some(known) if is_closer(known) => next,
             _ => before,
-        } as u32;
-        let rows = (self.times.len() as u32).div_ceil(self.columns);
+        })
+    }
+
+    /// When a small picture is seen, in milliseconds.
+    #[must_use]
+    pub fn time(&self, number: usize) -> Option<u32> {
+        self.times.get(number).copied()
+    }
+
+    /// Cuts out a small picture.
+    #[must_use]
+    pub fn tile(&self, number: usize) -> Option<Arc<Planes>> {
+        let strip = self.strip.as_ref().filter(|_| number < self.times.len())?;
+        let (all, columns) = (strip.size(), self.columns as usize);
+        let rows = self.times.len().div_ceil(columns);
         // Colours belong to squares of four pixels.
-        let size = Size::new(
-            (strip.width / self.columns) & !1,
-            (strip.height / rows) & !1,
-        );
-        let corner = (
-            place % self.columns * size.width,
-            place / self.columns * size.height,
-        );
-        Some((corner, size))
+        let width = (all.width as usize / columns) & !1;
+        let height = (all.height as usize / rows) & !1;
+        let (left, top) = (number % columns * width, number / columns * height);
+        if width == 0 || height == 0 || strip.colours() != Colours::Shared {
+            return None;
+        }
+        let mut data = Vec::with_capacity(width * height * 3 / 2);
+        let halves = [
+            (strip.brightness(), top, height),
+            (strip.colour(), top / 2, height / 2),
+        ];
+        for (from, top, count) in halves {
+            let rows = from.chunks_exact(all.width as usize).skip(top).take(count);
+            for row in rows {
+                data.extend_from_slice(&row[left..left + width]);
+            }
+        }
+        let size = Size::new(width as u32, height as u32);
+        Planes::of(size, Colours::Shared, data).map(Arc::new)
     }
 }
 
@@ -399,15 +424,18 @@ mod tests {
             times,
         };
         let number = |time| {
-            let ((left, top), size) = preview.at(time).unwrap();
-            assert_eq!(size, Size::new(160, 90));
-            let strip = preview.strip.as_ref().unwrap();
-            strip.brightness()[(top * 1600 + left) as usize]
+            let tile = preview.tile(preview.closest(time).unwrap()).unwrap();
+            assert_eq!(tile.size(), Size::new(160, 90));
+            let brightness = tile.brightness();
+            assert!(brightness.iter().all(|value| *value == brightness[0]));
+            brightness[0]
         };
         assert_eq!([0, 2_000, 2_900, 3_100].map(number), [1, 1, 1, 2]);
         assert_eq!(
             [22_000, 23_100, 45_900, 9_999_999].map(number),
             [11, 12, 23, 23]
         );
+        assert_eq!(preview.time(0), Some(2_000));
+        assert!(preview.tile(23).is_none());
     }
 }

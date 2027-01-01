@@ -5,6 +5,7 @@
 *.ico binary
 *.icns binary
 *.ttf binary
+*.mp4 binary
 # Every byte of these matters.
 crates/lanlah-films/samples/*.?* binary
 crates/lanlah-films/samples/make.py text eol=lf diff

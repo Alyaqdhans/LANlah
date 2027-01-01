@@ -13,6 +13,7 @@ mod dialogs;
 mod drawn;
 mod file;
 mod filing;
+mod film;
 mod home;
 mod inside;
 mod keeping;
@@ -46,6 +47,7 @@ use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
 use crate::app::chat::{Chat, Post, gist};
+use crate::app::show::Screened;
 use crate::app::{App, FieldName, Menu, Message, Talk, Toast, Tone};
 use crate::ui::beads::{Beads, REACH};
 use crate::ui::controls::{Side, explained};
@@ -84,7 +86,12 @@ pub(crate) fn root(app: &App, window: window::Id) -> Element<'_, Message> {
         everything(app)
     } else {
         // It is closed in a moment if there is nothing to be seen any more.
-        show::own_window(app, window).unwrap_or_else(|| Space::new().into())
+        let own = app.show.own_window(window);
+        let content = own.and_then(|own| match own.sight {
+            Screened::Show(peer) => show::own_window(app, own, peer),
+            Screened::Film => film::own_window(app, own),
+        });
+        content.unwrap_or_else(|| Space::new().into())
     };
     let is_catching = app.keys.catching.is_some();
     let content: Element<'_, Message> = Steer::new(&app.ui, content).rests(is_catching).into();
@@ -113,7 +120,11 @@ fn everything(app: &App) -> Element<'_, Message> {
     let calls = (!app.voice.voices.calls.is_empty()).then(|| voice::calls(app));
     let inside = app.inside.as_ref();
     let menu = app.menu.as_ref();
-    let layers = if let Some(cinema) = show::filled_screen(app) {
+    let filled = app.show.filled.and_then(|sight| match sight {
+        Screened::Show(peer) => show::filled_screen(app, peer),
+        Screened::Film => film::filled_screen(app),
+    });
+    let layers = if let Some(cinema) = filled {
         vec![Some(cinema), Some(toasts(app))]
     } else {
         vec![

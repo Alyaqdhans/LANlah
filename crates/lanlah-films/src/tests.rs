@@ -323,10 +323,8 @@ fn others_see_what_a_film_is_about() {
         }
         let poster = outline.poster.unwrap();
         assert_eq!(poster.canvas.width.max(poster.canvas.height), 96);
-        assert!(
-            (9..20).contains(&number(&poster.canvas.turned(4 - turn))),
-            "{name}"
-        );
+        let shown = number(&poster.canvas.turned(4 - turn));
+        assert!((8..=12).contains(&shown), "{name}: {shown}");
     }
 }
 

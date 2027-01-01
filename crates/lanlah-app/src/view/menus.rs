@@ -452,20 +452,22 @@ fn connection(app: &App, peer: PeerId) -> Option<Element<'_, Message>> {
     Some(item.into())
 }
 
+/// What a slider below this changes, and how much of it there is, in percent.
+pub(super) fn share<'a>(ui: &Ui, phrase: Phrase, percent: f32) -> Element<'a, Message> {
+    let line = |text: String| Line::new(text).size(size::SMALL).color(ui.colors.muted);
+    let name = line(ui.say(phrase).to_owned()).fill(ui.start());
+    let value = line(i18n::isolate(&format!("{percent:.0} %")));
+    ui.row([name.into(), value.into()]).into()
+}
+
 /// How loud somebody is for the user.
 fn loudness<'a>(app: &'a App, person: &Person) -> Items<'a> {
     use crate::app::voice::Action;
 
     let ui = &app.ui;
-    let colors = &ui.colors;
     let peer = person.id;
     let preferences = &person.preferences;
-    let title = |phrase, percent: f32| {
-        let line = |text: String| Line::new(text).size(size::SMALL).color(colors.muted);
-        let name = line(ui.say(phrase).to_owned()).fill(ui.start());
-        let value = line(i18n::isolate(&format!("{percent:.0} %")));
-        ui.row([name.into(), value.into()])
-    };
+    let title = |phrase, percent| share(ui, phrase, percent);
     let percent = (preferences.voice() * 100.0).round();
     let slider = Slider::new(ui, 0.0..=200.0, 5.0, percent, move |percent| {
         Message::Voice(Action::Volume(peer, percent as u16))
@@ -573,7 +575,12 @@ pub(super) fn title<'a>(ui: &Ui, phrase: Phrase) -> Element<'a, Message> {
 }
 
 /// A row that shows whether it is the one that applies.
-fn option<'a>(ui: &Ui, label: &str, is_chosen: bool, message: Message) -> Element<'a, Message> {
+pub(super) fn option<'a>(
+    ui: &Ui,
+    label: &str,
+    is_chosen: bool,
+    message: Message,
+) -> Element<'a, Message> {
     let colors = &ui.colors;
     let mark = if is_chosen {
         colors.line

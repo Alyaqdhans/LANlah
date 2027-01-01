@@ -73,7 +73,7 @@ fn a_film_comes_while_it_is_watched() {
     let (trailer, _) = bob.gets(of.trailer());
     let preview = FilmPreview::read(&trailer).unwrap();
     assert_eq!(preview.poster.as_ref().unwrap().size(), Size::new(128, 96));
-    assert!(preview.at(2_000).is_some());
+    assert!(preview.tile(preview.closest(2_000).unwrap()).is_some());
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(bob.kept(), ["trailer"]);
 
