@@ -181,8 +181,16 @@ fn a_part_of_a_film_goes_its_own_way() {
         _ => None,
     });
     assert!(preview.tile(preview.closest(3_000).unwrap()).is_some());
-    let keys: Vec<i64> = screening.keys().iter().map(|key| key.time).collect();
-    let begin = *keys.iter().find(|time| **time >= 1_000_000).unwrap();
+    // These are looked up while it can be seen already.
+    let begin = (0..1000).find_map(|_| {
+        let keys = screening.keys();
+        let found = keys.iter().find(|key| key.time >= 1_000_000);
+        if found.is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        found.map(|key| key.time)
+    });
+    let begin = begin.unwrap();
     alice.send(Command::StopWatching);
     drop(screening);
 
