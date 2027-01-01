@@ -121,6 +121,16 @@ def files(walk, texts):
     walk.wait(3000)
     walk.hover(-300, -10)
     walk.picture("file-details")
+    walk.press("28.6 MB")
+    walk.say("here 60000 harbour trailer.mp4")
+    walk.wait(900)
+    walk.press("@PlayFilm")
+    walk.wait(3500)
+    # Its line is as far from the edge as that of every film in the last message.
+    walk.hover(660, -150)
+    walk.wait(700)
+    walk.picture("video")
+    walk.press("@PlayFilm")
     walk.type(texts["pictures"])
     walk.key("Enter")
     # On a busy computer that takes a while.
