@@ -2,7 +2,7 @@
 
 Every version of LANlah and what's new in it. You can also read this in LANlah itself, under **Settings → About and updates → What's new**. Version numbers follow [Semantic Versioning](https://semver.org).
 
-## 1.0.3 (2026-12-31)
+## 1.0.3 (2027-01-01)
 
 There at once, gone at once, and calm in between.
 
