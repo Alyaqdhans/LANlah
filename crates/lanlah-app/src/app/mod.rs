@@ -188,6 +188,8 @@ pub(crate) enum Menu {
     Connection(PeerId),
     /// How what somebody shows is made, or how it arrives.
     Show(PeerId),
+    /// Who watches that.
+    Watchers(PeerId),
     /// Which role somebody has in a group, and which others they could get.
     Role(ConversationId, PeerId),
     /// What the user would like to do in the voice of a group.

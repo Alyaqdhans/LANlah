@@ -37,6 +37,7 @@ mod sound;
 mod spread;
 mod text;
 mod voice;
+mod watchers;
 mod welcome;
 
 pub(crate) use post::describe;

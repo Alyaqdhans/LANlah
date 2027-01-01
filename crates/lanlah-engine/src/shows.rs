@@ -28,8 +28,8 @@ use lanlah_video::{
     Fidelity, Format, Formats, Makings, Size, Studio, StudioEvent, Target, VideoError, Viewer,
     ViewerEvent, explore_formats, known_formats,
 };
-use lanlah_wire::control::{Circle, Control, Help, Show, Style, Watching};
-use lanlah_wire::id::{PeerId, Stub};
+use lanlah_wire::control::{Circle, Control, Help, MAX_CIRCLE, Show, Style, Watching};
+use lanlah_wire::id::{ConversationId, PeerId, Stub};
 use lanlah_wire::identity::Identity;
 use lanlah_wire::show::{Codec, Codecs};
 use tokio::sync::mpsc;
@@ -49,6 +49,8 @@ const REHEARSAL_SHARED: Duration = Duration::from_millis(50);
 /// Up to so many people say what they can do on every such occasion. More of them have more to
 /// say, so they do it less often.
 const FEW: usize = 16;
+/// Everybody hears who watches the show of the user, but not more often than this.
+const NEWS: Duration = Duration::from_secs(1);
 /// How many pieces that somebody could not have sent are forgiven, on a connection.
 const FORGIVEN: u32 = 3;
 // Everything that the director wants can be made.
@@ -72,6 +74,8 @@ pub struct Shows {
     pub passing: Vec<(PeerId, Passing)>,
     /// How others would like their shows to be seen, if they have said anything about it.
     pub styles: Vec<(PeerId, Style)>,
+    /// Who watches what others show, by whoever shows it. Older versions do not say that.
+    pub watchers: Vec<(PeerId, Vec<PeerId>)>,
 }
 
 /// Something that the engine has to take care of.
@@ -154,6 +158,27 @@ struct Production {
     /// Records the sound while somebody hears it.
     soundtrack: Option<Soundtrack>,
     audience: Arc<Audience>,
+    /// Who watches, as all others have heard it, and when that was.
+    told: (Option<Instant>, Vec<PeerId>),
+}
+
+impl Production {
+    fn watchers(&self) -> Vec<PeerId> {
+        self.audience
+            .each(|guests| guests.keys().copied().collect())
+    }
+
+    /// Whether somebody has come or gone whom the others do not know about.
+    fn has_news(&self) -> bool {
+        self.audience.each(|guests| !guests.keys().eq(&self.told.1))
+    }
+
+    /// Who watches, as all others have heard it.
+    fn list(&self) -> Control {
+        let peers = self.told.1.iter().take(MAX_CIRCLE).copied().collect();
+        let show = self.show.id;
+        Control::Watchers { show, peers }
+    }
 }
 
 /// Where the sound of something comes from.
@@ -195,6 +220,8 @@ pub(crate) struct Theatre {
     /// everything that somebody shows.
     wishes: HashMap<PeerId, (u32, Style)>,
     choices: HashMap<PeerId, Style>,
+    /// Who watches one of the shows of others.
+    watchers: HashMap<PeerId, (u32, Vec<PeerId>)>,
 }
 
 /// After such a time without a word, nobody talks to each other any more.
@@ -227,7 +254,13 @@ impl Theatre {
             others: HashMap::new(),
             wishes: HashMap::new(),
             choices: HashMap::new(),
+            watchers: HashMap::new(),
         }
+    }
+
+    /// Whether somebody shows this at the moment.
+    fn is_on(&self, peer: PeerId, show: u32) -> bool {
+        self.others.get(&peer).is_some_and(|known| known.id == show)
     }
 
     /// How soon the user sees what somebody shows.
@@ -243,9 +276,23 @@ impl Theatre {
 
     /// Somebody would like others to see what they show in a certain way.
     pub(crate) fn wish(&mut self, peer: PeerId, show: u32, style: Style) {
-        let is_known = self.others.get(&peer).is_some_and(|known| known.id == show);
-        if is_known && self.wishes.insert(peer, (show, style)) != Some((show, style)) {
+        let is_new = self.wishes.get(&peer) != Some(&(show, style));
+        if is_new && self.is_on(peer, show) {
+            self.wishes.insert(peer, (show, style));
             self.restyle(peer);
+            self.announce();
+        }
+    }
+
+    /// Somebody says who watches what they show.
+    pub(crate) fn note_watchers(&mut self, peer: PeerId, show: u32, mut watchers: Vec<PeerId>) {
+        watchers.truncate(MAX_CIRCLE);
+        watchers.retain(|watcher| *watcher != peer);
+        watchers.sort_unstable();
+        watchers.dedup();
+        let list = (show, watchers);
+        if self.is_on(peer, show) && self.watchers.get(&peer) != Some(&list) {
+            self.watchers.insert(peer, list);
             self.announce();
         }
     }
@@ -332,9 +379,26 @@ impl Theatre {
             origin,
             soundtrack: None,
             audience,
+            told: (None, Vec::new()),
         });
         self.announce();
         Ok(())
+    }
+
+    /// What everybody in that conversation has to hear about those who watch the show of the user,
+    /// if somebody has come or gone. A lot of them may do that at the same time.
+    pub(crate) fn news(&mut self) -> Option<(ConversationId, Control)> {
+        let own = self.own.as_mut().filter(|own| own.has_news())?;
+        if own.told.0.is_some_and(|last| last.elapsed() < NEWS) {
+            return None;
+        }
+        own.told = (Some(Instant::now()), own.watchers());
+        Some((own.show.conversation, own.list()))
+    }
+
+    /// The same for whoever comes later, as all others have heard it.
+    pub(crate) fn list(&self) -> Option<Control> {
+        self.own.as_ref().map(Production::list)
     }
 
     /// Shows nothing any more. Returns whether something was shown.
@@ -529,12 +593,13 @@ impl Theatre {
 
     /// After which time [`rehearse`](Self::rehearse) has something to do again, if it has.
     pub(crate) fn pause(&self) -> Option<Duration> {
+        let has_news = self.own.as_ref().is_some_and(Production::has_news);
         let own = self.own.as_ref().map(|own| &own.audience);
         let is_shared = own.is_some_and(|own| own.needs_help())
             || self.gallery.exhibits().values().any(Exhibit::has_ring);
         let is_seen = own.is_some_and(|own| own.is_seen());
         let is_watched = !self.gallery.exhibits().is_empty();
-        match (is_shared, is_seen || is_watched) {
+        match (is_shared, is_seen || is_watched || has_news) {
             (true, _) => Some(REHEARSAL_SHARED),
             (false, true) => Some(REHEARSAL),
             (false, false) => None,
@@ -611,6 +676,7 @@ impl Theatre {
             self.others.insert(peer, show)
         } else {
             self.wishes.remove(&peer);
+            self.watchers.remove(&peer);
             self.others.remove(&peer)
         };
         let mut exhibits = self.gallery.exhibits();
@@ -765,6 +831,7 @@ impl Theatre {
     /// The connection to somebody is gone.
     pub(crate) fn lose(&mut self, peer: PeerId) {
         self.wishes.remove(&peer);
+        self.watchers.remove(&peer);
         let was_showing = self.others.remove(&peer).is_some();
         let was_watched = self.gallery.exhibits().remove(&peer).is_some();
         if was_watched {
@@ -784,9 +851,7 @@ impl Theatre {
 
     /// Tells the interface how things are.
     fn announce(&self) {
-        let audience = self.own.as_ref().map_or_else(Vec::new, |own| {
-            own.audience.each(|guests| guests.keys().copied().collect())
-        });
+        let audience = self.own.as_ref().map(Production::watchers);
         let mut others: Vec<_> = self.others.iter().map(|(p, show)| (*p, *show)).collect();
         others.sort_unstable_by_key(|(peer, show)| (show.since, *peer));
         let exhibits = self.gallery.exhibits();
@@ -802,14 +867,19 @@ impl Theatre {
         drop(exhibits);
         let styles = self.wishes.iter();
         let styles = styles.map(|(peer, (_, style))| (*peer, *style));
+        let lists = self.watchers.iter();
+        let lists = lists.filter(|(peer, (show, _))| self.is_on(**peer, *show));
         let shows = Shows {
             own: self.own(),
-            audience,
+            audience: audience.unwrap_or_default(),
             makings: self.own.as_ref().map(|own| own.studio.makings()),
             others,
             watched,
             passing,
             styles: styles.collect(),
+            watchers: lists
+                .map(|(peer, (_, list))| (*peer, list.clone()))
+                .collect(),
         };
         // The interface may already be gone while quitting.
         drop(self.events.send(Event::Shows(Box::new(shows))));

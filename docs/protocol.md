@@ -86,6 +86,7 @@ Each side opens one stream for control messages and sends its number, 0. After t
 | `Known` | Everyone in the groups that both are in, and when each of them wrote the [name](#names) that the sender knows. Since version 1.0.0 |
 | `Names` | Names, signed by the people they belong to. Since version 1.0.0 |
 | `Bridge` | Something about a way to a third person, through [someone in the middle](#through-someone-else). Since version 1.0.0 |
+| `Watchers` | Who's watching what the sender is sharing, up to 128 people. It follows `Show`, empty at first, and comes again when someone starts or stops watching, at most once a second. Since version 1.1.0 |
 
 `Contacts` turns a network without broadcasts into a full mesh: it's enough to know one person. Only people who have agreed to be found are introduced.
 

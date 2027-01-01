@@ -190,6 +190,11 @@ pub(super) fn details(app: &App, peer: PeerId) -> Element<'_, Message> {
         }
         content = content.extend(facts.into_iter().map(|(name, value)| fact(ui, name, value)));
     }
+    if peer == app.me && app.show.shows.audience.is_empty() {
+        // There are no pictures that something could be said about.
+        let hint = container(ui.hint(Phrase::NobodyWatchesHint));
+        content = content.push(hint.padding([4.0, 20.0]));
+    }
     let content = content.extend(super::passing::view(app, peer));
     let page = List::page(ui, list::key(peer.as_bytes()), content)
         .on(ui.colors.raised)
@@ -500,9 +505,8 @@ pub(super) fn invitation(app: &App) -> Option<Element<'_, Message>> {
     Some(block.max_width(INVITATION).into())
 }
 
-/// Puts a sign next to the letter of somebody who shows something. It leads to everything about
-/// that, and at the user's own letter it counts who watches. What nobody watches yet can be watched
-/// with it.
+/// Puts a sign next to the letter of somebody who shows something. It counts who watches, and lists
+/// them when it is pressed. What the user does not watch yet can be watched with it.
 pub(super) fn signed<'a>(
     app: &'a App,
     peer: PeerId,
@@ -512,8 +516,7 @@ pub(super) fn signed<'a>(
     let ui = &app.ui;
     let colors = &ui.colors;
     let is_own = peer == app.me;
-    let audience = app.show.shows.audience.len();
-    let is_counted = is_own && audience > 0;
+    let count = app.watchers(peer).map_or(0, <[PeerId]>::len);
     let look = Look {
         idle: Some(colors.share),
         hovered: Some(mix(colors.share, colors.ink, 0.3)),
@@ -522,26 +525,26 @@ pub(super) fn signed<'a>(
         radius: SIGN / 2.0,
         ..Look::default()
     };
-    let has_details = is_own || app.show.is_watched(peer);
-    let sign: Element<'a, Message> = if is_counted {
-        let count = Line::new(audience.to_string()).size(size::SMALL);
-        count.font(MEDIUM).into()
-    } else if has_details {
-        icons::GAUGE.inherit(13.0).into()
-    } else {
+    let is_seen = is_own || app.show.is_watched(peer);
+    let sign: Element<'a, Message> = if !is_seen {
         icons::PLAY.inherit(12.0).into()
+    } else if count > 0 {
+        let count = Line::new(count.to_string()).size(size::SMALL);
+        count.font(MEDIUM).into()
+    } else {
+        icons::EYE.inherit(13.0).into()
     };
     let sign = Tile::new(sign, look).width(SIGN).height(SIGN).centered();
-    let (sign, hint) = if has_details {
-        let open = move |area| Message::OpenMenu(Menu::Show(peer), Place::Beside(area));
-        (sign.on_press_at(open), Phrase::ShowDetails)
+    let (sign, hint) = if is_seen {
+        let open = move |area| Message::OpenMenu(Menu::Watchers(peer), Place::Beside(area));
+        (sign.on_press_at(open), Phrase::WhoWatches)
     } else {
         (sign.on_press(act(Action::Watch(peer))), Phrase::Watch)
     };
     let sign = tip(ui, sign, ui.say(hint), Side::Top);
     let is_near = is_own || app.voice.is_with(peer);
     Badge::new(letter, sign, shows && is_near, ui.rtl())
-        .stays(is_counted)
+        .stays(is_own && count > 0)
         .into()
 }
 

@@ -616,7 +616,11 @@ phrases! {
     StopShowing: "Stop sharing", "إيقاف المشاركة";
     ShowsScreen: "Sharing a screen", "مشاركة شاشة";
     ShowsWindow: "Sharing a window", "مشاركة نافذة";
-    NobodyWatches: "Nobody is watching yet", "لا أحد يشاهد بعد";
+    WhoWatches: "Who's watching", "من يشاهد";
+    NobodyWatches: "Nobody is watching right now", "لا أحد يشاهد الآن";
+    NobodyWatchesHint: "Nothing is sent until someone starts watching", "لا يُرسل شيء حتى يبدأ أحد بالمشاهدة";
+    WatchersUnknown: "{a} has an older version of LANlah, which doesn't say who else is watching",
+        "لدى {a} إصدار أقدم من LANlah لا يذكر من يشاهد غيرك";
     FillScreen: "Full screen", "ملء الشاشة";
     LeaveFullScreen: "Leave full screen", "الخروج من ملء الشاشة";
     ShowNumbers: "Connection details", "تفاصيل الاتصال";

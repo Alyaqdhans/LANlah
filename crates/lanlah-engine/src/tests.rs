@@ -1017,6 +1017,38 @@ fn everybody_in_a_voice_can_watch_a_show() {
 }
 
 #[test]
+fn everybody_hears_who_watches() {
+    let (anna, mut bob, mut carol, _) = meeting();
+    let host = anna.me;
+    let by = |mut peers: Vec<PeerId>| {
+        peers.sort_unstable();
+        move |shows: &Shows| shows.watchers == [(host, peers.clone())]
+    };
+    anna.send(Command::StartShow(DUNES));
+    // Nobody is something that one can know as well.
+    bob.shows(by(vec![]));
+    carol.shows(by(vec![]));
+    bob.watch(host, 180);
+    carol.shows(by(vec![bob.me]));
+    carol.watch(host, 180);
+    bob.shows(by(vec![bob.me, carol.me]));
+    carol.shows(by(vec![bob.me, carol.me]));
+    bob.send(Command::LeaveShow(host));
+    carol.shows(by(vec![carol.me]));
+    // Also when nobody is left.
+    carol.send(Command::LeaveShow(host));
+    bob.shows(by(vec![]));
+
+    // Whoever watches does not belong to the next show, and nothing stays of one that is over.
+    bob.watch(host, 180);
+    carol.shows(by(vec![bob.me]));
+    anna.send(Command::EndShow);
+    carol.shows(|shows| shows.others.is_empty() && shows.watchers.is_empty());
+    anna.send(Command::StartShow(DUNES));
+    carol.shows(by(vec![]));
+}
+
+#[test]
 fn what_nobody_can_see_is_only_heard() {
     let (mut anna, mut bob, mut carol, _) = meeting();
     anna.send(Command::StartShow(DUNES));
@@ -1157,7 +1189,8 @@ fn a_show_survives_a_new_connection() {
     again.meet(&anna);
     again.online(anna.me);
     drop(bob);
-    again.shows(|shows| shows.others.len() == 1);
+    // They also hear who watches.
+    again.shows(|shows| shows.others.len() == 1 && shows.watchers.len() == 1);
     // Nobody can watch from outside.
     again.send(Command::WatchShow(anna.me, Size::new(320, 180)));
     again.send(Command::JoinVoice(chat));

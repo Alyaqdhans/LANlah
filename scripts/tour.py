@@ -431,6 +431,12 @@ def tour(walk, texts, packed):
     walk.picture("handed-on", of="Show")
     walk.key("Escape")
     walk.wait()
+    # The circle next to the own letter says who all of them are.
+    walk.press("@WhoWatches")
+    walk.wait(700)
+    walk.picture("watchers", of="Watchers")
+    walk.key("Escape")
+    walk.wait()
     walk.press("@ShowIsOn")
     walk.wait(700)
     walk.press("@Settings", "@PageVoice")

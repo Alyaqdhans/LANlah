@@ -14,7 +14,7 @@ use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Catalogue, Command, Event, Passing, Shows, Size, Source, Target, Viewer};
 
 use super::dialog::Dialog;
-use super::{App, Message, Shortcut, Tone, WindowEvent};
+use super::{App, Menu, Message, Shortcut, Tone, WindowEvent};
 use crate::ui::i18n::Phrase;
 use crate::ui::screens::Touch;
 use crate::ui::{film, list};
@@ -183,6 +183,18 @@ impl State {
 }
 
 impl App {
+    /// Who watches what somebody shows. Older versions do not say that.
+    pub(crate) fn watchers(&self, owner: PeerId) -> Option<&[PeerId]> {
+        let shows = &self.show.shows;
+        if owner == self.me {
+            return Some(&shows.audience);
+        }
+        let mut known = shows.watchers.iter();
+        known
+            .find(|(who, _)| *who == owner)
+            .map(|(_, list)| &list[..])
+    }
+
     /// Everybody who shows something in the voice of the user that they could watch, and have
     /// not decided anything about.
     pub(crate) fn offered_shows(&self) -> Vec<PeerId> {
@@ -521,6 +533,18 @@ impl App {
         });
         if self.show.shows.watched.is_empty() {
             self.show.height = None;
+        }
+        // Nobody needs to know anything about a show that is over.
+        if let Some((Menu::Show(owner) | Menu::Watchers(owner), _)) = self.menu {
+            let shows = &self.show.shows;
+            let is_over = if owner == self.me {
+                shows.own.is_none()
+            } else {
+                self.show.of(owner).is_none()
+            };
+            if is_over {
+                self.menu = None;
+            }
         }
         self.watch_as_promised();
         let is_over = match self.show.filled {

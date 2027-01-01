@@ -509,6 +509,14 @@ pub enum Control {
     Names(Vec<Nameplate>),
     /// Something about a way to this person that leads through one of both sides. Since 1.0.0.
     Bridge(PeerId, Bridge),
+    /// Who watches what the sender shows. Everybody who hears of a show gets this as well, and
+    /// again whenever it has changed, at most once a second. Since 1.1.0.
+    Watchers {
+        /// Which show.
+        show: u32,
+        /// At most [`MAX_CIRCLE`] people, no matter whether they look at it at the moment.
+        peers: Vec<PeerId>,
+    },
 }
 
 /// The largest list of plugins that anybody passes on, packed.

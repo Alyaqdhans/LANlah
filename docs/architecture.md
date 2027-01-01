@@ -135,7 +135,7 @@ screen ─► capture ─► shrink ─► encoder ─┬─► viewer ─► or
                              director ◄─── how much room every connection has
 ```
 
-Nothing is captured or encoded while nobody is watching, and nobody receives video without asking for it.
+Nothing is captured or encoded while nobody is watching, and nobody receives video without asking for it. Whoever shares tells everyone in the conversation who's watching, at most once a second.
 
 **Only what can be seen.** If nobody has looked at new frames for three seconds ([`viewer.rs`](../crates/lanlah-video/src/viewer.rs)), only the sound still arrives. The window may be closed, on another page, or completely covered by another one, and every system reports that in its own way ([`sight.rs`](../crates/lanlah-desktop/src/sight.rs)). From then on, the windows are checked four times a second to see whether anyone is back.
 

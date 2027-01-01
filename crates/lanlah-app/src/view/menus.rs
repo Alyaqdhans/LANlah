@@ -14,7 +14,7 @@ use lanlah_plugins::types::Spot;
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, plugins, proposal, rights, show, slow, standing,
+    inside, keeping, nothing, origin, plugins, proposal, rights, show, slow, standing, watchers,
 };
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog};
@@ -48,9 +48,10 @@ const CELL: f32 = 42.0;
 
 type Items<'a> = Vec<Element<'a, Message>>;
 
-pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a, Message> {
+/// What stands in a menu.
+fn items<'a>(app: &'a App, menu: &'a Menu) -> Items<'a> {
     let ui = &app.ui;
-    let items = match menu {
+    match menu {
         Menu::Message(id) => message(app, *id),
         Menu::Person(peer) => person(app, *peer),
         Menu::Conversation(id) => conversation(app, *id),
@@ -101,12 +102,17 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         Menu::Connections => vec![connections::all(app)],
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
         Menu::Show(peer) => vec![show::details(app, *peer)],
+        Menu::Watchers(owner) => vec![watchers::view(app, *owner)],
         Menu::Role(group, peer) => rights::roles(app, *group, *peer),
         Menu::Wish(group) => rights::wishes(app, *group),
         Menu::Hands(group) => vec![rights::hands(app, *group)],
         Menu::Extent(plugin, need) => plugins::extents(app, plugin, *need),
         Menu::Panel(plugin, name) => vec![plugins::panel(app, plugin, name)],
-    };
+    }
+}
+
+pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a, Message> {
+    let ui = &app.ui;
     let width = match menu {
         Menu::Emoji(_)
         | Menu::Table
@@ -119,13 +125,14 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         | Menu::Connections
         | Menu::Connection(_)
         | Menu::Show(_)
+        | Menu::Watchers(_)
         | Menu::Hands(_) => None,
         Menu::Wish(_) => Some(WISH),
         Menu::Panel(..) => Some(plugins::PANEL.min(app.width() - 40.0)),
         _ => Some(WIDTH),
     };
     let padding = iced::Padding::ZERO.top(8.0).bottom(14.0);
-    let content = Column::with_children(items);
+    let content = Column::with_children(items(app, menu));
     let content: Element<'a, Message> = if let Some(width) = width {
         // There may be more to do than a small window has room for.
         let page = container(content.width(Fill)).padding(padding);

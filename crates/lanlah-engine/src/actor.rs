@@ -1126,12 +1126,16 @@ impl Actor {
     /// What others have to know about the show of the user, if there is one.
     fn poster(&self) -> impl Iterator<Item = Control> + use<> {
         let style = self.settings.show.style;
-        self.theatre.own().into_iter().flat_map(move |own| {
-            let show = own.id;
-            // Without this message, it is up to them.
-            let wish = (style != Style::default()).then_some(Control::Style { show, style });
-            [Control::Show(Some(own))].into_iter().chain(wish)
-        })
+        self.theatre
+            .own()
+            .into_iter()
+            .flat_map(move |own| {
+                let show = own.id;
+                // Without this message, it is up to them.
+                let wish = (style != Style::default()).then_some(Control::Style { show, style });
+                [Control::Show(Some(own))].into_iter().chain(wish)
+            })
+            .chain(self.theatre.list())
     }
 
     fn end_show(&mut self) -> Result<(), StoreError> {
@@ -1394,6 +1398,7 @@ impl Actor {
                 pieces,
             } => self.theatre.miss(peer, show, picture, pieces),
             Control::Style { show, style } => self.theatre.wish(peer, show, style),
+            Control::Watchers { show, peers } => self.theatre.note_watchers(peer, show, peers),
             Control::Catalogue(said) => self.hear_catalogue(link, said),
             Control::Known(known) => self.hear_known(link, known)?,
             Control::Names(plates) => self.hear_names(link, plates)?,
@@ -1526,6 +1531,9 @@ impl Actor {
             let companions = self.companions();
             let is_talked = |but| self.voices.is_talked(but, SILENCE);
             self.theatre.rehearse(&companions, is_talked);
+            if let Some((conversation, news)) = self.theatre.news() {
+                self.tell_members(conversation, &news)?;
+            }
             self.plan_rehearsal();
         }
         if self.tidy <= now {
