@@ -132,6 +132,8 @@ int32_t film_open(const FilmSource *source, const FilmWish *wish, Film **out)
     film->painted = av_frame_alloc();
     film->heard = av_frame_alloc();
     film->mixed = av_frame_alloc();
+    film->about = av_frame_alloc();
+    film->room[0] = film->room[1] = INT_MAX;
     film->file = avformat_alloc_context();
     film->seen = av_fifo_alloc2(64, sizeof(AVPacket *), AV_FIFO_FLAG_AUTO_GROW);
     int piece = av_clip(wish->piece, 4096, 1 << 24);
@@ -181,6 +183,12 @@ static void forget_seen(Film *film)
         av_packet_free(&packet);
 }
 
+void film_room(Film *film, int32_t width, int32_t height)
+{
+    film->room[0] = FFMAX(width, 2);
+    film->room[1] = FFMAX(height, 2);
+}
+
 void film_close(Film *film)
 {
     if (!film)
@@ -189,6 +197,7 @@ void film_close(Film *film)
     av_fifo_freep2(&film->seen);
     for (int kind = 0; kind < 4; kind++)
         avcodec_free_context(&film->decoder[kind]);
+    card_close(&film->card);
     av_buffer_unref(&film->device);
     avformat_close_input(&film->file);
     if (film->io)
@@ -199,6 +208,7 @@ void film_close(Film *film)
     av_frame_free(&film->painted);
     av_frame_free(&film->heard);
     av_frame_free(&film->mixed);
+    av_frame_free(&film->about);
     sws_free_context(&film->painter);
     swr_free(&film->mixer);
     av_channel_layout_uninit(&film->layout);
@@ -317,11 +327,12 @@ int32_t film_keys(Film *film, FilmKey *keys, int32_t room)
 
 static enum AVPixelFormat pick_format(AVCodecContext *decoder, const enum AVPixelFormat *offers)
 {
-    const Film *film = decoder->opaque;
+    Film *film = decoder->opaque;
     for (const enum AVPixelFormat *offer = offers; *offer != AV_PIX_FMT_NONE; offer++)
         if (*offer == film->helped)
             return *offer;
     /* The card does not know this kind after all, so the processor does it. */
+    film->is_refused = film->helped != AV_PIX_FMT_NONE;
     for (const enum AVPixelFormat *offer = offers; *offer != AV_PIX_FMT_NONE; offer++)
         if (!(av_pix_fmt_desc_get(*offer)->flags & AV_PIX_FMT_FLAG_HWACCEL))
             return *offer;
@@ -381,6 +392,9 @@ static int start_decoder(Film *film, int kind, int track, int has_help)
     if (kind == FILM_PICTURES) {
         film->helped = AV_PIX_FMT_NONE;
         film->helper[0] = '\0';
+        film->is_proven = film->is_refused = 0;
+        film->ahead = 0;
+        card_close(&film->card);
         decoder->get_format = pick_format;
         if (has_help)
             find_help(film, decoder, codec);
@@ -388,6 +402,7 @@ static int start_decoder(Film *film, int kind, int track, int has_help)
             /* The card has its own, and every one of ours would only wait for it. */
             decoder->thread_count = 1;
             decoder->extra_hw_frames = 4;
+            film->card = card_open(film->device);
         } else if (codec->id == AV_CODEC_ID_AV1) {
             return AVERROR_DECODER_NOT_FOUND;
         }
@@ -429,6 +444,18 @@ const char *film_helper(Film *film)
     return film->helper;
 }
 
+int32_t film_is_refused(const Film *film)
+{
+    return film->is_refused;
+}
+
+int film_belongs(const Film *film, int track)
+{
+    if (track == film->track[FILM_PICTURES] || track == film->track[FILM_SOUND])
+        return 1;
+    return film->takes_all_sound && kind_of(film->file->streams[track]) == FILM_SOUND;
+}
+
 /* The next packet of a track that was chosen, as it comes out of the file. */
 static int read_chosen(Film *film, AVPacket *packet)
 {
@@ -436,8 +463,7 @@ static int read_chosen(Film *film, AVPacket *packet)
         int error = av_read_frame(film->file, packet);
         if (error < 0)
             return film->is_stopped ? AVERROR_EXIT : error;
-        int track = packet->stream_index;
-        if (track == film->track[FILM_PICTURES] || track == film->track[FILM_SOUND])
+        if (film_belongs(film, packet->stream_index))
             return 0;
         av_packet_unref(packet);
     }
@@ -586,6 +612,34 @@ static int jump(Film *film, int track, int64_t time, int is_beginning)
     return error;
 }
 
+/* Lets the graphics card decode the first picture from here on, to see whether it can. */
+static void prove_help(Film *film)
+{
+    AVCodecContext *decoder = film->decoder[FILM_PICTURES];
+    if (!decoder || film->helped == AV_PIX_FMT_NONE || film->is_proven)
+        return;
+    AVPacket *packet = NULL;
+    for (size_t i = 0; i < av_fifo_can_read(film->seen); i++) {
+        if (av_fifo_peek(film->seen, &packet, 1, i) < 0)
+            return;
+        if (packet->stream_index == film->track[FILM_PICTURES])
+            break;
+        packet = NULL;
+    }
+    AVPacket *copy = packet ? av_packet_clone(packet) : NULL;
+    if (!copy)
+        return;
+    int error = avcodec_send_packet(decoder, copy);
+    av_packet_free(&copy);
+    avcodec_flush_buffers(decoder);
+    film->is_proven = 1;
+    /* What is damaged would be so for everybody, and the next picture may be fine. */
+    if (error < 0 && error != AVERROR(EAGAIN) && error != AVERROR_INVALIDDATA)
+        film->is_refused = 1;
+    if (film->is_refused)
+        film->wish.has_help = 0;
+}
+
 int32_t film_go(Film *film, int64_t time, int32_t is_key)
 {
     /* Files without an index only know roughly where something is. If there is nothing to begin with
@@ -627,9 +681,14 @@ int32_t film_go(Film *film, int64_t time, int32_t is_key)
             avcodec_flush_buffers(film->decoder[kind]);
     if (film->mixer)
         swr_free(&film->mixer);
+    film->ahead = 0;
+    if (film->card)
+        card_forget(film->card);
     film->sound_time = FILM_UNKNOWN;
     if (film->is_stopped)
         return FILM_STOPPED;
+    if (error >= 0)
+        prove_help(film);
     return error < 0 ? film_problem(error) : 0;
 }
 
@@ -681,14 +740,48 @@ void film_hurry(Film *film, int32_t is_hurried)
 
 /* --- Pictures ------------------------------------------------------------------------------- */
 
+static void describe(const Film *film, const AVFrame *frame, FilmPicture *picture)
+{
+    AVRational base = film->file->streams[film->track[FILM_PICTURES]]->time_base;
+    picture->time = film_time(film, frame->best_effort_timestamp, base);
+    picture->duration = av_rescale_q(FFMAX(frame->duration, 0), base, MICROSECONDS);
+    picture->width = frame->width;
+    picture->height = frame->height;
+}
+
+/* Hands over the picture that the graphics card has begun with first. */
+static int32_t give_picture(Film *film, FilmPicture *picture)
+{
+    int error = card_give(film->card, film->picture, film->about);
+    if (error < 0)
+        return film_problem(error);
+    /* Nobody waits for the first one longer than necessary, and after that there are some ahead. */
+    film->ahead = FFMIN(film->ahead + 1, 3);
+    describe(film, film->about, picture);
+    return 0;
+}
+
 int32_t film_picture(Film *film, FilmPicture *picture)
 {
     AVCodecContext *decoder = film->decoder[FILM_PICTURES];
     if (!decoder)
         return FILM_UNSUPPORTED;
-    int error = avcodec_receive_frame(decoder, film->raw);
-    if (error < 0)
-        return film_problem(error);
+    int error;
+    for (;;) {
+        if (film->card && card_waiting(film->card) > film->ahead)
+            return give_picture(film, picture);
+        error = avcodec_receive_frame(decoder, film->raw);
+        if (error == AVERROR_EOF && film->card && card_waiting(film->card))
+            return give_picture(film, picture);
+        if (error < 0)
+            return film_problem(error);
+        if (!film->raw->hw_frames_ctx || !film->card ||
+            card_take(film->card, film->raw, film->room[0], film->room[1]) < 0)
+            break;
+        av_frame_unref(film->raw);
+    }
+    /* If the card cannot do that once, it cannot do it at all. */
+    card_close(&film->card);
     av_frame_unref(film->picture);
     if (film->raw->hw_frames_ctx) {
         error = av_hwframe_transfer_data(film->picture, film->raw, 0);
@@ -706,11 +799,7 @@ int32_t film_picture(Film *film, FilmPicture *picture)
         if (error < 0)
             return film_problem(error);
     }
-    AVRational base = film->file->streams[film->track[FILM_PICTURES]]->time_base;
-    picture->time = film_time(film, frame->best_effort_timestamp, base);
-    picture->duration = av_rescale_q(FFMAX(frame->duration, 0), base, MICROSECONDS);
-    picture->width = frame->width;
-    picture->height = frame->height;
+    describe(film, frame, picture);
     return 0;
 }
 

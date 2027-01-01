@@ -81,9 +81,8 @@ static int fits(const Film *film, const AVOutputFormat *kind, int is_mkv)
 {
     /* Matroska has a way to hold what nobody has thought of when it was made. */
     int strict = is_mkv ? FF_COMPLIANCE_UNOFFICIAL : FF_COMPLIANCE_NORMAL;
-    for (int i = FILM_PICTURES; i <= FILM_SOUND; i++) {
-        int track = film->track[i];
-        if (track < 0)
+    for (int track = 0; track < (int)film->file->nb_streams; track++) {
+        if (!film_belongs(film, track))
             continue;
         enum AVCodecID codec = film->file->streams[track]->codecpar->codec_id;
         if (avformat_query_codec(kind, codec, strict) != 1)
@@ -106,20 +105,17 @@ static void order_packet(const AVStream *from, AVPacket *packet, int64_t *last)
     *last = packet->dts;
 }
 
-static int copy_packets(Film *film, AVFormatContext *part, const int *places, int64_t from,
-                        int64_t to)
+/* `places` says where every track of the film goes, or -1. */
+static int copy_packets(Film *film, AVFormatContext *part, int *places, int64_t from, int64_t to)
 {
     AVPacket *packet = av_packet_alloc();
     if (!packet)
         return AVERROR(ENOMEM);
-    /* Whether a track has come to its end, by kind. */
-    int is_over[4] = {1, 1, 1, 1};
-    for (int kind = FILM_PICTURES; kind <= FILM_SOUND; kind++)
-        is_over[kind] = film->track[kind] < 0;
+    unsigned left = part->nb_streams;
     int error = 0;
     int has_begun = film->track[FILM_PICTURES] < 0;
     int64_t last = AV_NOPTS_VALUE;
-    while (!(is_over[FILM_PICTURES] && is_over[FILM_SOUND])) {
+    while (left > 0) {
         error = film_next(film, packet);
         if (error < 0) {
             if (error == AVERROR_EOF)
@@ -128,7 +124,8 @@ static int copy_packets(Film *film, AVFormatContext *part, const int *places, in
         }
         int track = packet->stream_index;
         int kind = track == film->track[FILM_PICTURES] ? FILM_PICTURES : FILM_SOUND;
-        if (is_over[kind]) {
+        /* This one has come to its end. */
+        if (places[track] < 0) {
             av_packet_unref(packet);
             continue;
         }
@@ -144,20 +141,20 @@ static int copy_packets(Film *film, AVFormatContext *part, const int *places, in
             is_wanted = is_wanted && has_begun && time >= from;
             /* Whatever comes after this one may build on it, and nobody should get what is not
              * shown to them. So the part may end two or three pictures early. */
-            if (time != FILM_UNKNOWN && time >= to)
-                is_over[kind] = 1;
         } else {
             /* A piece that is heard across the cut belongs to the part. */
             int64_t length = av_rescale_q(FFMAX(packet->duration, 0), base, MICROSECONDS);
             is_wanted = is_wanted && time + length > from;
-            if (time != FILM_UNKNOWN && time >= to)
-                is_over[kind] = 1;
         }
         if (!is_wanted) {
+            if (time != FILM_UNKNOWN && time >= to) {
+                places[track] = -1;
+                left--;
+            }
             av_packet_unref(packet);
             continue;
         }
-        AVStream *target = part->streams[places[kind]];
+        AVStream *target = part->streams[places[track]];
         /* Some files only count whole pieces of sound, and that is too rough for a difference. */
         av_packet_rescale_ts(packet, base, target->time_base);
         int64_t shift = av_rescale_q(from + film->begin, MICROSECONDS, target->time_base);
@@ -199,10 +196,10 @@ static int64_t room_for_index(const Film *film, int64_t from, int64_t to, int is
         return (int64_t)(seconds * 64) + 8192;
     double samples = 0;
     int64_t setup = 0;
-    for (int kind = FILM_PICTURES; kind <= FILM_SOUND; kind++) {
-        if (film->track[kind] < 0)
+    for (int track = 0; track < (int)film->file->nb_streams; track++) {
+        if (!film_belongs(film, track))
             continue;
-        AVStream *stream = film->file->streams[film->track[kind]];
+        AVStream *stream = film->file->streams[track];
         setup += stream->codecpar->extradata_size;
         int64_t pieces = pieces_between(film, stream, from, to);
         if (pieces >= 0) {
@@ -210,7 +207,7 @@ static int64_t room_for_index(const Film *film, int64_t from, int64_t to, int is
             continue;
         }
         double rate = av_q2d(stream->avg_frame_rate);
-        if (kind == FILM_SOUND)
+        if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
             rate = stream->codecpar->sample_rate / (double)FFMAX(stream->codecpar->frame_size, 480);
         samples += seconds * FFMAX(isfinite(rate) ? rate : 0, 120) + 240;
     }
@@ -224,6 +221,11 @@ int32_t film_cut(Film *film, const FilmTarget *target, int64_t from, int64_t to,
     AVIOContext *io = NULL;
     AVDictionary *wishes = NULL;
     const AVOutputFormat *kind = av_guess_format(is_mkv ? "matroska" : "mp4", NULL, NULL);
+    /* Whoever sends a film in two languages does not want to lose one of them. */
+    film->takes_all_sound = 1;
+    for (int track = 0; track < (int)film->file->nb_streams; track++)
+        if (film_belongs(film, track))
+            film->file->streams[track]->discard = AVDISCARD_DEFAULT;
     if (!kind || !fits(film, kind, is_mkv))
         return FILM_UNSUPPORTED;
     int error = film_go(film, from, 1);
@@ -238,12 +240,16 @@ int32_t film_cut(Film *film, const FilmTarget *target, int64_t from, int64_t to,
     if (error < 0)
         return film_problem(error);
 
-    int places[4] = {-1, -1, -1, -1};
-    for (int i = FILM_PICTURES; i <= FILM_SOUND; i++) {
-        if (film->track[i] < 0)
+    error = AVERROR(ENOMEM);
+    int *places = av_malloc_array(film->file->nb_streams, sizeof *places);
+    if (!places)
+        goto end;
+    for (int track = 0; track < (int)film->file->nb_streams; track++) {
+        places[track] = -1;
+        if (!film_belongs(film, track))
             continue;
-        places[i] = (int)part->nb_streams;
-        error = add_track(part, film->file->streams[film->track[i]]);
+        places[track] = (int)part->nb_streams;
+        error = add_track(part, film->file->streams[track]);
         if (error < 0)
             goto end;
     }
@@ -275,6 +281,7 @@ int32_t film_cut(Film *film, const FilmTarget *target, int64_t from, int64_t to,
     avio_flush(io);
 
 end:
+    av_free(places);
     av_dict_free(&wishes);
     if (io)
         av_freep(&io->buffer);

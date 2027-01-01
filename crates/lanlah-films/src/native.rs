@@ -136,6 +136,8 @@ unsafe extern "C" {
     fn film_track(film: *mut RawFilm, track: i32, info: *mut RawTrack) -> i32;
     fn film_choose(film: *mut RawFilm, kind: i32, track: i32) -> i32;
     fn film_helper(film: *mut RawFilm) -> *const c_char;
+    fn film_is_refused(film: *const RawFilm) -> i32;
+    fn film_room(film: *mut RawFilm, width: i32, height: i32);
     fn film_go(film: *mut RawFilm, time: i64, is_key: i32) -> i32;
     fn film_read(film: *mut RawFilm, packet: *mut *mut RawPacket, info: *mut RawPacketInfo) -> i32;
     fn film_forget(packet: *mut RawPacket);
@@ -435,6 +437,13 @@ impl Reel {
         (!name.is_empty()).then(|| name.to_string_lossy().into_owned())
     }
 
+    /// Whether a graphics card does not know this kind of pictures after all. That only turns out
+    /// after the film has gone somewhere. Then, the track has to be chosen once more.
+    pub(crate) fn is_refused(&self) -> bool {
+        // SAFETY: A plain call.
+        unsafe { film_is_refused(self.film.as_ptr()) != 0 }
+    }
+
     /// Goes to the last place at or before this time where pictures can begin. If this `is_key`, it
     /// is the last one of those that the film [names](Self::keys), even if it is seen a little later
     /// than it says.
@@ -478,6 +487,13 @@ impl Reel {
     pub(crate) fn hurry(&mut self, is_hurried: bool) {
         // SAFETY: A plain call.
         unsafe { film_hurry(self.film.as_ptr(), is_hurried.into()) }
+    }
+
+    /// Says in which size pictures are going to be [painted](Self::paint) at most.
+    pub(crate) fn room(&mut self, (width, height): (u32, u32)) {
+        let side = |side: u32| side.min(1 << 20) as i32;
+        // SAFETY: A plain call.
+        unsafe { film_room(self.film.as_ptr(), side(width), side(height)) }
     }
 
     /// The next picture, which stays until the next call.

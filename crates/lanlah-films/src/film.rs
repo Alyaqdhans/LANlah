@@ -192,12 +192,13 @@ struct Desk {
     /// The number of the last question of the projector.
     asked: AtomicU32,
     is_quitting: AtomicBool,
+    /// Ends the process of the projector.
+    watchman: Mutex<Option<Watchman>>,
 }
 
 /// A film that somebody watches, until it is dropped.
 pub struct Film {
     desk: Arc<Desk>,
-    watchman: Option<Watchman>,
     threads: Vec<JoinHandle<()>>,
 }
 
@@ -263,17 +264,20 @@ impl Film {
             report: Box::new(report),
             asked: AtomicU32::new(0),
             is_quitting: AtomicBool::new(false),
+            watchman: Mutex::new(Some(watchman)),
         });
         desk.order(&Order::Open { size, wish }, &[]);
         let (questions, asked) = mpsc::channel();
         let mut film = Self {
             desk: Arc::clone(&desk),
-            watchman: Some(watchman),
             threads: Vec::with_capacity(3),
         };
         let (listening, fetching) = (Arc::clone(&desk), Arc::clone(&desk));
+        let booth = booth.clone();
         // If one of them cannot be started, those before it end together with the film.
-        film.start("film news", move || listening.listen(news, &questions))?;
+        film.start("film news", move || {
+            listening.listen(news, &questions, &booth, wish);
+        })?;
         film.start("film bytes", move || fetching.fetch(&asked))?;
         film.start("film", move || desk.show())?;
         Ok(film)
@@ -385,7 +389,7 @@ impl Drop for Film {
         }
         // Nobody says anything any more, so the projector ends, and whoever listens to it as well.
         *lock(&self.desk.orders) = Box::new(io::sink());
-        drop(self.watchman.take());
+        drop(lock(&self.desk.watchman).take());
         for thread in self.threads.drain(..) {
             drop(thread.join());
         }
@@ -454,19 +458,63 @@ impl Desk {
     // --- Listening ----------------------------------------------------------------------------
 
     /// Hears everything that the projector says.
-    fn listen(&self, news: Box<dyn Read + Send>, questions: &Sender<(u32, u64, u32)>) {
+    fn listen(
+        &self,
+        mut news: Box<dyn Read + Send>,
+        questions: &Sender<(u32, u64, u32)>,
+        booth: &Booth,
+        mut wish: Wish,
+    ) {
         Turn::Early.take();
-        let mut news = io::BufReader::with_capacity(1 << 20, news);
-        while let Ok(Some((heard, load))) = script::receive(&mut news) {
-            self.hear(heard, load, questions);
-        }
-        if self.is_quitting.load(Ordering::Relaxed) {
-            return;
+        loop {
+            let mut heard = io::BufReader::with_capacity(1 << 20, news);
+            while let Ok(Some((said, load))) = script::receive(&mut heard) {
+                self.hear(said, load, questions);
+            }
+            if self.is_quitting.load(Ordering::Relaxed) {
+                return;
+            }
+            // The drivers of graphics cards are not always as good as they should be.
+            if !std::mem::take(&mut wish.has_help) {
+                break;
+            }
+            match self.begin_anew(booth, wish) {
+                Some(next) => news = next,
+                None => break,
+            }
+            tracing::warn!("a film has broken its projector, and goes on without a graphics card");
         }
         self.change(|shared| {
             shared.state.trouble.get_or_insert(Trouble::Crashed);
             shared.state.is_playing = false;
         });
+    }
+
+    /// Lets another projector go on where the film is.
+    fn begin_anew(&self, booth: &Booth, wish: Wish) -> Option<Box<dyn Read + Send>> {
+        let Projection {
+            orders,
+            news,
+            watchman,
+        } = booth.start(false).ok()?;
+        let mut shared = lock(&self.shared);
+        if shared.is_quitting {
+            return None;
+        }
+        // All of this happens before anybody can close the film, or after that.
+        *lock(&self.orders) = orders;
+        *lock(&self.watchman) = Some(watchman);
+        shared.state.time = shared.time(Instant::now());
+        shared.state.contents = None;
+        shared.state.is_waiting = true;
+        shared.clock = Clock::at(shared.state.time);
+        shared.shots.clear();
+        (shared.granted, shared.received) = (0, 0);
+        shared.sound = Sound::default();
+        drop(shared);
+        let size = self.source.size();
+        self.order(&Order::Open { size, wish }, &[]);
+        Some(news)
     }
 
     fn hear(&self, news: News, load: Vec<u8>, questions: &Sender<(u32, u64, u32)>) {
@@ -487,6 +535,7 @@ impl Desk {
                 maker,
                 ..
             } => self.opened(contents, sound, unknown, maker),
+            News::Maker(maker) => lock(&self.shared).state.maker = maker,
             News::Keys(keys) => lock(&self.shared).keys = Arc::new(keys),
             News::Picture {
                 is_glance,

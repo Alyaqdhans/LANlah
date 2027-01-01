@@ -73,6 +73,8 @@ FILMS = {
         + ["-movflags", "frag_keyframe+empty_moov+default_base_moof"],
     "h264-aac-late.ts": X264 + modern() + heard("aac", 44_100) + ["-output_ts_offset", "36000"],
     "h264-wide-pixels.mkv": X264 + modern() + ["-aspect", "16:9"] + heard("libvorbis"),
+    "h264-two-languages.mkv": X264 + modern() + heard("aac") + ["-map", "1:a",
+        "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=ara"],
     "h264-full-range.mov": X264 + ["-vf", "scale=out_range=pc,format=yuvj420p"]
         + ["-c:a", "pcm_mulaw", "-ar", "8000", "-ac", "1"],
     "h264-all-colours-mute.mkv": X264 + modern("yuv444p") + ["-an"],

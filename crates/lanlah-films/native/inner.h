@@ -8,6 +8,7 @@
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 
+#include "card.h"
 #include "film.h"
 
 struct Film {
@@ -26,10 +27,17 @@ struct Film {
 
     /* By kind: the chosen track, or -1, and who decodes it. */
     int track[4];
+    int takes_all_sound; /* whether every track with sound counts, and not only that one */
     AVCodecContext *decoder[4];
     AVBufferRef *device;
     enum AVPixelFormat helped; /* what the graphics card hands out */
     char helper[24];
+    int is_proven;  /* whether it has decoded something already */
+    int is_refused; /* whether it does not know this kind of pictures after all */
+    Card *card;      /* brings its pictures into memory, if it can do that quickly */
+    int ahead;       /* pictures that it may be working on while nobody has seen them */
+    int room[2];     /* no picture is seen in a larger size than this */
+    AVFrame *about;  /* what is known about the picture that it has brought */
     AVFrame *raw;     /* as the decoder has made it */
     AVFrame *picture; /* the same in memory */
     AVFrame *painted;
@@ -47,6 +55,8 @@ struct FilmPacket {
 };
 
 int film_problem(int error);
+/* Whether packets of this track are wanted. */
+int film_belongs(const Film *film, int track);
 int64_t film_time(const Film *film, int64_t time, AVRational base);
 /* The next packet of a track that was chosen. */
 int film_next(Film *film, AVPacket *packet);

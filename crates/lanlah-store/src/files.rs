@@ -23,7 +23,7 @@ pub enum Whereabouts {
     /// The user wanted to have it in one of their folders, where it belongs to them.
     Saved,
     /// The user has only watched it. LANlah keeps what has come of it for a while, so nothing has to
-    /// come twice. Versions before 1.0.4 take it for an original, which they never touch.
+    /// come twice. Versions before 1.1.0 take it for an original, which they never touch.
     Watched,
 }
 

@@ -121,6 +121,12 @@ int32_t film_track(Film *film, int32_t track, FilmTrack *info);
 int32_t film_choose(Film *film, int32_t kind, int32_t track);
 /* Whether a graphics card decodes the pictures, and what it is called in FFmpeg. */
 const char *film_helper(Film *film);
+/* Whether a graphics card does not know this kind of pictures after all, which only turns out with the
+ * first one of them. Then, the track has to be chosen once more, and no card is asked again. */
+int32_t film_is_refused(const Film *film);
+
+/* No picture is going to be painted in a larger size than this, until something else is said. */
+void film_room(Film *film, int32_t width, int32_t height);
 
 /* Goes to the last place at or before this time where pictures can begin. Some files say that this is
  * a little earlier than it is, and if this `is_key`, they are believed. That also takes back that

@@ -66,7 +66,7 @@ fn main() {
     }
 
     let mut build = compiler(&source, &config);
-    build.file("native/film.c").file("native/cut.c");
+    build.files(["native/film.c", "native/cut.c", "native/card.c"]);
     build.compile("lanlah_film");
     // Whatever uses something comes before it.
     for library in LIBRARIES.iter().rev() {

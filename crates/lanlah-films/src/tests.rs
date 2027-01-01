@@ -60,7 +60,7 @@ fn samples() -> Vec<String> {
     let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
     let mut films: Vec<String> = names.filter(|name| name != "make.py").collect();
     films.sort();
-    assert_eq!(films.len(), 20);
+    assert_eq!(films.len(), 21);
     films
 }
 
@@ -462,6 +462,11 @@ fn a_part_of_a_film_is_a_film() {
         errand.until = Some(Instant::now() + PATIENCE);
         let contents = errand.open().unwrap();
         let all = play(&mut errand, &contents, 1, 0);
+        let languages = |contents: &Contents| -> Vec<String> {
+            let tracks = contents.of(Kind::Sound);
+            tracks.map(|track| track.language.clone()).collect()
+        };
+        let languages_before = languages(&contents);
 
         let mut file = Vec::new();
         let sink = |offset: u64, bytes: &[u8]| {
@@ -492,6 +497,13 @@ fn a_part_of_a_film_is_a_film() {
         let mut errand = Errand::begin(&source, &Booth::Here, wish()).unwrap();
         errand.until = Some(Instant::now() + PATIENCE);
         let contents = errand.open().unwrap();
+        // Nobody should lose a language.
+        let known = languages(&contents);
+        assert_eq!(known.len(), languages_before.len(), "{name}");
+        if name.contains("languages") {
+            assert_eq!(known, ["eng", "ara"]);
+            assert_eq!(known, languages_before);
+        }
         let part = play(&mut errand, &contents, 1, 0);
         let numbers = part.numbers();
         let (first, last) = (numbers[0], numbers[numbers.len() - 1]);
@@ -527,4 +539,131 @@ fn a_part_of_a_film_is_a_film() {
             );
         }
     }
+}
+
+/// What has come of a film, as fast as possible.
+struct Race {
+    /// Every picture as a number.
+    pictures: Vec<u64>,
+    /// Some of them as they are.
+    some: Vec<Vec<u8>>,
+    maker: String,
+    /// How long it took until the first one, and altogether.
+    first: Duration,
+    all: Duration,
+}
+
+fn race(source: &Arc<dyn Source>, wish: Wish) -> Option<Race> {
+    let start = Instant::now();
+    let mut errand = Errand::begin(source, &Booth::Here, wish).unwrap();
+    errand.until = Some(start + Duration::from_secs(60));
+    let mut maker = loop {
+        match errand.next().unwrap().unwrap().0 {
+            News::Opened { maker, unknown, .. } if unknown.is_none() => break maker,
+            News::Opened { .. } | News::Failed(_) => return None,
+            _ => {}
+        }
+    };
+    let (kind, track) = (Kind::Sound, None);
+    errand.order(&Order::Choose { kind, track }, &[]).unwrap();
+    let (turn, time, way) = (1, 0, Way::Exact);
+    errand.order(&Order::Go { turn, time, way }, &[]).unwrap();
+    if let Some(side) = std::env::var_os("LANLAH_FIT") {
+        let side = side.to_str().unwrap().parse().unwrap();
+        let (width, height) = (side, side);
+        errand.order(&Order::Fit { width, height }, &[]).unwrap();
+    }
+    let room = |pictures| Order::Room {
+        pictures,
+        samples: 0,
+    };
+    errand.order(&room(10), &[]).unwrap();
+    let (mut pictures, mut some, mut first) = (Vec::new(), Vec::new(), None);
+    loop {
+        let (news, load) = errand.next().unwrap().unwrap();
+        match news {
+            News::Picture { .. } => {
+                first.get_or_insert_with(|| start.elapsed());
+                let (words, _) = load.as_chunks::<8>();
+                let words = words.iter().map(|word| u64::from_le_bytes(*word));
+                pictures.push(words.fold(0_u64, |sum, word| {
+                    (sum.rotate_left(5) ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                }));
+                if pictures.len() % 20 == 0 {
+                    some.push(load);
+                }
+                errand.order(&room(1), &[]).unwrap();
+            }
+            News::Maker(other) => maker = other,
+            News::Over { turn: 1, .. } => break,
+            _ => {}
+        }
+    }
+    Some(Race {
+        pictures,
+        some,
+        maker,
+        first: first?,
+        all: start.elapsed(),
+    })
+}
+
+/// How far two pictures are from each other: on average, and at the worst place.
+fn difference(one: &[u8], other: &[u8]) -> (f64, u8) {
+    let all = one.iter().zip(other).map(|(a, b)| a.abs_diff(*b));
+    let (sum, most) = all.fold((0, 0), |(sum, most), by| {
+        (sum + u64::from(by), by.max(most))
+    });
+    (sum as f64 / one.len() as f64, most)
+}
+
+/// Every graphics card has to show exactly what the processor does, and says how fast it is. The
+/// films are in the folder `LANLAH_FILMS`.
+#[test]
+#[ignore = "only for computers with graphics cards"]
+fn graphics_cards_show_the_same() {
+    let _guard = alone();
+    let folder = std::env::var_os("LANLAH_FILMS").unwrap();
+    let paths = fs::read_dir(folder).unwrap();
+    let mut paths: Vec<PathBuf> = paths.map(|entry| entry.unwrap().path()).collect();
+    paths.sort();
+    let mut wrong = Vec::new();
+    for path in paths {
+        let (source, name) = (open(&path), path.file_name().unwrap().to_string_lossy());
+        let (mut wanted, mut usual) = (None, Vec::<Vec<u8>>::new());
+        for adapter in [None, Some(0), Some(1)] {
+            let wish = Wish {
+                has_help: adapter.is_some(),
+                adapter,
+                piece: 1 << 20,
+                ..Wish::default()
+            };
+            let Some(own) = race(&source, wish) else {
+                println!("{name}: nobody can show this");
+                break;
+            };
+            let rate = own.pictures.len() as f64 / own.all.as_secs_f64();
+            let (maker, first) = (&own.maker, own.first);
+            println!("{name}, {adapter:?}, {maker}: {rate:.0} per second, {first:?} at first");
+            let wanted = wanted.get_or_insert_with(|| own.pictures.clone());
+            let is_same = own.pictures == *wanted;
+            // Some old formats leave open how exact a decoder has to be, and ten bits can become
+            // eight in more than one way.
+            let pairs = usual.iter().zip(&own.some);
+            let far = pairs.map(|(a, b)| difference(a, b));
+            let (far, most) = far.fold((0.0, 0), |all: (f64, u8), one| {
+                (all.0.max(one.0), all.1.max(one.1))
+            });
+            if !is_same {
+                println!("   up to {far:.2} away on average, {most} at the worst place");
+            }
+            if own.pictures.len() != wanted.len() || far > 1.0 {
+                wrong.push(format!("{name} on {adapter:?}"));
+            }
+            if adapter.is_none() {
+                usual = own.some;
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

@@ -232,11 +232,11 @@ The note that a file is only sent once is between the body of a message and its 
 
 ### Videos
 
-Since version 1.0.4, a message also says what a video is like: how long it is in milliseconds, its width and height, a ThumbHash, and the hash and size of its trailer. That stands behind the card of the message, after 37 bytes that older versions can't read as a card, so they skip all of it and show a file.
+Since version 1.1.0, a message also says what a video is like: how long it is in milliseconds, its width and height, a ThumbHash, and the hash and size of its trailer. That stands behind the card of the message, after 37 bytes that older versions can't read as a card, so they skip all of it and show a file.
 
 The **trailer** is a small file that the sender makes: 16 bytes (`LANlah trailer 1`), one large picture, and up to 400 small ones in rows, with the time of each of them. Both pictures are a single AV1 frame without a container. It's passed around like every other file, as the attachment whose position is that of the video plus 128.
 
-Watching needs nothing new. The player asks for the [parts](#files) it needs next, so videos from older versions can be watched too, just without a trailer. Everyone in the conversation can watch a large video, also people who weren't there when it was sent: a sender since version 1.0.4 answers them as well. A copy of their own is something they still have to ask for.
+Watching needs nothing new. The player asks for the [parts](#files) it needs next, so videos from older versions can be watched too, just without a trailer. Everyone in the conversation can watch a large video, also people who weren't there when it was sent: a sender since version 1.1.0 answers them as well. A copy of their own is something they still have to ask for.
 
 ## Operations
 

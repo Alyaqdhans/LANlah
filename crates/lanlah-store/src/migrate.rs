@@ -29,7 +29,7 @@ const NEW: [(&str, &str, &str); 9] = [
     ("content", "is_settled", "INTEGER NOT NULL DEFAULT 0"),
     // 1.0.0
     ("peer", "nameplate", "BLOB"),
-    // 1.0.4
+    // 1.1.0
     ("upkeep", TRAILERS, "INTEGER NOT NULL DEFAULT 1"),
 ];
 /// Whether the trailers of films are known.
@@ -131,7 +131,7 @@ pub(crate) fn forget_monologue(db: &mut Connection, me: PeerId) -> Result<()> {
     Ok(())
 }
 
-/// Versions before 1.0.4 took films for files, and did not know that something else comes with them.
+/// Versions before 1.1.0 took films for files, and did not know that something else comes with them.
 fn find_trailers(db: &Connection) -> Result<()> {
     let mut messages = db.prepare(
         "SELECT op.n, tail FROM op JOIN attachment ON attachment.message = op.n

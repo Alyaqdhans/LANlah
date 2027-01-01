@@ -15,7 +15,7 @@ use std::thread;
 use rav1d::{PixelLayout, PlanarImageComponent, Rav1dError, Settings};
 
 use crate::canvas::Canvas;
-use crate::contents::{Contents, Key, Kind};
+use crate::contents::{Contents, Key, Kind, Look};
 use crate::native::{Bytes, Decoded, Foreign, Packet, Pause, Reel, Wish};
 use crate::script::{self, News, Order};
 use crate::{Trouble, Way};
@@ -480,12 +480,7 @@ impl Projector {
         let (pictures, sound) = (usual(Kind::Pictures), usual(Kind::Sound));
         let unknown = projector.choose(Kind::Pictures, pictures);
         projector.choose(Kind::Sound, sound);
-        let maker = if projector.av1.is_some() {
-            "rav1d".to_owned()
-        } else {
-            let helper = projector.reel.helper();
-            helper.unwrap_or_else(|| "FFmpeg".to_owned())
-        };
+        let maker = projector.maker();
         let opened = News::Opened {
             contents: projector.contents.clone(),
             pictures: projector.pictures.track,
@@ -547,6 +542,10 @@ impl Projector {
             }
             Order::Fit { width, height } => {
                 self.fit = (width.clamp(2, MOST_SIDE), height.clamp(2, MOST_SIDE));
+                if let Some(look) = self.look() {
+                    let (size, _) = self.paper((look.width, look.height));
+                    self.reel.room(size);
+                }
             }
             Order::Visit { times } => {
                 self.is_held = true;
@@ -598,6 +597,15 @@ impl Projector {
         codec.filter(|_| !is_fine)
     }
 
+    /// Who decodes the pictures.
+    fn maker(&self) -> String {
+        if self.av1.is_some() {
+            return "rav1d".to_owned();
+        }
+        let helper = self.reel.helper();
+        helper.unwrap_or_else(|| "FFmpeg".to_owned())
+    }
+
     fn lane(&mut self, kind: Kind) -> &mut Lane {
         if kind == Kind::Pictures {
             &mut self.pictures
@@ -625,12 +633,19 @@ impl Projector {
             Ok(()) | Err(Pause::Again | Pause::Over) => false,
             Err(Pause::Stopped | Pause::Broken(_)) => true,
         };
+        if self.reel.is_refused() {
+            // Somebody else has to do it, and nothing was shown yet.
+            let track = self.pictures.track;
+            self.choose(Kind::Pictures, track);
+            self.pictures.clear(self.from);
+            let maker = self.maker();
+            self.post().say(&News::Maker(maker), &[]);
+        }
     }
 
     /// How long a picture is usually seen, in microseconds.
     fn picture_length(&self) -> i64 {
-        let look = self.contents.usual(Kind::Pictures).and_then(|t| t.look);
-        let rate = look.map_or(0.0, |look| look.rate);
+        let rate = self.look().map_or(0.0, |look| look.rate);
         if rate > 0.0 {
             (1e6 / rate) as i64
         } else {
@@ -799,22 +814,31 @@ impl Projector {
         self.post().say(&News::Over { turn, kind }, &[]);
     }
 
-    /// Paints a picture and hands it over.
-    fn show(&mut self, negative: &Negative, time: i64, duration: i64, turn: u32) {
-        let look = self.contents.usual(Kind::Pictures).and_then(|t| t.look);
-        let (width, height) = negative.size();
-        let (shown, quarters) = look.map_or(((width, height), 0), |mut look| {
+    /// What the pictures are like.
+    fn look(&self) -> Option<Look> {
+        self.contents.usual(Kind::Pictures)?.look
+    }
+
+    /// How large a picture of this size is painted, and by how many quarters it is turned after that.
+    fn paper(&self, (width, height): (u32, u32)) -> ((u32, u32), u8) {
+        let (shown, quarters) = self.look().map_or(((width, height), 0), |mut look| {
             // Some films change their size in the middle.
             (look.width, look.height) = (width, height);
             (look.shown(), look.turn)
         });
         let (width, height) = painted(shown, self.fit);
-        let (width, height) = if quarters % 2 == 1 {
-            (height, width)
+        if quarters % 2 == 1 {
+            ((height, width), quarters)
         } else {
-            (width, height)
-        };
-        let mut canvas = Canvas::new(width, height);
+            ((width, height), quarters)
+        }
+    }
+
+    /// Paints a picture and hands it over.
+    fn show(&mut self, negative: &Negative, time: i64, duration: i64, turn: u32) {
+        let (size, quarters) = self.paper(negative.size());
+        self.reel.room(size);
+        let mut canvas = Canvas::new(size.0, size.1);
         if paint(&mut self.reel, negative, &mut canvas).is_err() {
             return;
         }

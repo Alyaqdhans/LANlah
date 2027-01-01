@@ -186,7 +186,7 @@ pub struct Attachment {
     #[serde(skip)]
     pub is_once: bool,
     /// What is known about it if it is a film. It stands [behind the message](Extra) as well, so
-    /// versions before 1.0.4 show a file.
+    /// versions before 1.1.0 show a file.
     #[serde(skip)]
     pub film: Option<Playbill>,
 }
@@ -226,11 +226,11 @@ impl Playbill {
     }
 }
 
-/// What stands in front of the [`Playbill`]s of a message, behind its card. Versions before 1.0.4
+/// What stands in front of the [`Playbill`]s of a message, behind its card. Versions before 1.1.0
 /// look for a card there, and would throw away a message with one that makes no sense. So this
 /// cannot be read as one: first comes what they take for a key, and then a name that is longer than
 /// any message.
-const PLAYBILLS: &[u8; 37] = b"LANlah films since version 1.0.4\xff\xff\xff\xff\x0f";
+const PLAYBILLS: &[u8; 37] = b"LANlah films since version 1.1.0\xff\xff\xff\xff\x0f";
 
 /// What stands between a [`Body`] and its [`Links`]. Versions before 0.5.0 skip it, and so do
 /// later ones with whatever they do not know. It is left out if there is nothing in it.

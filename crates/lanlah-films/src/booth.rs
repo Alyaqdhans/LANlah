@@ -22,6 +22,29 @@ pub enum Booth {
     /// In this process. That is only good for tests, because a film could break everything then.
     #[default]
     Here,
+    /// The same, but the first one breaks after it has said so many bytes.
+    #[cfg(test)]
+    Fragile(std::sync::Arc<std::sync::atomic::AtomicU64>),
+}
+
+/// Breaks after so many bytes.
+#[cfg(test)]
+struct Fragile(io::PipeWriter, u64);
+
+#[cfg(test)]
+impl Write for Fragile {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.1 == 0 {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let count = self.0.write(&bytes[..bytes.len().min(self.1 as usize)])?;
+        self.1 -= count as u64;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
 }
 
 /// A projector that runs until this is dropped.
@@ -52,6 +75,16 @@ impl Booth {
             let (from, orders) = io::pipe()?;
             let (news, to) = io::pipe()?;
             let name = "projector".to_owned();
+            #[cfg(test)]
+            let to = Fragile(
+                to,
+                match self {
+                    Self::Fragile(left) => {
+                        left.swap(u64::MAX, std::sync::atomic::Ordering::Relaxed)
+                    }
+                    _ => u64::MAX,
+                },
+            );
             thread::Builder::new()
                 .name(name)
                 .spawn(move || projector::run(from, to))?;

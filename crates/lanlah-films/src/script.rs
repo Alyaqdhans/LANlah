@@ -62,6 +62,8 @@ pub(crate) enum News {
         unknown: Option<String>,
         maker: String,
     },
+    /// Somebody else decodes the pictures than it was said at first.
+    Maker(String),
     /// The film can begin at these places.
     Keys(Vec<Key>),
     /// The load is a picture, which is seen from `time` on. A `glance` is one that somebody has

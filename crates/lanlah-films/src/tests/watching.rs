@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{PICTURE, alone, busy, number, open, sample, wish};
-use crate::{Booth, Ear, Film, FilmEvent, Source, State, Trouble};
+use crate::{Booth, Ear, Film, FilmEvent, Source, State, Trouble, Wish};
 
 /// Speakers that take their time, as real ones do.
 #[derive(Default)]
@@ -211,6 +211,50 @@ fn pictures_and_sound_come_when_it_is_time() {
     cinema.film.play();
     cinema.until("the beginning", |state| !state.is_over && !state.is_waiting);
     assert!(cinema.now() < 15, "{}", cinema.now());
+}
+
+#[test]
+fn another_projector_goes_on_if_a_graphics_card_breaks_one() {
+    let _guard = busy();
+    // It breaks after a third of them, and the rest needs another one.
+    let left = Arc::new(AtomicU64::new(600_000));
+    let booth = Booth::Fragile(Arc::clone(&left));
+    let source = open(&sample("h264-aac.mp4"));
+    let wish = Wish {
+        has_help: true,
+        ..wish()
+    };
+    let film = Film::open(Arc::clone(&source), None, &booth, wish, 1_000_000, |_| {}).unwrap();
+    let wait = |film: &Film, what: &str, is_right: &dyn Fn(&State) -> bool| {
+        let begin = Instant::now();
+        while !is_right(&film.state()) {
+            let state = film.state();
+            assert!(
+                begin.elapsed() < Duration::from_secs(10),
+                "{what}: {state:?}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(&film, "the end", &|state| state.is_over);
+    let state = film.state();
+    assert!(
+        state.trouble.is_none() && state.time >= 3_900_000,
+        "{state:?}"
+    );
+    assert_eq!(number(&film.picture().unwrap()), 99);
+    drop(film);
+
+    // If that was not the reason, it is the film itself.
+    left.store(1000, Ordering::Relaxed);
+    let wish = Wish {
+        has_help: false,
+        ..wish
+    };
+    let film = Film::open(source, None, &booth, wish, 0, |_| {}).unwrap();
+    wait(&film, "trouble", &|state| {
+        state.trouble == Some(Trouble::Crashed)
+    });
 }
 
 #[test]
