@@ -182,10 +182,10 @@ mod tests {
 
     #[test]
     fn nonsense_is_no_picture() {
-        assert!(decode_still(&[]).is_err());
-        assert!(decode_still(&[7; 300]).is_err());
+        decode_still(&[]).unwrap_err();
+        decode_still(&[7; 300]).unwrap_err();
         let picture = Planes::plain(Size::new(64, 64), Colours::Shared, [99, 1, 2]);
         let data = encode_still(&picture).unwrap();
-        assert!(decode_still(&data[..data.len() / 2]).is_err());
+        decode_still(&data[..data.len() / 2]).unwrap_err();
     }
 }

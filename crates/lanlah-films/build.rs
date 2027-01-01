@@ -107,6 +107,7 @@ fn system_libraries() -> &'static [&'static str] {
         Ok("macos") => &[
             "framework=CoreFoundation",
             "framework=CoreMedia",
+            "framework=CoreServices",
             "framework=CoreVideo",
             "framework=VideoToolbox",
         ],
@@ -133,7 +134,6 @@ fn compiler(source: &Path, config: &Path) -> cc::Build {
         build
             .include(source.join("compat/atomics/win32"))
             .include(source.join("compat/atomics"))
-            .include(source.join("compat/stdbit"))
             .define("WIN32_LEAN_AND_MEAN", None)
             .define("_USE_MATH_DEFINES", None)
             .define("_CRT_SECURE_NO_WARNINGS", None)
@@ -141,9 +141,13 @@ fn compiler(source: &Path, config: &Path) -> cc::Build {
             .flag("-utf-8")
             .flag("-w");
     } else {
+        // On macOS, asking for an old standard would hide half of the system.
+        if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system != "macos") {
+            build
+                .define("_POSIX_C_SOURCE", "200112")
+                .define("_XOPEN_SOURCE", "600");
+        }
         build
-            .define("_POSIX_C_SOURCE", "200112")
-            .define("_XOPEN_SOURCE", "600")
             .define("PIC", None)
             .flag("-w")
             .flag("-fno-math-errno")

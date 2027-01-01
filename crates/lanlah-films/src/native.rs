@@ -309,7 +309,8 @@ unsafe extern "C" fn write(owner: *mut c_void, offset: u64, from: *const u8, siz
 
 /// Reads a text that C has written.
 fn text(raw: &[c_char]) -> String {
-    let bytes: Vec<u8> = raw.iter().map(|letter| letter.cast_unsigned()).collect();
+    // A letter of C has a sign on some processors, and none on others.
+    let bytes: Vec<u8> = raw.iter().flat_map(|letter| letter.to_ne_bytes()).collect();
     let text = CStr::from_bytes_until_nul(&bytes).unwrap_or_default();
     text.to_string_lossy().into_owned()
 }
