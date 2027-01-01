@@ -25,6 +25,7 @@ mod sounds;
 mod soundtrack;
 mod speaker;
 mod tap;
+mod tape;
 mod weight;
 
 pub use audio::{Audio, AudioError, Event};
@@ -43,6 +44,7 @@ pub use speaker::{Reception, Track, Who};
 #[cfg(target_os = "macos")]
 pub use tap::Filter;
 pub use tap::Origin;
+pub use tape::Tape;
 pub use weight::{Shape, Weight, Weights};
 
 /// Samples per second, everywhere except in the devices.

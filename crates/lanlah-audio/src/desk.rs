@@ -13,6 +13,7 @@ use crate::limiter::Limiter;
 use crate::machine::Machines;
 use crate::meter::{Meter, decibels};
 use crate::speaker::{Speaker, Track, Who};
+use crate::tape::Deck;
 use crate::weight::{Shape, Weight, Weights};
 use crate::{Activation, BLOCK, Level, Mix, Packet, Reception, Recording, SILENCE, Sound};
 
@@ -94,6 +95,9 @@ pub(crate) struct Desk {
     held: HashMap<Track, Duration>,
     playing: Vec<(Sound, usize)>,
     sounds: HashMap<Sound, Arc<[f32]>>,
+    decks: Vec<Deck>,
+    /// How long it takes until somebody hears what is mixed now.
+    pub(crate) later: Duration,
     limiter: Limiter,
 }
 
@@ -116,6 +120,8 @@ impl Desk {
             held: HashMap::new(),
             playing: Vec::new(),
             sounds: HashMap::new(),
+            decks: Vec::new(),
+            later: Duration::ZERO,
             limiter: Limiter::default(),
             settings,
         })
@@ -229,9 +235,14 @@ impl Desk {
         }
     }
 
+    /// Plays what somebody puts on a tape.
+    pub(crate) fn load(&mut self, deck: Deck) {
+        self.decks.push(deck);
+    }
+
     /// Whether anything is heard or about to be heard.
     pub(crate) fn is_playing(&self) -> bool {
-        !self.playing.is_empty()
+        !self.playing.is_empty() || self.decks.iter().any(Deck::is_running)
     }
 
     /// Takes a block from the microphone and hands over the packets it leads to.
@@ -311,6 +322,10 @@ impl Desk {
         }
         if self.is_deafened {
             mix = SILENCE;
+        }
+        self.decks.retain(|deck| !deck.is_gone());
+        for deck in &mut self.decks {
+            deck.play(&mut mix, self.later);
         }
         for (sound, position) in &mut self.playing {
             let samples = &self.sounds[sound];
