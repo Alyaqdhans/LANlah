@@ -238,13 +238,7 @@ pub(super) fn open(
 
 /// Speaks with every program that comes in. Whoever is still here when this is over has to go.
 async fn let_in(house: Arc<House>, folder: PathBuf) {
-    let mut hatch = match Hatch::open(&folder) {
-        Ok(hatch) => hatch,
-        Err(error) => {
-            tracing::warn!(%error, "no other program can come in");
-            return;
-        }
-    };
+    let mut hatch = Hatch::open_soon(&folder).await;
     let mut talks = JoinSet::new();
     loop {
         tokio::select! {

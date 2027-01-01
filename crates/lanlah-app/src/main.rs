@@ -44,8 +44,11 @@ use ui::{fonts, theme};
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
-/// How long a restarted client waits for the previous one to finish.
+/// How long a restarted client waits for the previous one to finish, and a second one for the first
+/// one to hear it.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// After this time, somebody wonders whether anything happens at all.
+const WONDER: Duration = Duration::from_millis(600);
 /// The same for whoever is going to remove everything.
 const MORE_PATIENCE: Duration = Duration::from_secs(30);
 /// The smallest window everything still fits into.
@@ -192,7 +195,10 @@ fn run(options: Options, paths: Paths) -> anyhow::Result<()> {
         // The user was faster than the system.
         Err(StartError::AlreadyRunning) if options.is_hidden => return Ok(()),
         // Whoever starts it once more wants to see its window, or has opened a file.
-        Err(StartError::AlreadyRunning) if pass_on(&options, &paths).is_ok() => return Ok(()),
+        Err(StartError::AlreadyRunning) => match summon(&options, &paths)? {
+            Some(lock) => lock,
+            None => return Ok(()),
+        },
         lock => lock?,
     };
     logging::start(&paths.logs())?;
@@ -294,6 +300,28 @@ fn pass_on(options: &Options, paths: &Paths) -> std::io::Result<()> {
         lanlah_desktop::hand_over(paths.data(), file)?;
     }
     lanlah_desktop::knock(paths.data())
+}
+
+/// Lets the one that is running show its window. That one may still be starting, and then it does
+/// not hear anybody yet. Or it was just about to quit, and this one goes on in its place.
+fn summon(options: &Options, paths: &Paths) -> Result<Option<Lock>, StartError> {
+    let start = Instant::now();
+    let mut is_greeted = false;
+    loop {
+        if pass_on(options, paths).is_ok() {
+            splash::end();
+            return Ok(None);
+        }
+        match Lock::claim(paths) {
+            Err(StartError::AlreadyRunning) if start.elapsed() < PATIENCE => {}
+            result => return result.map(Some),
+        }
+        if !is_greeted && start.elapsed() > WONDER {
+            is_greeted = true;
+            greet(paths, &load_settings(paths));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Claims the data folder. After a restart, the previous client may still be

@@ -1579,7 +1579,8 @@ phrases! {
         "تختلف ساعتك عن ساعة {a} بفارق {b}، وليس واضحًا أيهما الصحيحة.";
 
     /// Start
-    AlreadyRunning: "LANlah is already running", "برنامج LANlah يعمل بالفعل";
+    AlreadyRunning: "LANlah is running, but it doesn't respond. End it with the task manager of your system, then open it again.",
+        "برنامج LANlah يعمل لكنه لا يستجيب. أنهِه من مدير المهام في نظامك، ثم افتحه من جديد.";
     CannotStart: "LANlah couldn't start", "تعذر تشغيل LANlah";
 
     /// Dates

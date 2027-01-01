@@ -2623,13 +2623,18 @@ fn knocks(folder: PathBuf) -> impl stream::Stream<Item = Knock> {
     stream::unfold(None, move |door| {
         let folder = folder.clone();
         async move {
-            let opened = door.map_or_else(|| Door::open(&folder), Ok);
-            let mut door = opened
-                .map_err(|error| tracing::warn!(%error, "nobody can knock"))
-                .ok()?;
-            let knock = door.knocked().await;
-            let knock = knock.map_err(|error| tracing::warn!(%error, "nobody can knock any more"));
-            Some((knock.ok()?, Some(door)))
+            let mut known = door;
+            loop {
+                let mut door = match known.take() {
+                    Some(door) => door,
+                    None => Door::open_soon(&folder).await,
+                };
+                match door.knocked().await {
+                    Ok(knock) => return Some((knock, Some(door))),
+                    // The next round begins with another one.
+                    Err(error) => tracing::warn!(%error, "the door has to be opened anew"),
+                }
+            }
         }
     })
 }

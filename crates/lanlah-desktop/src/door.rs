@@ -20,6 +20,9 @@ use crate::Token;
 
 /// How long a conversation at the door takes at most.
 const PATIENCE: Duration = Duration::from_secs(3);
+/// How long it takes until the door is tried again that cannot be opened, at first and at most.
+const SOON: Duration = Duration::from_millis(50);
+const LATER: Duration = Duration::from_secs(5);
 /// The longest token that a desktop could have given to somebody.
 const LONGEST: u64 = 4096;
 /// What the one inside answers.
@@ -83,6 +86,11 @@ impl Hatch {
         let note = folder.join(NOTE);
         std::fs::write(&note, format!("{}\n", system::place(&name).display()))?;
         Ok(Self { door, note })
+    }
+
+    /// The same, however long it takes until the system allows that.
+    pub async fn open_soon(folder: &Path) -> Self {
+        open_soon(|| Self::open(folder)).await
     }
 
     /// Waits until somebody comes in, and says which program that is, as far as the system knows.
@@ -157,6 +165,11 @@ impl Door {
         system::Door::open(&name(folder, "")).map(Self)
     }
 
+    /// The same, however long it takes until the system allows that.
+    pub async fn open_soon(folder: &Path) -> Self {
+        open_soon(|| Self::open(folder)).await
+    }
+
     /// Waits until somebody knocks. May be interrupted.
     ///
     /// # Errors
@@ -172,6 +185,21 @@ impl Door {
                 Err(_too_slow) => {}
             }
         }
+    }
+}
+
+/// Opens something as soon as that is possible. Whoever goes on after another client may come while
+/// that one is still leaving, and then the system refuses.
+async fn open_soon<T>(open: impl Fn() -> io::Result<T>) -> T {
+    let mut pause = SOON;
+    loop {
+        match open() {
+            Ok(opened) => return opened,
+            Err(error) if pause < LATER => tracing::debug!(%error, "the door is still in use"),
+            Err(error) => tracing::warn!(%error, "nobody can knock yet"),
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(LATER);
     }
 }
 
@@ -330,9 +358,9 @@ mod system {
 mod system {
     use std::fs::{self, Permissions};
     use std::io;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::os::unix::net::UnixStream as Stream;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use tokio::net::{UnixListener, UnixStream};
 
@@ -370,6 +398,14 @@ mod system {
     pub(super) struct Door {
         place: PathBuf,
         listener: UnixListener,
+        /// Tells this socket from another one in the same place.
+        number: Option<(u64, u64)>,
+    }
+
+    /// Which file is in this place.
+    fn number(place: &Path) -> Option<(u64, u64)> {
+        let about = fs::symlink_metadata(place).ok()?;
+        Some((about.dev(), about.ino()))
     }
 
     impl Door {
@@ -382,7 +418,12 @@ mod system {
             }
             let listener = UnixListener::bind(&place)?;
             fs::set_permissions(&place, Permissions::from_mode(0o600))?;
-            Ok(Self { place, listener })
+            let number = number(&place);
+            Ok(Self {
+                place,
+                listener,
+                number,
+            })
         }
 
         pub(super) async fn next(&mut self) -> io::Result<Line> {
@@ -392,7 +433,10 @@ mod system {
 
     impl Drop for Door {
         fn drop(&mut self) {
-            drop(fs::remove_file(&self.place));
+            // The next client may have put its own there already.
+            if self.number.is_some() && number(&self.place) == self.number {
+                drop(fs::remove_file(&self.place));
+            }
         }
     }
 
@@ -431,6 +475,25 @@ mod tests {
         };
         assert_eq!(door.knocked().await.unwrap(), Knock::Open(file));
         opening.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_next_client_is_heard_although_the_last_one_takes_its_time() {
+        let home = tempfile::tempdir().unwrap();
+        let before = Door::open(home.path()).unwrap();
+        // This is why a client that had restarted itself did not hear anybody.
+        #[cfg(windows)]
+        Door::open(home.path()).unwrap_err();
+        let folder = home.path().to_owned();
+        let opening = tokio::spawn(async move { Door::open_soon(&folder).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(before);
+        let mut door = opening.await.unwrap();
+        let folder = home.path().to_owned();
+        let knocking = tokio::task::spawn_blocking(move || knock(&folder));
+        let heard = tokio::time::timeout(PATIENCE, door.knocked()).await;
+        assert!(matches!(heard.unwrap().unwrap(), Knock::Show(_)));
+        knocking.await.unwrap().unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
