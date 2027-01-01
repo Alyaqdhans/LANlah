@@ -17,6 +17,12 @@ use lanlah_wire::order::Right;
 
 use super::*;
 
+/// Only the age of something counts.
+const STRICT: Wishes = Wishes {
+    keep: None,
+    keep_last: false,
+};
+
 struct Person {
     identity: Identity,
     store: Store,
@@ -25,7 +31,9 @@ struct Person {
 impl Person {
     fn new() -> Self {
         let identity = Identity::generate().unwrap();
-        let store = Store::in_memory(identity.peer()).unwrap();
+        let mut store = Store::in_memory(identity.peer()).unwrap();
+        // Nobody writes so much here that the last messages would be only a part of it.
+        store.set_wishes(STRICT);
         Self { identity, store }
     }
 
@@ -490,9 +498,9 @@ fn clearing_hides_history_until_something_new_arrives() {
         alice.store.clear(chat).unwrap();
         let cleared = alice.store.conversation(chat).unwrap().unwrap();
         assert_eq!(alice.texts(chat), [""; 0]);
-        (cleared.hidden, cleared.has_forgotten)
+        (cleared.hidden, cleared.forgotten)
     };
-    assert_eq!(clears(friends), (false, true));
+    assert_eq!(clears(friends), (false, Some(Forgotten::Cleared)));
     let peer = alice.id();
     alice.write(friends, Body::MemberRemoved { peer });
     alice.store.clear(friends).unwrap();

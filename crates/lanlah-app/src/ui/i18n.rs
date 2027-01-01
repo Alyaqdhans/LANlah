@@ -503,6 +503,7 @@ phrases! {
     ToThem: "Sent to them", "ما أُرسل إلى هذا الشخص";
     AlmostThere: "It has arrived, and your system is checking it", "وصل، والنظام يتحقق منه الآن";
     FileGone: "It's not here anymore", "لم يعد موجودًا هنا";
+    FileMadeRoom: "Deleted here to make room for newer files", "حُذف من هنا لإفساح المجال لملفات أحدث";
     OriginalGone: "The original isn't where it was, so nobody can download it",
         "لم يعد الأصل في مكانه، فلا يستطيع أحد تنزيله";
     OriginalChanged: "It has changed since it was sent, so nobody can download it",
@@ -557,6 +558,8 @@ phrases! {
         "هذه بداية محادثتك مع {a}.";
     BeginningGroup: "This is the beginning of {a}.", "هذه بداية {a}.";
     Forgotten: "Older messages are no longer kept.", "لم تعد الرسائل الأقدم محفوظة.";
+    ForgottenAfter: "Older messages were deleted after {a}.", "حُذفت الرسائل الأقدم بعد {a}.";
+    ForgottenCleared: "You deleted the older messages.", "حذفت الرسائل الأقدم.";
     YouBlocked: "You've blocked this person", "لقد حظرت هذا الشخص";
     IsWriting: "{a} is typing…", "{a} يكتب…";
     TwoWriting: "{a} and {b} are typing…", "{a} و{b} يكتبان…";
@@ -677,6 +680,8 @@ phrases! {
     RuleKeep: "Keep messages {a}", "الاحتفاظ بالرسائل {a}";
     RuleRoom: "Use up to {a} for files on every computer", "تخصيص {a} للملفات على كل جهاز";
     RuleLarge: "Only send files from {a} once", "إرسال الملفات من {a} فأكثر مرة واحدة فقط";
+    RuleLast: "Always keep the last {a} messages", "الاحتفاظ دائمًا بآخر {a} رسالة";
+    RuleNotLast: "Delete old messages, even the last ones", "حذف الرسائل القديمة حتى الأخيرة منها";
     For: "for {a}", "لمدة {a}";
     ForEver: "forever", "دائمًا";
     Agree: "Agree", "أوافق";
@@ -695,6 +700,9 @@ phrases! {
     AsInSettings: "As in the settings", "كما في الإعدادات";
     AsUsual: "As usual", "كالمعتاد";
     ProposeRule: "Propose a rule…", "اقتراح قاعدة…";
+    LastMessages: "the last messages", "آخر الرسائل";
+    LastStay: "The last {a} always stay", "آخر {a} تبقى دائمًا";
+    LastGo: "Even the last ones go", "حتى الأخيرة تُحذف";
     VoteOn: "Vote on {a}", "التصويت على {a}";
     ProposeTitle: "How long does the group keep messages?", "كم تحتفظ المجموعة بالرسائل؟";
     ProposeHint: "More than half of you have to agree within three days. Everyone can still keep them longer or shorter on their own computer.",
@@ -1263,6 +1271,9 @@ phrases! {
         "هذه كل المساحة التي تشغلها محادثاتك على هذا الجهاز. لا يوجد خادم، فلكل من في المحادثة نسخة منها.";
     KeepMessagesHint: "Older ones are deleted bit by bit. Pinned messages stay, and so does the information about who is in a group.",
         "تُحذف الأقدم شيئًا فشيئًا، وتبقى الرسائل المثبتة ومعلومات أعضاء المجموعات.";
+    KeepLast: "Always keep the last messages of a chat", "إبقاء آخر رسائل كل محادثة دائمًا";
+    KeepLastHint: "The newest {a} stay, however old they are. Groups can decide otherwise.",
+        "تبقى أحدث {a} رسالة مهما كان عمرها. وللمجموعات أن تقرر غير ذلك.";
     AsAgreedShort: "As agreed", "حسب الاتفاق";
     AsAgreedHint: "Every group decides this together. Until it does, messages are kept for a year.",
         "تقرر كل مجموعة ذلك معًا، وإلى أن تفعل تُحفظ الرسائل سنة.";

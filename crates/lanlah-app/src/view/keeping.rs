@@ -7,10 +7,10 @@ use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
 use lanlah_engine::wire::order::Right;
-use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, Matter, Usage, Version};
+use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, LAST, Matter, Usage, Version};
 
 use super::connections::fact;
-use super::{COLUMN, Deed, details, entry, filing, is_tight, settings};
+use super::{COLUMN, Deed, details, entry, filing, is_tight, menus, settings};
 use crate::app::chat::{Chat, Check};
 use crate::app::dialog::{self, Question, Topic};
 use crate::app::keeping::{self, Action};
@@ -26,8 +26,9 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::List;
 use crate::ui::markup;
-use crate::ui::theme::{DISPLAY, MONO, NAME, size};
+use crate::ui::theme::{DISPLAY, MEDIUM, MONO, NAME, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::toggle::Toggle;
 use crate::ui::wire::THIN;
 use crate::ui::{Element, Ui, filled, gap, icons};
 
@@ -49,7 +50,7 @@ const TIMES: [Keep; 6] = [
 /// What can be chosen for all of them at once. There is less room for it.
 const FEW_TIMES: [Keep; 4] = [
     Keep::Days(30),
-    Keep::Days(90),
+    Keep::Days(180),
     Keep::Days(365),
     Keep::Forever,
 ];
@@ -402,10 +403,10 @@ pub(super) fn suggestion<'a>(ui: &Ui, insight: &Insight, topic: Topic) -> Elemen
         _ => None,
     });
     if let Some((open, rule)) = open.next() {
-        let about = value_of(ui, rule);
-        let about = match topic {
-            Topic::Keep => about.to_lowercase(),
-            Topic::Room | Topic::Large => about,
+        let about = match rule {
+            Rule::Keep(_) => value_of(ui, rule).to_lowercase(),
+            Rule::Last(_) => ui.say(Phrase::LastMessages).to_owned(),
+            _ => value_of(ui, rule),
         };
         let label = ui.say(Phrase::VoteOn).replace("{a}", &about);
         let icon = icons::VOTE.view(18.0, ui.colors.line);
@@ -427,9 +428,21 @@ fn value_of(ui: &Ui, rule: Rule) -> String {
     match rule {
         Rule::Keep(days) => keeping::keep(ui.lang, days.map_or(Keep::Forever, Keep::Days)),
         Rule::Room(mebibytes) | Rule::Large(mebibytes) => filing::amount(mebibytes),
+        Rule::Last(stay) => last(ui, stay),
         // Newer versions may know others, but nobody can propose them here.
         _ => String::new(),
     }
+}
+
+/// What happens to the last messages, as something to choose.
+fn last(ui: &Ui, stay: bool) -> String {
+    let phrase = if stay {
+        Phrase::LastStay
+    } else {
+        Phrase::LastGo
+    };
+    let count = i18n::number(LAST as u64);
+    i18n::tell(ui.lang, phrase, &count, "")
 }
 
 /// Everything that can be proposed about how long messages are kept.
@@ -438,7 +451,8 @@ pub(super) fn offers() -> Vec<Rule> {
         Keep::Days(days) => Some(days),
         Keep::Forever => None,
     });
-    days.map(Rule::Keep).to_vec()
+    let last = [true, false].map(Rule::Last);
+    days.map(Rule::Keep).into_iter().chain(last).collect()
 }
 
 /// Lets the user pick what to propose to a group. `current` is what holds now.
@@ -446,16 +460,20 @@ pub(super) fn proposals<'a>(
     ui: &Ui,
     topic: Topic,
     chosen: Option<Rule>,
-    current: Rule,
+    current: &[Rule],
 ) -> Element<'a, Message> {
     let colors = &ui.colors;
+    let mut before = None;
     let rows = filing::offers(topic).into_iter().map(|rule| {
+        // The last messages are another question.
+        let kind = std::mem::discriminant(&rule);
+        let is_other = before.replace(kind).is_some_and(|before| before != kind);
         let label = Line::new(value_of(ui, rule)).font(NAME).fill(ui.start());
-        if rule == current {
+        if current.contains(&rule) {
             // Nobody has to vote on what holds already.
             let now = value(ui, ui.say(Phrase::Now).to_owned());
             let row = ui.row([label.color(colors.muted).into(), now]);
-            return row.height(44.0).padding([0.0, 28.0]).into();
+            return apart(is_other, row.height(44.0).padding([0.0, 28.0]));
         }
         let (mark, color) = if chosen == Some(rule) {
             (colors.line, colors.line)
@@ -464,14 +482,20 @@ pub(super) fn proposals<'a>(
         };
         let mark = icons::CHECK.view(21.0, mark);
         let parts = [label.color(color).into(), mark.into()];
-        Tile::new(ui.row(parts).spacing(12.0), Look::row(colors))
+        let tile = Tile::new(ui.row(parts).spacing(12.0), Look::row(colors))
             .height(44.0)
             .padding([0.0, 28.0])
             .width(Fill)
-            .on_press(Message::Dialog(dialog::Action::Choose(rule)))
-            .into()
+            .on_press(Message::Dialog(dialog::Action::Choose(rule)));
+        apart(is_other, tile)
     });
     Column::with_children(rows).into()
+}
+
+/// Leaves room above something that begins anew.
+fn apart<'a>(is_new: bool, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    let room = is_new.then(|| Space::new().height(18.0));
+    Column::new().push(room).push(content).into()
 }
 
 // --- What it said before -------------------------------------------------------------
@@ -511,6 +535,37 @@ fn version_row<'a>(app: &App, version: &Version, now: &ZonedDateTime) -> Element
         ui.colors.ink,
     ));
     container(content).padding([7.0, 20.0]).width(Fill).into()
+}
+
+// --- The first page ------------------------------------------------------------------------
+
+/// Lets somebody who is new decide how long messages are kept. It is the same as in the settings.
+pub(super) fn first(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let keep = app.settings.storage.keep.unwrap_or(Keep::USUAL);
+    let chosen = Line::new(keeping::keep(ui.lang, keep)).font(MEDIUM);
+    let chosen = ui.row([chosen.into(), icons::CHEVRON_DOWN.inherit(17.0).into()]);
+    let chosen = Tile::new(chosen.spacing(8.0), Look::word(&ui.colors))
+        .height(36.0)
+        .centered()
+        .selected(matches!(app.menu, Some((Menu::KeepAll, _))))
+        .on_press_at(|area| Message::OpenMenu(Menu::KeepAll, Place::Beside(area)));
+    let label = Line::new(ui.say(Phrase::KeepMessages)).fill(ui.start());
+    ui.row([label.into(), chosen.into()]).spacing(24.0).into()
+}
+
+/// What can be chosen there.
+pub(super) fn first_times(app: &App) -> Items<'_> {
+    let ui = &app.ui;
+    let own = app.settings.storage.keep.unwrap_or(Keep::USUAL);
+    let times = FEW_TIMES.into_iter().map(|time| {
+        let label = keeping::keep(ui.lang, time);
+        // Whoever leaves it as it is also goes by what a group decides.
+        let choice = (time != Keep::USUAL).then_some(time);
+        let choose = Message::Keeping(Action::KeepAll(choice));
+        menus::option(ui, &label, time == own, choose)
+    });
+    times.collect()
 }
 
 // --- The settings ------------------------------------------------------------------------
@@ -582,6 +637,7 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
     let folder = settings::spaced(ui.row([folder, open.into()]).spacing(24.0));
     sections.extend([
         named(Phrase::KeepMessages, settings::spaced(times)),
+        named(Phrase::KeepLast, last_ones(app)),
         named(Phrase::DataFolder, folder),
     ]);
     let usage = stored.map_or(&[][..], |stored| &stored.usage);
@@ -620,6 +676,17 @@ pub(super) fn page(app: &App) -> settings::Sections<'_> {
     let row = settings::spaced(ui.row([texts, remove.into()]).spacing(24.0));
     sections.push(named(Phrase::RemoveAll, row));
     sections
+}
+
+/// Whether the last messages of everything stay, however old they are.
+fn last_ones(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let stay = app.settings.storage.keep_last;
+    let count = i18n::number(LAST as u64);
+    let hint = i18n::tell(ui.lang, Phrase::KeepLastHint, &count, "");
+    let texts = settings::texts(ui, ui.say(Phrase::KeepLast), Some(&hint));
+    let change = Message::Keeping(Action::KeepLast(!stay));
+    Toggle::new(ui, stay, change).beside(texts).into()
 }
 
 /// A conversation on a line that is as long as the room it takes.

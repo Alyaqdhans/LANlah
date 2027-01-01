@@ -369,6 +369,8 @@ pub enum Rule {
     Room(u32),
     /// From which size on a file is only sent once, in mebibytes.
     Large(u32),
+    /// Whether the last messages stay, however old they are. Since 1.1.0.
+    Last(bool),
 }
 
 impl Rule {
@@ -380,7 +382,7 @@ impl Rule {
 
     const fn is_within_limits(self) -> bool {
         match self {
-            Self::Keep(None) | Self::Room(_) => true,
+            Self::Keep(None) | Self::Room(_) | Self::Last(_) => true,
             Self::Keep(Some(days)) => days > 0 && days <= MAX_DAYS,
             Self::Large(mebibytes) => mebibytes > 0,
         }

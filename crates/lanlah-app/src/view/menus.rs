@@ -95,6 +95,7 @@ fn items<'a>(app: &'a App, menu: &'a Menu) -> Items<'a> {
         Menu::Votes(proposal) => vec![proposal::votes(app, *proposal)],
         Menu::Chain(conversation) => vec![keeping::chain(app, *conversation)],
         Menu::Keep(conversation) => keeping::times(app, *conversation),
+        Menu::KeepAll => keeping::first_times(app),
         Menu::Slow(conversation) => slow::menu(app, *conversation),
         Menu::Interest(conversation) => interest(app, *conversation),
         Menu::Files(conversation) => filing::menu(app, *conversation),

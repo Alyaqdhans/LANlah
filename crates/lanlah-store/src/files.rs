@@ -327,6 +327,48 @@ impl Store {
                 holding.picked.as_ref().map(|picked| picked.size as i64),
                 holding.picked.as_ref().is_some_and(|picked| picked.is_here),
             ])?;
+        self.db
+            .prepare_cached("DELETE FROM dropped WHERE hash = ?1")?
+            .execute([holding.hash.as_bytes()])?;
+        Ok(())
+    }
+
+    /// Notes that a file was here and has made room for others, so that its messages can say so.
+    /// That is over as soon as it is here again.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn note_dropped(&mut self, hash: BlobHash) -> Result<()> {
+        self.db
+            .prepare_cached("INSERT OR IGNORE INTO dropped (hash) VALUES (?1)")?
+            .execute([hash.as_bytes()])?;
+        Ok(())
+    }
+
+    /// Whether a file was here and has made room for others.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn was_dropped(&self, hash: BlobHash) -> Result<bool> {
+        Ok(self
+            .db
+            .prepare_cached("SELECT 1 FROM dropped WHERE hash = ?1")?
+            .exists([hash.as_bytes()])?)
+    }
+
+    /// Nobody asks any more about files whose messages are gone as well.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn forget_dropped(&mut self) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM dropped WHERE NOT EXISTS (
+                 SELECT 1 FROM attachment WHERE attachment.hash = dropped.hash)",
+            [],
+        )?;
         Ok(())
     }
 

@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 
 use super::*;
-use crate::keep::Old;
+use crate::keep::{Limit, Old};
 
 /// An operation that its author has signed, but that LANlah would never write.
 fn odd(
@@ -422,7 +422,7 @@ fn forget(person: &Person, chat: ConversationId, count: usize) {
         .first()
         .map_or(Timestamp::default(), |entry| entry.place);
     let old = Old {
-        before: time,
+        limit: Limit::by_age(time),
         up_to: Timestamp::default(),
     };
     crate::keep::forget(&store.db, row, old, 1000).unwrap();

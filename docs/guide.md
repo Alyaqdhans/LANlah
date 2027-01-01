@@ -344,7 +344,7 @@ People with a version older than 0.8 don't know about roles. They still see thei
 
 ## Votes
 
-Some things affect the whole group: how long messages are kept, how much space small files get, and from which size a file is only sent once. Nobody decides that alone, not even the person who started the group.
+Some things affect the whole group: how long messages are kept, whether the last ones always stay, how much space small files get, and from which size a file is only sent once. Nobody decides that alone, not even the person who started the group.
 
 **To propose something,** press the name of the group, then **Keep messages** or **Files**, and choose what you want to propose. Everyone finds the vote in the conversation:
 
@@ -564,7 +564,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 Everything is on your computer and on those of the people you talk to, and nowhere else. **Settings → Storage** shows how much space it uses, and opens the folder.
 
-**It doesn't grow forever.** Messages are kept for a year. After that they're deleted bit by bit, the oldest ones first. Three things stay: pinned messages, who is in a group, and what the group has agreed on. A short message takes about 360 bytes, so ten thousand of them need less space than a single song.
+**It doesn't grow forever.** Messages are kept for a year. After that they're deleted bit by bit, the oldest ones first. The newest 200 of every chat always stay, however old they are, so a chat with an old friend is never empty. Three more things stay: pinned messages, who is in a group, and what the group has agreed on. A short message takes about 360 bytes, so ten thousand of them need less space than a single song.
 
 You decide how long:
 
@@ -573,6 +573,9 @@ You decide how long:
 | **Settings → Storage → Keep messages** | All conversations. **As agreed** means what a group has decided, and a year if it hasn't |
 | Press a conversation below that, or **Keep messages** in its details | Only this conversation. This counts more than everything else |
 | **Propose a rule** in the same menu | The whole group, [if it agrees](#votes) |
+| **Settings → Storage → Always keep the last messages of a chat** | All conversations. Without it, only the age counts, and a quiet chat can be empty one day |
+
+The first screen, where you enter your name, asks how long as well. And at the top of a chat, you see after how long older messages were deleted.
 
 If you choose a shorter time and something would be deleted, LANlah asks first. The others keep what you delete this way, but you won't get it back from them: LANlah only asks for messages it's supposed to keep.
 
@@ -580,7 +583,7 @@ If you choose a shorter time and something would be deleted, LANlah asks first. 
 
 **To export** a conversation, right-click it in the list and choose **Save as a file**. A web page is best for reading and printing, Markdown for editing, and JSON for programs. Pictures and other small files are in a folder next to it. Anyone can open these files without LANlah, so think about who you give them to.
 
-**Files** have [a limit of their own](#sending-files). A file is deleted together with the last message it belongs to, except for the ones in your downloads folder, which are yours. **Delete small files** deletes everything that LANlah has stored by itself. As long as someone else still has a file, you can download it again.
+**Files** have [a limit of their own](#sending-files), so an old message can still be there when its file is gone. It says so then. And a file is deleted together with the last message it belongs to, except for the ones in your downloads folder, which are yours. **Delete small files** deletes everything that LANlah has stored by itself. As long as someone else still has a file, you can download it again.
 
 If your computer's clock jumps ahead by more than a week, nothing is deleted until it has been like that for two days, or until the clocks of others say the same. So changing the clock for a game doesn't cost you any messages.
 

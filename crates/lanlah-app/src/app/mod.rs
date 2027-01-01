@@ -175,6 +175,8 @@ pub(crate) enum Menu {
     Chain(ConversationId),
     /// For how long messages of a conversation are kept.
     Keep(ConversationId),
+    /// The same for all of them, on the first page.
+    KeepAll,
     /// How long members of a group have to wait between two messages.
     Slow(ConversationId),
     /// What the user wants to be told about a conversation.
@@ -2201,7 +2203,7 @@ impl App {
                 self.dialog = Some(Dialog::nickname(peer, &current.unwrap_or_default()));
             }
             Action::Propose(group, topic) => {
-                let current = self.current_rule(group, topic);
+                let current = self.current_rules(group, topic);
                 self.dialog = Some(Dialog::Propose {
                     group,
                     topic,
@@ -2357,7 +2359,7 @@ impl App {
             }
             Question::EndRole(group, role) => return self.end_role(group, role),
             Question::HandOver(group, peer) => return self.hand_over(group, peer),
-            Question::ForgetEverywhere(keep) => self.keep_all(keep),
+            Question::ForgetEverywhere(storage) => self.keep_all(storage),
             Question::ClearEverything => {
                 for conversation in self.chats.keys() {
                     self.send(Command::Clear(*conversation));

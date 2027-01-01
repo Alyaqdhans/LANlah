@@ -1027,6 +1027,7 @@ mod tests {
                 picked: None,
                 standings,
                 watched: None,
+                made_room: false,
             };
             state.hear(vec![(of(position), info)])
         };

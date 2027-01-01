@@ -3,11 +3,12 @@
 use std::collections::HashSet;
 
 use iced::Task;
-use lanlah_engine::settings::Files;
+use lanlah_engine::settings::{Files, Storage};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Rule;
 use lanlah_engine::{
-    Command, Content, Entry, Event, Keep, Matter, Origin, Outcome, Proposal, Rules, Stored, Version,
+    Command, Content, Entry, Event, Keep, LAST, Matter, Origin, Outcome, Proposal, Rules, Stored,
+    Usage, Version,
 };
 
 use super::chat::Check;
@@ -23,6 +24,8 @@ pub(crate) enum Action {
     Keep(ConversationId, Option<Keep>),
     /// The same for all conversations about which the user has not decided anything.
     KeepAll(Option<Keep>),
+    /// Keeps the last messages of all conversations, however old they are, or does not.
+    KeepLast(bool),
     /// Checks everything in a conversation again.
     Check(ConversationId),
     /// Votes on a proposal, or votes differently.
@@ -59,12 +62,16 @@ impl App {
                 self.refocus()
             }
             Action::KeepAll(keep) => {
-                if self.would_forget_somewhere(keep) {
-                    let question = Question::ForgetEverywhere(keep);
-                    return self.handle_dialog(dialog::Action::Ask(question));
-                }
-                self.keep_all(keep);
-                Task::none()
+                self.menu = None;
+                let storage = self.settings.storage;
+                self.keep_all_or_ask(Storage { keep, ..storage })
+            }
+            Action::KeepLast(keep_last) => {
+                let storage = self.settings.storage;
+                self.keep_all_or_ask(Storage {
+                    keep_last,
+                    ..storage
+                })
             }
             // The menu it was asked for in shows what comes of it.
             Action::Check(conversation) => {
@@ -86,9 +93,19 @@ impl App {
         }
     }
 
-    /// Keeps the messages of all conversations that long, or as long as agreed.
-    pub(super) fn keep_all(&mut self, keep: Option<Keep>) {
-        self.configure(|settings| settings.storage.keep = keep);
+    /// Keeps the messages of all conversations like this from now on. If some of them would go
+    /// because of that, the user has to agree first.
+    fn keep_all_or_ask(&mut self, storage: Storage) -> Task<Message> {
+        if self.would_forget_somewhere(storage) {
+            let question = Question::ForgetEverywhere(storage);
+            return self.handle_dialog(dialog::Action::Ask(question));
+        }
+        self.keep_all(storage);
+        Task::none()
+    }
+
+    pub(super) fn keep_all(&mut self, storage: Storage) {
+        self.configure(|settings| settings.storage = storage);
         self.keeping.has_changed = true;
     }
 
@@ -102,32 +119,44 @@ impl App {
             .or(self.settings.storage.keep)
             .or(insight.rules.keep)
             .unwrap_or(Keep::USUAL);
-        let oldest = insight.usage.and_then(|usage| usage.since);
-        oldest.is_some_and(|oldest| oldest < keep.horizon(self.ui.time.now()))
+        let keeps_last = self.settings.storage.keep_last && insight.rules.last != Some(false);
+        let usage = insight.usage.as_ref();
+        usage.is_some_and(|usage| self.has_too_old(usage, keep, keeps_last))
+    }
+
+    /// Whether some messages of a conversation would be too old.
+    fn has_too_old(&self, usage: &Usage, keep: Keep, keeps_last: bool) -> bool {
+        let horizon = keep.horizon(self.ui.time.now());
+        let is_old = usage.since.is_some_and(|oldest| oldest < horizon);
+        is_old && (!keeps_last || usage.messages > LAST as u64)
     }
 
     /// The same for all conversations together. Which of them have an agreement or a choice of
     /// their own is not known here, so they count as well.
-    fn would_forget_somewhere(&self, keep: Option<Keep>) -> bool {
-        let horizon = keep.unwrap_or(Keep::USUAL).horizon(self.ui.time.now());
-        let usage = self.keeping.stored.iter().flat_map(|stored| &stored.usage);
-        usage
-            .filter_map(|usage| usage.since)
-            .any(|oldest| oldest < horizon)
+    fn would_forget_somewhere(&self, storage: Storage) -> bool {
+        let keep = storage.keep.unwrap_or(Keep::USUAL);
+        let mut usage = self.keeping.stored.iter().flat_map(|stored| &stored.usage);
+        usage.any(|usage| self.has_too_old(usage, keep, storage.keep_last))
     }
 
     /// What holds in a group at the moment.
-    pub(super) fn current_rule(&self, group: ConversationId, topic: Topic) -> Rule {
+    pub(super) fn current_rules(&self, group: ConversationId, topic: Topic) -> Vec<Rule> {
         let chat = self.chats.get(&group);
         let rules = chat.and_then(|chat| chat.insight.as_ref());
         let rules = rules.map_or_else(Rules::default, |insight| insight.rules);
         match topic {
-            Topic::Keep => Rule::Keep(match rules.keep.unwrap_or(Keep::USUAL) {
-                Keep::Days(days) => Some(days),
-                Keep::Forever => None,
-            }),
-            Topic::Room => Rule::Room(rules.room.unwrap_or(Files::default().room)),
-            Topic::Large => Rule::Large(rules.large.unwrap_or(self.settings.files.large)),
+            Topic::Keep => {
+                let days = match rules.keep.unwrap_or(Keep::USUAL) {
+                    Keep::Days(days) => Some(days),
+                    Keep::Forever => None,
+                };
+                vec![Rule::Keep(days), Rule::Last(rules.last.unwrap_or(true))]
+            }
+            Topic::Room => vec![Rule::Room(rules.room.unwrap_or(Files::default().room))],
+            Topic::Large => {
+                let large = rules.large.unwrap_or(self.settings.files.large);
+                vec![Rule::Large(large)]
+            }
         }
     }
 
@@ -294,6 +323,8 @@ pub(crate) fn rule(lang: i18n::Lang, rule: Rule) -> String {
         }
         Rule::Room(mebibytes) => (Phrase::RuleRoom, room(mebibytes)),
         Rule::Large(mebibytes) => (Phrase::RuleLarge, room(mebibytes)),
+        Rule::Last(true) => (Phrase::RuleLast, i18n::number(LAST as u64)),
+        Rule::Last(false) => (Phrase::RuleNotLast, String::new()),
         // Newer versions may know others, but they are not shown at all.
         _ => return String::new(),
     };
@@ -324,6 +355,10 @@ mod tests {
         assert_eq!(
             say(Lang::En, Rule::Room(5 << 10)),
             "Use up to 5 GB for files on every computer"
+        );
+        assert_eq!(
+            say(Lang::En, Rule::Last(true)),
+            "Always keep the last 200 messages"
         );
         assert_eq!(keep(Lang::En, Keep::Forever), "Forever");
         assert_eq!(keep(Lang::Ar, Keep::Forever), "دائمًا");

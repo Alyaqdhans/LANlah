@@ -1256,12 +1256,14 @@ impl Actor {
     /// Removes files that no message needs any more, and those that are too many.
     pub(super) fn tidy_files(&mut self) -> Result<(), StoreError> {
         self.drop_orphans()?;
+        self.store.forget_dropped()?;
         self.tidy_films()?;
         let most = bytes(self.settings.files.room);
         let usual = bytes(crate::settings::Files::default().room);
         for holding in self.store.excess(most, usual)? {
             let hash = holding.hash;
             self.give_up(holding)?;
+            self.store.note_dropped(hash)?;
             self.show_content(hash)?;
         }
         Ok(())
@@ -1565,11 +1567,13 @@ impl Actor {
             },
             (None, _) => FileState::Away,
         };
+        let made_room = state == FileState::Away && self.store.was_dropped(hash)?;
         Ok(FileInfo {
             state,
             picked,
             standings,
             watched: self.watched(hash, file.size),
+            made_room,
         })
     }
 }

@@ -678,12 +678,14 @@ fn what_is_too_much_goes() {
         bob.gets(of);
         sent.push(of);
     }
-    bob.file(sent[0], |info| info.state == FileState::Away);
+    // Its message stays, and says why it is not there.
+    let has_made_room = |info: &FileInfo| info.state == FileState::Away && info.made_room;
+    bob.file(sent[0], has_made_room);
     bob.keeps(&["2.png", "3.png"]);
     // Alice still has it, so it can come back.
     bob.fetch(sent[0]);
     bob.gets(sent[0]);
-    bob.file(sent[1], |info| info.state == FileState::Away);
+    bob.file(sent[1], has_made_room);
     bob.keeps(&["1.png", "3.png"]);
     alice.keeps(&["1.png", "2.png", "3.png"]);
 }

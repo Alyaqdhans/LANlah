@@ -325,12 +325,13 @@ A group agrees on rules by voting, without anyone who counts the votes. `Propose
 | `Keep` | For how many days messages are kept, or forever |
 | `Room` | How much space every member gives to files, in MiB |
 | `Large` | From which size a file is only sent once, in MiB |
+| `Last` | Whether the newest 200 messages stay, however old they are. Since version 1.1.0 |
 
 - Everyone who was a member when something was proposed has a vote, and the person who proposes it agrees automatically. A later vote by the same person replaces the one before.
 - A proposal is accepted as soon as more than half of all of them agree, rejected as soon as that's no longer possible, and over after 72 hours. Votes cast after that don't count, whenever they arrive.
 - The rule that was accepted last applies. All of this follows from the operations alone, so everyone gets the same result.
 
-A rule is what members' clients do unless they choose something else on their own computer. Until there is one, messages are kept for 365 days.
+A rule is what members' clients do unless they choose something else on their own computer. Until there is one, messages are kept for 365 days, and the newest 200 of a conversation always stay.
 
 Since version 0.8.0, `Suggested` lets a group vote on [orders](#roles-and-rights) in the same way. They take effect at the place of the vote that decides it.
 

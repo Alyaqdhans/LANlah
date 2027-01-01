@@ -294,10 +294,8 @@ fn remarks<'a>(
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let info = app.files.info(of);
-    let state = info.map_or(&FileState::Away, |info| &info.state);
     let mut content = Column::new().align_x(side);
-    let picked = info.and_then(|info| info.picked);
-    let (text, color) = about(app, of, file, state, picked, author);
+    let (text, color) = about(app, of, file, info, author);
     if !text.is_empty() {
         let text = parts(ui, &text, color);
         content = content.push(container(text).padding(iced::Padding::ZERO.top(5.0)));
@@ -374,11 +372,12 @@ fn about(
     app: &App,
     of: AttachmentId,
     file: &Attachment,
-    state: &FileState,
-    picked: Option<Portion>,
+    info: Option<&FileInfo>,
     author: PeerId,
 ) -> (String, Color) {
     let ui = &app.ui;
+    let state = info.map_or(&FileState::Away, |info| &info.state);
+    let picked = info.and_then(|info| info.picked);
     let muted = ui.colors.muted;
     let is_own = author == app.me;
     let tell = |phrase| i18n::tell(ui.lang, phrase, &app.name(author), "");
@@ -387,6 +386,10 @@ fn about(
             // Nobody should think that the rest is still to come.
             let size = picked.map_or(0, |picked| picked.size);
             [&i18n::bytes(size), ui.say(Phrase::RestNotPicked)].join(DOT)
+        }
+        // The message has stayed, and nobody should wonder where its file is.
+        FileState::Away if info.is_some_and(|info| info.made_room) => {
+            ui.say(Phrase::FileMadeRoom).to_owned()
         }
         FileState::Here { .. } | FileState::Away => String::new(),
         FileState::Missed => ui.say(Phrase::FileMissed).to_owned(),

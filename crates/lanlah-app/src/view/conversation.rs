@@ -7,7 +7,7 @@ use iced::{Bottom, Center, Color, Fill, Padding, Top};
 use jiff::ZonedDateTime;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::wire::order::{GroupKind, Right, Rights, Until};
-use lanlah_engine::{Content, Exception, Kind, Progress, Reason};
+use lanlah_engine::{Content, Exception, Forgotten, Keep, Kind, Progress, Reason};
 use lanlah_plugins::{Resident, manifest};
 
 use super::{
@@ -15,7 +15,7 @@ use super::{
     sidebar, text, voice,
 };
 use crate::app::chat::{Chat, Post, Preview, Purpose, Row, gist};
-use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, plugins, rights};
+use crate::app::{App, EmojiFor, FieldName, Menu, Message, Talk, files, keeping, plugins, rights};
 use crate::ui::block::Block;
 use crate::ui::controls::{Side, decision, icon_button, tip};
 use crate::ui::desk::Desk;
@@ -240,11 +240,19 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
     let colors = &ui.colors;
     let name = app.conversation_name(&chat.info);
     let phrase = match chat.info.kind {
-        _ if chat.info.has_forgotten => Phrase::Forgotten,
         Kind::Direct(_) => Phrase::BeginningDirect,
         Kind::Group { .. } => Phrase::BeginningGroup,
     };
-    let text = i18n::tell(ui.lang, phrase, &name, "");
+    // Whoever looks for something older finds out why it is not there.
+    let text = match chat.info.forgotten {
+        None => i18n::tell(ui.lang, phrase, &name, ""),
+        Some(Forgotten::Old(keep @ Keep::Days(_))) => {
+            let time = keeping::keep(ui.lang, keep);
+            i18n::tell(ui.lang, Phrase::ForgottenAfter, &time, "")
+        }
+        Some(Forgotten::Cleared) => ui.say(Phrase::ForgottenCleared).to_owned(),
+        Some(_) => ui.say(Phrase::Forgotten).to_owned(),
+    };
     let letter = match &chat.info.kind {
         Kind::Direct(peer) => super::standing(app, *peer, 112.0),
         Kind::Group { .. } => conversation_letter(app, &chat.info, 96.0),

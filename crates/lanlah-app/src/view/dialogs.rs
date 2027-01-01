@@ -121,11 +121,11 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
                 Topic::Large => (Phrase::ProposeLargeTitle, Phrase::ProposeLargeHint),
             };
             let text = ui.paragraph(ui.say(text), size::BODY, ui.colors.muted);
-            let body = body
+            let choices = Column::new()
                 .push(inset(text))
                 .push(Space::new().height(12.0))
-                .push(keeping::proposals(ui, *topic, *rule, *current));
-            (title, body, Phrase::Propose)
+                .push(keeping::proposals(ui, *topic, *rule, current));
+            (title, body.push(tall(app, choices)), Phrase::Propose)
         }
         // It has no foot, because choosing is all there is to do.
         Dialog::Show { .. } => (Phrase::WhatToShow, body, Phrase::ShowSomething),
@@ -182,7 +182,7 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
         Dialog::AddPlugin { candidate, grants } => {
             let warning = plugins::judged(app, candidate);
             let body = body
-                .push(tall(app, plugins::candidate(app, candidate, grants)))
+                .push(tall(app, inset(plugins::candidate(app, candidate, grants))))
                 .push(Space::new().height(12.0))
                 .push(inset(warning));
             (Phrase::AddPlugin, body, Phrase::Add)
@@ -190,7 +190,7 @@ pub(super) fn view<'a>(app: &'a App, dialog: &'a Dialog) -> Element<'a, Message>
         Dialog::LetIn { request, grants } => {
             let warning = plugins::warning(ui, Phrase::OnlyKnownPrograms);
             let body = body
-                .push(tall(app, plugins::request(app, request, grants)))
+                .push(tall(app, inset(plugins::request(app, request, grants))))
                 .push(Space::new().height(12.0))
                 .push(inset(warning));
             (Phrase::ProgramAsks, body, Phrase::LetProgram)
@@ -362,8 +362,8 @@ fn inset<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
 }
 
 /// Something that may be too tall for a small window.
-fn tall<'a>(app: &App, content: Element<'a, Message>) -> Element<'a, Message> {
-    let list = List::page(&app.ui, 0, inset(content))
+fn tall<'a>(app: &App, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    let list = List::page(&app.ui, 0, content)
         .on(app.ui.colors.raised)
         .shrink();
     container(list)

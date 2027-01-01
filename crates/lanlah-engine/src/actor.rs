@@ -297,7 +297,7 @@ impl Actor {
             voices.set_volume(person.id, &person.preferences);
             theatre.choose(person.id, person.preferences.show_style);
         }
-        store.set_usual(settings.storage.keep);
+        store.set_wishes(settings.storage.to_wishes());
         Self {
             me,
             version: VERSION,
@@ -802,7 +802,7 @@ impl Actor {
             self.tidy_soon();
         }
         if before.storage != self.settings.storage {
-            self.store.set_usual(self.settings.storage.keep);
+            self.store.set_wishes(self.settings.storage.to_wishes());
             self.tidy_soon();
         }
         if before.voice != self.settings.voice {

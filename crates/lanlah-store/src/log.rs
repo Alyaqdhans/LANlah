@@ -684,6 +684,7 @@ impl Store {
         };
         // What is right behind such a hole says whether it is worth asking for. There is nothing if
         // it was the newest one that nobody could delete after all.
+        let (date, place) = self.limit(row)?.raw();
         let holes = self
             .db
             .prepare_cached(
@@ -693,9 +694,10 @@ impl Store {
                    AND op.seq = last + 1
                  WHERE gone.conversation = ?1 AND is_own = 0
                    AND (op.n IS NOT NULL OR log.seq = last)
-                   AND COALESCE(op.date, op.time, gone.time) >= ?2",
+                   AND (COALESCE(op.date, op.time, gone.time) >= ?2
+                        OR COALESCE(op.time, gone.time) >= ?3)",
             )?
-            .query_map(params![row, self.horizon(row)?.as_raw() as i64], |row| {
+            .query_map(params![row, date, place], |row| {
                 Ok(Stretch {
                     author: PeerId::from_bytes(row.get(0)?),
                     first: row.get::<_, i64>(1)? as u64,

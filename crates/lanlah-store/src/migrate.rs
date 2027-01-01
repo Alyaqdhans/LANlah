@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 use crate::groups::{GOVERNING, Groups};
 use crate::log::{self, kind};
 use crate::{
-    Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, apply, files, insert, keep,
+    Inserted, Keep, Result, SCHEMA_VERSION, Scope, StoreError, Wishes, apply, files, insert, keep,
 };
 
 /// A private conversation: its identifier, the other person, and since when it exists.
@@ -66,6 +66,11 @@ pub(crate) fn add_columns(db: &mut Connection) -> Result<()> {
             apply::UNREAD
         ))?;
     }
+    // 1.1.0. Files that were here and had to make room for others, so that messages can say so.
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS dropped (hash BLOB NOT NULL PRIMARY KEY)
+         STRICT, WITHOUT ROWID;",
+    )?;
     tx.commit()?;
     Ok(())
 }
@@ -77,7 +82,10 @@ fn scope(me: PeerId, groups: &Groups) -> Scope<'_> {
         groups,
         is_own: false,
         // Nothing is too old here. What is gets forgotten later, as always.
-        usual: Some(Keep::Forever),
+        wishes: Wishes {
+            keep: Some(Keep::Forever),
+            ..Wishes::default()
+        },
         now: Timestamp::now(),
         is_sure: false,
         via: None,

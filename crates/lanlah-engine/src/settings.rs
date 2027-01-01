@@ -11,7 +11,7 @@ use std::time::Duration;
 
 pub use lanlah_keys::{Chord, Key, Modifiers};
 use lanlah_net::{CONNECTION_PORT, DISCOVERY_PORT};
-use lanlah_store::Keep;
+use lanlah_store::{Keep, Wishes};
 use lanlah_video::Fidelity;
 use lanlah_wire::card::{BadPluginId, PluginId, is_plugin_name};
 pub use lanlah_wire::control::Style;
@@ -513,13 +513,30 @@ impl Default for Files {
 }
 
 /// What is kept on this computer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Storage {
     /// For how long messages are kept, whatever others want. Without this, groups decide
     /// for themselves, and everything else is kept for a year.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<Keep>,
+    /// Whether the [last messages](lanlah_store::LAST) of a conversation stay, however old they
+    /// are. Groups can still decide that they do not.
+    pub keep_last: bool,
+}
+
+impl Default for Storage {
+    fn default() -> Self {
+        let Wishes { keep, keep_last } = Wishes::default();
+        Self { keep, keep_last }
+    }
+}
+
+impl Storage {
+    pub(crate) const fn to_wishes(self) -> Wishes {
+        let Self { keep, keep_last } = self;
+        Wishes { keep, keep_last }
+    }
 }
 
 /// Which noise is removed from the own voice.
@@ -1136,6 +1153,7 @@ mod tests {
         settings.show.focus = Focus::Text;
         settings.network.ignored.insert("VMware".to_owned());
         settings.storage.keep = Some(Keep::Days(90));
+        settings.storage.keep_last = false;
         settings.notices.wording = Wording::Sender;
         settings.desktop.stays = Some(false);
         settings.versions.checks = false;

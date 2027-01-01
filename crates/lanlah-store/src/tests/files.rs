@@ -81,6 +81,15 @@ fn a_file_stays_as_long_as_a_message_needs_it() {
     assert_eq!(bob.excess(1999), [rules.hash]);
     assert_eq!(bob.excess(0), [rules.hash, map.hash]);
 
+    // Whatever has made room is remembered until it is here again.
+    bob.store.release(map.hash).unwrap();
+    bob.store.note_dropped(map.hash).unwrap();
+    bob.store.forget_dropped().unwrap();
+    assert!(bob.store.was_dropped(map.hash).unwrap());
+    assert!(!bob.store.was_dropped(rules.hash).unwrap());
+    bob.store.hold(&kept(map.hash, 30)).unwrap();
+    assert!(!bob.store.was_dropped(map.hash).unwrap());
+
     // Both messages say what came with them.
     let preview = bob.store.conversation(chat).unwrap().unwrap().preview;
     assert_eq!(preview.unwrap().files, ["rules.txt"]);
@@ -106,6 +115,10 @@ fn a_file_stays_as_long_as_a_message_needs_it() {
     assert_eq!(orphans.len(), 1);
     assert_eq!(orphans[0].hash, map.hash);
     assert_eq!(bob.store.attached(of(&first, 0)).unwrap(), None);
+    // Without a message, nobody asks about it.
+    bob.store.note_dropped(map.hash).unwrap();
+    bob.store.forget_dropped().unwrap();
+    assert!(!bob.store.was_dropped(map.hash).unwrap());
     alice.write(chat, delete(again.id()));
     bob.pull(&alice, chat);
     assert_eq!(bob.store.orphans().unwrap().len(), 2);

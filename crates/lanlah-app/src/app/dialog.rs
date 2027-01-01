@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use lanlah_engine::settings::Storage;
 use lanlah_engine::wire::card::PluginId;
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
@@ -57,7 +58,7 @@ pub(crate) enum Dialog {
         topic: Topic,
         rule: Option<Rule>,
         /// What holds now.
-        current: Rule,
+        current: Vec<Rule>,
     },
     /// Show a screen or a window to everybody in the voice.
     Show {
@@ -98,7 +99,7 @@ pub(crate) enum Dialog {
 /// What a group can agree on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Topic {
-    /// For how long messages are kept.
+    /// For how long messages are kept, and whether the last ones stay in any case.
     Keep,
     /// How much room files get.
     Room,
@@ -111,7 +112,7 @@ impl Topic {
     pub(crate) const fn covers(self, rule: Rule) -> bool {
         matches!(
             (self, rule),
-            (Self::Keep, Rule::Keep(_))
+            (Self::Keep, Rule::Keep(_) | Rule::Last(_))
                 | (Self::Room, Rule::Room(_))
                 | (Self::Large, Rule::Large(_))
         )
@@ -129,7 +130,7 @@ pub(crate) enum Question {
     /// Keep messages of a conversation for a shorter time.
     Forget(ConversationId, Option<Keep>),
     /// The same for all of them.
-    ForgetEverywhere(Option<Keep>),
+    ForgetEverywhere(Storage),
     Block(PeerId),
     /// Remove somebody from a group, and maybe keep them out for that long.
     RemoveMember(ConversationId, PeerId, Option<Span>),

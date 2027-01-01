@@ -58,10 +58,12 @@ PAGES = {"look": "PageAppearance", "chat": "PageChat", "notifications": "PageNot
          "desktop": "PageDesktop", "plugins": "PagePlugins", "about": "PageAbout"}
 TEXTS = {
     "english": {"name": "Rayan", "message": "See you all on **Friday**, I bring the `cables`",
-                "group": "Weekend", "club": "Book club", "search": "friday", "emoji": "cat", "setting": "start"},
+                "group": "Weekend", "club": "Book club", "search": "friday", "emoji": "cat", "setting": "start",
+                "year": "1 year"},
     "arabic": {"name": "ريان", "message": "أراكم يوم **الجمعة**، سأحضر الـ cables",
                "group": "ألعاب نهاية الأسبوع", "club": "نادي القراءة",
-               "search": "friday", "emoji": "cat", "setting": "تشغيل"},
+               "search": "friday", "emoji": "cat", "setting": "تشغيل",
+               "year": "سنة واحدة"},
 }
 
 
@@ -143,6 +145,10 @@ def tour(walk, texts, packed):
     walk.key("Escape")
     walk.wait()
     walk.picture("welcome")
+    walk.press(texts["year"])
+    walk.picture("how-long", of="KeepAll")
+    walk.key("Escape")
+    walk.wait()
     # The suggested name is selected, so typing replaces it.
     walk.type(texts["name"])
     walk.key("Enter")

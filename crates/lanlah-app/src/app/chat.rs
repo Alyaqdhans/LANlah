@@ -819,7 +819,7 @@ mod tests {
             interest: Interest::Everything,
             hidden: false,
             latest: Timestamp::default(),
-            has_forgotten: false,
+            forgotten: None,
             flaws: 0,
             waits_until: None,
         })

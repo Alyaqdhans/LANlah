@@ -217,6 +217,8 @@ pub struct FileInfo {
     pub standings: Vec<(PeerId, Standing)>,
     /// How it comes in while the user [watches](crate::Command::Watch) it, if it is not here.
     pub watched: Option<Way>,
+    /// Whether it was here and has made room for others.
+    pub made_room: bool,
 }
 
 /// What goes from one person to another of something.

@@ -11,7 +11,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use crate::govern::Group;
 use crate::log::kind::{self, SHOWN};
 use crate::log::{conversation_row, known_peer, own_number};
-use crate::{Arrival, Charter, Matter, Proposal, Result, Store, StoreError, search};
+use crate::{Arrival, Charter, Keep, Matter, Proposal, Result, Store, StoreError, keep, search};
 
 /// Characters kept of a message when it is quoted or previewed.
 const EXCERPT: usize = 120;
@@ -151,12 +151,23 @@ pub struct Conversation {
     pub hidden: bool,
     /// When something last happened, for sorting.
     pub latest: Timestamp,
-    /// Whether there was something before the first message that is not kept any more.
-    pub has_forgotten: bool,
+    /// Whether there was something before the first message, and why it is gone.
+    pub forgotten: Option<Forgotten>,
     /// How many times something in it did not fit together, see [`crate::Chain::flaws`].
     pub flaws: u32,
     /// When this user can write the next message, if they have to wait for that.
     pub waits_until: Option<Timestamp>,
+}
+
+/// Why the beginning of a conversation is not here any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Forgotten {
+    /// The user has cleared it.
+    Cleared,
+    /// Others did not have it any more when this user came.
+    Before,
+    /// Messages are only kept for so long.
+    Old(Keep),
 }
 
 /// The message another message answers.
@@ -456,7 +467,7 @@ impl Store {
             hidden,
             latest: Timestamp::from_raw(active.max(created) as u64),
             waits_until: self.waits_until(row)?,
-            has_forgotten: self.has_forgotten(row)?,
+            forgotten: self.forgotten(row, cleared)?,
             flaws: self
                 .db
                 .prepare_cached("SELECT COUNT(*) FROM flaw WHERE conversation = ?1")?
@@ -489,19 +500,34 @@ impl Store {
         Ok(next.filter(|next| *next > self.clock.now()))
     }
 
-    /// Whether a part of a conversation is missing before the first message that is there.
-    fn has_forgotten(&self, conversation: i64) -> Result<bool> {
-        Ok(self
+    /// Why a part of a conversation is missing before the first message that is there, if that is
+    /// so. Of several reasons, the one that says the most counts.
+    fn forgotten(&self, conversation: i64, cleared: i64) -> Result<Option<Forgotten>> {
+        let reason: Option<i64> = self
             .db
             .prepare_cached(
                 "WITH first AS (SELECT COALESCE(
                      (SELECT time FROM op WHERE conversation = ?1 AND kind > 0 AND kind = 1
                       ORDER BY time LIMIT 1), 9223372036854775807) AS time)
-                 SELECT 1 FROM gone, first WHERE conversation = ?1 AND gone.time < first.time
-                 UNION ALL SELECT 1 FROM first, log JOIN op USING (conversation, author, seq)
-                 WHERE conversation = ?1 AND kind = ?2 AND op.time < first.time",
+                 SELECT MAX(reason) FROM (
+                     SELECT CASE WHEN gone.time <= ?3 THEN 0 ELSE 1 + is_own END AS reason
+                     FROM gone, first WHERE conversation = ?1 AND gone.time < first.time
+                     UNION ALL SELECT CASE WHEN op.time <= ?3 THEN 0 ELSE 2 END
+                     FROM first, log JOIN op USING (conversation, author, seq)
+                     WHERE conversation = ?1 AND kind = ?2 AND op.time < first.time)",
             )?
-            .exists(params![conversation, kind::ANCHOR])?)
+            .query_row(params![conversation, kind::ANCHOR, cleared], |row| {
+                row.get(0)
+            })?;
+        Ok(match reason {
+            None => None,
+            Some(0) => Some(Forgotten::Cleared),
+            Some(1) => Some(Forgotten::Before),
+            Some(_) => {
+                let keep = keep::keep(&self.db, &self.groups, conversation, self.wishes)?;
+                Some(Forgotten::Old(keep))
+            }
+        })
     }
 
     /// Current members of a group, in the order they joined.

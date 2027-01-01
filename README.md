@@ -173,7 +173,7 @@ LANlah takes the short way, from your computer to theirs.
 
 - **Nobody can rewrite the past.** Every message is signed and points to the ones before it, so a chat holds together like a chain. If someone changes, removes or sneaks in a message, everyone's LANlah notices. No server, no coins, no mining.
 - **Catch up quickly.** When you come back, you get what you've missed from several people at once. You see how far along it is, and start reading at the first new message.
-- **It doesn't grow forever.** Messages are kept for a year, unless you or your group decide otherwise, and the settings show how much space each chat takes.
+- **It doesn't grow forever.** Messages are kept for a year, unless you or your group decide otherwise, and the settings show how much space each chat takes. The last 200 of every chat always stay, so none is ever empty.
 - **A wrong clock gets noticed.** LANlah compares the clocks of everyone who is connected, tells you if yours is off, and uses the right time anyway.
 - **Move to another computer** with a single file that only opens with your password. It works as a backup, too.
 
