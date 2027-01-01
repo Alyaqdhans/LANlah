@@ -774,7 +774,9 @@ fn graphics(app: &App) -> Sections<'_> {
             choices = choices.push(container(text.fill(ui.start())).padding([12.0, 0.0]));
         }
         Some(adapters) => {
-            choices = choices.extend(adapters.iter().map(|gpu| {
+            let used = current.as_ref().map(|gpu| &gpu.adapter);
+            let adapters = render::offered(adapters, [graphics.adapter.as_ref(), used]);
+            choices = choices.extend(adapters.map(|gpu| {
                 let is_used = current
                     .as_ref()
                     .is_some_and(|c| render::same_adapter(&c.adapter, &gpu.adapter));

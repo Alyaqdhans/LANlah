@@ -248,6 +248,22 @@ fn describe(info: &wgpu::AdapterInfo) -> Gpu {
     }
 }
 
+/// What somebody may want to choose among these: real cards. Nearly every computer also has
+/// something that only looks like one, such as a driver that draws with the processor, and whoever
+/// took that by mistake would get a slow window. Without any real card, all of them stay, and so
+/// does whatever is `kept` because it was chosen before or draws the window.
+pub(crate) fn offered<'a>(
+    adapters: &'a [Gpu],
+    kept: [Option<&Adapter>; 2],
+) -> impl Iterator<Item = &'a Gpu> {
+    let is_real = |gpu: &Gpu| matches!(gpu.kind, GpuKind::Dedicated | GpuKind::Integrated);
+    let has_real = adapters.iter().any(is_real);
+    adapters.iter().filter(move |gpu| {
+        let mut kept = kept.into_iter().flatten();
+        !has_real || is_real(gpu) || kept.any(|kept| same_adapter(kept, &gpu.adapter))
+    })
+}
+
 /// Backends name the same adapter slightly differently, but the identifiers of
 /// the hardware agree.
 pub(crate) fn same_adapter(a: &Adapter, b: &Adapter) -> bool {
@@ -771,6 +787,35 @@ mod tests {
             &adapter("llvmpipe", 0, 0),
             &adapter("SwiftShader", 0, 0)
         ));
+    }
+
+    #[test]
+    fn only_real_cards_are_offered() {
+        let gpu = |name: &str, device, kind| Gpu {
+            adapter: adapter(name, 0x1234, device),
+            kind,
+            backends: vec![Backend::Vulkan],
+        };
+        let all = [
+            gpu("NVIDIA GeForce RTX 2060", 1, GpuKind::Dedicated),
+            gpu("Intel(R) UHD Graphics 630", 2, GpuKind::Integrated),
+            gpu("Somebody's Virtual Display", 3, GpuKind::Virtual),
+            gpu("Microsoft Basic Render Driver", 4, GpuKind::Software),
+        ];
+        let devices = |adapters, kept| {
+            let offered = offered(adapters, kept);
+            offered.map(|gpu| gpu.adapter.device).collect::<Vec<_>>()
+        };
+        assert_eq!(devices(&all, [None, None]), [1, 2]);
+        // What was chosen before can be seen and changed, and so can what draws the window.
+        let [virtual_one, software] = [&all[2].adapter, &all[3].adapter];
+        assert_eq!(devices(&all, [Some(virtual_one), None]), [1, 2, 3]);
+        assert_eq!(
+            devices(&all, [Some(&all[0].adapter), Some(software)]),
+            [1, 2, 4]
+        );
+        // Something always draws it.
+        assert_eq!(devices(&all[2..], [None, None]), [3, 4]);
     }
 
     #[test]
