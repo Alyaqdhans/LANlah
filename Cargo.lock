@@ -2888,6 +2888,7 @@ dependencies = [
  "ash",
  "block2 0.6.2",
  "bytes",
+ "cc",
  "dispatch2",
  "fast_image_resize",
  "futures-util",

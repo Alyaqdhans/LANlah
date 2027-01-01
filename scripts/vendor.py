@@ -1,4 +1,4 @@
-"""Keeps the copies of other people's crates in `vendor/` honest, and those of FFmpeg.
+"""Keeps the copies of other people's crates in `vendor/` honest, and those of everything else.
 
     python scripts/vendor.py check                   is every copy what was published, plus our patch?
     python scripts/vendor.py patch                   writes the patches after a copy was changed
@@ -22,8 +22,8 @@ from pathlib import Path
 VENDOR = Path(__file__).resolve().parent.parent / "vendor"
 LIST = VENDOR / "crates.toml"
 SOURCE = "https://static.crates.io/crates/{name}/{name}-{version}.crate"
-# Not a crate, and nothing in it was changed.
-FFMPEG = VENDOR / "ffmpeg"
+# Not crates, and nothing in them was changed.
+OTHERS = [VENDOR / "ffmpeg", VENDOR / "nvenc", VENDOR / "amf"]
 
 
 def download(address):
@@ -32,22 +32,22 @@ def download(address):
         return answer.read()
 
 
-def check_ffmpeg():
-    """What is wrong with the copy of FFmpeg and what it needs."""
+def check_other(copy):
+    """What is wrong with a copy of something that is not a crate."""
     wrong = []
-    for name, source in tomllib.loads((FFMPEG / "sources.toml").read_text("utf-8")).items():
+    for name, source in tomllib.loads((copy / "sources.toml").read_text("utf-8")).items():
         published, prefix = {}, source["folder"] + "/"
         with tarfile.open(fileobj=io.BytesIO(download(source["archive"]))) as archive:
-            own = {file.relative_to(FFMPEG / name).as_posix(): file
-                   for file in (FFMPEG / name).rglob("*") if file.is_file()}
+            own = {file.relative_to(copy / name).as_posix(): file
+                   for file in (copy / name).rglob("*") if file.is_file()}
             for entry in archive:
                 path = entry.name.removeprefix(prefix)
                 if entry.isfile() and path in own:
                     published[path] = tidy(archive.extractfile(entry).read())
         for path, file in own.items():
             if tidy(file.read_bytes()) != published.get(path):
-                wrong.append(f"vendor/ffmpeg/{name}/{path} is not what was published")
-        print(f"ffmpeg/{name}: {len(own)} files")
+                wrong.append(f"vendor/{copy.name}/{name}/{path} is not what was published")
+        print(f"{copy.name}/{name}: {len(own)} files")
     return wrong
 
 
@@ -137,7 +137,9 @@ def main():
     crates = tomllib.loads(LIST.read_text("utf-8"))
     if options.order == "renew":
         return renew(crates, options.name, options.version)
-    wrong = check_ffmpeg() if options.order == "check" else []
+    wrong = []
+    if options.order == "check":
+        wrong = [problem for copy in OTHERS for problem in check_other(copy)]
     for name, entry in crates.items():
         patch, written, needed = compare(name, entry)
         if options.order == "patch":

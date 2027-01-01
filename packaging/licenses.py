@@ -7,6 +7,7 @@ passed on. Cargo knows which crates a target needs and has their sources, so not
 to be downloaded. Licenses that several crates share are written down once.
 """
 
+import itertools
 import json
 import re
 import subprocess
@@ -52,7 +53,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
 
+# Not crates, but inside all the same.
 FFMPEG = ("FFmpeg", (ROOT / "vendor/ffmpeg/src/RELEASE").read_text("utf-8").strip())
+
+
+def copied(folder):
+    """The version of something in `vendor` that is not a crate."""
+    sources = (ROOT / "vendor" / folder / "sources.toml").read_text("utf-8")
+    return re.search(r'^version = "(.+)"', sources, re.M)[1]
+
+
+NVENC = ("Interface of NVIDIA's Video Codec SDK", copied("nvenc"))
+AMF = ("Interface of AMD's Advanced Media Framework", copied("amf"))
 
 
 def crates(target):
@@ -124,11 +136,20 @@ def main():
     for target in sys.argv[2:]:
         everything.update(crates(target))
     own = {key: texts(package) for key, package in everything.items()}
-    # Not a crate, but inside all the same.
     everything[FFMPEG] = {"repository": "https://ffmpeg.org", "license": "LGPL-2.1-or-later"}
     folder = ROOT / "vendor/ffmpeg/src"
     own[FFMPEG] = [(folder / name).read_text("utf-8").strip()
                    for name in ("COPYING.LGPLv2.1", "CREDITS")]
+    everything[NVENC] = {"repository": "https://github.com/FFmpeg/nv-codec-headers",
+                         "license": "MIT"}
+    header = (ROOT / "vendor/nvenc/include/nvEncodeAPI.h").read_text("utf-8")
+    header = header.partition("*/")[0].splitlines()
+    own[NVENC] = ["\n".join(line.lstrip(" /*") for line in header).strip()]
+    everything[AMF] = {"repository": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF",
+                       "license": "MIT"}
+    header = (ROOT / "vendor/amf/include/core/Version.h").read_text("utf-8")
+    header = itertools.takewhile(lambda line: line.startswith("//"), header.splitlines())
+    own[AMF] = ["\n".join(line.lstrip(" /") for line in header).strip()]
     known = [text for found in own.values() for text in found]
     families = {(everything[key]["repository"], everything[key]["license"]): found
                 for key, found in own.items() if found and everything[key]["repository"]}

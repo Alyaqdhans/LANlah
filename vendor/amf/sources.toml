@@ -1,0 +1,6 @@
+# Where the headers come from. `scripts/vendor.py` compares them with that.
+
+[include]
+version = "1.5.3"
+archive = "https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz"
+folder = "amf-headers-v1.5.3/AMF"

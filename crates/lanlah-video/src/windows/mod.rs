@@ -7,9 +7,11 @@
 //! through Media Foundation.
 
 mod decoder;
+mod direct;
 mod easel;
 mod encoder;
 mod far;
+mod ferry;
 mod foundation;
 mod gpu;
 mod header;

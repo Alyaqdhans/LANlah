@@ -558,7 +558,7 @@ LANlah uses the newest format that really works on both sides, and falls back to
 |---|---|---|---|
 | **Choosing what to share** | A list with previews | The system's own dialog | The desktop's dialog on Wayland, a list on X11 |
 | **Capturing** | Desktop Duplication, Windows Graphics Capture | ScreenCaptureKit | PipeWire on Wayland, shared memory on X11 |
-| **Movement on the graphics card** | Media Foundation | VideoToolbox | Vulkan Video, or AV1 on the processor if the driver can't do it |
+| **Movement on the graphics card** | Directly on cards from NVIDIA and AMD, otherwise Media Foundation | VideoToolbox | Vulkan Video, or AV1 on the processor if the driver can't do it |
 | **Sound of a screen** | WASAPI, only from the programs you share | ScreenCaptureKit | PipeWire or PulseAudio |
 | **Microphone and speakers** | WASAPI | Core Audio | PipeWire, PulseAudio or ALSA |
 | **Drawing the window** | Direct3D 12, Vulkan, OpenGL | Metal | Vulkan, OpenGL |
@@ -770,7 +770,7 @@ LANlah is a workspace of 17 crates. Dependencies between them only go one way, s
 | [`packaging`](packaging) | Installers and packages for every system |
 | [`scripts`](scripts) | Tests with real windows and real networks |
 | [`website`](website) | [The website](https://alyaqdhans.github.io/LANlah/), built from the guide and this page |
-| [`vendor`](vendor) | Copies of three crates with a small change in each, and the reasons |
+| [`vendor`](vendor) | Copies of three crates with a small change in each, the parts of FFmpeg that LANlah needs, the interfaces of NVIDIA's and AMD's encoders, and the reasons |
 | [`assets`](assets) | Fonts, icons and their licences |
 
 ## How it is tested

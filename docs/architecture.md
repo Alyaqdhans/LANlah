@@ -145,11 +145,29 @@ Every system has its own way of doing this:
 |---|---|---|---|
 | Choosing | A list with previews | The system's own window, since macOS 14 | The dialog of the desktop on Wayland, a list on X11 |
 | Capturing | Desktop Duplication for screens, Windows Graphics Capture for windows | ScreenCaptureKit | PipeWire on Wayland, memory shared with the server on X11 |
-| Encoding games and films | Media Foundation, on the graphics card that has the frames if it can do it | VideoToolbox | Vulkan Video, on every graphics card whose driver can do it, otherwise the processor |
+| Encoding games and films | The interface of NVIDIA or AMD on their graphics cards, otherwise Media Foundation | VideoToolbox | Vulkan Video, on every graphics card whose driver can do it, otherwise the processor |
 | Decoding HEVC and H.264 | Media Foundation | VideoToolbox | Vulkan Video. Without it, everyone who shares sends AV1 |
 | Sound | WASAPI loopback, limited to certain processes | ScreenCaptureKit | The PulseAudio protocol, which PipeWire supports too |
 
-On Windows and macOS, a frame stays on the graphics card from the screen to the encoder. Some laptops have a second graphics card whose encoder refuses to work, even though a screen is connected to it. In that case the frames move to the other card, already scaled to the size they're shown in. On Windows, NVIDIA's encoder is like that whenever its card isn't the first one of the computer. If it's the one the user has chosen, or the strongest while the computer is plugged in, LANlah reaches it through Vulkan instead ([`far.rs`](../crates/lanlah-video/src/windows/far.rs)). That takes 3 to 5 ms, much less than the processor would need to encode them.
+On Windows and macOS, a frame stays on the graphics card from the screen to the encoder. In a laptop with two of them, the screen often hangs on the weaker one, while the other one encodes, because the user has chosen it or because it's the strongest and the computer is plugged in. Then the first card makes the frame as large as it's shown and changes its colours before it moves ([`ferry.rs`](../crates/lanlah-video/src/windows/ferry.rs)). That way there's less than half as much to carry, and the other card, which may be busy with a game, has nothing to do with it.
+
+**Talking to the card directly.** Windows knows the encoder of every card, but it only passes on a few settings, and NVIDIA's refuses to work at all if its card isn't the first one of the computer. So on cards from NVIDIA and AMD, LANlah uses the interface of their maker ([`direct.rs`](../crates/lanlah-video/src/windows/direct.rs), [`nvidia.c`](../crates/lanlah-video/native/nvidia.c), [`amd.c`](../crates/lanlah-video/native/amd.c)). The card then looks at every frame twice before it decides where the bits go, can predict from the last four frames instead of one, and keeps up to three older ones for viewers who missed something. A game needs about a third fewer bits to look the same. These are the averages of four games with 1080 lines at 60 frames per second on an RTX 2060, as VMAF, where 100 looks like the original:
+
+| Mbit/s | Through Windows | Directly |
+|---|---|---|
+| 5 | 73 | 83 |
+| 8 | 82 | 88 |
+| 12 | 88 | 92 |
+| 18 | 92 | 94 |
+
+It's also faster. This is how long the same card takes for a frame while something like a game keeps all of it busy:
+
+| The screen hangs on | Before | Directly |
+|---|---|---|
+| the same card | 15 ms | 7 ms |
+| an Intel graphics card next to it | 21 ms, and only 48 frames per second | 19 ms, and all 60 |
+
+Up to 1440 lines at 60 frames per second, the card does everything it can for the picture. With 4K at 60 it does less, and with more than that next to nothing, or it couldn't keep up. None of this is taken on trust: before a card is used like this, it encodes 28 small frames that nobody sees, some of them get lost on the way, and LANlah compares what arrives with the original. If anything is wrong, everything goes through Windows as before, or through Vulkan where Windows can't do it ([`far.rs`](../crates/lanlah-video/src/windows/far.rs)). That matters most for AMD, because nobody has tried it on one of their cards yet.
 
 On Linux, frames come through memory, and the processor only changes their colours. Everything after that happens on the graphics card, through Vulkan Video ([`vulkan`](../crates/lanlah-video/src/vulkan/mod.rs)), which is the same for NVIDIA, AMD and Intel. An RTX 2060 needs 6 ms for a frame with 720 lines in HEVC and 9 ms for one with 1080. The same code runs on Windows too, but only in the tests, because more people have such a graphics card there.
 
@@ -167,7 +185,7 @@ Drivers for Linux differ a lot, and one that shows something wrong without an er
 
 **How few is too few** depends on the content. In a sandstorm, the size makes no difference at all: 720 lines at 1 Mbit/s are within 0.1 dB of 360. But a film loses 1.7 dB if it's made a quarter smaller for no reason, and a calm scene needs only a fraction of all that. So the encoder reports how many bits a pixel needs before motion falls apart, and the video only gets smaller when there are fewer than that.
 
-**Droppable frames.** Every second frame can be dropped, because no other frame depends on it. Encoders on graphics cards always work this way, which costs them less than 0.2 dB, and AV1 on the processor does it as soon as someone needs it. If a droppable frame would have to wait on the way to a viewer, they don't get it. The others neither wait nor get less because of it, and what the viewer does get stays just as sharp. Here are two viewers in the simulated network, one of them with a slow download:
+**Droppable frames.** Every second frame can be dropped, because no other frame depends on it. Most encoders on graphics cards always work this way, which costs them less than 0.2 dB. AV1 on the processor does it as soon as someone needs it, and so do cards that LANlah talks to directly. If a droppable frame would have to wait on the way to a viewer, they don't get it. The others neither wait nor get less because of it, and what the viewer does get stays just as sharp. Here are two viewers in the simulated network, one of them with a slow download:
 
 | Connection of the second viewer | Before, both | With droppable frames, the first | The second |
 |---|---|---|---|
@@ -194,7 +212,7 @@ At 33 dB, small text is barely readable, and from 45 dB you can't see a differen
 
 **Good enough is enough.** When little is happening, an encoder spends all the bits it's allowed to on getting closer and closer to the original, far beyond what anyone can see. So there's a limit to how fine it can go. A slowly moving landscape then takes a tenth of the bits, and typing takes a third, with no visible difference. The savings are there for more viewers, for files, and for weak connections. Scenes that need more than there is stay as they are.
 
-**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows and Linux, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
+**The right size for every frame.** The encoder of a graphics card can manage the size of its frames itself, as long as it's told how many bits there are per second. That works well for a connection that never changes. But the network reports something new ten times a second, and an encoder needs seconds to adapt. So on Windows and Linux, LANlah decides how coarse each single frame is ([`ration.rs`](../crates/lanlah-video/src/ration.rs)), unless it talks to the card directly, because then the card follows within a tenth of a second by itself. LANlah goes from step 20, where you can't see a difference anymore, to 49. It predicts the size of the next frame from the last ones:
 
 - The coarser a frame already is, the more every further step saves. That's true for text, films and sandstorms, just to a different degree, which it learns from the results.
 - Anything that was too large is made up for within a quarter of a second.
@@ -240,7 +258,7 @@ When a frame has been missing for longer than it takes to send it again, the vie
 
 Only text that has moved in the meantime starts from scratch, because that's just as small then, and sharper. While nothing at all gets through to a viewer, nothing is encoded for them. So a laptop that goes to sleep while watching doesn't cost the others anything.
 
-The processor does this, and so does the graphics card on Linux, because Vulkan lets LANlah choose which older frame the next one builds on ([`shelf.rs`](../crates/lanlah-video/src/vulkan/shelf.rs)). Elsewhere, graphics cards still use keyframes: on Windows, few of their encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
+The processor does this, and so does the graphics card on Linux, because Vulkan lets LANlah choose which older frame the next one builds on ([`shelf.rs`](../crates/lanlah-video/src/vulkan/shelf.rs)). On Windows, cards from NVIDIA and AMD do it too. They say with every frame what they've really kept, and only that counts. All others still use keyframes: through Windows, few encoders can go back to an older frame, and on a Mac, only a mode that drops frames as soon as bits are scarce can do it.
 
 **Sound** is only recorded while someone is listening to it. For a window, it's the sound of its program. For a screen, it's everything except LANlah, so nobody hears their own voice come back.
 

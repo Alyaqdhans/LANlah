@@ -10,7 +10,7 @@ Each copy is exactly what was published, plus the changes in the patch next to i
 | [fontdb](https://github.com/RazrFalcon/fontdb) | [fontdb.patch](fontdb.patch) | `load_system_fonts` does nothing, `load_system_fonts_now` does what it did | iced loads the system's fonts before it shows the first letter. Reading hundreds of files takes a second or more on a computer that has just started, and LANlah only needs them for scripts that its own fonts don't have |
 | [wgpu-hal](https://github.com/gfx-rs/wgpu/tree/trunk/wgpu-hal) | [wgpu-hal.patch](wgpu-hal.patch) | `dx12::hints` asks whether an adapter should be opened, and whether a shader was compiled before | With Direct3D, wgpu opens every graphics card to choose one. In a laptop, that wakes the card that isn't going to be used. And the shader compiler that comes with Windows needs a fifth of a second at every start |
 
-[FFmpeg](ffmpeg/README.md) is in here as well, without any change, because it isn't a crate.
+[FFmpeg](ffmpeg/README.md) and the interfaces of the encoders of [NVIDIA](nvenc/README.md) and [AMD](amf/README.md) are in here as well, without any change, because they aren't crates.
 
 The crates have `+lanlah` after their version, so that nobody mistakes them for the original. [The architecture](../docs/architecture.md#startup) explains what LANlah does with the last two.
 

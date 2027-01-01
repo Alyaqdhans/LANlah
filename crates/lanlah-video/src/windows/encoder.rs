@@ -28,6 +28,7 @@ use windows::Win32::Media::MediaFoundation::{
 };
 use windows::core::Interface;
 
+use super::direct::{self, Direct, Skill};
 use super::gpu::{Gpu, Texture};
 use super::header::Header;
 use super::press::Press;
@@ -85,7 +86,7 @@ const fn moment(ticks: i64) -> u64 {
 /// do it.
 pub(crate) struct Encoder {
     plan: Plan,
-    inner: Option<Inner>,
+    inner: Option<Machine>,
     /// One that is not ready yet.
     making: Option<Making>,
     /// Whatever is not on the adapter that encodes goes here first, and through this one if it is
@@ -95,7 +96,7 @@ pub(crate) struct Encoder {
 }
 
 /// Makes an encoder, and returns how it went.
-type Making = JoinHandle<Free<(Plan, Result<Inner, VideoError>)>>;
+type Making = JoinHandle<Free<(Plan, Result<Machine, VideoError>)>>;
 
 /// Everything that is needed to make an encoder.
 #[derive(Clone)]
@@ -107,6 +108,8 @@ struct Plan {
     home: Option<Arc<Gpu>>,
     /// Whether an encoder that hears how coarse every picture has to be did something else.
     is_deaf: bool,
+    /// Whether nothing else will do than the interface of whoever made the adapter.
+    is_own: bool,
 }
 
 /// An adapter, and how much memory of its own it has.
@@ -153,10 +156,11 @@ impl Plan {
     }
 
     /// Makes an encoder that knows already how large pictures like this one get.
-    fn prepare(&mut self, model: Option<&Texture>, time: u64) -> Result<Inner, VideoError> {
+    fn prepare(&mut self, model: Option<&Texture>, time: u64) -> Result<Machine, VideoError> {
         let mut inner = self.start(time)?;
-        if let Some(model) = model.filter(|model| Arc::ptr_eq(&model.gpu, &inner.gpu))
-            && !inner.prepare(model)?
+        if let Some(model) = model.filter(|model| Arc::ptr_eq(&model.gpu, inner.gpu()))
+            && let Machine::Usual(usual) = &mut inner
+            && !usual.prepare(model)?
         {
             drop(inner);
             inner = self.give_up(time)?;
@@ -165,14 +169,14 @@ impl Plan {
     }
 
     /// The last encoder did not do what it was told, so another one decides everything itself.
-    fn give_up(&mut self, time: u64) -> Result<Inner, VideoError> {
+    fn give_up(&mut self, time: u64) -> Result<Machine, VideoError> {
         tracing::debug!("an encoder does not do what it is told");
         self.is_deaf = true;
         self.start(time)
     }
 
     /// The first encoder that works. The first picture is taken at this time.
-    fn start(&self, time: u64) -> Result<Inner, VideoError> {
+    fn start(&self, time: u64) -> Result<Machine, VideoError> {
         let mut problem = VideoError::Unsupported("there is no encoder".to_owned());
         if let Some(adapter) = self.better()? {
             let result = Gpu::open(&adapter).and_then(|gpu| self.start_on(&gpu, time));
@@ -224,6 +228,10 @@ impl Plan {
         let Ok(description) = (unsafe { adapter.GetDesc1() }) else {
             return false;
         };
+        if direct::is_known(description.VendorId) {
+            // It has one of its own, even where the system does not find any.
+            return true;
+        }
         let adapter = description.AdapterLuid;
         self.formats.iter().any(|format| {
             let encoders = foundation::encoders(adapter, format);
@@ -232,8 +240,14 @@ impl Plan {
     }
 
     /// The encoder of an adapter, in the newest format that works.
-    fn start_on(&self, gpu: &Arc<Gpu>, time: u64) -> Result<Inner, VideoError> {
+    fn start_on(&self, gpu: &Arc<Gpu>, time: u64) -> Result<Machine, VideoError> {
+        if let Some(own) = self.start_own(gpu) {
+            return Ok(own);
+        }
         let mut problem = VideoError::Unsupported("there is no encoder".to_owned());
+        if self.is_own {
+            return Err(problem);
+        }
         for (format, is_told) in self.formats.iter().flat_map(|format| {
             // Nobody has tried out yet which steps there are in the newest format.
             let can_be_told = format != Format::Av1 && !self.is_deaf;
@@ -247,7 +261,7 @@ impl Plan {
                     let (adapter, name) = (&gpu.name, format.name());
                     let recipe = self.recipe;
                     tracing::debug!(%adapter, name, is_told, ?recipe, "an adapter encodes");
-                    return Ok(inner);
+                    return Ok(Machine::Usual(Box::new(inner)));
                 }
                 Err(error) => {
                     let (adapter, name) = (&gpu.name, format.name());
@@ -257,6 +271,32 @@ impl Plan {
             }
         }
         Err(problem)
+    }
+}
+
+impl Plan {
+    /// The encoder of an adapter through the interface of whoever made it, in the newest format
+    /// that works like that. It is only used once it has shown what it can.
+    fn start_own(&self, gpu: &Arc<Gpu>) -> Option<Machine> {
+        for format in self.formats.iter() {
+            let recipe = match direct::skill(gpu, format) {
+                Skill::Nothing => continue,
+                Skill::Plain => Recipe {
+                    has_spares: false,
+                    ..self.recipe
+                },
+                Skill::Everything => self.recipe,
+            };
+            let (adapter, name) = (&gpu.name, format.name());
+            match Direct::new(gpu, recipe, format, Arc::clone(&self.outlet)) {
+                Ok(own) => {
+                    tracing::debug!(%adapter, name, ?recipe, "an adapter encodes its own way");
+                    return Some(Machine::Direct(Box::new(own)));
+                }
+                Err(error) => tracing::info!(%adapter, name, %error, "it does not go its own way"),
+            }
+        }
+        None
     }
 }
 
@@ -282,6 +322,7 @@ pub(crate) fn warm_up() {
             outlet: Arc::new(drop),
             home: Gpu::usual().ok(),
             is_deaf: false,
+            is_own: false,
         };
         if let Err(error) = plan.prepare(None, 0) {
             tracing::debug!(%error, "no adapter will encode");
@@ -303,6 +344,7 @@ impl Encoder {
                 outlet,
                 home: None,
                 is_deaf: false,
+                is_own: false,
             },
             inner: None,
             making: None,
@@ -311,17 +353,25 @@ impl Encoder {
         }
     }
 
+    /// One that only works through the interface of whoever made the adapter.
+    pub(super) fn own(recipe: Recipe, formats: Formats, outlet: Outlet) -> Self {
+        let mut encoder = Self::new(recipe, formats, outlet);
+        encoder.plan.is_own = true;
+        encoder
+    }
+
     /// Gives a picture to an encoder, no matter where it is.
     fn give(
         &mut self,
-        inner: &mut Inner,
+        inner: &mut Machine,
         image: Image<'_>,
         time: u64,
-        is_start: bool,
+        wish: Base,
     ) -> Result<Answer, VideoError> {
+        let gpu = Arc::clone(inner.gpu());
         let desk = match image {
-            Image::Texture(texture) if Arc::ptr_eq(&texture.gpu, &inner.gpu) => {
-                return inner.encode(texture, time, is_start);
+            Image::Texture(texture) if inner.reaches(texture) => {
+                return inner.encode(texture, time, wish);
             }
             Image::Texture(texture) => {
                 // There is less to carry if it has the right size already.
@@ -330,13 +380,13 @@ impl Encoder {
                     Some(press) if press.fits(texture, size) => press,
                     _ => Press::new(texture, size)?,
                 };
-                let desk = press.run(texture, |pixels| self.put(&inner.gpu, pixels))??;
+                let desk = press.run(texture, |pixels| self.put(&gpu, pixels))??;
                 self.press = Some(press);
                 desk
             }
-            Image::Memory(pixels) => self.put(&inner.gpu, &pixels)?,
+            Image::Memory(pixels) => self.put(&gpu, &pixels)?,
         };
-        let result = inner.encode(&desk, time, is_start);
+        let result = inner.encode(&desk, time, wish);
         self.desk = Some(desk);
         result
     }
@@ -354,13 +404,23 @@ impl Encoder {
 
     /// With this, LANlah decides itself how large every picture is, if the encoder allows that.
     fn ration(&self) -> Option<MutexGuard<'_, Ration>> {
-        self.inner.as_ref()?.ration()
+        match self.inner.as_ref()? {
+            Machine::Usual(inner) => inner.ration(),
+            Machine::Direct(_) => None,
+        }
+    }
+
+    /// The encoder that shares the bits itself among all pictures there could be, with as many as
+    /// that makes if there are only `rate` of them.
+    fn share(&self, bits: u32, rate: f32) -> u32 {
+        let share = self.plan.recipe.rate as f32 / rate.max(1.0);
+        (f64::from(bits) * f64::from(share.max(1.0))) as u32
     }
 }
 
 impl Encode for Encoder {
     fn maker(&self) -> Option<Maker> {
-        let gpu = &self.inner.as_ref()?.gpu;
+        let gpu = self.inner.as_ref()?.gpu();
         Some(Maker::Adapter(Arc::clone(&gpu.name)))
     }
 
@@ -380,10 +440,8 @@ impl Encode for Encoder {
             if plan.is_for(home) {
                 self.plan.is_deaf = plan.is_deaf;
                 self.plan.home = plan.home;
-                let inner = inner?;
-                if let Some(mut ration) = inner.ration() {
-                    ration.set_patience(self.plan.recipe.patience);
-                }
+                let mut inner = inner?;
+                inner.set_patience(self.plan.recipe)?;
                 self.inner = Some(inner);
                 return Ok(true);
             }
@@ -418,12 +476,11 @@ impl Encode for Encoder {
                 self.plan.start(time)?
             }
         };
-        let is_start = wish != Base::Last;
-        let mut answer = self.give(&mut inner, image, time, is_start)?;
+        let mut answer = self.give(&mut inner, image, time, wish)?;
         if answer == Answer::Deaf {
             drop(inner);
             inner = self.plan.give_up(time)?;
-            answer = self.give(&mut inner, image, time, is_start)?;
+            answer = self.give(&mut inner, image, time, wish)?;
         }
         self.inner = Some(inner);
         Ok(answer == Answer::Taken)
@@ -432,11 +489,15 @@ impl Encode for Encoder {
     fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
         // With fewer pictures, every single one gets more bits, see below.
         let known = self.plan.recipe;
-        let is_possible = recipe.size == known.size && recipe.rate <= known.rate;
+        let mut is_possible = recipe.size == known.size && recipe.rate <= known.rate;
+        if is_possible && let Some(Machine::Direct(own)) = &mut self.inner {
+            // The others make spare pictures all the time.
+            is_possible = own.set_spares(recipe.has_spares);
+        }
         if is_possible && recipe.patience != known.patience {
             self.plan.recipe.patience = recipe.patience;
-            if let Some(mut ration) = self.ration() {
-                ration.set_patience(recipe.patience);
+            if let Some(inner) = &mut self.inner {
+                inner.set_patience(self.plan.recipe)?;
             }
         }
         Ok(is_possible)
@@ -453,27 +514,34 @@ impl Encode for Encoder {
         }
         // Encoders share the bits among all pictures there could be, and that number
         // cannot be changed any more.
-        let share = self.plan.recipe.rate as f32 / rate.max(1.0);
-        let bits = (f64::from(bits) * f64::from(share.max(1.0))) as u32;
+        let bits = self.share(bits, rate);
         self.plan.recipe.bits = bits;
-        if let Some(inner) = &self.inner {
-            tuning::budget(&inner.api, bits)?;
+        match &mut self.inner {
+            Some(Machine::Usual(inner)) => tuning::budget(&inner.api, bits)?,
+            Some(Machine::Direct(own)) => own.adapt(bits, self.plan.recipe.patience)?,
+            None => {}
         }
         Ok(())
     }
 
     fn demand(&self) -> Option<f64> {
-        let bits = self.ration()?.demand()?;
+        let bits = match self.inner.as_ref()? {
+            Machine::Usual(inner) => inner.ration()?.demand()?,
+            Machine::Direct(own) => own.demand()?,
+        };
         Some(f64::from(bits) / self.plan.recipe.size.pixels() as f64)
     }
 
     fn is_owing(&self) -> bool {
-        let inner = self.inner.as_ref();
-        inner.is_some_and(|inner| inner.must_start || inner.shared.news().is_owing)
+        match &self.inner {
+            Some(Machine::Usual(inner)) => inner.must_start || inner.shared.news().is_owing,
+            Some(Machine::Direct(_)) | None => false,
+        }
     }
 
     fn settles(&self) -> Duration {
-        if self.ration().is_some() {
+        let is_quick = matches!(self.inner, Some(Machine::Direct(_)));
+        if is_quick || self.ration().is_some() {
             Duration::ZERO
         } else {
             SETTLES
@@ -623,9 +691,55 @@ impl Shared {
     }
 }
 
+/// An encoder for pictures of one adapter.
+enum Machine {
+    /// The system knows it.
+    Usual(Box<Inner>),
+    /// It works through the interface of whoever made the adapter.
+    Direct(Box<Direct>),
+}
+
+impl Machine {
+    const fn gpu(&self) -> &Arc<Gpu> {
+        match self {
+            Self::Usual(inner) => &inner.gpu,
+            Self::Direct(own) => &own.gpu,
+        }
+    }
+
+    /// Whether it can take a picture from where it is. Otherwise, somebody has to bring it.
+    fn reaches(&mut self, source: &Texture) -> bool {
+        match self {
+            Self::Usual(inner) => Arc::ptr_eq(&source.gpu, &inner.gpu),
+            Self::Direct(own) => own.reaches(source),
+        }
+    }
+
+    fn encode(&mut self, source: &Texture, time: u64, wish: Base) -> Result<Answer, VideoError> {
+        match self {
+            // It knows nothing older than the last one.
+            Self::Usual(inner) => inner.encode(source, time, wish != Base::Last),
+            Self::Direct(own) => own.encode(source, time, wish),
+        }
+    }
+
+    /// Everything may be as late as this recipe says.
+    fn set_patience(&mut self, recipe: Recipe) -> Result<(), VideoError> {
+        match self {
+            Self::Usual(inner) => {
+                if let Some(mut ration) = inner.ration() {
+                    ration.set_patience(recipe.patience);
+                }
+                Ok(())
+            }
+            Self::Direct(own) => own.adapt(recipe.bits, recipe.patience),
+        }
+    }
+}
+
 /// What an encoder says when it gets a picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Answer {
+pub(super) enum Answer {
     Taken,
     /// It still has too many others.
     Busy,
@@ -633,7 +747,7 @@ enum Answer {
     Deaf,
 }
 
-/// An encoder for pictures of one adapter.
+/// One that the system knows.
 struct Inner {
     gpu: Arc<Gpu>,
     recipe: Recipe,

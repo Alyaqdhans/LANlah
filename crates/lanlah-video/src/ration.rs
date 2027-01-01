@@ -134,6 +134,42 @@ fn size(bits: f32) -> f32 {
     bits.max(64.0).log2()
 }
 
+/// Finds out how many bits movement needs where an encoder decides itself how coarse pictures are.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Watcher {
+    usual: Option<Curve>,
+    spare: Option<Curve>,
+}
+
+impl Watcher {
+    /// A picture of a kind was this coarse, and had so many bytes.
+    pub(crate) fn learn(&mut self, kind: Kind, step: u32, bytes: usize) {
+        let curve = match kind {
+            // It says nothing about movement.
+            Kind::Start => return,
+            Kind::Usual => &mut self.usual,
+            Kind::Spare => &mut self.spare,
+        };
+        let bits = bytes as f32 * 8.0;
+        match curve {
+            Some(curve) => curve.learn(step, bits),
+            none => *none = Some(Curve::new(step, bits)),
+        }
+    }
+
+    /// The bits that a picture needs on average, or movement falls apart.
+    pub(crate) fn demand(&self) -> Option<f32> {
+        Some(needed(self.usual?, self.spare))
+    }
+}
+
+/// The bits that pictures of both kinds need on average, or movement falls apart.
+fn needed(usual: Curve, spare: Option<Curve>) -> f32 {
+    let usual = usual.guess(ROUGH).exp2();
+    let spare = spare.map(|spare| spare.guess(ROUGH + SPARE as f32));
+    spare.map_or(usual, |spare| f32::midpoint(usual, spare.exp2()))
+}
+
 /// A picture that is still being encoded.
 #[derive(Clone, Copy, Debug)]
 struct Pending {
@@ -217,9 +253,7 @@ impl Ration {
     /// The bits that a picture of what is shown needs on average, or movement falls apart. That is
     /// known as soon as there were some that build on others.
     pub(crate) fn demand(&self) -> Option<f32> {
-        let usual = self.usual?.guess(ROUGH).exp2();
-        let spare = self.spare.map(|spare| spare.guess(ROUGH + SPARE as f32));
-        Some(spare.map_or(usual, |spare| f32::midpoint(usual, spare.exp2())))
+        Some(needed(self.usual?, self.spare))
     }
 
     fn curve(&mut self, kind: Kind) -> &mut Option<Curve> {

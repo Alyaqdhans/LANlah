@@ -31,8 +31,9 @@ pub(crate) struct Gpu {
     pub(super) context: ID3D11DeviceContext,
     /// Lets codecs use the adapter, once they have asked for it.
     manager: OnceLock<IMFDXGIDeviceManager>,
-    /// Which adapter it is.
+    /// Which adapter it is, and who has made it.
     pub(super) luid: LUID,
+    pub(super) vendor: u32,
     pub(super) name: Arc<str>,
 }
 
@@ -102,6 +103,7 @@ impl Gpu {
                 context,
                 manager: OnceLock::new(),
                 luid: description.AdapterLuid,
+                vendor: description.VendorId,
                 name: String::from_utf16_lossy(&name).trim().into(),
             }))
         }
