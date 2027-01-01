@@ -78,6 +78,23 @@ fn main() {
     for library in system_libraries() {
         println!("cargo::rustc-link-lib={library}");
     }
+    if target.contains("apple") {
+        link_builtins();
+    }
+}
+
+/// On macOS, FFmpeg asks how new the system is, and the compiler turns that into a call to a library
+/// of its own. Rust has such a function as well, but when everything is optimised as a whole, it is
+/// gone by the time the linker looks for it.
+fn link_builtins() {
+    let answer = Command::new("clang").arg("--print-resource-dir").output();
+    let answer = answer.expect("the compiler is there");
+    let folder = String::from_utf8(answer.stdout).expect("a path is a text");
+    println!(
+        "cargo::rustc-link-search=native={}/lib/darwin",
+        folder.trim()
+    );
+    println!("cargo::rustc-link-lib=clang_rt.osx");
 }
 
 /// Writes down what is in a folder, and since when.
