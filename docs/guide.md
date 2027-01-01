@@ -279,6 +279,12 @@ Videos play right in the conversation. They come straight from someone who has t
 - **Right-click it** to change the volume, up to 200 %, or to choose another sound track.
 - **You can watch large videos too,** even if you weren't there when they were sent. Someone who has them just needs to be online.
 
+**To send only a part of a video,** press the scissors next to it before you send it, or press the paper clip and choose **Part of a video**:
+
+![A page with a video and all of it in small. The line rises around the part that was chosen](pictures/cut.png)
+
+Drag the two ends of the line. The large picture always shows where the part begins or ends. In a long video, hold an end still for a moment and everything around it comes closer. The mouse wheel does the same. Nothing is encoded again, so it only takes a moment and looks exactly like the original, but the part can only begin at certain places. Marks below the line show where they are. The others only get this part, and can't see or download the rest.
+
 If a video fills the screen or has its own window, Space pauses it, the arrow keys go five seconds back or forward, F changes between the window and the whole screen, and M turns the sound off.
 
 LANlah plays MP4, MKV, WebM, MOV, AVI, WMV, FLV, MPEG and TS, with H.264, HEVC, AV1, VP9 and most older codecs in them. If it can't play one, download it and open it with another program.

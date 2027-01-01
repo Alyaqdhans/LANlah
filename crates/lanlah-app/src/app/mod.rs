@@ -6,6 +6,7 @@
 pub(crate) mod bridges;
 pub(crate) mod changes;
 pub(crate) mod chat;
+pub(crate) mod cutting;
 pub(crate) mod desktop;
 pub(crate) mod dialog;
 pub(crate) mod files;
@@ -354,6 +355,7 @@ pub(crate) enum Message {
     TalkKey(KeyName, bool),
     Show(show::Action),
     Film(films::Action),
+    Cut(cutting::Action),
     Keeping(keeping::Action),
     Files(files::Action),
     Inside(inside::Action),
@@ -472,6 +474,7 @@ pub(crate) struct App {
     pub(crate) voice: voice::State,
     pub(crate) show: show::State,
     pub(crate) film: films::State,
+    pub(crate) cutting: Option<cutting::Cutting>,
     pub(crate) keeping: keeping::State,
     pub(crate) files: files::State,
     pub(crate) desktop: desktop::State,
@@ -659,6 +662,7 @@ impl App {
             voice: voice::State::new(ears),
             show: show::State::default(),
             film: films::State::default(),
+            cutting: None,
             keeping: keeping::State::default(),
             files: files::State::default(),
             desktop,
@@ -883,7 +887,11 @@ impl App {
             time::every(Duration::from_millis(20)).map(|_| Message::RemoteOutside)
         };
         // The time of a film is written next to it.
-        let seconds = if self.film.is_playing() {
+        let is_cutting = self
+            .cutting
+            .as_ref()
+            .is_some_and(cutting::Cutting::is_playing);
+        let seconds = if self.film.is_playing() || is_cutting {
             time::every(Duration::from_millis(250)).map(|_| Message::Film(films::Action::Tick))
         } else {
             Subscription::none()
@@ -1123,6 +1131,7 @@ impl App {
             }
             Message::Show(action) => self.handle_show(action),
             Message::Film(action) => self.handle_film(action),
+            Message::Cut(action) => self.handle_cutting(action),
             Message::Keeping(action) => self.handle_keeping(action),
             Message::Files(action) => self.handle_files(action),
             Message::Inside(action) => self.handle_inside(action),
@@ -1315,6 +1324,13 @@ impl App {
             && self.form.is_none()
             && self.menu.is_none()
             && self.files.viewed.is_none()
+            && self.cutting.is_none()
+    }
+
+    /// Whether something else lies in front of the conversation that looks like it, so that nobody
+    /// has to see what goes on there.
+    pub(crate) fn is_behind(&self) -> bool {
+        self.form.is_some() || self.viewed().is_some() || self.cutting.is_some()
     }
 
     fn show(&mut self, conversation: ConversationId) -> Task<Message> {
@@ -1324,6 +1340,7 @@ impl App {
         self.leave_inside();
         self.rights = None;
         self.files.viewed = None;
+        self.end_cutting();
         if self.open != Some(conversation) && self.chats.contains_key(&conversation) {
             self.leave_film();
             if let Some(previous) = self.current_mut() {
@@ -1467,6 +1484,9 @@ impl App {
                 }
                 if self.files.viewed.is_some() {
                     return self.handle_files(files::Action::Look(None));
+                }
+                if self.cutting.is_some() {
+                    return self.leave_cutting();
                 }
                 if self.keys.catching.take().is_some() {
                     return Task::none();

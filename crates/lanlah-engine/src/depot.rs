@@ -23,7 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use lanlah_files::{Origin, PackError, PartSet, Progress, Stock, StockError, free_path, pack};
+use lanlah_files::{Origin, PackError, PartSet, Progress, Stock, StockError};
+use lanlah_files::{clean_name, free_path, pack};
 use lanlah_net::Link;
 use lanlah_pictures::{Look, PictureError, Raw};
 use lanlah_seal::SealError;
@@ -43,7 +44,7 @@ pub(crate) use self::ledger::{Course, Ledger};
 pub(crate) use self::rack::{Kind, Rack, picked, text_of};
 
 use self::haul::{Haul, Job, Meter, Order};
-use crate::films::{self, Booth, Screening};
+use crate::films::{self, Booth, Piece, Screening};
 use crate::{LuggageError, settings};
 
 /// Files that LANlah keeps by itself are fetched so many at a time.
@@ -82,6 +83,8 @@ pub enum FileTrouble {
     Changed,
     /// There is more in the folder than LANlah can send at once.
     TooMuch,
+    /// Nobody here can take a part out of this film.
+    Uncut,
     /// Something else is wrong with the disk.
     Disk(String),
 }
@@ -384,6 +387,41 @@ impl Depot {
         });
     }
 
+    /// Gets a part of a film ready for others. If it is only sent once, it belongs to the user and
+    /// goes to `folder`, because it may be larger than everything that is kept here.
+    pub(crate) fn pack_part(
+        &mut self,
+        draft: u64,
+        piece: Piece,
+        name: &str,
+        large: u64,
+        folder: PathBuf,
+    ) {
+        let name = format!("{}.mp4", clean_name(name));
+        let booth = self.booth.clone();
+        self.prepare(draft, move |rack, progress| {
+            let mut path = rack.place(&name);
+            let ready = films::cut_out(&piece, &path, &booth, progress).and_then(|is_mp4| {
+                if !is_mp4 {
+                    let other = path.with_extension("mkv");
+                    fs::rename(&path, &other).map_err(StockError::from)?;
+                    path = other;
+                }
+                let mut ready = prepare(&path, true, large, rack, &booth, progress)?;
+                if ready.file.is_once {
+                    let to = move_to(rack, &path, &folder.join(&ready.file.name));
+                    ready.holding.path = text_of(&to.map_err(StockError::from)?)?;
+                    ready.holding.place = Whereabouts::Own;
+                }
+                Ok(ready)
+            });
+            if ready.is_err() {
+                rack.clear(&path);
+            }
+            ready
+        });
+    }
+
     fn prepare(
         &mut self,
         draft: u64,
@@ -544,19 +582,8 @@ impl Depot {
         self.close(hash);
         let (rack, reports) = (self.rack.clone(), self.reports.clone());
         spawn_blocking(move || {
-            let folder = to.parent().unwrap_or(Path::new(""));
-            let name = to.file_name().and_then(OsStr::to_str).unwrap_or("film");
-            let moved = || {
-                fs::create_dir_all(folder)?;
-                let to = free_path(folder, name, false);
-                // That only works on the same disk.
-                if fs::rename(&path, &to).is_err() {
-                    fs::copy(&path, &to)?;
-                }
-                rack.clear(&path);
-                Ok(to)
-            };
-            let moved = moved().map_err(|error: io::Error| StockError::from(error).into());
+            let moved = move_to(&rack, &path, &to);
+            let moved = moved.map_err(|error| StockError::from(error).into());
             drop(reports.send(Report::Moved(hash, moved)));
         });
     }
@@ -1125,6 +1152,21 @@ impl Depot {
         let (rack, last) = (self.rack.clone(), self.rack.last());
         spawn_blocking(move || rack.tidy(&paths, &hashes, last));
     }
+}
+
+/// Moves something out of the rack, and returns where it is then: if there is something else
+/// already, it gets another name.
+fn move_to(rack: &Rack, from: &Path, to: &Path) -> io::Result<PathBuf> {
+    let folder = to.parent().unwrap_or(Path::new(""));
+    let name = to.file_name().and_then(OsStr::to_str).unwrap_or("film");
+    fs::create_dir_all(folder)?;
+    let to = free_path(folder, name, false);
+    // That only works on the same disk.
+    if fs::rename(from, &to).is_err() {
+        fs::copy(from, &to)?;
+    }
+    rack.clear(from);
+    Ok(to)
 }
 
 /// Copies something to where the user wants to have it, and returns where it is.

@@ -8,40 +8,41 @@
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Seek, SeekFrom, Write};
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use lanlah_audio::Tape;
-use lanlah_films::{Ear, Film, FilmEvent, LocalFile, Source, Tile, look};
+use lanlah_files::{Progress, StockError};
+use lanlah_films::{Ear, Film, FilmEvent, LocalFile, Source, Tile, cut, look};
 use lanlah_pictures::Raw;
 use lanlah_video::{Colours, Planes, decode_still, encode_still};
 use lanlah_wire::file::Trailer;
 use lanlah_wire::op::{Glimpse, MAX_TRAILER, Playbill};
 
 pub use lanlah_films::{
-    Booth, Canvas, Contents, Kind as TrackKind, State as FilmState, Track, Wish,
+    Booth, Canvas, Contents, Key, Kind as TrackKind, State as FilmState, Track, Wish,
 };
 pub use lanlah_films::{Trouble as FilmTrouble, project};
 
-use crate::{Bell, Size};
+use crate::{Bell, FileTrouble, Size};
 
 /// What the names of films end with. Whatever is called something else is a file.
-const ENDINGS: [&str; 24] = [
+pub const ENDINGS: [&str; 24] = [
     "3g2", "3gp", "asf", "avi", "divx", "flv", "m2ts", "m4v", "mkv", "mov", "mp4", "mpe", "mpeg",
     "mpg", "mts", "mxf", "ogm", "ogv", "qt", "ts", "vob", "webm", "wmv", "xvid",
 ];
 /// Small pictures in a trailer, and the longest side of them and of the large one.
-const TILES: usize = 100;
+pub(crate) const TILES: usize = 100;
 const TILE: u32 = 160;
 const POSTER: u32 = 720;
 /// How many small pictures are next to each other.
 const COLUMNS: usize = 10;
 /// After this time, nobody waits any longer for what a film looks like in more places.
-const PATIENCE: Duration = Duration::from_secs(4);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(4);
 
 /// Whether something is called like a film.
 #[must_use]
@@ -194,13 +195,42 @@ impl Screening {
         }
     }
 
+    /// The places where it can begin, as far as they are known.
+    #[must_use]
+    pub fn keys(&self) -> Arc<Vec<Key>> {
+        self.film.as_ref().map_or_else(Arc::default, Film::keys)
+    }
+
+    /// Roughly how many bytes there are of it between two times in microseconds.
+    #[must_use]
+    pub fn bytes(&self, from: i64, to: i64) -> u64 {
+        let size = self.source.size();
+        let state = self.state();
+        let length = state.contents.and_then(|contents| contents.duration);
+        let length = length.unwrap_or(0).max(1);
+        let keys = self.keys();
+        let place = |time: i64| {
+            let next = keys.partition_point(|key| key.time <= time);
+            let before = next.checked_sub(1).map_or((0, 0), |key| {
+                let key = keys[key];
+                (key.time, key.offset)
+            });
+            let after = keys
+                .get(next)
+                .map_or((length, size), |key| (key.time, key.offset));
+            let way = (time - before.0) as f64 / (after.0 - before.0).max(1) as f64;
+            before.1 as f64 + after.1.saturating_sub(before.1) as f64 * way.clamp(0.0, 1.0)
+        };
+        (place(to) - place(from)).max(0.0) as u64
+    }
+
     /// What of it can be seen without waiting, as shares of its length from 0 to 1.
     #[must_use]
     pub fn here(&self) -> Vec<Range<f32>> {
         let size = self.source.size().max(1);
         let state = self.state();
         let length = state.contents.and_then(|contents| contents.duration);
-        let keys = self.film.as_ref().map_or_else(Arc::default, Film::keys);
+        let keys = self.keys();
         let share = |offset: u64| {
             let plain = offset as f64 / size as f64;
             let Some(length) = length.filter(|length| *length > 0) else {
@@ -223,6 +253,15 @@ impl Screening {
     }
 }
 
+/// How a film is opened to look at many places of it.
+fn wish() -> Wish {
+    Wish {
+        threads: 4,
+        piece: 1 << 20,
+        ..Wish::default()
+    }
+}
+
 /// What a film looks like, as its trailer says.
 #[derive(Clone, Debug)]
 pub struct FilmPreview {
@@ -236,6 +275,19 @@ pub struct FilmPreview {
 }
 
 impl FilmPreview {
+    /// Looks at so many places in a film on this computer, and not for longer than that.
+    pub(crate) fn of(path: &Path, booth: &Booth, count: usize, patience: Duration) -> Option<Self> {
+        let source: Arc<dyn Source> = Arc::new(LocalFile::open(path).ok()?);
+        let outline = look(&source, booth, wish(), (count, TILE, TILE), patience).ok()?;
+        let (strip, times) = arrange(&outline.tiles)?;
+        Some(Self {
+            poster: None,
+            strip: Some(Arc::new(strip)),
+            columns: COLUMNS.min(times.len()) as u32,
+            times,
+        })
+    }
+
     /// Reads a trailer. Returns nothing if the file is none.
     #[must_use]
     pub fn read(path: &Path) -> Option<Self> {
@@ -332,17 +384,64 @@ fn arrange(tiles: &[Tile]) -> Option<(Planes, Vec<u32>)> {
     Some((Planes::of(size, Colours::Shared, data)?, times.collect()))
 }
 
+/// A part of a film that goes its own way.
+#[derive(Debug)]
+pub(crate) struct Piece {
+    /// Where the film is.
+    pub(crate) path: PathBuf,
+    /// From when to when the part goes, in microseconds.
+    pub(crate) times: (i64, i64),
+    /// Roughly how many bytes that is.
+    pub(crate) size: u64,
+}
+
+/// Writes a part of a film into a file of its own. Returns whether that is an MP4 file. Otherwise,
+/// it is a Matroska file.
+pub(crate) fn cut_out(
+    piece: &Piece,
+    to: &Path,
+    booth: &Booth,
+    progress: &Progress,
+) -> Result<bool, FileTrouble> {
+    let source = LocalFile::open(&piece.path).map_err(StockError::from)?;
+    let source: Arc<dyn Source> = Arc::new(source);
+    fs::create_dir_all(to.parent().unwrap_or(Path::new(""))).map_err(StockError::from)?;
+    let mut file = fs::File::create(to).map_err(StockError::from)?;
+    let mut failure = None;
+    let result = cut(&source, booth, piece.times, |offset, bytes| {
+        if progress.is_cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        // After this, all of it is read once more.
+        let done = progress.done().max(offset + bytes.len() as u64);
+        progress.set(done, 2 * piece.size.max(done));
+        let written = file.seek(SeekFrom::Start(offset));
+        written
+            .and_then(|_| file.write_all(bytes))
+            .map_err(|error| {
+                let kind = error.kind();
+                failure = Some(error);
+                kind.into()
+            })
+    });
+    let (is_mp4, size) = result.map_err(|trouble| {
+        if let Some(error) = failure {
+            return StockError::from(error).into();
+        }
+        tracing::warn!(%trouble, "nobody can cut this film");
+        FileTrouble::Uncut
+    })?;
+    file.set_len(size).map_err(StockError::from)?;
+    progress.set(size, size);
+    Ok(is_mp4)
+}
+
 /// Finds out what others should know about a film before they have it, and what its trailer is.
 /// Returns nothing if nobody here can show it, because then, nobody else should expect one.
 pub(crate) fn describe(path: &Path, booth: &Booth) -> Option<(Playbill, Option<Vec<u8>>)> {
     let begin = Instant::now();
     let source: Arc<dyn Source> = Arc::new(LocalFile::open(path).ok()?);
-    let wish = Wish {
-        threads: 4,
-        piece: 1 << 20,
-        ..Wish::default()
-    };
-    let outline = look(&source, booth, wish, (TILES, TILE, POSTER), PATIENCE);
+    let outline = look(&source, booth, wish(), (TILES, TILE, POSTER), PATIENCE);
     let outline = match outline {
         Ok(outline) => outline,
         Err(trouble) => {

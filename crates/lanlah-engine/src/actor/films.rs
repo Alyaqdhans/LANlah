@@ -23,7 +23,7 @@ use super::files::bytes;
 use super::inside::{bookmark, has_parts};
 use crate::depot::{Demand, Report, Way, text_of};
 use crate::event::FilmNews;
-use crate::films::{Booth, Opening, Screening, Wish};
+use crate::films::{Booth, FilmPreview, Opening, PATIENCE, Screening, TILES, Wish};
 use crate::{Bell, Event, FileTrouble, Notice};
 
 /// How long something stays that the user has only watched, at least if there is room for it.
@@ -118,11 +118,21 @@ impl Actor {
         Ok(())
     }
 
-    /// The user wants to watch a file that is on this computer.
-    pub(super) fn watch_file(&mut self, path: &Path, begin: i64) -> Result<(), StoreError> {
+    /// The user wants to watch a file that is on this computer, and to see all of it at once.
+    pub(super) fn watch_file(&mut self, path: PathBuf, begin: i64) -> Result<(), StoreError> {
         self.stop_watching()?;
-        let path = path.to_string_lossy().into_owned();
-        self.open_film(None, None, FilmPlace::Here(path), begin);
+        let text = path.to_string_lossy().into_owned();
+        self.open_film(None, None, FilmPlace::Here(text), begin);
+        let (booth, events) = (self.cinema.booth.clone(), self.events.clone());
+        spawn_blocking(move || {
+            // A few places are found at once, and many take a while.
+            for (count, patience) in [(12, Duration::from_millis(800)), (TILES, PATIENCE)] {
+                if let Some(preview) = FilmPreview::of(&path, &booth, count, patience) {
+                    let news = FilmNews::Seen(path.clone(), Arc::new(preview));
+                    drop(events.send(Event::Film(news)));
+                }
+            }
+        });
         Ok(())
     }
 

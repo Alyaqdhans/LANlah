@@ -284,6 +284,14 @@ int32_t film_track(Film *film, int32_t track, FilmTrack *info)
     return 0;
 }
 
+/* When the picture can be seen with an entry of the index, as far as that says so. */
+static int64_t indexed_time(const Film *film, AVStream *stream, int place)
+{
+    const AVIndexEntry *entry = avformat_index_get_entry(stream, place);
+    int64_t time = film_time(film, entry->timestamp, stream->time_base);
+    return time == FILM_UNKNOWN ? time : time + film->early;
+}
+
 int32_t film_keys(Film *film, FilmKey *keys, int32_t room)
 {
     int track = film->track[FILM_PICTURES];
@@ -297,7 +305,7 @@ int32_t film_keys(Film *film, FilmKey *keys, int32_t room)
         if (!(entry->flags & AVINDEX_KEYFRAME) || entry->timestamp == AV_NOPTS_VALUE)
             continue;
         if (found < room) {
-            keys[found].time = film_time(film, entry->timestamp, stream->time_base);
+            keys[found].time = FFMAX(indexed_time(film, stream, i), 0);
             keys[found].offset = (uint64_t)FFMAX(entry->pos, 0);
         }
         found++;
@@ -464,6 +472,45 @@ static void forget_before(Film *film, int64_t time)
     }
 }
 
+/* Some files only say in their index when a picture has to be decoded, and not when it is seen. */
+static void compare_index(Film *film, const AVPacket *packet)
+{
+    AVStream *stream = film->file->streams[packet->stream_index];
+    if (packet->pts == AV_NOPTS_VALUE || packet->dts == AV_NOPTS_VALUE)
+        return;
+    int place = av_index_search_timestamp(stream, packet->pts, AVSEEK_FLAG_BACKWARD);
+    const AVIndexEntry *entry = place < 0 ? NULL : avformat_index_get_entry(stream, place);
+    if (entry && entry->timestamp == packet->pts)
+        film->early = 0;
+    else if (entry && entry->timestamp == packet->dts)
+        film->early = av_rescale_q(packet->pts - packet->dts, stream->time_base, MICROSECONDS);
+}
+
+/* The last moment before the next key after `time`, as far as the index knows them. Whoever goes
+ * there gets to the key before it, even if that is seen a few pictures later than the index says. */
+static int64_t end_of_key(const Film *film, int64_t time)
+{
+    AVStream *stream = film->file->streams[film->track[FILM_PICTURES]];
+    int count = avformat_index_get_entries_count(stream);
+    int low = 0, high = count;
+    while (low < high) {
+        int middle = low + (high - low) / 2;
+        if (indexed_time(film, stream, middle) > time)
+            high = middle;
+        else
+            low = middle + 1;
+    }
+    int before = low - 1;
+    while (before >= 0 && !(avformat_index_get_entry(stream, before)->flags & AVINDEX_KEYFRAME))
+        before--;
+    if (before < 0)
+        return time;
+    for (; low < count; low++)
+        if (avformat_index_get_entry(stream, low)->flags & AVINDEX_KEYFRAME)
+            return FFMAX(time, indexed_time(film, stream, low) - 1);
+    return FFMAX(time, indexed_time(film, stream, before) + AV_TIME_BASE / 3);
+}
+
 /* Looks at what comes until there is a picture that builds on nothing and is not seen after `time`.
  * Pictures before that are of no use to anybody. If this `is_far` ahead, it is the last one of them
  * that counts. If this `is_last`, any will do. Returns whether there is one. */
@@ -489,6 +536,7 @@ static int look_ahead(Film *film, int64_t time, int is_last, int is_far)
             decoded = film_time(film, decoded, base);
             int is_early = shown == FILM_UNKNOWN || shown <= time;
             if ((packet->flags & AV_PKT_FLAG_KEY) && (is_early || (is_last && !found))) {
+                compare_index(film, packet);
                 if (shown != FILM_UNKNOWN)
                     forget_before(film, shown);
                 film->first = shown;
@@ -538,7 +586,7 @@ static int jump(Film *film, int track, int64_t time, int is_beginning)
     return error;
 }
 
-int32_t film_go(Film *film, int64_t time)
+int32_t film_go(Film *film, int64_t time, int32_t is_key)
 {
     /* Files without an index only know roughly where something is. If there is nothing to begin with
      * before the picture that is wanted, it is so many seconds further ahead. */
@@ -554,6 +602,8 @@ int32_t film_go(Film *film, int64_t time)
     int error = 0;
     /* The index of these only says roughly where something is. */
     int is_rough = is_stream(film) || !strcmp(film->file->iformat->name, "asf");
+    if (is_key && !is_rough && film->track[FILM_PICTURES] >= 0)
+        time = end_of_key(film, time);
     for (int i = 0; i < FF_ARRAY_ELEMS(back) && !film->is_stopped; i++) {
         int64_t place = time - back[i] * (int64_t)AV_TIME_BASE;
         int is_beginning = back[i] < 0 || place <= 0;

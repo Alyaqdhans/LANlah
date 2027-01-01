@@ -58,6 +58,7 @@ pub(crate) mod rows;
 pub(crate) mod sample;
 pub(crate) mod screens;
 pub(crate) mod shaped;
+pub(crate) mod shears;
 pub(crate) mod showcase;
 pub(crate) mod sign;
 pub(crate) mod slider;
@@ -74,6 +75,7 @@ pub(crate) mod tongue;
 pub(crate) mod trace;
 pub(crate) mod track;
 pub(crate) mod turn;
+pub(crate) mod wall;
 pub(crate) mod whisper;
 pub(crate) mod wire;
 

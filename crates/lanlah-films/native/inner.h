@@ -22,6 +22,7 @@ struct Film {
     AVFifo *seen;  /* packets that were looked at, and are still to be read */
     int is_fresh;  /* whether nothing was read yet */
     int64_t first; /* when the picture is seen with which everything goes on */
+    int64_t early; /* how much earlier than that the index says it is */
 
     /* By kind: the chosen track, or -1, and who decodes it. */
     int track[4];

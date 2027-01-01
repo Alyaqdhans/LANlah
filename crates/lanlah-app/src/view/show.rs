@@ -74,7 +74,7 @@ pub(super) fn screens<'a>(
         .wish(app.show.height)
         .density(app.density())
         // Both of them fill the whole window.
-        .covered(app.form.is_some() || app.viewed().is_some());
+        .covered(app.is_behind());
     let screens = container(screens).padding(ui.pad(0.0, EDGE + 8.0, 0.0, INDENT + 4.0));
     Some(screens.width(Fill).into())
 }

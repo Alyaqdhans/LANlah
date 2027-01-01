@@ -43,6 +43,7 @@ use crate::backlog::Backlog;
 use crate::clocks::Clocks;
 use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
+use crate::films::Piece;
 use crate::luggage::{self, Packing};
 use crate::settings::{Noise, Settings};
 use crate::shows::{Cue, SILENCE, Theatre};
@@ -589,6 +590,17 @@ impl Actor {
                 name,
                 picture,
             } => self.paste(draft, conversation, &name, picture)?,
+            Command::Cut {
+                draft,
+                conversation,
+                path,
+                name,
+                times,
+                size,
+            } => {
+                let piece = Piece { path, times, size };
+                self.cut(draft, conversation, piece, &name)?;
+            }
             Command::Detach(draft) => self.depot.unpack(draft),
             Command::Fetch {
                 of,
@@ -605,7 +617,7 @@ impl Actor {
             Command::SaveAs(of, path) => self.save_file(of, path)?,
             Command::SaveOne { of, file, to } => self.save_one(of, file, to)?,
             Command::Watch(of, begin) => self.watch(of, begin)?,
-            Command::WatchFile(path, begin) => self.watch_file(&path, begin)?,
+            Command::WatchFile(path, begin) => self.watch_file(path, begin)?,
             Command::StopWatching => self.stop_watching()?,
             Command::RemoveFile(of) => self.remove_file(of)?,
             Command::RemoveFiles => self.remove_files()?,

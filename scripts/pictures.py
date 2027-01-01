@@ -131,6 +131,15 @@ def files(walk, texts):
     walk.wait(700)
     walk.picture("video")
     walk.press("@PlayFilm")
+    walk.say(f"choose {tour.FILM.as_posix()}")
+    walk.press("@Attach", "@AttachPart")
+    walk.wait(3000)
+    height = walk.height - 120
+    walk.say(f"drag 26 {height} 300 {height}", f"drag {walk.width - 27} {height} 760 {height}")
+    walk.wait(900)
+    walk.picture("cut")
+    walk.key("Escape")
+    walk.wait(700)
     walk.type(texts["pictures"])
     walk.key("Enter")
     # On a busy computer that takes a while.

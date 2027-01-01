@@ -18,9 +18,8 @@ use lanlah_engine::{Draft, FileInfo, FileState, Kind, Portion, Standing, Way};
 use super::{Deed, film, is_tight, picture, spread};
 use crate::app::chat::{Chat, Post};
 use crate::app::files::{self, Action, Attached};
-use crate::app::films;
 use crate::app::plugins::is_plugin;
-use crate::app::{App, Menu, Message, inside};
+use crate::app::{App, Menu, Message, cutting, films, inside};
 use crate::ui::controls::{SMALL, Side, icon_button, icon_in, tip, verdict};
 use crate::ui::floating::Place;
 use crate::ui::flow::Flow;
@@ -787,10 +786,18 @@ fn draft<'a>(app: &'a App, chat: &Chat, file: &'a Attached) -> Element<'a, Messa
     );
     let name = ui.row([mark, name.into()]).spacing(8.0);
     let take_back = tip(ui, take_back, ui.say(Phrase::Remove), Side::Top);
-    let rest = ui.row([about.into(), take_back]).spacing(6.0);
+    let cut = file.film.is_some().then(|| {
+        let again = cutting::Action::Again(chat.info.id, file.number);
+        let cut = icon_button(ui, icons::SCISSORS, SMALL).on_press(Message::Cut(again));
+        tip(ui, cut, ui.say(Phrase::CutFilm), Side::Top)
+    });
+    let signs = ui.row(cut.into_iter().chain([take_back]));
+    let rest = ui.row([about.into(), signs.into()]).spacing(6.0);
     let row = Pair::new(ui, name, rest, 10.0);
-    let row = container(row).max_width(DRAFT);
-    let track = Track::new(ui, row, footing, false).within(DRAFT);
+    // The scissors should not take their room from the name.
+    let room = DRAFT + if file.film.is_some() { SMALL } else { 0.0 };
+    let row = container(row).max_width(room);
+    let track = Track::new(ui, row, footing, false).within(room);
     named(file.number, track)
 }
 

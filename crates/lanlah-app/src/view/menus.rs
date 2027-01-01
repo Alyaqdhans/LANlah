@@ -19,7 +19,7 @@ use super::{
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog};
 use crate::app::preferences::{self, Change, Page};
-use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk, files};
+use crate::app::{App, Editing, EmojiFor, FieldName, Menu, Message, Talk, cutting, files};
 use crate::ui::choices::Choices;
 use crate::ui::controls::{SMALL, Side, icon_button, lined, tip};
 use crate::ui::floating::{Floating, Place};
@@ -158,9 +158,11 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
 fn attach(app: &App) -> Items<'_> {
     let ui = &app.ui;
     let look = |folder| Message::Files(files::Action::Search { folder });
+    let part = Message::Cut(cutting::Action::Search);
     let mut items = vec![
         Deed::new(icons::FILES, Phrase::AttachFiles, look(false)).in_menu(ui),
         Deed::new(icons::FOLDER, Phrase::AttachFolder, look(true)).in_menu(ui),
+        Deed::new(icons::SCISSORS, Phrase::AttachPart, part).in_menu(ui),
     ];
     let spot = app.open.map(|open| Spot::Chat(open.to_string()));
     items.extend(added(app, Where::Writing, spot));

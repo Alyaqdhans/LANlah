@@ -120,10 +120,13 @@ impl State {
     }
 
     fn set_volume(&self) {
-        if let Some(screening) = &self.screening {
-            let volume = if self.is_silent { 0 } else { self.volume };
-            screening.set_volume(f32::from(volume) / 100.0);
-        }
+        self.screening.iter().for_each(|own| self.tune(own));
+    }
+
+    /// Makes a film as loud as all of them are.
+    pub(super) fn tune(&self, screening: &Screening) {
+        let volume = if self.is_silent { 0 } else { self.volume };
+        screening.set_volume(f32::from(volume) / 100.0);
     }
 }
 
@@ -201,6 +204,7 @@ impl App {
                     self.film.volume = 100;
                 }
                 self.film.set_volume();
+                self.tune_cutting();
             }
             Action::Mute => return self.handle_film(Action::Silence(!self.film.is_silent)),
             Action::Fill => {
@@ -248,7 +252,7 @@ impl App {
     }
 
     /// The same, and it does not fill anything any more either.
-    fn close_film(&mut self) -> Task<Message> {
+    pub(super) fn close_film(&mut self) -> Task<Message> {
         self.put_film_away();
         let back = if self.show.filled == Some(Screened::Film) {
             self.fill(None)
@@ -279,12 +283,25 @@ impl App {
             return Err(event);
         };
         Ok(match news {
+            FilmNews::Opened(None, screening) => {
+                self.show_cutting(screening);
+                Task::none()
+            }
             FilmNews::Opened(of, screening) => {
-                if of.is_some() && of == self.film.of {
+                if of == self.film.of {
                     self.film.screening = Some(screening);
                     self.film.set_volume();
                 }
                 Task::none()
+            }
+            FilmNews::Seen(path, preview) => {
+                self.preview_cutting(&path, preview);
+                Task::none()
+            }
+            FilmNews::Failed(None, trouble) => {
+                let text = self.ui.say(files::trouble(&trouble, true)).to_owned();
+                let toast = self.toast(Tone::Bad, text);
+                Task::batch([self.leave_cutting(), toast])
             }
             FilmNews::Failed(of, trouble) if of == self.film.of => {
                 let text = self.ui.say(files::trouble(&trouble, false)).to_owned();

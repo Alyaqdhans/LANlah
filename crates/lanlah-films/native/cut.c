@@ -178,10 +178,23 @@ static int copy_packets(Film *film, AVFormatContext *part, const int *places, in
     return error;
 }
 
-/* How much room the index of a part needs in front of it, in bytes. */
-static int64_t room_for_index(const Film *film, int64_t length, int is_mkv)
+/* How many pieces of a track there are between two times, or -1 if its index does not know. */
+static int64_t pieces_between(const Film *film, AVStream *stream, int64_t from, int64_t to)
 {
-    double seconds = length / (double)AV_TIME_BASE;
+    int count = avformat_index_get_entries_count(stream);
+    if (stream->nb_frames <= 0 || count < stream->nb_frames)
+        return -1;
+    int64_t first = av_rescale_q(from + film->begin, MICROSECONDS, stream->time_base);
+    int64_t last = av_rescale_q(to + film->begin, MICROSECONDS, stream->time_base);
+    int begin = av_index_search_timestamp(stream, first, AVSEEK_FLAG_ANY | AVSEEK_FLAG_BACKWARD);
+    int end = av_index_search_timestamp(stream, last, AVSEEK_FLAG_ANY);
+    return (end < 0 ? count : end) - FFMAX(begin, 0) + 1;
+}
+
+/* How much room the index of a part needs in front of it, in bytes. */
+static int64_t room_for_index(const Film *film, int64_t from, int64_t to, int is_mkv)
+{
+    double seconds = (to - from) / (double)AV_TIME_BASE;
     if (is_mkv)
         return (int64_t)(seconds * 64) + 8192;
     double samples = 0;
@@ -189,14 +202,19 @@ static int64_t room_for_index(const Film *film, int64_t length, int is_mkv)
     for (int kind = FILM_PICTURES; kind <= FILM_SOUND; kind++) {
         if (film->track[kind] < 0)
             continue;
-        const AVStream *stream = film->file->streams[film->track[kind]];
+        AVStream *stream = film->file->streams[film->track[kind]];
+        setup += stream->codecpar->extradata_size;
+        int64_t pieces = pieces_between(film, stream, from, to);
+        if (pieces >= 0) {
+            samples += pieces + 60;
+            continue;
+        }
         double rate = av_q2d(stream->avg_frame_rate);
         if (kind == FILM_SOUND)
             rate = stream->codecpar->sample_rate / (double)FFMAX(stream->codecpar->frame_size, 480);
         samples += seconds * FFMAX(isfinite(rate) ? rate : 0, 120) + 240;
-        setup += stream->codecpar->extradata_size;
     }
-    return (int64_t)(samples * 24 + seconds * 400) + 2 * setup + 16384;
+    return (int64_t)(samples * 24 + seconds * 400) + 2 * setup + 8192;
 }
 
 int32_t film_cut(Film *film, const FilmTarget *target, int64_t from, int64_t to, int32_t is_mkv)
@@ -208,7 +226,7 @@ int32_t film_cut(Film *film, const FilmTarget *target, int64_t from, int64_t to,
     const AVOutputFormat *kind = av_guess_format(is_mkv ? "matroska" : "mp4", NULL, NULL);
     if (!kind || !fits(film, kind, is_mkv))
         return FILM_UNSUPPORTED;
-    int error = film_go(film, from);
+    int error = film_go(film, from, 1);
     if (error < 0)
         return error;
     /* What the index says about that can be a little early. */
@@ -245,7 +263,7 @@ int32_t film_cut(Film *film, const FilmTarget *target, int64_t from, int64_t to,
     part->flags |= AVFMT_FLAG_BITEXACT;
     /* The index has to be in front, so that others can begin to watch at once. What is left of the
      * room for it stays empty. */
-    int64_t index = FFMIN(room_for_index(film, to - from, is_mkv), INT32_MAX);
+    int64_t index = FFMIN(room_for_index(film, from, to, is_mkv), INT32_MAX);
     av_dict_set_int(&wishes, is_mkv ? "reserve_index_space" : "moov_size", index, 0);
     part->max_chunk_duration = AV_TIME_BASE / 4;
     error = avformat_write_header(part, &wishes);

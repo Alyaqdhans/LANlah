@@ -15,7 +15,7 @@ use lanlah_engine::{FilmState, FilmTrouble, Screening, TrackKind};
 use super::{Deed, file, is_tight, menus, spread};
 use crate::app::films::{self, Action};
 use crate::app::show::OwnWindow;
-use crate::app::{App, Message, show};
+use crate::app::{App, Message, cutting, show};
 use crate::render;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{SMALL, Side, icon_button, raised, tip};
@@ -187,7 +187,7 @@ pub(super) fn among_messages<'a>(
         .about(length, app.share_here(of))
         .from(start)
         .apart(is_elsewhere.then(|| ui.say(Phrase::FilmIsApart)))
-        .covered(app.form.is_some() || app.viewed().is_some());
+        .covered(app.is_behind());
 
     let now = film.as_ref().map_or(start, |film| film.time);
     let clock = time(now, film.as_ref(), length);
@@ -228,9 +228,17 @@ pub(super) fn among_messages<'a>(
 /// What can be done with a film besides what can be done with every file.
 pub(super) fn deeds<'a>(app: &App, of: AttachmentId) -> Vec<Element<'a, Message>> {
     let ui = &app.ui;
+    // Whoever has a film can send a part of it on.
+    let path = app.files.path(of);
+    let place = app.open.filter(|place| app.can_send_files(*place));
+    let cut = place.zip(path).map(|(place, path)| {
+        let cut = Message::Cut(cutting::Action::Open(place, path.to_owned()));
+        Deed::new(icons::SCISSORS, Phrase::CutFilm, cut).in_menu(ui)
+    });
     let Some(screening) = app.film.screening(of) else {
         let open = act(Action::Open(of, app.film.place(of)));
-        return vec![Deed::new(icons::PLAY, Phrase::PlayFilm, open).in_menu(ui)];
+        let play = Deed::new(icons::PLAY, Phrase::PlayFilm, open).in_menu(ui);
+        return [play].into_iter().chain(cut).collect();
     };
     let film = screening.state();
     let (icon, phrase) = if film.is_playing {
@@ -266,6 +274,7 @@ pub(super) fn deeds<'a>(app: &App, of: AttachmentId) -> Vec<Element<'a, Message>
             menus::option(ui, &label, is_heard, act(Action::Sound(track.number)))
         }));
     }
+    items.extend(cut);
     items
 }
 

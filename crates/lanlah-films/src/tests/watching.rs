@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{PICTURE, number, open, sample, wish};
+use super::{PICTURE, alone, busy, number, open, sample, wish};
 use crate::{Booth, Ear, Film, FilmEvent, Source, State, Trouble};
 
 /// Speakers that take their time, as real ones do.
@@ -176,6 +176,7 @@ impl Cinema {
 
 #[test]
 fn pictures_and_sound_come_when_it_is_time() {
+    let _guard = alone();
     let cinema = Cinema::open(open(&sample("h264-aac.mp4")), 1_700_000);
     let state = cinema.until("the end", |state| state.is_over);
     assert!(!state.is_playing && !state.is_waiting && state.trouble.is_none());
@@ -214,6 +215,7 @@ fn pictures_and_sound_come_when_it_is_time() {
 
 #[test]
 fn whoever_watches_decides_when_and_where_it_goes_on() {
+    let _guard = busy();
     let cinema = Cinema::open(open(&sample("vp9-opus.webm")), 0);
     cinema.until("a few pictures", |state| state.time > 200_000);
     cinema.film.pause();
@@ -252,6 +254,7 @@ fn whoever_watches_decides_when_and_where_it_goes_on() {
 
 #[test]
 fn a_film_waits_for_what_is_still_on_its_way() {
+    let _guard = busy();
     let slow = Slow::new("mpeg4-mp3.avi", u64::MAX);
     let cinema = Cinema::open(Arc::clone(&slow) as _, 0);
     cinema.until("the beginning", |state| state.time > 100_000);
@@ -286,6 +289,7 @@ fn a_film_waits_for_what_is_still_on_its_way() {
 
 #[test]
 fn nobody_waits_for_a_film_that_never_comes() {
+    let _guard = busy();
     let slow = Slow::new("mpeg4-mp3.avi", u64::MAX);
     let cinema = Cinema::open(Arc::clone(&slow) as _, 0);
     cinema.until("the beginning", |state| state.time > 100_000);

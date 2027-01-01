@@ -45,6 +45,8 @@ BUSY = "removing everything takes too long"
 PATIENCE = 420
 # Something to send that is there everywhere.
 OWN = Path(__file__).resolve()
+# A film that can be cut.
+FILM = OWN.parents[1] / "crates/lanlah-engine/examples/harbour.mp4"
 # The public list of plugins as it was once, so that nobody has to be asked for it.
 LIST = OWN.with_name("plugins.json")
 # What could be new in a version that nobody has written yet.
@@ -668,9 +670,21 @@ def files(walk):
     walk.say(f"hold {OWN.as_posix()}")
     walk.wait()
     walk.picture("holding")
-    walk.say(f"drop {OWN.as_posix()}", f"drop {OWN.parent.as_posix()}")
-    walk.wait(900)
+    walk.say(f"drop {OWN.as_posix()}", f"drop {OWN.parent.as_posix()}", f"drop {FILM.as_posix()}")
+    walk.wait(2500)
     walk.picture("about-to-send")
+    # Only a part of the film.
+    walk.press("@CutFilm")
+    walk.wait(2500)
+    walk.picture("cutting")
+    walk.say(f"drag 26 {walk.height - 120} 300 {walk.height - 120}",
+             f"drag {walk.width - 27} {walk.height - 120} 700 {walk.height - 120}")
+    walk.wait(900)
+    walk.picture("cut")
+    walk.press("@TakePart")
+    walk.wait(1500)
+    walk.hover(-5, 200)
+    walk.picture("part-of-a-film")
     walk.key("Enter")
     walk.wait(1500)
     walk.picture("sent")

@@ -103,6 +103,8 @@ pub struct State {
     pub time: i64,
     /// When the picture begins that is seen at the moment.
     pub seen: i64,
+    /// Whether that belongs to where the film is. Otherwise, the right one is still on its way.
+    pub is_shown: bool,
     /// Whether it should be playing.
     pub is_playing: bool,
     /// Whether it cannot, because something of it is not there yet.
@@ -289,6 +291,7 @@ impl Film {
         let shared = lock(&self.desk.shared);
         let mut state = shared.state.clone();
         state.seen = shared.seen;
+        state.is_shown = !shared.is_fresh;
         if !state.is_sought {
             state.time = shared.time(Instant::now());
         }
@@ -502,6 +505,7 @@ impl Desk {
                 };
                 if shared.way == Way::Key {
                     shared.seen = time;
+                    shared.is_fresh = false;
                     shared.picture = Some(canvas);
                     drop(shared);
                     return (self.report)(FilmEvent::Painted);

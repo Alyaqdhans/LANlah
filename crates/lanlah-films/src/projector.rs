@@ -446,8 +446,8 @@ struct Projector {
     /// Pictures do not have to be larger than this.
     fit: (u32, u32),
     failures: u32,
-    /// How many places are known where the film can begin.
-    keys: usize,
+    /// How many places it was said to begin at, and the last one of them.
+    keys: (usize, Option<i64>),
 }
 
 impl Projector {
@@ -474,7 +474,7 @@ impl Projector {
             early: None,
             fit: (MOST_SIDE, MOST_SIDE),
             failures: 0,
-            keys: 0,
+            keys: (0, None),
         };
         let usual = |kind| projector.contents.usual(kind).map(|track| track.number);
         let (pictures, sound) = (usual(Kind::Pictures), usual(Kind::Sound));
@@ -531,7 +531,7 @@ impl Projector {
             }
             Order::Go { turn, time, way } => {
                 self.turn = turn;
-                self.go(time);
+                self.go(time, way == Way::Key);
                 match way {
                     Way::Exact => self.is_held = false,
                     Way::Key => {
@@ -554,7 +554,7 @@ impl Projector {
                     if self.post().is_called_away() {
                         return;
                     }
-                    self.go(time);
+                    self.go(time, true);
                     self.glance(time, turn);
                 }
                 self.post().say(&News::Done, &[]);
@@ -606,8 +606,8 @@ impl Projector {
         }
     }
 
-    /// Goes to another place in the film.
-    fn go(&mut self, time: i64) {
+    /// Goes to another place in the film, or to the last one before that where it can begin.
+    fn go(&mut self, time: i64, is_key: bool) {
         let time = time.max(0);
         // Without this, there would be nothing to see at the very end.
         let last = self.contents.duration.map_or(i64::MAX, |duration| {
@@ -621,7 +621,7 @@ impl Projector {
         }
         self.failures = 0;
         self.early = None;
-        self.is_read = match self.reel.go(self.from) {
+        self.is_read = match self.reel.go(self.from, is_key) {
             Ok(()) | Err(Pause::Again | Pause::Over) => false,
             Err(Pause::Stopped | Pause::Broken(_)) => true,
         };
@@ -641,8 +641,9 @@ impl Projector {
     /// Says where the film can begin, if more of that is known now.
     fn tell_keys(&mut self) {
         let keys: Vec<Key> = self.reel.keys();
-        if keys.len() > self.keys {
-            self.keys = keys.len();
+        let known = (keys.len(), keys.last().map(|key| key.time));
+        if !keys.is_empty() && self.keys != known {
+            self.keys = known;
             self.post().say(&News::Keys(keys), &[]);
         }
     }
@@ -862,7 +863,7 @@ impl Projector {
             }
             if self
                 .reel
-                .go(packet.time.unwrap_or(time).saturating_add(1))
+                .go(packet.time.unwrap_or(time).saturating_add(1), false)
                 .is_err()
             {
                 break;
@@ -876,7 +877,7 @@ impl Projector {
         let Some(track) = self.pictures.track else {
             return;
         };
-        self.go(0);
+        self.go(0, false);
         let mut next = 0;
         while next < times.len() && self.failures <= FAILURES && !self.post().is_called_away() {
             match self.develop() {

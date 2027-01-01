@@ -136,7 +136,7 @@ unsafe extern "C" {
     fn film_track(film: *mut RawFilm, track: i32, info: *mut RawTrack) -> i32;
     fn film_choose(film: *mut RawFilm, kind: i32, track: i32) -> i32;
     fn film_helper(film: *mut RawFilm) -> *const c_char;
-    fn film_go(film: *mut RawFilm, time: i64) -> i32;
+    fn film_go(film: *mut RawFilm, time: i64, is_key: i32) -> i32;
     fn film_read(film: *mut RawFilm, packet: *mut *mut RawPacket, info: *mut RawPacketInfo) -> i32;
     fn film_forget(packet: *mut RawPacket);
     fn film_feed(film: *mut RawFilm, kind: i32, packet: *const RawPacket) -> i32;
@@ -435,10 +435,12 @@ impl Reel {
         (!name.is_empty()).then(|| name.to_string_lossy().into_owned())
     }
 
-    /// Goes to the last place at or before this time where pictures can begin.
-    pub(crate) fn go(&mut self, time: i64) -> Result<(), Pause> {
+    /// Goes to the last place at or before this time where pictures can begin. If this `is_key`, it
+    /// is the last one of those that the film [names](Self::keys), even if it is seen a little later
+    /// than it says.
+    pub(crate) fn go(&mut self, time: i64, is_key: bool) -> Result<(), Pause> {
         // SAFETY: A plain call.
-        check(unsafe { film_go(self.film.as_ptr(), time) }).map(drop)
+        check(unsafe { film_go(self.film.as_ptr(), time, is_key.into()) }).map(drop)
     }
 
     /// The next packet of a track that was chosen.
@@ -532,7 +534,8 @@ impl Reel {
         Ok((samples, time(heard)))
     }
 
-    /// The places where the film can begin, as far as they are known.
+    /// The places where the film can begin, as far as they are known. They can be a few pictures too
+    /// early.
     pub(crate) fn keys(&mut self) -> Vec<Key> {
         let film = self.film.as_ptr();
         // SAFETY: Without any room, nothing is written.

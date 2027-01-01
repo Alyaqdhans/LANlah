@@ -633,7 +633,7 @@ impl<Message> Reel<'_, Message> {
 }
 
 /// Writes a few words around a place.
-fn write(
+pub(super) fn write(
     renderer: &mut Renderer,
     words: String,
     width: f32,

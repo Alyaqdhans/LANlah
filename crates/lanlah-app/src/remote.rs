@@ -12,6 +12,8 @@
 //! move X Y          move the pointer
 //! click X Y         press the left button (also: double, menu for the right one)
 //! drag X Y X Y      press, move and release
+//! take X Y          press, and keep hold of whatever is there
+//! release X Y       move there and let go
 //! wheel X Y LINES   scroll
 //! type TEXT         type text
 //! key NAME          press a key, for instance Enter or ctrl+shift+z
@@ -594,6 +596,8 @@ fn by_mouse(name: &str, rest: &str) -> Option<Vec<Step>> {
             let way: Vec<Step> = way.collect();
             [vec![Step::Move(from), down(left)], way, vec![up(left)]].concat()
         }
+        "take" => vec![Step::Move(point(0)?), down(left)],
+        "release" => vec![Step::Move(point(0)?), up(left)],
         "wheel" => {
             let (x, y) = (0.0, *numbers.get(2)?);
             let delta = mouse::ScrollDelta::Lines { x, y };

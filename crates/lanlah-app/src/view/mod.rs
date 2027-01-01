@@ -7,6 +7,7 @@ mod bridge;
 mod changes;
 mod connections;
 mod conversation;
+mod cutting;
 mod desktop;
 mod details;
 mod dialogs;
@@ -130,6 +131,9 @@ fn everything(app: &App) -> Element<'_, Message> {
         vec![
             Some(main),
             viewed.map(|shown| opaque(picture::viewer(app, &shown))),
+            app.cutting
+                .as_ref()
+                .map(|cutting| opaque(cutting::page(app, cutting))),
             app.form.as_ref().map(|form| settings::view(app, form)),
             inside.and_then(|inside| inside::view(app, inside)),
             app.rights.as_ref().and_then(|page| rights::view(app, page)),
@@ -271,7 +275,7 @@ fn beads<'a>(app: &'a App, waiting: &[&'a Post]) -> Vec<Element<'a, Message>> {
 /// What has just happened stands below the line for a while, where nothing else is. Whatever is
 /// there otherwise makes room for it.
 fn news_below(app: &App) -> Option<&Toast> {
-    let is_covered = app.is_new() || app.viewed().is_some() || app.show.filled.is_some();
+    let is_covered = app.is_new() || app.is_behind() || app.show.filled.is_some();
     app.toasts.last().filter(|_| !is_covered)
 }
 

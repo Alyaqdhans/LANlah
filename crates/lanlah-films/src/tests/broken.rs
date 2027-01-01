@@ -4,7 +4,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{PATIENCE, sample, samples, wish};
+use super::{PATIENCE, busy, sample, samples, wish};
 use crate::errand::Errand;
 use crate::script::{News, Order};
 use crate::{Booth, Source, Trouble, Way, cut};
@@ -116,6 +116,7 @@ fn watch(source: &Arc<dyn Source>) -> Result<(), Trouble> {
 
 #[test]
 fn a_damaged_film_harms_nobody() {
+    let _guard = busy();
     let rounds = std::env::var("LANLAH_ROUNDS").ok();
     let rounds = rounds
         .and_then(|rounds| rounds.parse().ok())
@@ -141,6 +142,7 @@ fn a_damaged_film_harms_nobody() {
 
 #[test]
 fn what_is_no_film_is_told_apart() {
+    let _guard = busy();
     let mut noise = vec![0; 100_000];
     let mut chance = Chance(7);
     noise.fill_with(|| chance.below(256) as u8);

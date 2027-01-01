@@ -22,6 +22,7 @@ use super::{Actor, Session};
 use crate::depot::{ALL_ROWS, ROWS, TELL, picked, text_of};
 use crate::depot::{Course, End, FileTrouble, Goods, Inquiry, Report, Settled, Way};
 use crate::event::{Draft, FileDetails, FileInfo, FileNote, FileState, Partner, Portion};
+use crate::films::Piece;
 use crate::settings::Fetch;
 use crate::{Event, Notice, Pick, films};
 
@@ -139,6 +140,20 @@ impl Actor {
     ) -> Result<(), StoreError> {
         let large = self.large_in(conversation)?;
         self.depot.pack_picture(draft, name, picture, large);
+        Ok(())
+    }
+
+    /// Gets a part of a film ready.
+    pub(super) fn cut(
+        &mut self,
+        draft: u64,
+        conversation: ConversationId,
+        piece: Piece,
+        name: &str,
+    ) -> Result<(), StoreError> {
+        let large = self.large_in(conversation)?;
+        let folder = self.downloads();
+        self.depot.pack_part(draft, piece, name, large, folder);
         Ok(())
     }
 
@@ -1283,13 +1298,25 @@ impl Actor {
                     position: position as u8,
                 };
                 news.push((of, self.info(of, file, entry.author)?));
-                if let Some(holding) = self.store.holding(file.hash)?
-                    && holding.is_settled()
+                let mut hashes = vec![file.hash];
+                // What a film looks like is a file of its own that nobody sees as one.
+                let trailer = file.film.as_ref().and_then(|film| film.trailer);
+                if trailer.is_some()
+                    && let Some(attached) = self.store.attached(of.trailer())?
                 {
-                    if holding.used < long_ago {
-                        self.store.mark_used(file.hash, now)?;
+                    let info = self.info(of.trailer(), &attached.file, entry.author)?;
+                    news.push((of.trailer(), info));
+                    hashes.push(attached.file.hash);
+                }
+                for hash in hashes {
+                    if let Some(holding) = self.store.holding(hash)?
+                        && holding.is_settled()
+                    {
+                        if holding.used < long_ago {
+                            self.store.mark_used(hash, now)?;
+                        }
+                        here.push(holding);
                     }
-                    here.push(holding);
                 }
             }
         }

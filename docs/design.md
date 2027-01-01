@@ -75,6 +75,8 @@ A picture has its final size from the start, and its colours are already there, 
 
 A video stands on its line too, and there the line is time. The ball from the logo sits on it with a play sign inside, because a line alone doesn't say that there's something to play. Once it plays, the ball gets small and rolls along. What happens at a place rises out of the line as a small picture, in the same bubble as every other explanation. Time runs from left to right in Arabic as well, as in every other player, so this is the only line that isn't mirrored.
 
+To cut a video, all of it stands on the line in small, and the line rises at both ends of the part, like a clamp around it. The rest fades. Whoever holds an end still gets closer, because nobody can hit a second in an hour.
+
 If something arrives within a moment, nothing is said about it. Only if it takes longer does a line of text tell you how it's going.
 
 When you drag something over the window, the conversation fades back, and the text field tells you who will get it.

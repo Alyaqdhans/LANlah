@@ -19,7 +19,8 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
 use lanlah_wire::order::Rights;
 
-use crate::{FileTrouble, Part, Progress, Screening, Serving, Shows, VideoError, Voices, Way};
+use crate::{FileTrouble, FilmPreview, Part, Progress, Screening, Serving, Shows, VideoError};
+use crate::{Voices, Way};
 
 /// How somebody is connected.
 #[derive(Clone, Debug)]
@@ -282,6 +283,8 @@ pub enum FilmNews {
     Opened(Option<AttachmentId>, Arc<Screening>),
     /// Its [state](Screening::state) is another one.
     Changed,
+    /// What a film on this computer looks like. That is told again as soon as more is known.
+    Seen(PathBuf, Arc<FilmPreview>),
     /// It cannot be watched, or not any more.
     Failed(Option<AttachmentId>, FileTrouble),
 }

@@ -433,6 +433,7 @@ phrases! {
     /// Files
     Attach: "Send files", "إرسال ملفات";
     AttachFiles: "Files", "ملفات";
+    AttachPart: "Part of a video", "جزء من فيديو";
     AttachFolder: "A whole folder", "مجلد كامل";
     LetGo: "Drop to send to {a}", "أفلت للإرسال إلى {a}";
     WaitsForFiles: "Will be sent as soon as its files are ready", "تُرسل بمجرد أن تجهز ملفاتها";
@@ -626,6 +627,15 @@ phrases! {
     FilmSilent: "Turn the sound off", "كتم الصوت";
     FilmAloud: "Turn the sound on", "تشغيل الصوت";
     FilmBroken: "This video is damaged", "هذا الفيديو تالف";
+    FilmOpens: "Opening the video…", "جارٍ فتح الفيديو…";
+    CutFilm: "Send only a part of it", "إرسال جزء منه فقط";
+    CutHint: "Drag the two ends of the line to choose a part", "اسحب طرفي الخط لاختيار الجزء الذي تريده";
+    CutStiff: "A part of this video has to begin where the video does. Drag the right end to choose where it stops",
+        "لا يمكن أن يبدأ جزء من هذا الفيديو إلا من أوله. اسحب الطرف الأيمن لتحديد نهايته";
+    TakePart: "Attach this part", "إرفاق هذا الجزء";
+    TakeWhole: "Attach all of it", "إرفاقه كاملًا";
+    Roughly: "about {a}", "نحو {a}";
+    FilmUncut: "This kind of video can't be cut. You can still send all of it", "لا يمكن قص هذا النوع من الفيديو، لكنك تستطيع إرساله كاملًا";
     FilmUnknown: "LANlah can't play this kind of video. You can still download it", "لا يستطيع LANlah تشغيل هذا النوع من الفيديو، لكنك تستطيع تنزيله";
     SoundOfFilm: "Sound track", "المسار الصوتي";
     FilmWaits: "Nobody who has this video is online. It goes on as soon as someone comes back", "لا أحد ممن لديهم هذا الفيديو متصل الآن. سيستمر حالما يعود أحدهم";

@@ -144,6 +144,23 @@ pub enum Command {
         /// What it looks like.
         picture: Arc<Raw>,
     },
+    /// Take a part out of a film on this computer, and get that ready to be sent. Nothing is
+    /// encoded again, so it begins where the film [can begin](crate::Screening::keys), at or before
+    /// the time.
+    Cut {
+        /// The number it is called by from then on.
+        draft: u64,
+        /// Where it is going to be sent.
+        conversation: ConversationId,
+        /// Where the film is.
+        path: PathBuf,
+        /// What the part is called, without an ending.
+        name: String,
+        /// From when to when it goes, in microseconds.
+        times: (i64, i64),
+        /// Roughly how many bytes that is.
+        size: u64,
+    },
     /// Do not send a file after all.
     Detach(u64),
     /// Fetch something that was sent, or go on with it.

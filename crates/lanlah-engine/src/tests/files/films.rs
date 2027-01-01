@@ -1,7 +1,7 @@
 //! Films that are watched before anybody has them.
 
 use super::*;
-use crate::{FilmNews, FilmPreview, Screening, Way};
+use crate::{FilmNews, FilmPreview, Screening, Way, is_film};
 
 /// Four seconds with 100 numbered pictures, and after them so many bytes that no player needs.
 fn film(folder: &Path, name: &str, rest: usize) -> PathBuf {
@@ -69,7 +69,10 @@ fn a_film_comes_while_it_is_watched() {
     assert!((3_900..4_200).contains(&known.length), "{}", known.length);
     assert_ne!(known.preview, b"");
 
-    // Everybody gets what it looks like, but nobody the film.
+    // Everybody gets what it looks like, but nobody the film. Alice has both already, and hears
+    // that whenever she opens the chat.
+    alice.send(Command::Load(chat, Part::Newest));
+    alice.gets(of.trailer());
     let (trailer, _) = bob.gets(of.trailer());
     let preview = FilmPreview::read(&trailer).unwrap();
     assert_eq!(preview.poster.as_ref().unwrap().size(), Size::new(128, 96));
@@ -157,6 +160,91 @@ fn nobody_gets_more_of_a_film_than_they_need() {
     assert_eq!(bob.wait("the end of it", of_film), Some(of));
     drop(screening);
     bob.keeps(&[]);
+}
+
+#[test]
+fn a_part_of_a_film_goes_its_own_way() {
+    let small = |settings: &mut Settings| settings.files.large = 1;
+    let people = ["Alice", "Bob"].map(|name| Client::with(name, small));
+    let ([mut alice, mut bob], chat) = friends(people);
+    let desk = tempfile::tempdir().unwrap();
+    let path = film(desk.path(), "holiday.mp4", 3_000_000);
+
+    // Alice sees all of it before she decides, and where it can begin.
+    alice.send(Command::WatchFile(path.clone(), 0));
+    let screening = alice.wait("a film", |event| match event {
+        Event::Film(FilmNews::Opened(None, screening)) => Some(screening),
+        _ => None,
+    });
+    let preview = alice.wait("what it looks like", |event| match event {
+        Event::Film(FilmNews::Seen(known, preview)) if known == path => Some(preview),
+        _ => None,
+    });
+    assert!(preview.tile(preview.closest(3_000).unwrap()).is_some());
+    let keys: Vec<i64> = screening.keys().iter().map(|key| key.time).collect();
+    let begin = *keys.iter().find(|time| **time >= 1_000_000).unwrap();
+    alice.send(Command::StopWatching);
+    drop(screening);
+
+    alice.send(Command::Cut {
+        draft: 1,
+        conversation: chat,
+        path: path.clone(),
+        name: "holiday: the best".to_owned(),
+        times: (begin, 3_000_000),
+        size: 20_000,
+    });
+    let (file, place) = alice.wait("a part", |event| match event {
+        Event::Draft(1, Draft::Ready(file, place)) => Some((file, place)),
+        Event::Draft(1, Draft::Failed(trouble)) => panic!("{trouble:?}"),
+        _ => None,
+    });
+    // Nothing of the rest is in it, and its name is possible everywhere.
+    assert!(file.size < 300_000 && !file.is_once, "{file:?}");
+    assert!(is_film(&file.name) && !file.name.contains(':'));
+    assert_eq!(fs::metadata(&place).unwrap().len(), file.size);
+    let length = (3_000_000 - begin) as u64 / 1000;
+    let own = file.film.as_ref().unwrap();
+    assert!(
+        own.length.abs_diff(length) < 150,
+        "{} of {length}",
+        own.length
+    );
+
+    alice.send(Command::Post {
+        conversation: chat,
+        text: String::new(),
+        reply_to: None,
+        files: vec![1],
+    });
+    let of = first(alice.receives_files().id);
+    bob.receives_files();
+    let screening = bob.opens(of);
+    Client::until(&screening, "the end", |film| film.state().is_over);
+    let first = (begin / 40_000) as u32;
+    assert!((first + 20..=76).contains(&number(&screening).unwrap()));
+    bob.send(Command::StopWatching);
+}
+
+#[test]
+fn what_nobody_can_cut_leaves_nothing_behind() {
+    let ([mut alice, _bob], chat) = friends(["Alice", "Bob"].map(Client::new));
+    let desk = tempfile::tempdir().unwrap();
+    let broken = write(desk.path(), "broken.mp4", &noise(3, 200_000));
+    alice.send(Command::Cut {
+        draft: 1,
+        conversation: chat,
+        path: broken,
+        name: "broken".to_owned(),
+        times: (0, 1_000_000),
+        size: 1000,
+    });
+    let trouble = alice.wait("trouble", |event| match event {
+        Event::Draft(1, Draft::Failed(trouble)) => Some(trouble),
+        _ => None,
+    });
+    assert_eq!(trouble, FileTrouble::Uncut);
+    alice.keeps(&[]);
 }
 
 #[test]

@@ -684,6 +684,7 @@ impl App {
         self.is_focused = false;
         self.show.filled = None;
         self.leave_film();
+        self.end_cutting();
         self.files.viewed = None;
         self.leave_inside();
         self.dialog = None;

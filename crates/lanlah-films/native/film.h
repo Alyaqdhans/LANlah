@@ -122,9 +122,10 @@ int32_t film_choose(Film *film, int32_t kind, int32_t track);
 /* Whether a graphics card decodes the pictures, and what it is called in FFmpeg. */
 const char *film_helper(Film *film);
 
-/* Goes to the last place at or before this time where pictures can begin. That also takes back that
+/* Goes to the last place at or before this time where pictures can begin. Some files say that this is
+ * a little earlier than it is, and if this `is_key`, they are believed. That also takes back that
  * somebody has stopped the film. */
-int32_t film_go(Film *film, int64_t time);
+int32_t film_go(Film *film, int64_t time, int32_t is_key);
 /* The next packet of a track that was chosen. */
 int32_t film_read(Film *film, FilmPacket **packet, FilmPacketInfo *info);
 void film_forget(FilmPacket *packet);
@@ -148,7 +149,8 @@ int32_t film_paint(Film *film, uint8_t *light, int32_t light_stride, uint8_t *co
  * stay until the next call. */
 int32_t film_sound(Film *film, const float **samples, int32_t *count, int64_t *time);
 
-/* Places where the film can begin, as far as they are known. Returns how many there are. */
+/* Places where the film can begin, as far as they are known. They can be a few pictures too early.
+ * Returns how many there are. */
 int32_t film_keys(Film *film, FilmKey *keys, int32_t room);
 
 /* Copies everything between two times into a file of its own, without decoding anything. It begins

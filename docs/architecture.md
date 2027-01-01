@@ -329,6 +329,8 @@ Files never get in the way of voice, because they go through the same [queue](#v
 
 **Everyone gets a trailer.** While the sender's computer calculates the hashes of a video, it also looks at up to 100 places in it, for four seconds at most ([`films.rs`](../crates/lanlah-engine/src/films.rs)). That results in a small file with one large picture and many small ones, about 100 kB, which everyone gets along with the message. So you can look through a video before any of it has arrived.
 
+**Cutting copies,** it doesn't encode. That takes seconds even for a long video, and nothing gets worse. But a part can only begin with a keyframe, and the index of many files says when that is decoded and not when it's shown, which can be several frames later. So LANlah goes by the picture it has really shown to you, and a test checks for every format that this is the first one of the part. The result is a file of its own, MP4 if possible and otherwise MKV, with its index at the front ([`cut.c`](../crates/lanlah-films/native/cut.c)).
+
 ## Startup
 
 Many people let LANlah start with their computer, when none of it is in memory yet. So everything that takes time happens in parallel, or later, or not at all:

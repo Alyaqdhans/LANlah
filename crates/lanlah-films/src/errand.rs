@@ -264,7 +264,8 @@ pub fn look(
 /// Takes the part between two times out of a film, as a file of its own, without encoding anything
 /// again. It begins with the key at or before the first time, so whoever wants to know exactly what
 /// is in it gives one of [these](Outline::keys). `sink` gets bytes and where they belong in the
-/// file. Returns whether that is an MP4 file, or a Matroska file if it has to be one.
+/// file. Returns whether that is an MP4 file, or a Matroska file if it has to be one, and how many
+/// bytes it has. Whatever `sink` has got behind that belongs to an attempt that came to nothing.
 ///
 /// # Errors
 ///
@@ -274,7 +275,7 @@ pub fn cut(
     booth: &Booth,
     (from, to): (i64, i64),
     mut sink: impl FnMut(u64, &[u8]) -> io::Result<()>,
-) -> Result<bool, Trouble> {
+) -> Result<(bool, u64), Trouble> {
     let wish = Wish {
         has_help: false,
         piece: PIECE,
@@ -291,12 +292,14 @@ pub fn cut(
             other => Err(other),
         })?;
         errand.order(&Order::Cut { from, to, is_mkv }, &[])?;
+        let mut size = 0;
         loop {
             match errand.next() {
                 Ok(Some((News::Part { offset }, load))) => {
                     sink(offset, &load).map_err(|_disk| Trouble::Gone)?;
+                    size = size.max(offset + load.len() as u64);
                 }
-                Ok(Some((News::Done, _))) => return Ok(!is_mkv),
+                Ok(Some((News::Done, _))) => return Ok((!is_mkv, size)),
                 Ok(_) => {}
                 Err(why) => {
                     trouble = why;

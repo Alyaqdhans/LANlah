@@ -2,7 +2,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::canvas::Canvas;
@@ -10,7 +11,7 @@ use crate::contents::{Contents, Kind};
 use crate::errand::Errand;
 use crate::native::Wish;
 use crate::script::{News, Order, to_samples};
-use crate::{Booth, LocalFile, Source, Way, cut, look};
+use crate::{Booth, Film, LocalFile, Source, Way, cut, look};
 
 mod broken;
 mod watching;
@@ -20,6 +21,20 @@ const PICTURE: i64 = 40_000;
 const PICTURES: i64 = 100;
 /// Nothing in these tests takes longer.
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Whoever looks at when something happens has to be alone. All others use the processor as much as
+/// they can.
+static PEACE: RwLock<()> = RwLock::new(());
+
+/// For a test that needs nothing but the processor.
+fn busy() -> RwLockReadGuard<'static, ()> {
+    PEACE.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// For a test that nobody may disturb.
+fn alone() -> RwLockWriteGuard<'static, ()> {
+    PEACE.write().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// What the fields below the number look like: brightness, blue and red.
 const FIELDS: [[i32; 3]; 4] = [
@@ -182,6 +197,7 @@ fn is_old(name: &str) -> bool {
 
 #[test]
 fn every_film_is_seen_and_heard_from_one_end_to_the_other() {
+    let _guard = busy();
     for name in samples() {
         let source = open(&sample(&name));
         let mut errand = Errand::begin(&source, &Booth::Here, wish()).unwrap();
@@ -241,6 +257,7 @@ fn every_film_is_seen_and_heard_from_one_end_to_the_other() {
 
 #[test]
 fn whoever_goes_somewhere_sees_and_hears_what_belongs_there() {
+    let _guard = busy();
     for name in samples() {
         let source = open(&sample(&name));
         let mut errand = Errand::begin(&source, &Booth::Here, wish()).unwrap();
@@ -295,6 +312,7 @@ fn whoever_goes_somewhere_sees_and_hears_what_belongs_there() {
 
 #[test]
 fn others_see_what_a_film_is_about() {
+    let _guard = busy();
     for name in samples() {
         let source = open(&sample(&name));
         let outline = look(&source, &Booth::Here, wish(), (16, 64, 96), PATIENCE).unwrap();
@@ -330,6 +348,7 @@ fn others_see_what_a_film_is_about() {
 
 #[test]
 fn places_are_found_quickly_in_long_films() {
+    let _guard = busy();
     for name in samples() {
         let source = open(&sample(&name));
         let mut errand = Errand::begin(&source, &Booth::Here, wish()).unwrap();
@@ -383,8 +402,59 @@ fn find(file: &[u8], word: &[u8]) -> Option<usize> {
     file.windows(word.len()).position(|bytes| bytes == word)
 }
 
+/// Nobody should send more of a film than they have seen: whatever is shown where a part begins is
+/// its first picture.
+#[test]
+fn a_part_begins_where_it_should() {
+    let _guard = busy();
+    for name in samples() {
+        let source = open(&sample(&name));
+        let film = Film::open(Arc::clone(&source), None, &Booth::Here, wish(), 0, |_| {}).unwrap();
+        let wait = |what: &str, is_right: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !is_right() {
+                assert!(
+                    start.elapsed() < PATIENCE,
+                    "{name}: {what}: {:?}",
+                    film.state()
+                );
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        wait("the first picture", &|| film.picture().is_some());
+        let mut times: Vec<i64> = film.keys().iter().map(|key| key.time).collect();
+        // Some files do not say where they can begin. Somebody still can look at every place.
+        times.extend([2_600_000, 1_100_000, 0]);
+        for time in times.into_iter().filter(|time| *time < 3_000_000) {
+            film.seek(time);
+            wait("a key", &|| film.state().is_shown);
+            let shown = film.picture().unwrap();
+            let begin = film.state().seen;
+            let mut file = Vec::new();
+            let sink = |offset: u64, bytes: &[u8]| {
+                let offset = offset as usize;
+                file.resize(file.len().max(offset + bytes.len()), 0);
+                file[offset..offset + bytes.len()].copy_from_slice(bytes);
+                Ok(())
+            };
+            cut(&source, &Booth::Here, (begin, 3_600_000), sink).unwrap();
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("part");
+            fs::write(&path, &file).unwrap();
+            let outline = look(&open(&path), &Booth::Here, wish(), (1, 128, 128), PATIENCE);
+            let outline = outline.unwrap();
+            let turn = outline.contents.usual(Kind::Pictures).unwrap();
+            let turn = turn.look.unwrap().turn;
+            let first = number(&outline.tiles[0].canvas.turned(4 - turn));
+            let shown = number(&shown.turned(4 - turn));
+            assert_eq!(first, shown, "{name}: {time}, {begin}");
+        }
+    }
+}
+
 #[test]
 fn a_part_of_a_film_is_a_film() {
+    let _guard = busy();
     let folder = tempfile::tempdir().unwrap();
     for name in samples() {
         let source = open(&sample(&name));
@@ -400,7 +470,8 @@ fn a_part_of_a_film_is_a_film() {
             file[offset..offset + bytes.len()].copy_from_slice(bytes);
             Ok(())
         };
-        let is_mp4 = cut(&source, &Booth::Here, (1_200_000, 3_300_000), sink).unwrap();
+        let (is_mp4, size) = cut(&source, &Booth::Here, (1_200_000, 3_300_000), sink).unwrap();
+        file.truncate(size as usize);
         // Whoever gets it can begin at once, because what is in it comes first.
         let (index, pictures): (&[u8], &[u8]) = if is_mp4 {
             (b"moov", b"mdat")
