@@ -2,6 +2,9 @@
 //!
 //! Every haul is a task of its own. It is told who has what, asks as many people at once as
 //! there are, writes down now and then how far it has come, and says how it has ended.
+//!
+//! If somebody watches what it fetches, what they look at comes first, see [`Demand`]. If they only
+//! watch it, nothing else comes.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -18,10 +21,11 @@ use lanlah_store::Whereabouts;
 use lanlah_wire::file::{AttachmentId, COMING, Listing, Request};
 use lanlah_wire::id::PeerId;
 use tokio::sync::{Semaphore, mpsc};
-use tokio::task::{JoinHandle, JoinSet, spawn_blocking};
+use tokio::task::{AbortHandle, JoinHandle, JoinSet, spawn_blocking};
 use tokio::time::{Instant, MissedTickBehavior};
 
 use super::brake::Brake;
+use super::demand::Demand;
 use super::ledger::{Course, Ledger, Passage};
 use super::plan::Plan;
 use super::rack::{Kind, Rack};
@@ -65,6 +69,11 @@ pub(super) enum Order {
     Lose(PeerId),
     /// Other files of the folder are wanted from now on.
     Pick(Option<PartSet>),
+    /// Somebody watches it from now on, or nobody does.
+    Watch(Option<Arc<Demand>>),
+    /// All of it is wanted from now on, for this kind of place. Until now, somebody has only watched
+    /// it.
+    Keep(Whereabouts),
     /// Stop. What has arrived stays, unless it is `true` that nobody wants it any more.
     Stop(bool),
 }
@@ -347,6 +356,8 @@ pub(super) struct Haul {
     pub(super) ledger: Arc<Ledger>,
     /// Everybody who has some of it.
     pub(super) sources: HashMap<PeerId, Source>,
+    /// What somebody who watches it needs.
+    pub(super) demand: Option<Arc<Demand>>,
 }
 
 /// What has come of a question for some parts.
@@ -370,6 +381,9 @@ impl Haul {
                 for report in [receiving, Report::Bookmark(hash, begun)] {
                     // The actor may be gone already.
                     drop(self.reports.send(report));
+                }
+                if let Some(demand) = &self.demand {
+                    demand.supply(Arc::clone(&stock));
                 }
                 let stop = loop {
                     let writing = Arc::new(Semaphore::new(WRITING as usize));
@@ -445,12 +459,16 @@ impl Haul {
         };
 
         let bookmark = Bookmark::decode(&self.job.bookmark);
+        let bookmark = bookmark.filter(|known| known.have().count() > 0);
         let (path, name, place) = (self.job.path.clone(), self.job.name.clone(), self.job.place);
         let picked = self.job.picked.clone();
         let open = move || {
             let (listing, picked) = (Arc::new(listing), picked.as_ref());
             if let Some(bookmark) = bookmark {
                 return Stock::resume(listing, path, kind.is_folder, &bookmark, picked);
+            }
+            if place == Whereabouts::Watched {
+                return Stock::begin_loosely(listing, path);
             }
             let path = match (place, path.parent()) {
                 // Something else may have taken the name in the meantime.
@@ -480,8 +498,8 @@ impl Haul {
                     Some(Order::Lose(peer)) => {
                         self.sources.remove(&peer);
                     }
-                    Some(Order::Pick(picked)) => self.job.picked = picked,
                     Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
+                    Some(order) => self.note(order),
                     None => return Err(Stop::Told(false)),
                 }
                 continue;
@@ -500,8 +518,8 @@ impl Haul {
                         Some(Order::Lose(peer)) => {
                             self.sources.remove(&peer);
                         }
-                        Some(Order::Pick(picked)) => self.job.picked = picked,
                         Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
+                        Some(order) => self.note(order),
                         None => return Err(Stop::Told(false)),
                     }
                 }
@@ -520,7 +538,57 @@ impl Haul {
         }
     }
 
+    /// Takes note of what is wanted from now on. Who has something is not decided in here.
+    fn note(&mut self, order: Order) {
+        match order {
+            Order::Pick(picked) => self.job.picked = picked,
+            Order::Watch(demand) => self.demand = demand,
+            Order::Keep(place) => self.job.place = place,
+            Order::Source(_) | Order::Lose(_) | Order::Stop(_) => {}
+        }
+    }
+
     // --- Fetching -----------------------------------------------------------------------
+
+    /// Says what goes first, and takes back what nobody needs any more.
+    fn prefer(&self, plan: &mut Plan, rows: &mut HashMap<u64, AbortHandle>) {
+        let wishes = self.demand.as_ref().map(|demand| demand.wishes());
+        let is_all = self.job.place == Whereabouts::Watched;
+        plan.wish(wishes.unwrap_or_default(), is_all);
+        for row in plan.call_off() {
+            if let Some(row) = rows.remove(&row) {
+                row.abort();
+            }
+        }
+    }
+
+    /// Does what it is told while something arrives.
+    fn obey(&mut self, order: Order, plan: &mut Plan, stock: &Arc<Stock>) -> Result<(), Stop> {
+        match order {
+            Order::Source(source) => {
+                let peer = source.link.peer();
+                let has = PartSet::of(&source.held, stock.parts());
+                plan.hear(peer, has, Instant::now());
+                self.sources.insert(peer, source);
+            }
+            Order::Lose(peer) => {
+                plan.lose(peer);
+                self.sources.remove(&peer);
+            }
+            Order::Pick(picked) => {
+                self.job.picked = picked;
+                return Err(Stop::Picked);
+            }
+            Order::Stop(is_dropped) => return Err(Stop::Told(is_dropped)),
+            order => {
+                self.note(order);
+                if let Some(demand) = &self.demand {
+                    demand.supply(Arc::clone(stock));
+                }
+            }
+        }
+        Ok(())
+    }
 
     async fn work(&mut self, stock: &Arc<Stock>, writing: &Arc<Semaphore>) -> Result<(), Stop> {
         if stock.is_settled() {
@@ -548,32 +616,31 @@ impl Haul {
             arrived,
         };
         let mut tasks: JoinSet<Outcome> = JoinSet::new();
+        // How to call off what somebody was asked for, by the number of the row.
+        let mut rows: HashMap<u64, AbortHandle> = HashMap::new();
         let mut look = tokio::time::interval(LOOK);
         look.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut last = Instant::now();
         let mut is_changed = false;
         loop {
-            self.ask(&mut plan, &mut tasks, &tools);
+            self.prefer(&mut plan, &mut rows);
+            self.ask(&mut plan, &mut tasks, &mut rows, &tools);
+            let demand = self.demand.clone();
+            let changed = async {
+                match &demand {
+                    Some(demand) => demand.changed.notified().await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
-                order = self.orders.recv() => match order {
-                    Some(Order::Source(source)) => {
-                        let peer = source.link.peer();
-                        let has = PartSet::of(&source.held, stock.parts());
-                        plan.hear(peer, has, Instant::now());
-                        self.sources.insert(peer, source);
-                    }
-                    Some(Order::Lose(peer)) => {
-                        plan.lose(peer);
-                        self.sources.remove(&peer);
-                    }
-                    Some(Order::Pick(picked)) => {
-                        self.job.picked = picked;
-                        return Err(Stop::Picked);
-                    }
-                    Some(Order::Stop(is_dropped)) => return Err(Stop::Told(is_dropped)),
-                    None => return Err(Stop::Told(false)),
-                },
+                order = self.orders.recv() => {
+                    self.obey(order.ok_or(Stop::Told(false))?, &mut plan, stock)?;
+                }
+                () = changed => {}
                 Some(arrived) = arrivals.recv() => {
+                    if let Some(demand) = &self.demand {
+                        demand.ring();
+                    }
                     if arrived.is_last {
                         return Ok(());
                     }
@@ -585,8 +652,9 @@ impl Haul {
                     }
                 }
                 Some(ended) = tasks.join_next(), if !tasks.is_empty() => {
-                    // Nothing in there panics, and nobody calls it off.
+                    // Nothing in there panics. If it was called off, the plan knows that.
                     let Ok(outcome) = ended else { continue };
+                    rows.remove(&outcome.row);
                     self.judge(&mut plan, outcome)?;
                 }
                 _ = look.tick() => {}
@@ -615,7 +683,13 @@ impl Haul {
     }
 
     /// Asks everybody for as much as they can answer.
-    fn ask(&self, plan: &mut Plan, tasks: &mut JoinSet<Outcome>, tools: &Tools) {
+    fn ask(
+        &self,
+        plan: &mut Plan,
+        tasks: &mut JoinSet<Outcome>,
+        rows: &mut HashMap<u64, AbortHandle>,
+        tools: &Tools,
+    ) {
         let now = Instant::now();
         // One question after the other, so that nobody gets more to do than the others.
         let mut idle = plan.idle(now);
@@ -629,7 +703,7 @@ impl Haul {
                 };
                 let ask = ask_for_parts(source.link.clone(), source.of, parts, tools.clone());
                 let (peer, news) = (*peer, source.news);
-                tasks.spawn(async move {
+                let asked = tasks.spawn(async move {
                     Outcome {
                         row,
                         peer,
@@ -637,6 +711,7 @@ impl Haul {
                         result: ask.await,
                     }
                 });
+                rows.insert(row, asked);
                 plan.has_time(peer, now)
             });
         }

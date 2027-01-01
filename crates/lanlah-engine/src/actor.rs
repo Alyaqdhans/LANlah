@@ -9,6 +9,7 @@ mod catalogue;
 mod catching_up;
 mod clock;
 mod files;
+mod films;
 mod inside;
 mod keeping;
 mod names;
@@ -37,6 +38,7 @@ use lanlah_wire::order::Right;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+pub(crate) use self::films::Cinema;
 use crate::backlog::Backlog;
 use crate::clocks::Clocks;
 use crate::depot::{Depot, Report};
@@ -215,6 +217,7 @@ pub(crate) struct Actor {
     catalogue: Option<crate::Packed>,
     depot: Depot,
     memory: files::Memory,
+    cinema: Cinema,
 }
 
 /// How the mesh should behave given the settings and everybody known.
@@ -272,6 +275,7 @@ impl Actor {
         voices: Switchboard,
         mut theatre: Theatre,
         depot: Depot,
+        cinema: Cinema,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
         let me = identity.peer();
@@ -325,6 +329,7 @@ impl Actor {
             catalogue: None,
             depot,
             memory: files::Memory::default(),
+            cinema,
         }
     }
 
@@ -354,6 +359,7 @@ impl Actor {
                 .chain(self.backlog.wake())
                 .chain(self.depot.wake())
                 .chain(self.memory.wake())
+                .chain(self.cinema.wake())
                 .chain(self.told.wake())
                 .chain(self.standing.wake())
                 .chain(self.bridges.wake())
@@ -598,6 +604,9 @@ impl Actor {
             Command::LookInside(of) => self.look_inside(of)?,
             Command::SaveAs(of, path) => self.save_file(of, path)?,
             Command::SaveOne { of, file, to } => self.save_one(of, file, to)?,
+            Command::Watch(of, begin) => self.watch(of, begin)?,
+            Command::WatchFile(path, begin) => self.watch_file(&path, begin)?,
+            Command::StopWatching => self.stop_watching()?,
             Command::RemoveFile(of) => self.remove_file(of)?,
             Command::RemoveFiles => self.remove_files()?,
             Command::Edit(conversation, target, text) => {

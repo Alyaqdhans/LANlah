@@ -4,6 +4,9 @@
 //! has all of it is asked for what nobody else has yet, so that the others can hand it to
 //! each other afterwards. Its sender often has to send no more than one copy that way, no
 //! matter how many want to have it.
+//!
+//! Whoever watches a film cannot wait for its turn. What they [wish for](Plan::wish) comes first,
+//! and if they look at another place, nobody has to send any more what they wanted before.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -31,6 +34,11 @@ const PAUSE: Duration = Duration::from_millis(300);
 /// After this time, whoever has nothing else to do helps out with what somebody else was
 /// asked for.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// The same when somebody is waiting for it.
+const HURRY: Duration = Duration::from_millis(400);
+/// Nobody is asked for more parts at once that somebody is waiting for. Otherwise, it would take too
+/// long until the first of them has come.
+const SHORT: u64 = 2;
 
 /// Somebody who has some of it.
 #[derive(Debug)]
@@ -82,6 +90,10 @@ pub(super) struct Plan {
     /// Where they begin again when others have what comes next is a matter of chance, so that
     /// not everybody goes for the same.
     chance: u64,
+    /// What goes before everything else, the most urgent first.
+    wishes: Vec<Range<u64>>,
+    /// Whether nothing else is wanted.
+    is_picky: bool,
 }
 
 impl Plan {
@@ -99,7 +111,50 @@ impl Plan {
             cursor: start % have.size().max(1),
             chance: chance | 1,
             have,
+            wishes: Vec::new(),
+            is_picky: false,
         }
+    }
+
+    /// From now on, these parts go before everything else, the most urgent ones first. If this
+    /// `is_all`, nothing else is wanted.
+    pub(super) fn wish(&mut self, wishes: Vec<Range<u64>>, is_all: bool) {
+        self.wishes = wishes;
+        self.is_picky = is_all;
+    }
+
+    /// Takes back what nobody needs to send any more: if somebody is waiting for something, that is
+    /// everything else. Returns the numbers of those rows.
+    pub(super) fn call_off(&mut self) -> Vec<u64> {
+        let have = &self.have;
+        let is_waiting = |wish: &Range<u64>| wish.clone().any(|part| !have.contains(part));
+        if !self.is_picky && !self.wishes.iter().any(is_waiting) {
+            return Vec::new();
+        }
+        let wishes = &self.wishes;
+        let is_of_use = |row: &Row| {
+            let mut parts = row.parts.clone().filter(|part| !have.contains(*part));
+            parts.any(|part| wishes.iter().any(|wish| wish.contains(&part)))
+        };
+        let rows = self.rows.iter().filter(|(_, row)| !is_of_use(row));
+        let rows: Vec<u64> = rows.map(|(number, _)| *number).collect();
+        for number in &rows {
+            self.forget(*number);
+        }
+        rows
+    }
+
+    /// Nothing more comes of a row. What is missing of it has to come from somewhere else, unless
+    /// somebody was asked for it anyway.
+    fn forget(&mut self, number: u64) -> Option<Row> {
+        let row = self.rows.remove(&number)?;
+        for part in row.parts.clone() {
+            let is_asked = |other: &Row| other.parts.contains(&part);
+            if !self.rows.values().any(is_asked) {
+                self.asked.remove(part);
+            }
+        }
+        Some(row)
     }
 
     /// Whether nothing is missing.
@@ -148,19 +203,12 @@ impl Plan {
         self.have.insert(part)
     }
 
-    /// Nothing more comes of a row. What is missing of it has to come from somewhere else,
-    /// unless somebody was asked for it anyway. If it has failed, whoever was asked is left
-    /// alone for a moment. Returns how often that has happened to them in a row.
+    /// Somebody has answered, or has not. If it has failed, whoever was asked is left alone for a
+    /// moment. Returns how often that has happened to them in a row.
     pub(super) fn ended(&mut self, number: u64, has_failed: bool, now: Instant) -> u32 {
-        let Some(row) = self.rows.remove(&number) else {
+        let Some(row) = self.forget(number) else {
             return 0;
         };
-        for part in row.parts.clone() {
-            let is_asked = |other: &Row| other.parts.contains(&part);
-            if !self.rows.values().any(is_asked) {
-                self.asked.remove(part);
-            }
-        }
         let Some(source) = self.sources.get_mut(&row.peer) else {
             return 0;
         };
@@ -207,7 +255,14 @@ impl Plan {
 
     /// The next parts that somebody is asked for, with the number of that row.
     pub(super) fn next(&mut self, peer: PeerId, now: Instant) -> Option<(u64, Range<u64>)> {
-        let parts = self.untouched(peer).or_else(|| self.help(peer, now))?;
+        let urgent = self.wished(peer);
+        let parts = urgent.or_else(|| self.help(peer, now, HURRY, true));
+        let parts = match parts {
+            None if self.is_picky => return None,
+            None => self.untouched(peer),
+            parts => parts,
+        };
+        let parts = parts.or_else(|| self.help(peer, now, PATIENCE, false))?;
         let number = self.number;
         self.number += 1;
         self.asked.insert_row(parts.start, parts.end - parts.start);
@@ -219,6 +274,21 @@ impl Plan {
         };
         self.rows.insert(number, row);
         Some((number, parts))
+    }
+
+    /// Parts that somebody is waiting for and nobody was asked for.
+    fn wished(&self, peer: PeerId) -> Option<Range<u64>> {
+        let source = self.sources.get(&peer)?;
+        let length = (source.window / QUESTIONS).clamp(1, SHORT);
+        let is_free = |part: &u64| {
+            source.has.contains(*part) && !self.have.contains(*part) && !self.asked.contains(*part)
+        };
+        let mut wishes = self.wishes.iter();
+        wishes.find_map(|wish| {
+            let first = wish.clone().find(is_free)?;
+            let rest = first + 1..wish.end.min(first + length);
+            Some(first..first + 1 + rest.take_while(is_free).count() as u64)
+        })
     }
 
     /// Parts that nobody was asked for.
@@ -262,18 +332,28 @@ impl Plan {
         Some(row)
     }
 
-    /// Parts that somebody else was asked for a while ago. They may be much slower.
-    fn help(&mut self, peer: PeerId, now: Instant) -> Option<Range<u64>> {
+    /// Parts that somebody else was asked for so long ago. They may be much slower. Either any of
+    /// them, or `only` those that somebody is waiting for.
+    fn help(
+        &mut self,
+        peer: PeerId,
+        now: Instant,
+        patience: Duration,
+        only: bool,
+    ) -> Option<Range<u64>> {
         let has = &self.sources.get(&peer)?.has;
-        let have = &self.have;
+        let (have, wishes) = (&self.have, &self.wishes);
         let missing = |row: &Row| {
-            let missing = |part: &u64| has.contains(*part) && !have.contains(*part);
+            let is_wished = |part: &u64| wishes.iter().any(|wish| wish.contains(part));
+            let missing = |part: &u64| {
+                has.contains(*part) && !have.contains(*part) && (!only || is_wished(part))
+            };
             let missing: Vec<u64> = row.parts.clone().filter(missing).collect();
             missing
         };
         let rows = self.rows.values_mut();
         let rows = rows.filter(|row| {
-            row.peer != peer && !row.is_shared && now.duration_since(row.since) >= PATIENCE
+            row.peer != peer && !row.is_shared && now.duration_since(row.since) >= patience
         });
         let (row, missing) = rows
             .map(|row| {
@@ -488,6 +568,62 @@ mod tests {
         plan.know(2, some(&[(2, 1), (9, 3), (14, 1)], 16), start);
         let later = start + PATIENCE;
         assert_eq!(plan.next(peer(2), later).unwrap().1, 10..12);
+    }
+
+    #[test]
+    fn whoever_watches_gets_first_what_they_look_at() {
+        let now = Instant::now();
+        let mut plan = plan(100, 40);
+        plan.know(1, PartSet::all(100), now);
+        // Something else is on its way already.
+        let (other, parts) = plan.next(peer(1), now).unwrap();
+        assert_eq!(parts, 40..56);
+        plan.wish(vec![10..11, 11..20], false);
+        assert_eq!(plan.call_off(), [other]);
+        assert_eq!(plan.next(peer(1), now).unwrap().1, 10..11);
+        assert_eq!(plan.next(peer(1), now).unwrap().1, 11..13);
+        let (ahead, parts) = plan.next(peer(1), now).unwrap();
+        assert_eq!(parts, 13..15);
+        assert_eq!(plan.call_off(), Vec::<u64>::new());
+
+        // They look somewhere else, and have a part of that already.
+        plan.arrived(60, peer(1));
+        plan.wish(vec![60..61, 61..62], false);
+        let mut gone = plan.call_off();
+        gone.sort_unstable();
+        assert_eq!(gone.len(), 3);
+        assert!(gone.contains(&ahead));
+        assert_eq!(plan.next(peer(1), now).unwrap().1, 61..62);
+        // After that, everything else goes on, because all of it is wanted.
+        assert_eq!(plan.next(peer(1), now).unwrap().1, 56..60);
+        plan.arrived(61, peer(1));
+        assert_eq!(plan.call_off(), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn whoever_only_watches_gets_nothing_else() {
+        let start = Instant::now();
+        let mut plan = plan(100, 40);
+        plan.know(1, PartSet::all(100), start);
+        plan.know(2, some(&[(0, 7)], 100), start);
+        plan.wish(vec![5..6, 6..9], true);
+        assert_eq!(plan.next(peer(2), start).unwrap().1, 5..6);
+        assert_eq!(plan.next(peer(1), start).unwrap().1, 6..8);
+        assert_eq!(plan.next(peer(1), start).unwrap().1, 8..9);
+        assert_eq!(plan.next(peer(1), start), None);
+        // Whoever was asked for the first one takes too long.
+        let later = start + HURRY;
+        assert_eq!(plan.next(peer(1), later).unwrap().1, 5..6);
+        assert_eq!(plan.next(peer(1), later), None);
+        for part in 5..9 {
+            plan.arrived(part, peer(1));
+        }
+        // Nobody needs the answers any more that have not come.
+        assert_eq!(plan.call_off().len(), 4);
+        assert!(!plan.is_waiting());
+        assert_eq!(plan.asked.count(), 0);
+        plan.wish(Vec::new(), true);
+        assert_eq!(plan.next(peer(1), later), None);
     }
 
     proptest! {

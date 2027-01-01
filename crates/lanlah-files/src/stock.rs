@@ -219,6 +219,23 @@ impl Stock {
         let names = Names::for_others(&listing);
         let mut stock = Self::new(listing, root, is_folder, names);
         stock.own_state().want(choice);
+        stock.make_room()?;
+        stock.lay_out()?;
+        Ok(stock)
+    }
+
+    /// The same for something that may never arrive completely, because somebody only looks at it.
+    /// So there does not have to be space for all of it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when nothing can be written there.
+    pub fn begin_loosely(listing: Arc<Listing>, root: PathBuf) -> Result<Self, StockError> {
+        if let Some(folder) = root.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        let names = Names::for_others(&listing);
+        let stock = Self::new(listing, root, false, names);
         stock.lay_out()?;
         Ok(stock)
     }
@@ -242,6 +259,7 @@ impl Stock {
         }
         let stock = Self::recall(listing, root, is_folder, bookmark, choice);
         stock.let_go();
+        stock.make_room()?;
         stock.lay_out()?;
         Ok(stock)
     }
@@ -355,6 +373,12 @@ impl Stock {
     #[must_use]
     pub fn have(&self) -> PartSet {
         self.with(|state| state.have.clone())
+    }
+
+    /// Whether a part is here.
+    #[must_use]
+    pub fn has(&self, part: u64) -> bool {
+        self.with(|state| state.have.contains(part))
     }
 
     /// How many bytes those are.
@@ -583,14 +607,19 @@ impl Stock {
 
     // --- Receiving ------------------------------------------------------------
 
-    /// Creates the folders, and the files in which nothing is, unless there is no space for
-    /// everything else.
-    fn lay_out(&self) -> Result<(), StockError> {
+    /// Makes sure that there is space for everything that is still to come.
+    fn make_room(&self) -> Result<(), StockError> {
         let (root, size) = self.with(|state| (state.root.clone(), self.size_to_come(state)));
         let folder = root.parent().unwrap_or(&root);
         if free_space(folder).is_some_and(|free| free < size) {
             return Err(StockError::Full);
         }
+        Ok(())
+    }
+
+    /// Creates the folders, and the files in which nothing is.
+    fn lay_out(&self) -> Result<(), StockError> {
+        let root = self.root();
         if self.is_folder {
             let folders = self.needed_folders().into_iter().enumerate();
             for (number, _) in folders.filter(|(_, is_needed)| *is_needed) {
@@ -627,6 +656,7 @@ impl Stock {
     pub fn choose(&self, choice: Option<&PartSet>) -> Result<(), StockError> {
         self.with(|state| state.want(choice));
         self.let_go();
+        self.make_room()?;
         self.lay_out()
     }
 

@@ -132,6 +132,11 @@ impl Rack {
         (folder.parent()? == self.root && folder.file_name()? != LISTINGS).then_some(folder)
     }
 
+    /// Whether a file is kept in here.
+    pub(crate) fn has(&self, path: &Path) -> bool {
+        self.folder(path).is_some()
+    }
+
     /// Removes a file that is kept here. Nothing happens to any other.
     pub(crate) fn clear(&self, path: &Path) {
         let Some(folder) = self.folder(path) else {
@@ -185,7 +190,7 @@ impl Rack {
         }
         let origin = match holding.place {
             Whereabouts::Own => Origin::Own,
-            Whereabouts::Kept | Whereabouts::Saved => Origin::Others,
+            Whereabouts::Kept | Whereabouts::Saved | Whereabouts::Watched => Origin::Others,
         };
         Ok(Stock::complete(listing, path, holding.is_folder, origin))
     }

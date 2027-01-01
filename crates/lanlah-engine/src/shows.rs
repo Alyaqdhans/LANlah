@@ -126,6 +126,10 @@ impl Bell {
     pub fn new(ring: impl Fn() + Send + Sync + 'static) -> Self {
         Self(Arc::new(ring))
     }
+
+    pub(crate) fn ring(&self) {
+        (self.0)();
+    }
 }
 
 impl Default for Bell {
@@ -664,7 +668,7 @@ impl Theatre {
         let (bell, stage) = (self.bell.clone(), self.stage.clone());
         let (answer, id) = (link.clone(), show.id);
         let viewer = Viewer::open(move |event| match event {
-            ViewerEvent::Painted => (bell.0)(),
+            ViewerEvent::Painted => bell.ring(),
             ViewerEvent::Lost(remains) if repairs && !remains.have.is_empty() => {
                 answer.send(&Control::Repair {
                     show: id,

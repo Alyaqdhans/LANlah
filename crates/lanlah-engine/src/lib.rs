@@ -14,6 +14,7 @@ mod depot;
 mod event;
 mod farewell;
 mod files;
+mod films;
 mod luggage;
 mod paths;
 mod route;
@@ -65,11 +66,16 @@ pub use crate::archive::Archive;
 pub use crate::backlog::{Giver, Progress};
 pub use crate::command::{Command, Packed, Part, Pick};
 pub use crate::depot::{FileTrouble, Way};
+pub use crate::event::FilmNews;
 pub use crate::event::{Bridge, Stored};
 pub use crate::event::{Connection, Draft, Event, FileDetails, FileInfo, FileNote, FileState};
 pub use crate::event::{Handover, Inside, Insight, Notice, Partner, Person, Portion, Ready};
 pub use crate::farewell::remove_everything;
 pub use crate::files::{Lock, load_settings};
+pub use crate::films::{
+    Booth, Contents, FilmPreview, FilmState, FilmTrouble, Screening, Track, TrackKind, is_film,
+    project,
+};
 pub use crate::luggage::{Guest, LuggageError, move_in, turn_away, unpack, welcome};
 pub use crate::paths::Paths;
 pub use crate::route::Serving;
@@ -119,6 +125,8 @@ pub struct Surroundings {
     pub hardware: Hardware,
     /// Rings whenever there is a new picture of a show.
     pub bell: Bell,
+    /// Where films are opened. They come from others, so that should be in a process of its own.
+    pub booth: Booth,
     /// Says what time it is.
     pub clock: Clock,
     /// Which version it says it is, if that is not the truth.
@@ -196,6 +204,7 @@ impl Engine {
         let Surroundings {
             hardware,
             bell,
+            booth,
             clock,
             version,
             #[cfg(test)]
@@ -218,6 +227,7 @@ impl Engine {
         let me = identity.peer();
         let voices = Switchboard::new(me, &settings, hardware, clock.clone(), events.clone())?;
         let (stage, cues) = mpsc::unbounded_channel();
+        let film_bell = bell.clone();
         let audio = Arc::clone(voices.audio());
         let theatre = Theatre::new(
             Arc::clone(&identity),
@@ -232,10 +242,11 @@ impl Engine {
         #[cfg(test)]
         let reports = tests::later(reports, lag, &runtime);
         let rack = Rack::new(paths.files());
-        let depot = Depot::new(rack, &settings.files, clerks);
+        let depot = Depot::new(rack, booth.clone(), &settings.files, clerks);
+        let cinema = actor::Cinema::new(booth, film_bell);
         let actor = actor::Actor::new(
             identity, store, &people, settings, paths, clock, clocks, mesh, voices, theatre, depot,
-            events,
+            cinema, events,
         );
         let actor = actor.saying(version.unwrap_or(VERSION));
         let thread = std::thread::Builder::new()

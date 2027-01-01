@@ -1,5 +1,6 @@
 //! Files on their way between complete clients.
 
+mod films;
 mod picking;
 
 use std::fs;
@@ -515,6 +516,7 @@ fn files_are_asked_for_gently_next_to_a_show() {
             size: content.len() as u64,
             media: Media::File,
             is_once: false,
+            film: None,
         };
         let body = Body::Posted(Message {
             attachments: vec![file],

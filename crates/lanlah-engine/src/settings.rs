@@ -451,6 +451,11 @@ pub struct Files {
     pub large: u32,
     /// Which files are fetched without asking. Large ones are not among them.
     pub fetch: Fetch,
+    /// Whether films are among them. Otherwise, they come while they are watched.
+    pub fetch_films: bool,
+    /// Mebibytes that may be left of films that were only watched. Nothing of that stays for longer
+    /// than a day.
+    pub film_room: u32,
     /// Whether large files are fetched without asking as well.
     pub fetch_large: bool,
     /// Mebibytes that large files may take. Beyond that, LANlah asks.
@@ -491,6 +496,8 @@ impl Default for Files {
             room: 5 << 10,
             large: 100,
             fetch: Fetch::default(),
+            fetch_films: false,
+            film_room: 2 << 10,
             fetch_large: false,
             large_room: 50 << 10,
             folder: None,

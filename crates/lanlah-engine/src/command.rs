@@ -193,6 +193,14 @@ pub enum Command {
         /// Where to, with its name.
         to: PathBuf,
     },
+    /// Watch a film that was sent, from a time on in microseconds. Whatever is not here comes while
+    /// it is being watched. There is only one at a time, and [`Event::Film`](crate::Event::Film)
+    /// says what becomes of it.
+    Watch(AttachmentId, i64),
+    /// The same for a file on this computer.
+    WatchFile(PathBuf, i64),
+    /// Close the film.
+    StopWatching,
     /// Remove a file from this computer. The message stays.
     RemoveFile(AttachmentId),
     /// Removes everything that LANlah keeps by itself from this computer.

@@ -19,7 +19,7 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
 use lanlah_wire::order::Rights;
 
-use crate::{FileTrouble, Part, Progress, Serving, Shows, VideoError, Voices, Way};
+use crate::{FileTrouble, Part, Progress, Screening, Serving, Shows, VideoError, Voices, Way};
 
 /// How somebody is connected.
 #[derive(Clone, Debug)]
@@ -212,6 +212,8 @@ pub struct FileInfo {
     pub picked: Option<Portion>,
     /// Who may have it, asks for it or has got it, if it is only sent once.
     pub standings: Vec<(PeerId, Standing)>,
+    /// How it comes in while the user [watches](crate::Command::Watch) it, if it is not here.
+    pub watched: Option<Way>,
 }
 
 /// What goes from one person to another of something.
@@ -269,6 +271,17 @@ pub struct Inside {
     pub have: PartSet,
     /// The files that the user wants to have, whether or not they are here.
     pub wanted: PartSet,
+}
+
+/// Something about the film that the user watches.
+#[derive(Clone, Debug)]
+pub enum FilmNews {
+    /// It is open. That is the one that was sent, or a file of the user.
+    Opened(Option<AttachmentId>, Arc<Screening>),
+    /// Its [state](Screening::state) is another one.
+    Changed,
+    /// It cannot be watched, or not any more.
+    Failed(Option<AttachmentId>, FileTrouble),
 }
 
 /// How far something is that the user is about to send.
@@ -477,6 +490,8 @@ pub enum Event {
     SoundTrouble(Side, Option<Trouble>),
     /// Somebody shows something or watches it, or does not any more.
     Shows(Box<Shows>),
+    /// Something about the film that the user watches.
+    Film(FilmNews),
     /// Somebody has passed on a newer list of plugins. Nobody has looked at it yet, so its
     /// signature may be wrong.
     Catalogue(PeerId, Vec<u8>),
