@@ -18,6 +18,7 @@ There at once, gone at once, and calm in between.
 - **The settings are pulled all the way up again,** and the line leaves the window there instead of turning around halfway
 - **Updates without a restart on Bazzite, Silverblue and other atomic desktops:** the RPM package replaces itself there too, while everything runs. If your system has an update of its own waiting, LANlah says that you'll have the new version after the next restart. This works from the next update on
 - **Buttons keep their words** in a small window and with large text. What doesn't fit goes to a second line, and the buttons at the end of a dialog are always there
+- **No installer asks for a restart anymore.** If a virus scanner looked into LANlah just when the MSI package replaced or removed it, Windows wanted to restart the computer, and with `/qn` it could do that without asking
 - A name stays below its letter when someone mutes themselves. The icon stands behind it now
 - In menus, all icons are grey now, except for what deletes or ends something
 

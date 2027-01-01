@@ -290,6 +290,7 @@ If you need one of these, you need a real computer. [`pair.py`](../scripts/pair.
 | A script fails with strange line endings on Windows | Git changes them there. Put `*.sh text eol=lf` into `.gitattributes` |
 | `No space left on device` | Delete what you no longer need between two steps, or build less |
 | The run hangs | Something is waiting for an answer. Press **Cancel** or run `gh run cancel <number>`, and take a picture right before that step |
+| A Windows machine vanishes in the middle of it, without a log, and not even the time limit ends the run | An installer has closed GitHub's own program. Windows closes everyone who has a file open that is about to be replaced, and GitHub looks into each program that uses the network. Wait until nobody has it open, as `Wait-Calm` in [`try.ps1`](../packaging/windows/try.ps1) does. To end such a run: `gh api -X POST repos/<owner>/<repository>/actions/runs/<number>/force-cancel` |
 | It takes too long | Only build the part you need, for example with `cargo build -p one-crate`. [`Swatinem/rust-cache`](https://github.com/Swatinem/rust-cache) keeps what was built last time |
 
 ## Clean up

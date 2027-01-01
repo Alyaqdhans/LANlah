@@ -48,6 +48,10 @@
     <!-- "Uninstall" in the settings of Windows shows nothing but a question whether one is sure.
          So this entry is hidden, and the component Entry writes one that opens the wizard. -->
     <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
+    <!-- Somebody may look into a file of LANlah just when it has to go, for instance a virus
+         scanner. Windows then asks for a restart of the computer, and with /qn it does that without
+         asking. LANlah is not worth it: what is left goes away with the next start. -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
 
     <UIRef Id="Wizard" />
     <!-- The wizard speaks Arabic if Windows does. The first page can change that. -->

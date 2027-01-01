@@ -646,7 +646,7 @@ Each choice of the wizard has a name that you can add at the end, for example `D
 | `FIREWALL=0` to leave Windows Firewall alone | LANlah is allowed, on all networks |
 | `ADDPATH=1` to make the `lanlah` command available in terminals | It isn't |
 
-An update keeps all of that, so you don't have to repeat it. `msiexec` ends with 0 when everything went well.
+An update keeps all of that, so you don't have to repeat it. `msiexec` ends with 0 when everything went well, or with 3010 if another program, such as a virus scanner, was looking into a file of LANlah right then. Windows replaces or deletes that file when the computer starts the next time. LANlah never restarts a computer, and doesn't ask for it.
 
 ## Troubleshooting
 
