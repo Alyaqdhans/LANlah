@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lanlah_wire::clock::Clock;
+use lanlah_wire::control::{Availability, Presence};
 use lanlah_wire::id::{ConversationId, PeerId};
 use lanlah_wire::op::{Body, Timestamp};
 use lanlah_wire::order::GroupKind;
@@ -411,6 +412,31 @@ fn messages_written_offline_arrive_later() {
         _ => None,
     });
     assert_eq!(read, (chat, bob.me, history[1].place));
+}
+
+#[test]
+fn nobody_hears_when_somebody_leaves_who_hides() {
+    let (mut anna, bob) = (Client::new("Anna"), Client::new("Bob"));
+    anna.meet(&bob);
+    let (peer, met) = (bob.me, anna.online(bob.me).last_seen);
+    bob.send(Command::SetPresence(Presence {
+        availability: Availability::Hidden,
+        note: String::new(),
+    }));
+    let hidden = anna.wait("somebody hiding", |event| match event {
+        Event::Person(person) if person.id == peer && person.availability().is_none() => {
+            Some(*person)
+        }
+        _ => None,
+    });
+    assert!(hidden.connection.is_some() && hidden.last_seen > met);
+    std::thread::sleep(Duration::from_millis(20));
+    drop(bob);
+    let gone = anna.wait("somebody leaving", |event| match event {
+        Event::Person(person) if person.id == peer && person.connection.is_none() => Some(*person),
+        _ => None,
+    });
+    assert_eq!(gone.last_seen, hidden.last_seen);
 }
 
 #[test]

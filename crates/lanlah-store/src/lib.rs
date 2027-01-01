@@ -724,7 +724,7 @@ impl Store {
         Ok(peers)
     }
 
-    /// Remembers what a person looks like and where they were reached.
+    /// Remembers what a person looks like, where they were reached, and when they were seen last.
     ///
     /// # Errors
     ///
@@ -734,6 +734,7 @@ impl Store {
         id: PeerId,
         profile: &Profile,
         address: Option<SocketAddr>,
+        last_seen: Timestamp,
     ) -> Result<()> {
         let profile =
             serde_json::to_string(profile).map_err(|_unrepresentable| StoreError::Damaged)?;
@@ -747,7 +748,7 @@ impl Store {
             .execute(params![
                 id.as_bytes(),
                 profile,
-                self.clock.now().as_raw() as i64,
+                last_seen.as_raw() as i64,
                 address.map(|a| a.to_string()),
             ])?;
         Ok(())

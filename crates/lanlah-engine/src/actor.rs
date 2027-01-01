@@ -1230,12 +1230,11 @@ impl Actor {
                 if session.is_some_and(|session| session.is_greeted()) {
                     self.voices.lose(peer);
                     self.theatre.lose(peer);
+                    self.note_seen(peer);
                     self.remember(peer)?;
-                    let now = self.clock.now();
                     let person = self.person(peer);
                     person.connection = None;
                     person.ahead = None;
-                    person.last_seen = now;
                     self.show_person(peer);
                 }
                 Ok(())
@@ -1327,7 +1326,10 @@ impl Actor {
                 self.show_person(peer);
             }
             Control::Presence(presence) => {
+                // Others could see them until now.
+                self.note_seen(peer);
                 self.person(peer).presence = presence.sanitized();
+                self.remember(peer)?;
                 self.show_person(peer);
             }
             Control::Sync { holdings, reply } => self.answer(link, &holdings, reply)?,
@@ -1424,12 +1426,10 @@ impl Actor {
         };
         session.version = Some(version_of(&hello.version));
         session.discoverable = hello.discoverable;
-        let time = self.clock.now();
         let person = self.person(peer);
         person.profile = hello.profile.sanitized();
         person.presence = hello.presence.sanitized();
         person.version = Some(lanlah_wire::control::clean(&hello.version, 32));
-        person.last_seen = time;
         let now = std::time::Instant::now();
         person.connection = Some(Connection {
             address: link.address(),
@@ -1438,6 +1438,7 @@ impl Actor {
             since: now.checked_sub(link.age()).unwrap_or(now),
             record: link.record(),
         });
+        self.note_seen(peer);
         self.remember(peer)?;
         self.show_person(peer);
         self.introduce(peer);
@@ -1573,6 +1574,18 @@ impl Actor {
     }
 
     /// Stores how somebody looks and where they were reached.
+    /// Writes down that somebody can be seen right now. Whoever appears offline does not want anybody
+    /// to know when they are here.
+    fn note_seen(&mut self, peer: PeerId) {
+        let now = self.clock.now();
+        let person = self.person(peer);
+        let is_hidden = person.presence.availability == Availability::Hidden;
+        // Everybody who is known has such a time.
+        if !is_hidden || person.last_seen == Timestamp::default() {
+            person.last_seen = now;
+        }
+    }
+
     fn remember(&mut self, peer: PeerId) -> Result<(), StoreError> {
         let Some(person) = self.people.get(&peer) else {
             return Ok(());
@@ -1580,7 +1593,8 @@ impl Actor {
         let direct = |known: &&Connection| known.through.is_none();
         let known = person.connection.as_ref().filter(direct);
         let address = known.map(|known| known.address);
-        self.store.save_peer(peer, &person.profile, address)
+        let seen = person.last_seen;
+        self.store.save_peer(peer, &person.profile, address, seen)
     }
 
     fn members(&self, conversation: ConversationId) -> Result<Vec<PeerId>, StoreError> {

@@ -520,7 +520,12 @@ fn data_survives_reopening() {
             ..Profile::default()
         };
         store
-            .save_peer(peer, &profile, "26.1.2.3:47100".parse().ok())
+            .save_peer(
+                peer,
+                &profile,
+                "26.1.2.3:47100".parse().ok(),
+                Timestamp::from_raw(5),
+            )
             .unwrap();
         store
             .save_preferences(

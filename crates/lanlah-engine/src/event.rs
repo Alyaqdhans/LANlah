@@ -64,7 +64,8 @@ pub struct Person {
     /// How far their clock is ahead of the right time, or of the time that the user goes by if
     /// nobody knows which one is right, in milliseconds. Versions before 0.5.0 do not say.
     pub ahead: Option<i64>,
-    /// When they were last connected.
+    /// When others could see last that they were there. That may be earlier than they left, if they
+    /// have hidden before.
     pub last_seen: Timestamp,
 }
 
