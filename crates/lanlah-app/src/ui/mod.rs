@@ -30,6 +30,7 @@ pub(crate) mod format;
 pub(crate) mod gallery;
 pub(crate) mod ghosts;
 pub(crate) mod grid;
+pub(crate) mod grow;
 pub(crate) mod hint;
 pub(crate) mod i18n;
 pub(crate) mod icon;

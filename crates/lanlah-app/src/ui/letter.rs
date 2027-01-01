@@ -157,8 +157,13 @@ impl Letter {
         if self.size > 30.0 { WIDTH } else { THIN }
     }
 
+    /// The size that it is drawn in, which is smaller for letters that are very high or wide.
+    pub(super) fn drawn(&self) -> f32 {
+        Ink::of(&self.content, self.font).fit(self.size, self.width)
+    }
+
     /// Height of what is below the letter.
-    fn foot(&self) -> f32 {
+    pub(super) fn foot(&self) -> f32 {
         if self.footing == Footing::HasLine {
             (self.size * 0.11).clamp(3.0, 6.0).round() + self.thickness()
         } else {

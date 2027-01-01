@@ -30,6 +30,7 @@ use crate::ui::controls::{
 use crate::ui::field::{Draft, Enter};
 use crate::ui::floating::{Floating, Place};
 use crate::ui::fold::named;
+use crate::ui::grow::{Growth, Rank};
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::letter::Letter;
@@ -180,13 +181,16 @@ fn pages<'a>(ui: &Ui, current: Option<Page>) -> Vec<(Key, Element<'a, Message>)>
                 ui.colors.muted
             };
             let icon = container(page.icon().view(18.0, color)).center_x(22.0);
-            let row = ui.row([icon.into(), label.fill(ui.start()).into()]);
+            let growth = Growth::default();
+            let label = growth.name(ui, label.fill(ui.start()));
+            let row = ui.row([icon.into(), label]);
             let row = Tile::new(row.spacing(13.0), Look::row(&ui.colors))
                 .height(height)
                 .padding([0.0, 22.0])
                 .width(Fill)
                 .on_press(Message::Preferences(Action::Open(*page)));
-            rows.push((*page as Key, row.into()));
+            let rank = if is_current { Rank::Open } else { Rank::Quiet };
+            rows.push((*page as Key, growth.row(rank, row)));
         }
     }
     rows

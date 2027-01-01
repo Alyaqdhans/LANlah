@@ -23,6 +23,7 @@ use crate::ui::controls::{Side, icon_button, tip};
 use crate::ui::field::Frame;
 use crate::ui::floating::Place;
 use crate::ui::fold::Fold;
+use crate::ui::grow::{Growth, Rank};
 use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
@@ -299,6 +300,7 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
         _ => size::LOUD,
     };
     let name = Line::new(name).size(text_size).font(LOUD).fill(ui.start());
+    let growth = Growth::default();
     let status = match &info.kind {
         Kind::Direct(peer) => super::availability_text(ui, app.people.get(peer)),
         Kind::Group { .. } => {
@@ -322,9 +324,9 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
         .spacing(4.0);
     let who = ui
         .row([
-            conversation_letter(app, info, 42.0).width(COLUMN).into(),
+            growth.letter(conversation_letter(app, info, 42.0).width(COLUMN)),
             Column::new()
-                .push(name)
+                .push(growth.name(ui, name))
                 .push(status)
                 .align_x(ui.start())
                 .into(),
@@ -347,7 +349,7 @@ pub(super) fn head<'a>(app: &'a App, chat: &Chat, leads_back: bool) -> Element<'
         .row([row.into()].into_iter().chain(way).chain(talk))
         .padding(ui.pad(0.0, 14.0, 0.0, 0.0));
     if !leads_back {
-        return row.into();
+        return growth.row(Rank::Open, row);
     }
     let icon = if ui.rtl() {
         icons::ARROW_RIGHT
@@ -378,7 +380,9 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     } else {
         summary(app, chat)
     };
+    let growth = Growth::default();
     let mut parts = Parts {
+        growth: growth.clone(),
         letter: conversation_letter(app, info, letter_size(is_loud)),
         name: app.conversation_name(info),
         text,
@@ -403,9 +407,10 @@ fn conversation<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         }
         quiet(app, parts)
     };
-    tile.on_press(Message::Open(id))
-        .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)))
-        .into()
+    let tile = tile
+        .on_press(Message::Open(id))
+        .on_menu(move |at| Message::OpenMenu(Menu::Conversation(id), Place::At(at)));
+    growth.row(if is_loud { Rank::Loud } else { Rank::Quiet }, tile)
 }
 
 const fn letter_size(is_loud: bool) -> f32 {
@@ -414,6 +419,8 @@ const fn letter_size(is_loud: bool) -> f32 {
 
 /// What a row consists of.
 struct Parts<'a> {
+    /// What becomes of it when somebody opens it.
+    growth: Growth,
     letter: crate::ui::letter::Letter,
     name: String,
     text: String,
@@ -450,8 +457,9 @@ fn loud<'a>(app: &'a App, parts: Parts<'a>, count: u32) -> Tile<'a, Message> {
         count.to_string()
     };
     let count = Line::new(count).size(29.0).font(DISPLAY).color(colors.line);
+    let name = parts.growth.name(ui, name);
     let row = [
-        parts.letter.width(COLUMN).into(),
+        parts.growth.letter(parts.letter.width(COLUMN)),
         Column::new().push(name).push(text).into(),
     ];
     let row = ui.row(row.into_iter().chain(parts.end).chain([count.into()]));
@@ -474,8 +482,11 @@ fn quiet<'a>(app: &'a App, parts: Parts<'a>) -> Tile<'a, Message> {
             colors.muted
         })
         .fill(ui.start());
-    let texts = ui.row([name.into(), text.into()]).spacing(12.0);
-    let row = [parts.letter.width(COLUMN).into(), texts.into()];
+    let name = parts.growth.name(ui, name);
+    let text = parts.growth.beside(ui, text);
+    let texts = ui.row([name, text]).spacing(12.0);
+    let letter = parts.growth.letter(parts.letter.width(COLUMN));
+    let row = [letter, texts.into()];
     let row = ui.row(row.into_iter().chain(parts.end)).spacing(14.0);
     Tile::new(row, Look::row(colors))
         .height(48.0)
@@ -517,6 +528,7 @@ fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
     let is_favorite = person.preferences.favorite;
     let star = is_favorite.then(|| icons::STAR_FILLED.view(15.0, ui.colors.alert).into());
     let parts = Parts {
+        growth: Growth::default(),
         letter: standing(app, person.id, letter_size(false)),
         name: person.name(),
         text: ui
