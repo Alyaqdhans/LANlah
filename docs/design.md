@@ -117,7 +117,7 @@ Anything that comes from a plugin says so. Below a card you see which plugin dre
 
 ## Outside the window
 
-The tray icon is the L of the line with a person standing on it, drawn for every size and in the colours the user has chosen. It shows you how things are without a number: its two colours trade places when there's something new, both turn grey when nobody can be reached, the line swings during a call, and the person is hollow while you're muted. Where the system draws something for LANlah, such as a title bar, a menu or a notification, it looks like LANlah as far as the system allows, and otherwise like the system. It never pretends to be something else.
+The tray icon is the L of the line with a person standing on it, drawn for every size and in the colours the user has chosen. It shows you how things are without a number: its two colours trade places when there's something new, and both turn grey when nobody can be reached. During a call, the line is what you hear, and the person on it is you. The line swings, and lies still when you've turned the sound off. While others hear you it swings further and turns green, or white where green wouldn't stand out. The person is hollow while you're muted. Where the system draws something for LANlah, such as a title bar, a menu or a notification, it looks like LANlah as far as the system allows, and otherwise like the system. It never pretends to be something else.
 
 ## Two colours
 

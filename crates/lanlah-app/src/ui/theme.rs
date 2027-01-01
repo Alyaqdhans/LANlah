@@ -306,6 +306,16 @@ impl Colors {
         self.night >= 0.5
     }
 
+    /// The line where the user is heard, for everybody who cannot see whether it swings. It is
+    /// never mistaken for the usual one.
+    pub(crate) fn heard(&self) -> Color {
+        if is_apart(self.good, self.line) {
+            self.good
+        } else {
+            self.ink
+        }
+    }
+
     /// What the line would look like with another one of our colours.
     pub(crate) fn wire(&self, wire: Wire) -> Color {
         mix(wire_color(wire, false), wire_color(wire, true), self.night)
@@ -354,11 +364,16 @@ fn share_color(dark: bool, line: Color) -> Color {
         [color!(0x6a3cc0), color!(0x93278a)]
     };
     let [violet, orchid] = colors;
-    if distance(violet, line) < 0.45 {
-        orchid
-    } else {
+    if is_apart(violet, line) {
         violet
+    } else {
+        orchid
     }
+}
+
+/// Whether nobody takes one colour for the other, so they can mean something else.
+pub(crate) fn is_apart(a: Color, b: Color) -> bool {
+    distance(a, b) >= 0.45
 }
 
 /// How far two colours are apart.

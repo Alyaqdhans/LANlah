@@ -2,6 +2,7 @@
 //! about it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -47,6 +48,8 @@ pub(crate) enum Action {
 #[derive(Debug, Default)]
 pub(crate) struct State {
     pub(crate) voices: Voices,
+    /// Whether the others hear something of the user right now.
+    pub(super) is_talking: bool,
     /// Since when the user has been where they are now.
     pub(super) since: Option<Instant>,
     /// Who has lost the line, and since when.
@@ -75,6 +78,8 @@ pub(crate) struct Ears {
     pub(crate) microphone: Loudness,
     /// The user while they talk.
     pub(crate) own: Loudness,
+    /// Whether they do.
+    is_talking: AtomicBool,
     others: Mutex<HashMap<PeerId, Loudness>>,
 }
 
@@ -85,8 +90,8 @@ impl Ears {
         others.entry(peer).or_default().clone()
     }
 
-    /// Takes in how loud everybody is. Returns whether this was what the event
-    /// is about.
+    /// Takes in how loud everybody is. Returns whether there is nothing else to the event: the
+    /// application only hears of it when the user begins or stops talking.
     pub(super) fn hear(&self, event: &Event) -> bool {
         let Event::Levels { own, others } = event else {
             return false;
@@ -106,7 +111,7 @@ impl Ears {
         if has_begun {
             render::redraw();
         }
-        true
+        self.is_talking.swap(own.is_talking, Ordering::Relaxed) == own.is_talking
     }
 
     /// Nobody is heard any more.
@@ -295,6 +300,7 @@ impl App {
                     return Ok(window::request_user_attention(self.window, urgent));
                 }
             }
+            Event::Levels { own, .. } => state.is_talking = own.is_talking,
             Event::Receptions(receptions) => {
                 state.receptions = receptions.into_iter().collect();
             }
@@ -311,5 +317,26 @@ impl App {
             other => return Err(other),
         }
         Ok(Task::none())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_application_only_hears_when_somebody_begins_or_stops() {
+        let ears = Ears::default();
+        let levels = |is_talking| Event::Levels {
+            own: Level {
+                loudness: 0.5,
+                is_talking,
+            },
+            others: Vec::new(),
+        };
+        let all =
+            [false, true, true, false, false].map(|is_talking| ears.hear(&levels(is_talking)));
+        // These are the ones that end there.
+        assert_eq!(all, [true, false, true, false, true]);
     }
 }

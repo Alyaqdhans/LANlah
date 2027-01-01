@@ -470,7 +470,7 @@ lanlah follow messages voice               # everything that happens, as JSON
 
 ## Running in the background
 
-**When you close the window,** messages, calls and files keep going. The icon next to the clock, or in the menu bar on macOS, lights up when there's something new and swings while you're in a call. Press it to get the window back, just as you left it. Starting LANlah again does the same.
+**When you close the window,** messages, calls and files keep going. The icon next to the clock, or in the menu bar on macOS, lights up when there's something new. During a call, it shows how things are: its line swings, and turns green while the others hear you. The dot on the line is hollow while you're muted, and the line lies still when you've turned the sound off. The menu bar of macOS has no colours, so the line swings further there instead. Press the icon to get the window back, just as you left it. Starting LANlah again does the same.
 
 The menu of the icon has everything that doesn't need a window: answer a call, mute your microphone, leave a call, set your status, and **Quit LANlah**, which really closes it. If closing the window should always do that, choose it in **Settings → Startup and window**.
 

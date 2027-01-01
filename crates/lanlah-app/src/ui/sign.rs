@@ -1,11 +1,14 @@
 //! The sign of LANlah in pixels, for wherever the system shows it.
 //!
-//! It is the same as `assets/icon/lanlah.svg`, but it also says how things are: its line
-//! swings while the user is in a voice, whoever stands on it is hollow while nobody hears
-//! them, it is grey while nobody can be reached, and everything lights up when there is
-//! something new. It is drawn from distances, so it is sharp in any size.
+//! It is the same as `assets/icon/lanlah.svg`, but it also says how things are. The line is what
+//! the user hears: it swings while they are in a call. Whoever stands on it is the user: they are
+//! hollow while nobody hears them, and the line lights up and swings further while they talk. It
+//! is grey while nobody can be reached, and everything lights up when there is something new. It
+//! is drawn from distances, so it is sharp in any size.
 
 use iced::Color;
+
+use super::theme::is_apart;
 
 /// Pixels on each side that a system may ask for.
 pub(crate) const SIDES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
@@ -28,8 +31,11 @@ const WIDTH: f32 = 66.0;
 /// Where somebody stands on it, and how large they are.
 const MIDDLE: f32 = 664.0;
 const HEAD: f32 = 106.0;
-/// How far it swings.
-const SWAY: f32 = 70.0;
+/// How far it swings, and while the user talks. In small pictures, it is at least so many pixels.
+const SWAY: (f32, f32) = (70.0, 1.4);
+const WIDE: (f32, f32) = (130.0, 2.2);
+/// Whoever is hollow is a little larger, or nobody would see that.
+const HOLLOW: f32 = 1.12;
 
 /// How things are.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -38,8 +44,37 @@ pub(crate) struct Mood {
     pub(crate) has_news: bool,
     /// Nobody can be reached.
     pub(crate) is_alone: bool,
-    /// The user is in a voice, and this says whether the others hear them.
-    pub(crate) is_heard: Option<bool>,
+    /// What the call is like that the user is in.
+    pub(crate) call: Option<Call>,
+}
+
+/// What a call is like for the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Call {
+    /// The others would hear them.
+    Open,
+    /// The others hear them right now.
+    Talking,
+    /// The others do not hear them.
+    Muted,
+    /// And they do not hear the others either.
+    Deaf,
+}
+
+impl Call {
+    /// Whether nobody hears the user.
+    const fn is_silent(self) -> bool {
+        matches!(self, Self::Muted | Self::Deaf)
+    }
+
+    /// How far the line swings.
+    const fn sway(self) -> Option<(f32, f32)> {
+        match self {
+            Self::Open | Self::Muted => Some(SWAY),
+            Self::Talking => Some(WIDE),
+            Self::Deaf => None,
+        }
+    }
 }
 
 /// What it is drawn with.
@@ -49,6 +84,8 @@ pub(crate) struct Paint {
     pub(crate) line: Color,
     pub(crate) head: Color,
     pub(crate) grey: Color,
+    /// The line while the user talks.
+    pub(crate) heard: Color,
 }
 
 /// How far a point is from the edge of a rounded square. Inside it is negative.
@@ -72,9 +109,11 @@ struct Shape {
 }
 
 impl Shape {
-    fn new(side: u32, swings: bool) -> Self {
+    fn new(side: u32, call: Option<Call>) -> Self {
         let unit = SIDE / side as f32;
-        let sway = if swings { SWAY.max(1.4 * unit) } else { 0.0 };
+        let swings = call.and_then(Call::sway);
+        let sway = swings.map_or(0.0, |(units, pixels)| units.max(pixels * unit));
+        let is_hollow = call.is_some_and(Call::is_silent);
         let (mut left, mut ground, mut width) = (LEFT, GROUND, WIDTH);
         let (mut middle, mut radius) = (MIDDLE, HEAD);
         if side < SMALL {
@@ -84,8 +123,11 @@ impl Shape {
             // An odd number of pixels, with one in the middle.
             let half = |v: f32| ((v / unit).floor() + 0.5) * unit;
             (middle, radius) = (half(middle), half(radius).max(2.5 * unit));
+            radius += if is_hollow { unit } else { 0.0 };
+        } else if is_hollow {
+            radius *= HOLLOW;
         }
-        let above = if swings { 0.0 } else { width / 2.0 };
+        let above = if swings.is_some() { 0.0 } else { width / 2.0 };
         Self {
             unit,
             left,
@@ -124,16 +166,26 @@ impl Shape {
 
 /// Draws the sign: red, green, blue and opacity of every pixel, row by row.
 pub(crate) fn draw(side: u32, mood: Mood, paint: &Paint) -> Vec<u8> {
-    let shape = Shape::new(side, mood.is_heard == Some(true));
+    let shape = Shape::new(side, mood.call);
     let (margin, corner) = if side < SMALL {
         (0.0, 230.0)
     } else {
         (40.0, 212.0)
     };
-    let is_hollow = mood.is_heard == Some(false);
+    let is_hollow = mood.call.is_some_and(Call::is_silent);
+    let talks = mood.call == Some(Call::Talking);
     let (ground, line, head) = match (mood.has_news, mood.is_alone) {
+        // Where that would not stand out, it still swings further.
+        (true, _) if talks && is_apart(paint.head, paint.line) => {
+            (paint.line, paint.head, paint.plate)
+        }
         (true, _) => (paint.line, paint.plate, paint.plate),
+        // Nobody is there who could hear them.
         (false, true) => (paint.plate, paint.grey, paint.grey),
+        (false, false) if talks && !is_apart(paint.heard, paint.head) => {
+            (paint.plate, paint.heard, paint.line)
+        }
+        (false, false) if talks => (paint.plate, paint.heard, paint.head),
         (false, false) => (paint.plate, paint.line, paint.head),
     };
     // How much of a pixel something covers whose edge is that far away.
@@ -175,6 +227,7 @@ pub(crate) fn stencil(side: u32, mood: Mood) -> Vec<u8> {
         line: Color::WHITE,
         head: Color::WHITE,
         grey: Color::from_rgb(0.5, 0.5, 0.5),
+        heard: Color::WHITE,
     };
     let mut pixels = draw(side, mood, &paint);
     for pixel in pixels.as_chunks_mut::<4>().0 {
@@ -193,6 +246,7 @@ mod tests {
         line: Color::from_rgb(1.0, 0.0, 0.0),
         head: Color::WHITE,
         grey: Color::from_rgb(0.5, 0.5, 0.5),
+        heard: Color::from_rgb(0.0, 1.0, 0.0),
     };
 
     /// The pixel at a place of the drawing.
@@ -229,16 +283,37 @@ mod tests {
             ..Mood::default()
         });
         assert_eq!(at(&alone, LEFT, 300.0), [128, 128, 128, 255]);
-        let muted = draw(Mood {
-            is_heard: Some(false),
-            ..Mood::default()
-        });
-        assert_eq!(at(&muted, MIDDLE, 609.0), [0, 0, 0, 255], "it is hollow");
-        let heard = draw(Mood {
-            is_heard: Some(true),
-            ..Mood::default()
-        });
-        assert_ne!(heard, muted);
+    }
+
+    #[test]
+    fn it_says_how_a_call_goes() {
+        let paint = |side, call, has_news| {
+            let mood = Mood {
+                has_news,
+                call: Some(call),
+                ..Mood::default()
+            };
+            draw(side, mood, &PAINT)
+        };
+        let line = |pixels: &[u8]| at(pixels, LEFT, 300.0);
+        let muted = paint(64, Call::Muted, false);
+        assert_eq!(at(&muted, MIDDLE, 620.0), [0, 0, 0, 255], "it is hollow");
+        assert_eq!(line(&muted), [255, 0, 0, 255]);
+        let talking = paint(64, Call::Talking, false);
+        assert_eq!(at(&talking, MIDDLE, 640.0), [255; 4]);
+        assert_eq!(line(&talking), [0, 255, 0, 255], "it lights up");
+        let news = paint(64, Call::Talking, true);
+        assert_eq!(line(&news), [255; 4], "nobody would see green there");
+        // All of them look different, no matter how small they are.
+        for side in SIDES {
+            for has_news in [false, true] {
+                let calls = [Call::Open, Call::Talking, Call::Muted, Call::Deaf];
+                let all = calls.map(|call| paint(side, call, has_news));
+                for (place, one) in all.iter().enumerate() {
+                    assert!(!all[..place].contains(one), "{side}, {place}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -258,5 +333,17 @@ mod tests {
             ..Mood::default()
         };
         assert_eq!(at(&stencil(64, alone), LEFT, 300.0)[3], 128);
+        // There are no colours, so the line has to swing further while somebody talks.
+        let call = |call| {
+            let mood = Mood {
+                call: Some(call),
+                has_news: true,
+                ..Mood::default()
+            };
+            stencil(16, mood)
+        };
+        assert_ne!(call(Call::Open), call(Call::Talking));
+        assert_eq!(at(&call(Call::Talking), 700.0, 200.0), [0, 0, 0, 255]);
+        assert_eq!(at(&call(Call::Talking), LEFT, 300.0), [0; 4]);
     }
 }
