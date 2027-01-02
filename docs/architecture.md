@@ -224,6 +224,8 @@ Real clients do well too. This is [a test call](../scripts/meeting.py) with 40 o
 
 The teacher's client needs 33 % of a processor core and 31 MB, and sends 95 Mbit/s over cables. A student's needs 7 % and 12 MB. All of that together is nearly too much for one computer, so with a computer for everyone it can only get better.
 
+The window hardly notices a class. On a Core i7-10750H, LANlah needs 28 % of one core while someone talks in a class of 41, and 19 % in a call with four people. On the start page, nothing is drawn while nothing moves, no matter how many people stand there.
+
 **No going back and forth.** Every large frame leaves less room for the ones after it, so half a second of shortage means nothing. The video only gets smaller when there's too little on average for a while, or far too little for a moment. A size that didn't last is tried again later and later. AV1 on the processor can predict from frames of another size, so it doesn't even need a new keyframe for this: the first frame in a new size takes 0.3 to 4 kB.
 
 **No freezing during changes.** Another size or another kind of content needs a new encoder. On a graphics card, that takes a fifth of a second to get ready, or several seconds while other programs are using the whole computer. So a separate thread creates it and warms it up with a first frame, while the old one keeps going ([`studio.rs`](../crates/lanlah-video/src/studio.rs)). The very first encoder also has to load a driver, which starts as soon as someone opens the list of things to share. A change now takes 70 ms, where the video used to freeze for 260. With all 12 threads of a computer busy, that was 1.5 to 1.9 seconds, and now you don't notice anything.
