@@ -45,7 +45,7 @@ const SPACING: f32 = 10.0;
 /// For how long a message is new.
 const NEW: Duration = Duration::from_secs(10);
 /// Stands between two things that are said about a file.
-const DOT: &str = " · ";
+pub(super) const DOT: &str = " · ";
 
 type Items<'a> = Vec<Element<'a, Message>>;
 

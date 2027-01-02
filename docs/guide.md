@@ -269,7 +269,7 @@ Turn the mouse wheel to zoom, and drag the picture to see another part of it. Th
 
 ## Videos
 
-Videos play right in the conversation. They come straight from someone who has them while you watch, so you don't have to download anything, however large they are:
+Videos play right in the conversation. They come straight from the people who have them while you watch, so you don't have to download anything, however large they are:
 
 ![A video in a conversation. The pointer is on its line, and a small picture shows that moment](pictures/video.png)
 
@@ -278,6 +278,7 @@ Videos play right in the conversation. They come straight from someone who has t
 - **Press Download** if you want to keep it. What you've only watched is deleted after a day, or when everything you've watched takes more than 2 GB. You can change that in **Settings → Files**.
 - **Right-click it** to change the volume, up to 200 %, or to choose another sound track.
 - **You can watch large videos too,** even if you weren't there when they were sent. Someone who has them just needs to be online.
+- **Everyone helps.** If several people have a video, or only parts of it, it comes from all of them at once, and the time says from how many. So it starts sooner, and goes on when the sender leaves. Every part is checked, so nobody can slip you another video.
 
 **To send only a part of a video,** press the scissors next to it before you send it, or press the paper clip and choose **Part of a video**:
 

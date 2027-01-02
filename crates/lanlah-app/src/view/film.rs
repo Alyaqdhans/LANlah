@@ -20,7 +20,7 @@ use crate::render;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{SMALL, Side, icon_button, raised, tip};
 use crate::ui::gallery;
-use crate::ui::i18n::{self, Phrase};
+use crate::ui::i18n::{self, Counted, Phrase};
 use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list;
@@ -97,6 +97,16 @@ fn time(now: i64, film: Option<&FilmState>, length: u64) -> String {
         (Some(now), Some(whole)) => i18n::isolate(&format!("{now} / {whole}")),
         (now, whole) => now.or(whole).unwrap_or_default(),
     }
+}
+
+/// The same, and how many people it comes from while it comes from several of them at once.
+fn progress(app: &App, of: AttachmentId, clock: String) -> String {
+    let way = app.files.info(of).and_then(|info| info.watched);
+    let way = way.filter(|way| way.sources > 1 && way.done < way.total);
+    way.map_or(clock.clone(), |way| {
+        let helpers = Counted::Sources.say(app.ui.lang, way.sources);
+        [clock, helpers].join(file::DOT)
+    })
 }
 
 /// What kind of shape a film has, as far as anybody says so.
@@ -190,7 +200,7 @@ pub(super) fn among_messages<'a>(
         .covered(app.is_behind());
 
     let now = film.as_ref().map_or(start, |film| film.time);
-    let clock = time(now, film.as_ref(), length);
+    let clock = progress(app, of, time(now, film.as_ref(), length));
     let clock = Line::new(clock).size(size::SMALL).color(ui.colors.muted);
     let name = Line::new(i18n::embed(&attachment.name));
     let name = name.size(size::SMALL).color(ui.colors.muted).middle();
@@ -370,7 +380,8 @@ fn cinema<'a, const COUNT: usize>(
         (icons::PLAY, Phrase::PlayFilm)
     };
     let play = tool(app, LARGE, icon, phrase, Action::Toggle);
-    let clock = Line::new(time(film.time, Some(&film), 0)).size(size::SMALL + 0.5);
+    let clock = progress(app, of, time(film.time, Some(&film), 0));
+    let clock = Line::new(clock).size(size::SMALL + 0.5);
     let has_room = width > SCANT;
     let name = has_room.then(|| {
         let name = Line::new(i18n::embed(&app.film_name())).size(size::SMALL + 0.5);

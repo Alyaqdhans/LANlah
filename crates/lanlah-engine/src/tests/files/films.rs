@@ -105,6 +105,53 @@ fn a_film_comes_while_it_is_watched() {
 }
 
 #[test]
+fn a_film_comes_from_everybody_who_has_it() {
+    const SIZE: usize = 9_000_000;
+    let small = |settings: &mut Settings| settings.files.large = 1;
+    let people = ["Alice", "Bob", "Carol"].map(|name| Client::with(name, small));
+    let ([mut alice, mut bob, mut carol], chat) = friends(people);
+    let desk = tempfile::tempdir().unwrap();
+    let of = first(alice.share(chat, &[&film(desk.path(), "large.mp4", SIZE)]));
+    bob.receives_files();
+    carol.receives_files();
+    bob.fetch(of);
+    bob.gets(of);
+
+    // Carol asks both of them at the same time, for other parts.
+    let seeders = [alice.me, bob.me];
+    carol.send(Command::ShowDetails(vec![of]));
+    let screening = carol.opens(of);
+    let mut most = 0;
+    let given = carol.wait("all of it", |event| {
+        let news = match event {
+            Event::Files(news) => {
+                let ways = news.into_iter().filter_map(|(_, info)| info.watched);
+                most = ways.map(|way| way.sources).fold(most, usize::max);
+                return None;
+            }
+            Event::Details(news) => news,
+            _ => return None,
+        };
+        let (_, details) = news.into_iter().next()?;
+        let given = seeders.map(|who| {
+            let mut people = details.people.iter().filter(|one| one.peer == who);
+            people.next().map_or(0, |one| one.gives.bytes)
+        });
+        (given.iter().sum::<u64>() >= SIZE as u64).then_some(given)
+    });
+    println!("bytes from each of them: {given:?}");
+    assert_eq!(most, 2);
+    // Neither of them has to send nearly everything.
+    let fair = SIZE as u64 / 5;
+    assert!(given.iter().all(|bytes| *bytes > fair), "{given:?}");
+
+    // One of them is enough.
+    drop(alice);
+    Client::sees_the_end(&screening);
+    carol.send(Command::StopWatching);
+}
+
+#[test]
 fn nobody_gets_more_of_a_film_than_they_need() {
     // Everything would take half a minute.
     let people = ["Alice", "Bob"].map(|name| {
