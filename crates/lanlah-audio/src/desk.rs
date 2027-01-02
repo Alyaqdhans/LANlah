@@ -743,6 +743,10 @@ mod tests {
             let mut fan = noise(0.03);
             let (mut before, mut after) = (0.0, 0.0);
             for step in 0..600 {
+                if step % 200 == 0 {
+                    // This is not about how long it takes. A busy computer would do less.
+                    cleaner.begin();
+                }
                 let mut block = fan();
                 let loud = decibels(&block);
                 cleaner.clean(&mut block, true);
