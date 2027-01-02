@@ -820,7 +820,8 @@ cargo run --package lanlah-engine --example company friends
 | [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | إصلاحات صغيرة من اليوم الأول | صدر |
 | [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | واجهة أوضح، وبحث في الإعدادات، وتراجع عن الحذف، وتحديثات تثبّت نفسها على كل الأنظمة | صدر |
 | [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | يظهر فور تشغيله، وشاشات مشاركة ثابتة وواضحة، ومفاتيح تُظهر الحال الآن | صدر |
-| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | تشغيل الفيديو داخل المحادثة، وألعاب أوضح، ومحادثات لا تفرغ أبدًا | **أحدث إصدار** |
+| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | تشغيل الفيديو داخل المحادثة، وألعاب أوضح، ومحادثات لا تفرغ أبدًا | صدر |
+| [1.1.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.1) | تلفاز صغير بجانب من يشارك شاشته، وتمييز من لهم الاسم نفسه، وصفوف يختار فيها المعلم من يتكلم | **أحدث إصدار** |
 
 تجد كل خطوة في [المسألة 33](https://github.com/Alyaqdhans/LANlah/issues/33)، وجديد كل إصدار في [سجل التغييرات](CHANGELOG.ar.md).
 

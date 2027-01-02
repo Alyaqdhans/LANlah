@@ -805,7 +805,8 @@ Before a version is released, every package is built, installed, started and rem
 | [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | Released |
 | [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | A clearer interface, a search for settings, undo, and updates that install themselves everywhere | Released |
 | [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | There at once when you start it, shared screens that stay calm and clear, and switches that show how things are | Released |
-| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | Videos that play right in the chat, sharper games, chats that never end up empty | **Latest release** |
+| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | Videos that play right in the chat, sharper games, chats that never end up empty | Released |
+| [1.1.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.1) | A little old telly next to whoever shares their screen, people with the same name told apart, and classes in which the teacher picks who talks | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 
