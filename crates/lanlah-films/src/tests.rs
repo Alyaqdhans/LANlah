@@ -14,6 +14,7 @@ use crate::script::{News, Order, to_samples};
 use crate::{Booth, Film, LocalFile, Source, Way, cut, look};
 
 mod broken;
+mod glare;
 mod watching;
 
 /// A picture of them is seen for so many microseconds, and there are so many.
@@ -32,7 +33,7 @@ fn busy() -> RwLockReadGuard<'static, ()> {
 }
 
 /// For a test that nobody may disturb.
-fn alone() -> RwLockWriteGuard<'static, ()> {
+pub(crate) fn alone() -> RwLockWriteGuard<'static, ()> {
     PEACE.write().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -542,20 +543,20 @@ fn a_part_of_a_film_is_a_film() {
 }
 
 /// What has come of a film, as fast as possible.
-struct Race {
+pub(crate) struct Race {
     /// Every picture as a number.
-    pictures: Vec<u64>,
+    pub(crate) pictures: Vec<u64>,
     /// Some of them as they are.
     some: Vec<Vec<u8>>,
-    maker: String,
+    pub(crate) maker: String,
     /// How long it took until the first one, and altogether.
-    first: Duration,
+    pub(crate) first: Duration,
     all: Duration,
 }
 
-fn race(source: &Arc<dyn Source>, wish: Wish) -> Option<Race> {
+pub(crate) fn race(source: &Arc<dyn Source>, booth: &Booth, wish: Wish) -> Option<Race> {
     let start = Instant::now();
-    let mut errand = Errand::begin(source, &Booth::Here, wish).unwrap();
+    let mut errand = Errand::begin(source, booth, wish).unwrap();
     errand.until = Some(start + Duration::from_secs(60));
     let mut maker = loop {
         match errand.next().unwrap().unwrap().0 {
@@ -621,7 +622,7 @@ fn threads_leave_each_other_alone() {
                 has_help: false,
                 ..Wish::default()
             };
-            race(&source, wish).unwrap().pictures
+            race(&source, &Booth::Here, wish).unwrap().pictures
         };
         let wanted = painted(1);
         for turn in 0..3 {
@@ -663,7 +664,7 @@ fn graphics_cards_show_the_same() {
                 piece: 1 << 20,
                 ..Wish::default()
             };
-            let Some(own) = race(&source, wish) else {
+            let Some(own) = race(&source, &Booth::Here, wish) else {
                 println!("{name}: nobody can show this");
                 break;
             };

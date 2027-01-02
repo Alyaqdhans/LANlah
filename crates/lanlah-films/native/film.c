@@ -131,6 +131,7 @@ int32_t film_open(const FilmSource *source, const FilmWish *wish, Film **out)
     film->picture = av_frame_alloc();
     film->painted = av_frame_alloc();
     film->sheet = av_frame_alloc();
+    film->bright = av_frame_alloc();
     film->heard = av_frame_alloc();
     film->mixed = av_frame_alloc();
     film->about = av_frame_alloc();
@@ -144,8 +145,8 @@ int32_t film_open(const FilmSource *source, const FilmWish *wish, Film **out)
         if (!film->io)
             av_free(room);
     }
-    if (!film->raw || !film->picture || !film->painted || !film->sheet || !film->heard ||
-        !film->mixed || !film->file || !film->seen || !film->io)
+    if (!film->raw || !film->picture || !film->painted || !film->sheet || !film->bright ||
+        !film->heard || !film->mixed || !film->file || !film->seen || !film->io)
         goto fail;
     film->file->pb = film->io;
     film->file->flags |= AVFMT_FLAG_CUSTOM_IO | AVFMT_FLAG_GENPTS;
@@ -208,6 +209,8 @@ void film_close(Film *film)
     av_frame_free(&film->picture);
     av_frame_free(&film->painted);
     av_frame_free(&film->sheet);
+    av_frame_free(&film->bright);
+    glare_close(&film->glare);
     av_frame_free(&film->heard);
     av_frame_free(&film->mixed);
     av_frame_free(&film->about);
@@ -344,6 +347,11 @@ static enum AVPixelFormat pick_format(AVCodecContext *decoder, const enum AVPixe
 /* Finds a graphics card that can help a decoder. */
 static void find_help(Film *film, AVCodecContext *decoder, const AVCodec *codec)
 {
+#ifdef __APPLE__
+    /* A Mac takes two seconds until it begins with this one, and the processor is fast enough. */
+    if (codec->id == AV_CODEC_ID_VP9)
+        return;
+#endif
     for (int i = 0;; i++) {
         const AVCodecHWConfig *way = avcodec_get_hw_config(codec, i);
         if (!way)
@@ -687,6 +695,7 @@ int32_t film_go(Film *film, int64_t time, int32_t is_key)
     if (film->mixer)
         swr_free(&film->mixer);
     film->ahead = 0;
+    glare_forget(film->glare);
     if (film->card)
         card_forget(film->card);
     film->sound_time = FILM_UNKNOWN;
@@ -901,25 +910,94 @@ static int unweave(AVFrame *frame)
 /* No processor writes more bytes than this at once. */
 #define BLOCK 64
 
-/* Lets it be painted on a sheet whose rows have a gap between them. Some processors only write whole
- * blocks, also at the end of a row, and the next one may be what another thread has just finished. */
-static int take_sheet(Film *film, AVFrame *to)
+/* Gives a picture memory of its own, unless it has that already. Its rows have a gap between them:
+ * some processors only write whole blocks, also at the end of a row, and the next one may be what
+ * another thread has just finished. */
+static int make_room(AVFrame *frame, enum AVPixelFormat format, int width, int height)
 {
-    AVFrame *sheet = film->sheet;
-    if (!sheet->data[0] || sheet->width != to->width || sheet->height != to->height) {
-        av_frame_unref(sheet);
-        sheet->format = to->format;
-        sheet->width = to->width;
-        sheet->height = to->height;
-        int error = av_frame_get_buffer(sheet, BLOCK);
+    if (frame->data[0] && frame->format == format && frame->width == width &&
+        frame->height == height)
+        return 0;
+    av_frame_unref(frame);
+    frame->format = format;
+    frame->width = width;
+    frame->height = height;
+    return av_frame_get_buffer(frame, BLOCK);
+}
+
+/* Makes a picture out of another one, whatever is different about them. */
+static int convert(Film *film, AVFrame *to, const AVFrame *from)
+{
+    if (!film->painter) {
+        film->painter = sws_alloc_context();
+        if (!film->painter)
+            return AVERROR(ENOMEM);
+        film->painter->flags = SWS_BICUBIC | SWS_ACCURATE_RND;
+        film->painter->threads = film->wish.threads;
+        film->painter->dither = SWS_DITHER_BAYER;
+    }
+    /* In another size, small things must not disappear. */
+    film->painter->scaler = to->width < from->width ? SWS_SCALE_AREA : SWS_SCALE_AUTO;
+    return sws_scale_frame(film->painter, to, from);
+}
+
+/* What somebody wants to see: the brightness, and after that both colours. */
+typedef struct Target {
+    uint8_t *plane[2];
+    int stride[2];
+    int width, height;
+} Target;
+
+/* Paints a picture in HDR. That is done in ten bits, and in the size in which it is seen. */
+static int paint_bright(Film *film, const AVFrame *from, const Target *to)
+{
+    int error = glare_prepare(&film->glare, from, film->wish.threads);
+    if (error < 0)
+        return error;
+    int is_ready = from->format == AV_PIX_FMT_P010LE || from->format == AV_PIX_FMT_YUV420P10LE;
+    if (!is_ready || from->width != to->width || from->height != to->height) {
+        AVFrame *bright = film->bright;
+        error = make_room(bright, AV_PIX_FMT_YUV420P10LE, to->width, to->height);
+        /* As long as both are equally bright, nothing happens to the colours. */
+        if (error >= 0)
+            error = av_frame_copy_props(bright, from);
+        if (error >= 0)
+            error = convert(film, bright, from);
         if (error < 0)
             return error;
+        from = bright;
     }
-    for (int plane = 0; plane < 2; plane++) {
-        to->data[plane] = sheet->data[plane];
-        to->linesize[plane] = sheet->linesize[plane];
-    }
+    glare_paint(film->glare, from, to->plane, to->stride);
     return 0;
+}
+
+static int paint(Film *film, const AVFrame *from, const Target *to)
+{
+    int needs_gap = to->width % BLOCK != 0, error = 0;
+    AVFrame *painted = needs_gap ? film->sheet : film->painted;
+    if (needs_gap) {
+        error = make_room(painted, AV_PIX_FMT_NV12, to->width, to->height);
+        if (error < 0)
+            return error;
+    } else {
+        painted->format = AV_PIX_FMT_NV12;
+        painted->width = to->width;
+        painted->height = to->height;
+        for (int plane = 0; plane < 2; plane++) {
+            painted->data[plane] = to->plane[plane];
+            painted->linesize[plane] = to->stride[plane];
+        }
+    }
+    painted->colorspace = AVCOL_SPC_BT709;
+    painted->color_range = AVCOL_RANGE_MPEG;
+    painted->color_primaries = AVCOL_PRI_BT709;
+    painted->color_trc = AVCOL_TRC_BT709;
+    painted->chroma_location = from->chroma_location;
+    error = convert(film, painted, from);
+    for (int plane = 0; needs_gap && error >= 0 && plane < 2; plane++)
+        av_image_copy_plane(to->plane[plane], to->stride[plane], painted->data[plane],
+                            painted->linesize[plane], to->width, to->height >> plane);
+    return error;
 }
 
 int32_t film_paint(Film *film, uint8_t *light, int32_t light_stride, uint8_t *colour,
@@ -934,43 +1012,12 @@ int32_t film_paint(Film *film, uint8_t *light, int32_t light_stride, uint8_t *co
         if (woven < 0)
             return film_problem(woven);
     }
-    AVFrame *to = film->painted;
-    av_frame_unref(to);
-    to->format = AV_PIX_FMT_NV12;
-    to->width = width;
-    to->height = height;
-    to->colorspace = AVCOL_SPC_BT709;
-    to->color_range = AVCOL_RANGE_MPEG;
-    to->color_primaries = AVCOL_PRI_BT709;
-    to->color_trc = AVCOL_TRC_BT709;
-    to->chroma_location = from->chroma_location;
-    to->data[0] = light;
-    to->data[1] = colour;
-    to->linesize[0] = light_stride;
-    to->linesize[1] = colour_stride;
-    int needs_gap = width % BLOCK != 0;
-    int error = needs_gap ? take_sheet(film, to) : 0;
-    if (error < 0)
-        return film_problem(error);
-    if (!film->painter) {
-        film->painter = sws_alloc_context();
-        if (!film->painter)
-            return FILM_NO_MEMORY;
-        film->painter->flags = SWS_BICUBIC | SWS_ACCURATE_RND;
-        film->painter->threads = film->wish.threads;
-        film->painter->dither = SWS_DITHER_BAYER;
-    }
-    /* In another size, small things must not disappear. */
-    int is_smaller = width < from->width;
-    film->painter->scaler = is_smaller ? SWS_SCALE_AREA : SWS_SCALE_AUTO;
-    error = sws_scale_frame(film->painter, to, from);
-    if (error < 0)
-        return film_problem(error);
-    if (needs_gap) {
-        av_image_copy_plane(light, light_stride, to->data[0], to->linesize[0], width, height);
-        av_image_copy_plane(colour, colour_stride, to->data[1], to->linesize[1], width, height / 2);
-    }
-    return 0;
+    Target to = {{light, colour}, {light_stride, colour_stride}, width, height};
+    int error = glare_is_needed(from) ? paint_bright(film, from, &to) : AVERROR(ENOSYS);
+    /* Nothing is known about some rare colours, so they come out as well as FFmpeg can do it. */
+    if (error == AVERROR(ENOSYS))
+        error = paint(film, from, &to);
+    return error < 0 ? film_problem(error) : 0;
 }
 
 /* --- Sound ---------------------------------------------------------------------------------- */

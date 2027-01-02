@@ -10,6 +10,7 @@
 
 #include "card.h"
 #include "film.h"
+#include "glare.h"
 
 struct Film {
     FilmSource source;
@@ -41,7 +42,9 @@ struct Film {
     AVFrame *raw;     /* as the decoder has made it */
     AVFrame *picture; /* the same in memory */
     AVFrame *painted;
-    AVFrame *sheet; /* what it is painted on if its rows need a gap between them */
+    AVFrame *sheet;  /* what it is painted on if its rows need a gap between them */
+    AVFrame *bright; /* the same in HDR */
+    Glare *glare;
     AVFrame *heard;
     struct SwsContext *painter;
     SwrContext *mixer;

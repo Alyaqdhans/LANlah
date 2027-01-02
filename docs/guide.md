@@ -288,7 +288,7 @@ Drag the two ends of the line. The large picture always shows where the part beg
 
 If a video fills the screen or has its own window, Space pauses it, the arrow keys go five seconds back or forward, F changes between the window and the whole screen, and M turns the sound off.
 
-LANlah plays MP4, MKV, WebM, MOV, AVI, WMV, FLV, MPEG and TS, with H.264, HEVC, AV1, VP9 and most older codecs in them. If it can't play one, download it and open it with another program.
+LANlah plays MP4, MKV, WebM, MOV, AVI, WMV, FLV, MPEG and TS, with H.264, HEVC, AV1, VP9 and most older codecs in them. Videos in HDR, which many phones record, look right on every screen. If LANlah can't play one, download it and open it with another program.
 
 ## Groups
 
