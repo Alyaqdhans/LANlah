@@ -117,7 +117,7 @@ const en: Texts = {
             headline: 'Send a film to five friends, and upload it about once.',
             text: [
                 'Files and folders can be as large as you like. Everyone gets different parts from you and swaps them with the others. Each part is checked, and if something interrupts the download, it continues where it stopped.',
-                'You can also look into a folder before you download it and take only the files you need.',
+                'Videos play right in the chat, without downloading them first. Jump to any moment, and what you watch comes from everyone who has it. You can also look into a folder first and take only the files you need.',
             ],
         },
         decide: {
@@ -322,7 +322,7 @@ const ar: Texts = {
             headline: 'أرسل فيلمًا إلى خمسة أصدقاء، وارفعه مرة واحدة تقريبًا.',
             text: [
                 'أرسل ملفات ومجلدات بأي حجم. يأخذ كل واحد منك أجزاء مختلفة ثم يتبادلونها. يُفحص كل جزء، وإن انقطع التنزيل أكمل من حيث توقف.',
-                'ويمكنك أن تتصفح المجلد قبل تنزيله وتأخذ منه ما تحتاجه فقط.',
+                'وتعمل مقاطع الفيديو داخل المحادثة دون تنزيلها أولًا. انتقل إلى أي لحظة، وما تشاهده يصلك من كل من لديه المقطع. ويمكنك أيضًا أن تتصفح مجلدًا قبل تنزيله وتأخذ منه ما تحتاجه فقط.',
             ],
         },
         decide: {
