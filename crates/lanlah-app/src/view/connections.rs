@@ -238,7 +238,7 @@ fn person<'a>(
         .fill(ui.end());
     let content = ui
         .row([
-            standing(app, peer, 27.0).width(32.0).into(),
+            standing(app, None, peer, 27.0).width(32.0).into(),
             container(name).width(122.0).into(),
             Trace::new(ui, record, SPAN, top).height(30.0).live().into(),
             container(time).width(64.0).into(),
@@ -377,7 +377,7 @@ fn head(app: &App, peer: PeerId) -> Element<'_, Message> {
         let back = icon_button(ui, arrow, 32.0).on_press(back);
         parts.push(tip(ui, back, ui.say(Phrase::Connections), Side::Top));
     }
-    parts.push(standing(app, peer, 27.0).width(32.0).into());
+    parts.push(standing(app, None, peer, 27.0).width(32.0).into());
     parts.push(name.fill(ui.start()).into());
     let copy = Message::Copy(report(app, peer));
     let copy = icon_button(ui, icons::COPY, 32.0).on_press(copy);

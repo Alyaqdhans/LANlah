@@ -2,7 +2,7 @@
 
 use iced::widget::{Column, Space, container};
 use iced::{Shrink, Top};
-use lanlah_engine::wire::id::{OpId, PeerId};
+use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::Timestamp;
 use lanlah_engine::{Content, Outcome, Proposal, Vote};
 
@@ -30,7 +30,9 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
     let colors = &ui.colors;
     let outcome = outcome(proposal, ui.time.now());
     let is_open = outcome == Outcome::Open;
-    let who = keeping::proposer(ui.lang, proposal, app.me, &app.name(proposal.author));
+    let place = post.entry.conversation;
+    let author = app.name_in(place, proposal.author);
+    let who = keeping::proposer(ui.lang, proposal, app.me, &author);
     let time = i18n::time_of_day(ui.lang, ui.clock, &post.at);
     let id = proposal.id;
     let details = icon_button(ui, icons::INFO, SMALL)
@@ -45,7 +47,7 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
             tip(ui, details, ui.say(Phrase::VotesTitle), Side::Top),
         ])
         .spacing(10.0);
-    let matter = app.matter(post.entry.conversation, &proposal.matter);
+    let matter = app.matter(place, &proposal.matter);
     let matter = ui
         .paragraph(matter, size::TITLE - 3.0, colors.ink)
         .font(DISPLAY);
@@ -53,7 +55,7 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
         .push(first)
         .push(matter)
         .push(Space::new().height(10.0))
-        .push(ballot(app, proposal, is_open))
+        .push(ballot(app, place, proposal, is_open))
         .push(Space::new().height(7.0))
         .push(ui.paragraph(status(app, proposal, outcome), size::SMALL, colors.muted))
         .align_x(ui.start())
@@ -78,7 +80,7 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
     if app.settings.appearance.details {
         content = content
             .push(Space::new().height(6.0))
-            .push(voters(app, proposal).max_width(WIDTH - 40.0))
+            .push(voters(app, place, proposal).max_width(WIDTH - 40.0))
             .extend(origin::trace(app, &post.entry));
     }
     let color = match outcome {
@@ -99,13 +101,14 @@ pub(super) fn view<'a>(app: &'a App, post: &Post, proposal: &Proposal) -> Elemen
 /// Everybody who can vote, with what they think and since when.
 fn voters<'a>(
     app: &'a App,
+    place: ConversationId,
     proposal: &Proposal,
 ) -> Column<'a, Message, iced::Theme, crate::render::Renderer> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let row = |peer: PeerId, says: Option<&Vote>| {
-        let name = app.name(peer);
-        let letter = letter_of(app, peer, 17.0).width(20.0).grounded();
+        let name = app.name_in(place, peer);
+        let letter = letter_of(app, place, peer, 17.0).width(20.0).grounded();
         let name = if peer == app.me {
             ui.say(Phrase::You).to_owned()
         } else {
@@ -140,13 +143,17 @@ pub(super) fn votes(app: &App, id: OpId) -> Element<'_, Message> {
         .push(origin::title(ui, Phrase::VotesTitle))
         .width(WIDTH);
     let post = app.current().and_then(|chat| chat.post(id));
-    let Some(Content::Proposal(proposal)) = post.map(|post| &post.entry.content) else {
+    let Some(post) = post else {
         return content.into();
     };
+    let Content::Proposal(proposal) = &post.entry.content else {
+        return content.into();
+    };
+    let place = post.entry.conversation;
     let needed = i18n::number(proposal.needed() as u64);
     let ends = i18n::exactly(ui.lang, &i18n::local(proposal.ends), &ui.now());
     content
-        .push(container(voters(app, proposal)).padding([0.0, 20.0]))
+        .push(container(voters(app, place, proposal)).padding([0.0, 20.0]))
         .push(Space::new().height(8.0))
         .push(fact(ui, Phrase::VotesNeeded, needed))
         .push(fact(ui, Phrase::VoteEnds, ends))
@@ -177,7 +184,12 @@ fn stand(proposal: &Proposal, peer: PeerId) -> Option<Stand> {
     found.map(|(stand, _)| stand)
 }
 
-fn ballot<'a>(app: &'a App, proposal: &Proposal, is_open: bool) -> Ballot<'a, Message> {
+fn ballot<'a>(
+    app: &'a App,
+    place: ConversationId,
+    proposal: &Proposal,
+    is_open: bool,
+) -> Ballot<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let agree = proposal.agree.iter().map(|peer| (Stand::Agrees, peer));
@@ -188,8 +200,8 @@ fn ballot<'a>(app: &'a App, proposal: &Proposal, is_open: bool) -> Ballot<'a, Me
     let disagree = disagree.map(|peer| (Stand::Disagrees, peer));
     let voters = agree.chain(undecided).chain(disagree);
     let voters = voters.map(|(stand, peer)| {
-        let name = app.name(*peer);
-        let letter = letter_of(app, *peer, LETTER).width(LETTER + 4.0);
+        let name = app.name_in(place, *peer);
+        let letter = letter_of(app, place, *peer, LETTER).width(LETTER + 4.0);
         let letter = match stand {
             Stand::Agrees => letter.grounded(),
             Stand::Undecided => letter.grounded().color(colors.faint),

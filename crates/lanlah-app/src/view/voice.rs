@@ -11,7 +11,9 @@ use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
 
-use super::{COLUMN, INDENT, bridge, color_of, is_narrow, letter_of, page_width};
+use super::{
+    COLUMN, INDENT, bridge, color_of, is_narrow, letter_of, page_width, plain_letter, show,
+};
 use crate::app::chat::Chat;
 use crate::app::voice::{Action, Participant};
 use crate::app::{App, Menu, Message, rights};
@@ -25,11 +27,11 @@ use crate::ui::line::Line;
 use crate::ui::list;
 use crate::ui::loudness::Loudness;
 use crate::ui::stage::{Speaker, Stage};
-use crate::ui::switchboard::{EDGE, LIST, Socket};
+use crate::ui::switchboard::{EDGE, LIST, NARROW, Socket};
+use crate::ui::telly::{Spot, Stir};
 use crate::ui::theme::{NAME, mix, size};
 use crate::ui::tile::{Look, Tile};
-use crate::ui::tint::Tint;
-use crate::ui::wire::{THIN, WIDTH};
+use crate::ui::wire::{BEND, THIN, WIDTH};
 use crate::ui::{Element, Ui, filled, gap, icons};
 
 /// Size of the letters on the line, and the smallest one in a crowd.
@@ -42,6 +44,13 @@ pub(super) const NEXT: f32 = 4.0;
 
 const fn act(action: Action) -> Message {
     Message::Voice(action)
+}
+
+/// Where the first letter stands. In front of it there is room for a telly behind the bend of the
+/// line, whether they share something or not, so that nobody has to move for it.
+fn beginning(app: &App) -> f32 {
+    let line = if is_narrow(app) { NARROW } else { 0.0 };
+    line + BEND + 24.0
 }
 
 /// Everybody in the voice of a conversation, if there is anybody.
@@ -61,8 +70,8 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
         LETTER
     };
     // Nobody stands on anybody else.
-    let room = (page_width(app) - INDENT - EDGE) / participants.len() as f32;
-    let letter = letter.min(room * 0.8).max(SMALLEST);
+    let room = (page_width(app) - beginning(app) - EDGE) / participants.len() as f32;
+    let letter = letter.min(room * 0.7).max(SMALLEST);
     let mut people: Vec<Speaker<'a, Message>> = participants
         .iter()
         .map(|one| somebody(app, id, one, letter))
@@ -74,7 +83,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     if let Some(peer) = partner.filter(|_| is_here && participants.len() == 1) {
         people.push(expected(app, peer, letter));
     }
-    let mut invitation = super::show::invitation(app).filter(|_| is_here);
+    let mut invitation = show::invitation(app).filter(|_| is_here);
     let end: Element<'a, Message> = if !is_here && !app.may(id, app.me, Right::Join) {
         Space::new().into()
     } else if !is_here {
@@ -88,7 +97,7 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     };
     let stand = Letter::person(ui, "", letter).grounded().height();
     let stage = Stage::new(people, end, ui, stand, socket);
-    let stage = container(stage).padding(ui.pad(24.0, EDGE, 14.0, INDENT + 4.0));
+    let stage = container(stage).padding(ui.pad(24.0, EDGE, 14.0, beginning(app)));
     // Where the controls stand at the end of the line already, it gets a row of its own.
     let invitation = invitation.map(|invitation| {
         let invitation = container(invitation).align_x(ui.end()).width(Fill);
@@ -109,7 +118,7 @@ fn somebody<'a>(
 ) -> Speaker<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let name = app.name(one.peer);
+    let name = app.name_in(place, one.peer);
     // It does not matter whether they or the group want it like that.
     let is_deaf = one.participation.is_deafened || !app.may(place, one.peer, Right::Hear);
     let is_mute = one.participation.is_muted || !app.may(place, one.peer, Right::Speak);
@@ -121,37 +130,27 @@ fn somebody<'a>(
     } else {
         app.show.of(one.peer).is_some()
     };
-    let plain = if one.is_lost {
-        colors.faint
+    let (color, own) = if one.is_lost {
+        (colors.faint, colors.faint)
     } else if is_silent {
-        colors.muted
+        (colors.muted, color_of(app, one.peer))
     } else {
-        color_of(app, one.peer)
+        (color_of(app, one.peer), color_of(app, one.peer))
     };
-    let picture = Letter::person(ui, &name, letter).grounded().hug();
+    let picture = plain_letter(app, place, one.peer, letter);
+    let picture = picture.grounded().hug();
     let width = picture.wide();
-    let picture = if one.is_lost {
-        picture.color(plain)
-    } else if shows {
-        // A gust blows from one colour to the other.
-        picture
-    } else {
-        picture.around(plain)
+    let sign = show::Sign {
+        spot: Spot::beside(&picture, letter, ui.rtl()),
+        color: own,
+        is_lost: one.is_lost,
+        stir: Stir::default(),
     };
-    let mark = if has_raised {
-        Some(icons::HAND)
-    } else if is_deaf {
-        Some(icons::HEADPHONE_OFF)
-    } else if is_mute {
-        Some(icons::MIC_OFF)
-    } else if app
-        .people
-        .get(&one.peer)
-        .is_some_and(|p| p.preferences.muted)
-    {
-        Some(icons::VOLUME_X)
+    let stir = sign.stir.clone();
+    let picture = if one.is_lost {
+        picture.color(color)
     } else {
-        None
+        picture.around(color)
     };
     let label = if one.is_lost {
         let left = app.voice.waits_for(one.peer).unwrap_or_default();
@@ -175,12 +174,12 @@ fn somebody<'a>(
         // The letter answers the pointer for both.
         label.color(colors.ink)
     };
-    let (mark_size, mark_color) = if has_raised {
-        (16.0, colors.line)
+    let mark = if has_raised {
+        Some(icons::HAND.view(16.0, colors.line).into())
     } else {
-        (13.0, colors.muted)
+        let icon = silence(app, one.peer, [is_deaf, is_mute]);
+        icon.map(|icon| icon.view(13.0, colors.muted).into())
     };
-    let mark = mark.map(|icon: Icon| icon.view(mark_size, mark_color).into());
     let way = bridge::passed_on(app, one.peer, Side::Bottom);
     // The name stays below the letter, whatever somebody switches off. What stands behind it is
     // laid out first, so that only the name gives way when there is little room.
@@ -195,7 +194,7 @@ fn somebody<'a>(
     } else {
         caption.into()
     };
-    let content = figure(app, peer, (picture, plain), caption, shows)
+    let content = figure(app, peer, (picture, color), caption, (shows, sign))
         .on_press_at(open)
         .on_menu(move |at| Message::OpenMenu(Menu::Person(peer), Place::At(at)));
     Speaker {
@@ -208,34 +207,47 @@ fn somebody<'a>(
             app.voice.ears.of(one.peer)
         },
         tune: app.voice.voices.calls.contains(&peer).then_some(Tune::Ring),
+        stir,
+    }
+}
+
+/// What keeps somebody from hearing or being heard, if there is something.
+fn silence(app: &App, peer: PeerId, [is_deaf, is_mute]: [bool; 2]) -> Option<Icon> {
+    let person = app.people.get(&peer);
+    if is_deaf {
+        Some(icons::HEADPHONE_OFF)
+    } else if is_mute {
+        Some(icons::MIC_OFF)
+    } else {
+        let is_muted = person.is_some_and(|person| person.preferences.muted);
+        is_muted.then_some(icons::VOLUME_X)
     }
 }
 
 /// A letter on the line with something below it. Everybody is built in the same way, whatever they
 /// do at the moment. Otherwise they would be somebody else as soon as they show something, and
-/// whoever is new begins the way it ends, without any wind.
+/// whoever is new begins the way it ends, without any telly that pops up.
 fn figure<'a>(
     app: &'a App,
     peer: PeerId,
-    (letter, plain): (Letter, Color),
+    (letter, color): (Letter, Color),
     caption: impl Into<Element<'a, Message>>,
-    shows: bool,
+    (shows, sign): (bool, show::Sign),
 ) -> Tile<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let picture = Tint::new(letter, [plain, colors.share], shows, ui.rtl());
     // Whoever shows something has two places to press, and everybody else has one.
     let (look, whole) = if shows {
-        (Look::letter(colors, colors.share), Look::default())
+        (Look::letter(colors, color), Look::default())
     } else {
-        (Look::default(), Look::letter(colors, plain))
+        (Look::default(), Look::letter(colors, color))
     };
-    // The screen is what most people want then. Everything else is at the sign and the name.
-    let (watch, hint) = super::show::looking(app, peer).unzip();
-    let picture = Tile::new(picture, look).on_press_maybe(watch);
+    // The screen is what most people want then. Everything else is at the telly and the name.
+    let (watch, hint) = show::looking(app, peer).unzip();
+    let picture = Tile::new(letter, look).on_press_maybe(watch);
     let hint = hint.flatten().map_or("", |hint| ui.say(hint));
     let picture = tip(ui, picture, hint, Side::Top);
-    let picture = super::show::signed(app, peer, picture, shows);
+    let picture = show::signed(app, peer, picture, shows, sign);
     let caption = container(caption).padding(ui.pad(WIDTH + 11.0, 8.0, 0.0, 0.0));
     let content = Column::new()
         .push(picture)
@@ -247,14 +259,28 @@ fn figure<'a>(
 /// Somebody who has not answered yet.
 fn expected(app: &App, peer: PeerId, letter: f32) -> Speaker<'_, Message> {
     let ui = &app.ui;
-    let picture = Letter::person(ui, &app.name(peer), letter).grounded();
-    let picture = picture.hug();
+    let picture = plain_letter(app, app.voice.place(), peer, letter);
+    let picture = picture.grounded().hug();
     let width = picture.wide();
+    let sign = show::Sign {
+        spot: Spot::beside(&picture, letter, ui.rtl()),
+        color: ui.colors.faint,
+        is_lost: false,
+        stir: Stir::default(),
+    };
     let caption = Line::new(ui.say(Phrase::Calling))
         .size(size::SMALL + 0.5)
         .color(ui.colors.muted);
     Speaker {
-        content: figure(app, peer, (picture, ui.colors.faint), caption, false).into(),
+        stir: sign.stir.clone(),
+        content: figure(
+            app,
+            peer,
+            (picture, ui.colors.faint),
+            caption,
+            (false, sign),
+        )
+        .into(),
         key: list::key(peer.as_bytes()),
         width,
         loudness: Loudness::default(),
@@ -385,7 +411,7 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     let out = tip(ui, out, ui.say(leave), Side::Top);
     let out = container(out).padding(ui.pad(2.0, 0.0, 2.0, 8.0)).into();
     let is_showing = app.show.shows.own.is_some();
-    let screen = (is_showing || may(Right::Show)).then(|| super::show::switch(app));
+    let screen = (is_showing || may(Right::Show)).then(|| show::switch(app));
     // What the group does not let the user do is not there. They can ask for it instead.
     let hand = place.and_then(|place| hand(app, place, width));
     let noise = may(Right::Speak).then_some(noise);
@@ -503,7 +529,8 @@ pub(super) fn gathering(app: &App, conversation: ConversationId) -> Element<'_, 
     let letters = people
         .iter()
         .take(GATHERED)
-        .map(|one| letter_of(app, one.peer, 17.0).grounded().hug().into());
+        .map(|one| letter_of(app, conversation, one.peer, 17.0))
+        .map(|letter| letter.grounded().hug().into());
     let rest = (rest > 0).then(|| {
         Letter::text(ui, format!("+{rest}"), 15.0)
             .grounded()
@@ -556,7 +583,7 @@ fn call(app: &App, peer: PeerId) -> Element<'_, Message> {
 
     let ui = &app.ui;
     let name = app.name(peer);
-    let letter = letter_of(app, peer, SIZE).grounded().hug();
+    let letter = letter_of(app, None, peer, SIZE).grounded().hug();
     let width = letter.wide();
     let texts = Column::new()
         .push(

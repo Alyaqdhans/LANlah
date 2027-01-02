@@ -26,6 +26,7 @@ use super::bond::{Bond, Gap};
 use super::bowstring::Tune;
 use super::motion::{GLIDE, PRESS, Pace, Spring, gently, is_allowed, keep_swinging};
 use super::opening::{self, Course};
+use super::ripple::Ripple;
 use super::sparks::{LOOSE, REACH, Sparks};
 use super::wire::{BEND, Path, Pen, THIN, WIDTH};
 use super::{Element, Ui};
@@ -120,6 +121,8 @@ pub(crate) struct Track {
     /// Its height.
     pub(crate) y: f32,
     pub(crate) people: Vec<Footing>,
+    /// What runs along it.
+    pub(super) ripples: Vec<Ripple>,
 }
 
 /// The way back below the people who talk, where pictures hang.
@@ -1023,6 +1026,16 @@ impl<Message> Switchboard<'_, Message> {
         let Some((leaves, floor)) = joints(&corners, &front) else {
             return;
         };
+        // Its last part is straight, so distances can be counted from the end.
+        let distance = |x: f32| front.length() - (end.x - x).abs();
+        if !track.ripples.is_empty() {
+            let ripples = track.ripples.iter();
+            let ripples: Vec<_> = ripples.map(|one| (distance(one.to), one)).collect();
+            whole = whole.pushed(self.rtl, |at| {
+                let rises = ripples.iter().map(|(to, ripple)| ripple.rise(at - to));
+                rises.sum()
+            });
+        }
         if part == Part::Way {
             if let Some((place, sparks)) = self.socket.0.borrow().cut {
                 let at = whole.at(whole.nearest(place));
@@ -1044,8 +1057,6 @@ impl<Message> Switchboard<'_, Message> {
         if laid <= floor {
             return;
         }
-        // Its last part is straight, so distances can be counted from the end.
-        let distance = |x: f32| front.length() - (end.x - x).abs();
         let mut swinging: Vec<(f32, f32, f32)> = track
             .people
             .iter()
@@ -1073,7 +1084,7 @@ impl<Message> Switchboard<'_, Message> {
                 Some(cut) if sway <= 0.0 => {
                     cut.ends.iter().for_each(|end| pen.line(end, WIDTH, color));
                 }
-                _ => pen.swing(whole.at(from), whole.at(to), sway, WIDTH, color),
+                _ => pen.swing_along(&whole.part(from, to), sway, WIDTH, color),
             }
             done = to;
         }

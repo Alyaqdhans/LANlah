@@ -1205,6 +1205,7 @@ phrases! {
     WireSky: "Sky", "سماء";
     WireOlive: "Olive", "زيتون";
     WireClay: "Clay", "فخار";
+    WirePurple: "Purple", "بنفسجي";
     Motion: "Movement", "الحركة";
     MotionHint: "When off, everything changes instantly", "عند الإيقاف يتغير كل شيء فورًا";
     Opening: "Opening animation", "حركة الافتتاح";
@@ -1812,7 +1813,7 @@ pub(crate) fn attribute(lang: Lang, name: &str, text: &str) -> String {
 }
 
 /// Whether a text starts with a letter that is written from right to left.
-fn reads_rtl(text: &str) -> Option<bool> {
+pub(super) fn reads_rtl(text: &str) -> Option<bool> {
     let letter = text.chars().find(|c| c.is_alphabetic())?;
     let hebrew_to_arabic = '\u{0590}'..='\u{08ff}';
     let presentation_forms = '\u{fb1d}'..='\u{fefc}';

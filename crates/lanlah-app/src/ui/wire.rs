@@ -140,6 +140,30 @@ impl Path {
         self
     }
 
+    /// The same path where something runs along it: `push` says how far it goes to one side at a
+    /// distance from its beginning, the right one if `rtl` holds. Distances still count along the
+    /// path as it was, so everybody on it stays where they are.
+    pub(crate) fn pushed(&self, rtl: bool, push: impl Fn(f32) -> f32) -> Self {
+        let mut path = self.fine(3.0);
+        let before = path.points.clone();
+        for (index, (point, distance)) in path.points.iter_mut().zip(&path.distances).enumerate() {
+            let way = push(*distance);
+            if way.abs() < 0.01 {
+                continue;
+            }
+            let from = before[index.saturating_sub(1)];
+            let to = before[(index + 1).min(before.len() - 1)];
+            let along = unit(to - from);
+            let aside = if rtl {
+                Vector::new(-along.y, along.x)
+            } else {
+                Vector::new(along.y, -along.x)
+            };
+            *point += aside * way;
+        }
+        path
+    }
+
     /// The same path with a point at least every so often, so that it can be
     /// pushed aside smoothly.
     pub(crate) fn fine(&self, spacing: f32) -> Self {
@@ -155,6 +179,25 @@ impl Path {
         }
         fine
     }
+}
+
+/// A shape around some corners, which go around it clockwise. All of them are round.
+pub(crate) fn rounded(corners: &[Point], radius: f32) -> Vec<Point> {
+    const STEPS: usize = 5;
+    let count = corners.len();
+    let mut points = Vec::with_capacity(count * (STEPS + 1));
+    for (index, corner) in corners.iter().enumerate() {
+        let into = *corner - corners[(index + count - 1) % count];
+        let away = corners[(index + 1) % count] - *corner;
+        // Up on a screen is smaller, so this is the outside of a shape that goes clockwise.
+        let from = (-into.x).atan2(into.y);
+        let turn = ((-away.x).atan2(away.y) - from).rem_euclid(TAU);
+        points.extend((0..=STEPS).map(|step| {
+            let (sin, cos) = (from + turn * step as f32 / STEPS as f32).sin_cos();
+            *corner + Vector::new(cos, sin) * radius
+        }));
+    }
+    points
 }
 
 fn length(vector: Vector) -> f32 {
@@ -315,11 +358,16 @@ impl Pen {
     /// A string that swings between two points, as the eye sees it: too fast to
     /// follow, so there are two of it, with a haze between them.
     pub(crate) fn swing(&mut self, from: Point, to: Point, sway: f32, width: f32, color: Color) {
-        let length = from.distance(to);
+        self.swing_along(&Path::through(&[from, to], 0.0), sway, width, color);
+    }
+
+    /// The same for a string that is not quite straight.
+    pub(crate) fn swing_along(&mut self, string: &Path, sway: f32, width: f32, color: Color) {
+        let length = string.length();
         if length < 1.0 {
             return;
         }
-        let along = unit(to - from);
+        let along = unit(string.at(length) - string.at(0.0));
         let across = Vector::new(-along.y, along.x);
         let lobes = (length / LOBE).round().max(1.0);
         let steps = (length / 2.5).ceil().max(2.0) as usize;
@@ -328,7 +376,7 @@ impl Pen {
             for step in 0..=steps {
                 let share = step as f32 / steps as f32;
                 let height = (share * lobes * PI).sin() * sway * side;
-                path.add(from + along * (share * length) + across * height);
+                path.add(string.at(share * length) + across * height);
             }
             path
         };
@@ -360,6 +408,47 @@ impl Pen {
         for step in 1..one.len().min(other.len()) as u32 {
             let near = first + 2 * (step - 1);
             self.quad(near, near + 1, near + 2, near + 3);
+        }
+    }
+
+    /// Fills a shape that bulges everywhere, such as a box with round corners. Its points go around
+    /// it in any direction.
+    pub(crate) fn fill(&mut self, points: &[Point], color: Color) {
+        let count = points.len();
+        if count < 3 {
+            return;
+        }
+        let sum = points
+            .iter()
+            .fold(Vector::ZERO, |sum, point| sum + (*point - Point::ORIGIN));
+        let middle = Point::ORIGIN + sum * (1.0 / count as f32);
+        let first = self.vertices.len() as u32;
+        self.vertex(middle, color);
+        for (index, point) in points.iter().enumerate() {
+            let (before, after) = (
+                points[(index + count - 1) % count],
+                points[(index + 1) % count],
+            );
+            let along = unit(after - before);
+            let aside = Vector::new(-along.y, along.x);
+            let out = *point - middle;
+            let aside = if aside.x * out.x + aside.y * out.y < 0.0 {
+                aside * -1.0
+            } else {
+                aside
+            };
+            // Something tiny has nothing but soft edges.
+            let rim = RIM.min(length(out) * 0.5);
+            self.vertex(*point + aside * -rim, color);
+            self.vertex(*point + aside * RIM, color.scale_alpha(0.0));
+        }
+        for index in 0..count as u32 {
+            let (near, next) = (
+                first + 1 + index * 2,
+                first + 1 + (index + 1) % count as u32 * 2,
+            );
+            self.indices.extend([first, near, next]);
+            self.quad(near, near + 1, next, next + 1);
         }
     }
 
@@ -402,6 +491,18 @@ impl Pen {
 
     fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) {
         self.indices.extend([a, b, c, b, d, c]);
+    }
+
+    /// Whether everything that has been drawn is complete and somewhere.
+    #[cfg(test)]
+    pub(super) fn is_sound(&self) -> bool {
+        let count = self.vertices.len() as u32;
+        self.indices.len().is_multiple_of(3)
+            && self.indices.iter().all(|index| *index < count)
+            && self
+                .vertices
+                .iter()
+                .all(|vertex| vertex.position.iter().all(|place| place.is_finite()))
     }
 
     /// Puts everything on screen, below the text that is drawn there.
@@ -493,6 +594,49 @@ mod tests {
     }
 
     #[test]
+    fn a_wave_goes_to_the_outside_and_moves_nobody() {
+        for (rtl, side) in [(false, 1.0), (true, -1.0)] {
+            // Up, and then along the top of a page.
+            let corners = [(0.0, 300.0), (0.0, 0.0), (400.0 * side, 0.0)];
+            let path = Path::through(&corners.map(|(x, y)| Point::new(x, y)), BEND);
+            let wave = path.pushed(rtl, |distance| {
+                7.0 * (-((distance - 500.0) / 20.0).powi(2)).exp()
+            });
+            let (still, high) = (path.at(500.0), wave.at(500.0));
+            assert!(
+                (high.x - still.x).abs() < 0.3 && (high.y + 7.0).abs() < 0.1,
+                "{high:?}"
+            );
+            assert!((wave.length() - path.length()).abs() < 0.5);
+            assert!(wave.at(620.0).distance(path.at(620.0)) < 0.1);
+            // Where it still leads up, the wave is on the side of the list.
+            let early = path.pushed(rtl, |distance| if distance < 200.0 { 7.0 } else { 0.0 });
+            assert!((early.at(100.0).x + 7.0 * side).abs() < 0.1);
+        }
+    }
+
+    #[test]
+    fn corners_of_a_shape_are_round_and_nothing_is_cut_off() {
+        let corners = [(10.0, 10.0), (50.0, 10.0), (50.0, 30.0), (10.0, 30.0)];
+        let shape = rounded(&corners.map(|(x, y)| Point::new(x, y)), 4.0);
+        let [left, right, top, bottom] = shape.iter().fold(
+            [f32::MAX, f32::MIN, f32::MAX, f32::MIN],
+            |[left, right, top, bottom], point| {
+                [
+                    left.min(point.x),
+                    right.max(point.x),
+                    top.min(point.y),
+                    bottom.max(point.y),
+                ]
+            },
+        );
+        let sides = [left - 6.0, right - 54.0, top - 6.0, bottom - 34.0];
+        assert!(sides.iter().all(|far| far.abs() < 0.01), "{sides:?}");
+        let corner = Point::new(6.0, 6.0);
+        assert!(shape.iter().all(|point| point.distance(corner) > 1.5));
+    }
+
+    #[test]
     fn everything_drawn_is_complete() {
         let mut pen = Pen::new();
         pen.line(&corner(), WIDTH, Color::WHITE);
@@ -506,13 +650,9 @@ mod tests {
         pen.stroke(&corner(), Color::WHITE, |distance| 3.0 + distance / 20.0);
         pen.stroke(&Path::default(), Color::WHITE, |_| 3.0);
         pen.nib(from, 8.0, Color::WHITE);
-        let count = pen.vertices.len() as u32;
-        assert!(pen.indices.len().is_multiple_of(3));
-        assert!(pen.indices.iter().all(|index| *index < count));
-        assert!(
-            pen.vertices
-                .iter()
-                .all(|v| v.position.iter().all(|c| c.is_finite()))
-        );
+        pen.fill(&corner().points, Color::WHITE);
+        pen.fill(&[from, to], Color::WHITE);
+        pen.fill(&[from, from, from], Color::WHITE);
+        assert!(pen.is_sound());
     }
 }

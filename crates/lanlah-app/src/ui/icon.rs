@@ -40,8 +40,8 @@ impl Colors {
     }
 
     /// The colour of an icon that means the same everywhere: green begins something or is done,
-    /// red ends or removes something, violet shares, blue is something to look at or listen to,
-    /// and yellow wants attention. Plain tools have none.
+    /// red ends or removes something, blue is something to look at or listen to, and yellow wants
+    /// attention. Plain tools have none.
     ///
     /// It says what something is or what has happened. Among things that can be done, a single
     /// colour would look like a mistake, so there it is [`ending`](Self::ending) that counts.
@@ -66,13 +66,6 @@ impl Colors {
             icons::CIRCLE_X,
             icons::CIRCLE_ALERT,
         ];
-        const SHARE: [Icon; 5] = [
-            icons::SCREEN_SHARE,
-            icons::MONITOR,
-            icons::MONITOR_UP,
-            icons::CAST,
-            icons::APP_WINDOW,
-        ];
         const MEDIA: [Icon; 6] = [
             icons::IMAGE,
             icons::FILE_IMAGE,
@@ -94,7 +87,6 @@ impl Colors {
         match icon {
             _ if among(&GOOD) => Some(self.good),
             _ if among(&BAD) => Some(self.bad),
-            _ if among(&SHARE) => Some(self.share),
             _ if among(&MEDIA) => Some(self.media),
             _ if among(&ALERT) => Some(self.alert),
             _ => None,

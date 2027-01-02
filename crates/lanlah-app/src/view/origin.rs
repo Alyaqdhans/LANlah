@@ -125,7 +125,7 @@ fn verdict<'a>(app: &App, origin: &Origin) -> Element<'a, Message> {
             (icon, Phrase::OriginForged, colors.bad)
         }
     };
-    let name = app.name(origin.author);
+    let name = app.name_in(app.open, origin.author);
     let text = i18n::tell(ui.lang, phrase, &name, "");
     let text = ui.paragraph(text, size::SMALL, color);
     ui.row([icon.into(), text.into()]).spacing(10.0).into()
@@ -138,7 +138,10 @@ fn facts(app: &App, origin: &Origin) -> Vec<(Phrase, String)> {
     if let Some(arrival) = origin.arrival {
         let time = arrival.time.since(origin.time);
         facts.push((Phrase::ArrivedAt, delay(ui, time)));
-        facts.push((Phrase::HandedOverBy, i18n::isolate(&app.name(arrival.via))));
+        facts.push((
+            Phrase::HandedOverBy,
+            i18n::isolate(&app.name_in(app.open, arrival.via)),
+        ));
     }
     facts.push((Phrase::OwnNumber, i18n::number(origin.seq)));
     facts.push((Phrase::EntriesSince, i18n::number(origin.after)));
@@ -170,8 +173,9 @@ fn tie<'a>(app: &'a App, tie: &Tie) -> Element<'a, Message> {
         ]);
         return row.height(34.0).padding([0.0, 20.0]).into();
     };
-    let name = app.name(known.author);
-    let letter = letter_of(app, known.author, 17.0).width(20.0).grounded();
+    let name = app.name_in(app.open, known.author);
+    let letter = letter_of(app, app.open, known.author, 17.0);
+    let letter = letter.width(20.0).grounded();
     let number = muted(i18n::isolate(&format!("#{}", known.seq)));
     let text = match &known.text {
         Some(text) => Line::new(markup::plain(text)).size(size::SMALL + 0.5),
@@ -233,7 +237,7 @@ pub(super) fn trace<'a>(app: &'a App, entry: &Entry) -> Option<Element<'a, Messa
             format!("+{}", i18n::duration(time.as_secs()))
         });
         if arrival.via != entry.author {
-            parts.push(app.name(arrival.via));
+            parts.push(app.name_in(entry.conversation, arrival.via));
         }
     }
     let line = Line::new(i18n::isolate(&parts.join(" · ")))
@@ -258,9 +262,9 @@ fn known_givers<'a>(app: &'a App, progress: &'a Progress) -> impl Iterator<Item 
 }
 
 /// Who hands over what is missing, in a few words.
-pub(super) fn names(app: &App, progress: &Progress) -> Vec<String> {
+pub(super) fn names(app: &App, place: Option<ConversationId>, progress: &Progress) -> Vec<String> {
     let givers = known_givers(app, progress).map(|giver| {
-        let name = app.name(giver.peer);
+        let name = app.name_in(place, giver.peer);
         if !app.settings.appearance.details || giver.speed == 0 {
             return name;
         }
@@ -296,10 +300,13 @@ pub(super) fn givers(app: &App, conversation: ConversationId) -> Element<'_, Mes
         let about = Line::new(i18n::in_order(ui.lang, &about))
             .size(size::SMALL)
             .color(ui.colors.muted);
-        let name = Line::new(app.name(giver.peer)).font(NAME).fill(ui.start());
+        let name = Line::new(app.name_in(conversation, giver.peer));
+        let name = name.font(NAME).fill(ui.start());
         let speed = Line::new(connections::speed(giver.speed)).fill(ui.end());
         ui.row([
-            standing(app, giver.peer, 27.0).width(32.0).into(),
+            standing(app, conversation, giver.peer, 27.0)
+                .width(32.0)
+                .into(),
             name.into(),
             about.into(),
             container(speed).width(96.0).into(),

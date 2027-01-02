@@ -27,6 +27,7 @@ use crate::ui::floating::{Floating, Place};
 use crate::ui::format::Format;
 use crate::ui::grid::Grid;
 use crate::ui::i18n::{self, Phrase};
+use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::markup;
@@ -327,9 +328,11 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
     if let Some(role) = group.and_then(|chat| app.special_role(chat, peer)) {
         status = i18n::in_order(ui.lang, &format!("{status} · {}", i18n::embed(&role)));
     }
+    // Within a group, they have the same number for everybody.
+    let place = group.map(|chat| chat.info.id);
     let texts = Column::new()
         .push(
-            Line::new(app.name(peer))
+            Line::new(app.name_in(place, peer))
                 .size(size::LOUD)
                 .font(LOUD)
                 .fill(ui.start()),
@@ -341,7 +344,7 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
                 .fill(ui.start()),
         );
     let head = ui
-        .row([standing(app, peer, 44.0).into(), texts.into()])
+        .row([standing(app, place, peer, 44.0).into(), texts.into()])
         .spacing(14.0)
         .padding([8.0, 18.0]);
     let mut items: Items<'_> = vec![head.into()];
@@ -654,7 +657,8 @@ fn availability(app: &App) -> Items<'_> {
         Availability::Hidden,
     ];
     let rows = offered.map(|availability| {
-        let letter = letter_of(app, app.me, 21.0)
+        let letter = Letter::person(ui, &app.settings.profile.name, 21.0)
+            .color(ui.colors.line)
             .width(24.0)
             .standing(ui, Some(availability));
         let label = ui.say(availability_phrase(Some(availability)));
@@ -864,9 +868,10 @@ fn excerpt<'a>(
     let ui = &app.ui;
     let colors = &ui.colors;
     let (id, author) = (post.entry.id, post.entry.author);
+    let place = post.entry.conversation;
     let time = i18n::short_time(ui.lang, ui.clock, &post.at, now);
     let mut first = vec![
-        Line::new(app.name(author)).font(NAME).into(),
+        Line::new(app.name_in(place, author)).font(NAME).into(),
         Line::new(time)
             .size(size::TINY)
             .color(colors.muted)
@@ -884,7 +889,7 @@ fn excerpt<'a>(
         .push(ui.row(first).spacing(10.0).height(28.0))
         .push(ui.paragraph(text, size::BODY, colors.ink))
         .width(Fill);
-    let letter = letter_of(app, author, 34.0).width(36.0);
+    let letter = letter_of(app, place, author, 34.0).width(36.0);
     let letter = container(letter).padding([7.0, 0.0]);
     let content = ui
         .row([letter.into(), texts.into()])

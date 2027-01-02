@@ -262,7 +262,7 @@ fn beginning<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         Some(_) => ui.say(Phrase::Forgotten).to_owned(),
     };
     let letter = match &chat.info.kind {
-        Kind::Direct(peer) => super::standing(app, *peer, 112.0),
+        Kind::Direct(peer) => super::standing(app, None, *peer, 112.0),
         Kind::Group { .. } => conversation_letter(app, &chat.info, 96.0),
     };
     let mut content = Column::new()
@@ -433,7 +433,7 @@ fn progress(app: &App, progress: &Progress) -> String {
     let ui = &app.ui;
     let (done, total) = (i18n::number(progress.done), i18n::number(progress.total));
     let count = i18n::tell(ui.lang, Phrase::CatchingUp, &done, &total);
-    let names = origin::names(app, progress);
+    let names = origin::names(app, app.open, progress);
     if names.is_empty() {
         return count;
     }
@@ -453,7 +453,7 @@ fn activity<'a>(app: &'a App, chat: &Chat, socket: &Socket) -> Element<'a, Messa
     // What has just happened stands here for a moment.
     let has_news = news_below(app).is_some();
     let writers = chat.writers();
-    let name = |position: usize| app.name(writers[position]);
+    let name = |position: usize| app.name_in(chat.info.id, writers[position]);
     let wait = wait(app, chat).filter(|_| chat.is_armed);
     let text = match writers.len() {
         _ if has_news => String::new(),
@@ -859,7 +859,8 @@ fn banner<'a>(app: &'a App, chat: &'a Chat) -> Option<Element<'a, Message>> {
     let (icon, title, id) = match chat.purpose {
         Purpose::Say => return None,
         Purpose::Answer(id) => {
-            let author = chat.post(id).map(|post| app.name(post.entry.author));
+            let author = chat.post(id).map(|post| post.entry.author);
+            let author = author.map(|author| app.name_in(chat.info.id, author));
             let author = i18n::embed(&author.unwrap_or_default());
             let icon = if ui.rtl() {
                 icons::UNDO_2

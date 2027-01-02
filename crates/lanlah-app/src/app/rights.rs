@@ -579,7 +579,7 @@ impl App {
             clock: self.ui.clock,
             now: self.ui.now(),
             me: self.me,
-            name: &|peer| self.name(peer),
+            name: &|peer| self.name_in(group, peer),
             charter: self.charter(group).map(|(charter, _)| charter),
         };
         use_it(&teller)
@@ -911,7 +911,7 @@ impl App {
                 continue;
             }
             let wish = self.ui.say(orders::wish(hand.wants));
-            let text = format!("{} {wish}", i18n::embed(&self.name(peer)));
+            let text = format!("{} {wish}", i18n::embed(&self.name_in(group, peer)));
             let text = i18n::in_order(self.ui.lang, &text);
             tasks.push(self.toast_about(Tone::Good, text, Some(Message::Open(group))));
         }

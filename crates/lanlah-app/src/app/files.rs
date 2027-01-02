@@ -324,6 +324,13 @@ pub(crate) fn give(of: AttachmentId, peer: PeerId, agrees: bool) -> Message {
 }
 
 impl App {
+    /// Somebody who has to do with a file, as they are called where it was sent.
+    pub(crate) fn name_at(&self, of: AttachmentId, peer: PeerId) -> String {
+        let mut chats = self.chats.values();
+        let chat = chats.find(|chat| chat.post(of.message).is_some());
+        self.name_in(chat.map(|chat| chat.info.id), peer)
+    }
+
     /// Something that was sent, if its message is on screen.
     pub(crate) fn attachment(&self, of: AttachmentId) -> Option<(&Attachment, PeerId)> {
         let mut chats = self.chats.values();
@@ -797,7 +804,12 @@ impl App {
                 (Tone::Bad, text, None)
             }
             Notice::FileWanted(peer, note) => {
-                let text = i18n::tell(lang, Phrase::FileWanted, &self.name(peer), &note.name);
+                let text = i18n::tell(
+                    lang,
+                    Phrase::FileWanted,
+                    &self.name_in(note.conversation, peer),
+                    &note.name,
+                );
                 (Tone::Good, text, Some(about(&note)))
             }
             Notice::FileAnswered(peer, note, agrees) => {
@@ -806,7 +818,8 @@ impl App {
                 } else {
                     (Tone::Bad, Phrase::FileRefused)
                 };
-                let text = i18n::tell(lang, phrase, &self.name(peer), &note.name);
+                let name = self.name_in(note.conversation, peer);
+                let text = i18n::tell(lang, phrase, &name, &note.name);
                 (tone, text, Some(about(&note)))
             }
             Notice::FileSaved(path) => {

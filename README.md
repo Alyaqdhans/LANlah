@@ -187,7 +187,7 @@ LANlah takes the short way, from your computer to theirs.
 ### Make it yours
 
 - English and Arabic, with a fully mirrored window and text that mixes both.
-- Light and dark, five backgrounds from verdigris to pure black, ten colours for the line, and any size from 75 to 175 %. Your letter has the colour of your line, for everyone. Title bars, menus and icons follow along.
+- Light and dark, five backgrounds from verdigris to pure black, eleven colours for the line, and any size from 75 to 175 %. Your letter has the colour of your line, for everyone. Title bars, menus and icons follow along.
 - Everything can be done with the keyboard.
 - **Choose the graphics card from a list, as in a game.** On a laptop, the integrated one saves battery.
 

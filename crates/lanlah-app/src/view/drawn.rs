@@ -151,13 +151,15 @@ impl<'a> Drawn<'a> {
     /// What to call somebody, by what a plugin knows about them.
     fn name(self, id: &str) -> String {
         let peer = id.parse::<PeerId>();
-        peer.map_or_else(|_| "?".to_owned(), |peer| self.app.name(peer))
+        // A card belongs to a conversation, and that is the one on the page.
+        let name = |peer| self.app.name_in(self.app.open, peer);
+        peer.map_or_else(|_| "?".to_owned(), name)
     }
 
     /// The letter that goes with it.
     fn letter(self, id: &str, size: f32) -> Letter {
         let letter = match id.parse::<PeerId>() {
-            Ok(peer) => super::letter_of(self.app, peer, size),
+            Ok(peer) => super::letter_of(self.app, self.app.open, peer, size),
             Err(_) => Letter::person(&self.app.ui, "?", size),
         };
         letter.grounded()

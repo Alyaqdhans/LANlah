@@ -812,6 +812,7 @@ mod tests {
             id: ConversationId::direct(ME, FRIEND),
             kind: Kind::Direct(FRIEND),
             members: vec![ME, FRIEND],
+            everybody: vec![ME, FRIEND],
             joined: true,
             preview: None,
             unread,

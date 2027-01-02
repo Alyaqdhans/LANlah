@@ -9,6 +9,11 @@ What's new in every version of LANlah. You can also read this in the app, under 
 - Whoever shares their screen gets a little old telly next to their letter. It shows a play sign until you watch, and then how many people are watching
 - Letters keep their colour while somebody shares, and purple is now a colour that you can choose for your line
 
+### Chats and people
+
+- People whose names begin with the same letter get a small second one: S with a small l is Salim, and S with a small r is Sara
+- People with the very same name get a number. It's the same for everyone in the group, so you can call for Ahmed 2
+
 ### Fixed
 
 - The note after an update no longer lies on top of names on the start screen

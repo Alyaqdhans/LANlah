@@ -47,7 +47,9 @@ One line runs from the person you're talking to down to the place where you writ
 | The colour of a letter | The one this person has chosen for their line. Someone with a version older than 1.1 has a letter in the colour of the text |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
-| A letter in a call is purple | This person is sharing their screen |
+| An old telly next to someone's letter | They're sharing their screen. A play sign means that you can watch, and a number says how many people are watching |
+| A small second letter, such as S with a small r | Someone else in this group has the same letter. The small one is the next letter that only their name has: S with a small r is Sara, and S with a small l is Salim |
+| A number next to a letter and behind a name | Several people have the same name. The number is the same for everyone in the group, so you can call for Ahmed 2 |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -143,9 +145,9 @@ You can also change all of this while you're sharing, without opening the settin
 
 Everyone gets the size you've chosen here, as long as their connection can handle it. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
 
-While you share, your letter is purple, and a small circle next to it counts who's watching. Press the circle to see who that is, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. For everything about the picture, right-click your letter and choose **Screen sharing details**. Nothing leaves your computer until the first person starts watching.
+While you share, a little old telly stands next to your letter, and the number on its screen says how many people are watching. Press the telly to see who they are, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. For everything about the picture, right-click your letter and choose **Screen sharing details**. Nothing leaves your computer until the first person starts watching.
 
-**To watch,** press the letter of the person who's sharing. It's purple. The picture is lowered from the line, and the small circle next to the letter tells you who else is watching.
+**To watch,** press the telly next to the person who's sharing, or their letter. The picture is lowered from the line, and the play sign on the telly turns into the number of people watching. Press it again to see who they are.
 
 - Drag the bar at its lower edge to make it larger or smaller. That changes nothing for the person sharing or for the others. Push it all the way up to stop watching.
 - Move the pointer over the picture for everything else: sound, connection details, a separate window and full screen. A double click also goes full screen, and Escape leaves it.

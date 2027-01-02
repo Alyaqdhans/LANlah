@@ -154,7 +154,7 @@ pub(super) fn chain(app: &App, id: ConversationId) -> Element<'_, Message> {
         .row([length.into(), what.into(), gap()])
         .spacing(10.0)
         .align_y(Bottom);
-    let (text, is_bad) = verdict(app, chain);
+    let (text, is_bad) = verdict(app, id, chain);
     let color = if is_bad {
         ui.colors.bad
     } else {
@@ -164,7 +164,7 @@ pub(super) fn chain(app: &App, id: ConversationId) -> Element<'_, Message> {
         .push(length)
         .push(ui.paragraph(text, size::SMALL, color))
         .push(Space::new().height(14.0))
-        .push(weave(app, chain))
+        .push(weave(app, id, chain))
         .push(Space::new().height(10.0));
     let facts = facts(ui, insight).into_iter();
     let facts = facts.map(|(name, value)| fact(ui, name, value));
@@ -185,7 +185,7 @@ pub(super) fn chain(app: &App, id: ConversationId) -> Element<'_, Message> {
 }
 
 /// Whether the chain holds, and whether that is bad news.
-fn verdict(app: &App, chain: &Chain) -> (String, bool) {
+fn verdict(app: &App, place: ConversationId, chain: &Chain) -> (String, bool) {
     let ui = &app.ui;
     if let Some(flaw) = chain.flaws.first() {
         let phrase = match flaw.doubt {
@@ -193,7 +193,8 @@ fn verdict(app: &App, chain: &Chain) -> (String, bool) {
             Doubt::Backdated => Phrase::ChainBackdated,
         };
         let number = i18n::number(flaw.seq);
-        let text = i18n::tell(ui.lang, phrase, &app.name(flaw.author), &number);
+        let author = app.name_in(place, flaw.author);
+        let text = i18n::tell(ui.lang, phrase, &author, &number);
         return (text, true);
     }
     let phrase = if chain.expected > 0 {
@@ -237,17 +238,17 @@ fn knots(chain: &Chain, first: usize, people: &[PeerId]) -> Vec<braid::Knot> {
 }
 
 /// Shows how the latest entries are woven together.
-fn weave<'a>(app: &'a App, chain: &Chain) -> Element<'a, Message> {
+fn weave<'a>(app: &'a App, place: ConversationId, chain: &Chain) -> Element<'a, Message> {
     let ui = &app.ui;
     let (mut people, first) = latest(chain);
     // Nobody changes their place when somebody writes.
-    people.sort_by_cached_key(|peer| (app.name(*peer).to_lowercase(), *peer));
+    people.sort_by_cached_key(|peer| (app.name_in(place, *peer).to_lowercase(), *peer));
     let knots = knots(chain, first, &people);
     let rows = people.len();
     let letters = people.into_iter().map(|peer| {
-        let letter = letter_of(app, peer, 17.0).width(20.0).grounded();
+        let letter = letter_of(app, place, peer, 17.0).width(20.0).grounded();
         let letter = container(letter).center_y(braid::ROW);
-        tip(ui, letter, app.name(peer), Side::Top)
+        tip(ui, letter, app.name_in(place, peer), Side::Top)
     });
     let braid = Braid::new(ui, knots, rows, ui.colors.raised);
     ui.row([Column::with_children(letters).into(), braid.into()])
@@ -714,7 +715,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
         .push(about.fill(ui.start()));
     // It always stands on that line, whether or not anybody is there.
     let letter = match &chat.info.kind {
-        Kind::Direct(peer) => letter_of(app, *peer, 30.0),
+        Kind::Direct(peer) => letter_of(app, None, *peer, 30.0),
         Kind::Group { emblem, .. } => Letter::group(ui, emblem, 30.0),
     };
     let letter = container(letter.width(LETTER).grounded())

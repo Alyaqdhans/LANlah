@@ -3,7 +3,7 @@
 use iced::widget::{Column, Space, container};
 use iced::{Bottom, Fill, Shrink, Top};
 use jiff::ZonedDateTime;
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::op::Body;
 use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Content, Dealt, Quote, Reaction};
@@ -96,7 +96,7 @@ fn body<'a>(
         }
         Content::Message { reply, edited, .. } => {
             if let Some(reply) = reply {
-                body = body.push(quote(app, reply));
+                body = body.push(quote(app, entry.conversation, reply));
             }
             if let Some(card) = post.card() {
                 body = body.push(self::card(app, post, card));
@@ -167,7 +167,7 @@ fn said<'a>(
         let name = if is_mine {
             ui.say(Phrase::You).to_owned()
         } else {
-            app.name(author)
+            app.name_in(post.entry.conversation, author)
         };
         let mut parts = vec![Line::new(name).font(LOUD).into()];
         // Among friends, nobody has to be reminded of who started the group.
@@ -185,7 +185,7 @@ fn said<'a>(
 
     let (letter, column) = column(ui);
     let front: Element<'a, Message> = if place.is_head {
-        let (letter, look) = live_letter(app, author, letter);
+        let (letter, look) = live_letter(app, post.entry.conversation, author, letter);
         let tile = Tile::new(letter.width(column), look)
             .on_press_at(move |area| Message::OpenMenu(Menu::Person(author), Spot::Beside(area)));
         // It begins where the name does.
@@ -196,7 +196,7 @@ fn said<'a>(
     let mut parts = vec![front, content.into()];
     if !readers.is_empty() {
         parts.push(
-            container(seen_by(app, readers))
+            container(seen_by(app, post.entry.conversation, readers))
                 .align_y(Bottom)
                 .height(Fill)
                 .into(),
@@ -289,7 +289,7 @@ fn aside<'a>(app: &App, phrase: Phrase, at: Option<&ZonedDateTime>) -> Element<'
 }
 
 /// The message this one answers.
-fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
+fn quote<'a>(app: &'a App, place: ConversationId, quote: &Quote) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let icon = if ui.rtl() {
@@ -314,7 +314,7 @@ fn quote<'a>(app: &'a App, quote: &Quote) -> Element<'a, Message> {
     let content = ui
         .row([
             icon.view(15.0, colors.muted).into(),
-            Line::new(app.name(original.author))
+            Line::new(app.name_in(place, original.author))
                 .size(small)
                 .font(MEDIUM)
                 .color(colors.muted)
@@ -384,18 +384,19 @@ fn chip<'a>(app: &'a App, post: &Post, reaction: &'a Reaction) -> Element<'a, Me
     };
     let line = container(Space::new().width(Fill).height(THIN)).style(filled(line));
     let chip = Column::new().push(tile).push(line).width(Shrink);
-    tip(ui, chip, names(app, &reaction.peers), Side::Top)
+    let names = names(app, post.entry.conversation, &reaction.peers);
+    tip(ui, chip, names, Side::Top)
 }
 
 /// The names of some people, the user first.
-fn names(app: &App, peers: &[PeerId]) -> String {
+fn names(app: &App, place: ConversationId, peers: &[PeerId]) -> String {
     let own = peers
         .contains(&app.me)
         .then(|| app.ui.say(Phrase::You).to_owned());
     let others = peers
         .iter()
         .filter(|peer| **peer != app.me)
-        .map(|peer| app.name(*peer));
+        .map(|peer| app.name_in(place, *peer));
     i18n::list(
         app.ui.lang,
         &own.into_iter().chain(others).collect::<Vec<_>>(),
@@ -403,17 +404,17 @@ fn names(app: &App, peers: &[PeerId]) -> String {
 }
 
 /// Small letters of everybody who has read this far.
-fn seen_by<'a>(app: &'a App, readers: &[PeerId]) -> Element<'a, Message> {
+fn seen_by<'a>(app: &'a App, place: ConversationId, readers: &[PeerId]) -> Element<'a, Message> {
     let ui = &app.ui;
     let letters = readers
         .iter()
         .take(READERS)
-        .map(|peer| letter_of(app, *peer, 14.0).grounded().into());
+        .map(|peer| letter_of(app, place, *peer, 14.0).grounded().into());
     let text = i18n::tell(ui.lang, Phrase::SeenBy, "", "")
         .trim()
         .to_owned();
     // The phrase protects a single name; here it is a list of protected names.
-    let names = names(app, readers);
+    let names = names(app, place, readers);
     let label = format!(
         "{} {names}",
         text.replace(['\u{2068}', '\u{2069}'], "").trim()

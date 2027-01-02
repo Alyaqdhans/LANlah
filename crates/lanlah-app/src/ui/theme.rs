@@ -96,8 +96,6 @@ pub(crate) struct Colors {
     pub(crate) good: Color,
     /// Something failed, or destroys something.
     pub(crate) bad: Color,
-    /// Screens that are shared, and whoever shares one.
-    pub(crate) share: Color,
     /// Pictures, films and sounds.
     pub(crate) media: Color,
     /// Something wants attention, or is worth keeping.
@@ -179,7 +177,6 @@ impl Colors {
             good: legible(palette.good.map_or(mixed.good, color), &sheets, 4.6),
             bad: legible(palette.bad.map_or(mixed.bad, color), &sheets, 4.6),
             faint: legible(mixed.faint, &sheets, EDGE),
-            share: legible(mixed.share, &sheets, 4.6),
             media: legible(mixed.media, &sheets, 4.6),
             alert: legible(mixed.alert, &sheets, 4.6),
             there: legible(mixed.there, &sheets, 4.6),
@@ -226,7 +223,6 @@ impl Colors {
             } else {
                 color!(0xab1235)
             },
-            share: share_color(dark, line),
             media: if dark {
                 color!(0x7db6f0)
             } else {
@@ -292,7 +288,6 @@ impl Colors {
             selection: mix(self.selection, other.selection),
             good: mix(self.good, other.good),
             bad: mix(self.bad, other.bad),
-            share: mix(self.share, other.share),
             media: mix(self.media, other.media),
             alert: mix(self.alert, other.alert),
             there: mix(self.there, other.there),
@@ -364,25 +359,6 @@ impl Colors {
 
 /// The least contrast of an edge that shows where something can be pressed, as in WCAG 1.4.11.
 const EDGE: f32 = 3.05;
-
-/// The colour of whatever is shared. It lies between cobalt and rose, as far from both as it can
-/// be, so that it is never mistaken for a line or for the letter of anybody. Only colours that
-/// somebody has made can come too close to it.
-fn share_color(dark: bool, line: Color) -> Color {
-    let [purple, blue] = if dark {
-        [color!(0xdd98fa), color!(0x7db6f0)]
-    } else {
-        [color!(0x932aa6), color!(0x1d5a9c)]
-    };
-    if distance(purple, line) > SHARED {
-        purple
-    } else {
-        blue
-    }
-}
-
-/// The least distance between what is shared and a line.
-const SHARED: f32 = 0.36;
 
 /// Whether nobody takes one colour for the other, so they can mean something else.
 pub(crate) fn is_apart(a: Color, b: Color) -> bool {
@@ -497,6 +473,7 @@ fn wire_color(wire: Wire, dark: bool) -> Color {
         Wire::Sky => (color!(0x085f91), color!(0x6ec5f7)),
         Wire::Olive => (color!(0x4c5f00), color!(0xb4c64f)),
         Wire::Clay => (color!(0x63342c), color!(0xe8bdb0)),
+        Wire::Purple => (color!(0x932aa6), color!(0xdd98fa)),
     };
     if dark { by_night } else { by_day }
 }
@@ -576,7 +553,6 @@ mod tests {
             check("line", c.line, behind, 4.5);
             check("good", c.good, behind, 4.5);
             check("bad", c.bad, behind, 4.5);
-            check("share", c.share, behind, 4.5);
             check("media", c.media, behind, 4.5);
             check("alert", c.alert, behind, 4.5);
             check("an edge", c.faint, behind, 3.0);
@@ -716,22 +692,6 @@ mod tests {
                 assert!(distance > 0.2 || wire == Wire::Rose, "{wire:?}: {distance}");
             }
         }
-    }
-
-    #[test]
-    fn whoever_shares_does_not_look_like_anybody_else() {
-        for dark in [false, true] {
-            let usual = Colors::new(dark, Sheet::default(), Wire::default());
-            for wire in Wire::ALL {
-                let own = Colors::new(dark, Sheet::default(), wire);
-                assert_eq!(own.share, usual.share, "it means the same for everybody");
-                let distance = distance(usual.share, usual.letter(wire));
-                assert!(distance > SHARED, "{wire:?}, dark: {dark}: {distance}");
-            }
-        }
-        // Whoever has made colours with a line like that still sees who shares something.
-        let purple = color!(0xd79af5);
-        assert!(distance(share_color(true, purple), purple) > SHARED);
     }
 
     #[test]

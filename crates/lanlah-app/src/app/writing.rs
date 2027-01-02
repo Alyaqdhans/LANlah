@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use iced::Task;
 use lanlah_engine::wire::id::ConversationId;
-use lanlah_engine::{Event, Notice, Person, clean_name};
+use lanlah_engine::{Event, Notice, clean_name};
 
 use super::{App, Message, Tone};
 use crate::transcript::Transcript;
@@ -28,11 +28,10 @@ impl App {
             return look.map(move |place| Message::WriteDown(conversation, Some(place)));
         };
         let look = &self.settings.appearance;
-        let names: HashMap<_, _> = self
-            .people
-            .values()
-            .map(|person| (person.id, Person::name(person)))
-            .chain([(self.me, self.name(self.me))])
+        // Whoever reads it later still has to know who of two with the same name has said what.
+        let everybody = self.people.keys().copied().chain([self.me]);
+        let names: HashMap<_, _> = everybody
+            .map(|peer| (peer, self.name_in(conversation, peer)))
             .collect();
         let transcript = Transcript {
             paths: self.paths.clone(),

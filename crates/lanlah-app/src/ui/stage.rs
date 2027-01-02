@@ -10,8 +10,10 @@ use iced::{Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::bowstring::Tune;
 use super::loudness::Loudness;
+use super::ripple::Ripple;
 use super::steps::{self, Floor, Steps};
 use super::switchboard::{Footing, Socket, Track};
+use super::telly::Stir;
 use super::wire::WIDTH;
 use super::{Element, Ui};
 use crate::render::Renderer;
@@ -38,6 +40,30 @@ pub(crate) struct Speaker<'a, Message> {
     pub(crate) loudness: Loudness,
     /// What the line plays below them while nobody has answered.
     pub(crate) tune: Option<Tune>,
+    /// What a telly next to them does to the line.
+    pub(crate) stir: Stir,
+}
+
+/// What the line has to know about somebody who stands on it.
+struct Stand {
+    key: u64,
+    width: f32,
+    loudness: Loudness,
+    tune: Option<Tune>,
+    stir: Stir,
+}
+
+impl Stand {
+    /// The side of the letter where reading begins, if they are there.
+    fn edge(place: Rectangle, rtl: bool) -> f32 {
+        if rtl { place.x + place.width } else { place.x }
+    }
+
+    /// The middle of the letter.
+    fn middle(&self, place: Rectangle, rtl: bool) -> f32 {
+        let half = self.width / 2.0;
+        Self::edge(place, rtl) + if rtl { -half } else { half }
+    }
 }
 
 /// How much room everybody has, and whether there is any left next to them for something of
@@ -54,7 +80,7 @@ fn share(count: usize, end: f32, width: f32) -> (f32, bool) {
 pub(crate) struct Stage<'a, Message> {
     /// Everybody, and last what stands at the end.
     items: Vec<Element<'a, Message>>,
-    footings: Vec<(u64, f32, Loudness, Option<Tune>)>,
+    stands: Vec<Stand>,
     /// Where the line passes.
     floor: Floor,
     rtl: bool,
@@ -71,15 +97,21 @@ impl<'a, Message> Stage<'a, Message> {
         socket: Socket,
     ) -> Self {
         let mut items = Vec::with_capacity(people.len() + 1);
-        let mut footings = Vec::with_capacity(people.len());
+        let mut stands = Vec::with_capacity(people.len());
         for speaker in people {
-            footings.push((speaker.key, speaker.width, speaker.loudness, speaker.tune));
+            stands.push(Stand {
+                key: speaker.key,
+                width: speaker.width,
+                loudness: speaker.loudness,
+                tune: speaker.tune,
+                stir: speaker.stir,
+            });
             items.push(speaker.content);
         }
         items.push(end);
         Self {
             items,
-            footings,
+            stands,
             floor: Floor::new(ui, stand),
             rtl: ui.rtl(),
             socket,
@@ -107,7 +139,39 @@ struct State {
 
 impl<Message> Stage<'_, Message> {
     fn keys(&self) -> Vec<u64> {
-        self.footings.iter().map(|(key, ..)| *key).collect()
+        self.stands.iter().map(|stand| stand.key).collect()
+    }
+
+    /// Everybody, and where they are right now.
+    fn places(&self, steps: &Steps, layout: Layout<'_>) -> Vec<(&Stand, Rectangle)> {
+        let stands = self.stands.iter().zip(layout.children());
+        stands
+            .map(|(stand, layout)| {
+                let shift = Vector::new(steps.shift(stand.key), 0.0);
+                (stand, layout.bounds() + shift)
+            })
+            .collect()
+    }
+
+    /// Finds out what runs along the line, and lifts whoever it passes.
+    fn ripple(&self, places: &[(&Stand, Rectangle)]) -> Vec<Ripple> {
+        let rtl = self.rtl;
+        let all = places.iter().flat_map(|(stand, place)| {
+            let edge = Stand::edge(*place, rtl);
+            stand.stir.ripples(edge, rtl)
+        });
+        let all: Vec<_> = all.collect();
+        let rise = |x: f32| -> f32 {
+            let way = |to: f32| if rtl { to - x } else { x - to };
+            all.iter().map(|ripple| ripple.rise(way(ripple.to))).sum()
+        };
+        for (stand, place) in places {
+            let telly = stand.stir.stands(Stand::edge(*place, rtl), rtl);
+            stand
+                .stir
+                .lift(rise(stand.middle(*place, rtl)), rise(telly));
+        }
+        all
     }
 }
 
@@ -248,30 +312,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Stage<'_, Message> {
         {
             shell.request_redraw();
         }
-        let steps = &state.steps;
-        let people = self
-            .footings
-            .iter()
-            .zip(layout.children())
-            .map(|((key, width, loudness, tune), layout)| {
-                let place = layout.bounds() + Vector::new(steps.shift(*key), 0.0);
-                let start = if self.rtl {
-                    place.x + place.width - width
-                } else {
-                    place.x
-                };
-                Footing {
-                    key: *key,
-                    from: start - ROOM,
-                    to: start + width + ROOM,
-                    loudness: loudness.get(),
-                    tune: *tune,
-                }
-            })
-            .collect();
+        let places = self.places(&state.steps, layout);
+        let ripples = self.ripple(&places);
+        let people = places.iter().map(|(stand, place)| {
+            let (middle, half) = (stand.middle(*place, self.rtl), stand.width / 2.0);
+            Footing {
+                key: stand.key,
+                from: middle - half - ROOM,
+                to: middle + half + ROOM,
+                loudness: stand.loudness.get(),
+                tune: stand.tune,
+            }
+        });
         self.socket.lay(Track {
             y: layout.bounds().y + self.floor.stand + WIDTH / 2.0,
-            people,
+            people: people.collect(),
+            ripples,
         });
     }
 

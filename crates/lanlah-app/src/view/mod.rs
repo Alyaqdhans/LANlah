@@ -45,7 +45,7 @@ pub(crate) use post::describe;
 use iced::widget::{Column, Space, Stack, container, keyed, mouse_area, opaque};
 use iced::{Color, Fill, window};
 use lanlah_engine::wire::control::Availability;
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
 use crate::app::chat::{Chat, Post, gist};
@@ -595,27 +595,55 @@ fn color_of(app: &App, peer: PeerId) -> Color {
     wire.map_or(colors.ink, |wire| colors.letter(wire))
 }
 
-/// Somebody's letter in the colour of their line, so that one finds them before reading anything.
-fn letter_of(app: &App, peer: PeerId, size: f32) -> Letter {
-    Letter::person(&app.ui, &app.name(peer), size).color(color_of(app, peer))
+/// Somebody's letter. If somebody else in the conversation has the same one, there is a mark next to
+/// it. Without a conversation, that is only so for people who are called the same.
+fn plain_letter(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> Letter {
+    let mark = app.mark(place, peer).map(|mark| mark.sign());
+    Letter::person(&app.ui, &app.name(peer), size).mark(mark)
+}
+
+/// The same in the colour of their line, so that one finds them before reading anything.
+fn letter_of(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> Letter {
+    plain_letter(app, place, peer, size).color(color_of(app, peer))
 }
 
 /// The same for a letter that can be pressed, and what it looks like then.
-fn live_letter(app: &App, peer: PeerId, size: f32) -> (Letter, Look) {
+fn live_letter(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> (Letter, Look) {
     let color = color_of(app, peer);
-    let letter = Letter::person(&app.ui, &app.name(peer), size).around(color);
+    let letter = plain_letter(app, place, peer, size).around(color);
     (letter, Look::letter(&app.ui.colors, color))
 }
 
 /// Somebody's letter. On the line if they are around.
-fn standing(app: &App, peer: PeerId, size: f32) -> Letter {
-    letter_of(app, peer, size).standing(&app.ui, app.availability_of(peer))
+fn standing(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> Letter {
+    let letter = letter_of(app, place, peer, size);
+    letter.standing(&app.ui, app.availability_of(peer))
 }
 
 /// The letter of a conversation, or its emblem.
 fn conversation_letter(app: &App, conversation: &Conversation, size: f32) -> Letter {
     match &conversation.kind {
-        Kind::Direct(peer) => standing(app, *peer, size),
+        Kind::Direct(peer) => standing(app, None, *peer, size),
         Kind::Group { emblem, .. } => Letter::group(&app.ui, emblem, size).level(),
     }
 }

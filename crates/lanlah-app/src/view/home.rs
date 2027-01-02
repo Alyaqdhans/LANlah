@@ -187,9 +187,10 @@ fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Me
 fn member<'a>(app: &'a App, person: &Person, letter: f32, cell: f32) -> Element<'a, Message> {
     let ui = &app.ui;
     // The letter answers the pointer for both.
-    let name = Line::new(person.name()).font(NAME).color(ui.colors.ink);
+    let name = Line::new(app.name(person.id)).font(NAME);
+    let name = name.color(ui.colors.ink);
     let availability = person.availability();
-    let (picture, look) = live_letter(app, person.id, letter);
+    let (picture, look) = live_letter(app, None, person.id, letter);
     let mut content = Column::new()
         .push(picture.grounded().hug())
         .push(Space::new().height(WIDTH + 13.0))
@@ -219,9 +220,9 @@ fn note(ui: &Ui, text: &str) -> Line {
 fn missing<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
     let ui = &app.ui;
     let texts = Column::new()
-        .push(Line::new(person.name()).font(NAME).fill(ui.start()))
+        .push(Line::new(app.name(person.id)).font(NAME).fill(ui.start()))
         .push(note(ui, &availability_text(ui, Some(person))));
-    let letter = standing(app, person.id, 34.0).width(40.0);
+    let letter = standing(app, None, person.id, 34.0).width(40.0);
     let id = person.id;
     Tile::new(
         ui.row([letter.into(), texts.into()]).spacing(16.0),

@@ -333,6 +333,24 @@ impl Group {
         presences.map(|(peer, presence)| (*peer, *presence))
     }
 
+    /// Everybody who has ever been a member, in the order in which they came for the first time. It
+    /// is the same for everybody, and whoever goes keeps their place.
+    pub(crate) fn everybody(&self) -> Vec<PeerId> {
+        let mut known = BTreeSet::new();
+        let mut everybody = Vec::with_capacity(self.state.presences.len());
+        let done = |act: &&Act| matches!(self.fate(act.id), Some(Fate::Done | Fate::Idle));
+        for act in self.acts.iter().filter(done) {
+            let (first, others) = match &act.body {
+                Body::GroupCreated { members, .. } => (Some(&act.author), members),
+                Body::MembersAdded { peers } => (None, peers),
+                _ => continue,
+            };
+            let new = first.into_iter().chain(others);
+            everybody.extend(new.filter(|peer| known.insert(**peer)));
+        }
+        everybody
+    }
+
     /// What has become of an operation about the group.
     pub(crate) fn fate(&self, id: OpId) -> Option<Fate> {
         self.state.fates.get(&id).copied()

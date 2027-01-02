@@ -462,7 +462,7 @@ fn candidate<'a>(app: &'a App, person: &Person, is_chosen: bool) -> Element<'a, 
         icons::PLUS.view(19.0, colors.faint)
     };
     let row = ui.row([
-        standing(app, person.id, 34.0).width(48.0).into(),
+        standing(app, None, person.id, 34.0).width(48.0).into(),
         texts.into(),
         container(mark).center_x(24.0).into(),
     ]);
