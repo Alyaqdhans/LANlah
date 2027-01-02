@@ -255,6 +255,8 @@ pub(crate) enum Action {
     Ask(Question),
     /// Pick or unpick somebody.
     Toggle(PeerId),
+    /// Pick all of them, or none of them if they are picked already.
+    ToggleAll(Vec<PeerId>),
     Emblem(String),
     /// Pick what kind of group it becomes.
     Kind(GroupKind),

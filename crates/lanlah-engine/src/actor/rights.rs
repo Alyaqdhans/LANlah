@@ -183,7 +183,10 @@ impl Actor {
         let permits: HashMap<PeerId, Permit> = permits
             .filter(|(_, permit)| *permit != Permit::EVERYTHING)
             .collect();
-        self.voices.permit(permits, guarded);
+        let outcomes = self.voices.permit(permits, guarded);
+        if !outcomes.is_empty() {
+            self.follow(outcomes)?;
+        }
 
         // Whoever has just come sees what they may do. After that, it is news.
         let rights = charter.rights_of(self.me, moment).within(Rights::LIVE);
@@ -363,6 +366,16 @@ impl Actor {
             }
         }
         self.show_hands()
+    }
+
+    /// Everybody who raises a hand to say something in the voice that the user takes part in.
+    pub(super) fn speakers_to_be(&self) -> impl Iterator<Item = PeerId> {
+        let place = self.standing.own.map(|(place, _)| place);
+        let hands = self.standing.shown.iter();
+        let hands = hands.filter(move |(_, hand)| {
+            Some(hand.conversation) == place && hand.wants.has(Right::Speak)
+        });
+        hands.map(|(peer, _)| *peer)
     }
 
     /// Tells the interface who raises a hand, whoever has done so first at the beginning.

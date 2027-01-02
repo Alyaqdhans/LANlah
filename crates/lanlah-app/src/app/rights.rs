@@ -922,6 +922,14 @@ impl App {
     pub(super) fn hear_rights(&mut self, gained: Rights, lost: Rights) -> Task<Message> {
         let lang = self.ui.lang;
         let mut said = Vec::new();
+        // A block on the line says so, as long as somebody can see it there.
+        let has_word = self.voice.voices.has_word && gained.has(Right::Speak);
+        let is_seen = self.open == self.voice.place() && self.form.is_none();
+        let gained = if has_word && is_seen {
+            gained.without(Right::Speak.into())
+        } else {
+            gained
+        };
         for (rights, tone) in [(gained, Tone::Good), (lost, Tone::Bad)] {
             // The most important thing is said by itself.
             let (known, others) = if tone == Tone::Good {
@@ -949,7 +957,16 @@ impl App {
                 said.push((tone, text));
             }
         }
-        let toasts = said.into_iter().map(|(tone, text)| self.toast(tone, text));
+        let talk = Message::Voice(super::voice::Action::Mute);
+        let toasts = said.into_iter().map(|(tone, text)| {
+            // From anywhere else, a press on the note does the same as the block.
+            let is_word = has_word && text == Phrase::MaySpeakNow.get(lang);
+            if is_word {
+                let text = Phrase::SpeakNow.get(lang);
+                return self.toast_about(tone, text, Some(talk.clone()));
+            }
+            self.toast(tone, text)
+        });
         Task::batch(toasts.collect::<Vec<_>>())
     }
 

@@ -20,7 +20,8 @@
 //! Ticks alone are too short to be words. So nobody seems to talk, and then LANlah holds everything
 //! back until a show does not stutter any more. With `LANLAH_HUM`, there is a hum below the ticks,
 //! which counts as talking. With `LANLAH_CLASS`, all of them are in a class, in which only the one
-//! with the number 0 may speak and show something.
+//! with the number 0 may speak and show something. It says how many others get the word after a
+//! while. They switch their microphone on then, and hum.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
@@ -34,7 +35,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use lanlah_engine::settings::{Activation, Noise};
 use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
-use lanlah_engine::wire::order::GroupKind;
+use lanlah_engine::wire::order::{GroupKind, Order, Right, Until};
 use lanlah_engine::{Command, Connection, Draft, Engine, Event, FileState, Format};
 use lanlah_engine::{Hardware, Kind, Label, Makings, Passing, Paths, Planes};
 use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
@@ -69,6 +70,8 @@ const DISCOVERY: u16 = 47_201;
 const GOODBYE: f64 = 2.0;
 /// How long before the measurement files are sent. By then, all of them are on their way.
 const EARLY: f64 = 6.0;
+/// How long before it somebody in a class gets the word.
+const WORD: f64 = 12.0;
 
 /// Seconds since 1970.
 fn seconds() -> f64 {
@@ -82,9 +85,15 @@ fn given(name: &str, usual: u16) -> u16 {
     number.unwrap_or(usual)
 }
 
-/// Whether only one of them speaks.
-fn is_class() -> bool {
-    std::env::var_os("LANLAH_CLASS").is_some()
+/// How many others get the word in a class. Nothing if everybody may speak.
+fn students() -> Option<usize> {
+    let students = std::env::var("LANLAH_CLASS").ok()?;
+    students.parse().ok()
+}
+
+/// Whether somebody speaks while everything is measured.
+fn speaks(number: usize) -> bool {
+    students().is_none_or(|students| number <= students)
 }
 
 /// The sound of somebody's ticks.
@@ -148,7 +157,7 @@ impl Listener {
     fn new(meeting: &Meeting) -> Self {
         let others = (0..meeting.count).filter(|number| *number != meeting.number);
         // In a class, nobody else can be heard.
-        let others = others.filter(|number| *number == 0 || !is_class());
+        let others = others.filter(|number| speaks(*number));
         let count = meeting.count;
         let clockwork = |number| Clockwork {
             number,
@@ -294,6 +303,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         began: Instant::now(),
         complete: None,
         has_invited: false,
+        has_allowed: false,
         place: None,
         file: file.transpose()?,
         arrivals: HashMap::new(),
@@ -363,7 +373,8 @@ impl Meeting {
         let own = Clockwork {
             number: self.number,
             count: self.count,
-            hums: std::env::var_os("LANLAH_HUM").is_some(),
+            hums: std::env::var_os("LANLAH_HUM").is_some()
+                || students().is_some() && self.number > 0 && speaks(self.number),
         };
         let ears = Arc::clone(listener);
         Surroundings {
@@ -396,6 +407,8 @@ struct Participant {
     began: Instant,
     complete: Option<f64>,
     has_invited: bool,
+    /// Whether the teacher has let somebody speak.
+    has_allowed: bool,
     /// The group.
     place: Option<ConversationId>,
     /// What this one is about to send.
@@ -423,6 +436,9 @@ impl Participant {
             }
             for spectator in self.spectators.values_mut() {
                 spectator.look();
+            }
+            if self.meeting.number == 0 && seconds() > self.meeting.from - WORD {
+                self.let_speak();
             }
             if seconds() > self.meeting.from - EARLY
                 && let Some(conversation) = self.place
@@ -472,7 +488,7 @@ impl Participant {
                         name: "Meeting".to_owned(),
                         emblem: String::new(),
                         members: self.people.keys().copied().collect(),
-                        kind: if is_class() {
+                        kind: if students().is_some() {
                             GroupKind::Class
                         } else {
                             GroupKind::Friends
@@ -489,6 +505,9 @@ impl Participant {
             }
             Event::Voices(voices) => {
                 self.voices = self.voices.max(1 + voices.others.len());
+                if voices.has_word {
+                    self.engine.send(Command::Mute(false));
+                }
             }
             Event::Shows(shows) => self.watch(*shows),
             Event::Draft(draft, Draft::Ready(..)) => {
@@ -522,6 +541,27 @@ impl Participant {
             Event::Notice(notice) => eprintln!("{notice:?}"),
             _ => {}
         }
+    }
+
+    /// The teacher lets some of them speak until the voice is over.
+    fn let_speak(&mut self) {
+        let (Some(place), Some(students @ 1..)) = (self.place, students()) else {
+            return;
+        };
+        if std::mem::replace(&mut self.has_allowed, true) {
+            return;
+        }
+        let chosen = self
+            .people
+            .iter()
+            .filter(|(_, number)| **number <= students);
+        let orders = chosen.map(|(peer, _)| Order::Except {
+            peer: *peer,
+            rights: Right::Speak.into(),
+            is_allowed: Some(true),
+            until: Until::Voice,
+        });
+        self.engine.send(Command::Order(place, orders.collect()));
     }
 
     fn join(&mut self, conversation: ConversationId) {

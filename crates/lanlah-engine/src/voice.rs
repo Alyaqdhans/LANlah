@@ -24,7 +24,7 @@ use tokio::time::Instant;
 
 use crate::Event;
 use crate::route::{self, Menu, Route, Serving, who};
-use crate::settings::{self, Settings};
+use crate::settings::{self, Activation, Settings};
 use crate::shows::Theatre;
 
 /// No call in a group is said to have taken longer than this.
@@ -40,6 +40,9 @@ pub struct Voices {
     pub own: Option<Participation>,
     /// Whether the microphone of the user is off, now and in the next voice.
     pub is_muted: bool,
+    /// Whether the group has just let the user speak, and they have not switched the microphone on
+    /// since then. Until they do, it is off.
+    pub has_word: bool,
     /// Whether the user hears nobody, now and in the next voice.
     pub is_deafened: bool,
     /// Where others take part, and whether their connection is gone right now.
@@ -141,6 +144,11 @@ impl Talk {
         }
     }
 
+    /// Somebody is about to say something. That counts like a word of theirs.
+    fn expect(&self, now: Instant, peer: PeerId) {
+        self.turns().entry(peer).or_default().last = Some(now);
+    }
+
     /// Whether anybody apart from one person has said something within this time.
     fn is_recent(&self, but: PeerId, within: Duration) -> bool {
         let now = Instant::now();
@@ -206,6 +214,10 @@ pub(crate) struct Switchboard {
     clicks: bool,
     is_muted: bool,
     is_deafened: bool,
+    /// The group has just let the user speak, which they may not have noticed yet.
+    has_word: bool,
+    /// Whether the microphone only hears them while they hold a key anyway.
+    needs_key: bool,
     others: HashMap<PeerId, Other>,
     /// Who is calling, and whether it still rings.
     calls: Vec<(PeerId, bool)>,
@@ -268,6 +280,8 @@ impl Switchboard {
             clicks: settings.voice.clicks,
             is_muted: false,
             is_deafened: false,
+            has_word: false,
+            needs_key: settings.voice.activation == Activation::Key,
             others: HashMap::new(),
             calls: Vec::new(),
             is_ringing: false,
@@ -283,6 +297,7 @@ impl Switchboard {
     pub(crate) fn configure(&mut self, settings: &settings::Voice) {
         self.menu = menu(settings);
         self.clicks = settings.clicks;
+        self.needs_key = settings.activation == Activation::Key;
         self.audio.configure(settings.to_audio());
     }
 
@@ -342,12 +357,21 @@ impl Switchboard {
         &mut self,
         permits: HashMap<PeerId, Permit>,
         guarded: Vec<(ConversationId, Timestamp)>,
-    ) {
+    ) -> Vec<Outcome> {
         if permits == self.permits && guarded == self.guarded {
-            return;
+            return Vec::new();
         }
+        let could_speak = self.permit_of(self.me).speaks;
         self.permits = permits;
         self.guarded = guarded;
+        let is_able = self.permit_of(self.me).speaks;
+        // Nobody is heard in a room without knowing it, only because somebody else has decided so.
+        if is_able && !could_speak && self.own.is_some() && !self.needs_key {
+            self.has_word = true;
+            self.audio.play(Sound::Word);
+        }
+        self.has_word &= is_able;
+        let outcomes = self.tell_others_how();
         let silent: Vec<PeerId> = self.audience.with(|listeners| {
             let changed = listeners.iter().filter(|(peer, route)| {
                 let was_heard = route.is_heard();
@@ -361,6 +385,7 @@ impl Switchboard {
         }
         self.quieten();
         self.settle();
+        outcomes
     }
 
     fn permit_of(&self, peer: PeerId) -> Permit {
@@ -374,11 +399,21 @@ impl Switchboard {
         route.open(own.speaks && theirs.hears, own.hears && theirs.speaks);
     }
 
+    /// Whether the microphone is off, as far as it is up to the user.
+    const fn is_silent(&self) -> bool {
+        self.is_muted || self.has_word
+    }
+
     /// The microphone is off if the user or the group wants that, and so are the speakers.
     fn quieten(&self) {
         let own = self.permit_of(self.me);
-        self.audio.mute(self.is_muted || !own.speaks);
+        self.audio.mute(self.is_silent() || !own.speaks);
         self.audio.deafen(self.is_deafened || !own.hears);
+    }
+
+    /// Somebody in the same voice is about to say something, for instance because they raise a hand.
+    pub(crate) fn expect(&self, peer: PeerId) {
+        self.talk.expect(Instant::now(), peer);
     }
 
     /// Whether anybody in the same voice has said something within this time, apart from one
@@ -458,7 +493,7 @@ impl Switchboard {
             participation: Participation {
                 conversation,
                 since: self.clock.now(),
-                is_muted: self.is_muted,
+                is_muted: self.is_silent(),
                 is_deafened: self.is_deafened,
             },
             partner,
@@ -536,6 +571,7 @@ impl Switchboard {
             return Vec::new();
         };
         self.permits.clear();
+        self.has_word = false;
         self.quieten();
         let gone: Vec<PeerId> = self
             .audience
@@ -585,10 +621,11 @@ impl Switchboard {
     }
 
     pub(crate) fn mute(&mut self, is_muted: bool) -> Vec<Outcome> {
-        if self.is_muted == is_muted {
+        if self.is_silent() == is_muted {
             return Vec::new();
         }
         self.is_muted = is_muted;
+        self.has_word = false;
         self.quieten();
         self.click(if is_muted { Sound::Mute } else { Sound::Unmute });
         self.announce()
@@ -609,16 +646,24 @@ impl Switchboard {
     }
 
     fn announce(&mut self) -> Vec<Outcome> {
-        let outcomes = match &mut self.own {
-            Some(own) => {
-                own.participation.is_muted = self.is_muted;
-                own.participation.is_deafened = self.is_deafened;
-                vec![Outcome::Tell(own.participation.conversation)]
-            }
-            None => Vec::new(),
-        };
+        let outcomes = self.tell_others_how();
         self.settle();
         outcomes
+    }
+
+    /// What others should hear about how the user takes part, if that has changed.
+    fn tell_others_how(&mut self) -> Vec<Outcome> {
+        let (is_muted, is_deafened) = (self.is_silent(), self.is_deafened);
+        let Some(own) = &mut self.own else {
+            return Vec::new();
+        };
+        let before = (own.participation.is_muted, own.participation.is_deafened);
+        own.participation.is_muted = is_muted;
+        own.participation.is_deafened = is_deafened;
+        if before == (is_muted, is_deafened) {
+            return Vec::new();
+        }
+        vec![Outcome::Tell(own.participation.conversation)]
     }
 
     /// Somebody joined, left, or changed how they take part. `is_quiet` says
@@ -832,7 +877,8 @@ impl Switchboard {
         };
         let voices = Voices {
             own: self.participation(),
-            is_muted: self.is_muted,
+            is_muted: self.is_silent(),
+            has_word: self.has_word,
             is_deafened: self.is_deafened,
             others,
             calls: self.calls.iter().map(|(peer, _)| *peer).collect(),
@@ -880,4 +926,29 @@ fn report(audience: &Audience, heard: Heard) -> Option<Event> {
         Heard::Trouble(side, trouble) => Event::SoundTrouble(side, trouble),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_counts_and_so_does_a_raised_hand() {
+        let [teacher, student] = [1, 2].map(|number| PeerId::from_bytes([number; 32]));
+        let (talk, lately) = (Talk::default(), Duration::from_secs(5));
+        let start = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+        // Whoever only clears their throat does not talk.
+        talk.note(start, [(student, true)].into_iter());
+        talk.note(start + WORD / 2, [(student, true)].into_iter());
+        talk.note(start + WORD, [(student, false)].into_iter());
+        assert!(!talk.is_recent(teacher, Duration::from_secs(120)));
+        talk.note(start, [(student, true)].into_iter());
+        talk.note(start + WORD, [(student, true)].into_iter());
+        assert!(talk.is_recent(teacher, Duration::from_secs(120)));
+        assert!(!talk.is_recent(teacher, lately), "that was a minute ago");
+        talk.expect(Instant::now(), student);
+        assert!(talk.is_recent(teacher, lately));
+        // What the student shows does not have to hurry because of the student.
+        assert!(!talk.is_recent(student, lately));
+    }
 }

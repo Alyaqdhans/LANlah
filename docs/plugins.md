@@ -373,7 +373,7 @@ line = "#74c3c0"
 
 **Fonts** are `.ttf` or `.otf` files, one for each weight. `[[fonts]]` lists them: `text` for everything people read, `display` for names and titles, and `code`. Letters that a font doesn't have come from LANlah's own fonts, so Arabic stays readable with a font that only has Latin letters. Please check the licence of a font before you share it.
 
-**Sounds** are a folder with any of `join.wav`, `leave.wav`, `mute.wav`, `unmute.wav`, `deafen.wav`, `undeafen.wav`, `ring.wav`, `wait.wav` and `end.wav`, up to ten seconds each. Since 0.9, there can also be `quiet.wav` and `noisy.wav` for when noise removal goes on and off, and `share.wav` and `unshare.wav` for screen sharing. LANlah plays its own sounds for all that are missing.
+**Sounds** are a folder with any of `join.wav`, `leave.wav`, `mute.wav`, `unmute.wav`, `deafen.wav`, `undeafen.wav`, `ring.wav`, `wait.wav` and `end.wav`, up to ten seconds each. Since 0.9, there can also be `quiet.wav` and `noisy.wav` for when noise removal goes on and off, and `share.wav` and `unshare.wav` for screen sharing. Since 1.1.1, `word.wav` is for when the group lets you speak. LANlah plays its own sounds for all that are missing.
 
 **A language** is one file with every text in LANlah. This command creates it, with the English text above each line:
 

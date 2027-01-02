@@ -333,22 +333,21 @@ impl Group {
         presences.map(|(peer, presence)| (*peer, *presence))
     }
 
-    /// Everybody who has ever been a member, in the order in which they came for the first time. It
-    /// is the same for everybody, and whoever goes keeps their place.
+    /// Everybody who has ever been a member, in the order in which they came for the first time,
+    /// whether somebody has added them or a vote. It is the same for everybody, and whoever goes
+    /// keeps their place.
     pub(crate) fn everybody(&self) -> Vec<PeerId> {
-        let mut known = BTreeSet::new();
-        let mut everybody = Vec::with_capacity(self.state.presences.len());
-        let done = |act: &&Act| matches!(self.fate(act.id), Some(Fate::Done | Fate::Idle));
-        for act in self.acts.iter().filter(done) {
-            let (first, others) = match &act.body {
-                Body::GroupCreated { members, .. } => (Some(&act.author), members),
-                Body::MembersAdded { peers } => (None, peers),
-                _ => continue,
-            };
-            let new = first.into_iter().chain(others);
-            everybody.extend(new.filter(|peer| known.insert(**peer)));
-        }
-        everybody
+        let owner = self.acts.first().map(|act| act.author);
+        let offices = self.state.offices.iter();
+        let mut everybody: Vec<_> = offices
+            .filter_map(|(peer, past)| {
+                let (place, _) = past.iter().find(|(_, office)| office.is_member)?;
+                // Many can come at the same moment. The one who has brought them is the first.
+                Some((*place, Some(*peer) != owner, *peer))
+            })
+            .collect();
+        everybody.sort_unstable();
+        everybody.into_iter().map(|(.., peer)| peer).collect()
     }
 
     /// What has become of an operation about the group.

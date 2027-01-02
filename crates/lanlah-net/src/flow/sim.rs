@@ -73,6 +73,9 @@ pub(super) struct Line {
     /// For how long all of them take equally long then. If there is nothing, every packet takes
     /// another time.
     pub(super) mood: Duration,
+    /// Bytes that every packet costs on top of its own. Whoever sends something through the air
+    /// has to wait for their turn first, no matter how small it is.
+    pub(super) turn: usize,
 }
 
 impl Line {
@@ -88,6 +91,7 @@ impl Line {
             batch: Duration::ZERO,
             jitter: Duration::ZERO,
             mood: Duration::ZERO,
+            turn: 0,
         }
     }
 }
@@ -718,7 +722,7 @@ impl Net {
             return None;
         }
         // What a packet weighs on the line includes the headers of IP and UDP.
-        let weight = (size + 28) as f64 * 8.0 / (line.rate * 1e6);
+        let weight = (size + 28 + line.turn) as f64 * 8.0 / (line.rate * 1e6);
         wire.free = wire.free.max(time) + Duration::from_secs_f64(weight);
         wire.carried += size as u64 + 28;
         if self.random.share() < line.loss {

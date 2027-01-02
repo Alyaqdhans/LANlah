@@ -72,9 +72,12 @@ class Meeting:
     # in the middle of the meeting.
     alone: bool = False
     gone: int = None
-    # Whether only the first one may speak, and how many seconds later the second half of them comes.
+    # Whether only the first one may speak, how many others get the word, how many seconds later the
+    # second half of them comes, and how many seconds all of them have until everything is calm.
     school: bool = False
+    word: int = 0
     late: float = 0
+    calm: float = 0
     # What nobody should have to put up with: how late voices are, how much of them is
     # made up, how old pictures are, how long they stand still, and how few there are.
     voice: float = 150
@@ -137,7 +140,9 @@ MEETINGS = [
     # Forty people need a large computer, so these are only held when somebody asks for them.
     Meeting("a class of 40 in a network with cables", [CABLE] * 40, [0], school=True),
     Meeting("a class of 40, and half of it comes later", [CABLE] * 40, [0], school=True, late=8),
-    Meeting("a class of 40 in one wireless network", [None] * 40, [0], school=True, air=AIR),
+    Meeting("a class of 40 in one wireless network", [None] * 40, [0], school=True, air=AIR, calm=25),
+    Meeting("a class of 40 in one wireless network, and a student answers", [None] * 40, [0],
+            school=True, air=AIR, word=1, calm=25),
     Meeting("a class of 40 in one wireless network, without a show", [None] * 40, [],
             school=True, air=AIR),
 ]
@@ -231,7 +236,7 @@ def room(pid):
 def hold(program, meeting, folder, is_talking):
     """Lets everybody meet. Returns what they wrote down, which share of a processor core each of them
     needed, how many megabits per second they have sent, and how much memory they had."""
-    begin = time.time() + PREPARE + meeting.late
+    begin = time.time() + PREPARE + meeting.late + meeting.calm
     shows = ",".join(map(str, meeting.shows))
     files = ",".join(f"{number}:{size}" for number, size in meeting.files.items())
     people = []
@@ -244,7 +249,7 @@ def hold(program, meeting, folder, is_talking):
                    len(meeting.homes), shows or "-", files or "-", f"{begin:.3f}", MEASURE]
         surroundings = {**os.environ, **({"LANLAH_ALONE": "1"} if meeting.alone else {}),
                         **({"LANLAH_HUM": "1"} if is_talking else {}),
-                        **({"LANLAH_CLASS": "1"} if meeting.school else {})}
+                        **({"LANLAH_CLASS": str(meeting.word)} if meeting.school else {})}
         with open(own / "notes", "w") as notes, open(own / "trouble", "w") as trouble:
             people.append(subprocess.Popen(list(map(str, command)), cwd=own, stdout=notes,
                                            stderr=trouble, env=surroundings))

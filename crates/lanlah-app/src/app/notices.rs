@@ -39,6 +39,8 @@ pub(crate) enum Topic {
     Call(PeerId),
     /// Somebody is alone in the voice of a group.
     Voice(ConversationId),
+    /// The group lets the user speak.
+    Word(ConversationId),
     /// Something else, which has a number.
     Other(u64),
     /// Everything goes on without the window.
@@ -49,6 +51,7 @@ pub(crate) enum Topic {
 const ANSWER: &str = "answer";
 const DECLINE: &str = "decline";
 const JOIN: &str = "join";
+const SPEAK: &str = "speak";
 
 /// Something that the user was told and has not seen yet.
 #[derive(Debug)]
@@ -267,6 +270,35 @@ impl App {
         }
     }
 
+    /// The teacher picks the user, who may be looking at something else.
+    fn note_word(&mut self, before: &Voices) {
+        let now = &self.voice.voices;
+        if before.has_word == now.has_word {
+            return;
+        }
+        let Some(place) = now.own.or(before.own).map(|own| own.conversation) else {
+            return;
+        };
+        if !now.has_word {
+            self.withdraw(Topic::Word(place));
+            return;
+        }
+        let Some(chat) = self.chats.get(&place).filter(|_| !self.is_focused) else {
+            return;
+        };
+        let notice = Notice {
+            title: self.conversation_name(&chat.info),
+            text: self.ui.say(Phrase::MaySpeakNow).to_owned(),
+            buttons: vec![Button {
+                id: SPEAK.to_owned(),
+                text: self.ui.say(Phrase::SwitchMicrophoneOn).to_owned(),
+            }],
+            urgency: Urgency::Call,
+            ..Notice::default()
+        };
+        self.tell(Topic::Word(place), notice, Some(Message::Open(place)));
+    }
+
     /// There is more to read in a conversation than before. That is told in a moment, because
     /// there may be more to come.
     pub(super) fn expect_notice(&mut self, conversation: ConversationId) -> Task<Message> {
@@ -368,6 +400,8 @@ impl App {
         for peer in before.calls.iter().filter(|peer| !now.calls.contains(peer)) {
             self.withdraw(Topic::Call(*peer));
         }
+
+        self.note_word(before);
 
         let place = |voices: &Voices, wanted| {
             let own = voices.own.iter();
@@ -582,6 +616,13 @@ impl App {
             (Some(topic @ Topic::Voice(conversation)), Answer::Button { .. }) => {
                 self.withdraw(topic);
                 self.handle_voice(voice::Action::Join(conversation))
+            }
+            (Some(topic @ Topic::Word(_)), Answer::Button { .. }) => {
+                self.withdraw(topic);
+                if self.voice.voices.has_word {
+                    self.send(Command::Mute(false));
+                }
+                Task::none()
             }
             (Some(Topic::Conversation(conversation)), Answer::Reply { text, .. }) => {
                 self.sent += 1;
