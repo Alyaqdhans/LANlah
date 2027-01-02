@@ -44,7 +44,7 @@ One line runs from the person you're talking to down to the place where you writ
 | A green line under someone's letter | They're online |
 | Half a line, in yellow | They're away from their computer |
 | A red line with a gap | They don't want to be disturbed |
-| The colour of a letter | The one this person has chosen for their line |
+| The colour of a letter | The one this person has chosen for their line. Someone with a version older than 1.1 has a letter in the colour of the text |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
 | A letter in a call is purple | This person is sharing their screen |

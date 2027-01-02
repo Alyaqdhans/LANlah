@@ -72,6 +72,7 @@ use lanlah_engine::{Hardware, Record, Second, Viewer, babble};
 use crate::app::{self, Message};
 use crate::render::{self, Renderer};
 use crate::ui::i18n::{Lang, Phrase};
+use crate::ui::opening;
 use crate::ui::steer::Sight;
 use crate::ui::switchboard::LIST;
 use crate::ui::{Element, motion};
@@ -944,8 +945,11 @@ impl Widget<Message, Theme, Renderer> for Puppet<'_> {
         };
         let mut messages = Vec::new();
         let mut inner = Shell::new(&mut messages);
-        forward(&input, state.cursor(cursor), &mut inner);
-        hear(input, self.window, &mut inner);
+        // Whatever comes from outside passes the easel first, and can end the opening there.
+        if !(self.is_main && opening::heed(&input, &mut inner)) {
+            forward(&input, state.cursor(cursor), &mut inner);
+            hear(input, self.window, &mut inner);
+        }
         shell.merge(inner, |message| message);
         shell.request_redraw();
     }
