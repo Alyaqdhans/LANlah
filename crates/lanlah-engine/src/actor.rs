@@ -417,6 +417,8 @@ impl Actor {
         }
         let result = self.store.note_clock(self.clocks.note());
         self.check(result);
+        let result = self.note_files();
+        self.check(result);
         let mut left = self.rest_files();
         let latest = Self::goodbye();
         while left > 0

@@ -112,7 +112,7 @@ impl Settled {
         Some(Self {
             files: stock.choice()?,
             path: stock.root(),
-            bookmark: written(stock.bookmark(true)),
+            bookmark: written(stock, true),
             wanted,
             size: stock.size(),
         })
@@ -376,7 +376,7 @@ impl Haul {
             Ok(stock) => {
                 // Whatever happens from now on, it is known that this is what lies there. Nothing
                 // has come yet that would have to be on the disk first.
-                let begun = written(stock.bookmark(false));
+                let begun = written(&stock, false);
                 let receiving = Report::Receiving(hash, Arc::clone(&stock));
                 for report in [receiving, Report::Bookmark(hash, begun)] {
                     // The actor may be gone already.
@@ -419,19 +419,18 @@ impl Haul {
     /// Puts everything away.
     async fn finish(stock: Arc<Stock>, stop: Result<(), Stop>, picked: Option<PartSet>) -> End {
         let last = spawn_blocking(move || {
-            let bookmark = || {
-                let bookmark = (!stock.is_complete()).then(|| stock.bookmark(true));
-                bookmark.map_or_else(Vec::new, written)
-            };
             let end = match stop {
-                Ok(()) => Settled::of(&stock, picked)
-                    .map_or_else(|| End::Done(stock.root()), |end| End::Settled(end.into())),
                 Err(Stop::Told(true)) => {
                     stock.discard();
                     return End::Dropped;
                 }
-                Err(Stop::Told(false) | Stop::Picked) => End::Stopped(bookmark()),
-                Err(Stop::Failed(error)) => End::Failed(error.into(), bookmark()),
+                Err(Stop::Failed(error)) => End::Failed(error.into(), written(&stock, true)),
+                Err(Stop::Told(false) | Stop::Picked) if !stock.is_complete() => {
+                    End::Stopped(written(&stock, true))
+                }
+                // The last part may have come in the moment in which it was told to stop.
+                Ok(()) | Err(Stop::Told(false) | Stop::Picked) => Settled::of(&stock, picked)
+                    .map_or_else(|| End::Done(stock.root()), |end| End::Settled(end.into())),
             };
             stock.rest();
             end
@@ -673,10 +672,8 @@ impl Haul {
                 (last, is_changed) = (Instant::now(), false);
                 let (stock, reports) = (Arc::clone(stock), self.reports.clone());
                 spawn_blocking(move || {
-                    let bookmark = written(stock.bookmark(false));
-                    if !bookmark.is_empty() {
-                        drop(reports.send(Report::Bookmark(hash, bookmark)));
-                    }
+                    let bookmark = written(&stock, false);
+                    drop(reports.send(Report::Bookmark(hash, bookmark)));
                 });
             }
         }
@@ -751,8 +748,12 @@ impl Haul {
     }
 }
 
-/// How far something has come, as it is stored. Empty if that cannot be said.
-fn written(bookmark: std::io::Result<Bookmark>) -> Vec<u8> {
-    let bookmark = bookmark.map_err(|error| tracing::warn!(%error, "a file could not be stored"));
-    bookmark.map_or_else(|()| Vec::new(), |bookmark| bookmark.encode())
+/// How far something has come, as it is stored. If the disk does not confirm that, what is known
+/// has to do, because everything is checked once more before it is complete.
+fn written(stock: &Stock, is_last: bool) -> Vec<u8> {
+    let bookmark = stock.bookmark(is_last).unwrap_or_else(|error| {
+        tracing::warn!(%error, "a file could not be stored");
+        stock.hasty_bookmark()
+    });
+    bookmark.encode()
 }

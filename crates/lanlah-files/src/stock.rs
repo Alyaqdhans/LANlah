@@ -920,6 +920,18 @@ impl Stock {
         })
     }
 
+    /// The same at once, because a busy disk can take long. As long as the computer goes on
+    /// running, nothing is missing then. Otherwise that is found in the end, when everything that
+    /// began to arrive before the last start is checked once more.
+    #[must_use]
+    pub fn hasty_bookmark(&self) -> Bookmark {
+        self.with(|state| Bookmark {
+            have: state.have.clone(),
+            is_last: false,
+            size: Some(self.size_here(state)),
+        })
+    }
+
     /// Copies a single file of a folder to another place, and makes sure that all of it is
     /// right. Returns where it is, because something else may have the name already.
     ///
@@ -1369,6 +1381,35 @@ mod tests {
         assert_same(&root);
         // Whoever has written something else there keeps it.
         assert_eq!(fs::read(root.join("read me (2).txt")).unwrap(), b"short");
+    }
+
+    /// There was no time to wait for the disk, and then the power was gone.
+    #[test]
+    fn what_never_reached_the_disk_comes_again() {
+        let sender = sender();
+        let root = sender.folder.path().join("arrived");
+        let stock = Stock::begin(Arc::clone(&sender.listing), root.clone(), true, None).unwrap();
+        let mut files = sender.listing.files.iter();
+        let large = files.position(|file| file.size == 1_500_000).unwrap();
+        let parts = stock.parts_of(large);
+        let last = parts.end - 1;
+        let others = (0..stock.parts()).filter(|part| *part != last);
+        send(&sender.stock, &stock, others);
+        let bookmark = stock.hasty_bookmark();
+        assert_eq!(bookmark.have(), &stock.have());
+        drop(stock);
+        let path = root.join("data/large.bin.part");
+        let file = File::options().write(true).open(path).unwrap();
+        write_at(&file, &vec![0; 262_144], 262_144).unwrap();
+        drop(file);
+
+        let listing = Arc::clone(&sender.listing);
+        let stock = Stock::resume(listing, root.clone(), true, &bookmark, None).unwrap();
+        // That is only noticed once all of it seems to be there.
+        assert!(!send(&sender.stock, &stock, [last]));
+        assert_eq!(stock.have().next_missing(0), Some(parts.start + 1));
+        assert!(send(&sender.stock, &stock, [parts.start + 1]));
+        assert_same(&root);
     }
 
     #[test]

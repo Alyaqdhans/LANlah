@@ -197,5 +197,5 @@ What never moves: text while you're reading it, and everything once "Movement" i
 3. Put the next step at the end of the line, as a `Block`.
 4. Open menus and dialogs where the pointer is, with `Floating`.
 5. Never use colour alone. Always say it with a word or a shape as well.
-6. Icons, arrows and hints say how things are now, never what a press would do. An arrow points down while its menu is closed, and up while it's open.
+6. Icons, arrows and hints say how things are now, never what a press would do. An arrow points down while its menu is closed, and up while it's open. Only play, pause and full screen on videos look like in every other player.
 7. Look at it in English and Arabic, light and dark, and in a small window: `python scripts/tour.py` takes all the pictures.

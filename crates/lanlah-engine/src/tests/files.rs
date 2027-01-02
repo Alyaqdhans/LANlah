@@ -44,6 +44,12 @@ fn attachments(entry: &Entry) -> &[Attachment] {
     }
 }
 
+/// How many bytes of files have come from somebody.
+fn received(person: &Person) -> u64 {
+    let past = person.connection.as_ref().unwrap().record.read();
+    past.seconds.iter().map(|second| second.down.files).sum()
+}
+
 fn first(message: OpId) -> AttachmentId {
     AttachmentId {
         message,
@@ -818,6 +824,31 @@ fn what_was_removed_in_the_last_moment_can_come_back() {
     bob.file(of, |info| info.state == FileState::Away);
     let (path, _) = bob.gets(of);
     assert!(fs::read(path).is_ok_and(|again| again == content));
+}
+
+/// A busy disk can take longer to store everything than LANlah waits when it quits.
+#[test]
+fn quitting_keeps_what_has_arrived_however_slow_the_disk_is() {
+    let bob = Client::slow("Bob", Duration::from_secs(4), |settings| {
+        // Two megabytes take eight seconds.
+        settings.files.download = 2;
+    });
+    let ([mut alice, mut bob], chat) = friends([Client::new("Alice"), bob]);
+    let desk = tempfile::tempdir().unwrap();
+    let content = noise(4, 2_000_000);
+    let path = write(desk.path(), "song.flac", &content);
+    let of = first(alice.share(chat, &[&path]));
+    bob.file(of, |info| match info.state {
+        FileState::Arriving(way) => way.done > 1_400_000,
+        _ => false,
+    });
+    bob.settings.files.download = 0;
+    let mut bob = bob.restart();
+    let person = bob.online(alice.me);
+    let (path, _) = bob.gets(of);
+    assert!(fs::read(path).unwrap() == content);
+    let again = received(&person);
+    assert!(again < 1_200_000, "{again} bytes came again");
 }
 
 #[test]

@@ -93,7 +93,7 @@ LANlah takes the short way, from your computer to theirs.
 | **If someone rewrites a message** | Everyone notices | You have to trust them | You have to trust the admin |
 | **Screen quality** | As good as your network allows | Often depends on your plan | Depends on the software |
 | **File size** | No limit | Often depends on your plan | Up to the admin |
-| **When a friend is offline** | Messages wait, and anyone in the group can deliver them | The server keeps them | The server keeps them |
+| **When a friend is offline** | Your message waits on your computer until you're both online. In a group, whoever already has it can deliver it too | The server keeps them | The server keeps them |
 | **You all need to be** | On one network, real or virtual | Online | Able to reach the server |
 | **On your phone** | No | Yes | Usually |
 
@@ -126,7 +126,7 @@ LANlah takes the short way, from your computer to theirs.
 - **Full Markdown:** headings, lists, checkboxes, tables, quotes, links, and code with syntax highlighting. You see the result while you type, and there is a button for everything, so you don't have to know the syntax.
 - Replies, reactions, editing, deleting, pinned messages and read receipts.
 - Search that finds any part of a word, in Arabic and English.
-- Write to friends who are offline. The message arrives as soon as you're both online, or someone else in the group delivers it.
+- Write to friends who are offline. The message arrives as soon as you're both online, or someone else in the group who already has it delivers it.
 - Export a chat as a web page, Markdown or JSON, pictures included.
 
 ### Run a group

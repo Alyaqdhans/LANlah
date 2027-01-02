@@ -924,6 +924,19 @@ impl Depot {
         }
     }
 
+    /// How far everything is that is arriving, as far as that can be said at once.
+    pub(crate) fn bookmarks(&self) -> Vec<(BlobHash, Vec<u8>)> {
+        let arriving = self
+            .running
+            .iter()
+            .filter(|(_, running)| !running.is_dropped);
+        let bookmarks = arriving.filter_map(|(hash, running)| {
+            let stock = running.stock.as_ref()?;
+            Some((*hash, stock.hasty_bookmark().encode()))
+        });
+        bookmarks.collect()
+    }
+
     /// Tells everything to stop, so that it can go on after the next start. Returns how many
     /// there are to wait for.
     pub(crate) fn rest(&mut self) -> usize {

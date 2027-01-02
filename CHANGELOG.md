@@ -40,6 +40,7 @@ What's new in every version of LANlah. You can also read this in the app, under 
 - The list of graphics cards showed some that don't really exist
 - "Last seen" and the connection could give away people who appear offline
 - On a fast computer, the opening had no time to play
+- Quitting while the disk was busy could throw away the progress of a download
 
 ## 1.0.3 · Steady shared screens, buttons that show what's on (2027-01-01)
 

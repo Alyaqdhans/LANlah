@@ -64,7 +64,7 @@ impl Wait {
     }
 }
 
-/// Hands everything on, but later.
+/// Hands everything on, but so much later.
 pub(super) fn later<T: Send + 'static>(
     mut news: mpsc::UnboundedReceiver<T>,
     lag: Duration,
@@ -73,10 +73,19 @@ pub(super) fn later<T: Send + 'static>(
     if lag.is_zero() {
         return news;
     }
-    let (sender, receiver) = mpsc::unbounded_channel();
+    // Nobody waits longer because somebody else came before them.
+    let (queue, mut waiting) = mpsc::unbounded_channel();
     runtime.spawn(async move {
         while let Some(one) = news.recv().await {
-            tokio::time::sleep(lag).await;
+            if queue.send((Instant::now() + lag, one)).is_err() {
+                break;
+            }
+        }
+    });
+    let (sender, receiver) = mpsc::unbounded_channel();
+    runtime.spawn(async move {
+        while let Some((due, one)) = waiting.recv().await {
+            tokio::time::sleep_until(due.into()).await;
             if sender.send(one).is_err() {
                 break;
             }

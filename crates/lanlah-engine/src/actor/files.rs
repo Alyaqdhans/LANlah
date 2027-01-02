@@ -1244,6 +1244,15 @@ impl Actor {
         self.consider(&messages)
     }
 
+    /// Writes down how far everything is before it comes to a stop. That waits for the disk, and a
+    /// busy one can take longer than there is time. Then a large file would have to come again.
+    pub(super) fn note_files(&mut self) -> Result<(), StoreError> {
+        for (hash, bookmark) in self.depot.bookmarks() {
+            self.write_bookmark(hash, bookmark)?;
+        }
+        Ok(())
+    }
+
     /// Lets everything come to a stop, so that it can go on after the next start.
     pub(super) fn rest_files(&mut self) -> usize {
         self.depot.rest()
