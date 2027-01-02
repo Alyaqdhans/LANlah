@@ -41,6 +41,7 @@ struct Film {
     AVFrame *raw;     /* as the decoder has made it */
     AVFrame *picture; /* the same in memory */
     AVFrame *painted;
+    AVFrame *sheet; /* what it is painted on if its rows need a gap between them */
     AVFrame *heard;
     struct SwsContext *painter;
     SwrContext *mixer;

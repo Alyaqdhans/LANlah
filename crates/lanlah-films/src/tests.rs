@@ -608,6 +608,28 @@ fn race(source: &Arc<dyn Source>, wish: Wish) -> Option<Race> {
     })
 }
 
+/// Processors write in blocks, also at the end of a row. Where one thread ends and the next one
+/// begins, that must not leave anything behind.
+#[test]
+fn threads_leave_each_other_alone() {
+    let _guard = busy();
+    for name in ["h263-aac.3gp", "h264-wide-pixels.mkv"] {
+        let source = open(&sample(name));
+        let painted = |threads| {
+            let wish = Wish {
+                threads,
+                has_help: false,
+                ..Wish::default()
+            };
+            race(&source, wish).unwrap().pictures
+        };
+        let wanted = painted(1);
+        for turn in 0..3 {
+            assert!(painted(4) == wanted, "{name}, turn {turn}");
+        }
+    }
+}
+
 /// How far two pictures are from each other: on average, and at the worst place.
 fn difference(one: &[u8], other: &[u8]) -> (f64, u8) {
     let all = one.iter().zip(other).map(|(a, b)| a.abs_diff(*b));
@@ -617,15 +639,18 @@ fn difference(one: &[u8], other: &[u8]) -> (f64, u8) {
     (sum as f64 / one.len() as f64, most)
 }
 
-/// Every graphics card has to show exactly what the processor does, and says how fast it is. The
-/// films are in the folder `LANLAH_FILMS`.
+/// Every graphics card has to show exactly what the processor does, and says how fast it is. Where
+/// there is none, the processor has to go on by itself. Other films can be in the folder
+/// `LANLAH_FILMS`.
 #[test]
-#[ignore = "only for computers with graphics cards"]
 fn graphics_cards_show_the_same() {
     let _guard = alone();
-    let folder = std::env::var_os("LANLAH_FILMS").unwrap();
-    let paths = fs::read_dir(folder).unwrap();
-    let mut paths: Vec<PathBuf> = paths.map(|entry| entry.unwrap().path()).collect();
+    let others = std::env::var_os("LANLAH_FILMS").map(|folder| {
+        let paths = fs::read_dir(folder).unwrap();
+        paths.map(|entry| entry.unwrap().path()).collect()
+    });
+    let own = || samples().iter().map(|name| sample(name)).collect();
+    let mut paths: Vec<PathBuf> = others.unwrap_or_else(own);
     paths.sort();
     let mut wrong = Vec::new();
     for path in paths {

@@ -130,6 +130,7 @@ int32_t film_open(const FilmSource *source, const FilmWish *wish, Film **out)
     film->raw = av_frame_alloc();
     film->picture = av_frame_alloc();
     film->painted = av_frame_alloc();
+    film->sheet = av_frame_alloc();
     film->heard = av_frame_alloc();
     film->mixed = av_frame_alloc();
     film->about = av_frame_alloc();
@@ -143,8 +144,8 @@ int32_t film_open(const FilmSource *source, const FilmWish *wish, Film **out)
         if (!film->io)
             av_free(room);
     }
-    if (!film->raw || !film->picture || !film->painted || !film->heard || !film->mixed ||
-        !film->file || !film->seen || !film->io)
+    if (!film->raw || !film->picture || !film->painted || !film->sheet || !film->heard ||
+        !film->mixed || !film->file || !film->seen || !film->io)
         goto fail;
     film->file->pb = film->io;
     film->file->flags |= AVFMT_FLAG_CUSTOM_IO | AVFMT_FLAG_GENPTS;
@@ -206,6 +207,7 @@ void film_close(Film *film)
     av_frame_free(&film->raw);
     av_frame_free(&film->picture);
     av_frame_free(&film->painted);
+    av_frame_free(&film->sheet);
     av_frame_free(&film->heard);
     av_frame_free(&film->mixed);
     av_frame_free(&film->about);
@@ -350,7 +352,10 @@ static void find_help(Film *film, AVCodecContext *decoder, const AVCodec *codec)
             continue;
         char place[16];
         snprintf(place, sizeof place, "%d", film->wish.adapter);
-        const char *which = film->wish.adapter >= 0 ? place : NULL;
+        /* A Mac chooses by itself. */
+        int is_chosen =
+            film->wish.adapter >= 0 && way->device_type != AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
+        const char *which = is_chosen ? place : NULL;
         if (!film->device &&
             av_hwdevice_ctx_create(&film->device, way->device_type, which, NULL, 0) < 0)
             continue;
@@ -893,6 +898,30 @@ static int unweave(AVFrame *frame)
     return 0;
 }
 
+/* No processor writes more bytes than this at once. */
+#define BLOCK 64
+
+/* Lets it be painted on a sheet whose rows have a gap between them. Some processors only write whole
+ * blocks, also at the end of a row, and the next one may be what another thread has just finished. */
+static int take_sheet(Film *film, AVFrame *to)
+{
+    AVFrame *sheet = film->sheet;
+    if (!sheet->data[0] || sheet->width != to->width || sheet->height != to->height) {
+        av_frame_unref(sheet);
+        sheet->format = to->format;
+        sheet->width = to->width;
+        sheet->height = to->height;
+        int error = av_frame_get_buffer(sheet, BLOCK);
+        if (error < 0)
+            return error;
+    }
+    for (int plane = 0; plane < 2; plane++) {
+        to->data[plane] = sheet->data[plane];
+        to->linesize[plane] = sheet->linesize[plane];
+    }
+    return 0;
+}
+
 int32_t film_paint(Film *film, uint8_t *light, int32_t light_stride, uint8_t *colour,
                    int32_t colour_stride, int32_t width, int32_t height)
 {
@@ -919,6 +948,10 @@ int32_t film_paint(Film *film, uint8_t *light, int32_t light_stride, uint8_t *co
     to->data[1] = colour;
     to->linesize[0] = light_stride;
     to->linesize[1] = colour_stride;
+    int needs_gap = width % BLOCK != 0;
+    int error = needs_gap ? take_sheet(film, to) : 0;
+    if (error < 0)
+        return film_problem(error);
     if (!film->painter) {
         film->painter = sws_alloc_context();
         if (!film->painter)
@@ -930,8 +963,14 @@ int32_t film_paint(Film *film, uint8_t *light, int32_t light_stride, uint8_t *co
     /* In another size, small things must not disappear. */
     int is_smaller = width < from->width;
     film->painter->scaler = is_smaller ? SWS_SCALE_AREA : SWS_SCALE_AUTO;
-    int error = sws_scale_frame(film->painter, to, from);
-    return error < 0 ? film_problem(error) : 0;
+    error = sws_scale_frame(film->painter, to, from);
+    if (error < 0)
+        return film_problem(error);
+    if (needs_gap) {
+        av_image_copy_plane(light, light_stride, to->data[0], to->linesize[0], width, height);
+        av_image_copy_plane(colour, colour_stride, to->data[1], to->linesize[1], width, height / 2);
+    }
+    return 0;
 }
 
 /* --- Sound ---------------------------------------------------------------------------------- */
