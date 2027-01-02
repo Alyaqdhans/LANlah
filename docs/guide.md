@@ -317,6 +317,17 @@ When you leave a group, it stays in your list so that you can still read it. To 
 
 You see the names of everyone in your groups, even of people you've never been connected to. Friends pass the names on, and nobody can change them on the way, because everyone signs their own.
 
+### A whole class
+
+A class of 40 people works well. This was measured with 40 real copies of LANlah in simulated networks, all of them watching the teacher's screen:
+
+- **Everyone finds everyone** within 3 seconds on a network with cables, and within 10 on a single Wi-Fi.
+- **Voice** needs next to nothing. It's a tenth of a second late, even if all 40 are on the same Wi-Fi.
+- **A shared screen** is sent to each of them. On a network with cables, that's easy: with 2 Mbit/s for everyone, the teacher's computer sends 95 Mbit/s, needs a third of one processor core, and the picture is smooth. A single Wi-Fi is full with that. LANlah then sends simpler pictures, so that voices still get through: when a student answers, they're a fifth of a second late.
+- **A student's computer** has very little to do. It needs less than a tenth of one processor core, and hardly any upload.
+
+If your class is on Wi-Fi, connect the teacher's computer with a cable. Then the Wi-Fi has to carry everything once instead of twice, which leaves twice as much for the picture.
+
 ### Slow mode
 
 When everyone writes at once, press the name of the group and then **Slow mode**. Choose how long everyone has to wait between two messages, from 5 seconds to an hour. Owners and admins don't have to wait.

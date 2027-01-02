@@ -214,6 +214,16 @@ Viewers who pass the video on do the same for the next one, and a computer that 
 
 **A whole class at once.** Nearby, video is good from the first frame. But when 39 students on the same Wi-Fi begin to watch at the same moment, good video for all of them is far more than it can carry. So everyone nearby starts with 40 Mbit/s together ([`pilot.rs`](../crates/lanlah-net/src/flow/pilot.rs)). Two or three people get the best quality at once, and a class gets it within a second, if there's room for it. In a simulated Wi-Fi with 40 people, about 30 % of the frames are skipped in the first second, instead of 50 to 80 %. After that, each student gets 1.2 Mbit/s, and the teacher's voice is never more than 20 ms late.
 
+Real clients do well too. This is [a test call](../scripts/meeting.py) with 40 of them on one computer with four cores. Each has a network of its own, and a shared screen gets 2 Mbit/s for each at most:
+
+| Network | Everyone has found everyone | Voices arrive after | Frames |
+|---|---|---|---|
+| Cables, 1 Gbit/s | 2.7 s | 94 ms | 30 per second, 33 ms old, 2.1 Mbit/s |
+| Wi-Fi with 200 Mbit/s for all, and nobody shares | 8.4 s | 92 ms | |
+| The same Wi-Fi, and a student answers the teacher, who shares | 8.7 s | 236 ms | 20 to 29 per second, up to 0.4 s old, 0.6 to 0.9 Mbit/s |
+
+The teacher's client needs 33 % of a processor core and 31 MB, and sends 95 Mbit/s over cables. A student's needs 7 % and 12 MB. All of that together is nearly too much for one computer, so with a computer for everyone it can only get better.
+
 **No going back and forth.** Every large frame leaves less room for the ones after it, so half a second of shortage means nothing. The video only gets smaller when there's too little on average for a while, or far too little for a moment. A size that didn't last is tried again later and later. AV1 on the processor can predict from frames of another size, so it doesn't even need a new keyframe for this: the first frame in a new size takes 0.3 to 4 kB.
 
 **No freezing during changes.** Another size or another kind of content needs a new encoder. On a graphics card, that takes a fifth of a second to get ready, or several seconds while other programs are using the whole computer. So a separate thread creates it and warms it up with a first frame, while the old one keeps going ([`studio.rs`](../crates/lanlah-video/src/studio.rs)). The very first encoder also has to load a driver, which starts as soon as someone opens the list of things to share. A change now takes 70 ms, where the video used to freeze for 260. With all 12 threads of a computer busy, that was 1.5 to 1.9 seconds, and now you don't notice anything.
