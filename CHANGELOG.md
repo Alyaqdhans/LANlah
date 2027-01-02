@@ -8,6 +8,7 @@ What's new in every version of LANlah. You can also read this in the app, under 
 
 - Videos play right in the chat, straight from everyone who has them. Jump anywhere, and download them only if you want to
 - The scissors send just a part of a video, and nobody gets more than that
+- A harmful video can't reach your files or the network
 
 ### Screen sharing
 

@@ -640,7 +640,7 @@ Files pay very little for this. In the third situation they arrive at 68 Mbit/s 
 | Messages that others deliver | They're signed by their author, so nobody can change them |
 | Files | Every part is checked against what the sender signed. Only members of the chat can get them |
 | The history of a chat | Every message names the ones before it, so anything that was changed, left out or slipped in doesn't fit anymore |
-| Your computer | A broken picture or sound from someone else stops that picture or sound, not the program |
+| Your computer | A broken picture or sound from someone else stops that picture or sound, not the program. Videos are opened in a process of their own that can't reach your files, the network or other programs |
 | Plugins | They run in a sandbox, and only get what you allow |
 | Your backup | The file only opens with your password. Without it, nobody can help you either |
 | The program itself | Built on GitHub from this code, with checksums and [attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) |
@@ -804,7 +804,8 @@ Before a version is released, every package is built, installed, started and rem
 | [1.0.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.0) | Friends in different networks connected through you, slow mode, graphics cards on Linux, steady streams over Wi-Fi and VPNs, and every screen polished | Released |
 | [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | Released |
 | [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | A clearer interface, a search for settings, undo, and updates that install themselves everywhere | Released |
-| [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | There at once when you start it, shared screens that stay calm and clear, and switches that show how things are | **Latest release** |
+| [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | There at once when you start it, shared screens that stay calm and clear, and switches that show how things are | Released |
+| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | Videos that play right in the chat, sharper games, chats that never end up empty | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 

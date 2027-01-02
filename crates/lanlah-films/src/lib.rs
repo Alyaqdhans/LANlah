@@ -9,7 +9,7 @@
 //! them is large, old and written in C. So nothing of that happens here. It happens in a process of
 //! its own, the [projector](project): it has no files and no network, only asks for the bytes of
 //! one film, and answers with pictures and sound. If a film breaks it, that film is over, and
-//! nothing else is.
+//! nothing else is. If somebody breaks into it, there are walls.
 
 mod booth;
 mod canvas;
@@ -20,6 +20,7 @@ mod film;
 mod native;
 mod projector;
 mod script;
+mod walls;
 
 pub use crate::booth::Booth;
 pub use crate::canvas::Canvas;

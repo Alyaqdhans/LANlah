@@ -15,6 +15,7 @@ Only the latest release gets security fixes.
 | What passes through someone else | If two people are in different networks, someone who's in both can connect them. The encryption goes from one end to the other, so whoever is in the middle can neither read nor change anything |
 | Group history | Every message is signed by its author, so members who pass it on can't change it |
 | Files | Every part is checked against what the sender signed, no matter who delivers it. Only members can get a file, and only if it was sent while they were in the group |
+| Your computer, when you open a video | Videos come from others and in many formats, so they're opened in a process of its own. It can't reach your files, the network or other programs, and if a video breaks it, only that video ends. [How that works](docs/architecture.md#videos) |
 | The past | Every message also names the ones before it, so anything that's changed, left out or slipped in later no longer fits. [How that works](docs/protocol.md#the-chain) |
 | What you move to another computer | The file only opens with your password. It uses the [age](https://c2sp.org/age) format, and every guess at the password takes 256 MB of memory |
 | What you do in other programs | For shortcuts that work in any program, LANlah asks the system about the keys you've chosen, and never about any others |

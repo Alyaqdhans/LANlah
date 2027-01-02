@@ -18,7 +18,7 @@ use crate::canvas::Canvas;
 use crate::contents::{Contents, Key, Kind, Look};
 use crate::native::{Bytes, Decoded, Foreign, Packet, Pause, Reel, Wish};
 use crate::script::{self, News, Order};
-use crate::{Trouble, Way};
+use crate::{Trouble, Way, walls};
 
 /// Bytes of a track that may wait because nothing of the other one comes.
 const WAITING: usize = 64 << 20;
@@ -35,7 +35,11 @@ const MOST_SIDE: u32 = 8192;
 pub fn project() -> ExitCode {
     // Whatever is wrong here, somebody else says so.
     std::panic::set_hook(Box::new(|_| std::process::exit(101)));
-    run(io::stdin(), io::stdout());
+    let mut out = io::stdout();
+    // From here on, this process reaches nothing but whoever has started it.
+    if walls::enter(&mut out).is_ok() {
+        run(io::stdin(), out);
+    }
     ExitCode::SUCCESS
 }
 

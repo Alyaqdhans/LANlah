@@ -219,7 +219,8 @@ impl Film {
     ///
     /// # Errors
     ///
-    /// Fails when there is nothing to start a projector with.
+    /// Fails when the system has no more threads. Whatever goes wrong after that belongs to the
+    /// [state](Self::state).
     pub fn open(
         source: Arc<dyn Source>,
         ear: Option<Arc<dyn Ear>>,
@@ -228,12 +229,6 @@ impl Film {
         begin: i64,
         report: impl Fn(FilmEvent) + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let Projection {
-            orders,
-            news,
-            watchman,
-        } = booth.start(false)?;
-        let size = source.size();
         let desk = Arc::new(Desk {
             shared: Mutex::new(Shared {
                 state: State {
@@ -258,15 +253,15 @@ impl Film {
                 is_quitting: false,
             }),
             changed: Condvar::new(),
-            orders: Mutex::new(orders),
+            // Nobody hears anything yet.
+            orders: Mutex::new(Box::new(io::sink())),
             source,
             ear,
             report: Box::new(report),
             asked: AtomicU32::new(0),
             is_quitting: AtomicBool::new(false),
-            watchman: Mutex::new(Some(watchman)),
+            watchman: Mutex::new(None),
         });
-        desk.order(&Order::Open { size, wish }, &[]);
         let (questions, asked) = mpsc::channel();
         let mut film = Self {
             desk: Arc::clone(&desk),
@@ -276,7 +271,7 @@ impl Film {
         let booth = booth.clone();
         // If one of them cannot be started, those before it end together with the film.
         film.start("film news", move || {
-            listening.listen(news, &questions, &booth, wish);
+            listening.listen(&questions, &booth, wish);
         })?;
         film.start("film bytes", move || fetching.fetch(&asked))?;
         film.start("film", move || desk.show())?;
@@ -458,15 +453,9 @@ impl Desk {
     // --- Listening ----------------------------------------------------------------------------
 
     /// Hears everything that the projector says.
-    fn listen(
-        &self,
-        mut news: Box<dyn Read + Send>,
-        questions: &Sender<(u32, u64, u32)>,
-        booth: &Booth,
-        mut wish: Wish,
-    ) {
+    fn listen(&self, questions: &Sender<(u32, u64, u32)>, booth: &Booth, mut wish: Wish) {
         Turn::Early.take();
-        loop {
+        while let Some(news) = self.begin(booth, wish) {
             let mut heard = io::BufReader::with_capacity(1 << 20, news);
             while let Ok(Some((said, load))) = script::receive(&mut heard) {
                 self.hear(said, load, questions);
@@ -478,10 +467,6 @@ impl Desk {
             if !std::mem::take(&mut wish.has_help) {
                 break;
             }
-            match self.begin_anew(booth, wish) {
-                Some(next) => news = next,
-                None => break,
-            }
             tracing::warn!("a film has broken its projector, and goes on without a graphics card");
         }
         self.change(|shared| {
@@ -490,13 +475,17 @@ impl Desk {
         });
     }
 
-    /// Lets another projector go on where the film is.
-    fn begin_anew(&self, booth: &Booth, wish: Wish) -> Option<Box<dyn Read + Send>> {
+    /// Lets a projector begin where the film is, or go on there after the last one has broken.
+    fn begin(&self, booth: &Booth, wish: Wish) -> Option<Box<dyn Read + Send>> {
+        let started = booth.start(false);
         let Projection {
             orders,
             news,
             watchman,
-        } = booth.start(false).ok()?;
+            ..
+        } = started
+            .inspect_err(|error| tracing::warn!(%error, "no projector can be started"))
+            .ok()?;
         let mut shared = lock(&self.shared);
         if shared.is_quitting {
             return None;
