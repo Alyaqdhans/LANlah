@@ -175,6 +175,9 @@ impl App {
             Action::Open => {
                 self.news.changes = changes::known(self.ui.lang);
                 self.dialog = Some(Dialog::Changes);
+                // Nobody needs to be told any more what they are looking at.
+                self.toasts
+                    .retain(|toast| !matches!(toast.target, Some(Message::News(Action::Open))));
                 Task::none()
             }
             Action::Fetch => self.fetch_changes(),

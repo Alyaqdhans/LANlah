@@ -1,6 +1,7 @@
-"""Prints what CHANGELOG.md says about a version, for the notes of its release.
+"""Prints what CHANGELOG.md says about a version, for the notes of its release, or only what the
+release is called.
 
-    python packaging/notes.py <version>
+    python packaging/notes.py [--title] <version>
 """
 
 import re
@@ -33,15 +34,19 @@ def quiet(text):
 
 
 def main():
-    version = sys.argv[1]
+    version = sys.argv[-1]
     text = (Path(__file__).resolve().parents[1] / "CHANGELOG.md").read_text("utf-8")
-    section = re.search(rf"^## \[?{re.escape(version)}\]?[^\n]*\n(.*?)(?=^## |^\[|\Z)", text,
-                        re.MULTILINE | re.DOTALL)
+    section = re.search(rf"^## {re.escape(version)}(?: · ([^\n]+?))? \([^\n]*\n(.*?)(?=^## |\Z)",
+                        text, re.MULTILINE | re.DOTALL)
     if not section:
         sys.exit(f"CHANGELOG.md says nothing about {version}")
     sys.stdout.reconfigure(encoding="utf-8")
+    title, changes = section.groups()
+    if "--title" in sys.argv:
+        print(f"LANlah {version}: {title}" if title else f"LANlah {version}")
+        return
     base = f"{HOME}/releases/download/v{version}"
-    print(quiet(section[1].strip()))
+    print(quiet(changes.strip()))
     print(DOWNLOADS.format(v=version, base=base, home=HOME).rstrip())
 
 

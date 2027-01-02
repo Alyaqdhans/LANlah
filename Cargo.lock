@@ -2584,7 +2584,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-app"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2627,7 +2627,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-audio"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "block2 0.6.2",
  "bytes",
@@ -2659,7 +2659,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-desktop"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-engine"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "bytes",
  "directories",
@@ -2720,7 +2720,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-files"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "bytes",
  "lanlah-punctual",
@@ -2737,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-films"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "cc",
  "lanlah-punctual",
@@ -2752,14 +2752,14 @@ dependencies = [
 
 [[package]]
 name = "lanlah-hush"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "realfft",
 ]
 
 [[package]]
 name = "lanlah-keys"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "futures-util",
  "serde",
@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-net"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "bytes",
  "if-addrs",
@@ -2794,7 +2794,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-pictures"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "avif-parse",
  "fast_image_resize",
@@ -2814,7 +2814,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-plugins"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "data-encoding",
@@ -2839,7 +2839,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-punctual"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "libc",
  "mach2",
@@ -2851,7 +2851,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-seal"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aws-lc-rs",
  "data-encoding",
@@ -2864,11 +2864,11 @@ dependencies = [
 
 [[package]]
 name = "lanlah-shield"
-version = "1.0.3"
+version = "1.1.0"
 
 [[package]]
 name = "lanlah-store"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "lanlah-wire",
  "postcard",
@@ -2883,7 +2883,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-video"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "ash",
  "block2 0.6.2",
@@ -2918,7 +2918,7 @@ dependencies = [
 
 [[package]]
 name = "lanlah-wire"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "aws-lc-rs",
  "blake3",

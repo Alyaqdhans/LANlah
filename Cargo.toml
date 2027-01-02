@@ -5,7 +5,7 @@ exclude = ["vendor"]
 default-members = ["crates/lanlah-app"]
 
 [workspace.package]
-version = "1.0.3"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "GPL-3.0-or-later"
@@ -18,22 +18,22 @@ publish = false
 
 [workspace.dependencies]
 # Workspace crates
-lanlah-desktop = { path = "crates/lanlah-desktop", version = "1.0.3" }
-lanlah-hush = { path = "crates/lanlah-hush", version = "1.0.3" }
-lanlah-keys = { path = "crates/lanlah-keys", version = "1.0.3" }
-lanlah-punctual = { path = "crates/lanlah-punctual", version = "1.0.3" }
-lanlah-shield = { path = "crates/lanlah-shield", version = "1.0.3" }
-lanlah-wire = { path = "crates/lanlah-wire", version = "1.0.3" }
-lanlah-store = { path = "crates/lanlah-store", version = "1.0.3" }
-lanlah-files = { path = "crates/lanlah-files", version = "1.0.3" }
-lanlah-films = { path = "crates/lanlah-films", version = "1.0.3" }
-lanlah-net = { path = "crates/lanlah-net", version = "1.0.3" }
-lanlah-audio = { path = "crates/lanlah-audio", version = "1.0.3" }
-lanlah-video = { path = "crates/lanlah-video", version = "1.0.3" }
-lanlah-pictures = { path = "crates/lanlah-pictures", version = "1.0.3" }
-lanlah-seal = { path = "crates/lanlah-seal", version = "1.0.3" }
-lanlah-engine = { path = "crates/lanlah-engine", version = "1.0.3" }
-lanlah-plugins = { path = "crates/lanlah-plugins", version = "1.0.3" }
+lanlah-desktop = { path = "crates/lanlah-desktop", version = "1.1.0" }
+lanlah-hush = { path = "crates/lanlah-hush", version = "1.1.0" }
+lanlah-keys = { path = "crates/lanlah-keys", version = "1.1.0" }
+lanlah-punctual = { path = "crates/lanlah-punctual", version = "1.1.0" }
+lanlah-shield = { path = "crates/lanlah-shield", version = "1.1.0" }
+lanlah-wire = { path = "crates/lanlah-wire", version = "1.1.0" }
+lanlah-store = { path = "crates/lanlah-store", version = "1.1.0" }
+lanlah-files = { path = "crates/lanlah-files", version = "1.1.0" }
+lanlah-films = { path = "crates/lanlah-films", version = "1.1.0" }
+lanlah-net = { path = "crates/lanlah-net", version = "1.1.0" }
+lanlah-audio = { path = "crates/lanlah-audio", version = "1.1.0" }
+lanlah-video = { path = "crates/lanlah-video", version = "1.1.0" }
+lanlah-pictures = { path = "crates/lanlah-pictures", version = "1.1.0" }
+lanlah-seal = { path = "crates/lanlah-seal", version = "1.1.0" }
+lanlah-engine = { path = "crates/lanlah-engine", version = "1.1.0" }
+lanlah-plugins = { path = "crates/lanlah-plugins", version = "1.1.0" }
 
 # Foundations
 anyhow = "1.0.105"

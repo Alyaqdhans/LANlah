@@ -45,11 +45,14 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           python3 packaging/notes.py "$version" > notes.md
-          cat notes.md
+          python3 packaging/notes.py --title "$version" > title.txt
+          cat title.txt notes.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: notes
-          path: notes.md
+          path: |
+            notes.md
+            title.txt
           retention-days: 3
 
   windows:
@@ -281,5 +284,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: >
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag
-          --title "LANlah ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          --title "$(cat title.txt)" --notes-file notes.md
           ${{ contains(github.ref_name, '-') && '--prerelease' || '--latest' }}
