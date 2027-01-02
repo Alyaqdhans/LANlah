@@ -33,6 +33,8 @@ pub enum Sound {
     Share,
     /// They do not any more.
     Unshare,
+    /// The group lets the user speak.
+    Word,
     /// Somebody calls. Goes on until it is stopped.
     Ring,
     /// Somebody is being called. Goes on until it is stopped.
@@ -57,7 +59,7 @@ const D5: f32 = 587.33;
 
 impl Sound {
     /// All of them, and what they are called in the files of others.
-    pub const ALL: [(Self, &'static str); 13] = [
+    pub const ALL: [(Self, &'static str); 14] = [
         (Self::Join, "join"),
         (Self::Leave, "leave"),
         (Self::Mute, "mute"),
@@ -68,6 +70,7 @@ impl Sound {
         (Self::Noisy, "noisy"),
         (Self::Share, "share"),
         (Self::Unshare, "unshare"),
+        (Self::Word, "word"),
         (Self::Ring, "ring"),
         (Self::Wait, "wait"),
         (Self::End, "end"),
@@ -113,6 +116,16 @@ impl Sound {
                     (0.0, A4, 0.6, 0.16),
                     (0.07, F4_SHARP, 0.7, 0.16),
                     (0.14, D4, 0.8, 0.35),
+                ],
+                None,
+            ),
+            // Two steps up and a rest on the last one, like a question.
+            Self::Word => (
+                &[
+                    (0.0, A4, 0.7, 0.3),
+                    (0.13, D5, 0.9, 0.35),
+                    (0.34, A4, 0.6, 0.3),
+                    (0.47, D5, 1.0, 1.0),
                 ],
                 None,
             ),

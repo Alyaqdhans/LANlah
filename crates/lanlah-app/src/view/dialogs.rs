@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use iced::widget::{Column, Space, container};
-use iced::{Fill, Padding, Size};
+use iced::{Color, Fill, Padding, Size};
 use lanlah_engine::Person;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{GroupKind, Right};
@@ -33,6 +33,10 @@ use crate::ui::{Element, Ui, gap, icons};
 /// Height of the list of people before it scrolls, and of somebody in it.
 const PEOPLE: f32 = 288.0;
 const ONE: f32 = 58.0;
+/// From so many people on, all of them can be picked at once.
+const CROWD: usize = 6;
+/// The row for that.
+const ALL: u64 = u64::MAX;
 /// What a dialog with that list needs besides it, together with some room around it.
 const AROUND: f32 = 250.0;
 /// Room for the kinds of groups, and for two lines about one of them.
@@ -425,18 +429,18 @@ fn people<'a>(
     above: f32,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
-    let people = app.acquaintances();
-    let rows: Vec<_> = people
-        .into_iter()
-        .filter(|person| !leave_out.contains(&person.id))
-        .map(|person| {
-            let is_chosen = chosen.contains(&person.id);
-            (
-                list::key(person.id.as_bytes()),
-                candidate(app, person, is_chosen),
-            )
-        })
-        .collect();
+    let mut people = app.acquaintances();
+    people.retain(|person| !leave_out.contains(&person.id));
+    let there = people.iter().filter(|one| one.availability().is_some());
+    let there: Vec<PeerId> = there.map(|person| person.id).collect();
+    // Nobody wants to pick a whole class one by one.
+    let all = (there.len() >= CROWD).then(|| (ALL, everybody(app, there, chosen)));
+    let rows = people.into_iter().map(|person| {
+        let is_chosen = chosen.contains(&person.id);
+        let key = list::key(person.id.as_bytes());
+        (key, candidate(app, person, is_chosen))
+    });
+    let rows: Vec<_> = all.into_iter().chain(rows).collect();
     if rows.is_empty() {
         return container(nothing(ui, Phrase::NobodyToAdd, None))
             .padding([0.0, SIDE - 20.0])
@@ -447,24 +451,60 @@ fn people<'a>(
         .into()
 }
 
+/// Picks everybody at once who is there.
+fn everybody<'a>(
+    app: &'a App,
+    there: Vec<PeerId>,
+    chosen: &BTreeSet<PeerId>,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let is_chosen = there.iter().all(|peer| chosen.contains(peer));
+    let count = Letter::text(ui, there.len().to_string(), 26.0);
+    let count = count.grounded().color(ui.colors.muted).width(48.0);
+    let words = Line::new(ui.say(Phrase::EverybodyThere)).font(NAME);
+    let words = words.color(picked(ui, is_chosen)).fill(ui.start());
+    let row = ui.row([count.into(), words.into(), mark(ui, is_chosen)]);
+    Tile::new(row.spacing(12.0), Look::row(&ui.colors))
+        .height(ONE)
+        .padding([0.0, SIDE])
+        .width(Fill)
+        .on_press(Message::Dialog(Action::ToggleAll(there)))
+        .into()
+}
+
+const fn picked(ui: &Ui, is_chosen: bool) -> Color {
+    if is_chosen {
+        ui.colors.line
+    } else {
+        ui.colors.ink
+    }
+}
+
+/// Says whether somebody is picked, at the end of their row.
+fn mark<'a>(ui: &Ui, is_chosen: bool) -> Element<'a, Message> {
+    let mark = if is_chosen {
+        icons::CHECK.view(21.0, ui.colors.line)
+    } else {
+        icons::PLUS.view(19.0, ui.colors.faint)
+    };
+    container(mark).center_x(24.0).into()
+}
+
 fn candidate<'a>(app: &'a App, person: &Person, is_chosen: bool) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let texts = Column::new().push(name(ui, person, is_chosen)).push(
+    let name = Line::new(app.name(person.id)).font(NAME);
+    let name = name.color(picked(ui, is_chosen)).fill(ui.start());
+    let texts = Column::new().push(name).push(
         Line::new(availability_text(ui, Some(person)))
             .size(size::SMALL)
             .color(colors.muted)
             .fill(ui.start()),
     );
-    let mark = if is_chosen {
-        icons::CHECK.view(21.0, colors.line)
-    } else {
-        icons::PLUS.view(19.0, colors.faint)
-    };
     let row = ui.row([
         standing(app, None, person.id, 34.0).width(48.0).into(),
         texts.into(),
-        container(mark).center_x(24.0).into(),
+        mark(ui, is_chosen),
     ]);
     Tile::new(row.spacing(12.0), Look::row(colors))
         .height(ONE)
@@ -472,16 +512,4 @@ fn candidate<'a>(app: &'a App, person: &Person, is_chosen: bool) -> Element<'a, 
         .width(Fill)
         .on_press(Message::Dialog(Action::Toggle(person.id)))
         .into()
-}
-
-fn name(ui: &Ui, person: &Person, is_chosen: bool) -> Line {
-    let color = if is_chosen {
-        ui.colors.line
-    } else {
-        ui.colors.ink
-    };
-    Line::new(person.name())
-        .font(NAME)
-        .color(color)
-        .fill(ui.start())
 }

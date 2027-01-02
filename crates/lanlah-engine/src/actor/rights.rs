@@ -183,7 +183,10 @@ impl Actor {
         let permits: HashMap<PeerId, Permit> = permits
             .filter(|(_, permit)| *permit != Permit::EVERYTHING)
             .collect();
-        self.voices.permit(permits, guarded);
+        let outcomes = self.voices.permit(permits, guarded);
+        if !outcomes.is_empty() {
+            self.follow(outcomes)?;
+        }
 
         // Whoever has just come sees what they may do. After that, it is news.
         let rights = charter.rights_of(self.me, moment).within(Rights::LIVE);

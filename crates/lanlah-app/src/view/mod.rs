@@ -41,6 +41,7 @@ mod watchers;
 mod welcome;
 
 pub(crate) use post::describe;
+pub(crate) use voice::line_width;
 
 use iced::widget::{Column, Space, Stack, container, keyed, mouse_area, opaque};
 use iced::{Color, Fill, window};

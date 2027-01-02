@@ -1,7 +1,7 @@
 //! Voices: who takes part where, how loud everybody is, and what the user does
 //! about it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -81,7 +81,22 @@ pub(crate) struct Ears {
     /// Whether they do.
     is_talking: AtomicBool,
     others: Mutex<HashMap<PeerId, Loudness>>,
+    past: Mutex<Past>,
 }
+
+/// Who was heard, and whom the application wants to hear of.
+#[derive(Debug, Default)]
+struct Past {
+    /// When somebody was heard last.
+    heard: HashMap<PeerId, Instant>,
+    /// Whoever takes part, but cannot be seen in a large call.
+    hidden: HashSet<PeerId>,
+    /// When the application was told last that one of them is heard.
+    told: Option<Instant>,
+}
+
+/// The shortest time until it is told again. There may be no place for somebody.
+const AGAIN: Duration = Duration::from_secs(1);
 
 impl Ears {
     /// Somebody else while they talk.
@@ -90,8 +105,37 @@ impl Ears {
         others.entry(peer).or_default().clone()
     }
 
+    /// When everybody was heard last.
+    pub(super) fn heard(&self) -> HashMap<PeerId, Instant> {
+        let past = self.past.lock().unwrap_or_else(PoisonError::into_inner);
+        past.heard.clone()
+    }
+
+    /// Tells the application as soon as one of them is heard.
+    pub(super) fn listen_for(&self, hidden: HashSet<PeerId>) {
+        let mut past = self.past.lock().unwrap_or_else(PoisonError::into_inner);
+        past.hidden = hidden;
+    }
+
+    /// Takes note of who is heard. Returns whether the application has to know.
+    fn note(&self, others: &[(PeerId, Level)]) -> bool {
+        let mut past = self.past.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        let mut is_news = false;
+        for (peer, _) in others.iter().filter(|(_, level)| level.is_talking) {
+            past.heard.insert(*peer, now);
+            is_news |= past.hidden.contains(peer);
+        }
+        let is_news = is_news && past.told.is_none_or(|told| now - told >= AGAIN);
+        if is_news {
+            past.told = Some(now);
+        }
+        is_news
+    }
+
     /// Takes in how loud everybody is. Returns whether there is nothing else to the event: the
-    /// application only hears of it when the user begins or stops talking.
+    /// application only hears of it when the user begins or stops talking, and when somebody is
+    /// heard who cannot be seen.
     pub(super) fn hear(&self, event: &Event) -> bool {
         let Event::Levels { own, others } = event else {
             return false;
@@ -111,7 +155,8 @@ impl Ears {
         if has_begun {
             render::redraw();
         }
-        self.is_talking.swap(own.is_talking, Ordering::Relaxed) == own.is_talking
+        let is_news = self.note(others);
+        self.is_talking.swap(own.is_talking, Ordering::Relaxed) == own.is_talking && !is_news
     }
 
     /// Nobody is heard any more.
@@ -288,6 +333,7 @@ impl App {
                     state.effort = None;
                     state.ears.close();
                 }
+                let is_picked = voices.has_word && !state.voices.has_word;
                 let place = state.place();
                 let before = std::mem::replace(&mut state.voices, *voices);
                 if state.place() != place {
@@ -295,7 +341,7 @@ impl App {
                 }
                 self.note_voices(&before);
                 self.watch_as_promised();
-                if is_called && !self.is_focused {
+                if (is_called || is_picked) && !self.is_focused {
                     let urgent = Some(UserAttention::Critical);
                     return Ok(window::request_user_attention(self.window, urgent));
                 }

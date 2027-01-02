@@ -9,6 +9,12 @@ What's new in every version of LANlah. You can also read this in the app, under 
 - Whoever shares their screen gets a little old telly next to their letter. It shows a play sign until you watch, and then how many people are watching
 - Letters keep their colour while somebody shares, and purple is now a colour that you can choose for your line
 
+### Calls and classes
+
+- In a large call, those who matter stand on the line: whoever talks, shares or raises a hand. A number counts everyone else, so even with 40 people you can read every name
+- When a teacher lets you speak, a button on the line says so, and your microphone stays off until you press it. Nobody is heard without knowing it
+- Add everyone who's on the line to a new group with one press
+
 ### Chats and people
 
 - People whose names begin with the same letter get a small second one: S with a small l is Salim, and S with a small r is Sara

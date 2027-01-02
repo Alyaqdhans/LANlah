@@ -73,6 +73,13 @@ fn only_those_are_heard_whom_the_teacher_lets_speak() {
     for client in [&mut anna, &mut bob, &mut carol] {
         client.hands(<[_]>::is_empty);
     }
+    // His microphone is off until he switches it on. He may have forgotten that he wanted to talk.
+    let has_word = |voices: &Voices| voices.has_word && voices.is_muted;
+    bob.voices(has_word);
+    anna.hears_only(&[]);
+    carol.hears_only(&["A"]);
+    bob.send(Command::Mute(false));
+    bob.voices(|voices| !voices.has_word && !voices.is_muted);
     anna.hears_only(&["B"]);
     carol.hears_only(&["A", "B"]);
     bob.hears_only(&["A"]);

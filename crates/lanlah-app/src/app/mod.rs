@@ -12,6 +12,7 @@ pub(crate) mod dialog;
 pub(crate) mod files;
 pub(crate) mod films;
 pub(crate) mod finding;
+mod front;
 pub(crate) mod inside;
 pub(crate) mod keeping;
 pub(crate) mod keys;
@@ -509,6 +510,8 @@ pub(crate) struct App {
     pub(crate) sent: u64,
     /// What tells people apart who are called the same.
     twins: twins::Twins,
+    /// Who stands on the line of a large call.
+    front: front::Front,
     pub(crate) search: Draft,
     /// Messages that match the search.
     pub(crate) found: Vec<Entry>,
@@ -694,6 +697,7 @@ impl App {
             removing: HashMap::new(),
             sent: 0,
             twins: twins::Twins::default(),
+            front: front::Front::default(),
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
             form: None,
@@ -940,6 +944,7 @@ impl App {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
         self.mark_read();
+        self.arrange_front();
         self.follow_details();
         self.show_icon();
         self.follow_window();
@@ -2299,6 +2304,16 @@ impl App {
                     && !members.remove(&peer)
                 {
                     members.insert(peer);
+                }
+                return Task::none();
+            }
+            Action::ToggleAll(peers) => {
+                if let Some(members) = self.dialog.as_mut().and_then(Dialog::members_mut) {
+                    if peers.iter().all(|peer| members.contains(peer)) {
+                        members.retain(|peer| !peers.contains(peer));
+                    } else {
+                        members.extend(peers);
+                    }
                 }
                 return Task::none();
             }

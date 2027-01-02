@@ -950,6 +950,7 @@ phrases! {
     /// Dialogs
     GroupNameHint: "Weekend gaming", "ألعاب نهاية الأسبوع";
     PickGroupPicture: "Choose a group picture", "اختر صورة للمجموعة";
+    EverybodyThere: "Everyone on the line", "كل من على الخط";
     NobodyToAdd: "People you have met show up here", "يظهر هنا من التقيت بهم";
     Create: "Create", "إنشاء";
     Add: "Add", "إضافة";
@@ -1538,6 +1539,8 @@ phrases! {
     LetMore: "Allow what they ask for", "السماح بما يطلبه";
     StopHearing: "Don't let them hear the others", "منع سماع الآخرين";
     MaySpeakNow: "You can talk now", "يمكنك التحدث الآن";
+    SwitchMicrophoneOn: "Turn on the microphone", "تشغيل الميكروفون";
+    SpeakNow: "You can talk. Turn on the microphone", "يمكنك التحدث. شغّل الميكروفون";
     MayShowNow: "You can share your screen now", "يمكنك مشاركة شاشتك الآن";
     MayDoNow: "You can do this now: {a}", "يُسمح لك الآن: {a}";
     NoLongerSpeak: "The group can't hear you anymore", "لم تعد المجموعة تسمعك";

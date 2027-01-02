@@ -17,6 +17,7 @@ use super::{
 use crate::app::chat::Chat;
 use crate::app::voice::{Action, Participant};
 use crate::app::{App, Menu, Message, rights};
+use crate::ui::block::Block;
 use crate::ui::bowstring::{Bowstring, Tune};
 use crate::ui::controls::{Side, button, decision, icon_button, raised, tip};
 use crate::ui::floating::Place;
@@ -29,7 +30,7 @@ use crate::ui::loudness::Loudness;
 use crate::ui::stage::{Speaker, Stage};
 use crate::ui::switchboard::{EDGE, LIST, NARROW, Socket};
 use crate::ui::telly::{Spot, Stir};
-use crate::ui::theme::{NAME, mix, size};
+use crate::ui::theme::{MEDIUM, NAME, mix, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::{BEND, THIN, WIDTH};
 use crate::ui::{Element, Ui, filled, gap, icons};
@@ -37,6 +38,8 @@ use crate::ui::{Element, Ui, filled, gap, icons};
 /// Size of the letters on the line, and the smallest one in a crowd.
 const LETTER: f32 = 62.0;
 const SMALLEST: f32 = 24.0;
+/// Stands for everybody who has no place on the line.
+const OTHERS: u64 = u64::MAX;
 /// People who still have room next to each other in the list.
 const GATHERED: usize = 5;
 /// Room between two buttons that have a menu each.
@@ -53,11 +56,17 @@ fn beginning(app: &App) -> f32 {
     line + BEND + 24.0
 }
 
+/// How wide the line is on which people stand who talk to each other.
+pub(crate) fn line_width(app: &App) -> f32 {
+    page_width(app) - beginning(app) - EDGE
+}
+
 /// Everybody in the voice of a conversation, if there is anybody.
 pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Element<'a, Message>> {
     let ui = &app.ui;
     let id = chat.info.id;
-    let participants = app.participants(id);
+    // In a large call, only some of them have a place.
+    let (participants, hidden) = app.front(id);
     if participants.is_empty() {
         return None;
     }
@@ -70,12 +79,14 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
         LETTER
     };
     // Nobody stands on anybody else.
-    let room = (page_width(app) - beginning(app) - EDGE) / participants.len() as f32;
+    let places = participants.len() + usize::from(hidden > 0);
+    let room = line_width(app) / places as f32;
     let letter = letter.min(room * 0.7).max(SMALLEST);
     let mut people: Vec<Speaker<'a, Message>> = participants
         .iter()
         .map(|one| somebody(app, id, one, letter))
         .collect();
+    people.extend((hidden > 0).then(|| others(app, hidden, letter)));
     let partner = match chat.info.kind {
         Kind::Direct(peer) => Some(peer),
         Kind::Group { .. } => None,
@@ -83,7 +94,9 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     if let Some(peer) = partner.filter(|_| is_here && participants.len() == 1) {
         people.push(expected(app, peer, letter));
     }
-    let mut invitation = show::invitation(app).filter(|_| is_here);
+    // Whoever has the word thinks of nothing else for now.
+    let next = word(app).or_else(|| show::invitation(app));
+    let mut invitation = next.filter(|_| is_here);
     let end: Element<'a, Message> = if !is_here && !app.may(id, app.me, Right::Join) {
         Space::new().into()
     } else if !is_here {
@@ -107,6 +120,39 @@ pub(super) fn stage<'a>(app: &'a App, chat: &Chat, socket: Socket) -> Option<Ele
     // invitation comes, and nothing could change slowly.
     let stage = Column::new().push(stage.width(Fill)).push(invitation);
     Some(stage.into())
+}
+
+/// The group has just let the user speak. Their microphone is off until they press this, so that
+/// nobody is heard without knowing it.
+fn word(app: &App) -> Option<Element<'_, Message>> {
+    let ui = &app.ui;
+    if !app.voice.voices.has_word {
+        return None;
+    }
+    let label = Line::new(ui.say(Phrase::SpeakNow)).font(MEDIUM).middle();
+    let content = ui.row([icons::MIC.inherit(20.0).into(), label.into()]);
+    let block = Block::new(ui, content.spacing(10.0), Some(act(Action::Mute)));
+    Some(block.swelling().into())
+}
+
+/// How many others are there who have no place on the line.
+fn others(app: &App, count: usize, letter: f32) -> Speaker<'_, Message> {
+    let ui = &app.ui;
+    let number = Letter::text(ui, i18n::isolate(&format!("+{count}")), letter * 0.7);
+    let number = number.grounded().hug();
+    let width = number.wide();
+    let number = Tile::new(number, Look::word(&ui.colors));
+    // It ends where all letters do.
+    let stand = Letter::person(ui, "", letter).grounded().height();
+    let number = container(number).height(stand).align_y(Bottom);
+    Speaker {
+        content: number.into(),
+        key: OTHERS,
+        width,
+        loudness: Loudness::default(),
+        tune: None,
+        stir: Stir::default(),
+    }
 }
 
 /// Somebody on the line, with their name below it.

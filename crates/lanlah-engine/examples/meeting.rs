@@ -19,7 +19,8 @@
 //!
 //! Ticks alone are too short to be words. So nobody seems to talk, and then LANlah holds everything
 //! back until a show does not stutter any more. With `LANLAH_HUM`, there is a hum below the ticks,
-//! which counts as talking.
+//! which counts as talking. With `LANLAH_CLASS`, all of them are in a class, in which only the one
+//! with the number 0 may speak and show something.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
@@ -28,7 +29,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lanlah_engine::settings::{Activation, Noise};
 use lanlah_engine::wire::file::AttachmentId;
@@ -79,6 +80,11 @@ fn seconds() -> f64 {
 fn given(name: &str, usual: u16) -> u16 {
     let number = std::env::var(name).ok().and_then(|text| text.parse().ok());
     number.unwrap_or(usual)
+}
+
+/// Whether only one of them speaks.
+fn is_class() -> bool {
+    std::env::var_os("LANLAH_CLASS").is_some()
 }
 
 /// The sound of somebody's ticks.
@@ -141,6 +147,8 @@ struct Listener {
 impl Listener {
     fn new(meeting: &Meeting) -> Self {
         let others = (0..meeting.count).filter(|number| *number != meeting.number);
+        // In a class, nobody else can be heard.
+        let others = others.filter(|number| *number == 0 || !is_class());
         let count = meeting.count;
         let clockwork = |number| Clockwork {
             number,
@@ -283,6 +291,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         events,
         people: HashMap::new(),
         links: BTreeMap::new(),
+        began: Instant::now(),
+        complete: None,
         has_invited: false,
         place: None,
         file: file.transpose()?,
@@ -382,6 +392,9 @@ struct Participant {
     /// The numbers of the others, and how each of them is connected.
     people: HashMap<PeerId, usize>,
     links: BTreeMap<usize, Connection>,
+    /// When this one has come, and how many seconds it took to find everybody.
+    began: Instant,
+    complete: Option<f64>,
     has_invited: bool,
     /// The group.
     place: Option<ConversationId>,
@@ -450,13 +463,20 @@ impl Participant {
                         .extend(person.connection.map(|link| (number, link)));
                 }
                 let is_complete = self.people.len() == self.meeting.count - 1;
+                if is_complete && self.complete.is_none() {
+                    self.complete = Some(self.began.elapsed().as_secs_f64());
+                }
                 if self.meeting.number == 0 && is_complete && !self.has_invited {
                     self.has_invited = true;
                     self.engine.send(Command::CreateGroup {
                         name: "Meeting".to_owned(),
                         emblem: String::new(),
                         members: self.people.keys().copied().collect(),
-                        kind: GroupKind::Friends,
+                        kind: if is_class() {
+                            GroupKind::Class
+                        } else {
+                            GroupKind::Friends
+                        },
                     });
                 }
             }
@@ -547,8 +567,19 @@ impl Participant {
         let Meeting {
             count, from, until, ..
         } = self.meeting;
+        if let Some(complete) = self.complete {
+            println!("everybody after {complete:.2}");
+        }
         if self.voices < count {
-            return Err(format!("only {} of {count} took part", self.voices).into());
+            let found = self.people.len();
+            let who = if self.complete.is_some() {
+                "all others".to_owned()
+            } else {
+                format!("{found} others")
+            };
+            let took_part = self.voices;
+            let message = format!("found {who}, and only {took_part} of {count} took part");
+            return Err(message.into());
         }
         for (number, link) in &self.links {
             let past = link.record.read().summary((until - from) as usize);
