@@ -4,13 +4,15 @@
 //! what can be done hangs below the large one.
 
 use std::cell::RefCell;
+use std::f32::consts::PI;
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
-use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
+use iced::gradient::Linear;
+use iced::{Background, Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
-use super::motion::{GLIDE, Pace, Spring, UNROLL};
+use super::motion::{GLIDE, Pace, Spring, UNROLL, gently};
 use super::switchboard::Socket;
 use super::wire::WIDTH;
 use super::{Element, ghosts, opening};
@@ -18,12 +20,16 @@ use crate::render::{Afterimage, Renderer};
 
 /// How much of the time belongs to the line, before the note comes out of it.
 const FIRST: f32 = 0.3;
+/// How far above a note what lies behind it begins to fade.
+const VEIL: f32 = 64.0;
 
 /// Content on a line of its own, or below another one.
 pub(crate) struct Note<'a, Message> {
     content: Element<'a, Message>,
     /// What is behind it, and its line.
     own: Option<(Color, Color)>,
+    /// The colour of the page, if there is something on it that one could read through the note.
+    veil: Option<Color>,
     /// Knows whether the line is broken, if the note says something about that.
     socket: Option<Socket>,
     rtl: bool,
@@ -40,6 +46,7 @@ impl<'a, Message> Note<'a, Message> {
         Self {
             content: content.into(),
             own: Some((fill, line)),
+            veil: None,
             socket: None,
             rtl,
         }
@@ -50,9 +57,17 @@ impl<'a, Message> Note<'a, Message> {
         Self {
             content: content.into(),
             own: None,
+            veil: None,
             socket: None,
             rtl: false,
         }
+    }
+
+    /// Lets whatever is behind it fade into the page, or nobody could read either of them.
+    pub(crate) const fn veiled(mut self, sheet: Color, rtl: bool) -> Self {
+        self.veil = Some(sheet);
+        self.rtl = rtl;
+        self
     }
 
     /// Only comes when the line that it hangs below breaks.
@@ -100,6 +115,7 @@ impl Drop for State {
 struct Sheet {
     area: Rectangle,
     own: Option<(Color, Color)>,
+    veil: Option<Color>,
     rtl: bool,
 }
 
@@ -111,6 +127,9 @@ impl Sheet {
         share: f32,
         content: impl FnOnce(&mut Renderer, &Rectangle),
     ) {
+        if let Some(color) = self.veil {
+            self.draw_veil(renderer, viewport, color.scale_alpha(share.clamp(0.0, 1.0)));
+        }
         let Some((fill, line_color)) = self.own else {
             // It comes down from above.
             let shift = Vector::new(0.0, (self.area.height * (share - 1.0)).round());
@@ -159,6 +178,34 @@ impl Sheet {
                 content(renderer, &(clip - shift));
             });
         });
+    }
+
+    /// It begins above the note, and nothing is left where the words are. From there, it goes to
+    /// the lower edge of the window and to the side where reading ends.
+    fn draw_veil(&self, renderer: &mut Renderer, viewport: &Rectangle, color: Color) {
+        let (left, right) = if self.rtl {
+            (viewport.x, self.area.x + self.area.width)
+        } else {
+            (self.area.x, viewport.x + viewport.width)
+        };
+        let top = self.area.y - VEIL;
+        let bounds = Rectangle {
+            x: left,
+            y: top,
+            width: right - left,
+            height: viewport.y + viewport.height - top,
+        };
+        let words = (VEIL / bounds.height.max(1.0)).min(1.0);
+        // It sets off gently and arrives gently, or one would see where it begins.
+        let steps = [0.0, 0.25, 0.5, 0.75, 1.0];
+        let fade = steps.iter().fold(Linear::new(PI), |fade, step| {
+            fade.add_stop(words * step, color.scale_alpha(gently(*step)))
+        });
+        let quad = renderer::Quad {
+            bounds,
+            ..renderer::Quad::default()
+        };
+        renderer.fill_quad(quad, Background::Gradient(fade.into()));
     }
 }
 
@@ -289,6 +336,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
         let sheet = Sheet {
             area: layout.bounds(),
             own: self.own,
+            veil: self.veil,
             rtl: self.rtl,
         };
         let lift = Vector::new(0.0, state.lift.value().round());

@@ -284,32 +284,64 @@ fn news_below(app: &App) -> Option<&Toast> {
     app.toasts.last().filter(|_| !is_covered)
 }
 
+/// The icon and the colour of a note.
+const fn tone(ui: &Ui, toast: &Toast) -> (Icon, Color) {
+    match toast.tone {
+        Tone::Good => (icons::CIRCLE_CHECK, ui.colors.good),
+        Tone::Bad => (icons::CIRCLE_ALERT, ui.colors.bad),
+    }
+}
+
+/// What a press on a note does.
+const fn follow(toast: &Toast) -> Message {
+    if toast.target.is_some() {
+        Message::FollowToast(toast.id)
+    } else {
+        Message::DismissToast(toast.id)
+    }
+}
+
+/// A note as a row, for a place that has nothing else in it. Its icon stands in the middle of a
+/// column, with so much room before and behind it.
+fn news_row<'a>(ui: &Ui, toast: &'a Toast, [edge, column, room]: [f32; 3]) -> Tile<'a, Message> {
+    let (icon, color) = tone(ui, toast);
+    // Some of them need two rows in a small window.
+    let text = ui.paragraph(&*toast.text, size::SMALL, ui.colors.ink);
+    let icon = container(icon.view(17.0, color)).center_x(column);
+    let content = ui.row([icon.into(), text.font(MEDIUM).into()]);
+    Tile::new(content.spacing(room), Look::row(&ui.colors))
+        .height(FOOT - WIDTH / 2.0)
+        .padding([0.0, edge])
+        .on_press(follow(toast))
+}
+
+/// The same in a small window without a conversation. There, the list makes room for it above the
+/// user, who would be covered otherwise.
+fn news_in_list(app: &App) -> Option<Element<'_, Message>> {
+    let toast = news_below(app).filter(|_| is_narrow(app) && app.current().is_none())?;
+    // Its words begin where all names do.
+    let row = news_row(&app.ui, toast, [18.0, COLUMN, 14.0]);
+    let row = container(row.width(Fill));
+    Some(row.align_x(app.ui.start()).into())
+}
+
 /// Short notes about what has just happened.
 fn toasts(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let look = |toast: &Toast| match toast.tone {
-        Tone::Good => (icons::CIRCLE_CHECK, colors.good),
-        Tone::Bad => (icons::CIRCLE_ALERT, colors.bad),
-    };
-    let press = |toast: &Toast| {
-        if toast.target.is_some() {
-            Message::FollowToast(toast.id)
-        } else {
-            Message::DismissToast(toast.id)
-        }
-    };
     if let Some(toast) = news_below(app) {
-        let (icon, color) = look(toast);
-        // Some of them need two rows in a small window.
-        let text = ui.paragraph(&*toast.text, size::SMALL, colors.ink);
-        let content = ui.row([icon.view(17.0, color).into(), text.font(MEDIUM).into()]);
-        let tile = Tile::new(content.spacing(9.0), Look::row(colors))
-            .height(FOOT - WIDTH / 2.0)
-            .padding([0.0, 12.0])
-            .centered()
-            .on_press(press(toast));
-        let note = keyed::Column::with_children([(toast.id, Note::hanging(tile).into())]);
+        let is_home = app.current().is_none();
+        if is_home && is_narrow(app) {
+            return Space::new().into();
+        }
+        let note = Note::hanging(news_row(ui, toast, [12.0, 17.0, 9.0]).centered());
+        // Below a conversation there is room for it. At home, it lies on the names of others.
+        let note = if is_home {
+            note.veiled(colors.sheet, ui.rtl())
+        } else {
+            note
+        };
+        let note = keyed::Column::with_children([(toast.id, note.into())]);
         let list = app.width() - page_width(app);
         let end = conversation::room_for_way_down(app) + EDGE;
         return container(note)
@@ -322,7 +354,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
     }
     // Where there is no such place, they have a line of their own at the end.
     let toasts = app.toasts.iter().map(|toast| {
-        let (icon, color) = look(toast);
+        let (icon, color) = tone(ui, toast);
         let content = ui
             .row([
                 icon.view(19.0, color).into(),
@@ -331,7 +363,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
             .spacing(12.0);
         let tile = Tile::new(content, Look::row(colors))
             .padding([12.0, 18.0])
-            .on_press(press(toast));
+            .on_press(follow(toast));
         let note = Note::new(tile, colors.raised, color, ui.rtl());
         (toast.id, note.into())
     });

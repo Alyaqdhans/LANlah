@@ -9,6 +9,10 @@ What's new in every version of LANlah. You can also read this in the app, under 
 - Whoever shares their screen gets a little old telly next to their letter. It shows a play sign until you watch, and then how many people are watching
 - Letters keep their colour while somebody shares, and purple is now a colour that you can choose for your line
 
+### Fixed
+
+- The note after an update no longer lies on top of names on the start screen
+
 ## 1.1.0 · Videos in the chat, sharper games (2027-01-02)
 
 ### Videos

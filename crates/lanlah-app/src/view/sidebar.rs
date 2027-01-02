@@ -14,7 +14,7 @@ use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
 use super::conversation::with_keys;
 use super::{
     COLUMN, HEAD, SWITCH, availability_phrase, bridge, conversation_letter, details, field,
-    is_narrow, nothing, settings, standing, unfolds, voice,
+    is_narrow, news_in_list, nothing, settings, standing, unfolds, voice,
 };
 use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
@@ -92,6 +92,7 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
         .height(Fill);
     Column::new()
         .push(Emerge::new(Way::Near, others).kept())
+        .push(Fold::new(news_in_list(app)))
         .push(Fold::new(voice::live(app)))
         .push(Emerge::new(Way::Begins, own_card(app)))
         .width(Fill)
