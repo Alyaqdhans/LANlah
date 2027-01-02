@@ -368,6 +368,16 @@ impl Actor {
         self.show_hands()
     }
 
+    /// Everybody who raises a hand to say something in the voice that the user takes part in.
+    pub(super) fn speakers_to_be(&self) -> impl Iterator<Item = PeerId> {
+        let place = self.standing.own.map(|(place, _)| place);
+        let hands = self.standing.shown.iter();
+        let hands = hands.filter(move |(_, hand)| {
+            Some(hand.conversation) == place && hand.wants.has(Right::Speak)
+        });
+        hands.map(|(peer, _)| *peer)
+    }
+
     /// Tells the interface who raises a hand, whoever has done so first at the beginning.
     fn show_hands(&mut self) -> Result<(), StoreError> {
         let others = self.sessions.iter();

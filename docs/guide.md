@@ -50,6 +50,7 @@ One line runs from the person you're talking to down to the place where you writ
 | An old telly next to someone's letter | They're sharing their screen. A play sign means that you can watch, and a number says how many people are watching |
 | A small second letter, such as S with a small r | Someone else in this group has the same letter. The small one is the next letter that only their name has: S with a small r is Sara, and S with a small l is Salim |
 | A number next to a letter and behind a name | Several people have the same name. The number is the same for everyone in the group, so you can call for Ahmed 2 |
+| A number at the end of the line, such as +34 | In a large call, that many more people are there |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -94,6 +95,8 @@ You can turn off any network you don't want to use in **Settings → Network**.
 During a call, a row above your own name shows where you're talking, whatever else you're looking at. Use it to mute your microphone, stop hearing the others, or hang up. Without a call, the microphone and the headphones stand next to your name. What you choose there is how your next call begins.
 
 Right-click the microphone, the headphones, noise removal or screen sharing, or press the small arrow next to it, and you can choose another device, change the volume or the quality, and get to the rest of the settings.
+
+**In a large call,** not everyone fits on the line with a name you can read. So it shows the people who matter right now: whoever talks, shares a screen or raises a hand, and always you. The number at its end counts everyone else.
 
 Press someone's name on the line to change how loud they are for you, from silent to twice as loud. LANlah remembers it.
 
@@ -154,7 +157,7 @@ While you share, a little old telly stands next to your letter, and the number o
 - The separate window can stay on top of everything else, next to a game for example. Close it to bring the picture back.
 - If several people are sharing, press a small picture to make it the large one.
 - Press someone's name on the line to change how loud their shared sound is, separately from their voice.
-- **Quick or clear?** While people are talking, you see everything right away. If nobody is talking and the connection is bad, the picture arrives up to two seconds late, but it doesn't freeze and it's sharper. This happens automatically. If you'd rather decide yourself, press the numbers next to the name while they're visible, and choose **Quick** or **Clear** at the top. The person sharing can recommend one of them in **Settings → Screen sharing**, for a lecture for example.
+- **Quick or clear?** While people are talking, or raise a hand to do so, you see everything right away. If nobody is talking and the connection is bad, the picture arrives up to two seconds late, but it doesn't freeze and it's sharper. This happens automatically. If you'd rather decide yourself, press the numbers next to the name while they're visible, and choose **Quick** or **Clear** at the top. The person sharing can recommend one of them in **Settings → Screen sharing**, for a lecture for example.
 - While you can't see the picture, because LANlah is minimised, closed or completely covered by another window, you only get the sound. The picture comes back as soon as you do. If another program records LANlah in the background, turn this off in **Settings → Screen sharing**.
 
 **When many people are watching.** A home connection can usually send a good picture to two or three people. If there are more, each viewer passes part of the picture on to the others, so the person sharing only has to upload it about once. With 10 people who can each upload 20 Mbit/s, everyone gets about seven times as much as without it. You don't have to do anything for that:
@@ -299,7 +302,7 @@ LANlah plays MP4, MKV, WebM, MOV, AVI, WMV, FLV, MPEG and TS, with H.264, HEVC, 
 
 ## Groups
 
-Press the plus sign, choose **New group**, give it a name, choose what kind of group it is, and pick the people. A group can have up to 100 members. New members can read what was written before they joined.
+Press the plus sign, choose **New group**, give it a name, choose what kind of group it is, and pick the people. If everyone is online already, as in a class, one press on **Everyone on the line** picks them all. A group can have up to 100 members. New members can read what was written before they joined.
 
 | Kind | What it means |
 |---|---|
@@ -343,6 +346,8 @@ Press the name of a group and then **Rights**, below its members. Everyone can l
 If you aren't allowed to talk in a call, you have a hand where others have their microphone. Press it and say whether you'd like to talk or share your screen. Where you aren't allowed to write, **Raise your hand** takes the place of the text field.
 
 The people who can allow it see a hand next to your name, and how many hands are raised below the line. They press that and choose **Allow** or **Not now**. In a call, this lasts until the call ends. For writing, it lasts a day. If they're busy with something else, they get a notification.
+
+As soon as you may talk, you hear a sound, and a button on the line says **You can talk. Turn on the microphone**. Nobody hears you until you press it. If you hold a key while you talk, that key is all you need.
 
 ### Removing someone
 

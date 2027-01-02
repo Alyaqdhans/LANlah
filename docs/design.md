@@ -43,6 +43,8 @@ A line that connects people who are talking is a string. So it swings, and it so
 
 People in a call stand next to each other above the page. The list shows the same thing in small, so you can always see who is talking where.
 
+With forty of them, nobody could read a name. So in a large call, only those who matter right now stand on the line: whoever talks, shares a screen or raises a hand, and you. A number at the end counts the others. Nobody has to move for someone new, who takes the place of a person who matters less.
+
 ## Messages
 
 Everyone stands on the same side, so you read from top to bottom without looking for the next message. Letter, name and time come first. Whatever follows within a few minutes shows its time only while the pointer is on it. Calls, votes and deleted messages begin at the same edge as the words.
@@ -109,6 +111,8 @@ Roles have no colours, and nobody wears a crown. A word next to a name says what
 
 A raised hand has the colour of the line, because it's about something that's happening right now. The people who can say yes see it below the line, where everything that's still open appears.
 
+Nobody is heard without knowing it. When someone else lets you talk, your microphone stays off, and the line swells into a block that says so. Talking begins when you press it.
+
 All rights of a role are in one list, like the files in a folder: a tick for what's allowed, a plus for what could be, and nothing for what isn't up to you. Anything you're about to change takes on the colour of the line until you press the block at its end. Where a group has to vote, the same block says **Propose**, so there's no second way to learn.
 
 ## Plugins
@@ -157,6 +161,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | The first page sinks into its line once it has a name, and the line runs off | that you're on the line now |
 | The line glides to the new row | who you're talking to now |
 | Someone who joins steps onto the line, whoever leaves steps down, and the others make room | who's there now |
+| In a large call, someone who begins to talk steps into the place of someone who only listens | who matters now |
 | Colours fade into the new ones, and a moment later the new colour climbs up the line | that it's still the same window |
 | Rows glide to their new places | where something went |
 | What a switch brings along unfolds below it, and folds up again | what belongs to that switch |

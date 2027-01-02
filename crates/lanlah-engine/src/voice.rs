@@ -144,6 +144,11 @@ impl Talk {
         }
     }
 
+    /// Somebody is about to say something. That counts like a word of theirs.
+    fn expect(&self, now: Instant, peer: PeerId) {
+        self.turns().entry(peer).or_default().last = Some(now);
+    }
+
     /// Whether anybody apart from one person has said something within this time.
     fn is_recent(&self, but: PeerId, within: Duration) -> bool {
         let now = Instant::now();
@@ -404,6 +409,11 @@ impl Switchboard {
         let own = self.permit_of(self.me);
         self.audio.mute(self.is_silent() || !own.speaks);
         self.audio.deafen(self.is_deafened || !own.hears);
+    }
+
+    /// Somebody in the same voice is about to say something, for instance because they raise a hand.
+    pub(crate) fn expect(&self, peer: PeerId) {
+        self.talk.expect(Instant::now(), peer);
     }
 
     /// Whether anybody in the same voice has said something within this time, apart from one
@@ -916,4 +926,29 @@ fn report(audience: &Audience, heard: Heard) -> Option<Event> {
         Heard::Trouble(side, trouble) => Event::SoundTrouble(side, trouble),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_counts_and_so_does_a_raised_hand() {
+        let [teacher, student] = [1, 2].map(|number| PeerId::from_bytes([number; 32]));
+        let (talk, lately) = (Talk::default(), Duration::from_secs(5));
+        let start = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
+        // Whoever only clears their throat does not talk.
+        talk.note(start, [(student, true)].into_iter());
+        talk.note(start + WORD / 2, [(student, true)].into_iter());
+        talk.note(start + WORD, [(student, false)].into_iter());
+        assert!(!talk.is_recent(teacher, Duration::from_secs(120)));
+        talk.note(start, [(student, true)].into_iter());
+        talk.note(start + WORD, [(student, true)].into_iter());
+        assert!(talk.is_recent(teacher, Duration::from_secs(120)));
+        assert!(!talk.is_recent(teacher, lately), "that was a minute ago");
+        talk.expect(Instant::now(), student);
+        assert!(talk.is_recent(teacher, lately));
+        // What the student shows does not have to hurry because of the student.
+        assert!(!talk.is_recent(student, lately));
+    }
 }
