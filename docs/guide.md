@@ -133,7 +133,7 @@ In a call, everyone can share a screen or a window, and several people can do it
 |---|---|
 | Good for | **Automatic** keeps text sharp and switches over when everything moves, as in a game. **Text** and **Movement** make it stay with one of them |
 | Height at most | 1080 is enough for most things. A larger number shows more detail and uses more of the network |
-| Pictures per second at most | 60 for games, 30 is enough for everything else |
+| Pictures per second at most | 30 is enough for almost everything. Choose 60 for fast games |
 | With its sound | The others hear the program in the window, or your whole computer if you share a screen. They don't hear their own voices come back |
 
 Everyone gets the size you've chosen here, as long as their connection can handle it. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.

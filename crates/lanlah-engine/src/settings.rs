@@ -862,7 +862,8 @@ impl Default for Show {
         Self {
             focus: Focus::default(),
             height: 1080,
-            rate: 60,
+            // That is enough for everything but fast games.
+            rate: 30,
             bitrate: 0,
             encoded_by: EncodedBy::default(),
             style: Style::default(),
@@ -1187,6 +1188,16 @@ mod tests {
     }
 
     #[test]
+    fn whoever_has_chosen_how_many_pictures_keeps_that() {
+        assert_eq!(Settings::from_toml("").0.show.rate, 30);
+        // Before version 1.1.0, this was there from the beginning. Nobody knows whether it was
+        // chosen.
+        let (settings, is_damaged) = Settings::from_toml("show.rate = 60");
+        assert!(!is_damaged);
+        assert_eq!(settings.show.rate, 60);
+    }
+
+    #[test]
     fn a_single_key_from_an_older_version_is_understood() {
         let (settings, is_damaged) = Settings::from_toml("voice.key = \"ControlRight\"");
         assert!(!is_damaged);
@@ -1231,7 +1242,7 @@ mod tests {
         let usual = Show::default().to_video();
         assert_eq!(
             (usual.height, usual.rate, usual.bits),
-            (Some(1080), 60, None)
+            (Some(1080), 30, None)
         );
         let (settings, _) = Settings::from_toml("show = { height = 0, rate = 9999, bitrate = 3 }");
         let video = settings.show.to_video();
