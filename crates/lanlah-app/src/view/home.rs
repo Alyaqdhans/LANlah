@@ -9,7 +9,7 @@ use iced::Fill;
 use iced::widget::{Column, Space, container};
 use lanlah_engine::{NetworkKind, Person};
 
-use super::{INDENT, availability_phrase, availability_text, network_label, standing};
+use super::{INDENT, availability_phrase, availability_text, live_letter, network_label, standing};
 use crate::app::{App, Menu, Message, dialog};
 use crate::ui::controls::{SMALL, Side, button, icon_button, tip};
 use crate::ui::crowd::Crowd;
@@ -186,20 +186,21 @@ fn crowd<'a>(app: &'a App, people: &[&Person], socket: Socket) -> Element<'a, Me
 /// Somebody on the line, with their name below it.
 fn member<'a>(app: &'a App, person: &Person, letter: f32, cell: f32) -> Element<'a, Message> {
     let ui = &app.ui;
-    let name = person.name();
+    // The letter answers the pointer for both.
+    let name = Line::new(person.name()).font(NAME).color(ui.colors.ink);
     let availability = person.availability();
-    let picture = Letter::person(ui, &name, letter).grounded().hug();
+    let (picture, look) = live_letter(app, person.id, letter);
     let mut content = Column::new()
-        .push(picture)
+        .push(picture.grounded().hug())
         .push(Space::new().height(WIDTH + 13.0))
-        .push(Line::new(name).font(NAME).fill(ui.start()))
+        .push(name.fill(ui.start()))
         .width(Fill)
         .align_x(ui.start());
     if availability != Some(lanlah_engine::wire::control::Availability::Online) {
         content = content.push(note(ui, ui.say(availability_phrase(availability))));
     }
     let id = person.id;
-    Tile::new(content, Look::letter(&ui.colors))
+    Tile::new(content, look)
         .width(cell)
         .padding(ui.pad(0.0, 12.0, 6.0, 0.0))
         .on_press(Message::Meet(id))

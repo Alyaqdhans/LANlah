@@ -126,9 +126,8 @@ impl<'a> Drawn<'a> {
                 }
             }
             Part::Person(id) => {
-                let name = self.name(id);
-                let letter = Letter::person(ui, &name, 26.0).grounded();
-                let name = Line::new(name).font(MEDIUM);
+                let letter = self.letter(id, 26.0);
+                let name = Line::new(self.name(id)).font(MEDIUM);
                 ui.row([letter.into(), name.into()]).spacing(APART).into()
             }
             Part::People(ids) => self.people(ids)?,
@@ -153,6 +152,15 @@ impl<'a> Drawn<'a> {
     fn name(self, id: &str) -> String {
         let peer = id.parse::<PeerId>();
         peer.map_or_else(|_| "?".to_owned(), |peer| self.app.name(peer))
+    }
+
+    /// The letter that goes with it.
+    fn letter(self, id: &str, size: f32) -> Letter {
+        let letter = match id.parse::<PeerId>() {
+            Ok(peer) => super::letter_of(self.app, peer, size),
+            Err(_) => Letter::person(&self.app.ui, "?", size),
+        };
+        letter.grounded()
     }
 
     /// What happens when something is pressed. Nothing where the user cannot do anything.
@@ -372,10 +380,8 @@ impl<'a> Drawn<'a> {
         }
         let ui = &self.app.ui;
         let names: Vec<String> = ids.iter().map(|id| self.name(id)).collect();
-        let letters = names.iter().take(PEOPLE).map(|name| {
-            let letter = Letter::person(ui, name, 15.0).grounded();
-            letter.color(ui.colors.muted).into()
-        });
+        let letters = ids.iter().take(PEOPLE);
+        let letters = letters.map(|id| self.letter(id, 15.0).into());
         let more = names.len().saturating_sub(PEOPLE);
         let more = (more > 0).then(|| {
             let more = Line::new(i18n::isolate(&format!("+{more}")));

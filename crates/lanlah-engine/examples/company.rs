@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lanlah_engine::babble;
-use lanlah_engine::settings::{Activation, Noise, Settings};
+use lanlah_engine::settings::{Activation, Noise, Settings, Wire};
 use lanlah_engine::wire::control::{Availability, Hand, Presence};
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{Rule, Timestamp};
@@ -44,6 +44,8 @@ use tokio::time::sleep;
 struct Character {
     name: &'static str,
     about: &'static str,
+    /// The colour of their line, which is that of their letter for everybody else.
+    wire: Wire,
     greeting: &'static str,
     answers: [&'static str; 3],
 }
@@ -52,6 +54,7 @@ const CAST: [Character; 4] = [
     Character {
         name: "Salim Al Harthy",
         about: "Building things that spin",
+        wire: Wire::Cobalt,
         greeting: "Hey! Good to see you here 👋",
         answers: [
             "Sounds good to me",
@@ -62,18 +65,21 @@ const CAST: [Character; 4] = [
     Character {
         name: "نورة",
         about: "قهوة ثم كل شيء آخر",
+        wire: Wire::Rose,
         greeting: "أهلًا وسهلًا! كيف حالك اليوم؟",
         answers: ["تمام، اتفقنا", "فكرة جميلة 😍", "سأجرب ذلك الليلة"],
     },
     Character {
         name: "Maya",
         about: "",
+        wire: Wire::Copper,
         greeting: "hiii",
         answers: ["ok!", "lol same", "on it 🔥"],
     },
     Character {
         name: "عمر البلوشي",
         about: "Backend in the morning, football in the evening",
+        wire: Wire::Turquoise,
         greeting: "السلام عليكم، جربت النسخة الجديدة؟",
         answers: ["صحيح، حتى أنا لاحظت", "good point", "دقيقة وأرجع لك"],
     },
@@ -218,6 +224,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut settings = Settings::default();
         character.name.clone_into(&mut settings.profile.name);
         character.about.clone_into(&mut settings.profile.about);
+        settings.appearance.wire = character.wire;
         settings.network.ignored.clone_from(&ignored);
         if let Some(port) = discovery {
             settings.network.discovery_port = port;

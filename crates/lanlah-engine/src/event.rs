@@ -19,6 +19,7 @@ use lanlah_wire::id::{ConversationId, OpId, PeerId};
 use lanlah_wire::op::{Attachment, Timestamp};
 use lanlah_wire::order::Rights;
 
+use crate::settings::Wire;
 use crate::{FileTrouble, FilmPreview, Part, Progress, Screening, Serving, Shows, VideoError};
 use crate::{Voices, Way};
 
@@ -57,6 +58,8 @@ pub struct Person {
     pub presence: Presence,
     /// Local choices about them.
     pub preferences: PeerPreferences,
+    /// The colour of their line, if they have ever said so.
+    pub wire: Option<Wire>,
     /// How they are connected right now.
     pub connection: Option<Connection>,
     /// Version of their client.
@@ -76,6 +79,7 @@ impl Person {
             profile: Profile::default(),
             presence: Presence::default(),
             preferences: PeerPreferences::default(),
+            wire: None,
             connection: None,
             version: None,
             ahead: None,
@@ -89,6 +93,7 @@ impl Person {
             person.profile = record.profile.clone();
         }
         person.preferences = record.preferences.clone();
+        person.wire = record.tint.and_then(Wire::from_number);
         person.last_seen = record.last_seen;
         person
     }

@@ -21,6 +21,7 @@ use iced::{
 use lanlah_engine::wire::control::Availability;
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::blend::Blend;
 use super::fonts::{self, Coverage, has_emblem};
 use super::loudness::Loudness;
 use super::motion::{GLIDE, PRESS, Pace, Spring, keep_swinging};
@@ -50,6 +51,8 @@ pub(crate) struct Letter {
     width: f32,
     /// Overrides the colour of the text around it.
     color: Option<Color>,
+    /// The colour of the text around it while the pointer is somewhere else.
+    around: Option<Color>,
     /// Which part of the line is below, and in which colour.
     line: Option<(Availability, Color)>,
     /// How loud whoever stands there is.
@@ -96,6 +99,7 @@ impl Letter {
             size,
             width: size,
             color: None,
+            around: None,
             line: None,
             sound: None,
             footing: Footing::Hangs,
@@ -124,6 +128,13 @@ impl Letter {
     /// Changes the colour, which is inherited otherwise.
     pub(crate) fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// Says which colour it inherits while the pointer is somewhere else, so that it takes its
+    /// time when that becomes another one.
+    pub(crate) fn around(mut self, color: Color) -> Self {
+        self.around = Some(color);
         self
     }
 
@@ -287,6 +298,8 @@ struct State {
     cut: Option<(Sparks, Color)>,
     /// How much of it is there again, from both ends, after they have come back.
     joined: Spring,
+    /// The colour of the letter on the way to another one.
+    blend: Blend,
     pace: Pace,
 }
 
@@ -300,6 +313,7 @@ impl Default for State {
             before: None,
             cut: None,
             joined: Spring::at(1.0, GLIDE),
+            blend: Blend::default(),
             pace: Pace::default(),
         }
     }
@@ -359,6 +373,10 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
                 *content == self.content && (*font, *bits, *all) == look
             });
         if !is_known {
+            let before = state.shaped.as_ref().map(|(content, ..)| content);
+            if before.is_some_and(|before| *before != self.content) {
+                state.blend.forget();
+            }
             state.paragraph = text::Paragraph::with_text(Text {
                 content: &self.content,
                 bounds: Size::INFINITE,
@@ -396,11 +414,17 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
         if self.footing == Footing::HasLine {
             state.compare(&self.content, self.line.map(|(_, color)| color));
         }
-        let is_changing = state.cut.is_some() || state.joined.is_moving();
+        match self.color.or(self.around) {
+            Some(color) => state.blend.aim(color),
+            None => state.blend.forget(),
+        }
+        let is_changing =
+            state.cut.is_some() || state.joined.is_moving() || state.blend.is_moving();
         if state.swing.is_moving() || is_changing {
             let seconds = state.pace.tick(*now);
             state.swing.step(seconds);
             state.joined.step(seconds);
+            state.blend.step(seconds);
             state.cut.take_if(|(sparks, _)| !sparks.step(seconds));
         } else {
             state.pace.rest();
@@ -438,7 +462,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
             Footing::Stands | Footing::HasLine => bottom - ink.height * size,
         };
         let corner = Point::new(left - ink.left * size, top - ink.top * size);
-        let color = self.color.unwrap_or(style.text_color);
+        let color = state.blend.over(self.color.unwrap_or(style.text_color));
         if state.coverage.is_enough() {
             renderer.fill_paragraph(&state.paragraph, corner, color, *viewport);
         }

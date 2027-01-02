@@ -517,6 +517,9 @@ pub enum Control {
         /// At most [`MAX_CIRCLE`] people, no matter whether they look at it at the moment.
         peers: Vec<PeerId>,
     },
+    /// Which colour the line of the sender has, so that others can give it to their letter. Every
+    /// colour has a number, and whoever does not know one leaves the letter as it is. Since 1.1.0.
+    Tint(u8),
 }
 
 /// The largest list of plugins that anybody passes on, packed.

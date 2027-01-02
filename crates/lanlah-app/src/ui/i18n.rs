@@ -1191,12 +1191,20 @@ phrases! {
     SheetBlack: "Black", "أسود";
     SheetWhite: "White", "أبيض";
     WireColor: "Colour of the line", "لون الخط";
+    WireForAll: "{a}. Everyone sees your letter in this colour.",
+        "{a}. وبهذا اللون يرى الجميع حرفك.";
+    WireOnlyHere: "{a}. Only you see it. For the others, your letter is copper.",
+        "{a}. تراه أنت وحدك، وحرفك عند الآخرين نحاسي.";
     WireCopper: "Copper", "نحاس";
     WireSilver: "Silver", "فضة";
     WireBrass: "Brass", "نحاس أصفر";
     WireCobalt: "Cobalt", "كوبالت";
     WireJade: "Jade", "يشم";
     WireRose: "Rose", "ورد";
+    WireTurquoise: "Turquoise", "فيروز";
+    WireSky: "Sky", "سماء";
+    WireOlive: "Olive", "زيتون";
+    WireClay: "Clay", "فخار";
     Motion: "Movement", "الحركة";
     MotionHint: "When off, everything changes instantly", "عند الإيقاف يتغير كل شيء فورًا";
     Opening: "Opening animation", "حركة الافتتاح";

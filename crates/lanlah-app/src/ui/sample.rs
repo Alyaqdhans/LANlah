@@ -1,4 +1,4 @@
-//! A piece of a colour that somebody can choose. The one that is chosen swells.
+//! A piece of a line in a colour that somebody can choose. The one that is chosen swells.
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Tree, Widget, tree};
@@ -9,10 +9,15 @@ use super::Element;
 use super::motion::{Pace, Spring};
 use crate::render::Renderer;
 
+/// How wide it is.
+pub(crate) const LENGTH: f32 = 34.0;
+/// How thick it is, and how thick if it is chosen. It swells to the bottom, because there is
+/// something that stands on it.
+const THICK: (f32, f32) = (3.0, 11.0);
 /// How large it is, with the room around it.
-const ROOM: Size = Size::new(34.0, 36.0);
-/// How thick it is, and how thick if it is chosen.
-const THICK: (f32, f32) = (4.0, 12.0);
+const ROOM: Size = Size::new(LENGTH, GAP + THICK.1 + 3.0);
+/// Room between the line and what stands on it.
+const GAP: f32 = 4.0;
 /// How long it takes to swell.
 const SWELL: f32 = 0.2;
 
@@ -97,7 +102,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Sample {
         let height = state.thickness.value();
         let piece = renderer::Quad {
             bounds: Rectangle {
-                y: area.center_y() - height / 2.0,
+                y: area.y + GAP,
                 height,
                 ..area
             },

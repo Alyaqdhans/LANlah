@@ -150,6 +150,7 @@ fn person(id: PeerId, name: &str) -> Person {
         },
         presence: Presence::default(),
         preferences: PeerPreferences::default(),
+        wire: None,
         connection: None,
         version: None,
         ahead: None,

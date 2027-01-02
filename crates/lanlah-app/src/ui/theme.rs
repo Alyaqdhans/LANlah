@@ -321,6 +321,15 @@ impl Colors {
         mix(wire_color(wire, false), wire_color(wire, true), self.night)
     }
 
+    /// The letter of somebody who has chosen this colour for their line.
+    pub(crate) fn letter(&self, wire: Wire) -> Color {
+        if wire == Wire::Silver {
+            self.ink
+        } else {
+            self.wire(wire)
+        }
+    }
+
     /// The colour of a piece of code, if it differs from that of the text.
     pub(crate) fn shade(&self, shade: Shade) -> Option<Color> {
         match shade {
@@ -356,20 +365,24 @@ impl Colors {
 /// The least contrast of an edge that shows where something can be pressed, as in WCAG 1.4.11.
 const EDGE: f32 = 3.05;
 
-/// The colour of whatever is shared. It is never mistaken for the line, whichever that is.
+/// The colour of whatever is shared. It lies between cobalt and rose, as far from both as it can
+/// be, so that it is never mistaken for a line or for the letter of anybody. Only colours that
+/// somebody has made can come too close to it.
 fn share_color(dark: bool, line: Color) -> Color {
-    let colors = if dark {
-        [color!(0xb99cf6), color!(0xe79be0)]
+    let [purple, blue] = if dark {
+        [color!(0xdd98fa), color!(0x7db6f0)]
     } else {
-        [color!(0x6a3cc0), color!(0x93278a)]
+        [color!(0x932aa6), color!(0x1d5a9c)]
     };
-    let [violet, orchid] = colors;
-    if is_apart(violet, line) {
-        violet
+    if distance(purple, line) > SHARED {
+        purple
     } else {
-        orchid
+        blue
     }
 }
+
+/// The least distance between what is shared and a line.
+const SHARED: f32 = 0.36;
 
 /// Whether nobody takes one colour for the other, so they can mean something else.
 pub(crate) fn is_apart(a: Color, b: Color) -> bool {
@@ -377,7 +390,7 @@ pub(crate) fn is_apart(a: Color, b: Color) -> bool {
 }
 
 /// How far two colours are apart.
-fn distance(a: Color, b: Color) -> f32 {
+pub(super) fn distance(a: Color, b: Color) -> f32 {
     (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs()
 }
 
@@ -480,6 +493,10 @@ fn wire_color(wire: Wire, dark: bool) -> Color {
         Wire::Cobalt => (color!(0x2b46c4), color!(0x93a8ff)),
         Wire::Jade => (color!(0x0b6644), color!(0x63cb9b)),
         Wire::Rose => (color!(0xa92158), color!(0xf08aa8)),
+        Wire::Turquoise => (color!(0x00616a), color!(0x4fc4cf)),
+        Wire::Sky => (color!(0x085f91), color!(0x6ec5f7)),
+        Wire::Olive => (color!(0x4c5f00), color!(0xb4c64f)),
+        Wire::Clay => (color!(0x63342c), color!(0xe8bdb0)),
     };
     if dark { by_night } else { by_day }
 }
@@ -624,6 +641,11 @@ mod tests {
                     let colors = Colors::made(is_dark, &colours, wire);
                     let name = format!("{colours:?}, {wire:?}, dark: {is_dark}");
                     check(&colors, &name, [8.9, 5.5]);
+                    // The names of others stand next to their letters, which are large.
+                    for behind in [colors.sheet, colors.raised] {
+                        let contrast = contrast(colors.letter(wire), behind);
+                        assert!(contrast >= 3.0, "{name}: a letter, {contrast}");
+                    }
                 }
             }
         }
@@ -697,12 +719,40 @@ mod tests {
     }
 
     #[test]
-    fn whoever_shares_does_not_look_like_the_line() {
+    fn whoever_shares_does_not_look_like_anybody_else() {
         for dark in [false, true] {
+            let usual = Colors::new(dark, Sheet::default(), Wire::default());
             for wire in Wire::ALL {
-                let c = Colors::new(dark, Sheet::default(), wire);
-                let distance = distance(c.share, c.line);
-                assert!(distance > 0.4, "{wire:?}, dark: {dark}: {distance}");
+                let own = Colors::new(dark, Sheet::default(), wire);
+                assert_eq!(own.share, usual.share, "it means the same for everybody");
+                let distance = distance(usual.share, usual.letter(wire));
+                assert!(distance > SHARED, "{wire:?}, dark: {dark}: {distance}");
+            }
+        }
+        // Whoever has made colours with a line like that still sees who shares something.
+        let purple = color!(0xd79af5);
+        assert!(distance(share_color(true, purple), purple) > SHARED);
+    }
+
+    #[test]
+    fn letters_can_be_told_from_each_other_and_from_whoever_is_away() {
+        for dark in [false, true] {
+            for sheet in Sheet::ALL {
+                let c = Colors::new(dark, sheet, Wire::default());
+                for (place, one) in Wire::ALL.into_iter().enumerate() {
+                    let name = format!("{one:?}, {sheet:?}, dark: {dark}");
+                    let letter = c.letter(one);
+                    for behind in [c.sheet, c.raised] {
+                        let contrast = contrast(letter, behind);
+                        assert!(contrast >= 4.5, "{name}: {contrast}");
+                    }
+                    let grey = distance(letter, c.muted);
+                    assert!(grey > 0.25, "{name}, somebody who is not there: {grey}");
+                    for other in &Wire::ALL[place + 1..] {
+                        let distance = distance(letter, c.letter(*other));
+                        assert!(distance > 0.18, "{name}, {other:?}: {distance}");
+                    }
+                }
             }
         }
     }

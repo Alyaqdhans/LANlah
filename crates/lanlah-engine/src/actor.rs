@@ -45,7 +45,7 @@ use crate::depot::{Depot, Report};
 use crate::files::write_atomically;
 use crate::films::Piece;
 use crate::luggage::{self, Packing};
-use crate::settings::{Noise, Settings};
+use crate::settings::{Noise, Settings, Wire};
 use crate::shows::{Cue, SILENCE, Theatre};
 use crate::voice::{Outcome, Switchboard};
 use crate::{Command, Connection, Event, FileTrouble, Notice, Part, Paths, Person, Ready};
@@ -140,6 +140,11 @@ impl Session {
     /// Whether they know that somebody may watch what they show without seeing it.
     fn knows_glances(&self) -> bool {
         self.version >= Some((0, 6))
+    }
+
+    /// Whether they give letters the colour of the line that belongs to them.
+    fn knows_tints(&self) -> bool {
+        self.version >= Some((1, 1))
     }
 
     /// Whether they can put pictures together that come in pieces, go on from an older picture
@@ -785,6 +790,9 @@ impl Actor {
             self.tell_everybody(&Control::Profile(self.profile()));
             self.tell_name()?;
         }
+        if before.appearance.wire != self.settings.appearance.wire {
+            self.show_tint(None);
+        }
         if before.network != self.settings.network {
             self.theatre.set_limit(self.settings.network.to_limit());
             self.mesh
@@ -1328,6 +1336,7 @@ impl Actor {
                 self.remember(peer)?;
                 self.show_person(peer);
             }
+            Control::Tint(number) => self.hear_tint(peer, number)?,
             Control::Sync { holdings, reply } => self.answer(link, &holdings, reply)?,
             Control::Ops { ops, more } => self.take(link, ops, more)?,
             Control::States(states) => self.hear_states(link, states)?,
@@ -1437,6 +1446,7 @@ impl Actor {
         self.note_seen(peer);
         self.remember(peer)?;
         self.show_person(peer);
+        self.show_tint(Some(peer));
         self.introduce(peer);
         if link.through().is_none() {
             self.end_detours(peer);
@@ -1460,6 +1470,30 @@ impl Actor {
             }
         }
         Ok(())
+    }
+
+    /// Somebody has said which colour their line has.
+    fn hear_tint(&mut self, peer: PeerId, number: u8) -> Result<(), StoreError> {
+        let wire = Wire::from_number(number);
+        // Nobody makes others write the same thing again and again.
+        if self.person(peer).wire != wire {
+            self.person(peer).wire = wire;
+            self.store.save_tint(peer, number)?;
+            self.show_person(peer);
+        }
+        Ok(())
+    }
+
+    /// Tells somebody, or everybody, which colour the line of the user has.
+    fn show_tint(&self, only: Option<PeerId>) {
+        let message = Control::Tint(self.settings.appearance.wire.number());
+        let sessions = self.sessions.values().filter(|session| {
+            let is_meant = only.is_none_or(|only| session.link.peer() == only);
+            is_meant && session.is_greeted() && session.knows_tints()
+        });
+        for session in sessions {
+            session.link.send(&message);
+        }
     }
 
     /// Tells a newcomer and everybody on the same kind of network about each
@@ -1569,7 +1603,6 @@ impl Actor {
             .or_insert_with(|| Person::stranger(id))
     }
 
-    /// Stores how somebody looks and where they were reached.
     /// Writes down that somebody can be seen right now. Whoever appears offline does not want anybody
     /// to know when they are here.
     fn note_seen(&mut self, peer: PeerId) {
@@ -1615,6 +1648,7 @@ impl Actor {
         self.update_mesh()
     }
 
+    /// Stores how somebody looks and where they were reached.
     fn remember(&mut self, peer: PeerId) -> Result<(), StoreError> {
         let Some(person) = self.people.get_mut(&peer) else {
             return Ok(());

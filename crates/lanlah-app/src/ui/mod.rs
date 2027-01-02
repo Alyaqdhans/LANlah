@@ -8,6 +8,7 @@ pub(crate) mod aside;
 pub(crate) mod badge;
 pub(crate) mod ballot;
 pub(crate) mod beads;
+mod blend;
 pub(crate) mod block;
 mod bond;
 pub(crate) mod bowstring;

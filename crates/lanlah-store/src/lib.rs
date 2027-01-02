@@ -238,6 +238,8 @@ pub struct PeerRecord {
     pub address: Option<SocketAddr>,
     /// Their name as they have signed it, if it has come this far.
     pub nameplate: Option<Nameplate>,
+    /// The number of the colour that their line has, if they have ever said so.
+    pub tint: Option<u8>,
 }
 
 /// The local database.
@@ -705,7 +707,7 @@ impl Store {
             .db
             // Others are only mentioned somewhere.
             .prepare_cached(
-                "SELECT id, profile, preferences, last_seen, address, nameplate FROM peer
+                "SELECT id, profile, preferences, last_seen, address, nameplate, tint FROM peer
                  WHERE last_seen > 0 OR preferences <> '{}' OR nameplate IS NOT NULL",
             )?;
         let peers = statement
@@ -721,6 +723,7 @@ impl Store {
                     last_seen: Timestamp::from_raw(row.get::<_, i64>(3)? as u64),
                     address: address.and_then(|text| text.parse().ok()),
                     nameplate: nameplate.and_then(|bytes| postcard::from_bytes(&bytes).ok()),
+                    tint: row.get(6)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -754,6 +757,18 @@ impl Store {
                 last_seen.as_raw() as i64,
                 address.map(|a| a.to_string()),
             ])?;
+        Ok(())
+    }
+
+    /// Remembers which colour the line of somebody has.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn save_tint(&mut self, id: PeerId, tint: u8) -> Result<()> {
+        self.db
+            .prepare_cached("UPDATE peer SET tint = ?2 WHERE id = ?1")?
+            .execute(params![id.as_bytes(), tint])?;
         Ok(())
     }
 

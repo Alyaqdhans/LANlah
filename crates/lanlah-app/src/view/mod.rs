@@ -552,10 +552,32 @@ fn listed<'a>(ui: &Ui, icon: Icon, label: &str, mark: Color, text: Color) -> Til
         .width(Fill)
 }
 
+/// The colour that somebody has chosen for their line. Whoever has never said which one it is has
+/// that of the text.
+fn color_of(app: &App, peer: PeerId) -> Color {
+    let colors = &app.ui.colors;
+    if peer == app.me {
+        return colors.line;
+    }
+    let wire = app.people.get(&peer).and_then(|person| person.wire);
+    wire.map_or(colors.ink, |wire| colors.letter(wire))
+}
+
+/// Somebody's letter in the colour of their line, so that one finds them before reading anything.
+fn letter_of(app: &App, peer: PeerId, size: f32) -> Letter {
+    Letter::person(&app.ui, &app.name(peer), size).color(color_of(app, peer))
+}
+
+/// The same for a letter that can be pressed, and what it looks like then.
+fn live_letter(app: &App, peer: PeerId, size: f32) -> (Letter, Look) {
+    let color = color_of(app, peer);
+    let letter = Letter::person(&app.ui, &app.name(peer), size).around(color);
+    (letter, Look::letter(&app.ui.colors, color))
+}
+
 /// Somebody's letter. On the line if they are around.
 fn standing(app: &App, peer: PeerId, size: f32) -> Letter {
-    let availability = app.availability_of(peer);
-    Letter::person(&app.ui, &app.name(peer), size).standing(&app.ui, availability)
+    letter_of(app, peer, size).standing(&app.ui, app.availability_of(peer))
 }
 
 /// The letter of a conversation, or its emblem.

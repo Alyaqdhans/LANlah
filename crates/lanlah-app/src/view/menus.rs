@@ -14,8 +14,8 @@ use lanlah_plugins::types::Spot;
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, plugins, proposal, rights, show, showing, slow, sound,
-    standing, watchers,
+    inside, keeping, letter_of, nothing, origin, plugins, proposal, rights, show, showing, slow,
+    sound, standing, watchers,
 };
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog};
@@ -27,7 +27,6 @@ use crate::ui::floating::{Floating, Place};
 use crate::ui::format::Format;
 use crate::ui::grid::Grid;
 use crate::ui::i18n::{self, Phrase};
-use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, List};
 use crate::ui::markup;
@@ -654,9 +653,8 @@ fn availability(app: &App) -> Items<'_> {
         Availability::Busy,
         Availability::Hidden,
     ];
-    let name = app.name(app.me);
     let rows = offered.map(|availability| {
-        let letter = Letter::person(ui, &name, 21.0)
+        let letter = letter_of(app, app.me, 21.0)
             .width(24.0)
             .standing(ui, Some(availability));
         let label = ui.say(availability_phrase(Some(availability)));
@@ -886,7 +884,7 @@ fn excerpt<'a>(
         .push(ui.row(first).spacing(10.0).height(28.0))
         .push(ui.paragraph(text, size::BODY, colors.ink))
         .width(Fill);
-    let letter = Letter::person(ui, &app.name(author), 34.0).width(36.0);
+    let letter = letter_of(app, author, 34.0).width(36.0);
     let letter = container(letter).padding([7.0, 0.0]);
     let content = ui
         .row([letter.into(), texts.into()])

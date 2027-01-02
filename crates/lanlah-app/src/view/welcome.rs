@@ -60,10 +60,8 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
     let elsewhere = link(ui, ui.say(Phrase::IAmElsewhere), Some(look));
 
     let shown = if is_ready { name.trim() } else { "?" };
-    let mut letter = Letter::person(ui, shown, letter).grounded().hug();
-    if !is_ready {
-        letter = letter.color(colors.faint);
-    }
+    let letter = Letter::person(ui, shown, letter).grounded().hug();
+    let letter = letter.color(if is_ready { colors.line } else { colors.faint });
     let input = field(app, FieldName::Name).map(|input| {
         // It reaches down to the line, so that nobody misses it.
         let frame = Frame {

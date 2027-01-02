@@ -17,7 +17,7 @@ type Direct = ([u8; 16], [u8; 32], i64);
 type Own = ([u8; 16], i64, bool, bool, i64);
 
 /// What versions after 0.5.0 also want to know: tables and columns.
-const NEW: [(&str, &str, &str); 9] = [
+const NEW: [(&str, &str, &str); 10] = [
     // 0.6.0
     ("op", "arrived", "INTEGER"),
     ("op", "via", "INTEGER"),
@@ -31,6 +31,7 @@ const NEW: [(&str, &str, &str); 9] = [
     ("peer", "nameplate", "BLOB"),
     // 1.1.0
     ("upkeep", TRAILERS, "INTEGER NOT NULL DEFAULT 1"),
+    ("peer", "tint", "INTEGER"),
 ];
 /// Whether the trailers of films are known.
 const TRAILERS: &str = "has_trailers";

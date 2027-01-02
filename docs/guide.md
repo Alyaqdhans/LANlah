@@ -44,9 +44,10 @@ One line runs from the person you're talking to down to the place where you writ
 | A green line under someone's letter | They're online |
 | Half a line, in yellow | They're away from their computer |
 | A red line with a gap | They don't want to be disturbed |
+| The colour of a letter | The one this person has chosen for their line |
 | A grey letter without a line | They're offline |
 | The line also runs along the top | There's a call in this conversation |
-| A letter in a call is violet | This person is sharing their screen |
+| A letter in a call is purple | This person is sharing their screen |
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
@@ -142,9 +143,9 @@ You can also change all of this while you're sharing, without opening the settin
 
 Everyone gets the size you've chosen here, as long as their connection can handle it. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
 
-While you share, your letter is violet, and a small circle next to it counts who's watching. Press the circle to see who that is, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. For everything about the picture, right-click your letter and choose **Screen sharing details**. Nothing leaves your computer until the first person starts watching.
+While you share, your letter is purple, and a small circle next to it counts who's watching. Press the circle to see who that is, or your letter to share something else or to change the quality. To stop sharing, press the same button in the row above your name. For everything about the picture, right-click your letter and choose **Screen sharing details**. Nothing leaves your computer until the first person starts watching.
 
-**To watch,** press the letter of the person who's sharing. It's violet. The picture is lowered from the line, and the small circle next to the letter tells you who else is watching.
+**To watch,** press the letter of the person who's sharing. It's purple. The picture is lowered from the line, and the small circle next to the letter tells you who else is watching.
 
 - Drag the bar at its lower edge to make it larger or smaller. That changes nothing for the person sharing or for the others. Push it all the way up to stop watching.
 - Move the pointer over the picture for everything else: sound, connection details, a separate window and full screen. A double click also goes full screen, and Escape leaves it.
@@ -541,7 +542,7 @@ If you want to see all of this right away, turn on **Always show technical detai
 
 **You.** Your name, a line about yourself, and your ID, which lets others be sure that it's you. This is also where you [move to another computer](#moving-to-another-computer).
 
-**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that. On Windows, you can also choose whether you see the logo until the window is ready.
+**Look.** Language, light or dark, the background, which can also be pure black for OLED screens, the colour of the line, in which everyone else sees your letter, the size of everything, the time format, whether things move, and whether one line draws the window when LANlah starts. Any key or click skips that. On Windows, you can also choose whether you see the logo until the window is ready.
 
 **Chat.** What Enter does, whether others see that you've read something or are typing, and whether the formatting buttons are shown.
 

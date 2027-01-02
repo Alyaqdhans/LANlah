@@ -28,7 +28,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TryRecvError;
 
-use crate::settings::{Activation, Noise};
+use crate::settings::{Activation, Noise, Wire};
 use crate::{Command, Content, Conversation, Engine, Entry, Event, FileDetails, Hardware, Inside};
 use crate::{Kind, Label, Notice, Part, Paths, PeerPreferences, Person, Scene, Scenery, Settings};
 use crate::{Shows, Size, Surroundings, Target, Viewer, Voices};
@@ -479,6 +479,40 @@ fn whoever_is_removed_from_the_list_comes_back_by_themselves() {
     });
     anna.meet(&again);
     assert_eq!(anna.online(peer).name(), "Bob");
+}
+
+#[test]
+fn everybody_sees_which_colour_somebody_has_chosen() {
+    let mut anna = Client::new("Anna");
+    let mut bob = Client::with("Bob", |settings| settings.appearance.wire = Wire::Jade);
+    let mut old = Client::saying("Old", "1.0.3", |_settings| {});
+    anna.meet(&bob);
+    let peer = bob.me;
+    let shows = |client: &mut Client, wire: Wire| {
+        client.wait("a colour", |event| match event {
+            Event::Person(person) if person.id == peer && person.wire == Some(wire) => Some(()),
+            _ => None,
+        });
+    };
+    shows(&mut anna, Wire::Jade);
+    bob.settings.appearance.wire = Wire::Clay;
+    bob.send(Command::Configure(Box::new(bob.settings.clone())));
+    shows(&mut anna, Wire::Clay);
+    // It is still known when nobody is there who could say so.
+    drop(bob);
+    let anna = anna.restart();
+    let known = anna.people.iter().find(|person| person.id == peer);
+    assert_eq!(known.unwrap().wire, Some(Wire::Clay));
+
+    // Nobody tells earlier versions about it. They would not understand that.
+    anna.meet(&old);
+    let friend = anna.me;
+    old.online(friend);
+    anna.send(Command::OpenDirect(old.me));
+    std::thread::sleep(Duration::from_millis(300));
+    while let Ok(event) = old.event() {
+        assert!(!matches!(event, Event::Person(person) if person.wire.is_some()));
+    }
 }
 
 #[test]

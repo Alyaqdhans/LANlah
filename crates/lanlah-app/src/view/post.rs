@@ -10,7 +10,7 @@ use lanlah_engine::{Content, Dealt, Quote, Reaction};
 
 use super::drawn::Drawn;
 use super::text::Hand;
-use super::{INDENT, file, origin, proposal};
+use super::{INDENT, file, letter_of, live_letter, origin, proposal};
 use crate::app::chat::{Chat, Post, gist};
 use crate::app::plugins::Stage;
 use crate::app::{App, EmojiFor, Menu, Message, Talk};
@@ -18,7 +18,6 @@ use crate::ui::controls::{SMALL, Side, icon_button, link, raised, tip};
 use crate::ui::floating::Place as Spot;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::icon::Icon;
-use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::orders::Teller;
 use crate::ui::switchboard::EDGE;
@@ -186,13 +185,8 @@ fn said<'a>(
 
     let (letter, column) = column(ui);
     let front: Element<'a, Message> = if place.is_head {
-        let letter = Letter::person(ui, &app.name(author), letter).width(column);
-        let letter = if is_mine {
-            letter.color(ui.colors.line)
-        } else {
-            letter
-        };
-        let tile = Tile::new(letter, Look::letter(&ui.colors))
+        let (letter, look) = live_letter(app, author, letter);
+        let tile = Tile::new(letter.width(column), look)
             .on_press_at(move |area| Message::OpenMenu(Menu::Person(author), Spot::Beside(area)));
         // It begins where the name does.
         container(tile).padding(ui.pad(4.0, 0.0, 0.0, 0.0)).into()
@@ -411,12 +405,10 @@ fn names(app: &App, peers: &[PeerId]) -> String {
 /// Small letters of everybody who has read this far.
 fn seen_by<'a>(app: &'a App, readers: &[PeerId]) -> Element<'a, Message> {
     let ui = &app.ui;
-    let letters = readers.iter().take(READERS).map(|peer| {
-        Letter::person(ui, &app.name(*peer), 14.0)
-            .grounded()
-            .color(ui.colors.muted)
-            .into()
-    });
+    let letters = readers
+        .iter()
+        .take(READERS)
+        .map(|peer| letter_of(app, *peer, 14.0).grounded().into());
     let text = i18n::tell(ui.lang, Phrase::SeenBy, "", "")
         .trim()
         .to_owned();

@@ -159,20 +159,56 @@ pub enum Wire {
     Jade,
     /// Red, with some blue.
     Rose,
+    /// Between green and blue.
+    Turquoise,
+    /// A light blue.
+    Sky,
+    /// Between yellow and green.
+    Olive,
+    /// Brown, with some red.
+    Clay,
     /// The one that belongs to [`Appearance::colours`].
     Added,
 }
 
 impl Wire {
     /// All of our own colours, in the order they are offered.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Copper,
-        Self::Silver,
         Self::Brass,
-        Self::Cobalt,
+        Self::Olive,
         Self::Jade,
+        Self::Turquoise,
+        Self::Sky,
+        Self::Cobalt,
         Self::Rose,
+        Self::Clay,
+        Self::Silver,
     ];
+
+    /// What others are told about it. Colours that somebody has made are only known to those who
+    /// have them, so that counts as the usual one.
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::Copper | Self::Added => 0,
+            Self::Silver => 1,
+            Self::Brass => 2,
+            Self::Cobalt => 3,
+            Self::Jade => 4,
+            Self::Rose => 5,
+            Self::Turquoise => 6,
+            Self::Sky => 7,
+            Self::Olive => 8,
+            Self::Clay => 9,
+        }
+    }
+
+    /// The colour with a number, unless it comes from a later version.
+    #[must_use]
+    pub fn from_number(number: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|wire| wire.number() == number)
+    }
 }
 
 /// Language of the interface.

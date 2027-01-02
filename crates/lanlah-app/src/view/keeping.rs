@@ -10,7 +10,9 @@ use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, LAST, Matter, Usage, Version};
 
 use super::connections::fact;
-use super::{COLUMN, Deed, details, entry, filing, is_menu, is_tight, menus, settings, unfolds};
+use super::{
+    COLUMN, Deed, details, entry, filing, is_menu, is_tight, letter_of, menus, settings, unfolds,
+};
 use crate::app::chat::{Chat, Check};
 use crate::app::dialog::{self, Question, Topic};
 use crate::app::keeping::{self, Action};
@@ -243,10 +245,9 @@ fn weave<'a>(app: &'a App, chain: &Chain) -> Element<'a, Message> {
     let knots = knots(chain, first, &people);
     let rows = people.len();
     let letters = people.into_iter().map(|peer| {
-        let name = app.name(peer);
-        let letter = Letter::person(ui, &name, 17.0).width(20.0).grounded();
+        let letter = letter_of(app, peer, 17.0).width(20.0).grounded();
         let letter = container(letter).center_y(braid::ROW);
-        tip(ui, letter, name, Side::Top)
+        tip(ui, letter, app.name(peer), Side::Top)
     });
     let braid = Braid::new(ui, knots, rows, ui.colors.raised);
     ui.row([Column::with_children(letters).into(), braid.into()])
@@ -713,7 +714,7 @@ fn conversation<'a>(app: &'a App, chat: &Chat, usage: &Usage, most: u64) -> Elem
         .push(about.fill(ui.start()));
     // It always stands on that line, whether or not anybody is there.
     let letter = match &chat.info.kind {
-        Kind::Direct(peer) => Letter::person(ui, &app.name(*peer), 30.0),
+        Kind::Direct(peer) => letter_of(app, *peer, 30.0),
         Kind::Group { emblem, .. } => Letter::group(ui, emblem, 30.0),
     };
     let letter = container(letter.width(LETTER).grounded())

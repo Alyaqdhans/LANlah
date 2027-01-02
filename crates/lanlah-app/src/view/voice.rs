@@ -11,7 +11,7 @@ use lanlah_engine::settings::Noise;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
 
-use super::{COLUMN, INDENT, bridge, is_narrow, page_width};
+use super::{COLUMN, INDENT, bridge, color_of, is_narrow, letter_of, page_width};
 use crate::app::chat::Chat;
 use crate::app::voice::{Action, Participant};
 use crate::app::{App, Menu, Message, rights};
@@ -121,19 +121,22 @@ fn somebody<'a>(
     } else {
         app.show.of(one.peer).is_some()
     };
-    let picture = Letter::person(ui, &name, letter).grounded().hug();
-    let width = picture.wide();
     let plain = if one.is_lost {
         colors.faint
     } else if is_silent {
         colors.muted
     } else {
-        colors.ink
+        color_of(app, one.peer)
     };
-    let picture = if one.is_lost || is_silent && !shows {
+    let picture = Letter::person(ui, &name, letter).grounded().hug();
+    let width = picture.wide();
+    let picture = if one.is_lost {
         picture.color(plain)
-    } else {
+    } else if shows {
+        // A gust blows from one colour to the other.
         picture
+    } else {
+        picture.around(plain)
     };
     let mark = if has_raised {
         Some(icons::HAND)
@@ -166,8 +169,11 @@ fn somebody<'a>(
     let label = Line::new(label).size(size::SMALL + 0.5).font(NAME);
     let label = if one.is_lost || is_silent {
         label.color(colors.muted)
-    } else {
+    } else if shows {
         label
+    } else {
+        // The letter answers the pointer for both.
+        label.color(colors.ink)
     };
     let (mark_size, mark_color) = if has_raised {
         (16.0, colors.line)
@@ -184,7 +190,7 @@ fn somebody<'a>(
     let open = move |area| Message::OpenMenu(Menu::Person(peer), Place::Beside(area));
     // A press on the letter does something else then, so only one of them answers the pointer.
     let caption: Element<'a, Message> = if shows {
-        let caption = Tile::new(caption, Look::letter(colors));
+        let caption = Tile::new(caption, Look::name(colors));
         caption.on_press_at(open).into()
     } else {
         caption.into()
@@ -218,14 +224,11 @@ fn figure<'a>(
     let ui = &app.ui;
     let colors = &ui.colors;
     let picture = Tint::new(letter, [plain, colors.share], shows, ui.rtl());
-    let look = Look {
-        text: shows.then_some(colors.share),
-        text_hovered: Some(if shows {
-            mix(colors.share, colors.ink, 0.4)
-        } else {
-            colors.line
-        }),
-        ..Look::default()
+    // Whoever shows something has two places to press, and everybody else has one.
+    let (look, whole) = if shows {
+        (Look::letter(colors, colors.share), Look::default())
+    } else {
+        (Look::default(), Look::letter(colors, plain))
     };
     // The screen is what most people want then. Everything else is at the sign and the name.
     let (watch, hint) = super::show::looking(app, peer).unzip();
@@ -238,21 +241,14 @@ fn figure<'a>(
         .push(picture)
         .push(caption)
         .align_x(ui.start());
-    let look = if shows {
-        Look::default()
-    } else {
-        Look::letter(colors)
-    };
-    Tile::new(content, look)
+    Tile::new(content, whole)
 }
 
 /// Somebody who has not answered yet.
 fn expected(app: &App, peer: PeerId, letter: f32) -> Speaker<'_, Message> {
     let ui = &app.ui;
-    let picture = Letter::person(ui, &app.name(peer), letter)
-        .grounded()
-        .hug()
-        .color(ui.colors.faint);
+    let picture = Letter::person(ui, &app.name(peer), letter).grounded();
+    let picture = picture.hug();
     let width = picture.wide();
     let caption = Line::new(ui.say(Phrase::Calling))
         .size(size::SMALL + 0.5)
@@ -504,12 +500,10 @@ pub(super) fn gathering(app: &App, conversation: ConversationId) -> Element<'_, 
     let ui = &app.ui;
     let people = app.participants(conversation);
     let rest = people.len().saturating_sub(GATHERED);
-    let letters = people.iter().take(GATHERED).map(|one| {
-        Letter::person(ui, &app.name(one.peer), 17.0)
-            .grounded()
-            .hug()
-            .into()
-    });
+    let letters = people
+        .iter()
+        .take(GATHERED)
+        .map(|one| letter_of(app, one.peer, 17.0).grounded().hug().into());
     let rest = (rest > 0).then(|| {
         Letter::text(ui, format!("+{rest}"), 15.0)
             .grounded()
@@ -562,7 +556,7 @@ fn call(app: &App, peer: PeerId) -> Element<'_, Message> {
 
     let ui = &app.ui;
     let name = app.name(peer);
-    let letter = Letter::person(ui, &name, SIZE).grounded().hug();
+    let letter = letter_of(app, peer, SIZE).grounded().hug();
     let width = letter.wide();
     let texts = Column::new()
         .push(
