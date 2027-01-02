@@ -20,6 +20,5 @@ jobs:
       - uses: ./.github/actions/tools
       - run: cargo build --release --locked -p lanlah-engine --example meeting
       - run: nproc; free -m; lscpu | grep "Model name"
-      - run: sudo LANLAH_HEIGHT=180 LANLAH_MEGABITS=2 python3 scripts/meeting.py target/release/examples/meeting "trial" "a class of 40 in a network with cables" || true
-      - run: sudo sysctl -a 2>/dev/null | grep -E "gc_thresh|netdev_max_backlog|rmem_default|rmem_max|igmp_max" | sort | head -30
-      - run: dmesg 2>/dev/null | tail -5 || sudo dmesg | tail -20
+      - run: sudo LANLAH_HEIGHT=180 LANLAH_MEGABITS=2 python3 scripts/meeting.py target/release/examples/meeting "a class of 40" || true
+      - run: sudo LANLAH_HEIGHT=180 LANLAH_MEGABITS=2 python3 scripts/meeting.py --talking target/release/examples/meeting "a class of 40" || true

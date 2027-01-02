@@ -135,10 +135,6 @@ MEETINGS = [
     Meeting("one of three viewers has a very slow computer",
             [FAST] * 4, [0], slow={3: 24}, voice=400, age=800, rate=10),
     # Forty people need a large computer, so these are only held when somebody asks for them.
-    Meeting("trial 7", [CABLE] * 7, [0], school=True),
-    Meeting("trial 12", [CABLE] * 12, [0], school=True),
-    Meeting("trial 20", [CABLE] * 20, [0], school=True),
-    Meeting("trial 30", [CABLE] * 30, [0], school=True),
     Meeting("a class of 40 in a network with cables", [CABLE] * 40, [0], school=True),
     Meeting("a class of 40, and half of it comes later", [CABLE] * 40, [0], school=True, late=8),
     Meeting("a class of 40 in one wireless network", [None] * 40, [0], school=True, air=AIR),
@@ -169,6 +165,10 @@ def tidy_up():
 
 def build(meeting):
     """Makes the networks of a meeting."""
+    # All of them share the list of neighbours of this computer. With more than 32 people, who all
+    # know each other, it would be full, which no computer of its own would ever notice.
+    for number in (1, 2, 3):
+        run(f"sysctl -qw net.ipv4.neigh.default.gc_thresh{number}={4096 * number}")
     run(f"ip link add {BRIDGE} type bridge")
     run(f"ip link set {BRIDGE} up")
     if meeting.air:
