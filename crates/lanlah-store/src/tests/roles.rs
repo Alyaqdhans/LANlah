@@ -262,6 +262,11 @@ fn in_a_class_only_the_teacher_speaks() {
     assert!(!speaks(None, now), "nobody talks");
     let later = now.shifted(5 * 3_600_000);
     assert!(!speaks(Some(later), later), "that is another voice");
+    // Only that ends with the voice. What Lina may do has nothing to do with it.
+    let lent = |peer, voice| charter.lent(peer, Moment { time: now, voice });
+    assert_eq!(lent(sami.id(), Some(now)), Right::Speak.into());
+    assert_eq!(lent(sami.id(), None), Rights::NONE);
+    assert_eq!(lent(lina.id(), Some(now)), Rights::NONE);
     lina.say(chat, "I have a question");
     assert!(!charter.may(lina.id(), Right::Write, Moment::at(later)));
     assert!(charter.may(lina.id(), Right::Write, Moment::at(now)));
@@ -276,6 +281,37 @@ fn in_a_class_only_the_teacher_speaks() {
     let entries = teacher.store.timeline(chat, None, 100).unwrap();
     let orders = |entry: &&Entry| matches!(entry.content, Content::Event(Body::Ordered { .. }));
     assert_eq!(entries.iter().filter(orders).count(), 2);
+}
+
+#[test]
+fn an_assistant_can_let_somebody_speak() {
+    let (mut teacher, mut sami, mut lina, chat) = trio();
+    teacher.order(chat, &GroupKind::Class.orders(teacher.id()));
+    teacher.order(chat, &[give(lina.id(), RoleId::ADMIN)]);
+    meet(&mut [&mut teacher, &mut sami, &mut lina], chat);
+    let now = Timestamp::now();
+    let talking = Moment {
+        time: now,
+        voice: Some(now),
+    };
+    let speak = |peer, is_allowed| except(peer, Right::Speak, is_allowed, Until::Voice);
+    for (is_allowed, lent) in [(Some(true), Right::Speak.into()), (None, Rights::NONE)] {
+        lina.order(chat, &[speak(sami.id(), is_allowed)]);
+        meet(&mut [&mut teacher, &mut sami, &mut lina], chat);
+        for person in [&teacher, &sami, &lina] {
+            assert_eq!(person.charter(chat).lent(sami.id(), talking), lent);
+        }
+    }
+    // A student cannot do that, and an assistant has no say about the teacher.
+    let refusal = |person: &mut Person, peer, is_allowed| {
+        let orders = vec![speak(peer, is_allowed)];
+        person.refusal(chat, Body::Ordered { orders })
+    };
+    let (sami_id, teacher_id) = (sami.id(), teacher.id());
+    let refused = refusal(&mut sami, sami_id, Some(true));
+    assert_eq!(refused, Some(Refusal::Lacks(Right::Mute)));
+    let refused = refusal(&mut lina, teacher_id, Some(false));
+    assert_eq!(refused, Some(Refusal::TooHigh));
 }
 
 #[test]
