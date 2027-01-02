@@ -468,7 +468,7 @@ def tour(walk, texts, packed):
 
 def gone(walk, texts):
     """One of the others goes offline two seconds after somebody has wished for that. The line is cut
-    where she has stood."""
+    where she has stood, and breaks for whoever opens her chat. It closes when she is back."""
     def wish(what):
         walk.open(texts["group"])
         walk.type(what)
@@ -486,7 +486,14 @@ def gone(walk, texts):
     walk.picture("gone")
     walk.wait(1200)
     walk.picture("without-her")
+    walk.open("نورة")
+    walk.picture("line-breaks")
+    walk.type("👋")
+    walk.key("Enter")
     wish("🌞")
+    walk.open("نورة")
+    walk.wait(1300)
+    walk.picture("line-is-whole")
     walk.open(texts["group"])
 
 

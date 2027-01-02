@@ -176,6 +176,8 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | A chat sinks into its line, which runs back and takes it along. Then the line is drawn to the people who are around, and they come out of it | that you're leaving the chat, and where it went |
 | The letter and the name of a row grow when it's opened, while those of the last one shrink | that it's still the same chat |
 | The line is cut where someone stood. A few crumbs fly up and fall, and it closes again | that they're gone |
+| The line is drawn to someone who isn't there. Once it has arrived, it breaks, and its ends swing | that nobody can answer |
+| Its ends meet again, and the dots that waited run off along it | that they're back, and that they get what you wrote |
 
 The whole window is only drawn like that when LANlah starts. It takes a second and a half and never makes you wait: everything has its place and works from the first frame, and any key or click ends it. It has a switch of its own. Between a chat and the start page, only the page does the same, almost three times as fast.
 

@@ -16,10 +16,10 @@
 //! pictures!", pictures, and with a 📁 or "How was the festival?", a folder with more in it than
 //! most people want to have. A 🎓 or "Teach us something!" makes one of them hold a class, in
 //! which nobody else may write, speak or show anything. Whoever is a student and wants to do that
-//! raises a hand, and the teacher allows it. With a 🌙 or "Good night!", one of them goes offline,
-//! and comes back with a 🌞 or "Good morning!". They understand the same in Arabic, see [`Wish`].
-//! Everything they know is kept in the folder. With the name of a
-//! network, they stay away from all others; the first line they print does the same for the
+//! raises a hand, and the teacher allows it. With a 🌙 or "Good night!", one of them goes offline
+//! two seconds later, and comes back the same way with a 🌞 or "Good morning!". They understand
+//! the same in Arabic, see [`Wish`]. Everything they know is kept in the folder. With the name of
+//! a network, they stay away from all others; the first line they print does the same for the
 //! settings of the application. With `LANLAH_DISCOVERY`, the number of a port, only those find them
 //! who use the same one, and nobody's real LANlah meets them. With `LANLAH_VERSION` they say that they are another version
 //! than they are.
@@ -478,9 +478,9 @@ async fn fulfil(
             actor.engine.send(order);
         }
         Wish::Sleep | Wish::Wake if index == 1 => {
+            // There is time to look somewhere else.
+            sleep(Duration::from_secs(2)).await;
             let availability = if matches!(wish, Wish::Sleep) {
-                // There is time to look somewhere else.
-                sleep(Duration::from_secs(2)).await;
                 actor.engine.send(Command::LeaveVoice);
                 Availability::Hidden
             } else {

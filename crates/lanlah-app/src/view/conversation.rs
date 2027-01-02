@@ -28,6 +28,7 @@ use crate::ui::icon::Icon;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::note::Note;
+use crate::ui::opening::{Emerge, Way};
 use crate::ui::pile::Pile;
 use crate::ui::switchboard::{BUTTON, EDGE, FOOT, Socket};
 use crate::ui::theme::{DISPLAY, MEDIUM, NAME, size};
@@ -65,11 +66,17 @@ const ENLARGE_KEYS: &str = if cfg!(target_os = "macos") {
 
 /// What lies next to the list.
 pub(super) fn page<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> Element<'a, Message> {
-    Column::new()
+    let activity = activity(app, chat, &socket);
+    let standing = Column::new()
         .push(Fold::new(voice::stage(app, chat, socket.clone())))
         .push(Fold::new(show::screens(app, chat, socket)).hanging())
         .push(timeline(app, chat))
         .push(footer(app, chat))
+        .width(Fill)
+        .height(Fill);
+    Column::new()
+        .push(Emerge::new(Way::Stands, standing))
+        .push(Emerge::new(Way::Hangs, activity))
         .width(Fill)
         .height(Fill)
         .into()
@@ -84,12 +91,13 @@ pub(super) fn with_title<'a>(app: &'a App, chat: &'a Chat, socket: Socket) -> El
         let page = container(details).padding(app.ui.pad(12.0, 0.0, 12.0, 10.0));
         // It ends above the line, instead of going on below it.
         let list = List::page(&app.ui, scope, page);
-        container(list).padding(Padding::ZERO.bottom(FOOT)).into()
+        let page = container(list).padding(Padding::ZERO.bottom(FOOT));
+        Emerge::new(Way::Stands, page).into()
     } else {
         page(app, chat, socket)
     };
     Column::new()
-        .push(title)
+        .push(Emerge::new(Way::Stands, title))
         .push(content)
         .width(Fill)
         .height(Fill)
@@ -357,9 +365,8 @@ fn footer<'a>(app: &'a App, chat: &'a Chat) -> Element<'a, Message> {
         container(text).center_y(SEND.1).into()
     };
     let content = container(content).width(Fill).align_x(ui.start());
-    let content = content.padding(ui.pad(0.0, EDGE, 0.0, INDENT));
     // The line is drawn over the last pixels of what stands on it.
-    Column::new().push(content).push(activity(app, chat)).into()
+    content.padding(ui.pad(0.0, EDGE, 0.0, INDENT)).into()
 }
 
 /// Says why the user cannot write here, and lets them ask for it.
@@ -437,8 +444,12 @@ fn progress(app: &App, progress: &Progress) -> String {
 
 /// Who is writing, or why nobody answers, and the way back to the newest message. Below the
 /// line.
-fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
+fn activity<'a>(app: &'a App, chat: &Chat, socket: &Socket) -> Element<'a, Message> {
     let ui = &app.ui;
+    let is_gone = match chat.info.kind {
+        Kind::Direct(peer) => !app.is_blocked(peer) && app.availability_of(peer).is_none(),
+        Kind::Group { .. } => false,
+    };
     // What has just happened stands here for a moment.
     let has_news = news_below(app).is_some();
     let writers = chat.writers();
@@ -457,17 +468,13 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
         1 => i18n::tell(ui.lang, Phrase::IsWriting, &name(0), ""),
         2 => i18n::tell(ui.lang, Phrase::TwoWriting, &name(0), &name(1)),
         3.. => ui.say(Phrase::ManyWriting).to_owned(),
-        0 => match chat.info.kind {
-            Kind::Direct(peer) if !app.is_blocked(peer) && app.availability_of(peer).is_none() => {
-                ui.say(Phrase::WillBeDelivered).to_owned()
-            }
-            _ => app
-                .own_pause(chat.info.id)
-                .map_or_else(String::new, |pause| {
-                    let pause = i18n::seconds(ui.lang, pause);
-                    i18n::tell(ui.lang, Phrase::SlowModeOf, &pause, "")
-                }),
-        },
+        0 if is_gone => ui.say(Phrase::WillBeDelivered).to_owned(),
+        0 => app
+            .own_pause(chat.info.id)
+            .map_or_else(String::new, |pause| {
+                let pause = i18n::seconds(ui.lang, pause);
+                i18n::tell(ui.lang, Phrase::SlowModeOf, &pause, "")
+            }),
     };
     let color = if chat.catching_up.is_some() || wait.is_some() {
         ui.colors.ink
@@ -492,6 +499,12 @@ fn activity<'a>(app: &'a App, chat: &Chat) -> Element<'a, Message> {
     let hands = container(hands).padding(ui.pad(0.0, 0.0, 0.0, INDENT - 12.0));
     let line = container(line).align_x(ui.start()).width(Fill);
     let line = line.padding(ui.pad(8.0, 12.0, 0.0, start));
+    let line = if is_gone {
+        // It says what becomes of messages now, so it comes and goes with the gap.
+        container(Note::hanging(line).about_gap(socket.clone())).width(Fill)
+    } else {
+        line
+    };
     let way_down = way_down(app, chat).unwrap_or_else(|| Space::new().into());
     // Each of them has its own place, also while it is not there.
     let first = if start < INDENT {

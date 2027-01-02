@@ -2,10 +2,10 @@
 //!
 //! On one side is a list, on the other what was picked there. The line starts
 //! below what was picked, runs down between the two sides and curls under the
-//! page: an L, and in Arabic a ل. Where there is no connection it is cut, and
-//! what has been written meanwhile waits on it. Whoever comes back catches up
-//! with what has happened: messages run along the line, and the part below the
-//! page only grows as far as they have arrived.
+//! page: an L, and in Arabic a ل. Where there is no connection it breaks as soon as
+//! it has come there, and what has been written meanwhile waits on it. Whoever
+//! comes back catches up with what has happened: messages run along the line, and
+//! the part below the page only grows as far as they have arrived.
 //!
 //! While people talk to each other, the line also leads up and along the top of
 //! the page, like a track behind a switch. They stand on it, and it swings below
@@ -22,6 +22,7 @@ use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
+use super::bond::{Bond, Gap};
 use super::bowstring::Tune;
 use super::motion::{GLIDE, PRESS, Pace, Spring, gently, is_allowed, keep_swinging};
 use super::opening::{self, Course};
@@ -55,6 +56,9 @@ const COMES_OUT: (f32, f32) = (0.2, 0.4);
 /// When it sets off, and how much later the next one does.
 const SETS_OFF: f32 = 0.5;
 const BEHIND: f32 = 0.4;
+/// The same for those that have waited on the line, once somebody has come back.
+const RUNS_ON: f32 = 0.26;
+const CLOSE_BEHIND: f32 = 0.09;
 /// How far it runs in a second, so that an eye can follow it, and how many seconds it takes at
 /// least and at most.
 const SPEED: f32 = 1000.0;
@@ -70,6 +74,8 @@ pub(crate) const WAITING: usize = 6;
 const APART: f32 = 17.0;
 /// How far the line swings to each side at most.
 const SWAY: f32 = 7.0;
+/// How close it has to be to the place that it leads to.
+const CLOSE: f32 = 3.0;
 /// How long a new colour takes to climb the line, and how long it waits before that. By then,
 /// everything else has it already.
 const CLIMB: f32 = 0.8;
@@ -131,8 +137,12 @@ struct Plug {
     contact: Contact,
     /// How far each row still is from its place.
     lifts: Vec<f32>,
+    /// How far the line still is from the row that it is on its way to.
+    rest: f32,
     track: Option<Track>,
     hang: Option<Hang>,
+    /// Whether it is broken, once the line has said so.
+    is_open: Option<bool>,
     /// Where the messages are that wait on the line, in the window, once the line has said so.
     beads: Option<Vec<Point>>,
     /// Where somebody has just gone who stood on it.
@@ -147,6 +157,18 @@ impl Socket {
     /// Plugs the line in.
     pub(crate) fn set(&self, contact: Contact) {
         self.0.borrow_mut().contact = contact;
+    }
+
+    /// The same below a row of the list, and how far the line still is from there.
+    pub(super) fn set_row(&self, y: f32, rest: f32) {
+        let mut plug = self.0.borrow_mut();
+        plug.contact = Contact::Row(y);
+        plug.rest = rest;
+    }
+
+    /// Whether the line is broken because nobody is there. Nothing if it has not said that yet.
+    pub(super) fn is_open(&self) -> Option<bool> {
+        self.0.borrow().is_open
     }
 
     /// Leads the line along the top of the page as well.
@@ -243,6 +265,8 @@ struct Sent {
     age: f32,
     /// How many seconds it runs.
     takes: f32,
+    /// From where on the line, if it has waited there and does not come from the button.
+    from: Option<f32>,
 }
 
 impl Sent {
@@ -253,11 +277,24 @@ impl Sent {
         (age > latest).then(|| Self {
             age,
             takes: (distance / SPEED).clamp(TAKES.0, TAKES.1),
+            from: None,
         })
+    }
+
+    /// One that has waited on the line, and lets so many others go first.
+    fn from_line(from: f32, others: usize) -> Self {
+        Self {
+            age: SETS_OFF - RUNS_ON - CLOSE_BEHIND * others as f32,
+            takes: (from / SPEED).clamp(TAKES.0, TAKES.1),
+            from: Some(from),
+        }
     }
 
     /// How much of it has come out of the line, from 0 to 1.
     fn size(self) -> f32 {
+        if self.from.is_some() {
+            return 1.0;
+        }
         let (from, to) = COMES_OUT;
         gently((self.age - from) / (to - from))
     }
@@ -328,8 +365,8 @@ struct State {
     track: Option<Track>,
     /// How much of the line has been laid.
     laid: Spring,
-    /// Where it was on the last page, and how much of that is still there.
-    leaving: Option<(Path, Spring)>,
+    /// What is still there of the one on the last page.
+    leaving: Option<Leaving>,
     /// How much of the track above the page has been laid.
     raised: Spring,
     /// Where pictures hang, and how much of the way there has been laid.
@@ -339,15 +376,11 @@ struct State {
     swings: HashMap<u64, Spring>,
     /// When a tune began.
     tune: Option<Instant>,
-    /// How far the line is cut open.
-    cut: Spring,
-    /// What flies off because that has just happened.
-    sparks: Option<Sparks>,
+    /// Whether the line is whole.
+    bond: Bond,
     /// Where the page has cut the line in the last picture. What is drawn behind the page does not
     /// hear of the newest one in time.
     last_cut: Cell<Option<(Point, Sparks)>>,
-    /// Which conversation it was about the last time, and whether the line was cut.
-    before: (u64, bool),
     /// Messages on their way to the others, and how many have been sent.
     running: Vec<Sent>,
     sent: u64,
@@ -364,6 +397,17 @@ struct State {
     color: Option<Color>,
     former: Vec<Former>,
     pace: Pace,
+}
+
+/// A line that goes back to where it came from, because its page goes.
+struct Leaving {
+    /// Its parts, and how far from its beginning each of them starts.
+    parts: Vec<(f32, Path)>,
+    /// What waits on it, and how far from its beginning that is.
+    beads: Vec<(f32, Point)>,
+    length: f32,
+    /// How much of it is still there, from 0 to 1.
+    left: Spring,
 }
 
 /// A colour that the line had, until a new one has climbed it.
@@ -497,7 +541,6 @@ impl State {
             &mut self.laid,
             &mut self.raised,
             &mut self.back,
-            &mut self.cut,
             &mut self.grown,
         ]
         .into_iter()
@@ -506,7 +549,7 @@ impl State {
     }
 
     fn is_moving(&mut self) -> bool {
-        self.sparks.is_some()
+        self.bond.is_moving()
             || self.leaving.is_some()
             || !self.former.is_empty()
             || !self.running.is_empty()
@@ -515,10 +558,10 @@ impl State {
 
     fn step(&mut self, seconds: f32) {
         self.springs().for_each(|spring| spring.step(seconds));
-        self.sparks.take_if(|sparks| !sparks.step(seconds));
-        self.leaving.take_if(|(_, left)| {
-            left.step(seconds);
-            !left.is_moving()
+        self.bond.step(seconds);
+        self.leaving.take_if(|leaving| {
+            leaving.left.step(seconds);
+            !leaving.left.is_moving()
         });
         for former in &mut self.former {
             let waited = former.waits.min(seconds);
@@ -546,6 +589,15 @@ impl State {
                 let next = Sent::after(self.running.last(), length);
                 self.running.extend(next);
             }
+        }
+    }
+
+    /// Lets messages run on that have waited on the line until now, the closest one first.
+    fn run_on(&mut self, waited: usize, far: f32) {
+        if is_allowed() {
+            let waited = 0..waited.min(WAITING);
+            let all = waited.map(|index| Sent::from_line(slot(far, index), index));
+            self.running.extend(all);
         }
     }
 
@@ -644,14 +696,13 @@ fn branch(contact: &Contact, y: f32, size: Size) -> Vec<Point> {
     }
 }
 
-/// How far from its beginning the line can be cut, and how much of it is
-/// missing then.
-fn opening(contact: &Contact, line: &Path) -> Option<(f32, f32)> {
-    let first = match contact {
-        Contact::Row(_) => LIST - OUTSIDE,
-        // Next to the title there is no room for a gap further on.
-        Contact::Title(_) | Contact::Nowhere | Contact::Everybody { .. } => return None,
+/// How far from its beginning the line can break, and where it goes on then: around its first bend,
+/// which is next to whoever it leads to.
+fn room(contact: &Contact, corners: &[Point], line: &Path) -> Option<(f32, f32)> {
+    let (Contact::Row(_) | Contact::Title(_), [begin, bend, ..]) = (contact, corners) else {
+        return None;
     };
+    let first = begin.distance(*bend);
     let from = first - BEND - 8.0;
     let to = (first + BEND + 22.0).min(line.length() - 60.0);
     (to > from).then_some((from, to))
@@ -726,22 +777,109 @@ impl<Message> Switchboard<'_, Message> {
         corners.into_iter().map(place).collect()
     }
 
-    /// Draws the line in window coordinates.
-    fn draw_line(&self, state: &State, bounds: Rectangle, pen: &mut Pen) {
-        if let Some((path, left)) = &state.leaving {
-            let part = path.part(0.0, path.length() * left.value());
-            pen.line(&part, WIDTH, self.line);
-        }
+    /// Where the line can break.
+    fn room(state: &State, corners: &[Point], whole: &Path) -> Option<(f32, f32)> {
+        // Next to a title, the way to the track needs the same place.
+        let is_taken = matches!(state.contact, Contact::Title(_)) && state.track.is_some();
+        room(&state.contact, corners, whole).filter(|_| !is_taken)
+    }
+
+    /// Where it is open, because it has broken.
+    fn gap(&self, state: &State, corners: &[Point], whole: &Path) -> Option<Gap> {
+        let aside = if self.rtl { -1.0 } else { 1.0 };
+        state.bond.gap(Self::room(state, corners, whole)?, aside)
+    }
+
+    /// Whether it has come to whoever it leads to.
+    fn has_come(&self, state: &State, bounds: Rectangle) -> bool {
         if opening::is_on() {
-            opening::write(pen, self.line);
-            return;
+            return opening::has_written();
+        }
+        let length = Path::through(&self.corners(&state.contact, bounds), BEND).length();
+        let is_laid = length * (1.0 - state.laid.value()) < CLOSE;
+        length > 0.0 && is_laid && self.socket.0.borrow().rest.abs() < CLOSE
+    }
+
+    /// The line as it is now, which goes back to where it came from.
+    fn leave(&self, state: &State, corners: &[Point]) -> Leaving {
+        let whole = Path::through(corners, BEND);
+        let length = whole.length();
+        let gap = self.gap(state, corners, &whole);
+        let beads = gap.iter().flat_map(|gap| {
+            let waiting = 0..state.bond.waiting().min(WAITING);
+            waiting.map(|index| slot(gap.far, index))
+        });
+        let beads = beads.map(|place| (place, whole.at(place))).collect();
+        let parts = match gap {
+            Some(gap) => gap.parts(&whole, length).into(),
+            None => vec![(0.0, whole)],
+        };
+        let mut left = Spring::at(1.0, LEAVE);
+        left.aim(0.0);
+        Leaving {
+            parts,
+            beads,
+            length,
+            left,
+        }
+    }
+
+    fn draw_leaving(&self, leaving: &Leaving, pen: &mut Pen) {
+        let tip = leaving.length * leaving.left.value();
+        for (start, part) in leaving.parts.iter().filter(|(start, _)| *start < tip) {
+            pen.line(&part.part(0.0, tip - start), WIDTH, self.line);
+        }
+        for (place, at) in &leaving.beads {
+            self.draw_message(pen, *at, ((tip - place) / 20.0).clamp(0.0, 1.0));
+        }
+    }
+
+    /// Draws the line in window coordinates, and everything on it.
+    fn draw_line(&self, state: &State, bounds: Rectangle, pen: &mut Pen) {
+        if let Some(leaving) = &state.leaving {
+            self.draw_leaving(leaving, pen);
         }
         let corners = self.corners(&state.contact, bounds);
         let whole = Path::through(&corners, BEND);
         let length = whole.length();
-        if length < 1.0 {
-            return;
+        let gap = self.gap(state, &corners, &whole);
+        // Below the page, it may still have to grow.
+        let below = match corners.as_slice() {
+            [.., bend, end] => (bend.distance(*end) - BEND).max(0.0),
+            _ => 0.0,
+        };
+        let laid = length * state.laid.value();
+        let tip = (length - below * (1.0 - state.grown.value())).min(laid);
+        if opening::is_on() {
+            opening::write(pen, self.line, gap.as_ref());
+            if !opening::has_written() {
+                // Nothing lies on a line that is not there yet.
+                return;
+            }
+        } else if length >= 1.0 {
+            if tip < laid {
+                pen.line(&whole.part(tip, laid), THIN, self.faint);
+            }
+            self.draw_parts(state, bounds, &whole, tip, gap.as_ref(), pen);
         }
+        if let Some((from, to)) = Self::room(state, &corners, &whole) {
+            let middle = whole.at(from.midpoint(to));
+            state.bond.draw(pen, middle, self.line);
+        }
+        self.draw_messages(state, &whole, tip, gap.as_ref(), pen);
+    }
+
+    /// Draws as much of the line as there is, in one part or in two.
+    fn draw_parts(
+        &self,
+        state: &State,
+        bounds: Rectangle,
+        whole: &Path,
+        tip: f32,
+        gap: Option<&Gap>,
+        pen: &mut Pen,
+    ) {
+        let length = whole.length();
         // A new colour sets off at the lower end, which is where one writes, or the user.
         let bands = state.bands(length + self.front(state, bounds).length(), self.line);
         let is_forth = matches!(state.contact, Contact::Everybody { .. });
@@ -756,41 +894,19 @@ impl<Message> Switchboard<'_, Message> {
                 pen.line(&path.part(from.min(to), from.max(to)), WIDTH, color);
             }
         };
-        let laid = length * state.laid.value();
-        let cut = state.cut.value();
-        // Below the page, it may still have to grow.
-        let below = match corners.as_slice() {
-            [.., bend, end] => (bend.distance(*end) - BEND).max(0.0),
-            _ => 0.0,
-        };
-        let tip = (length - below * (1.0 - state.grown.value())).min(laid);
-        if tip < laid {
-            pen.line(&whole.part(tip, laid), THIN, self.faint);
-        }
-        // The far end, on which messages are written, waits and travels.
-        let mut far = 0.0;
-        let gap = opening(&state.contact, &whole).filter(|_| cut > 0.001);
-        if let Some((from, to)) = gap {
-            let sideways = if self.rtl { -1.0 } else { 1.0 };
-            let near = (from + (1.0 - cut) * (to - from) / 2.0).min(laid);
+        if let Some(gap) = gap {
+            let [(_, near), (far, loose)] = gap.parts(whole, tip);
             if state.track.is_some() && state.raised.value() > 0.0 {
                 // It goes on as the way to the track.
-                let joint = near.min(LIST - 2.0 * BEND - OUTSIDE);
+                let joint = gap.near.min(tip).min(LIST - 2.0 * BEND - OUTSIDE);
                 let color = bands.at(turn(joint));
                 pen.strip(&whole.part(0.0, joint), WIDTH, color);
             } else {
-                draw(pen, &whole.part(0.0, near), 0.0);
+                draw(pen, &near, 0.0);
             }
-            far = to - (1.0 - cut) * (to - from) / 2.0;
-            let loose = whole.part(far, tip).fine(5.0);
-            let push = Vector::new(sideways * 11.0 * cut, 0.0);
-            draw(pen, &loose.slack(true, 34.0, push), far);
-            if let Some(sparks) = &state.sparks {
-                let middle = whole.at(from.midpoint(to));
-                sparks.draw(pen, middle, Vector::new(56.0, 34.0), self.line);
-            }
+            draw(pen, &loose, far);
         } else if let Some(cut) = self.socket.0.borrow().cut.filter(|_| is_forth) {
-            let open = Cut::new(&whole, cut);
+            let open = Cut::new(whole, cut);
             draw(pen, &whole.part(0.0, open.until), 0.0);
             for end in &open.ends {
                 pen.line(end, WIDTH, self.line);
@@ -800,50 +916,52 @@ impl<Message> Switchboard<'_, Message> {
         } else {
             draw(pen, &whole.part(0.0, tip), 0.0);
         }
+    }
+
+    /// Draws the messages on the line: those on their way here, those that wait for somebody, and
+    /// those on their way to the others.
+    fn draw_messages(
+        &self,
+        state: &State,
+        whole: &Path,
+        tip: f32,
+        gap: Option<&Gap>,
+        pen: &mut Pen,
+    ) {
         for message in &state.arriving {
             // They come from the others and stay where the line ends for now.
             let at = tip * message.value();
             let size = ((tip - at) / 40.0).clamp(0.0, 1.0);
             self.draw_message(pen, whole.at(at), size * 0.8);
         }
-
-        // A cut line keeps what is sent; a whole one lets it through.
-        let is_stuck = gap.is_some();
-        let resting = self.resting(state);
-        let slot = |index: usize| slot(far, index);
-        if is_stuck {
-            for index in 0..resting.min(WAITING) {
-                self.draw_message(pen, whole.at(slot(index)), 1.0);
+        // A broken line keeps what is sent; a whole one lets it through.
+        let open = gap.map_or(0.0, |_| state.bond.share().clamp(0.0, 1.0));
+        let slot = |index: usize| gap.map_or(0.0, |gap| slot(gap.far, index));
+        let waiting = state.bond.waiting();
+        if gap.is_some() {
+            for index in 0..waiting.min(WAITING) {
+                self.draw_message(pen, whole.at(slot(index)), open);
             }
         }
         for (index, message) in state.running.iter().enumerate() {
-            let goal = if is_stuck { slot(resting + index) } else { 0.0 };
-            let from = length - BUTTON / 2.0;
+            let goal = slot(waiting + index) * open;
+            let from = message.from.unwrap_or(whole.length() - BUTTON / 2.0);
             let at = from + (goal - from) * message.way();
             // It shrinks when it arrives, unless it has to wait.
-            let left = if is_stuck {
-                1.0
-            } else {
-                ((at - goal) / 40.0).clamp(0.0, 1.0)
-            };
+            let left = ((at - goal) / 40.0).clamp(open, 1.0);
             self.draw_message(pen, whole.at(at), left * message.size());
         }
     }
 
-    /// How many messages wait on the line and have arrived there.
-    fn resting(&self, state: &State) -> usize {
-        let waiting = self.connection.waiting;
-        waiting.saturating_sub(state.running.len())
-    }
-
-    /// Where they are once the line is cut open.
+    /// Where messages wait once the line has broken.
     fn beads(&self, state: &State, bounds: Rectangle) -> Vec<Point> {
-        let count = self.resting(state).min(WAITING);
-        if count == 0 || state.cut.value() < 0.99 {
+        let count = state.bond.waiting().min(WAITING);
+        if count == 0 || state.bond.share() < 0.99 {
             return Vec::new();
         }
-        let whole = Path::through(&self.corners(&state.contact, bounds), BEND);
-        let Some((_, far)) = opening(&state.contact, &whole) else {
+        let corners = self.corners(&state.contact, bounds);
+        let whole = Path::through(&corners, BEND);
+        let Some((_, far)) = Self::room(state, &corners, &whole) else {
             return Vec::new();
         };
         (0..count).map(|index| whole.at(slot(far, index))).collect()
@@ -911,7 +1029,7 @@ impl<Message> Switchboard<'_, Message> {
                 sparks.draw(pen, at, REACH * 0.75, self.line);
             }
             // While the line is cut, this is what it goes on as.
-            let is_cut = state.cut.value() > 0.001 && matches!(state.contact, Contact::Row(_));
+            let is_cut = state.bond.share() > 0.001 && matches!(state.contact, Contact::Row(_));
             let from = if is_cut { 0.0 } else { leaves };
             let until = laid.min(floor);
             if until > from {
@@ -993,10 +1111,8 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             back: Spring::at(0.0, GLIDE),
             swings: HashMap::new(),
             tune: None,
-            cut: Spring::at(if self.connection.is_cut { 1.0 } else { 0.0 }, GLIDE),
-            sparks: None,
+            bond: Bond::new(),
             last_cut: Cell::new(None),
-            before: (self.connection.key, self.connection.is_cut),
             running: Vec::new(),
             sent: self.connection.sent,
             grown: Spring::at(self.connection.arrived.unwrap_or(1.0), GLIDE),
@@ -1116,9 +1232,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
             let corners = self.corners(&state.contact, layout.bounds());
             if opening::is_on() && corners.len() > 1 {
                 // It goes back to where it came from, and takes the last page along.
-                let mut left = Spring::at(1.0, LEAVE);
-                left.aim(0.0);
-                state.leaving = Some((Path::through(&corners, BEND), left));
+                state.leaving = Some(self.leave(state, &corners));
             }
             let goes_on = self.goes_on && state.contact == Contact::Nowhere;
             state.laid.jump(if goes_on { 1.0 } else { 0.0 });
@@ -1135,12 +1249,22 @@ impl<Message> Widget<Message, Theme, Renderer> for Switchboard<'_, Message> {
         }
         state.recolour(self.line);
         state.catch_up(self.connection, *now);
-        let Connection { key, is_cut, .. } = self.connection;
-        if std::mem::replace(&mut state.before, (key, is_cut)) == (key, false) && is_cut {
-            // Somebody has gone whose conversation is open.
-            state.sparks = Sparks::new();
+        let was_open = state.bond.is_open();
+        let has_come = self.has_come(state, layout.bounds());
+        let waiting = self.connection.waiting;
+        let waiting = waiting.saturating_sub(state.running.len());
+        let waited = state.bond.heed(self.connection, has_come, waiting);
+        if waited > 0 {
+            let corners = self.corners(&state.contact, layout.bounds());
+            if let Some(gap) = self.gap(state, &corners, &Path::through(&corners, BEND)) {
+                state.run_on(waited, gap.far);
+            }
         }
-        state.cut.aim(if is_cut { 1.0 } else { 0.0 });
+        if state.bond.is_open() != was_open {
+            // Whatever hangs below it has to hear of that.
+            shell.request_redraw();
+        }
+        self.socket.0.borrow_mut().is_open = Some(state.bond.is_open());
         if self.connection.sent != state.sent {
             let corners = self.corners(&state.contact, layout.bounds());
             state.send(self.connection.sent, Path::through(&corners, BEND).length());
@@ -1268,16 +1392,49 @@ mod tests {
     }
 
     #[test]
-    fn it_can_be_cut_wherever_the_row_is() {
-        for y in [80.0, 300.0, 600.0, 650.0, 683.0] {
-            let contact = Contact::Row(y);
-            let line = Path::through(&corners(&contact, WINDOW), BEND);
-            let (from, to) = opening(&contact, &line).unwrap();
+    fn it_can_break_wherever_the_row_is() {
+        let small = Size::new(420.0, 480.0);
+        let rows = [80.0, 300.0, 600.0, 650.0, 683.0].map(|y| (Contact::Row(y), WINDOW));
+        for (contact, window) in rows.into_iter().chain([(Contact::Title(84.0), small)]) {
+            let corners = corners(&contact, window);
+            let line = Path::through(&corners, BEND);
+            let (from, to) = room(&contact, &corners, &line).unwrap();
             assert!(
                 from > 100.0 && to > from && to < line.length() - 50.0,
-                "{y}"
+                "{contact:?}"
             );
         }
+        let rows = vec![200.0];
+        let everybody = Contact::Everybody { rows, count: 1 };
+        let corners = corners(&everybody, WINDOW);
+        let line = Path::through(&corners, BEND);
+        assert_eq!(room(&everybody, &corners, &line), None);
+    }
+
+    #[test]
+    fn messages_that_have_waited_run_on_in_their_order() {
+        let mut state = at_rest();
+        state.run_on(3, 360.0);
+        let way = |sent: &Sent| {
+            let from = sent.from.unwrap();
+            from * (1.0 - sent.way())
+        };
+        let places: Vec<_> = state.running.iter().map(way).collect();
+        assert_eq!(places, [0, 1, 2].map(|index| slot(360.0, index)));
+        for _ in 0..40 {
+            state.step(1.0 / 60.0);
+            let places: Vec<_> = state.running.iter().map(way).collect();
+            assert!(places.is_sorted_by(|a, b| a < b), "{places:?}");
+            assert!(state.running.iter().all(|sent| sent.size() >= 1.0));
+        }
+        assert!(way(&state.running[0]) < 300.0);
+        // What is written now goes behind them.
+        state.send(1, 1500.0);
+        assert!(state.running[3].way() <= 0.0 && state.running[3].from.is_none());
+        for _ in 0..200 {
+            state.step(1.0 / 60.0);
+        }
+        assert_eq!(state.running, []);
     }
 
     #[test]
@@ -1317,10 +1474,8 @@ mod tests {
             back: Spring::at(0.0, GLIDE),
             swings: HashMap::new(),
             tune: None,
-            cut: Spring::at(0.0, GLIDE),
-            sparks: None,
+            bond: Bond::new(),
             last_cut: Cell::new(None),
-            before: (0, false),
             running: Vec::new(),
             sent: 0,
             grown: Spring::at(1.0, GLIDE),

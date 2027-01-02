@@ -25,7 +25,7 @@ use iced::{
 use super::motion::{self, GLIDE, Pace, SCROLL, Spring};
 use super::pile;
 use super::steer::{self, Kind};
-use super::switchboard::{Contact, Socket};
+use super::switchboard::Socket;
 use super::{Element, Ui};
 use crate::render::Renderer;
 
@@ -1226,7 +1226,8 @@ impl<'a, Message: 'a> Widget<Message, Theme, Renderer> for List<'a, Message> {
         if let Some((_, socket)) = &self.plug
             && let Some(height) = state.plug_height(kept)
         {
-            socket.set(Contact::Row(bounds.y + height));
+            let rest = state.plugged.as_ref().map_or(0.0, |(_, way)| way.value());
+            socket.set_row(bounds.y + height, rest);
         }
         if self.toolbar.is_some() {
             let hovered = if is_over_toolbar {

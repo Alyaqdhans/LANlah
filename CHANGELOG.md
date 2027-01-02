@@ -22,7 +22,7 @@ What's new in every version of LANlah. You can also read this in the app, under 
 
 ### Look and feel
 
-- When someone goes offline, their line breaks in two
+- The line to someone who's offline breaks in two. When they come back, it closes, and the messages that waited run along it to them
 - Going from a chat to the start screen and back looks like opening LANlah
 - The icon next to the clock lights up while you talk
 

@@ -71,10 +71,24 @@ impl Sparks {
         if is_busy { None } else { Self::new() }
     }
 
+    /// Where the ends of a line meet again, it only flashes.
+    pub(super) fn glint() -> Option<Self> {
+        motion::is_allowed().then_some(Self {
+            age: 0.0,
+            number: 0,
+        })
+    }
+
     /// Moves everything on. Returns whether there is still something to see.
     pub(super) fn step(&mut self, seconds: f32) -> bool {
         self.age += seconds;
         self.age < LIFE
+    }
+
+    /// The same for something that only flashes.
+    pub(super) fn fade(&mut self, seconds: f32) -> bool {
+        self.age += seconds;
+        self.age < FLASH
     }
 
     /// How far a line is open there that closes again, from 0 to 1.
@@ -84,23 +98,33 @@ impl Sparks {
     }
 
     /// How far a line that goes on is open to each side of the cut, and how far down its two ends
-    /// swing there, over a stretch of [`LOOSE`].
+    /// swing there.
     pub(super) fn ends(&self) -> (f32, [f32; 2]) {
-        let gap = self.gap();
-        let calm = (-3.0 * self.age).exp();
-        let swings = ENDS.map(|(pace, size)| size * gap * calm * (pace * self.age).sin());
-        (GAP / 2.0 * gap, swings)
+        (GAP / 2.0 * self.gap(), self.swings())
+    }
+
+    /// How far to the side the two ends of a line swing that has just been cut, over a stretch of
+    /// [`LOOSE`].
+    pub(super) fn swings(&self) -> [f32; 2] {
+        let left = self.gap() * (-3.0 * self.age).exp();
+        ENDS.map(|(pace, size)| size * left * (pace * self.age).sin())
+    }
+
+    /// It flashes where a line is cut, and where its ends meet again.
+    pub(super) fn flash(&self, pen: &mut Pen, at: Point, reach: f32, color: Color) {
+        if self.age < FLASH {
+            let share = self.age / FLASH;
+            let radius = reach * (0.06 + 0.3 * share);
+            let color = color.scale_alpha(0.8 * (1.0 - share));
+            // Anything thinner would fall apart into dots.
+            pen.ring(at, radius - 1.6 + 0.5 * share, radius, color);
+        }
     }
 
     /// Draws what flies off around a cut. It gets as far as `reach` to both sides, and up.
     pub(super) fn draw(&self, pen: &mut Pen, cut: Point, reach: Vector, color: Color) {
         let count = (reach.x / 5.5).clamp(FEWEST, MOST) as u64;
-        if self.age < FLASH {
-            let share = self.age / FLASH;
-            let radius = reach.y * (0.06 + 0.3 * share);
-            let color = color.scale_alpha(0.8 * (1.0 - share));
-            pen.ring(cut, radius - 1.5 * (1.0 - share), radius, color);
-        }
+        self.flash(pen, cut, reach.y, color);
         for index in 0..count {
             let chances = chances(self.number * MOST as u64 + index);
             let Some((at, share)) = self.crumb(chances, reach) else {

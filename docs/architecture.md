@@ -414,7 +414,7 @@ LANlah uses [iced](https://iced.rs), which draws on the graphics card and only w
 - mirrored layouts ([`row.rs`](../crates/lanlah-app/src/ui/row.rs))
 - a list that keeps its place while messages arrive above and below ([`list.rs`](../crates/lanlah-app/src/ui/list.rs))
 - pictures that open in the background, fade in over a preview of their colours, and are unloaded when nobody looks at them anymore ([`print.rs`](../crates/lanlah-app/src/ui/print.rs), [`gallery.rs`](../crates/lanlah-app/src/ui/gallery.rs))
-- the line and everything attached to it ([`switchboard.rs`](../crates/lanlah-app/src/ui/switchboard.rs), [`wire.rs`](../crates/lanlah-app/src/ui/wire.rs)), what can be done with the dots on it ([`beads.rs`](../crates/lanlah-app/src/ui/beads.rs)), and the hints ([`hint.rs`](../crates/lanlah-app/src/ui/hint.rs))
+- the line and everything attached to it ([`switchboard.rs`](../crates/lanlah-app/src/ui/switchboard.rs), [`wire.rs`](../crates/lanlah-app/src/ui/wire.rs)), when it breaks ([`bond.rs`](../crates/lanlah-app/src/ui/bond.rs)), what can be done with the dots on it ([`beads.rs`](../crates/lanlah-app/src/ui/beads.rs)), and the hints ([`hint.rs`](../crates/lanlah-app/src/ui/hint.rs))
 - opening exactly the graphics card the user has chosen ([`render.rs`](../crates/lanlah-app/src/render.rs))
 
 A speaker's volume changes twenty times a second. This doesn't go through the application. The thread that receives it stores it, and everything that swings with the voice reads it when the next frame is drawn ([`loudness.rs`](../crates/lanlah-app/src/ui/loudness.rs)).

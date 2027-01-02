@@ -17,6 +17,7 @@ use iced::time::Instant;
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, keyboard, touch, window};
 
 use super::Element;
+use super::bond::Gap;
 use super::motion::{self, Pace};
 use super::switchboard::{Socket, beginning};
 use super::wire::{BEND, Path, Pen, WIDTH};
@@ -241,9 +242,16 @@ pub(crate) fn check<Message>(shell: &mut Shell<'_, Message>) {
     });
 }
 
-/// Writes the line, as far as it is.
-pub(crate) fn write(pen: &mut Pen, color: Color) {
-    ENTRANCE.with_borrow(|entrance| entrance.write(pen, color));
+/// Writes the line, as far as it is. It can have broken already because nobody is there.
+pub(super) fn write(pen: &mut Pen, color: Color, gap: Option<&Gap>) {
+    ENTRANCE.with_borrow(|entrance| entrance.write(pen, color, gap));
+}
+
+/// Whether all of the line is there, while other things still come out of it.
+pub(super) fn has_written() -> bool {
+    ENTRANCE.with_borrow(|entrance| {
+        entrance.phase == Phase::Goes && !entrance.corners.is_empty() && entrance.is_written()
+    })
 }
 
 /// Where something is drawn that belongs to the line like this, unless it has arrived.
@@ -370,7 +378,7 @@ impl Entrance {
         self.time - self.begin - self.duration() * low
     }
 
-    fn write(&self, pen: &mut Pen, color: Color) {
+    fn write(&self, pen: &mut Pen, color: Color, gap: Option<&Gap>) {
         if self.phase != Phase::Goes {
             return;
         }
@@ -382,9 +390,7 @@ impl Entrance {
         };
         if self.time > self.begin {
             // Fresh ink is thicker, and the pen has a point.
-            let part = self.path.part(end, tip).fine(6.0);
-            pen.stroke(&part, color, |distance| {
-                let distance = end + distance;
+            let thickness = |distance: f32| {
                 let fresh = WET * (-self.since(distance).max(0.0) / DRY).exp();
                 let point = if is_done {
                     1.0
@@ -392,7 +398,15 @@ impl Entrance {
                     ((tip - distance + 3.0) / POINT).min(1.0)
                 };
                 WIDTH + fresh * point
-            });
+            };
+            if let Some(gap) = gap {
+                for (start, part) in gap.parts(&self.path, tip) {
+                    pen.stroke(&part, color, |distance| thickness(start + distance));
+                }
+            } else {
+                let part = self.path.part(end, tip).fine(6.0);
+                pen.stroke(&part, color, |distance| thickness(end + distance));
+            }
         }
         let begun = self.time - self.begin;
         let come = if self.is_brought {
@@ -833,7 +847,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Thread {
     ) {
         if is_on() {
             let mut pen = Pen::new();
-            write(&mut pen, self.color);
+            write(&mut pen, self.color, None);
             pen.finish(renderer, *viewport);
         } else if self.course == Course::Outside {
             let line = renderer::Quad {

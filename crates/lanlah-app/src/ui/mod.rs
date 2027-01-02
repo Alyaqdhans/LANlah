@@ -9,6 +9,7 @@ pub(crate) mod badge;
 pub(crate) mod ballot;
 pub(crate) mod beads;
 pub(crate) mod block;
+mod bond;
 pub(crate) mod bowstring;
 pub(crate) mod braid;
 pub(crate) mod bubble;

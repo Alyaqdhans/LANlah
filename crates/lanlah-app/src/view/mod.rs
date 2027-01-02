@@ -63,7 +63,7 @@ use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list;
 use crate::ui::note::Note;
-use crate::ui::opening::{Emerge, Thread, Way};
+use crate::ui::opening::Thread;
 use crate::ui::scene::{Act, Scene};
 use crate::ui::steer::Steer;
 use crate::ui::switchboard::{Connection, Contact, EDGE, FOOT, LIST, Socket, Switchboard, WAITING};
@@ -196,7 +196,7 @@ fn sides(app: &App, socket: Socket) -> Element<'_, Message> {
         };
         socket.set(Contact::Title(HEAD));
         let page = conversation::with_title(app, chat, socket.clone());
-        let page = Scene::new(Act::Chat, Emerge::new(Way::Stands, page), socket.clone());
+        let page = Scene::new(Act::Chat, page, socket.clone());
         let switchboard = Switchboard::new(ui, None, page.into(), socket);
         return switchboard.connection(connection(app, chat)).into();
     }
@@ -206,7 +206,7 @@ fn sides(app: &App, socket: Socket) -> Element<'_, Message> {
         return Switchboard::new(ui, Some(list), page.into(), socket).into();
     };
     let page = conversation::page(app, chat, socket.clone());
-    let page = Scene::new(Act::Chat, Emerge::new(Way::Stands, page), socket.clone());
+    let page = Scene::new(Act::Chat, page, socket.clone());
     Switchboard::new(ui, Some(list), page.into(), socket)
         .connection(connection(app, chat))
         .into()
