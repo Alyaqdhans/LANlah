@@ -45,6 +45,8 @@ const AHEAD: f32 = 0.02;
 const FLOW: f32 = 4.2;
 /// When the ball has come to rest.
 const RESTS: f32 = 0.86;
+/// When all of it has been there once, and the ball crouches, from where it can jump well.
+pub(super) const ONCE: f32 = RESTS + 0.6 * CROUCH;
 /// The steps in which its way there is worked out.
 const STEP: f32 = 1.0 / 1000.0;
 
@@ -627,6 +629,15 @@ mod tests {
         assert!(has(WALL, 0.0) && has(WALL, 0.5), "the wall");
         assert!(has(0.6, FLOOR) && has(1.0, FLOOR), "the floor");
         assert!(!has(WALL, FLOOR), "the bend is round");
+    }
+
+    #[test]
+    fn it_sets_off_from_the_line_once_all_of_it_has_been_there() {
+        let pose = Run::new().at(ONCE, 0.1, 1.1);
+        assert!(pose.lies && !pose.is_up && pose.ball.x > HOME - 0.01);
+        assert!(pose.line.last().unwrap().x > 1.0, "the line is complete");
+        // Nobody waits any longer than that.
+        assert!((RESTS..1.0).contains(&ONCE));
     }
 
     #[test]

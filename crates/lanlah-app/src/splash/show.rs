@@ -11,7 +11,7 @@ use iced::{Color, Point, Rectangle, Size};
 use lanlah_desktop::{Area, Float, Screen, Veil};
 
 use super::paint::{Canvas, Cover};
-use super::run::{self, JUMP, Jump, OPENS, Plate, ROUND, Run, Shapes};
+use super::run::{self, JUMP, Jump, ONCE, OPENS, Plate, ROUND, Run, Shapes};
 use super::{Flight, Look};
 use crate::logging::uptime;
 
@@ -202,6 +202,9 @@ fn play(look: &Look) -> io::Result<()> {
         let time = start.elapsed().as_secs_f32();
         if exit.is_none() {
             exit = leave(look, &run, &plate, time, &mut veil);
+            if let Some(Exit::Opens(_)) = exit {
+                tracing::info!(after = ?uptime(), "the logo opens into the window");
+            }
         }
         let goes_on = match &mut exit {
             None => {
@@ -308,6 +311,11 @@ fn leave(
     let Some(aim) = aim else {
         return if is_patient { None } else { fades(veil) };
     };
+    // A fast computer is ready while the ball still falls. But it is there to be looked at, so it
+    // plays once. A window that only comes back does not have to wait for that.
+    if look.patience.is_zero() && time < ONCE {
+        return None;
+    }
     let (window, (inside, scale)) = frame.zip(inside)?;
     let window = rectangle(window);
     let own = plate.area();
