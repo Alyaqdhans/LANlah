@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -134,6 +135,10 @@ MEETINGS = [
     Meeting("one of three viewers has a very slow computer",
             [FAST] * 4, [0], slow={3: 24}, voice=400, age=800, rate=10),
     # Forty people need a large computer, so these are only held when somebody asks for them.
+    Meeting("trial 7", [CABLE] * 7, [0], school=True),
+    Meeting("trial 12", [CABLE] * 12, [0], school=True),
+    Meeting("trial 20", [CABLE] * 20, [0], school=True),
+    Meeting("trial 30", [CABLE] * 30, [0], school=True),
     Meeting("a class of 40 in a network with cables", [CABLE] * 40, [0], school=True),
     Meeting("a class of 40, and half of it comes later", [CABLE] * 40, [0], school=True, late=8),
     Meeting("a class of 40 in one wireless network", [None] * 40, [0], school=True, air=AIR),
@@ -379,8 +384,10 @@ def main():
             for number, line in lines:
                 print(f"    {number}: {line}")
         problems = judge(meeting, lines, problems)
-        for problem in problems:
-            print(f"  ! {problem}")
+        # Many of them can have the same trouble.
+        same = Counter(re.sub(r"^\d+ ended", "somebody ended", problem) for problem in problems)
+        for problem, count in same.items():
+            print(f"  ! {count} times: {problem}" if count > 1 else f"  ! {problem}")
         everything += problems
         sys.stdout.flush()
     sys.exit(1 if everything else 0)

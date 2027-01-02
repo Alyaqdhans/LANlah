@@ -567,11 +567,19 @@ impl Participant {
         let Meeting {
             count, from, until, ..
         } = self.meeting;
-        if self.voices < count {
-            return Err(format!("only {} of {count} took part", self.voices).into());
-        }
         if let Some(complete) = self.complete {
             println!("everybody after {complete:.2}");
+        }
+        if self.voices < count {
+            let found = self.people.len();
+            let who = if self.complete.is_some() {
+                "all others".to_owned()
+            } else {
+                format!("{found} others")
+            };
+            let took_part = self.voices;
+            let message = format!("found {who}, and only {took_part} of {count} took part");
+            return Err(message.into());
         }
         for (number, link) in &self.links {
             let past = link.record.read().summary((until - from) as usize);
