@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use iced::advanced::layout::{Layout, Limits, Node};
 use iced::advanced::widget::{Operation, Tree, Widget, tree};
-use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
+use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, overlay, renderer};
 use iced::{Color, Event, Length, Point, Rectangle, Size, Theme, Vector, window};
 
 use super::motion::{GLIDE, Pace, Spring, UNROLL};
@@ -311,6 +311,23 @@ impl<Message> Widget<Message, Theme, Renderer> for Note<'_, Message> {
             });
         });
         state.seen.replace(Some((sheet, image)));
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout.child(0),
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 

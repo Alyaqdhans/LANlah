@@ -99,9 +99,9 @@ pub(super) fn page<'a>(app: &'a App, cutting: &'a Cutting) -> Element<'a, Messag
     let play = tool(icon, phrase, act(Action::Toggle));
     let is_silent = app.film.is_silent;
     let (icon, phrase) = if is_silent {
-        (icons::VOLUME_X, Phrase::FilmAloud)
+        (icons::VOLUME_X, Phrase::SoundIsOff)
     } else {
-        (icons::VOLUME_2, Phrase::FilmSilent)
+        (icons::VOLUME_2, Phrase::SoundIsOn)
     };
     let sound = tool(
         icon,

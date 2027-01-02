@@ -733,9 +733,7 @@ fn reach(app: &App, chat: &Chat) -> Option<String> {
         return None;
     }
     let members = chat.info.members.iter();
-    let there = members.filter(|peer| {
-        **peer != app.me && app.people.get(peer).is_some_and(|p| p.connection.is_some())
-    });
+    let there = members.filter(|peer| **peer != app.me && app.connection_of(**peer).is_some());
     let names: Vec<String> = there.map(|peer| app.name(*peer)).collect();
     if names.is_empty() {
         let phrase = match chat.info.kind {

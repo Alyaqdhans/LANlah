@@ -17,6 +17,7 @@ import argparse
 import os
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -42,7 +43,7 @@ HELPLESS = "the graphics adapter does not encode"
 # The computers of GitHub are shared. Now and then they are too busy to remove every noise.
 BUSY = "removing everything takes too long"
 # Seconds after which the application must be stuck.
-PATIENCE = 420
+PATIENCE = 600
 # Something to send that is there everywhere.
 OWN = Path(__file__).resolve()
 # A film that can be cut.
@@ -376,7 +377,16 @@ def tour(walk, texts, packed):
     walk.press("@NoiseIsRemoved")
     walk.wait(700)
     walk.picture("noise-kept")
-    walk.press("@NoiseIsKept", "@SoundIsOn")
+    walk.press("@NoiseIsKept")
+    # Every button with more to choose from has a menu.
+    for button, menu in [("MicrophoneIsOn", "Microphone"), ("NoiseIsRemoved", "Noise"),
+                         ("ShowIsOff", "Sharing")]:
+        walk.say(f"right @{button}")
+        walk.wait(700)
+        walk.picture(f"menu-{menu.lower()}", of=menu)
+        walk.key("Escape")
+        walk.wait(300)
+    walk.press("@SoundIsOn")
     walk.wait(700)
     walk.picture("voice-muted")
     walk.click(368, 52)
@@ -486,6 +496,13 @@ def gone(walk, texts):
     walk.picture("gone")
     walk.wait(1200)
     walk.picture("without-her")
+    # The first one of them is in the list.
+    walk.say("right نورة #2")
+    walk.wait()
+    walk.picture("somebody-away", of="Person")
+    walk.press("@RemovePerson")
+    walk.picture("remove-somebody")
+    walk.press("@Cancel")
     walk.open("نورة")
     walk.picture("line-breaks")
     walk.type("👋")
@@ -657,6 +674,17 @@ def slow(walk, texts):
     # The details make room for the list again.
     walk.open(texts["club"])
     walk.wait()
+    # Whoever has left a group can do without it, and is not in there any more then.
+    walk.say(f"right <{texts['club']}")
+    walk.wait()
+    walk.press("@LeaveGroup", "@LeaveGroup")
+    walk.wait()
+    walk.say(f"right <{texts['club']}")
+    walk.wait()
+    walk.picture("left-group", of="Conversation")
+    walk.press("@RemoveGroup", "@Remove")
+    walk.wait()
+    walk.picture("removed-group")
     # Whoever looks after the other group slows it down as soon as somebody asks for that.
     walk.open("Friday gaming")
     walk.type("⏳")
@@ -827,8 +855,11 @@ def is_empty(pixels):
 def start_company(program, folder, network):
     """Starts the others and returns them with the networks they stay away from."""
     command = [program, folder / "company"] + ([network] if network else [])
-    # Whoever uses this computer may have LANlah open, and must not meet anybody of them.
-    port = 48000 + os.getpid() % 1000
+    # Whoever uses this computer may have LANlah open, and must not meet anybody of them. Neither may
+    # another walk that takes place at the same time.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
+        free.bind(("", 0))
+        port = free.getsockname()[1]
     environment = os.environ | {"LANLAH_DISCOVERY": str(port)}
     company = subprocess.Popen(command, stdout=subprocess.PIPE, encoding="utf-8", env=environment)
     ignored = company.stdout.readline().strip() + f"\ndiscovery_port = {port}"

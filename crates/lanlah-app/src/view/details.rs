@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use iced::Fill;
 use iced::widget::{Column, Space, container};
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Right, RoleId};
 use lanlah_engine::{Conversation, Interest, Kind, Person};
 
@@ -67,7 +67,7 @@ fn person<'a>(app: &'a App, chat: &Chat, peer: PeerId) -> Content<'a> {
             let about = ui.paragraph(text, size::BODY, ui.colors.ink);
             content = content.push(labelled(ui, Phrase::About, about));
         }
-        if let Some(connection) = &person.connection {
+        if let Some(connection) = app.connection_of(peer) {
             let mut parts = vec![connections::network(app, peer, connection)];
             parts.extend(connections::ping_of(app, peer));
             let line = ui.paragraph(parts.join(" · "), size::BODY, ui.colors.ink);
@@ -179,8 +179,29 @@ pub(super) const fn interest_phrase(interest: Interest) -> Phrase {
 
 /// Asks whether to forget all messages.
 pub(super) fn clear(info: &Conversation) -> Deed {
-    let ask = Message::Dialog(dialog::Action::Ask(Question::Clear(info.id)));
-    Deed::bad(icons::TRASH_2, Phrase::ClearHistory, ask)
+    // Nothing is left of a group that the user has left.
+    let (phrase, question) = if matches!(info.kind, Kind::Group { .. }) && !info.joined {
+        (Phrase::RemoveGroup, Question::Discard(info.id))
+    } else {
+        (Phrase::ClearHistory, Question::Clear(info.id))
+    };
+    let ask = Message::Dialog(dialog::Action::Ask(question));
+    Deed::bad(icons::TRASH_2, phrase, ask)
+}
+
+/// Removes somebody from the list who is not there. It asks first if there is a conversation to lose.
+pub(super) fn remove(app: &App, peer: PeerId) -> Option<Deed> {
+    let person = app.people.get(&peer)?;
+    if person.availability().is_some() || app.is_blocked(peer) {
+        return None;
+    }
+    let chat = app.chats.get(&ConversationId::direct(app.me, peer));
+    let message = if chat.is_some_and(|chat| chat.info.preview.is_some()) {
+        Message::Dialog(dialog::Action::Ask(Question::Remove(peer)))
+    } else {
+        Message::Remove(peer)
+    };
+    Some(Deed::bad(icons::USER_X, Phrase::RemovePerson, message))
 }
 
 /// Blocks somebody, or not any more.

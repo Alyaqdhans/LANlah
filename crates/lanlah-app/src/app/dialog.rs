@@ -126,12 +126,16 @@ pub(crate) enum Question {
     /// The same for whoever is the only one who looks after the group.
     LeaveAlone(ConversationId),
     Clear(ConversationId),
+    /// The same for a group that the user has left. Nothing is left of it then.
+    Discard(ConversationId),
     ClearEverything,
     /// Keep messages of a conversation for a shorter time.
     Forget(ConversationId, Option<Keep>),
     /// The same for all of them.
     ForgetEverywhere(Storage),
     Block(PeerId),
+    /// Remove somebody from the list, and the conversation with them as well.
+    Remove(PeerId),
     /// Remove somebody from a group, and maybe keep them out for that long.
     RemoveMember(ConversationId, PeerId, Option<Span>),
     /// Remove a role, whoever has it.
@@ -185,6 +189,11 @@ impl Question {
                 Phrase::ClearHistoryHint,
                 Phrase::ClearHistory,
             ),
+            Self::Discard(_) => (
+                Phrase::RemoveGroupTitle,
+                Phrase::RemoveGroupText,
+                Phrase::Remove,
+            ),
             Self::ClearEverything => (
                 Phrase::ClearEverythingTitle,
                 Phrase::ClearEverythingHint,
@@ -194,6 +203,11 @@ impl Question {
                 (Phrase::ForgetTitle, Phrase::ForgetText, Phrase::Delete)
             }
             Self::Block(_) => (Phrase::BlockTitle, Phrase::BlockHint, Phrase::Block),
+            Self::Remove(_) => (
+                Phrase::RemovePersonTitle,
+                Phrase::RemovePersonText,
+                Phrase::Remove,
+            ),
             Self::RemoveMember(..) => (
                 Phrase::RemoveMemberTitle,
                 Phrase::RemoveMemberText,
@@ -370,10 +384,12 @@ impl Question {
     pub(crate) fn command(self, me: PeerId) -> Option<Command> {
         match self {
             Self::Leave(group) | Self::LeaveAlone(group) => Some(Command::RemoveMember(group, me)),
-            Self::Clear(conversation) => Some(Command::Clear(conversation)),
             Self::Forget(conversation, keep) => Some(Command::SetKeep(conversation, keep)),
             Self::RemoveFiles => Some(Command::RemoveFiles),
-            Self::ClearEverything
+            Self::Clear(_)
+            | Self::Discard(_)
+            | Self::Remove(_)
+            | Self::ClearEverything
             | Self::ForgetEverywhere(_)
             | Self::Block(_)
             | Self::RemoveMember(..)

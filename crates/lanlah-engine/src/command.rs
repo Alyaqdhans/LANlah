@@ -67,6 +67,9 @@ pub enum Command {
     SetPresence(Presence),
     /// Store local choices about somebody.
     SetPreferences(PeerId, PeerPreferences),
+    /// Remove somebody who cannot be seen from all lists, together with the conversation with them.
+    /// They are back as soon as they can be seen again.
+    Forget(PeerId),
     /// Try to reach somebody at an address.
     Introduce(PeerId, SocketAddr),
     /// Open the direct conversation with somebody.

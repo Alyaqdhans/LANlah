@@ -66,12 +66,6 @@ pub(super) fn picker<'a>(app: &'a App, offers: Option<&'a [Offer]>) -> Element<'
             .into()
         }
     };
-    let sound = {
-        let on = app.settings.show.sound;
-        let bead = Toggle::new(ui, on, change(Change::ShowSound(!on)));
-        let title = Line::new(ui.say(Phrase::WithSound)).color(ui.colors.muted);
-        bead.beside(title.fill(ui.start())).room(4.0)
-    };
     let options = choices(app).map(|(title, control)| {
         let title = Line::new(ui.say(title)).color(ui.colors.muted);
         if super::is_narrow(app) {
@@ -86,7 +80,7 @@ pub(super) fn picker<'a>(app: &'a App, offers: Option<&'a [Offer]>) -> Element<'
         .push(Space::new().height(20.0))
         .push(body)
         .push(Space::new().height(10.0))
-        .push(inset(Column::with_children(options).push(sound)))
+        .push(inset(Column::with_children(options).push(sound(app))))
         .push(Space::new().height(18.0))
         .width(WIDTH.min(app.width() - 40.0))
         .height(Shrink);
@@ -120,8 +114,17 @@ fn piece(app: &App, offer: &Offer) -> Piece<Message> {
     }
 }
 
+/// Whether others hear it as well.
+pub(super) fn sound(app: &App) -> Element<'_, Message> {
+    let ui = &app.ui;
+    let on = app.settings.show.sound;
+    let bead = Toggle::new(ui, on, change(Change::ShowSound(!on)));
+    let title = Line::new(ui.say(Phrase::WithSound)).color(ui.colors.muted);
+    bead.beside(title.fill(ui.start())).room(4.0).into()
+}
+
 /// What matters, how large, and how often. Works at once, also during a show.
-fn choices(app: &App) -> [(Phrase, Element<'_, Message>); 3] {
+pub(super) fn choices(app: &App) -> [(Phrase, Element<'_, Message>); 3] {
     let ui = &app.ui;
     let show = &app.settings.show;
     [

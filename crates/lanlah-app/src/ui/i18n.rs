@@ -145,8 +145,8 @@ phrases! {
     MoveInTitle: "Welcome back", "أهلًا بعودتك";
     MoveInText: "What is the password of {a}?", "ما كلمة مرور {a}؟";
     Password: "Password", "كلمة المرور";
-    ShowPassword: "Show the password", "إظهار كلمة المرور";
-    HidePassword: "Hide the password", "إخفاء كلمة المرور";
+    PasswordIsHidden: "The password is hidden", "كلمة المرور مخفية";
+    PasswordIsShown: "The password is visible", "كلمة المرور ظاهرة";
     OpeningFile: "Opening", "جارٍ الفتح";
     WrongPassword: "That's not the password", "كلمة المرور غير صحيحة";
     FileDamaged: "This file is damaged", "هذا الملف تالف";
@@ -582,10 +582,16 @@ phrases! {
     MicrophoneIsOff: "Microphone is off", "الميكروفون مكتوم";
     SoundIsOn: "Sound is on", "الصوت يعمل";
     SoundIsOff: "Sound is off", "الصوت متوقف";
+    // Without a call, nobody has to think that the microphone is on all the time.
+    MicrophoneOnInCalls: "Microphone on in calls", "الميكروفون يعمل في المكالمات";
+    MicrophoneOffInCalls: "Microphone off in calls", "الميكروفون مكتوم في المكالمات";
+    SoundOnInCalls: "Sound on in calls", "الصوت يعمل في المكالمات";
+    SoundOffInCalls: "Sound off in calls", "الصوت متوقف في المكالمات";
     NoiseIsRemoved: "Noise removal is on", "إزالة الضجيج تعمل";
     NoiseIsKept: "Noise removal is off", "إزالة الضجيج متوقفة";
     ShowIsOn: "Screen sharing is on", "مشاركة الشاشة تعمل";
     ShowIsOff: "Screen sharing is off", "مشاركة الشاشة متوقفة";
+    Options: "Options", "الخيارات";
     Sound: "Sound", "الصوت";
     NoiseRemoval: "Noise removal", "إزالة الضجيج";
     LostTheLine: "Waiting {a}", "في الانتظار {a}";
@@ -611,6 +617,8 @@ phrases! {
     WhatToShow: "What do you want to share?", "ماذا تريد أن تشارك؟";
     ShowSomething: "Share a screen or a window", "شارك شاشة أو نافذة";
     ShowSomethingElse: "Share something else or change the quality", "غيّر ما تشاركه أو جودته";
+    ShareAnother: "Share something else", "مشاركة شيء آخر";
+    MoreSettings: "More settings", "مزيد من الإعدادات";
     ScreenNumber: "Screen {a}", "الشاشة {a}";
     NothingToShow: "Looking for screens and windows", "جارٍ البحث عن الشاشات والنوافذ";
     ShowingNeedsMore: "Screen sharing needs macOS 14 or newer",
@@ -631,8 +639,6 @@ phrases! {
     AttachShow: "Bring it back", "إعادته إلى مكانه";
     PlayFilm: "Play", "تشغيل";
     FilmIsApart: "Playing in its own window", "يعمل في نافذة مستقلة";
-    FilmSilent: "Turn the sound off", "كتم الصوت";
-    FilmAloud: "Turn the sound on", "تشغيل الصوت";
     FilmBroken: "This video is damaged", "هذا الفيديو تالف";
     FilmOpens: "Opening the video…", "جارٍ فتح الفيديو…";
     CutFilm: "Send only a part of it", "إرسال جزء منه فقط";
@@ -646,10 +652,8 @@ phrases! {
     FilmUnknown: "LANlah can't play this kind of video. You can still download it", "لا يستطيع LANlah تشغيل هذا النوع من الفيديو، لكنك تستطيع تنزيله";
     SoundOfFilm: "Sound track", "المسار الصوتي";
     FilmWaits: "Nobody who has this video is online. It goes on as soon as someone comes back", "لا أحد ممن لديهم هذا الفيديو متصل الآن. سيستمر حالما يعود أحدهم";
-    StayOnTop: "Keep on top", "إبقاؤه في المقدمة";
-    NotOnTop: "Don't keep on top", "عدم إبقائه في المقدمة";
-    HearShow: "Turn on its sound", "تشغيل صوت الشاشة";
-    SilenceShow: "Turn off its sound", "كتم صوت الشاشة";
+    IsNotOnTop: "Doesn't stay on top", "لا يبقى في المقدمة";
+    IsOnTop: "Stays on top", "يبقى في المقدمة";
     VolumeOfShow: "Volume of the shared screen", "مستوى صوت الشاشة";
     ShowIsSilent: "Others can see it, but they can't hear it", "يراه الآخرون لكنهم لا يسمعونه";
     PerSecond: "{a} per second", "{a} في الثانية";
@@ -844,6 +848,7 @@ phrases! {
     AddPeople: "Add people", "إضافة أشخاص";
     RemoveFromGroup: "Remove from group", "إزالة من المجموعة";
     LeaveGroup: "Leave group", "مغادرة المجموعة";
+    RemoveGroup: "Remove group", "إزالة المجموعة";
     EditGroup: "Edit group", "تعديل المجموعة";
     ClearHistory: "Clear history", "مسح السجل";
     ClearHistoryHint: "Clears this chat on your computer. The others keep theirs.",
@@ -853,6 +858,7 @@ phrases! {
     SendMessage: "Send message", "إرسال رسالة";
     Block: "Block", "حظر";
     Unblock: "Unblock", "إلغاء الحظر";
+    RemovePerson: "Remove from the list", "إزالة من القائمة";
     BlockHint: "They can't connect to you, and their messages in groups are hidden.",
         "لن يتمكن من الاتصال بك، وستُخفى رسائله في المجموعات.";
     Nickname: "Nickname", "اسم مستعار";
@@ -957,8 +963,14 @@ phrases! {
         "للشبكات التي لا يعثر فيها LANlah على الأشخاص تلقائيًا. ستجد عنوان صديقك في إعدادات الشبكة لديه.";
     LeaveGroupTitle: "Leave this group?", "مغادرة هذه المجموعة؟";
     LeaveGroupText: "You need an invitation to come back.", "ستحتاج إلى دعوة للعودة.";
+    RemoveGroupTitle: "Remove this group?", "إزالة هذه المجموعة؟";
+    RemoveGroupText: "It disappears from your list, together with everything that was said in it. The others keep theirs.",
+        "تختفي من قائمتك مع كل ما قيل فيها، وتبقى لدى الآخرين.";
     ClearHistoryTitle: "Clear this chat?", "مسح هذه المحادثة؟";
     BlockTitle: "Block this person?", "حظر هذا الشخص؟";
+    RemovePersonTitle: "Remove this person?", "إزالة هذا الشخص؟";
+    RemovePersonText: "Your chat with them is deleted from this computer too. When they're on the line again, they're back in the list.",
+        "تُحذف محادثتك معه من هذا الجهاز أيضًا. ويعود إلى القائمة عندما يتصل من جديد.";
     ClearEverythingTitle: "Clear all conversations?", "مسح كل المحادثات؟";
     ForgetTitle: "Delete older messages?", "حذف الرسائل الأقدم؟";
     ForgetText: "Some messages here are older than that. They're deleted from this computer, and the others keep theirs.",
@@ -1047,8 +1059,8 @@ phrases! {
     FocusText: "Text", "النصوص";
     FocusMotion: "Motion", "الحركة";
     ShowHeight: "Maximum height", "أقصى ارتفاع";
-    ShowHeightHint: "Viewers never get more than fits into their window",
-        "لا يصل إلى المشاهد أكثر مما تتسع له نافذته";
+    ShowHeightHint: "Everyone gets this size, however large their window is",
+        "يصل هذا الحجم إلى الجميع، مهما كان حجم نافذتهم";
     AsItIs: "Original", "كما هو";
     ShowRate: "Maximum frames per second", "أقصى عدد إطارات في الثانية";
     ShowBitrate: "Maximum megabits per second", "أقصى ميغابت في الثانية";

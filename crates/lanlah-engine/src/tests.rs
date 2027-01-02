@@ -440,6 +440,48 @@ fn nobody_hears_when_somebody_leaves_who_hides() {
 }
 
 #[test]
+fn whoever_is_removed_from_the_list_comes_back_by_themselves() {
+    let (mut anna, bob) = (Client::new("Anna"), Client::new("Bob"));
+    anna.meet(&bob);
+    anna.online(bob.me);
+    let peer = bob.me;
+    let show = |availability| {
+        bob.send(Command::SetPresence(Presence {
+            availability,
+            note: String::new(),
+        }));
+    };
+    let change = |client: &mut Client, accept: fn(&Person) -> bool| {
+        client.wait("somebody changing", |event| match event {
+            Event::Person(person) if person.id == peer && accept(&person) => Some(*person),
+            _ => None,
+        })
+    };
+    // Whoever is there cannot be removed, and somebody who only seems to be away does not find out.
+    anna.send(Command::Forget(peer));
+    show(Availability::Hidden);
+    let hidden = change(&mut anna, |person| person.availability().is_none());
+    assert!(!hidden.preferences.removed);
+    anna.send(Command::Forget(peer));
+    change(&mut anna, |person| person.preferences.removed);
+    show(Availability::Online);
+    let back = change(&mut anna, |person| person.availability().is_some());
+    assert!(!back.preferences.removed);
+
+    // Nothing is left of somebody who has never written anything.
+    let again = bob.reborn();
+    drop(bob);
+    change(&mut anna, |person| person.connection.is_none());
+    anna.send(Command::Forget(peer));
+    anna.wait("somebody being forgotten", |event| match event {
+        Event::Forgotten(who) if who == peer => Some(()),
+        _ => None,
+    });
+    anna.meet(&again);
+    assert_eq!(anna.online(peer).name(), "Bob");
+}
+
+#[test]
 fn a_group_reaches_members_that_never_meet_the_author() {
     // Alice is invisible, so Bob does not introduce her to Carol.
     let mut alice = Client::with("Alice", |settings| settings.network.visible = false);

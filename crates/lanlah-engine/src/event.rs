@@ -394,6 +394,8 @@ pub enum Event {
     Ready(Box<Ready>),
     /// Somebody is new or changed.
     Person(Box<Person>),
+    /// Nothing is left of somebody, or of the conversation with them.
+    Forgotten(PeerId),
     /// A conversation is new or changed.
     Conversation(Box<Conversation>),
     /// The user asked for this conversation; show it.

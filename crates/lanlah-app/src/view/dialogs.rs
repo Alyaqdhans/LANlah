@@ -386,9 +386,9 @@ fn password(app: &App, placeholder: Phrase, is_shown: bool) -> Element<'_, Messa
         lined(ui, field.size(size::LOUD)).into()
     });
     let (icon, phrase) = if is_shown {
-        (icons::EYE, Phrase::HidePassword)
+        (icons::EYE, Phrase::PasswordIsShown)
     } else {
-        (icons::EYE_OFF, Phrase::ShowPassword)
+        (icons::EYE_OFF, Phrase::PasswordIsHidden)
     };
     let eye = icon_button(ui, icon, 38.0).on_press(Message::Moving(moving::Action::Reveal));
     let eye = tip(ui, eye, ui.say(phrase), Side::Top);

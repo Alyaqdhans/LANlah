@@ -50,7 +50,7 @@ One line runs from the person you're talking to down to the place where you writ
 | The line swings under someone | That's who you hear talking |
 | A screen hangs from the line | Someone is sharing it, and you're watching |
 
-Next to it is the list, in two parts: **Groups** and **People**. Press the name of a part to fold it up. It then says how many unread messages are in there. The house at the top takes you back to the start screen, where everyone who's online stands on the line.
+Next to it is the list, in two parts: **Groups** and **People**. Press the name of a part to fold it up. It then says how many unread messages are in there. The house at the top takes you back to the start screen, where everyone who's online stands on the line. Everyone else you've met is listed below. To remove someone, right-click them there and choose **Remove from the list**. Your chat with them goes too, and as soon as they're online again, they're back.
 
 Press the name of an open conversation to see everything about it: members, pinned messages, the connection, [its history](#the-message-chain), how long messages are kept, muting and blocking.
 
@@ -88,13 +88,15 @@ You can turn off any network you don't want to use in **Settings → Network**.
 
 **To call one person,** press the phone next to their name. It rings on their side until they answer, decline, or 45 seconds have passed. A missed call is noted in the conversation and counts as unread. When a call is over, the chat says how long it was, in groups too.
 
-During a call, a row above your own name shows where you're talking, whatever else you're looking at. Use it to mute your microphone, stop hearing the others, or hang up.
+During a call, a row above your own name shows where you're talking, whatever else you're looking at. Use it to mute your microphone, stop hearing the others, or hang up. Without a call, the microphone and the headphones stand next to your name. What you choose there is how your next call begins.
+
+Right-click the microphone, the headphones, noise removal or screen sharing, or press the small arrow next to it, and you can choose another device, change the volume or the quality, and get to the rest of the settings.
 
 Press someone's name on the line to change how loud they are for you, from silent to twice as loud. LANlah remembers it.
 
 LANlah notices when you talk and sends nothing in between. If it cuts you off, you can change that in **Settings → Voice**: set how loud you have to be, or hold a key while you talk. The [key](#keyboard-shortcuts) also works while you're in a game.
 
-**Noise.** Everything around your voice is removed: keyboards, fans, dogs, traffic, and music too. If you want the others to hear it, press the button next to the microphone, and press it again when you're done. **Settings → Voice** has four levels, from keeping everything to removing everything. The strongest one adds 40 ms of delay compared to the one before it, and uses about a tenth of one processor core. If your computer is too slow for it, LANlah uses the level before and tells you.
+**Noise.** Everything around your voice is removed: keyboards, fans, dogs, traffic, and music too. If you want the others to hear it, press the button next to the headphones, and press it again when you're done. Its small arrow and **Settings → Voice** have four levels, from keeping everything to removing everything. The strongest one adds 40 ms of delay compared to the one before it, and uses about a tenth of one processor core. If your computer is too slow for it, LANlah uses the level before and tells you.
 
 **Weak connections.** If someone's connection is weak, they get a lighter version of your voice, or a very light one if that's still too much, so that it arrives in time. Everyone else still hears full quality. After a while, LANlah tries the better version again. You can see what each person gets, and why, in the details of their [connection](#connection-quality). If you turn off **Automatic quality**, everyone gets the quality you chose, however it arrives.
 
@@ -135,6 +137,8 @@ In a call, everyone can share a screen or a window, and several people can do it
 | Height at most | 1080 is enough for most things. A larger number shows more detail and uses more of the network |
 | Pictures per second at most | 30 is enough for almost everything. Choose 60 for fast games |
 | With its sound | The others hear the program in the window, or your whole computer if you share a screen. They don't hear their own voices come back |
+
+You can also change all of this while you're sharing, without opening the settings: right-click the button, or press the small arrow next to it.
 
 Everyone gets the size you've chosen here, as long as their connection can handle it. If someone has a slower connection, they get fewer or lighter pictures, and the others don't notice. Voice always goes first.
 
@@ -302,6 +306,8 @@ Press the plus sign, choose **New group**, give it a name, choose what kind of g
 | **News** | Only you write, and everyone else reads |
 
 That's just the start. You can change what a group allows later, for everyone or for one person.
+
+When you leave a group, it stays in your list so that you can still read it. To get rid of it, right-click it and choose **Remove group**.
 
 You see the names of everyone in your groups, even of people you've never been connected to. Friends pass the names on, and nobody can change them on the way, because everyone signs their own.
 

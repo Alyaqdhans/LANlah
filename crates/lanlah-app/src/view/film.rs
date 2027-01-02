@@ -72,9 +72,9 @@ fn tool<'a>(
 /// Lets the film be heard, or not.
 fn sound<'a>(app: &App, size: f32) -> Element<'a, Message> {
     let (icon, phrase) = if app.film.is_silent {
-        (icons::VOLUME_X, Phrase::FilmAloud)
+        (icons::VOLUME_X, Phrase::SoundIsOff)
     } else {
-        (icons::VOLUME_2, Phrase::FilmSilent)
+        (icons::VOLUME_2, Phrase::SoundIsOn)
     };
     tool(
         app,
@@ -328,9 +328,9 @@ pub(super) fn own_window<'a>(app: &'a App, own: &OwnWindow) -> Option<Element<'a
     let id: window::Id = own.id;
     let on_top = app.settings.show.on_top;
     let (icon, phrase) = if on_top {
-        (icons::PIN_FILLED, Phrase::NotOnTop)
+        (icons::PIN_FILLED, Phrase::IsOnTop)
     } else {
-        (icons::PIN, Phrase::StayOnTop)
+        (icons::PIN, Phrase::IsNotOnTop)
     };
     let ui = &app.ui;
     let show_tool = |icon, phrase, action| {

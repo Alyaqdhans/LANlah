@@ -476,6 +476,47 @@ fn search_finds_arabic_and_english() {
 }
 
 #[test]
+fn strangers_can_be_forgotten_and_friends_keep_their_names() {
+    let (mut me, mut friend) = (Person::new(), Person::new());
+    let (stranger, member) = (PeerId::from_bytes([1; 32]), PeerId::from_bytes([2; 32]));
+    let seen = Timestamp::from_raw(1 << 40);
+    for peer in [stranger, member, friend.id()] {
+        let profile = Profile {
+            name: "Somebody".to_owned(),
+            ..Profile::default()
+        };
+        let address = "10.0.0.7:47110".parse().ok();
+        me.store.save_peer(peer, &profile, address, seen).unwrap();
+    }
+    let known = |me: &Person| -> Vec<PeerId> {
+        let peers = me.store.peers().unwrap().into_iter();
+        peers.map(|peer| peer.id).collect()
+    };
+    // There is a place for messages of a stranger, but nobody has ever written any.
+    let empty = me.store.open_direct(stranger).unwrap();
+    let chat = me.store.open_direct(friend.id()).unwrap();
+    friend.store.open_direct(me.id()).unwrap();
+    friend.say(chat, "hello");
+    me.pull(&friend, chat);
+    let band = group(&mut me, &[member]);
+
+    assert!(me.store.forget_peer(stranger).unwrap());
+    assert!(!known(&me).contains(&stranger));
+    assert!(me.store.conversation(empty).unwrap().is_none());
+    // That works as often as one likes, and with somebody nobody has ever heard of.
+    assert!(me.store.forget_peer(stranger).unwrap());
+
+    // What they have written is still here, and so is the group.
+    for needed in [friend.id(), member] {
+        assert!(!me.store.forget_peer(needed).unwrap());
+        assert!(known(&me).contains(&needed));
+    }
+    assert!(me.store.conversation(chat).unwrap().is_some());
+    let members = me.store.conversation(band).unwrap().unwrap().members;
+    assert!(members.contains(&member));
+}
+
+#[test]
 fn clearing_hides_history_until_something_new_arrives() {
     let (mut alice, mut bob) = (Person::new(), Person::new());
     let chat = alice.store.open_direct(bob.id()).unwrap();

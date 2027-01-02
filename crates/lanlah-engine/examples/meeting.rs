@@ -61,6 +61,9 @@ const ROUND: u32 = 1 << 24;
 /// said. They are small enough for one computer to play all roles, and still fill any line.
 const HEIGHT: u16 = 360;
 const MEGABITS: u16 = 12;
+/// Where they look for each other. Somebody may have LANlah open on the same computer or in the same
+/// network, and must not meet any of them.
+const DISCOVERY: u16 = 47_201;
 /// How long participants stay after the measurement, so that nobody misses the end.
 const GOODBYE: f64 = 2.0;
 /// How long before the measurement files are sent. By then, all of them are on their way.
@@ -322,6 +325,7 @@ impl Meeting {
     fn settings(&self, network: Option<&String>) -> Result<Settings, Box<dyn Error>> {
         let mut settings = Settings::default();
         settings.profile.name = self.number.to_string();
+        settings.network.discovery_port = DISCOVERY;
         settings.network.ignored = lanlah_net::attached()?
             .into_iter()
             .map(|attached| attached.name)

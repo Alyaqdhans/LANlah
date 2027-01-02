@@ -72,6 +72,7 @@ impl Mirror {
         matches!(
             event,
             Event::Person(_)
+                | Event::Forgotten(_)
                 | Event::Conversation(_)
                 | Event::Entries { .. }
                 | Event::Typing(..)
@@ -87,6 +88,11 @@ impl Mirror {
         match event {
             Event::Person(person) => {
                 self.people.insert(person.id, Person::clone(person));
+            }
+            Event::Forgotten(peer) => {
+                self.people.remove(peer);
+                self.chats
+                    .retain(|_, chat| !matches!(chat.kind, Kind::Direct(other) if other == *peer));
             }
             Event::Conversation(chat) => {
                 self.chats.insert(chat.id, Conversation::clone(chat));

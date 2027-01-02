@@ -14,8 +14,8 @@ use lanlah_engine::settings::{Bridging, Clock, Density, Language, Made, Sheet, T
 use lanlah_engine::{Network, VERSION};
 
 use super::{
-    HEAD, INDENT, bridge, connections, desktop, field, filing, is_narrow, is_tight, keeping, keys,
-    menus, network_label, plugins, showing, sound,
+    HEAD, INDENT, bridge, connections, desktop, field, filing, is_menu, is_narrow, is_tight,
+    keeping, keys, menus, network_label, plugins, showing, sound, unfolds,
 };
 use crate::app::finding;
 use crate::app::looks::Offered;
@@ -795,16 +795,17 @@ fn graphics(app: &App) -> Sections<'_> {
     sections.push(choices.into());
 
     let label = menus::backend_label(ui, graphics.backend);
+    let is_open = is_menu(app, &Menu::Backend);
     let backend = ui
         .row([
             Line::new(label).font(MEDIUM).into(),
-            icons::CHEVRON_DOWN.inherit(17.0).into(),
+            unfolds(is_open).inherit(17.0).into(),
         ])
         .spacing(8.0);
     let backend = Tile::new(backend, Look::word(&ui.colors))
         .height(36.0)
         .centered()
-        .selected(matches!(app.menu, Some((Menu::Backend, _))))
+        .selected(is_open)
         .on_press_at(|area| Message::OpenMenu(Menu::Backend, Place::Beside(area)));
     sections.extend([
         Space::new().height(18.0).into(),

@@ -10,9 +10,9 @@ use lanlah_plugins::needs::Need;
 use super::settings::{
     Sections, change, choice, heading, setting, spaced, texts, toggle, with_ours,
 };
-use super::{connections, keys};
+use super::{Deed, connections, keys, menus};
 use crate::app::keys::Act;
-use crate::app::preferences::Change;
+use crate::app::preferences::{self, Change, Page};
 use crate::app::voice::Action;
 use crate::app::{App, Message};
 use crate::ui::controls::{decision, many, segmented};
@@ -50,12 +50,6 @@ pub(super) fn page(app: &App) -> Sections<'_> {
 
 fn microphone(app: &App) -> Sections<'_> {
     let ui = &app.ui;
-    let voice = &app.settings.voice;
-    let gain = Slider::new(ui, 0.0..=200.0, 5.0, voice.gain.into(), |percent| {
-        change(Change::Gain(percent as u16))
-    });
-    let gain = gain.usual(100.0).sound(app.voice.ears.microphone.clone());
-    let gain = with_number(ui, gain, &format!("{} %", voice.gain));
     let phrase = if app.voice.is_trying {
         Phrase::StopTrial
     } else {
@@ -65,7 +59,7 @@ fn microphone(app: &App) -> Sections<'_> {
     let trial = decision(ui, None, ui.say(phrase), app.voice.is_trying, trial);
     vec![
         devices(app, End::Microphone),
-        setting(app, Phrase::HowLoudYouAre, None, gain),
+        setting(app, Phrase::HowLoudYouAre, None, gain(app)),
         setting(
             app,
             Phrase::TryMicrophone,
@@ -75,12 +69,31 @@ fn microphone(app: &App) -> Sections<'_> {
     ]
 }
 
-/// What is done to the sound of the microphone.
-fn cleaning(app: &App) -> Sections<'_> {
+/// How loud the user is for the others, and right now.
+fn gain(app: &App) -> Element<'_, Message> {
+    let (ui, gain) = (&app.ui, app.settings.voice.gain);
+    let slider = Slider::new(ui, 0.0..=200.0, 5.0, gain.into(), |percent| {
+        change(Change::Gain(percent as u16))
+    });
+    let slider = slider.usual(100.0).sound(app.voice.ears.microphone.clone());
+    with_number(ui, slider, &format!("{gain} %"))
+}
+
+/// How loud everybody else is.
+fn volume(app: &App) -> Element<'_, Message> {
+    let (ui, volume) = (&app.ui, app.settings.voice.volume);
+    let slider = Slider::new(ui, 0.0..=200.0, 5.0, volume.into(), |percent| {
+        change(Change::Volume(percent as u16))
+    });
+    with_number(ui, slider.usual(100.0), &format!("{volume} %"))
+}
+
+/// How much of the noise can be removed, by LANlah or by a plugin, and which of that is chosen.
+fn levels(app: &App) -> Vec<(String, bool, Message)> {
     let ui = &app.ui;
     let voice = &app.settings.voice;
     let models = app.plugins.voices(true);
-    let mut models = models.into_iter();
+    let models = models.into_iter();
     // Without its plugin, LANlah does the work by itself.
     let is_added = voice.noise == Noise::Added
         && models
@@ -98,17 +111,24 @@ fn cleaning(app: &App) -> Sections<'_> {
         let choose = change(Change::Noise(noise));
         (ui.say(phrase).to_owned(), is_chosen, choose)
     });
-    let models = models.by_ref().map(|(made, _, model)| {
+    let models = models.map(|(made, _, model)| {
         let is_chosen = is_added && voice.model.as_ref() == Some(&made);
         let label = model.label.say(ui.lang.code()).to_owned();
         (label, is_chosen, change(Change::Model(made)))
     });
+    noises.chain(models).collect()
+}
+
+/// What is done to the sound of the microphone.
+fn cleaning(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
     let title = ui.say(Phrase::NoiseTitle);
     let hint = Some(ui.say(Phrase::NoiseTitleHint));
     // So many phrases do not fit next to an explanation.
     let noise = Column::new()
         .push(texts(ui, title, hint))
-        .push(many(ui, noises.chain(models)))
+        .push(many(ui, levels(app)))
         .push(Fold::new(effort(app)))
         .align_x(ui.start());
     let mut sections = vec![
@@ -214,13 +234,9 @@ fn effort(app: &App) -> Option<Element<'_, Message>> {
 fn speakers(app: &App) -> Sections<'_> {
     let ui = &app.ui;
     let voice = &app.settings.voice;
-    let volume = Slider::new(ui, 0.0..=200.0, 5.0, voice.volume.into(), |percent| {
-        change(Change::Volume(percent as u16))
-    });
-    let volume = with_number(ui, volume.usual(100.0), &format!("{} %", voice.volume));
     let mut sections = vec![
         devices(app, End::Speakers),
-        setting(app, Phrase::HowLoudOthersAre, None, volume),
+        setting(app, Phrase::HowLoudOthersAre, None, volume(app)),
     ];
     let sounds = app.offered_sounds();
     if !sounds.is_empty() {
@@ -362,6 +378,97 @@ fn devices(app: &App, end: End) -> Element<'_, Message> {
     rows.into()
 }
 
+/// What the button for the microphone or for the headphones offers: which one it is, how loud
+/// it is, and the way to everything else.
+pub(super) fn menu(app: &App, end: End) -> Vec<Element<'_, Message>> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let inset = |content| {
+        container(content)
+            .padding(ui.pad(0.0, 18.0, 6.0, 18.0))
+            .into()
+    };
+    let title = |phrase| menus::title(ui, phrase);
+    let small = |text: &str| Line::new(text).size(size::SMALL).color(ui.colors.muted);
+    let (name, chosen) = match end {
+        End::Microphone => (Phrase::MicrophoneTitle, &voice.microphone),
+        End::Speakers => (Phrase::SpeakersTitle, &voice.speakers),
+    };
+    let pick = move |id: Option<String>| {
+        change(match end {
+            End::Microphone => Change::Microphone(id),
+            End::Speakers => Change::Speakers(id),
+        })
+    };
+    let mut items = vec![title(name)];
+    if let Some(devices) = &app.voice.devices {
+        let (found, usual) = match end {
+            End::Microphone => (&devices.microphones, &devices.usual_microphone),
+            End::Speakers => (&devices.speakers, &devices.usual_speakers),
+        };
+        let first = ui.say(Phrase::UsualDevice);
+        items.push(menus::option(ui, first, chosen.is_none(), pick(None)));
+        let usual = usual.as_deref().unwrap_or(ui.say(Phrase::NoDevices));
+        let usual = small(&i18n::embed(usual)).fill(ui.start());
+        items.push(
+            container(usual)
+                .padding(ui.pad(0.0, 18.0, 6.0, 52.0))
+                .into(),
+        );
+        items.extend(found.iter().map(|device| {
+            let is_chosen = chosen.as_ref() == Some(&device.id);
+            let label = i18n::embed(&device.name);
+            menus::option(ui, &label, is_chosen, pick(Some(device.id.clone())))
+        }));
+    } else {
+        items.push(inset(small(ui.say(Phrase::DevicesLoading)).into()));
+    }
+    items.push(menus::space());
+    match end {
+        End::Microphone => {
+            items.extend([title(Phrase::HowLoudYouAre), inset(gain(app))]);
+            items.push(title(Phrase::WhenHeard));
+            let moments = moments(app).into_iter();
+            items.extend(
+                moments.map(|(label, is_chosen, message)| {
+                    menus::option(ui, label, is_chosen, message)
+                }),
+            );
+        }
+        End::Speakers => items.extend([title(Phrase::HowLoudOthersAre), inset(volume(app))]),
+    }
+    items.push(menus::space());
+    let all = Message::Preferences(preferences::Action::Open(Page::Voice));
+    items.push(Deed::new(icons::SETTINGS, Phrase::MoreSettings, all).in_menu(ui));
+    items
+}
+
+/// What the button for noise offers: how much of it goes, what else is done to the voice of the
+/// user, and the way to everything else.
+pub(super) fn noise(app: &App) -> Vec<Element<'_, Message>> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let inset = |content| container(content).padding([0.0, 18.0]).into();
+    let mut items = vec![menus::title(ui, Phrase::NoiseTitle)];
+    let levels = levels(app).into_iter();
+    items.extend(
+        levels.map(|(label, is_chosen, message)| menus::option(ui, &label, is_chosen, message)),
+    );
+    items.push(Fold::new(effort(app).map(inset)).into());
+    items.push(menus::space());
+    let echo = Change::Echo as fn(bool) -> Change;
+    for (phrase, is_on, changed) in [
+        (Phrase::RemoveEcho, voice.echo, echo),
+        (Phrase::EvenVoice, voice.level, Change::EvenVoice),
+    ] {
+        items.push(inset(toggle(ui, phrase, None, is_on, changed)));
+    }
+    items.push(menus::space());
+    let all = Message::Preferences(preferences::Action::Open(Page::Voice));
+    items.push(Deed::new(icons::SETTINGS, Phrase::MoreSettings, all).in_menu(ui));
+    items
+}
+
 /// A microphone or speakers that can be chosen.
 fn device<'a>(
     ui: &Ui,
@@ -399,23 +506,27 @@ fn device<'a>(
         .into()
 }
 
-/// When others hear the user.
-fn activation(app: &App) -> Sections<'_> {
-    let ui = &app.ui;
-    let voice = &app.settings.voice;
-    let choices = [
+/// When others can hear the user.
+fn moments(app: &App) -> [(&'static str, bool, Message); 3] {
+    [
         (Phrase::WhenTalking, Activation::Voice),
         (Phrase::WhileHolding, Activation::Key),
         (Phrase::Always, Activation::Always),
     ]
     .map(|(phrase, activation)| {
         (
-            ui.say(phrase),
-            voice.activation == activation,
+            app.ui.say(phrase),
+            app.settings.voice.activation == activation,
             change(Change::Activation(activation)),
         )
-    });
-    let mut sections = vec![words(ui, choices)];
+    })
+}
+
+/// When others hear the user, and what that takes.
+fn activation(app: &App) -> Sections<'_> {
+    let ui = &app.ui;
+    let voice = &app.settings.voice;
+    let mut sections = vec![words(ui, moments(app))];
     match voice.activation {
         Activation::Voice => {
             sections.push(toggle(

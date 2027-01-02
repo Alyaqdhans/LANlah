@@ -52,7 +52,7 @@ use crate::app::chat::{Chat, Post, gist};
 use crate::app::show::Screened;
 use crate::app::{App, FieldName, Menu, Message, Talk, Toast, Tone};
 use crate::ui::beads::{Beads, REACH};
-use crate::ui::controls::{Side, explained};
+use crate::ui::controls::{Side, explained, tip};
 use crate::ui::easel::Easel;
 use crate::ui::field::Field;
 use crate::ui::floating::Place;
@@ -69,6 +69,7 @@ use crate::ui::steer::Steer;
 use crate::ui::switchboard::{Connection, Contact, EDGE, FOOT, LIST, Socket, Switchboard, WAITING};
 use crate::ui::theme::{DISPLAY, MEDIUM, size};
 use crate::ui::tile::{Look, Tile};
+use crate::ui::twin::Twin;
 use crate::ui::wire::WIDTH;
 use crate::ui::{Element, Ui, icons};
 
@@ -78,6 +79,8 @@ const NARROW: f32 = 680.0;
 const TIGHT: f32 = 560.0;
 /// Height of the row of the conversation that is open.
 const HEAD: f32 = 84.0;
+/// Size of a button that has a menu. Its icon has the same room on all sides.
+const SWITCH: f32 = 32.0;
 /// Width of the column letters stand in.
 const COLUMN: f32 = 44.0;
 /// Distance between the line and the text on the page.
@@ -479,6 +482,63 @@ fn entry<'a>(
         .height(38.0)
         .padding([0.0, 18.0])
         .width(Fill)
+}
+
+/// A button that has a menu as well. A right-click opens it, and so does the small arrow next to the
+/// button, or nobody would know that it is there.
+fn with_menu<'a>(
+    app: &App,
+    (icon, color): (Icon, Color),
+    hint: Phrase,
+    press: Message,
+    menu: Menu,
+) -> Element<'a, Message> {
+    let ui = &app.ui;
+    let colors = &ui.colors;
+    let is_open = is_menu(app, &menu);
+    // Both stand on one surface, so the one under the pointer has to be brighter than that.
+    let look = |text| Look {
+        hovered: Some(colors.hover),
+        pressed: Some(colors.pressed),
+        text: Some(text),
+        text_hovered: None,
+        ..Look::default()
+    };
+    let clicked = menu.clone();
+    let button = Tile::new(icon.inherit(19.0), look(color))
+        .width(SWITCH)
+        .height(SWITCH)
+        .centered()
+        .on_press(press)
+        .on_menu(move |at| Message::OpenMenu(clicked.clone(), Place::At(at)));
+    let clicked = menu.clone();
+    let arrow = Tile::new(unfolds(is_open).inherit(13.0), look(colors.muted))
+        .width(SWITCH / 2.0)
+        .height(SWITCH)
+        .centered()
+        .selected(is_open)
+        .on_press_at(move |area| Message::OpenMenu(menu.clone(), Place::Beside(area)))
+        .on_menu(move |at| Message::OpenMenu(clicked.clone(), Place::At(at)));
+    let both = ui.row([
+        tip(ui, button, ui.say(hint), Side::Top),
+        tip(ui, arrow, ui.say(Phrase::Options), Side::Top),
+    ]);
+    Twin::new(both, colors.hover).lit(is_open).into()
+}
+
+/// Whether a menu is open.
+fn is_menu(app: &App, menu: &Menu) -> bool {
+    app.menu.as_ref().is_some_and(|(open, _)| open == menu)
+}
+
+/// The arrow of something that unfolds, such as a menu. It says how that is, and not what a press
+/// would do.
+const fn unfolds(is_open: bool) -> Icon {
+    if is_open {
+        icons::CHEVRON_UP
+    } else {
+        icons::CHEVRON_DOWN
+    }
 }
 
 /// A row of the list with an icon in the column of the letters.

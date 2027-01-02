@@ -316,7 +316,10 @@ impl App {
             Action::Style(peer, style) => {
                 self.adjust(peer, |preferences| preferences.show_style = style);
             }
-            Action::End => self.send(Command::EndShow),
+            Action::End => {
+                self.menu = None;
+                self.send(Command::EndShow);
+            }
         }
         Task::none()
     }

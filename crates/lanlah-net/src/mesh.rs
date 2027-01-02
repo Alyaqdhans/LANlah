@@ -57,6 +57,7 @@ const HANDSHAKES: usize = 64;
 /// What the actor reacts to besides discovery.
 enum Input {
     Learn(PeerId, SocketAddr),
+    Forget(PeerId),
     /// Somebody can be reached through somebody else, or not any more.
     Detour {
         peer: PeerId,
@@ -180,6 +181,11 @@ impl Mesh {
     /// Passes on where somebody may be reached.
     pub fn learn(&self, peer: PeerId, address: SocketAddr) {
         self.input(Input::Learn(peer, address));
+    }
+
+    /// Does not look for somebody any more where they have been, unless they are connected.
+    pub fn forget(&self, peer: PeerId) {
+        self.input(Input::Forget(peer));
     }
 
     /// Passes on that somebody can be reached `through` somebody else who is connected directly,
@@ -542,6 +548,12 @@ impl Actor {
             // Others cannot know what an address means that only exists here.
             Input::Learn(_, address) if is_detour(&address) => {}
             Input::Learn(peer, address) => self.learn(peer, address, false),
+            Input::Forget(peer) => {
+                let is_here = |route: &Route| route.link.is_some();
+                if !self.routes.get(&peer).is_some_and(is_here) {
+                    self.routes.remove(&peer);
+                }
+            }
             Input::Detour {
                 peer,
                 through,

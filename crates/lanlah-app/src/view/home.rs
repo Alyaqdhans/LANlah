@@ -14,6 +14,7 @@ use crate::app::{App, Menu, Message, dialog};
 use crate::ui::controls::{SMALL, Side, button, icon_button, tip};
 use crate::ui::crowd::Crowd;
 use crate::ui::floating::Place;
+use crate::ui::fold::Fold;
 use crate::ui::i18n::{self, Phrase};
 use crate::ui::letter::Letter;
 use crate::ui::line::Line;
@@ -37,8 +38,8 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let around = app.nearby();
-    let mut content = Column::new().width(Fill).align_x(ui.start());
-    if around.is_empty() {
+    let above = Column::new().width(Fill).align_x(ui.start());
+    let above = if around.is_empty() {
         // The line goes on, even if nobody stands there yet.
         let (rows, count) = (vec![150.0], 0);
         socket.set(Contact::Everybody { rows, count });
@@ -55,23 +56,23 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
             .extend(networks(app))
             .push(Space::new().height(16.0))
             .push(button(ui, ui.say(Phrase::AddByAddress), Some(add)));
-        content = content
+        above
             .push(Space::new().height(178.0))
-            .push(Emerge::new(Way::Hangs, remark).uncovered(socket));
+            .push(Emerge::new(Way::Hangs, remark).uncovered(socket))
     } else {
         let number = Letter::text(ui, around.len().to_string(), NUMBER).hug();
         let caption = Line::new(ui.say(Phrase::OnTheLineNow))
             .size(24.0)
             .font(DISPLAY)
             .color(colors.muted);
-        content = content
+        above
             .push(Space::new().height(48.0))
             .push(Emerge::new(Way::Stands, number).uncovered(socket))
             .push(Space::new().height(12.0))
             .push(Emerge::new(Way::Stands, caption).uncovered(socket))
             .push(Space::new().height(56.0))
-            .push(crowd(app, &around, socket.clone()));
-    }
+            .push(crowd(app, &around, socket.clone()))
+    };
 
     let absent: Vec<&Person> = app
         .acquaintances()
@@ -79,22 +80,26 @@ pub(super) fn view<'a>(app: &'a App, socket: &Socket) -> Element<'a, Message> {
         .filter(|person| person.availability().is_none())
         .take(ABSENT)
         .collect();
-    if !absent.is_empty() {
+    let title = (!absent.is_empty()).then(|| {
         let title = Line::new(ui.say(Phrase::NotNow))
             .size(size::LOUD)
             .font(DISPLAY)
             .color(colors.muted);
-        content = content
-            .push(Space::new().height(48.0))
-            .push(Emerge::new(Way::Beside, title).uncovered(socket))
-            .push(Space::new().height(8.0))
-            .extend(
-                absent
-                    .into_iter()
-                    .map(|person| Emerge::new(Way::Beside, missing(app, person)))
-                    .map(|person| person.uncovered(socket).into()),
-            );
-    }
+        let title = Emerge::new(Way::Beside, title).uncovered(socket);
+        container(title).padding(ui.pad(48.0, 0.0, 8.0, 0.0))
+    });
+    let rows = absent.into_iter().map(|person| {
+        let row = Emerge::new(Way::Beside, missing(app, person)).uncovered(socket);
+        let key = list::key(person.id.as_bytes());
+        (key, Fold::new(Some(row)).into())
+    });
+    // All of them keep their place, also while there is nothing in it. So whatever goes folds up.
+    let content = Column::new()
+        .width(Fill)
+        .align_x(ui.start())
+        .push(above)
+        .push(Fold::new(title))
+        .push(List::new(ui, rows.collect()).glides().shrink());
     // The first bend of the line lies between the list and the text.
     let page = container(content).padding(ui.pad(0.0, 28.0, FOOT + 20.0, INDENT + BEND));
     let page = List::page(ui, 0, page);

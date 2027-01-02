@@ -501,6 +501,7 @@ impl Actor {
                 self.update_mesh()?;
                 self.wake_offers(peer);
             }
+            Command::Forget(peer) => self.forget(peer)?,
             Command::Introduce(peer, address) => self.mesh.learn(peer, address),
             // Nobody writes to themselves.
             Command::OpenDirect(peer) if peer == self.me => {}
@@ -659,12 +660,7 @@ impl Actor {
                 self.store.set_interest(conversation, interest)?;
                 self.show_conversation(conversation)?;
             }
-            Command::Clear(conversation) => {
-                self.store.clear(conversation)?;
-                self.tidy = Instant::now();
-                self.show_conversation(conversation)?;
-                self.emit(Event::Reload(conversation));
-            }
+            Command::Clear(conversation) => self.clear(conversation)?,
             Command::SetKeep(conversation, keep) => {
                 self.store.set_own_keep(conversation, keep)?;
                 self.inspect(conversation)?;
@@ -1586,10 +1582,47 @@ impl Actor {
         }
     }
 
+    fn clear(&mut self, conversation: ConversationId) -> Result<(), StoreError> {
+        self.store.clear(conversation)?;
+        self.tidy = Instant::now();
+        self.show_conversation(conversation)?;
+        self.emit(Event::Reload(conversation));
+        Ok(())
+    }
+
+    /// Removes somebody who cannot be seen, and everything that only has to do with them.
+    fn forget(&mut self, peer: PeerId) -> Result<(), StoreError> {
+        let is_listed =
+            |person: &Person| person.availability().is_none() && !person.preferences.blocked;
+        if !self.people.get(&peer).is_some_and(is_listed) {
+            return Ok(());
+        }
+        self.clear(ConversationId::direct(self.me, peer))?;
+        let mut choices = PeerPreferences::default();
+        self.voices.set_volume(peer, &choices);
+        self.theatre.choose(peer, choices.show_style);
+        // Whoever only appears to be away is still connected. Nobody has to hear of that.
+        if !self.sessions.contains_key(&peer) && self.store.forget_peer(peer)? {
+            self.people.remove(&peer);
+            self.mesh.forget(peer);
+            self.emit(Event::Forgotten(peer));
+        } else {
+            choices.removed = true;
+            self.store.save_preferences(peer, &choices)?;
+            self.person(peer).preferences = choices;
+            self.show_person(peer);
+        }
+        self.update_mesh()
+    }
+
     fn remember(&mut self, peer: PeerId) -> Result<(), StoreError> {
-        let Some(person) = self.people.get(&peer) else {
+        let Some(person) = self.people.get_mut(&peer) else {
             return Ok(());
         };
+        if person.preferences.removed && person.availability().is_some() {
+            person.preferences.removed = false;
+            self.store.save_preferences(peer, &person.preferences)?;
+        }
         let direct = |known: &&Connection| known.through.is_none();
         let known = person.connection.as_ref().filter(direct);
         let address = known.map(|known| known.address);

@@ -8,13 +8,14 @@ use lanlah_engine::settings::Backend;
 use lanlah_engine::wire::control::Availability;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::order::{Right, Rights};
-use lanlah_engine::{Content, Interest, Kind, Person};
+use lanlah_engine::{Content, Interest, Kind, Person, Side as End};
 use lanlah_plugins::manifest::Where;
 use lanlah_plugins::types::Spot;
 
 use super::{
     Deed, availability_phrase, availability_text, connections, details, entry, field, file, filing,
-    inside, keeping, nothing, origin, plugins, proposal, rights, show, slow, standing, watchers,
+    inside, keeping, nothing, origin, plugins, proposal, rights, show, showing, slow, sound,
+    standing, watchers,
 };
 use crate::app::chat::{Chat, Post};
 use crate::app::dialog::{self, Dialog};
@@ -37,8 +38,9 @@ use crate::ui::{Element, Ui, fonts, icons};
 
 /// Width of ordinary menus.
 const WIDTH: f32 = 250.0;
-/// The same for one with longer texts.
+/// The same for one with longer texts, and for one with choices next to each other.
 const WISH: f32 = 290.0;
+const SHARING: f32 = 330.0;
 /// Reactions at the top of the menu of a message.
 const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
 /// Emoji next to each other.
@@ -104,6 +106,10 @@ fn items<'a>(app: &'a App, menu: &'a Menu) -> Items<'a> {
         Menu::Connection(peer) => vec![connections::one(app, *peer)],
         Menu::Show(peer) => vec![show::details(app, *peer)],
         Menu::Watchers(owner) => vec![watchers::view(app, *owner)],
+        Menu::Sharing => sharing(app),
+        Menu::Microphone => sound::menu(app, End::Microphone),
+        Menu::Speakers => sound::menu(app, End::Speakers),
+        Menu::Noise => sound::noise(app),
         Menu::Role(group, peer) => rights::roles(app, *group, *peer),
         Menu::Wish(group) => rights::wishes(app, *group),
         Menu::Hands(group) => vec![rights::hands(app, *group)],
@@ -130,6 +136,9 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         | Menu::Hands(_) => None,
         Menu::Wish(_) => Some(WISH),
         Menu::Panel(..) => Some(plugins::PANEL.min(app.width() - 40.0)),
+        Menu::Sharing | Menu::Microphone | Menu::Speakers | Menu::Noise => {
+            Some(SHARING.min(app.width() - 40.0))
+        }
         _ => Some(WIDTH),
     };
     let padding = iced::Padding::ZERO.top(8.0).bottom(14.0);
@@ -162,6 +171,39 @@ pub(super) fn view<'a>(app: &'a App, menu: &'a Menu, place: Place) -> Element<'a
         .into()
 }
 
+/// How good it is what the user shows, and what can be done about it. All of that works at once.
+fn sharing(app: &App) -> Items<'_> {
+    let ui = &app.ui;
+    let inset = |content| {
+        container(content)
+            .padding(ui.pad(0.0, 18.0, 4.0, 18.0))
+            .into()
+    };
+    let choices = showing::choices(app).into_iter();
+    let mut items: Items<'_> = choices
+        .flat_map(|(phrase, control)| [title(ui, phrase), inset(control)])
+        .collect();
+    items.push(inset(showing::sound(app)));
+    items.push(space());
+    let place = app.menu.as_ref();
+    let place = place.map_or(Place::Pointer, |(_, place)| *place);
+    let choose = Message::Show(crate::app::show::Action::Choose);
+    if app.show.shows.own.is_some() {
+        let details = Message::OpenMenu(Menu::Show(app.me), place);
+        items.push(Deed::new(icons::SCREEN_SHARE, Phrase::ShareAnother, choose).in_menu(ui));
+        items.push(Deed::new(icons::GAUGE, Phrase::ShowDetails, details).in_menu(ui));
+    } else {
+        items.push(Deed::new(icons::SCREEN_SHARE, Phrase::ShowSomething, choose).in_menu(ui));
+    }
+    let all = Message::Preferences(preferences::Action::Open(Page::Show));
+    items.push(Deed::new(icons::SETTINGS, Phrase::MoreSettings, all).in_menu(ui));
+    if app.show.shows.own.is_some() {
+        let end = Message::Show(crate::app::show::Action::End);
+        items.push(Deed::bad(icons::SCREEN_SHARE_OFF, Phrase::StopShowing, end).in_menu(ui));
+    }
+    items
+}
+
 /// What can be sent along with a message.
 fn attach(app: &App) -> Items<'_> {
     let ui = &app.ui;
@@ -189,7 +231,7 @@ fn added<'a>(app: &App, at: Where, spot: Option<Spot>) -> Items<'a> {
 }
 
 /// Room between things that do not belong together.
-fn space<'a>() -> Element<'a, Message> {
+pub(super) fn space<'a>() -> Element<'a, Message> {
     Space::new().height(10.0).into()
 }
 
@@ -357,6 +399,7 @@ fn person(app: &App, peer: PeerId) -> Items<'_> {
         let remove = Deed::bad(icons::USER_MINUS, Phrase::RemoveFromGroup, ask);
         items.push(remove.in_menu(ui));
     }
+    items.extend(details::remove(app, peer).map(|deed| deed.in_menu(ui)));
     items.push(details::block(app, peer).in_menu(ui));
     items
 }

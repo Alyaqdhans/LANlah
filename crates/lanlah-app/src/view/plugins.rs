@@ -16,7 +16,7 @@ use lanlah_plugins::{Candidate, Mood, Program, Request, Resident, Source};
 
 use super::drawn::Drawn;
 use super::settings::{Sections, change, choice, heading, texts};
-use super::{entry, is_narrow, market};
+use super::{entry, is_menu, is_narrow, market, unfolds};
 use crate::app::looks::Offered;
 use crate::app::market::Action as Market;
 use crate::app::plugins::{Action, Stage};
@@ -448,14 +448,14 @@ fn allowed<'a>(
             Extent::Some(chats) => Counted::InConversations.say(ui.lang, chats.len()),
             Extent::Everywhere(_) => ui.say(Phrase::Everywhere).to_owned(),
         };
+        let menu = Menu::Extent(id.clone(), need);
+        let is_open = is_menu(app, &menu);
         let content = ui
             .row([
                 Line::new(label).size(size::SMALL).font(MEDIUM).into(),
-                icons::CHEVRON_DOWN.inherit(14.0).into(),
+                unfolds(is_open).inherit(14.0).into(),
             ])
             .spacing(5.0);
-        let menu = Menu::Extent(id.clone(), need);
-        let is_open = app.menu.as_ref().is_some_and(|(open, _)| *open == menu);
         Tile::new(content, Look::word(&ui.colors))
             .height(30.0)
             .centered()

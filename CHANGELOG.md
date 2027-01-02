@@ -15,10 +15,17 @@ What's new in every version of LANlah. You can also read this in the app, under 
 - Games look sharper: on NVIDIA and AMD cards, the same picture needs about a third less bandwidth
 - Sharing starts at 30 frames per second. Choose 60 for fast games: NVIDIA cards keep up, even while the game uses the whole card
 - You can see who is watching your screen
+- Right-click the share button, or press the small arrow next to it, to change the quality and the sound right there
 
-### Chats
+### Calls
+
+- The microphone and the headphones are always there, even without a call, and move up into the call with you
+- Both have a menu for the device and the volume, and noise removal has one for its levels
+
+### Chats and people
 
 - Old messages never leave a chat empty: the last 200 stay, however old they are. The first screen asks how long to keep the rest
+- Remove people and groups you no longer need from your lists
 
 ### Look and feel
 
@@ -30,7 +37,8 @@ What's new in every version of LANlah. You can also read this in the app, under 
 
 - Opening LANlah a second time brings its window back, instead of saying that it's already running
 - The list of graphics cards showed some that don't really exist
-- "Last seen" could give away people who appear offline
+- "Last seen" and the connection could give away people who appear offline
+- On a fast computer, the opening had no time to play
 
 ## 1.0.3 · Steady shared screens, buttons that show what's on (2027-01-01)
 

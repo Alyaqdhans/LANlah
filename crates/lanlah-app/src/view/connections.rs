@@ -307,8 +307,7 @@ pub(super) fn one(app: &App, peer: PeerId) -> Element<'_, Message> {
     let ui = &app.ui;
     let head = head(app, peer);
     let mut content = Column::new().push(head).width(WIDTH);
-    let connection = app.people.get(&peer).and_then(|p| p.connection.as_ref());
-    let Some(connection) = connection else {
+    let Some(connection) = app.connection_of(peer) else {
         let text = ui.paragraph(ui.say(Phrase::Offline), size::BODY, ui.colors.muted);
         return content.push(container(text).padding([2.0, 20.0])).into();
     };
@@ -492,7 +491,7 @@ fn clock(ui: &Ui, ahead: i64) -> String {
 fn facts(app: &App, peer: PeerId, past: &Past) -> Vec<(Phrase, String)> {
     let ui = &app.ui;
     let person = app.people.get(&peer);
-    let Some(connection) = person.and_then(|person| person.connection.as_ref()) else {
+    let Some(connection) = app.connection_of(peer) else {
         return Vec::new();
     };
     let summary = past.summary(usize::MAX);

@@ -52,8 +52,8 @@ use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, OpId, PeerId};
 use lanlah_engine::wire::op::{MAX_NAME, Timestamp};
 use lanlah_engine::{
-    Command, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock, Network, Notice,
-    Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
+    Command, Connection, Content, Conversation, Engine, Entry, Event, Interest, Kind, Lock,
+    Network, Notice, Offer, Part, Paths, PeerPreferences, Person, Ready, Record, Settings,
 };
 use lanlah_plugins::House;
 use lanlah_plugins::needs::Need;
@@ -192,6 +192,13 @@ pub(crate) enum Menu {
     Show(PeerId),
     /// Who watches that.
     Watchers(PeerId),
+    /// How good what the user shows is, and everything else about it.
+    Sharing,
+    /// Which microphone is used and how, and the same for the speakers.
+    Microphone,
+    Speakers,
+    /// Which noise is removed, and what else is done to the voice of the user.
+    Noise,
     /// Which role somebody has in a group, and which others they could get.
     Role(ConversationId, PeerId),
     /// What the user would like to do in the voice of a group.
@@ -331,6 +338,8 @@ pub(crate) enum Message {
     SetInterest(ConversationId, Interest),
     SetFavorite(PeerId, bool),
     Unblock(PeerId),
+    /// Removes somebody from the list who is not there.
+    Remove(PeerId),
 
     /// Text that no field was interested in.
     Typed(window::Id, String),
@@ -804,10 +813,17 @@ impl App {
             .map_or_else(|| peer.short(), Person::name)
     }
 
+    /// How somebody is connected. Nobody hears that about those who appear to be away, unless they
+    /// talk to the user.
+    pub(crate) fn connection_of(&self, peer: PeerId) -> Option<&Connection> {
+        let person = self.people.get(&peer)?;
+        let is_seen = person.availability().is_some() || self.voice.is_with(peer);
+        person.connection.as_ref().filter(|_| is_seen)
+    }
+
     /// What has happened lately on the connection to somebody, while there is one.
     pub(crate) fn record(&self, peer: PeerId) -> Option<&Arc<Record>> {
-        let person = self.people.get(&peer)?;
-        Some(&person.connection.as_ref()?.record)
+        Some(&self.connection_of(peer)?.record)
     }
 
     /// Whether somebody wants to be reached, or `None` if they are not there.
@@ -1015,14 +1031,7 @@ impl App {
                 let shown = self.show(conversation);
                 Task::batch([shown, self.talk(Talk::GoTo(message, time))])
             }
-            Message::Leave => {
-                self.leave_film();
-                if let Some(chat) = self.current_mut() {
-                    chat.leave();
-                }
-                self.open = None;
-                self.refocus()
-            }
+            Message::Leave => self.go_home(),
             Message::Meet(peer) => {
                 self.menu = None;
                 let conversation = ConversationId::direct(self.me, peer);
@@ -1071,6 +1080,7 @@ impl App {
                 self.prefer(peer, |preferences| preferences.favorite = favorite);
                 Task::none()
             }
+            Message::Remove(peer) => self.remove_person(peer),
             Message::Unblock(peer) => {
                 self.prefer(peer, |preferences| preferences.blocked = false);
                 Task::none()
@@ -1335,6 +1345,37 @@ impl App {
     /// has to see what goes on there.
     pub(crate) fn is_behind(&self) -> bool {
         self.form.is_some() || self.viewed().is_some() || self.cutting.is_some()
+    }
+
+    fn go_home(&mut self) -> Task<Message> {
+        self.leave_film();
+        if let Some(chat) = self.current_mut() {
+            chat.leave();
+        }
+        self.open = None;
+        self.refocus()
+    }
+
+    /// Removes somebody from the list, together with the conversation with them.
+    fn remove_person(&mut self, peer: PeerId) -> Task<Message> {
+        self.menu = None;
+        self.send(Command::Forget(peer));
+        if self.open == Some(ConversationId::direct(self.me, peer)) {
+            return self.go_home();
+        }
+        Task::none()
+    }
+
+    /// Clears conversations. What is not in the list any more after that does not stay open either.
+    fn clear(&mut self, conversations: Vec<ConversationId>) -> Task<Message> {
+        let goes = self.current().is_some_and(|chat| {
+            let is_listed = chat.info.joined && matches!(chat.info.kind, Kind::Group { .. });
+            conversations.contains(&chat.info.id) && !is_listed
+        });
+        for conversation in conversations {
+            self.send(Command::Clear(conversation));
+        }
+        if goes { self.go_home() } else { Task::none() }
     }
 
     fn show(&mut self, conversation: ConversationId) -> Task<Message> {
@@ -1656,6 +1697,12 @@ impl App {
             Event::Person(person) => {
                 self.people.insert(person.id, *person);
                 return self.tell_news();
+            }
+            Event::Forgotten(peer) => {
+                let conversation = ConversationId::direct(self.me, peer);
+                self.people.remove(&peer);
+                self.chats.remove(&conversation);
+                self.open = self.open.filter(|open| *open != conversation);
             }
             Event::Bridges(bridges) => return self.hear_bridges(bridges),
             Event::Conversation(info) => return self.hear_conversation(*info),
@@ -2153,6 +2200,10 @@ impl App {
                 self.send(Command::LoadOrigin(message));
                 release_focus()
             }
+            Menu::Microphone | Menu::Speakers => {
+                self.send(Command::ListDevices);
+                release_focus()
+            }
             // The selection that the menu is about has to stay visible.
             Menu::Field(_) => Task::none(),
             _ => release_focus(),
@@ -2360,13 +2411,16 @@ impl App {
             Question::EndRole(group, role) => return self.end_role(group, role),
             Question::HandOver(group, peer) => return self.hand_over(group, peer),
             Question::ForgetEverywhere(storage) => self.keep_all(storage),
+            Question::Remove(peer) => return self.remove_person(peer),
+            Question::Clear(conversation) | Question::Discard(conversation) => {
+                return self.clear(vec![conversation]);
+            }
             Question::ClearEverything => {
-                for conversation in self.chats.keys() {
-                    self.send(Command::Clear(*conversation));
-                }
+                let task = self.clear(self.chats.keys().copied().collect());
                 self.dialog = None;
                 self.inspect();
-                return self.toast(Tone::Good, self.ui.say(Phrase::HasCleared));
+                let done = self.toast(Tone::Good, self.ui.say(Phrase::HasCleared));
+                return Task::batch([task, done]);
             }
             other => {
                 if let Some(command) = other.command(self.me) {
@@ -2462,7 +2516,17 @@ impl App {
     fn handle_preferences(&mut self, action: preferences::Action) -> Task<Message> {
         use preferences::Action;
 
-        self.menu = None;
+        // Where there is more than one thing to choose, the menu stays.
+        let stays = matches!(
+            self.menu,
+            Some((
+                Menu::Sharing | Menu::Microphone | Menu::Speakers | Menu::Noise,
+                _
+            ))
+        );
+        if !stays || !matches!(action, Action::Change(_)) {
+            self.menu = None;
+        }
         match action {
             Action::About(plugin) => {
                 self.plugins.unfolded = Some(plugin);
@@ -2579,8 +2643,11 @@ impl App {
 
     /// Everybody who can be brought into a group.
     pub(crate) fn acquaintances(&self) -> Vec<&Person> {
-        let known =
-            |person: &&Person| !person.preferences.blocked && !person.profile.name.is_empty();
+        let known = |person: &&Person| {
+            let choices = &person.preferences;
+            let is_listed = !choices.removed || person.availability().is_some();
+            is_listed && !choices.blocked && !person.profile.name.is_empty()
+        };
         let mut people: Vec<&Person> = self.people.values().filter(known).collect();
         people.sort_by_cached_key(|person| {
             (

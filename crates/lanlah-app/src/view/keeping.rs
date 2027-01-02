@@ -10,7 +10,7 @@ use lanlah_engine::wire::order::Right;
 use lanlah_engine::{Chain, Doubt, Insight, Keep, Kind, LAST, Matter, Usage, Version};
 
 use super::connections::fact;
-use super::{COLUMN, Deed, details, entry, filing, is_tight, menus, settings};
+use super::{COLUMN, Deed, details, entry, filing, is_menu, is_tight, menus, settings, unfolds};
 use crate::app::chat::{Chat, Check};
 use crate::app::dialog::{self, Question, Topic};
 use crate::app::keeping::{self, Action};
@@ -544,11 +544,12 @@ pub(super) fn first(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let keep = app.settings.storage.keep.unwrap_or(Keep::USUAL);
     let chosen = Line::new(keeping::keep(ui.lang, keep)).font(MEDIUM);
-    let chosen = ui.row([chosen.into(), icons::CHEVRON_DOWN.inherit(17.0).into()]);
+    let is_open = is_menu(app, &Menu::KeepAll);
+    let chosen = ui.row([chosen.into(), unfolds(is_open).inherit(17.0).into()]);
     let chosen = Tile::new(chosen.spacing(8.0), Look::word(&ui.colors))
         .height(36.0)
         .centered()
-        .selected(matches!(app.menu, Some((Menu::KeepAll, _))))
+        .selected(is_open)
         .on_press_at(|area| Message::OpenMenu(Menu::KeepAll, Place::Beside(area)));
     let label = Line::new(ui.say(Phrase::KeepMessages)).fill(ui.start());
     ui.row([label.into(), chosen.into()]).spacing(24.0).into()

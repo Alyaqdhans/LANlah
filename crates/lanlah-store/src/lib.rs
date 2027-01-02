@@ -181,6 +181,8 @@ pub struct PeerPreferences {
     pub show_muted: bool,
     /// How soon what they show is seen, if it is not up to them.
     pub show_style: Option<Style>,
+    /// Do not list them until they can be seen again.
+    pub removed: bool,
 }
 
 impl PeerPreferences {
@@ -216,6 +218,7 @@ impl Default for PeerPreferences {
             show_volume: 1.0,
             show_muted: false,
             show_style: None,
+            removed: false,
         }
     }
 }
@@ -793,6 +796,43 @@ impl Store {
             })?
             .collect::<Result<_, _>>()?;
         Ok(companions)
+    }
+
+    /// Forgets somebody the user has never talked to: how they look, where they were reached and when,
+    /// and every choice about them. Returns false if they have written something that is still here
+    /// or are in a group, because nobody could read that without their name.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be written.
+    pub fn forget_peer(&mut self, id: PeerId) -> Result<bool> {
+        let tx = self.db.transaction()?;
+        let Some(peer) = log::known_peer(&tx, id)? else {
+            return Ok(true);
+        };
+        // A place for messages that nobody has written is of no use without them.
+        tx.execute(
+            "DELETE FROM conversation AS own WHERE peer = ?1
+                 AND NOT EXISTS (SELECT 1 FROM op WHERE op.conversation = own.n)
+                 AND NOT EXISTS (SELECT 1 FROM log WHERE log.conversation = own.n)
+                 AND NOT EXISTS (SELECT 1 FROM gone WHERE gone.conversation = own.n)
+                 AND NOT EXISTS (SELECT 1 FROM expected WHERE expected.conversation = own.n)",
+            [peer],
+        )?;
+        let gone = tx.execute(
+            "DELETE FROM peer WHERE n = ?1
+                 AND NOT EXISTS (SELECT 1 FROM conversation WHERE peer = ?1 OR owner = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM op WHERE author = ?1 OR via = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM log WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM gone WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM flaw WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM member WHERE peer = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM reaction WHERE author = ?1)
+                 AND NOT EXISTS (SELECT 1 FROM standing WHERE peer = ?1)",
+            [peer],
+        )?;
+        tx.commit()?;
+        Ok(gone > 0)
     }
 
     /// Stores local choices about a person.

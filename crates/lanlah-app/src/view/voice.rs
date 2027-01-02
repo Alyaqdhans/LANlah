@@ -37,6 +37,8 @@ const LETTER: f32 = 62.0;
 const SMALLEST: f32 = 24.0;
 /// People who still have room next to each other in the list.
 const GATHERED: usize = 5;
+/// Room between two buttons that have a menu each.
+pub(super) const NEXT: f32 = 4.0;
 
 const fn act(action: Action) -> Message {
     Message::Voice(action)
@@ -296,10 +298,58 @@ fn entrance(
         .into()
 }
 
-/// Microphone, headphones, and the way out, each of them this wide.
-fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
+/// What a button for something looks like that is on or off. It says how that is, and not what a press
+/// would do. What is off is what one has to know, so it has the colour of the line.
+const fn switch(ui: &Ui, is_off: bool, off: Icon, on: Icon) -> (Icon, Color) {
+    if is_off {
+        (off, ui.colors.line)
+    } else {
+        (on, ui.colors.ink)
+    }
+}
+
+/// Whether others hear the user, and whether the user hears them. Without a call, that is how the
+/// next one begins, and both stand next to the name of the user. They go up to everything else as
+/// soon as there is one. What a group does not let the user do is not there.
+pub(super) fn ears(app: &App) -> [Option<Element<'_, Message>>; 2] {
     let ui = &app.ui;
     let voices = &app.voice.voices;
+    let place = app.voice.place();
+    let may = |right| place.is_none_or(|place| app.may(place, app.me, right));
+    let is_talking = place.is_some();
+    let is_off = voices.is_muted || voices.is_deafened;
+    let look = switch(ui, is_off, icons::MIC_OFF, icons::MIC);
+    let hint = match (is_off, is_talking) {
+        (false, true) => Phrase::MicrophoneIsOn,
+        (true, true) => Phrase::MicrophoneIsOff,
+        (false, false) => Phrase::MicrophoneOnInCalls,
+        (true, false) => Phrase::MicrophoneOffInCalls,
+    };
+    let (mute, menu) = (act(Action::Mute), Menu::Microphone);
+    let microphone = || super::with_menu(app, look, hint, mute, menu);
+    let look = switch(
+        ui,
+        voices.is_deafened,
+        icons::HEADPHONE_OFF,
+        icons::HEADPHONES,
+    );
+    let hint = match (voices.is_deafened, is_talking) {
+        (false, true) => Phrase::SoundIsOn,
+        (true, true) => Phrase::SoundIsOff,
+        (false, false) => Phrase::SoundOnInCalls,
+        (true, false) => Phrase::SoundOffInCalls,
+    };
+    let (deafen, menu) = (act(Action::Deafen), Menu::Speakers);
+    let headphones = || super::with_menu(app, look, hint, deafen, menu);
+    [
+        may(Right::Speak).then(microphone),
+        may(Right::Hear).then(headphones),
+    ]
+}
+
+/// Everything that can be done while the user talks, and the way out, each of them this wide.
+fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
+    let ui = &app.ui;
     let place = app.voice.place();
     let may = |right| place.is_none_or(|place| app.may(place, app.me, right));
     let is_call = app
@@ -307,47 +357,14 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
         .place()
         .and_then(|place| app.chats.get(&place))
         .is_some_and(|chat| matches!(chat.info.kind, Kind::Direct(_)));
-    // They say how it is, and not what a press would do. What is off is what one has to know, so it
-    // has the colour of the line.
-    let switch = |is_off, off: Icon, on: Icon, phrases: (Phrase, Phrase), action| {
-        let icon = if is_off { off } else { on };
-        let phrase = if is_off { phrases.0 } else { phrases.1 };
-        let look = Look {
-            text: Some(if is_off {
-                ui.colors.line
-            } else {
-                ui.colors.ink
-            }),
-            ..Look::ghost(&ui.colors)
-        };
-        let button = Tile::new(icon.inherit(19.0), look)
-            .width(width)
-            .height(38.0)
-            .centered()
-            .on_press(act(action));
-        tip(ui, button, ui.say(phrase), Side::Top)
+    let is_kept = app.settings.voice.noise == Noise::Kept;
+    let look = switch(ui, is_kept, icons::WIND_OFF, icons::WIND);
+    let hint = if is_kept {
+        Phrase::NoiseIsKept
+    } else {
+        Phrase::NoiseIsRemoved
     };
-    let microphone = switch(
-        voices.is_muted || voices.is_deafened,
-        icons::MIC_OFF,
-        icons::MIC,
-        (Phrase::MicrophoneIsOff, Phrase::MicrophoneIsOn),
-        Action::Mute,
-    );
-    let headphones = switch(
-        voices.is_deafened,
-        icons::HEADPHONE_OFF,
-        icons::HEADPHONES,
-        (Phrase::SoundIsOff, Phrase::SoundIsOn),
-        Action::Deafen,
-    );
-    let noise = switch(
-        app.settings.voice.noise == Noise::Kept,
-        icons::WIND_OFF,
-        icons::WIND,
-        (Phrase::NoiseIsKept, Phrase::NoiseIsRemoved),
-        Action::Noise,
-    );
+    let noise = super::with_menu(app, look, hint, act(Action::Noise), Menu::Noise);
     let leave = if is_call {
         Phrase::HangUp
     } else {
@@ -372,16 +389,12 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
     let out = tip(ui, out, ui.say(leave), Side::Top);
     let out = container(out).padding(ui.pad(2.0, 0.0, 2.0, 8.0)).into();
     let is_showing = app.show.shows.own.is_some();
-    let screen = (is_showing || may(Right::Show)).then(|| super::show::switch(app, width));
+    let screen = (is_showing || may(Right::Show)).then(|| super::show::switch(app));
     // What the group does not let the user do is not there. They can ask for it instead.
     let hand = place.and_then(|place| hand(app, place, width));
-    let (microphone, noise) = if may(Right::Speak) {
-        (Some(microphone), Some(noise))
-    } else {
-        (None, None)
-    };
-    let headphones = may(Right::Hear).then_some(headphones);
+    let noise = may(Right::Speak).then_some(noise);
     let apart = is_wide.then(gap);
+    let [microphone, headphones] = ears(app);
     let all = [
         hand,
         microphone,
@@ -391,7 +404,7 @@ fn controls(app: &App, width: f32, is_wide: bool) -> Element<'_, Message> {
         apart,
         Some(out),
     ];
-    ui.row(all.into_iter().flatten()).into()
+    ui.row(all.into_iter().flatten()).spacing(NEXT).into()
 }
 
 /// Lets the user ask for what they may not do in the voice of a group, or take that back.

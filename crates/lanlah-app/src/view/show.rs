@@ -11,8 +11,8 @@ use lanlah_engine::settings::Style;
 use lanlah_engine::wire::id::PeerId;
 use lanlah_engine::{Figures, Format, Maker, Makings, Size, Viewer};
 
-use super::INDENT;
 use super::connections::fact;
+use super::{INDENT, with_menu};
 use crate::app::chat::Chat;
 use crate::app::show::{Action, OwnWindow};
 use crate::app::{App, Menu, Message};
@@ -80,26 +80,16 @@ pub(super) fn screens<'a>(
 }
 
 /// Lets the user show something, or ends it.
-pub(super) fn switch(app: &App, width: f32) -> Element<'_, Message> {
-    let ui = &app.ui;
-    let is_showing = app.show.shows.own.is_some();
+pub(super) fn switch(app: &App) -> Element<'_, Message> {
+    let colors = &app.ui.colors;
     // Here, what is on is what one has to know.
-    let (color, phrase, action) = if is_showing {
-        (ui.colors.share, Phrase::ShowIsOn, Action::End)
+    let (color, hint, action) = if app.show.shows.own.is_some() {
+        (colors.share, Phrase::ShowIsOn, Action::End)
     } else {
-        (ui.colors.ink, Phrase::ShowIsOff, Action::Choose)
+        (colors.ink, Phrase::ShowIsOff, Action::Choose)
     };
-    let icon = icons::SCREEN_SHARE;
-    let look = Look {
-        text: Some(color),
-        ..Look::ghost(&ui.colors)
-    };
-    let button = Tile::new(icon.inherit(19.0), look)
-        .width(width)
-        .height(38.0)
-        .centered()
-        .on_press(act(action));
-    tip(ui, button, ui.say(phrase), Side::Top)
+    let look = (icons::SCREEN_SHARE, color);
+    with_menu(app, look, hint, act(action), Menu::Sharing)
 }
 
 /// Who shows it, and how well it arrives if somebody wants to know.
@@ -371,9 +361,9 @@ pub(super) fn loudness(app: &App, peer: PeerId) -> Option<f32> {
 fn sound(app: &App, peer: PeerId, size: f32) -> Option<Element<'_, Message>> {
     let is_silent = loudness(app, peer)? == 0.0;
     let (icon, phrase) = if is_silent {
-        (icons::VOLUME_X, Phrase::HearShow)
+        (icons::VOLUME_X, Phrase::SoundIsOff)
     } else {
-        (icons::VOLUME_2, Phrase::SilenceShow)
+        (icons::VOLUME_2, Phrase::SoundIsOn)
     };
     Some(if app.people.get(&peer)?.preferences.show_volume > 0.0 {
         tool(app, size, icon, phrase, Action::Silence(peer, !is_silent))
@@ -419,9 +409,9 @@ pub(super) fn own_window<'a>(
         ..
     } = *own;
     let (icon, phrase) = if app.settings.show.on_top {
-        (icons::PIN_FILLED, Phrase::NotOnTop)
+        (icons::PIN_FILLED, Phrase::IsOnTop)
     } else {
-        (icons::PIN, Phrase::StayOnTop)
+        (icons::PIN, Phrase::IsNotOnTop)
     };
     let pin = tool(app, LARGE, icon, phrase, Action::StayOnTop);
     let (icon, phrase) = if is_full {

@@ -175,6 +175,7 @@ Everything that moves is a spring that can be interrupted at any time and keeps 
 | The line sweeps up like a sail, pulls the settings with it, and leaves at the top. When they close, it comes down again | that everything else is still there, below them |
 | A chat sinks into its line, which runs back and takes it along. Then the line is drawn to the people who are around, and they come out of it | that you're leaving the chat, and where it went |
 | The letter and the name of a row grow when it's opened, while those of the last one shrink | that it's still the same chat |
+| The microphone and the headphones go up from your name into the row of a call, and come down again when it's over | that they're the same two, and work in both places |
 | The line is cut where someone stood. A few crumbs fly up and fall, and it closes again | that they're gone |
 | The line is drawn to someone who isn't there. Once it has arrived, it breaks, and its ends swing | that nobody can answer |
 | Its ends meet again, and the dots that waited run off along it | that they're back, and that they get what you wrote |
@@ -194,4 +195,5 @@ What never moves: text while you're reading it, and everything once "Movement" i
 3. Put the next step at the end of the line, as a `Block`.
 4. Open menus and dialogs where the pointer is, with `Floating`.
 5. Never use colour alone. Always say it with a word or a shape as well.
-6. Look at it in English and Arabic, light and dark, and in a small window: `python scripts/tour.py` takes all the pictures.
+6. Icons, arrows and hints say how things are now, never what a press would do. An arrow points down while its menu is closed, and up while it's open.
+7. Look at it in English and Arabic, light and dark, and in a small window: `python scripts/tour.py` takes all the pictures.
