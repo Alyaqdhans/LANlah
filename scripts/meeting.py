@@ -44,11 +44,14 @@ class Line:
     # Percentage of packets that get lost, and other things that netem can do.
     loss: float = 0
     more: str = ""
+    # Bytes that every packet costs on top of its own.
+    packet: int = 0
 
     def netem(self):
         limit = math.ceil((self.buffer + self.delay) * self.rate * 1000 / 8 / 1300) + 10
         loss = f"loss {self.loss}%" if self.loss else ""
-        return f"netem rate {self.rate}mbit delay {self.delay}ms {loss} {self.more} limit {limit}"
+        return (f"netem rate {self.rate}mbit {self.packet or ''} delay {self.delay}ms {loss} "
+                f"{self.more} limit {limit}")
 
 
 @dataclass
@@ -68,6 +71,9 @@ class Meeting:
     # in the middle of the meeting.
     alone: bool = False
     gone: int = None
+    # Whether only the first one may speak, and how many seconds later the second half of them comes.
+    school: bool = False
+    late: float = 0
     # What nobody should have to put up with: how late voices are, how much of them is
     # made up, how old pictures are, how long they stand still, and how few there are.
     voice: float = 150
@@ -86,6 +92,10 @@ def home(up, down, **more):
 
 FAST = home(500, 500, delay=0.2, buffer=20)
 HOME = home(20, 50)
+CABLE = home(1000, 1000, delay=0.2, buffer=20)
+# What everybody in a room shares. Every packet needs the air for a while, no matter how small it
+# is: that counts as if it were so many bytes larger.
+AIR = Line(200, delay=0.5, buffer=100, loss=0.3, more="slot 1ms 6ms", packet=1200)
 
 MEETINGS = [
     Meeting("local network: four people, two shows",
@@ -123,6 +133,12 @@ MEETINGS = [
              home(6, 30)], [0], show=5),
     Meeting("one of three viewers has a very slow computer",
             [FAST] * 4, [0], slow={3: 24}, voice=400, age=800, rate=10),
+    # Forty people need a large computer, so these are only held when somebody asks for them.
+    Meeting("a class of 40 in a network with cables", [CABLE] * 40, [0], school=True),
+    Meeting("a class of 40, and half of it comes later", [CABLE] * 40, [0], school=True, late=8),
+    Meeting("a class of 40 in one wireless network", [None] * 40, [0], school=True, air=AIR),
+    Meeting("a class of 40 in one wireless network, without a show", [None] * 40, [],
+            school=True, air=AIR),
 ]
 
 
@@ -193,26 +209,43 @@ def work(pid):
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
+def traffic(number):
+    """Bytes that somebody has sent."""
+    return int(Path(f"/sys/class/net/{BRIDGE}{number}/statistics/rx_bytes").read_text())
+
+
+def room(pid):
+    """Megabytes of memory that a program has for itself."""
+    try:
+        rollup = Path(f"/proc/{pid}/smaps_rollup").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return 0
+    return sum(int(size) for size in re.findall(r"Private_\w+: +(\d+)", rollup)) / 1000
+
+
 def hold(program, meeting, folder, is_talking):
-    """Lets everybody meet. Returns what they wrote down, and which share of a processor
-    core each of them needed."""
-    begin = time.time() + PREPARE
+    """Lets everybody meet. Returns what they wrote down, which share of a processor core each of them
+    needed, how many megabits per second they have sent, and how much memory they had."""
+    begin = time.time() + PREPARE + meeting.late
     shows = ",".join(map(str, meeting.shows))
     files = ",".join(f"{number}:{size}" for number, size in meeting.files.items())
     people = []
     for number in range(len(meeting.homes)):
+        if meeting.late and number == len(meeting.homes) // 2:
+            time.sleep(meeting.late)
         own = folder / str(number)
         own.mkdir()
         command = [*f"ip netns exec {BRIDGE}{number}".split(), program, own, number,
                    len(meeting.homes), shows or "-", files or "-", f"{begin:.3f}", MEASURE]
         surroundings = {**os.environ, **({"LANLAH_ALONE": "1"} if meeting.alone else {}),
-                        **({"LANLAH_HUM": "1"} if is_talking else {})}
+                        **({"LANLAH_HUM": "1"} if is_talking else {}),
+                        **({"LANLAH_CLASS": "1"} if meeting.school else {})}
         with open(own / "notes", "w") as notes, open(own / "trouble", "w") as trouble:
             people.append(subprocess.Popen(list(map(str, command)), cwd=own, stdout=notes,
                                            stderr=trouble, env=surroundings))
         if number in meeting.slow:
             slow_down(people[-1].pid, meeting.slow[number])
-    spent = []
+    spent, sent = [], []
     for moment in (begin, begin + MEASURE):
         if spent and meeting.gone is not None:
             time.sleep(MEASURE / 2)
@@ -220,7 +253,10 @@ def hold(program, meeting, folder, is_talking):
             people[meeting.gone].kill()
         time.sleep(max(moment - time.time(), 0))
         spent.append([work(person.pid) for person in people])
+        sent.append([traffic(number) for number in range(len(people))])
+    memory = [room(person.pid) for person in people]
     efforts = [(after - before) / MEASURE for before, after in zip(*spent)]
+    lines_up = [(after - before) * 8e-6 / MEASURE for before, after in zip(*sent)]
     problems, lines = [], []
     for number, person in enumerate(people):
         try:
@@ -234,7 +270,7 @@ def hold(program, meeting, folder, is_talking):
         if person.returncode != 0 and number != meeting.gone:
             trouble = (own / "trouble").read_text().strip()
             problems.append(f"{number} ended with {person.returncode}: {trouble}")
-    return lines, efforts, problems
+    return lines, (efforts, lines_up, memory), problems
 
 
 def numbers(line, *names):
@@ -316,23 +352,29 @@ def main():
     everything = []
     print("In milliseconds: usually, for all but 5 %, and for all but 1 %.")
     for meeting in MEETINGS:
-        if options.only and not any(part in meeting.title for part in options.only):
+        is_wanted = any(part in meeting.title for part in options.only)
+        if not is_wanted and (options.only or len(meeting.homes) > 20):
             continue
         tidy_up()
         folder = Path(tempfile.mkdtemp(prefix="lanlah-meeting-",
                                        dir=MEMORY if MEMORY.is_dir() else None))
         try:
             build(meeting)
-            lines, efforts, problems = hold(program, meeting, folder, options.talking)
+            lines, used, problems = hold(program, meeting, folder, options.talking)
         finally:
             tidy_up()
             shutil.rmtree(folder, ignore_errors=True)
         print(f"\n{meeting.title}")
-        showing = [efforts[number] for number in meeting.shows]
-        others = [effort for number, effort in enumerate(efforts) if number not in meeting.shows]
-        for who, effort in (("who shows", showing), ("who watches", others)):
-            if effort:
-                print(f"  {max(effort) * 100:.0f} % of a processor core for {who}")
+        leads = meeting.shows or [0] * meeting.school
+        for who, is_meant in (("who shows", True), ("who watches", False)):
+            some = [each for number, each in enumerate(zip(*used)) if (number in leads) == is_meant]
+            if some:
+                effort, up, memory = zip(*some)
+                print(f"  {max(effort) * 100:.0f} % of a processor core for {who}, "
+                      f"{max(up):.1f} Mbit/s sent, {max(memory):.0f} MB")
+        found = [float(line.split()[-1]) for _, line in lines if line.startswith("everybody")]
+        if found:
+            print(f"  everybody has found everybody after {max(found):.1f} s at the latest")
         if options.details:
             for number, line in lines:
                 print(f"    {number}: {line}")
