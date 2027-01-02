@@ -14,6 +14,10 @@
 struct place {
     NV_ENC_REGISTERED_PTR texture;
     NV_ENC_INPUT_PTR mapped;
+    /* Memory that can be lent, how long its rows are, and whether it is. */
+    NV_ENC_INPUT_PTR memory;
+    uint32_t stride;
+    int is_lent;
     NV_ENC_OUTPUT_PTR output;
     int is_locked;
 };
@@ -85,18 +89,6 @@ static int check_format(struct chip *chip, char *why, size_t room) {
     for (uint32_t i = 0; i < count; i++)
         if (!memcmp(&known[i], &wanted, sizeof wanted)) return 0;
     return chip_fail(why, room, "the card does not know this format", NV_ENC_ERR_UNSUPPORTED_PARAM);
-}
-
-/* How many bits there are. All of them count for about the time that a picture may be late, so a
- * large one can borrow some from those after it. */
-static void share_out(struct chip *chip, uint32_t bits, uint32_t buffer) {
-    NV_ENC_RC_PARAMS *rates = &chip->config.rcParams;
-    rates->averageBitRate = bits;
-    rates->maxBitRate = bits;
-    if (ability(chip, NV_ENC_CAPS_SUPPORT_CUSTOM_VBV_BUF_SIZE)) {
-        rates->vbvBufferSize = buffer;
-        rates->vbvInitialDelay = buffer;
-    }
 }
 
 /* Colours as in films, which is what everybody who watches expects. */
@@ -200,22 +192,16 @@ static int set_up(struct chip *chip, uint32_t *kept, char *why, size_t room) {
     chip->config.frameIntervalP = 1;
 
     NV_ENC_RC_PARAMS *rates = &chip->config.rcParams;
-    rates->rateControlMode = NV_ENC_PARAMS_RC_CBR;
-    /* It looks at every picture twice, and if there is time, in full size. */
-    rates->multiPass =
-        wish->haste < 1 ? NV_ENC_TWO_PASS_FULL_RESOLUTION : NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
+    /* Every picture says itself how coarse it has to be. */
+    rates->rateControlMode = NV_ENC_PARAMS_RC_CONSTQP;
+    rates->constQP.qpIntra = rates->constQP.qpInterP = rates->constQP.qpInterB =
+        chip_step(wish->format, CHIP_BEGIN);
+    rates->multiPass = NV_ENC_MULTI_PASS_DISABLED;
     rates->zeroReorderDelay = 1;
     rates->enableLookahead = 0;
     /* More bits for calm areas make games look worse. */
     rates->enableAQ = 0;
     rates->enableTemporalAQ = 0;
-    if (wish->format < 2) {
-        rates->enableMinQP = 1;
-        rates->minQP.qpInterP = wish->finest;
-        rates->minQP.qpInterB = wish->finest;
-        rates->minQP.qpIntra = wish->finest;
-    }
-    share_out(chip, wish->bits, wish->buffer);
     *kept = set_up_format(chip);
 
     NV_ENC_INITIALIZE_PARAMS *start = &chip->start;
@@ -263,6 +249,8 @@ static void nvidia_close(struct chip *chip) {
         for (uint32_t i = 0; i < CHIP_PLACES; i++) {
             struct place *spot = &chip->places[i];
             nvidia_give_back(chip, i);
+            if (spot->is_lent) chip->api.nvEncUnlockInputBuffer(chip->session, spot->memory);
+            if (spot->memory) chip->api.nvEncDestroyInputBuffer(chip->session, spot->memory);
             if (spot->texture) chip->api.nvEncUnregisterResource(chip->session, spot->texture);
             if (spot->output) chip->api.nvEncDestroyBitstreamBuffer(chip->session, spot->output);
         }
@@ -311,9 +299,67 @@ static int nvidia_furnish(struct chip *chip, uint32_t place, void *texture) {
     return status;
 }
 
+static int nvidia_lend(struct chip *chip, uint32_t place, uint8_t **data, uint32_t *stride) {
+    if (place >= CHIP_PLACES) return NV_ENC_ERR_INVALID_PARAM;
+    struct place *spot = &chip->places[place];
+    if (spot->is_lent || spot->mapped) return NV_ENC_ERR_INVALID_CALL;
+    if (!spot->memory) {
+        NV_ENC_CREATE_INPUT_BUFFER about = {0};
+        about.version = NV_ENC_CREATE_INPUT_BUFFER_VER;
+        about.width = chip->wish.room_width;
+        about.height = chip->wish.room_height;
+        about.bufferFmt = NV_ENC_BUFFER_FORMAT_NV12;
+        NVENCSTATUS status = chip->api.nvEncCreateInputBuffer(chip->session, &about);
+        if (status) return status;
+        spot->memory = about.inputBuffer;
+    }
+    NV_ENC_LOCK_INPUT_BUFFER lock = {0};
+    lock.version = NV_ENC_LOCK_INPUT_BUFFER_VER;
+    lock.inputBuffer = spot->memory;
+    NVENCSTATUS status = chip->api.nvEncLockInputBuffer(chip->session, &lock);
+    if (status) return status;
+    spot->is_lent = 1;
+    *data = lock.bufferDataPtr;
+    *stride = spot->stride = lock.pitch;
+    return 0;
+}
+
 static int nvidia_forget(struct chip *chip, uint64_t time) {
     if (!ability(chip, NV_ENC_CAPS_SUPPORT_REF_PIC_INVALIDATION)) return NV_ENC_ERR_UNIMPLEMENTED;
     return chip->api.nvEncInvalidateRefFrames(chip->session, time);
+}
+
+/* From the next picture on, all of them are this coarse. */
+static int set_step(struct chip *chip, uint32_t step) {
+    NV_ENC_QP *now = &chip->config.rcParams.constQP;
+    uint32_t next = chip_step(chip->wish.format, step);
+    if (now->qpInterP == next) return 0;
+    now->qpInterP = now->qpInterB = now->qpIntra = next;
+    NV_ENC_RECONFIGURE_PARAMS change = {0};
+    change.version = NV_ENC_RECONFIGURE_PARAMS_VER;
+    change.reInitEncodeParams = chip->start;
+    return chip->api.nvEncReconfigureEncoder(chip->session, &change);
+}
+
+/* Writes down where the picture of a place is: in memory, or otherwise in its texture. */
+static int find_picture(struct chip *chip, struct place *spot, NV_ENC_PIC_PARAMS *picture) {
+    picture->bufferFmt = NV_ENC_BUFFER_FORMAT_NV12;
+    if (spot->is_lent) {
+        spot->is_lent = 0;
+        picture->inputBuffer = spot->memory;
+        picture->inputPitch = spot->stride;
+        return chip->api.nvEncUnlockInputBuffer(chip->session, spot->memory);
+    }
+    NV_ENC_MAP_INPUT_RESOURCE map = {0};
+    map.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
+    map.registeredResource = spot->texture;
+    NVENCSTATUS status = chip->api.nvEncMapInputResource(chip->session, &map);
+    if (status) return status;
+    spot->mapped = map.mappedResource;
+    picture->inputBuffer = map.mappedResource;
+    picture->inputPitch = chip->wish.room_width;
+    picture->bufferFmt = map.mappedBufferFmt;
+    return 0;
 }
 
 static int nvidia_encode(struct chip *chip, uint32_t place, const struct chip_order *order) {
@@ -325,22 +371,16 @@ static int nvidia_encode(struct chip *chip, uint32_t place, const struct chip_or
         int status = nvidia_forget(chip, chip->last);
         if (status) return status;
     }
+    int result = set_step(chip, order->step);
+    if (result) return result;
     chip->last = order->time;
     chip->was_spare = order->is_spare;
-    NV_ENC_MAP_INPUT_RESOURCE map = {0};
-    map.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
-    map.registeredResource = spot->texture;
-    NVENCSTATUS status = chip->api.nvEncMapInputResource(chip->session, &map);
-    if (status) return status;
-    spot->mapped = map.mappedResource;
-
     NV_ENC_PIC_PARAMS picture = {0};
     picture.version = NV_ENC_PIC_PARAMS_VER;
+    result = find_picture(chip, spot, &picture);
+    if (result) return result;
     picture.inputWidth = chip->wish.room_width;
     picture.inputHeight = chip->wish.room_height;
-    picture.inputPitch = chip->wish.room_width;
-    picture.inputBuffer = map.mappedResource;
-    picture.bufferFmt = map.mappedBufferFmt;
     picture.outputBitstream = spot->output;
     picture.pictureStruct = NV_ENC_PIC_STRUCT_FRAME;
     picture.inputTimeStamp = order->time;
@@ -370,8 +410,8 @@ static int nvidia_encode(struct chip *chip, uint32_t place, const struct chip_or
         own->displayPOCSyntax = chip->number;
         own->refPicFlag = !order->is_spare;
     }
-    status = chip->api.nvEncEncodePicture(chip->session, &picture);
-    if (status) {
+    NVENCSTATUS status = chip->api.nvEncEncodePicture(chip->session, &picture);
+    if (status && spot->mapped) {
         chip->api.nvEncUnmapInputResource(chip->session, spot->mapped);
         spot->mapped = NULL;
     }
@@ -392,22 +432,13 @@ static int nvidia_take(struct chip *chip, uint32_t place, struct chip_picture *p
     picture->size = lock.bitstreamSizeInBytes;
     picture->time = lock.outputTimeStamp;
     picture->is_start = lock.pictureType == NV_ENC_PIC_TYPE_IDR;
-    /* The steps of AV1 are others. */
-    picture->step = chip->wish.format < 2 ? lock.frameAvgQP : 0;
     picture->kept = lock.ltrFrame ? (int32_t)lock.ltrFrameIdx : -1;
     return 0;
 }
 
-static int nvidia_adapt(struct chip *chip, uint32_t bits, uint32_t buffer) {
-    share_out(chip, bits, buffer);
-    NV_ENC_RECONFIGURE_PARAMS change = {0};
-    change.version = NV_ENC_RECONFIGURE_PARAMS_VER;
-    change.reInitEncodeParams = chip->start;
-    return chip->api.nvEncReconfigureEncoder(chip->session, &change);
-}
-
 const struct chip_maker chip_nvidia = {
+    0,
     1,
-    nvidia_open,      nvidia_furnish, nvidia_encode, nvidia_take,  nvidia_give_back,
-    nvidia_forget,    nvidia_adapt,   nvidia_trouble, nvidia_close,
+    nvidia_open,      nvidia_furnish, nvidia_lend,    nvidia_encode, nvidia_take,
+    nvidia_give_back, nvidia_forget,  nvidia_trouble, nvidia_close,
 };

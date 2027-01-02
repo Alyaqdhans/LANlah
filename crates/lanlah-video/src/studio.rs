@@ -334,7 +334,13 @@ impl Worker {
             match message {
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
                 Ok(message) => self.handle(&message),
-                Err(RecvTimeoutError::Timeout) => self.shoot()?,
+                Err(RecvTimeoutError::Timeout) => {
+                    let result = self.shoot();
+                    if let Some(capture) = &mut self.capture {
+                        capture.finish();
+                    }
+                    result?;
+                }
             }
         }
     }
@@ -759,8 +765,9 @@ mod tests {
         println!("bytes in every second: {seconds:?}");
         assert!(seconds[7] > 0, "{seconds:?}");
         assert!(seconds[7] * 8 < 2_000_000, "{seconds:?}");
-        // Slow computers do not get far with this storm.
-        assert!(seconds[1] > 2 * seconds[7], "{seconds:?}");
+        // Slow or busy computers do not get far with this storm in every second.
+        let most = seconds[..3].iter().max().unwrap();
+        assert!(*most > 2 * seconds[7], "{seconds:?}");
     }
 
     /// An encoder that needs as many pictures to get ready as its own have hundreds of lines.

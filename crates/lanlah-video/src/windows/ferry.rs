@@ -1,4 +1,4 @@
-//! Brings pictures from one graphics card to another one, ready to be encoded there.
+//! Gets pictures ready on one graphics card, so that another one can encode them.
 //!
 //! The way leads through memory. Whichever card has the picture makes it smaller and changes its
 //! colours first. Then there is less than half as much to carry, and the other one, which may be
@@ -6,13 +6,12 @@
 
 use std::sync::Arc;
 
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, ID3D11Texture2D, ID3D11VideoProcessorOutputView,
-};
+use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 
 use super::gpu::{Desk, Gpu, Texture};
-use super::scaler::Scaler;
+use super::quay::Quay;
+use super::scaler::{Scaler, Target};
 use crate::codec::VideoError;
 use crate::picture::Size;
 
@@ -20,28 +19,41 @@ use crate::picture::Size;
 pub(super) struct Ferry {
     gpu: Arc<Gpu>,
     from: Size,
-    to: Size,
-    scaler: Scaler,
-    texture: ID3D11Texture2D,
-    view: ID3D11VideoProcessorOutputView,
-    desk: Desk,
+    way: Way,
+}
+
+enum Way {
+    Quay(Quay),
+    /// Cards whose shaders cannot write to memory do it like this.
+    Texture {
+        scaler: Scaler,
+        texture: ID3D11Texture2D,
+        target: Target,
+        desk: Desk,
+    },
 }
 
 impl Ferry {
-    /// Gets ready for pictures like this one, which have this size afterwards.
-    pub(super) fn new(like: &Texture, to: Size) -> Result<Self, VideoError> {
-        let (gpu, room) = (Arc::clone(&like.gpu), to.in_blocks());
-        let texture = gpu.texture(room, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET.0)?;
-        let scaler = Scaler::new(&gpu, like.size, to, room, DXGI_FORMAT_NV12)?;
-        Ok(Self {
-            from: like.size,
-            to,
-            view: scaler.target(&texture)?,
-            desk: Desk::new(&gpu, &texture)?,
-            gpu,
-            scaler,
-            texture,
-        })
+    /// Gets ready for pictures like this one, which have this size afterwards. If there is more room
+    /// than that, their edges fill it.
+    pub(super) fn new(like: &Texture, to: Size, room: Size) -> Result<Self, VideoError> {
+        let (gpu, from) = (Arc::clone(&like.gpu), like.size);
+        let way = match Quay::new(&gpu, from, to, room) {
+            Ok(quay) => Way::Quay(quay),
+            Err(error) => {
+                tracing::debug!(%error, adapter = %gpu.name, "no shader writes to memory");
+                let binding = D3D11_BIND_RENDER_TARGET.0;
+                let texture = gpu.texture(room, DXGI_FORMAT_NV12, binding)?;
+                let scaler = Scaler::new(&gpu, from, to, room, DXGI_FORMAT_NV12)?;
+                Way::Texture {
+                    target: scaler.target(&texture)?,
+                    desk: Desk::new(&gpu, &texture)?,
+                    scaler,
+                    texture,
+                }
+            }
+        };
+        Ok(Self { gpu, from, way })
     }
 
     /// Whether it can take this one.
@@ -49,28 +61,24 @@ impl Ferry {
         Arc::ptr_eq(&self.gpu, &picture.gpu) && self.from == picture.size
     }
 
-    /// Brings a picture to a texture of another card that has room for it in whole blocks.
-    pub(super) fn carry(
+    /// Brings a picture to memory. There, `land` gets the rows of its brightness, and then those of
+    /// its colours, each so many bytes after the last one.
+    pub(super) fn carry<T>(
         &self,
         picture: &Texture,
-        other: &Gpu,
-        target: &ID3D11Texture2D,
-    ) -> Result<(), VideoError> {
-        self.scaler.run(picture, &self.view)?;
-        self.gpu.frame(&self.texture, self.to, self.to.in_blocks());
-        self.desk.read(&self.texture, 0, |data, stride| {
-            // SAFETY: Both textures have the same size and format, and this is all of the memory
-            // that one of them has. The colours follow the brightness in both.
-            unsafe {
-                other.context.UpdateSubresource(
-                    target,
-                    0,
-                    None,
-                    data.as_ptr().cast(),
-                    stride as u32,
-                    0,
-                );
+        land: impl FnOnce(&[u8], usize) -> T,
+    ) -> Result<T, VideoError> {
+        match &self.way {
+            Way::Quay(quay) => quay.carry(picture, land),
+            Way::Texture {
+                scaler,
+                texture,
+                target,
+                desk,
+            } => {
+                scaler.run(picture, target)?;
+                desk.read(texture, 0, land)
             }
-        })
+        }
     }
 }

@@ -17,8 +17,6 @@
 
 /* So many milliseconds later, something must be wrong with a picture that is not done yet. */
 #define PATIENCE 500
-/* How full its buffer is at the beginning: entirely. */
-#define FULL 64
 
 struct setting {
     const wchar_t *name;
@@ -38,19 +36,20 @@ struct dialect {
     amf_int64 presets[3];
     /* Whatever is always the same. */
     struct setting settings[18];
+    /* Who decides how coarse every picture is: whoever gives it. Then there is a step for those that
+     * build on nothing, and one for all others. */
     const wchar_t *method;
-    amf_int64 steady;
-    const wchar_t *bits, *peak, *buffer, *rate, *size;
-    /* The finest step for pictures that build on nothing, and for all others. */
-    const wchar_t *finest[2];
+    amf_int64 given;
+    const wchar_t *steps[2];
+    const wchar_t *rate, *size;
     const wchar_t *kept, *most_layers, *layers, *wait, *can_wait;
     /* What a picture should be, and what has to come with one that builds on nothing. */
     const wchar_t *kind;
     amf_int64 start;
     const wchar_t *headers[2];
-    const wchar_t *to, *from, *report;
+    const wchar_t *to, *from;
     /* What has come out. 0 is one that builds on nothing. */
-    const wchar_t *came_as, *kept_at, *step;
+    const wchar_t *came_as, *kept_at;
 };
 
 static const struct dialect H264 = {
@@ -62,11 +61,10 @@ static const struct dialect H264 = {
                 AMF_VIDEO_ENCODER_QUALITY_PRESET_SPEED},
     .settings = {
         {AMF_VIDEO_ENCODER_PROFILE, 0, AMF_VIDEO_ENCODER_PROFILE_HIGH},
-        {AMF_VIDEO_ENCODER_INITIAL_VBV_BUFFER_FULLNESS, 0, FULL},
-        {AMF_VIDEO_ENCODER_ENFORCE_HRD, 1, 1},
+        /* Nothing else may decide how large a picture is. */
+        {AMF_VIDEO_ENCODER_ENFORCE_HRD, 1, 0},
         {AMF_VIDEO_ENCODER_FILLER_DATA_ENABLE, 1, 0},
         {AMF_VIDEO_ENCODER_RATE_CONTROL_SKIP_FRAME_ENABLE, 1, 0},
-        {AMF_VIDEO_ENCODER_PREENCODE_ENABLE, 0, AMF_VIDEO_ENCODER_PREENCODE_ENABLED},
         /* More bits for calm areas make games look worse. */
         {AMF_VIDEO_ENCODER_ENABLE_VBAQ, 1, 0},
         {AMF_VIDEO_ENCODER_HIGH_MOTION_QUALITY_BOOST_ENABLE, 1, 1},
@@ -77,13 +75,10 @@ static const struct dialect H264 = {
         {AMF_VIDEO_ENCODER_LTR_MODE, 0, AMF_VIDEO_ENCODER_LTR_MODE_RESET_UNUSED},
     },
     .method = AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD,
-    .steady = AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD_CBR,
-    .bits = AMF_VIDEO_ENCODER_TARGET_BITRATE,
-    .peak = AMF_VIDEO_ENCODER_PEAK_BITRATE,
-    .buffer = AMF_VIDEO_ENCODER_VBV_BUFFER_SIZE,
+    .given = AMF_VIDEO_ENCODER_RATE_CONTROL_METHOD_CONSTANT_QP,
+    .steps = {AMF_VIDEO_ENCODER_QP_I, AMF_VIDEO_ENCODER_QP_P},
     .rate = AMF_VIDEO_ENCODER_FRAMERATE,
     .size = AMF_VIDEO_ENCODER_FRAMESIZE,
-    .finest = {AMF_VIDEO_ENCODER_MIN_QP, NULL},
     .kept = AMF_VIDEO_ENCODER_MAX_LTR_FRAMES,
     .most_layers = AMF_VIDEO_ENCODER_MAX_NUM_TEMPORAL_LAYERS,
     .layers = AMF_VIDEO_ENCODER_NUM_TEMPORAL_ENHANCMENT_LAYERS,
@@ -94,10 +89,8 @@ static const struct dialect H264 = {
     .headers = {AMF_VIDEO_ENCODER_INSERT_SPS, AMF_VIDEO_ENCODER_INSERT_PPS},
     .to = AMF_VIDEO_ENCODER_MARK_CURRENT_WITH_LTR_INDEX,
     .from = AMF_VIDEO_ENCODER_FORCE_LTR_REFERENCE_BITFIELD,
-    .report = AMF_VIDEO_ENCODER_STATISTICS_FEEDBACK,
     .came_as = AMF_VIDEO_ENCODER_OUTPUT_DATA_TYPE,
     .kept_at = AMF_VIDEO_ENCODER_OUTPUT_MARKED_LTR_INDEX,
-    .step = AMF_VIDEO_ENCODER_STATISTIC_AVERAGE_QP,
 };
 
 static const struct dialect HEVC = {
@@ -112,11 +105,9 @@ static const struct dialect HEVC = {
     .settings = {
         {AMF_VIDEO_ENCODER_HEVC_PROFILE, 0, AMF_VIDEO_ENCODER_HEVC_PROFILE_MAIN},
         {AMF_VIDEO_ENCODER_HEVC_TIER, 0, AMF_VIDEO_ENCODER_HEVC_TIER_MAIN},
-        {AMF_VIDEO_ENCODER_HEVC_INITIAL_VBV_BUFFER_FULLNESS, 0, FULL},
-        {AMF_VIDEO_ENCODER_HEVC_ENFORCE_HRD, 1, 1},
+        {AMF_VIDEO_ENCODER_HEVC_ENFORCE_HRD, 1, 0},
         {AMF_VIDEO_ENCODER_HEVC_FILLER_DATA_ENABLE, 1, 0},
         {AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_SKIP_FRAME_ENABLE, 1, 0},
-        {AMF_VIDEO_ENCODER_HEVC_PREENCODE_ENABLE, 1, 1},
         {AMF_VIDEO_ENCODER_HEVC_ENABLE_VBAQ, 1, 0},
         {AMF_VIDEO_ENCODER_HEVC_HIGH_MOTION_QUALITY_BOOST_ENABLE, 1, 1},
         {AMF_VIDEO_ENCODER_HEVC_LOWLATENCY_MODE, 1, 1},
@@ -127,13 +118,10 @@ static const struct dialect HEVC = {
         {AMF_VIDEO_ENCODER_HEVC_LTR_MODE, 0, AMF_VIDEO_ENCODER_HEVC_LTR_MODE_RESET_UNUSED},
     },
     .method = AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD,
-    .steady = AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD_CBR,
-    .bits = AMF_VIDEO_ENCODER_HEVC_TARGET_BITRATE,
-    .peak = AMF_VIDEO_ENCODER_HEVC_PEAK_BITRATE,
-    .buffer = AMF_VIDEO_ENCODER_HEVC_VBV_BUFFER_SIZE,
+    .given = AMF_VIDEO_ENCODER_HEVC_RATE_CONTROL_METHOD_CONSTANT_QP,
+    .steps = {AMF_VIDEO_ENCODER_HEVC_QP_I, AMF_VIDEO_ENCODER_HEVC_QP_P},
     .rate = AMF_VIDEO_ENCODER_HEVC_FRAMERATE,
     .size = AMF_VIDEO_ENCODER_HEVC_FRAMESIZE,
-    .finest = {AMF_VIDEO_ENCODER_HEVC_MIN_QP_I, AMF_VIDEO_ENCODER_HEVC_MIN_QP_P},
     .kept = AMF_VIDEO_ENCODER_HEVC_MAX_LTR_FRAMES,
     .most_layers = AMF_VIDEO_ENCODER_HEVC_MAX_NUM_TEMPORAL_LAYERS,
     .layers = AMF_VIDEO_ENCODER_HEVC_NUM_TEMPORAL_LAYERS,
@@ -144,10 +132,8 @@ static const struct dialect HEVC = {
     .headers = {AMF_VIDEO_ENCODER_HEVC_INSERT_HEADER, NULL},
     .to = AMF_VIDEO_ENCODER_HEVC_MARK_CURRENT_WITH_LTR_INDEX,
     .from = AMF_VIDEO_ENCODER_HEVC_FORCE_LTR_REFERENCE_BITFIELD,
-    .report = AMF_VIDEO_ENCODER_HEVC_STATISTICS_FEEDBACK,
     .came_as = AMF_VIDEO_ENCODER_HEVC_OUTPUT_DATA_TYPE,
     .kept_at = AMF_VIDEO_ENCODER_HEVC_OUTPUT_MARKED_LTR_INDEX,
-    .step = AMF_VIDEO_ENCODER_HEVC_STATISTIC_AVERAGE_QP,
 };
 
 static const struct dialect AV1 = {
@@ -160,11 +146,9 @@ static const struct dialect AV1 = {
                 AMF_VIDEO_ENCODER_AV1_QUALITY_PRESET_BALANCED,
                 AMF_VIDEO_ENCODER_AV1_QUALITY_PRESET_SPEED},
     .settings = {
-        {AMF_VIDEO_ENCODER_AV1_INITIAL_VBV_BUFFER_FULLNESS, 0, FULL},
-        {AMF_VIDEO_ENCODER_AV1_ENFORCE_HRD, 1, 1},
+        {AMF_VIDEO_ENCODER_AV1_ENFORCE_HRD, 1, 0},
         {AMF_VIDEO_ENCODER_AV1_FILLER_DATA, 1, 0},
         {AMF_VIDEO_ENCODER_AV1_RATE_CONTROL_SKIP_FRAME, 1, 0},
-        {AMF_VIDEO_ENCODER_AV1_RATE_CONTROL_PREENCODE, 1, 1},
         {AMF_VIDEO_ENCODER_AV1_AQ_MODE, 0, AMF_VIDEO_ENCODER_AV1_AQ_MODE_NONE},
         {AMF_VIDEO_ENCODER_AV1_HIGH_MOTION_QUALITY_BOOST, 1, 1},
         {AMF_VIDEO_ENCODER_AV1_ENCODING_LATENCY_MODE, 0,
@@ -180,10 +164,8 @@ static const struct dialect AV1 = {
         {AMF_VIDEO_ENCODER_AV1_LTR_MODE, 0, AMF_VIDEO_ENCODER_AV1_LTR_MODE_RESET_UNUSED},
     },
     .method = AMF_VIDEO_ENCODER_AV1_RATE_CONTROL_METHOD,
-    .steady = AMF_VIDEO_ENCODER_AV1_RATE_CONTROL_METHOD_CBR,
-    .bits = AMF_VIDEO_ENCODER_AV1_TARGET_BITRATE,
-    .peak = AMF_VIDEO_ENCODER_AV1_PEAK_BITRATE,
-    .buffer = AMF_VIDEO_ENCODER_AV1_VBV_BUFFER_SIZE,
+    .given = AMF_VIDEO_ENCODER_AV1_RATE_CONTROL_METHOD_CONSTANT_QP,
+    .steps = {AMF_VIDEO_ENCODER_AV1_Q_INDEX_INTRA, AMF_VIDEO_ENCODER_AV1_Q_INDEX_INTER},
     .rate = AMF_VIDEO_ENCODER_AV1_FRAMERATE,
     .size = AMF_VIDEO_ENCODER_AV1_FRAMESIZE,
     .kept = AMF_VIDEO_ENCODER_AV1_MAX_LTR_FRAMES,
@@ -214,6 +196,8 @@ struct chip {
     AMFComponent *encoder;
     /* Whether the driver itself waits until a picture is done. */
     int waits;
+    /* How coarse the last picture was, as the encoder counts. */
+    uint32_t step;
     struct place places[CHIP_PLACES];
 };
 
@@ -275,12 +259,16 @@ static int load(AMFFactory **factory, char *why, size_t room) {
     return status != AMF_OK ? chip_fail(why, room, "the driver does not answer", status) : 0;
 }
 
-static AMF_RESULT share_out(struct chip *chip, uint32_t bits, uint32_t buffer) {
-    /* Not every encoder can change this one later. */
-    set(chip, chip->words->buffer, buffer);
-    AMF_RESULT status = set(chip, chip->words->peak, bits);
-    AMF_RESULT other = set(chip, chip->words->bits, bits);
-    return status != AMF_OK ? status : other;
+/* From the next picture on, all of them are this coarse. */
+static AMF_RESULT set_step(struct chip *chip, uint32_t step) {
+    uint32_t next = chip_step(chip->wish.format, step);
+    if (chip->step == next) return AMF_OK;
+    for (int i = 0; i < 2; i++) {
+        AMF_RESULT status = set(chip, chip->words->steps[i], next);
+        if (status != AMF_OK) return status;
+    }
+    chip->step = next;
+    return AMF_OK;
 }
 
 static int set_up(struct chip *chip, uint32_t *kept, char *why, size_t room) {
@@ -306,11 +294,9 @@ static int set_up(struct chip *chip, uint32_t *kept, char *why, size_t room) {
                                                        : number(one->value));
     }
     set(chip, words->preset, words->presets[wish->haste < 0 ? 0 : wish->haste > 2 ? 2 : wish->haste]);
-    status = set(chip, words->method, words->steady);
-    if (status == AMF_OK) status = share_out(chip, wish->bits, wish->buffer);
-    if (status != AMF_OK) return chip_fail(why, room, "it does not count its bits", status);
-    set(chip, words->finest[0], wish->finest);
-    set(chip, words->finest[1], wish->finest);
+    status = set(chip, words->method, words->given);
+    if (status == AMF_OK) status = set_step(chip, CHIP_BEGIN);
+    if (status != AMF_OK) return chip_fail(why, room, "nobody can say how coarse it is", status);
     /* H.264 can keep two, and all others can keep more. */
     for (uint32_t count = wish->kept; count > 0; count--)
         if (set(chip, words->kept, count) == AMF_OK) break;
@@ -400,9 +386,11 @@ static int amd_encode(struct chip *chip, uint32_t place, const struct chip_order
     const struct dialect *words = chip->words;
     struct place *spot = &chip->places[place];
     if (!spot->texture || spot->surface) return AMF_WRONG_STATE;
+    AMF_RESULT status = set_step(chip, order->step);
+    if (status != AMF_OK) return status;
     AMFSurface *surface = NULL;
-    AMF_RESULT status = chip->context->pVtbl->CreateSurfaceFromDX11Native(
-        chip->context, spot->texture, &surface, NULL);
+    status = chip->context->pVtbl->CreateSurfaceFromDX11Native(chip->context, spot->texture, &surface,
+                                                               NULL);
     if (status != AMF_OK) return status;
     spot->surface = surface;
     if (words != &AV1)
@@ -419,7 +407,6 @@ static int amd_encode(struct chip *chip, uint32_t place, const struct chip_order
     if (order->to >= 0) surface->pVtbl->SetProperty(surface, words->to, number(order->to));
     if (order->from >= 0)
         surface->pVtbl->SetProperty(surface, words->from, number((amf_int64)1 << order->from));
-    if (words->report) surface->pVtbl->SetProperty(surface, words->report, on_or_off(1));
     status = chip->encoder->pVtbl->SubmitInput(chip->encoder, (AMFData *)surface);
     if (status == AMF_OK || status == AMF_NEED_MORE_INPUT) return 0;
     amd_give_back(chip, place);
@@ -449,7 +436,6 @@ static int amd_take(struct chip *chip, uint32_t place, struct chip_picture *pict
     picture->size = output->pVtbl->GetSize(output);
     picture->time = (uint64_t)(output->pVtbl->GetPts(output) / 10);
     picture->is_start = get_about(output, words->came_as, 1) == 0;
-    picture->step = (uint32_t)get_about(output, words->step, 0);
     picture->kept = (int32_t)get_about(output, words->kept_at, -1);
     return 0;
 }
@@ -461,17 +447,15 @@ static int amd_forget(struct chip *chip, uint64_t time) {
     return 0;
 }
 
-static int amd_adapt(struct chip *chip, uint32_t bits, uint32_t buffer) {
-    return share_out(chip, bits, buffer);
-}
-
 static const char *amd_trouble(struct chip *chip) {
     (void)chip;
     return "it does not say why";
 }
 
 const struct chip_maker chip_amd = {
+    /* Only AV1. What is too much is cut off by whoever shows it. */
+    1 << 2,
     0,
-    amd_open,   amd_furnish, amd_encode,  amd_take,  amd_give_back,
-    amd_forget, amd_adapt,   amd_trouble, amd_close,
+    amd_open,      amd_furnish, NULL,        amd_encode, amd_take,
+    amd_give_back, amd_forget,  amd_trouble, amd_close,
 };

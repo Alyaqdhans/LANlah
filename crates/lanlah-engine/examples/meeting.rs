@@ -12,8 +12,8 @@
 //! everybody ticks like a clock, and watch whatever others show. Whoever sends has a large
 //! file for the others, for instance `0:200` a file of 200 megabytes from the first one.
 //! Some seconds of all that are measured, beginning at a certain time (in seconds since
-//! 1970): how late ticks are heard, how old pictures are when they can be seen, and how
-//! fast files arrive. With `LANLAH_ALONE`, nobody hands on what they watch. `LANLAH_HEIGHT` and
+//! 1970): how late ticks are heard, how old pictures are when they can be seen, how long it takes
+//! to encode and to decode them, and how fast files arrive. With `LANLAH_ALONE`, nobody hands on what they watch. `LANLAH_HEIGHT` and
 //! `LANLAH_MEGABITS` say how large pictures may be, and `LANLAH_ADDRESS` where somebody is who
 //! cannot be found.
 //!
@@ -35,7 +35,7 @@ use lanlah_engine::wire::file::AttachmentId;
 use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::GroupKind;
 use lanlah_engine::{Command, Connection, Draft, Engine, Event, FileState, Format};
-use lanlah_engine::{Hardware, Kind, Label, Passing, Paths, Planes};
+use lanlah_engine::{Hardware, Kind, Label, Makings, Passing, Paths, Planes};
 use lanlah_engine::{Scene, Scenery, Settings, Shows, Size, Surroundings, Target, Viewer};
 use lanlah_punctual::Turn;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -188,6 +188,8 @@ struct Spectator {
     /// How much of it arrived in every second, and how much was handed on.
     megabits: Vec<f64>,
     handed: Vec<f64>,
+    /// How many milliseconds it took to decode pictures.
+    decoding: Vec<f64>,
 }
 
 impl Spectator {
@@ -284,6 +286,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         arrivals: HashMap::new(),
         voices: 0,
         spectators: HashMap::new(),
+        makings: None,
+        encoding: Vec::new(),
         asked: BTreeSet::new(),
         receptions: BTreeMap::new(),
     };
@@ -384,6 +388,9 @@ struct Participant {
     /// How many took part in the voice at the same time.
     voices: usize,
     spectators: HashMap<PeerId, Spectator>,
+    /// How what this one shows is made, and how many milliseconds it took to encode pictures.
+    makings: Option<Makings>,
+    encoding: Vec<f64>,
     asked: BTreeSet<(PeerId, u32)>,
     /// How well the voices of others arrived in every second: how many milliseconds
     /// were held back, and how many percent were made up.
@@ -412,9 +419,15 @@ impl Participant {
             }
             if self.meeting.is_measured() && seconds() - noted > 1.0 {
                 noted = seconds();
+                let makings = self.makings.as_ref().map(Makings::read);
+                let first = makings.iter().flatten().next();
+                let first = first.map(|made| made.encoding.as_secs_f64() * 1000.0);
+                self.encoding.extend(first);
                 for spectator in self.spectators.values_mut() {
-                    let bits = spectator.viewer.figures().bits;
-                    spectator.megabits.push(f64::from(bits) / 1e6);
+                    let figures = spectator.viewer.figures();
+                    spectator.megabits.push(f64::from(figures.bits) / 1e6);
+                    let decoding = figures.decoding.as_secs_f64() * 1000.0;
+                    spectator.decoding.push(decoding);
                     let flow = spectator.passing.read();
                     let handed: u64 = flow.shares.iter().map(|share| share.handed).sum();
                     spectator.handed.push(handed as f64 / 1e6);
@@ -509,6 +522,7 @@ impl Participant {
                 self.engine.send(Command::WatchShow(*peer, room));
             }
         }
+        self.makings = shows.makings;
         let passing: HashMap<_, _> = shows.passing.into_iter().collect();
         for (peer, viewer) in shows.watched {
             let passing = passing.get(&peer).cloned().unwrap_or_default();
@@ -519,6 +533,7 @@ impl Participant {
                 pictures: Vec::new(),
                 megabits: Vec::new(),
                 handed: Vec::new(),
+                decoding: Vec::new(),
             });
         }
     }
@@ -559,6 +574,10 @@ impl Participant {
                 average(&invented),
             );
         }
+        if let Some(made) = self.makings.iter().flat_map(Makings::read).next() {
+            let encoding = average(&self.encoding);
+            println!("made by {:?} encoding {encoding:.1}", made.maker);
+        }
         for (peer, spectator) in &self.spectators {
             let is_measured = |(_, time): &&(f64, f64)| (from..until).contains(time);
             let pictures = spectator.pictures.iter().filter(is_measured);
@@ -567,7 +586,7 @@ impl Participant {
             let figures = spectator.viewer.figures();
             println!(
                 "show {} rate {:.1} ms {:.0} {:.0} {:.0} gap {:.0} megabits {:.2} \
-                 handed {:.2} size {} {} format {}",
+                 handed {:.2} size {} {} format {} decoding {:.1}",
                 self.people.get(peer).ok_or("a stranger shows something")?,
                 ages.len() as f64 / (until - from),
                 share(&ages, 0.5),
@@ -579,6 +598,7 @@ impl Participant {
                 figures.size.width,
                 figures.size.height,
                 figures.format.map_or("none", Format::name),
+                average(&spectator.decoding),
             );
         }
         for arrivals in self.arrivals.values() {

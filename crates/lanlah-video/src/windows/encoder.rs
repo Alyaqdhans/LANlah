@@ -13,7 +13,6 @@ use lanlah_punctual::Turn;
 use windows::Win32::Foundation::LUID;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_VIDEO_ENCODER, ID3D11Texture2D,
-    ID3D11VideoProcessorOutputView,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Graphics::Dxgi::IDXGIAdapter1;
@@ -32,7 +31,7 @@ use super::direct::{self, Direct, Skill};
 use super::gpu::{Gpu, Texture};
 use super::header::Header;
 use super::press::Press;
-use super::scaler::Scaler;
+use super::scaler::{Scaler, Target};
 use super::{Free, foundation, number, tuning};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
@@ -43,7 +42,7 @@ use crate::fidelity::EncodedBy;
 use crate::format::{Format, Formats};
 use crate::making::Maker;
 use crate::picture::{Pixels, Size};
-use crate::ration::{COARSEST, Kind, Ration};
+use crate::ration::{COARSEST, Kind, Ration, TRIES};
 use crate::units;
 
 /// Pictures that can be with the encoder at the same time.
@@ -57,12 +56,6 @@ const FAREWELL: Duration = Duration::from_millis(300);
 const SETTLES: Duration = Duration::from_millis(1500);
 /// How long an encoder may take to begin.
 const WARM_UP: Duration = Duration::from_millis(250);
-/// How coarse a picture is in two tries that nobody sees. They say how large such pictures are, and
-/// whether an encoder does what it is told: then the second one is a lot larger, unless there is
-/// next to nothing in it.
-const TRIES: [u32; 2] = [42, 35];
-const LARGER: usize = 5;
-const NOTHING: usize = 3000;
 /// All times are so many microseconds later for the encoder, so that there can be something
 /// before the first picture.
 const SHIFT: u64 = 1_000_000;
@@ -158,10 +151,15 @@ impl Plan {
     /// Makes an encoder that knows already how large pictures like this one get.
     fn prepare(&mut self, model: Option<&Texture>, time: u64) -> Result<Machine, VideoError> {
         let mut inner = self.start(time)?;
-        if let Some(model) = model.filter(|model| Arc::ptr_eq(&model.gpu, inner.gpu()))
-            && let Machine::Usual(usual) = &mut inner
-            && !usual.prepare(model)?
-        {
+        let Some(model) = model.filter(|model| inner.reaches(model)) else {
+            return Ok(inner);
+        };
+        let is_fine = match &mut inner {
+            Machine::Usual(usual) => usual.prepare(model)?,
+            // It would not be there if it had not shown already that it does what it is told.
+            Machine::Direct(own) => own.prepare(model).map(|_| true)?,
+        };
+        if !is_fine {
             drop(inner);
             inner = self.give_up(time)?;
         }
@@ -404,10 +402,7 @@ impl Encoder {
 
     /// With this, LANlah decides itself how large every picture is, if the encoder allows that.
     fn ration(&self) -> Option<MutexGuard<'_, Ration>> {
-        match self.inner.as_ref()? {
-            Machine::Usual(inner) => inner.ration(),
-            Machine::Direct(_) => None,
-        }
+        self.inner.as_ref()?.ration()
     }
 
     /// The encoder that shares the bits itself among all pictures there could be, with as many as
@@ -440,8 +435,10 @@ impl Encode for Encoder {
             if plan.is_for(home) {
                 self.plan.is_deaf = plan.is_deaf;
                 self.plan.home = plan.home;
-                let mut inner = inner?;
-                inner.set_patience(self.plan.recipe)?;
+                let inner = inner?;
+                if let Some(mut ration) = inner.ration() {
+                    ration.suit(self.plan.recipe);
+                }
                 self.inner = Some(inner);
                 return Ok(true);
             }
@@ -490,14 +487,23 @@ impl Encode for Encoder {
         // With fewer pictures, every single one gets more bits, see below.
         let known = self.plan.recipe;
         let mut is_possible = recipe.size == known.size && recipe.rate <= known.rate;
-        if is_possible && let Some(Machine::Direct(own)) = &mut self.inner {
-            // The others make spare pictures all the time.
-            is_possible = own.set_spares(recipe.has_spares);
+        if is_possible {
+            is_possible = match &mut self.inner {
+                Some(Machine::Direct(own)) => own.set_spares(recipe.has_spares) && !own.is_slow(),
+                // Whoever has not made spare pictures so far cannot begin with that.
+                Some(Machine::Usual(inner)) => inner.recipe.has_spares || !recipe.has_spares,
+                None => true,
+            };
         }
-        if is_possible && recipe.patience != known.patience {
-            self.plan.recipe.patience = recipe.patience;
-            if let Some(inner) = &mut self.inner {
-                inner.set_patience(self.plan.recipe)?;
+        if is_possible {
+            self.plan.recipe = Recipe {
+                content: recipe.content,
+                has_spares: recipe.has_spares,
+                patience: recipe.patience,
+                ..known
+            };
+            if let Some(mut ration) = self.ration() {
+                ration.suit(recipe);
             }
         }
         Ok(is_possible)
@@ -516,32 +522,27 @@ impl Encode for Encoder {
         // cannot be changed any more.
         let bits = self.share(bits, rate);
         self.plan.recipe.bits = bits;
-        match &mut self.inner {
-            Some(Machine::Usual(inner)) => tuning::budget(&inner.api, bits)?,
-            Some(Machine::Direct(own)) => own.adapt(bits, self.plan.recipe.patience)?,
-            None => {}
+        if let Some(Machine::Usual(inner)) = &self.inner {
+            tuning::budget(&inner.api, bits)?;
         }
         Ok(())
     }
 
     fn demand(&self) -> Option<f64> {
-        let bits = match self.inner.as_ref()? {
-            Machine::Usual(inner) => inner.ration()?.demand()?,
-            Machine::Direct(own) => own.demand()?,
-        };
+        let bits = self.ration()?.demand()?;
         Some(f64::from(bits) / self.plan.recipe.size.pixels() as f64)
     }
 
     fn is_owing(&self) -> bool {
         match &self.inner {
             Some(Machine::Usual(inner)) => inner.must_start || inner.shared.news().is_owing,
-            Some(Machine::Direct(_)) | None => false,
+            Some(Machine::Direct(own)) => own.is_owing(),
+            None => false,
         }
     }
 
     fn settles(&self) -> Duration {
-        let is_quick = matches!(self.inner, Some(Machine::Direct(_)));
-        if is_quick || self.ration().is_some() {
+        if self.ration().is_some() {
             Duration::ZERO
         } else {
             SETTLES
@@ -723,16 +724,11 @@ impl Machine {
         }
     }
 
-    /// Everything may be as late as this recipe says.
-    fn set_patience(&mut self, recipe: Recipe) -> Result<(), VideoError> {
+    /// Decides how coarse every picture has to be, if the encoder can be told.
+    fn ration(&self) -> Option<MutexGuard<'_, Ration>> {
         match self {
-            Self::Usual(inner) => {
-                if let Some(mut ration) = inner.ration() {
-                    ration.set_patience(recipe.patience);
-                }
-                Ok(())
-            }
-            Self::Direct(own) => own.adapt(recipe.bits, recipe.patience),
+            Self::Usual(inner) => inner.ration(),
+            Self::Direct(own) => Some(own.ration()),
         }
     }
 }
@@ -752,7 +748,7 @@ struct Inner {
     gpu: Arc<Gpu>,
     recipe: Recipe,
     scaler: Option<Scaler>,
-    pictures: Vec<(ID3D11Texture2D, Option<ID3D11VideoProcessorOutputView>)>,
+    pictures: Vec<(ID3D11Texture2D, Option<Target>)>,
     /// Which of them is next.
     next: usize,
     /// Whether nothing was encoded yet, and whether the next picture that it takes has to build
@@ -830,7 +826,7 @@ impl Inner {
         };
         let ration = is_told.then(|| Arc::new(Mutex::new(Ration::of(recipe))));
         let has_layers = if is_told {
-            tuning::take_over(&api)?
+            tuning::take_over(&api, recipe.has_spares)?
         } else {
             tuning::tune(&api, first)
         };
@@ -938,32 +934,26 @@ impl Inner {
     /// Finds out how large a picture gets that builds on nothing, if the encoder has to be told
     /// how coarse it should be. Nobody sees these tries. Returns whether it does what it is told.
     fn weigh(&mut self, texture: &ID3D11Texture2D) -> Result<bool, VideoError> {
-        if self.ration.is_none() {
-            return Ok(true);
-        }
-        let mut tries = Vec::with_capacity(TRIES.len());
-        for step in TRIES {
+        let mut is_fine = true;
+        for number in 0..TRIES {
+            let step = self.ration().and_then(|ration| ration.plan_try(number));
+            let Some(step) = step else {
+                break;
+            };
             let time = self.last + 2 * self.length();
             if self.begin_anew(time)? {
                 tuning::set_step(&self.api, self.has_layers, Kind::Start, step)?;
                 let size = self.try_out(texture, time)?;
-                tries.extend(size.map(|size| (step, size)));
+                if let (Some(size), Some(mut ration)) = (size, self.ration()) {
+                    is_fine &= ration.learn_try(step, size);
+                }
             }
             // The next one can only be given if this one was.
             if !self.is_wanted(WARM_UP)? {
                 return Err(VideoError::Broken("an encoder does not go on".to_owned()));
             }
         }
-        if let [(_, coarse), (_, fine)] = tries[..]
-            && fine > NOTHING
-            && fine < coarse + coarse / LARGER
-        {
-            return Ok(false);
-        }
-        if let Some(mut ration) = self.ration() {
-            ration.know(tries);
-        }
-        Ok(true)
+        Ok(is_fine)
     }
 
     /// Encodes something that nobody sees, and waits for it. Returns how large it is.
@@ -1089,7 +1079,6 @@ impl Inner {
         };
         scaler.run(source, view)?;
         self.scaler = Some(scaler);
-        self.gpu.frame(texture, size, room);
         Ok(texture.clone())
     }
 

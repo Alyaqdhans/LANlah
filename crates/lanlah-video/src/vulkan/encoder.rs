@@ -13,11 +13,8 @@ use crate::convert::{Converter, Tables};
 use crate::format::Formats;
 use crate::making::Maker;
 use crate::picture::Colours;
-use crate::ration::{Kind, Ration};
+use crate::ration::{Kind, Ration, TRIES};
 
-/// How coarse the first picture is in two tries that nobody sees. They say how large pictures
-/// like that are.
-const TRIES: [u32; 2] = [42, 35];
 /// If there are so many microseconds between two pictures, nobody has to do without any.
 const SLOW: u64 = 50_000;
 
@@ -96,16 +93,23 @@ impl Inner {
     /// Finds out how large a picture like this one gets that builds on nothing.
     fn weigh(&mut self) -> Result<(), VideoError> {
         let secret = Plan::secret();
-        let mut tries = Vec::with_capacity(TRIES.len());
-        for step in TRIES {
-            tries.push((step, self.session.encode(&secret, step)?.len()));
+        for number in 0..TRIES {
+            if let Some(step) = self.ration.plan_try(number) {
+                let data = self.session.encode(&secret, step)?;
+                self.ration.learn_try(step, data.len());
+            }
         }
-        self.ration.know(tries);
         Ok(())
     }
 
-    /// Encodes the picture on the desk.
-    fn encode(&mut self, time: u64, wish: Base) -> Result<(Plan, Vec<u8>), VideoError> {
+    /// Encodes the picture on the desk. Nothing builds on every second one if there should be spare
+    /// ones.
+    fn encode(
+        &mut self,
+        time: u64,
+        wish: Base,
+        has_spares: bool,
+    ) -> Result<(Plan, Vec<u8>), VideoError> {
         let Some(last) = self.last.replace(time) else {
             self.weigh()?;
             return self
@@ -113,7 +117,7 @@ impl Inner {
                 .map(|(plan, data, _)| (plan, data));
         };
         // While hardly anything happens, every picture should make the next one better.
-        let has_spares = time.saturating_sub(last) <= SLOW;
+        let has_spares = has_spares && time.saturating_sub(last) <= SLOW;
         let (plan, data, is_too_large) = self.make(time, wish, has_spares)?;
         if !is_too_large {
             return Ok((plan, data));
@@ -182,7 +186,7 @@ impl Encode for Encoder {
         };
         inner.converter.take(image, &mut inner.tables)?;
         inner.session.load(&inner.tables)?;
-        let (plan, data) = inner.encode(time, wish)?;
+        let (plan, data) = inner.encode(time, wish, self.recipe.has_spares)?;
         (self.outlet)(Encoded {
             format: inner.session.format,
             data: data.into(),
@@ -199,10 +203,15 @@ impl Encode for Encoder {
     fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
         let known = self.recipe;
         let is_possible = recipe.size == known.size && recipe.rate <= known.rate;
-        if is_possible && recipe.patience != known.patience {
-            self.recipe.patience = recipe.patience;
+        if is_possible {
+            self.recipe = Recipe {
+                content: recipe.content,
+                has_spares: recipe.has_spares,
+                patience: recipe.patience,
+                ..known
+            };
             if let Some(inner) = &mut self.inner {
-                inner.ration.set_patience(recipe.patience);
+                inner.ration.suit(recipe);
             }
         }
         Ok(is_possible)
@@ -246,7 +255,7 @@ mod tests {
             most: 8_000_000,
             content: Content::Lively,
             by: EncodedBy::default(),
-            has_spares: false,
+            has_spares: true,
             patience: Duration::ZERO,
         }
     }

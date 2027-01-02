@@ -11,6 +11,8 @@
 
 /* So many pictures can be inside at the same time. */
 #define CHIP_PLACES 4
+/* The step to begin with, before anybody has said another one. */
+#define CHIP_BEGIN 34
 
 /* How an encoder should work. */
 struct chip_wish {
@@ -23,10 +25,6 @@ struct chip_wish {
     uint32_t room_width, room_height;
     /* Pictures per second. */
     uint32_t rate;
-    /* Bits per second, and how many of them may be late. */
-    uint32_t bits, buffer;
-    /* The finest step that is worth anything. */
-    uint32_t finest;
     /* How many pictures are kept at most for those who have missed something. */
     uint32_t kept;
     /* Whether nothing should build on every second picture, unless the chip can be told for every
@@ -47,6 +45,9 @@ struct chip_order {
     int32_t from;
     /* It is kept at this place, unless that is below 0. */
     int32_t to;
+    /* How coarse it has to be: a step of H.264 or HEVC, from 0 to 51. The chip itself never decides
+     * about that. */
+    uint32_t step;
 };
 
 /* What has come out. */
@@ -55,8 +56,6 @@ struct chip_picture {
     size_t size;
     uint64_t time;
     int32_t is_start;
-    /* How coarse it is on average, or 0 if nobody knows. */
-    uint32_t step;
     /* Where it is really kept from now on, or below 0. */
     int32_t kept;
 };
@@ -66,6 +65,9 @@ struct chip;
 
 /* What every maker has to offer. */
 struct chip_maker {
+    /* The formats, one bit for each, whose pictures have to be made of whole blocks. For all others,
+     * the chip fills up what is missing at the edges itself. */
+    int32_t whole;
     /* Whether it hears for every single picture that nothing builds on it. */
     int32_t picks_spares;
     /* Opens an encoder. Writes down how many pictures it keeps at most. What went wrong is written
@@ -75,7 +77,12 @@ struct chip_maker {
     /* Lets a texture (an ID3D11Texture2D in NV12) be the one of a place. It has to outlive the
      * encoder. */
     int (*furnish)(struct chip *chip, uint32_t place, void *texture);
-    /* Encodes the texture of a place. That must have been given back. */
+    /* Lends memory for the next picture of a place, which is encoded instead of its texture: rows of
+     * the brightness, and then those of the colours, all of them `stride` bytes long. The card
+     * fetches it without having to draw anything, so it does not wait for a game that does. Not
+     * everybody has that, then this is NULL. */
+    int (*lend)(struct chip *chip, uint32_t place, uint8_t **data, uint32_t *stride);
+    /* Encodes what is at a place. That must have been given back. */
     int (*encode)(struct chip *chip, uint32_t place, const struct chip_order *order);
     /* Waits for what was given at a place. It is there until it is given back. */
     int (*take)(struct chip *chip, uint32_t place, struct chip_picture *picture);
@@ -83,8 +90,6 @@ struct chip_maker {
     /* Nothing may build on the picture any more that was taken at this time, unless the chip only
      * looks at the last one anyway. */
     int (*forget)(struct chip *chip, uint64_t time);
-    /* Goes on with another number of bits. */
-    int (*adapt)(struct chip *chip, uint32_t bits, uint32_t buffer);
     const char *(*trouble)(struct chip *chip);
     /* Nobody may be waiting for anything any more. */
     void (*close)(struct chip *chip);
@@ -95,5 +100,8 @@ extern const struct chip_maker chip_amd;
 
 /* Writes down what did not work, and returns the number of it. */
 int chip_fail(char *why, size_t room, const char *what, int status);
+
+/* The number that a step has in a format. */
+uint32_t chip_step(int32_t format, uint32_t step);
 
 #endif

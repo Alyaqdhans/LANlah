@@ -111,8 +111,10 @@ impl Encode for Encoder {
     }
 
     fn adapt(&mut self, recipe: Recipe) -> Result<bool, VideoError> {
-        // The number of pictures is only what it expects.
-        Ok(recipe.size == self.recipe.size)
+        // The number of pictures is only what it expects. If it has not made spare ones so far, it
+        // cannot begin with that.
+        let has_spares = self.recipe.has_spares || !recipe.has_spares;
+        Ok(recipe.size == self.recipe.size && has_spares)
     }
 
     fn set_budget(&mut self, bits: u32, _rate: f32) -> Result<(), VideoError> {
@@ -202,15 +204,18 @@ impl Inner {
                     kVTCompressionPropertyKey_YCbCrMatrix,
                     kCVImageBufferYCbCrMatrix_ITU_R_709_2.as_ref(),
                 ),
-                // Then nothing builds on every second picture, and whoever has less room than
-                // others can do without those.
-                (
-                    kVTCompressionPropertyKey_BaseLayerFrameRate,
-                    CFNumber::new_f64(f64::from(recipe.rate.max(2)) / 2.0).as_ref(),
-                ),
             ] {
                 if let Err(error) = inner.set(name, value) {
                     tracing::debug!(%error, "an encoder does not know this");
+                }
+            }
+            if recipe.has_spares {
+                // Then nothing builds on every second picture, and whoever has less room than
+                // others can do without those.
+                let name = kVTCompressionPropertyKey_BaseLayerFrameRate;
+                let half = CFNumber::new_f64(f64::from(recipe.rate.max(2)) / 2.0);
+                if let Err(error) = inner.set(name, half.as_ref()) {
+                    tracing::debug!(%error, "an encoder makes no spare pictures");
                 }
             }
             // Older systems do not know this name, not even as a symbol.

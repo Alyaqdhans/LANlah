@@ -14,13 +14,17 @@ mod far;
 mod ferry;
 mod foundation;
 mod gpu;
+mod haste;
 mod header;
 mod judge;
 mod listing;
 mod pointer;
 mod press;
+mod processor;
+mod quay;
 mod scaler;
 mod screen;
+mod shader;
 #[cfg(test)]
 mod stage;
 mod tuning;

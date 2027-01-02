@@ -10,8 +10,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0, D3D11_DECODER_PROFILE_H264_VLD_NOFGT,
     D3D11_DECODER_PROFILE_HEVC_VLD_MAIN, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
     D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Texture2D,
-    ID3D11VideoDevice,
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread,
+    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VideoDevice,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_NV12, DXGI_SAMPLE_DESC,
@@ -21,6 +21,8 @@ use windows::Win32::Media::MediaFoundation::IMFDXGIDeviceManager;
 use windows::core::Interface;
 
 use super::foundation;
+use super::scaler::Tools;
+use super::shader::missing;
 use crate::codec::VideoError;
 use crate::format::Format;
 use crate::picture::{Pixels, Size};
@@ -31,6 +33,10 @@ pub(crate) struct Gpu {
     pub(super) context: ID3D11DeviceContext,
     /// Lets codecs use the adapter, once they have asked for it.
     manager: OnceLock<IMFDXGIDeviceManager>,
+    /// Lets one thread at a time tell it something.
+    lock: ID3D11Multithread,
+    /// For its shaders, if they can make pictures smaller. That is found out once.
+    pub(super) tools: OnceLock<Option<Tools>>,
     /// Which adapter it is, and who has made it.
     pub(super) luid: LUID,
     pub(super) vendor: u32,
@@ -48,7 +54,19 @@ unsafe impl Sync for Gpu {}
 pub(crate) struct Texture {
     pub(crate) gpu: Arc<Gpu>,
     pub(super) inner: ID3D11Texture2D,
+    /// Lets shaders look at it.
+    pub(super) view: ID3D11ShaderResourceView,
     pub(crate) size: Size,
+}
+
+/// As long as somebody has this, no other thread tells the adapter anything.
+pub(super) struct Alone<'a>(&'a ID3D11Multithread);
+
+impl Drop for Alone<'_> {
+    fn drop(&mut self) {
+        // SAFETY: A plain call. This is the thread that has entered.
+        unsafe { self.0.Leave() }
+    }
 }
 
 impl std::fmt::Debug for Texture {
@@ -92,9 +110,8 @@ impl Gpu {
         // SAFETY: Plain calls.
         unsafe {
             // Codecs use the device from threads of their own.
-            let _ = context
-                .cast::<ID3D11Multithread>()?
-                .SetMultithreadProtected(true);
+            let lock: ID3D11Multithread = context.cast()?;
+            let _ = lock.SetMultithreadProtected(true);
             let description = adapter.GetDesc1()?;
             let name = description.Description.iter().copied();
             let name: Vec<u16> = name.take_while(|unit| *unit != 0).collect();
@@ -102,11 +119,21 @@ impl Gpu {
                 device,
                 context,
                 manager: OnceLock::new(),
+                lock,
+                tools: OnceLock::new(),
                 luid: description.AdapterLuid,
                 vendor: description.VendorId,
                 name: String::from_utf16_lossy(&name).trim().into(),
             }))
         }
+    }
+
+    /// Keeps other threads out. Every single command does that anyway, but most need others before
+    /// them that say where to draw, and with what.
+    pub(super) fn alone(&self) -> Alone<'_> {
+        // SAFETY: A plain call.
+        unsafe { self.lock.Enter() };
+        Alone(&self.lock)
     }
 
     /// Lends the adapter to codecs.
@@ -232,9 +259,16 @@ impl Texture {
     pub(crate) fn new(gpu: Arc<Gpu>, size: Size) -> Result<Self, VideoError> {
         let binding = D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0;
         let texture = gpu.texture(size, DXGI_FORMAT_B8G8R8A8_UNORM, binding)?;
+        let mut view = None;
+        // SAFETY: The pointer leads to a variable that outlives the call.
+        unsafe {
+            gpu.device
+                .CreateShaderResourceView(&texture, None, Some(&raw mut view))?;
+        }
         Ok(Self {
             gpu,
             inner: texture,
+            view: view.ok_or_else(missing)?,
             size,
         })
     }

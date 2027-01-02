@@ -1,15 +1,21 @@
 //! Encodes on graphics cards through the interface of whoever made them.
 //!
 //! The system knows these encoders as well, but only some of their settings. With the others, a
-//! game needs about a third fewer bits to look the same: the card looks at every picture twice, and
-//! at several earlier ones. It is also done in half the time, and it keeps some older pictures, so
-//! that whoever has missed something goes on from one of those, instead of from one that builds on
-//! nothing.
+//! game needs about a third fewer bits to look the same: the card takes its time for every picture,
+//! and looks at several earlier ones. It is still done in half the time, and it keeps some older
+//! pictures, so that whoever has missed something goes on from one of those, instead of from one
+//! that builds on nothing.
+//!
+//! How coarse every picture is gets decided in [`crate::ration`], as for all other cards. They could
+//! share out the bits themselves, and the pictures would look the same. But they always use
+//! everything there is, so whatever is late once stays late, by a tenth of a second in a game. And
+//! whenever there are far fewer bits all of a sudden, they send next to nothing for two seconds.
 //!
 //! One thread gives pictures, and another one waits for what comes out, so it leaves the moment it
 //! is done. `native/nvidia.c` and `native/amd.c` talk to the drivers.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
+use std::mem;
 use std::ptr::{self, NonNull};
 use std::slice;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -20,22 +26,21 @@ use std::time::Duration;
 use bytes::Bytes;
 use lanlah_punctual::Turn;
 use windows::Win32::Foundation::LUID;
-use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_RENDER_TARGET, ID3D11Texture2D, ID3D11VideoProcessorOutputView,
-};
+use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_RENDER_TARGET, ID3D11Texture2D};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::core::Interface;
 
 use super::encoder::Answer;
 use super::ferry::Ferry;
 use super::gpu::{Gpu, Texture};
-use super::scaler::Scaler;
-use crate::codec::{self, Base, Content, Encoded, FINEST, Image, KEPT, Outlet, Recipe, VideoError};
+use super::haste::Work;
+use super::scaler::{Scaler, Target};
+use crate::codec::{self, Base, Content, Decode, Encoded, Image, KEPT, Outlet, Recipe, VideoError};
 use crate::convert::{Converter, Tables};
 use crate::fidelity::EncodedBy;
 use crate::format::Format;
 use crate::picture::{Pixels, Size};
-use crate::ration::{Kind, Watcher};
+use crate::ration::{Kind, Ration, TRIES};
 use crate::scenery::Scenery;
 use crate::units;
 
@@ -43,22 +48,18 @@ use crate::units;
 const PLACES: usize = 4;
 /// How long a picture waits for a busy encoder before it is left out.
 const PATIENCE: Duration = Duration::from_millis(30);
-/// A picture that is larger than others borrows bits from those that come within so many seconds.
-/// Without that, everything would fall apart whenever something new appears.
-const BORROWED: f32 = 0.2;
+/// How long the card may take for a try that nobody sees.
+const WARM_UP: Duration = Duration::from_millis(500);
 /// Which of the kept pictures take turns, and which one stays longer, as on other adapters.
 const TURNS: [usize; 2] = [0, 1];
 const LONG: usize = 2;
 /// Microseconds after which they are renewed.
 const SOON: u64 = 400_000;
 const LATE: u64 = 3_000_000;
-/// How many pictures before the last one the card may still look at.
+/// How many of those pictures the card may still look at on which others can build.
 const NEAR: usize = 8;
-/// Up to so many pixels per second, there is time for everything that makes pictures look better,
-/// and for some of it. An RTX 2060 can do 430 million of them with everything, 760 million with
-/// some of it and 1170 million with next to nothing, and it also has to be quick.
-const CALM: u64 = 280_000_000;
-const BUSY: u64 = 520_000_000;
+/// If there are so many microseconds between two pictures, nobody has to do without any.
+const SLOW: u64 = 50_000;
 
 /// As in `chip.h`.
 #[repr(C)]
@@ -70,9 +71,6 @@ struct Wish {
     room_width: u32,
     room_height: u32,
     rate: u32,
-    bits: u32,
-    buffer: u32,
-    finest: u32,
     kept: u32,
     has_spares: i32,
     haste: i32,
@@ -86,6 +84,7 @@ struct Order {
     is_spare: i32,
     from: i32,
     to: i32,
+    step: u32,
 }
 
 /// As in `chip.h`.
@@ -95,7 +94,6 @@ struct Picture {
     size: usize,
     time: u64,
     is_start: i32,
-    step: u32,
     kept: i32,
 }
 
@@ -106,14 +104,15 @@ struct Raw([u8; 0]);
 /// What every maker has to offer, as in `chip.h`.
 #[repr(C)]
 struct Maker {
+    whole: i32,
     picks_spares: i32,
     open: unsafe extern "C" fn(*const Wish, *mut *mut Raw, *mut u32, *mut c_char, usize) -> c_int,
     furnish: unsafe extern "C" fn(*mut Raw, u32, *mut c_void) -> c_int,
+    lend: Option<unsafe extern "C" fn(*mut Raw, u32, *mut *mut u8, *mut u32) -> c_int>,
     encode: unsafe extern "C" fn(*mut Raw, u32, *const Order) -> c_int,
     take: unsafe extern "C" fn(*mut Raw, u32, *mut Picture) -> c_int,
     give_back: unsafe extern "C" fn(*mut Raw, u32) -> c_int,
     forget: unsafe extern "C" fn(*mut Raw, u64) -> c_int,
-    adapt: unsafe extern "C" fn(*mut Raw, u32, u32) -> c_int,
     trouble: unsafe extern "C" fn(*mut Raw) -> *const c_char,
     close: unsafe extern "C" fn(*mut Raw),
 }
@@ -211,23 +210,34 @@ struct Given {
     place: usize,
     plan: Plan,
     kept: Kept,
+    /// Whoever only wants to know how large it gets. Nobody sees it then.
+    curious: Option<Sender<usize>>,
 }
 
-/// What both threads know.
+/// What has come out.
 #[derive(Default)]
 struct News {
-    watcher: Watcher,
     /// What the card has kept, as it says itself.
     kept: Kept,
+    /// Whether nobody got the last picture, because it was far too large.
+    is_owing: bool,
     error: Option<VideoError>,
 }
 
-#[derive(Default)]
-struct Shared(Mutex<News>);
+/// What both threads know.
+struct Shared {
+    news: Mutex<News>,
+    /// Decides how coarse every picture has to be.
+    ration: Mutex<Ration>,
+}
 
 impl Shared {
     fn news(&self) -> MutexGuard<'_, News> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.news.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ration(&self) -> MutexGuard<'_, Ration> {
+        self.ration.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn error(&self) -> VideoError {
@@ -245,18 +255,22 @@ struct Shelf {
     /// Whether nothing builds on every second picture, and whether that was so for the last one.
     has_spares: bool,
     was_spare: bool,
+    /// Whether it is exactly every second one, because the card decides that itself.
+    is_strict: bool,
     /// What the last one was built on, if it is an older one and nothing builds on the last one.
     owed: Option<u64>,
-    /// When the last ones were taken, the newest one at the end.
+    /// When the last ones were taken on which others can build, the newest one at the end, and when
+    /// the last one of all was taken.
     near: Vec<u64>,
+    last: Option<u64>,
     /// When something was kept at last, and for a longer time, and whose turn it is next.
     soon: u64,
     long: u64,
     turn: usize,
 }
 
-/// How a picture has to be encoded.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// How a picture has to be encoded. Usually, it builds on nothing and is not kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Plan {
     base: Base,
     /// Whether nothing builds on it.
@@ -268,15 +282,28 @@ struct Plan {
     forgotten: Vec<u64>,
 }
 
+impl Plan {
+    /// What the picture is for.
+    fn kind(&self) -> Kind {
+        match self.base {
+            Base::Nothing => Kind::Start,
+            _ if self.is_spare => Kind::Spare,
+            _ => Kind::Usual,
+        }
+    }
+}
+
 impl Shelf {
-    fn new(room: usize, has_spares: bool) -> Self {
+    fn new(room: usize, has_spares: bool, is_strict: bool) -> Self {
         Self {
             kept: [None; KEPT],
             room: room.min(KEPT),
             has_spares,
             was_spare: false,
+            is_strict,
             owed: None,
             near: Vec::new(),
+            last: None,
             soon: 0,
             long: 0,
             turn: 0,
@@ -295,11 +322,15 @@ impl Shelf {
             Base::Nothing | Base::Last => None,
         };
         let base = match wish {
-            Base::Last if !self.near.is_empty() => Base::Last,
+            Base::Last if self.last.is_some() => Base::Last,
             Base::Kept(_) if from.is_some() => wish,
             _ => Base::Nothing,
         };
-        let is_spare = self.has_spares && base != Base::Nothing && !self.was_spare;
+        // While hardly anything happens, every picture should make the next one better.
+        let last = self.last.replace(time).unwrap_or(time);
+        let pause = time.saturating_sub(last);
+        let is_due = !self.was_spare && (self.is_strict || pause <= SLOW);
+        let is_spare = self.has_spares && is_due && base != Base::Nothing;
         self.was_spare = is_spare;
         let mut forgotten = Vec::new();
         match (base, from) {
@@ -327,12 +358,12 @@ impl Shelf {
         let to = if is_spare {
             None
         } else {
+            if self.near.len() == NEAR {
+                self.near.remove(0);
+            }
+            self.near.push(time);
             self.keep(base, time)
         };
-        if self.near.len() == NEAR {
-            self.near.remove(0);
-        }
-        self.near.push(time);
         Plan {
             base,
             is_spare,
@@ -362,27 +393,27 @@ impl Shelf {
     }
 }
 
-/// How much there is to do, as in `chip.h`.
-fn haste(size: Size, rate: u32) -> i32 {
-    let pixels = size.pixels() * u64::from(rate);
-    i32::from(pixels > CALM) + i32::from(pixels > BUSY)
-}
-
-/// Bits that a picture can borrow from later ones, if everything may be so much later.
-fn buffer(bits: u32, patience: Duration) -> u32 {
-    (bits as f32 * (BORROWED + patience.as_secs_f32() / 2.0)) as u32
-}
-
 /// An encoder for pictures of one card.
 pub(super) struct Direct {
     pub(super) gpu: Arc<Gpu>,
     format: Format,
     chip: Arc<Chip>,
     recipe: Recipe,
+    /// The size of all textures.
+    room: Size,
+    /// What it has to do, and how much haste it is in.
+    work: Work,
+    haste: i32,
+    /// How many of the last pictures in a row had to wait because it still had too many others, and
+    /// whether there were so many that another one should take over.
+    waited: u32,
+    is_slow: bool,
+    /// Whether nobody knows yet how large pictures get.
+    is_fresh: bool,
     scaler: Option<Scaler>,
     /// Brings pictures from another card.
     ferry: Option<Ferry>,
-    pictures: Vec<(ID3D11Texture2D, Option<ID3D11VideoProcessorOutputView>)>,
+    pictures: Vec<(ID3D11Texture2D, Option<Target>)>,
     shelf: Shelf,
     /// The places that can be used, and those on their way.
     free: Receiver<usize>,
@@ -398,25 +429,30 @@ impl Direct {
         format: Format,
         outlet: Outlet,
     ) -> Result<Self, VideoError> {
-        let room = recipe.size.in_blocks();
+        let number = match format {
+            Format::H264 => 0,
+            Format::Hevc => 1,
+            Format::Av1 => 2,
+        };
+        let is_whole = maker(gpu.vendor).is_some_and(|maker| maker.whole >> number & 1 != 0);
+        let room = if is_whole {
+            recipe.size.in_blocks()
+        } else {
+            recipe.size
+        };
+        let work = Work::new(gpu.luid, format, recipe.size, recipe.rate);
+        let haste = work.haste();
         let wish = Wish {
             device: gpu.device.as_raw(),
-            format: match format {
-                Format::H264 => 0,
-                Format::Hevc => 1,
-                Format::Av1 => 2,
-            },
+            format: number,
             width: recipe.size.width,
             height: recipe.size.height,
             room_width: room.width,
             room_height: room.height,
             rate: recipe.rate.max(1),
-            bits: recipe.bits,
-            buffer: buffer(recipe.bits, recipe.patience),
-            finest: FINEST,
             kept: KEPT as u32,
             has_spares: recipe.has_spares.into(),
-            haste: haste(recipe.size, recipe.rate),
+            haste,
         };
         let (chip, kept) = Chip::open(gpu, &wish)?;
         let chip = Arc::new(chip);
@@ -437,12 +473,16 @@ impl Direct {
             // The other end is still here.
             let _ = release.send(place);
         }
-        let shared = Arc::<Shared>::default();
-        let exit = Exit {
+        let shared = Arc::new(Shared {
+            news: Mutex::default(),
+            ration: Mutex::new(Ration::of(recipe)),
+        });
+        let mut exit = Exit {
             chip: Arc::clone(&chip),
             format,
             size: recipe.size,
             outlet,
+            has_begun: false,
             shared: Arc::clone(&shared),
         };
         let listener = thread::Builder::new()
@@ -454,15 +494,22 @@ impl Direct {
                 }
             })
             .map_err(|error| VideoError::Broken(error.to_string()))?;
+        let is_strict = chip.maker.picks_spares == 0;
         Ok(Self {
             gpu: Arc::clone(gpu),
             format,
             chip,
             recipe,
+            room,
+            work,
+            haste,
+            waited: 0,
+            is_slow: false,
+            is_fresh: true,
             scaler: None,
             ferry: None,
             pictures,
-            shelf: Shelf::new(kept, recipe.has_spares),
+            shelf: Shelf::new(kept, recipe.has_spares, is_strict),
             free,
             given: Some(give),
             shared,
@@ -476,7 +523,7 @@ impl Direct {
             return true;
         }
         if !self.ferry.as_ref().is_some_and(|ferry| ferry.fits(source)) {
-            let ferry = Ferry::new(source, self.recipe.size);
+            let ferry = Ferry::new(source, self.recipe.size, self.room);
             if let Err(error) = &ferry {
                 tracing::debug!(%error, "another card does not get its pictures ready");
             }
@@ -490,10 +537,9 @@ impl Direct {
         if !Arc::ptr_eq(&source.gpu, &self.gpu)
             && let Some(ferry) = &self.ferry
         {
-            return ferry.carry(source, &self.gpu, &self.pictures[place].0);
+            return ferry.carry(source, |data, stride| self.land(place, data, stride))?;
         }
-        let size = self.recipe.size;
-        let room = size.in_blocks();
+        let (size, room) = (self.recipe.size, self.room);
         let scaler = match self.scaler.take() {
             Some(scaler) if scaler.from == source.size => scaler,
             _ => {
@@ -508,8 +554,120 @@ impl Direct {
         };
         scaler.run(source, view)?;
         self.scaler = Some(scaler);
-        self.gpu.frame(texture, size, room);
         Ok(())
+    }
+
+    /// Takes a picture from memory that is ready to be encoded, with so many bytes from one row to
+    /// the next.
+    fn land(&self, place: usize, data: &[u8], stride: usize) -> Result<(), VideoError> {
+        let Some(lend) = self.chip.maker.lend else {
+            // SAFETY: The texture has the same size and format as the one that this comes from, and
+            // this is all of its memory. The colours follow the brightness in both.
+            unsafe {
+                self.gpu.context.UpdateSubresource(
+                    &self.pictures[place].0,
+                    0,
+                    None,
+                    data.as_ptr().cast(),
+                    stride as u32,
+                    0,
+                );
+            }
+            return Ok(());
+        };
+        let (mut memory, mut length) = (ptr::null_mut(), 0);
+        let raw = self.chip.raw.as_ptr();
+        // SAFETY: Both values outlive the call, and the place is free.
+        let result = unsafe { lend(raw, place as u32, &raw mut memory, &raw mut length) };
+        self.chip.check(result)?;
+        let (width, length) = (self.room.width as usize, length as usize);
+        let rows = self.room.height as usize / 2 * 3;
+        if memory.is_null() || length < width {
+            return Err(VideoError::Broken("there is no memory".to_owned()));
+        }
+        // SAFETY: There are so many rows, each of them as long as it says, and nobody else uses them
+        // until the picture is given.
+        let memory = unsafe { slice::from_raw_parts_mut(memory, length * rows) };
+        for (to, from) in memory
+            .chunks_exact_mut(length)
+            .zip(data.chunks_exact(stride))
+        {
+            to[..width].copy_from_slice(&from[..width]);
+        }
+        Ok(())
+    }
+
+    /// A place for the next picture, if there is one in time.
+    fn place(&mut self) -> Result<Option<usize>, VideoError> {
+        if let Ok(place) = self.free.try_recv() {
+            self.waited = 0;
+            return Ok(Some(place));
+        }
+        self.waited += 1;
+        // For a whole second, all of them had to wait.
+        if self.waited == self.recipe.rate {
+            self.is_slow |= self.work.is_too_much(self.haste);
+        }
+        match self.free.recv_timeout(PATIENCE) {
+            Ok(place) => Ok(Some(place)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(self.shared.error()),
+        }
+    }
+
+    /// Lets the card encode what is at a place, which was taken at this time.
+    fn give(&self, given: Given, time: u64, step: u32) -> Result<(), VideoError> {
+        let plan = &given.plan;
+        let number = |place: Option<usize>| place.map_or(-1, |place| place as i32);
+        let order = Order {
+            time,
+            is_start: (plan.base == Base::Nothing).into(),
+            is_spare: plan.is_spare.into(),
+            from: number(plan.from),
+            to: number(plan.to),
+            step,
+        };
+        let (maker, raw) = (self.chip.maker, self.chip.raw.as_ptr());
+        // SAFETY: The value outlives the call, and the place is free.
+        let result = unsafe { (maker.encode)(raw, given.place as u32, &raw const order) };
+        self.chip.check(result)?;
+        let give = self.given.as_ref();
+        if give.is_some_and(|give| give.send(given).is_ok()) {
+            Ok(())
+        } else {
+            Err(self.shared.error())
+        }
+    }
+
+    /// Finds out how large pictures like this one get that build on nothing, before anybody needs
+    /// one. Nobody sees these tries. Returns whether the card does what it is told.
+    pub(super) fn prepare(&mut self, model: &Texture) -> Result<bool, VideoError> {
+        self.is_fresh = false;
+        let mut is_fine = true;
+        for number in 0..TRIES {
+            let Some(step) = self.ration().plan_try(number) else {
+                break;
+            };
+            let Some(place) = self.place()? else {
+                break;
+            };
+            self.scale(model, place)?;
+            let (tell, size) = mpsc::channel();
+            let given = Given {
+                place,
+                plan: Plan::default(),
+                kept: [None; KEPT],
+                curious: Some(tell),
+            };
+            self.give(given, 0, step)?;
+            match size.recv_timeout(WARM_UP) {
+                Ok(size) => is_fine &= self.ration().learn_try(step, size),
+                // It is busy with something else. Then the first picture is a guess.
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return Err(self.shared.error()),
+            }
+        }
+        Ok(is_fine)
     }
 
     pub(super) fn encode(
@@ -518,16 +676,21 @@ impl Direct {
         time: u64,
         wish: Base,
     ) -> Result<Answer, VideoError> {
-        let place = match self.free.recv_timeout(PATIENCE) {
-            Ok(place) => place,
-            Err(RecvTimeoutError::Timeout) => return Ok(Answer::Busy),
-            Err(RecvTimeoutError::Disconnected) => return Err(self.shared.error()),
+        if self.is_fresh {
+            self.prepare(source)?;
+        }
+        let Some(place) = self.place()? else {
+            return Ok(Answer::Busy);
         };
         self.scale(source, place)?;
-        let wish = match wish {
-            // Nothing can build on what the card did not want to keep.
-            Base::Kept(since) if !self.shared.news().kept.contains(&Some(since)) => Base::Nothing,
-            wish => wish,
+        let wish = {
+            let mut news = self.shared.news();
+            match wish {
+                _ if mem::take(&mut news.is_owing) => Base::Nothing,
+                // Nothing can build on what the card did not want to keep.
+                Base::Kept(since) if !news.kept.contains(&Some(since)) => Base::Nothing,
+                wish => wish,
+            }
         };
         let plan = self.shelf.plan(time, wish);
         let (maker, raw) = (self.chip.maker, self.chip.raw.as_ptr());
@@ -536,40 +699,30 @@ impl Direct {
             // SAFETY: A plain call.
             unsafe { (maker.forget)(raw, *time) };
         }
-        let number = |place: Option<usize>| place.map_or(-1, |place| place as i32);
-        let order = Order {
-            time,
-            is_start: (plan.base == Base::Nothing).into(),
-            is_spare: plan.is_spare.into(),
-            from: number(plan.from),
-            to: number(plan.to),
-        };
-        // SAFETY: The value outlives the call, and the place is free.
-        let result = unsafe { (maker.encode)(raw, place as u32, &raw const order) };
-        self.chip.check(result)?;
+        let step = self.ration().next(time, plan.kind());
         let given = Given {
             place,
             plan,
             kept: self.shelf.kept,
+            curious: None,
         };
-        let give = self.given.as_ref();
-        if give.is_some_and(|give| give.send(given).is_ok()) {
-            Ok(Answer::Taken)
-        } else {
-            Err(self.shared.error())
-        }
+        self.give(given, time, step)?;
+        Ok(Answer::Taken)
     }
 
-    /// There are so many bits per second from now on, and everything may be so much later.
-    pub(super) fn adapt(&mut self, bits: u32, patience: Duration) -> Result<(), VideoError> {
-        if (bits, patience) == (self.recipe.bits, self.recipe.patience) {
-            return Ok(());
-        }
-        (self.recipe.bits, self.recipe.patience) = (bits, patience);
-        let chip = &self.chip;
-        // SAFETY: A plain call.
-        let result = unsafe { (chip.maker.adapt)(chip.raw.as_ptr(), bits, buffer(bits, patience)) };
-        chip.check(result)
+    /// Decides how coarse every picture has to be.
+    pub(super) fn ration(&self) -> MutexGuard<'_, Ration> {
+        self.shared.ration()
+    }
+
+    /// Whether it cannot keep up, although another one could that does less for every picture.
+    pub(super) const fn is_slow(&self) -> bool {
+        self.is_slow
+    }
+
+    /// Whether nobody got the last picture, because it was far too large.
+    pub(super) fn is_owing(&self) -> bool {
+        self.shared.news().is_owing
     }
 
     /// Nothing builds on every second picture from now on, or the other way round. Returns whether
@@ -585,11 +738,6 @@ impl Direct {
             self.shelf.has_spares = has_spares;
         }
         is_possible
-    }
-
-    /// The bits that a picture needs on average, or movement falls apart.
-    pub(super) fn demand(&self) -> Option<f32> {
-        self.shared.news().watcher.demand()
     }
 }
 
@@ -609,11 +757,13 @@ struct Exit {
     format: Format,
     size: Size,
     outlet: Outlet,
+    /// Whether there was a start already. Nobody can do anything with what comes before it.
+    has_begun: bool,
     shared: Arc<Shared>,
 }
 
 impl Exit {
-    fn listen(&self, given: &Receiver<Given>, free: &Sender<usize>) -> Result<(), VideoError> {
+    fn listen(&mut self, given: &Receiver<Given>, free: &Sender<usize>) -> Result<(), VideoError> {
         let (maker, raw) = (self.chip.maker, self.chip.raw.as_ptr());
         for given in given {
             let mut picture = Picture {
@@ -621,7 +771,6 @@ impl Exit {
                 size: 0,
                 time: 0,
                 is_start: 0,
-                step: 0,
                 kept: -1,
             };
             // SAFETY: The value outlives the call, and something was given at this place.
@@ -633,7 +782,14 @@ impl Exit {
                 // SAFETY: There are so many bytes until the place is given back, below.
                 unsafe { slice::from_raw_parts(picture.data, picture.size) }
             };
-            self.hand_over(data, &picture, &given);
+            match &given.curious {
+                // Whoever has asked may not wait any more.
+                Some(curious) => drop(curious.send(data.len())),
+                None if self.lets_out(&picture, data.len()) => {
+                    self.hand_over(data, &picture, &given);
+                }
+                None => {}
+            }
             // SAFETY: Nobody looks at the bytes any more.
             let result = unsafe { (maker.give_back)(raw, given.place as u32) };
             self.chip.check(result)?;
@@ -641,6 +797,20 @@ impl Exit {
             let _ = free.send(given.place);
         }
         Ok(())
+    }
+
+    /// Whether anybody gets a picture with so many bytes. If it is far too large, everybody sees
+    /// something sooner when another one is made instead.
+    fn lets_out(&mut self, picture: &Picture, bytes: usize) -> bool {
+        self.has_begun |= picture.is_start != 0;
+        if !self.has_begun {
+            self.shared.ration().lose(picture.time);
+        } else if self.shared.ration().learn(picture.time, bytes) {
+            tracing::debug!(bytes, "a picture is far too large");
+            self.has_begun = false;
+            self.shared.news().is_owing = true;
+        }
+        self.has_begun
     }
 
     fn hand_over(&self, data: &[u8], picture: &Picture, given: &Given) {
@@ -656,14 +826,8 @@ impl Exit {
         let mut kept = given.kept;
         {
             let mut news = self.shared.news();
-            if picture.step > 0 {
-                let kind = match (is_start, is_spare) {
-                    (true, _) => Kind::Start,
-                    (false, true) => Kind::Spare,
-                    (false, false) => Kind::Usual,
-                };
-                news.watcher.learn(kind, picture.step, data.len());
-            }
+            // Everybody can go on from a start.
+            news.is_owing &= !is_start;
             follow(&mut news.kept, base, given.plan.from, picture);
             for (kept, real) in kept.iter_mut().zip(&news.kept) {
                 *kept = kept.filter(|time| *real == Some(*time));
@@ -709,7 +873,7 @@ static KNOWN: Mutex<Vec<(LUID, Format, Skill)>> = Mutex::new(Vec::new());
 
 /// How large the pictures of a try are, and how many there are of them.
 const SMALL: Size = Size::new(640, 360);
-const TRIES: u32 = 14;
+const ROUND: u32 = 14;
 /// How far values may be from what they should be, on average.
 const LIMIT: f64 = 6.0;
 
@@ -731,7 +895,7 @@ pub(super) fn skill(gpu: &Arc<Gpu>, format: Format) -> Skill {
     for (has_spares, otherwise) in [(false, Skill::Nothing), (true, Skill::Plain)] {
         let missed = missed[usize::from(has_spares)];
         let misses = |number| missed.contains(&number);
-        if let Err(error) = watch([gpu, gpu], format, has_spares, TRIES, misses) {
+        if let Err(error) = watch([gpu, gpu], format, has_spares, (ROUND, 0), misses) {
             let (adapter, name) = (&gpu.name, format.name());
             tracing::info!(%adapter, name, has_spares, %error, "its own way does not work");
             skill = otherwise;
@@ -742,10 +906,10 @@ pub(super) fn skill(gpu: &Arc<Gpu>, format: Format) -> Skill {
     skill
 }
 
-/// What somebody has seen who has missed something.
+/// What those have seen who have missed something.
 #[derive(Debug, Default)]
 struct Seen {
-    /// How many pictures they got on which nothing builds, and how many of those they left out.
+    /// How many pictures there were on which nothing builds.
     spares: u32,
     /// How often they went on from an older picture, and how often from one that builds on nothing.
     repairs: u32,
@@ -754,14 +918,38 @@ struct Seen {
     distance: f64,
 }
 
-/// Watches `count` pictures like somebody who misses some of them, and leaves out all on which
-/// nothing builds if there are any. Whenever something is missing, the next one builds on the newest
-/// one of those that they have. The pictures are on the first card, and encoded on the second one.
+/// What is shown in a picture of a try.
+fn paint(scenery: &mut Scenery, number: u32) -> Pixels<'_> {
+    Pixels {
+        size: Scenery::size(),
+        stride: Scenery::size().width as usize * 4,
+        data: scenery.paint(number, number as f32 / 30.0),
+    }
+}
+
+/// Shows a picture to somebody. Returns how far it is from what it should be, on average.
+fn show(decoder: &mut dyn Decode, shot: &Encoded, wanted: Pixels<'_>) -> Result<f64, VideoError> {
+    let missing = || VideoError::Broken("there is no picture".to_owned());
+    let shown = decoder.decode(&shot.data, Some(SMALL))?;
+    let shown = shown.ok_or_else(missing)?;
+    let mut tables = Tables::new(SMALL, shown.colours());
+    Converter::default().take(Image::Memory(wanted), &mut tables)?;
+    let pairs = shown.brightness().iter().zip(&tables.brightness);
+    let wrong: u64 = pairs
+        .map(|(is, should)| u64::from(is.abs_diff(*should)))
+        .sum();
+    Ok(wrong as f64 / SMALL.pixels() as f64)
+}
+
+/// Watches `count` pictures like two people who miss the same ones of them. One of both leaves out
+/// all on which nothing builds as well. Whenever something is missing, the encoder hears of that so
+/// many pictures later, and the next one builds on the newest one of those that they have. The
+/// pictures are on the first card, and encoded on the second one.
 fn watch(
     [home, gpu]: [&Arc<Gpu>; 2],
     format: Format,
     has_spares: bool,
-    count: u32,
+    (count, later): (u32, u32),
     misses: impl Fn(u32) -> bool,
 ) -> Result<Seen, VideoError> {
     let recipe = Recipe {
@@ -779,7 +967,7 @@ fn watch(
     // Nobody waits for it any more after something has gone wrong.
     let outlet: Outlet = Arc::new(move |shot| drop(give.send(shot)));
     let mut encoder = Direct::new(gpu, recipe, format, outlet)?;
-    let mut decoder = codec::decoder(format)?;
+    let (mut everybody, mut thrifty) = (codec::decoder(format)?, codec::decoder(format)?);
     let mut scenery = Scenery::new(0, false);
     let desk = Texture::new(Arc::clone(home), Scenery::size())?;
     let broken = |what: &str| VideoError::Broken(what.to_owned());
@@ -788,18 +976,19 @@ fn watch(
             "nobody brings it pictures".to_owned(),
         ));
     }
+    desk.upload(&paint(&mut scenery, 0));
+    if !encoder.prepare(&desk)? {
+        return Err(broken("it does not do what it is told"));
+    }
     let mut seen = Seen::default();
-    // What they have and could go on from, and whether the next picture has to help them.
-    let (mut had, mut is_lost) = (None, false);
+    // What they have and could go on from, and since when something is missing.
+    let (mut had, mut lost) = (None, None);
     for number in 0..count {
-        let pixels = Pixels {
-            size: Scenery::size(),
-            stride: Scenery::size().width as usize * 4,
-            data: scenery.paint(number, number as f32 / 30.0),
-        };
+        let pixels = paint(&mut scenery, number);
         desk.upload(&pixels);
+        let is_known = lost.is_some_and(|since: u32| number >= since + later);
         let wish = match had {
-            _ if !is_lost => Base::Last,
+            _ if !is_known => Base::Last,
             Some(since) => Base::Kept(since),
             None => Base::Nothing,
         };
@@ -809,44 +998,41 @@ fn watch(
         let shot: Encoded = shots
             .recv_timeout(Duration::from_secs(1))
             .map_err(|_nothing| encoder.shared.error())?;
+        let builds_on_last = shot.base == Base::Last;
         if shot.is_spare {
+            seen.spares += 1;
             if shot.kept.contains(&Some(shot.time)) {
                 return Err(broken("it keeps something on which nothing builds"));
             }
-            // They still need help after that, or none at all.
-            seen.spares += 1;
+        } else if is_known && builds_on_last {
+            return Err(broken("it does not build on what it should"));
+        }
+        let is_missed = misses(number);
+        if is_missed && !shot.is_spare {
+            lost = lost.or(Some(number));
+        }
+        // Without the last one, nobody can do anything with the next one.
+        if is_missed || (lost.is_some() && builds_on_last) {
             continue;
         }
-        if misses(number) {
-            is_lost = true;
-            continue;
+        let mut distance = show(&mut *everybody, &shot, pixels)?;
+        // Whoever needs help still does after one on which nothing builds.
+        if !shot.is_spare {
+            distance = show(&mut *thrifty, &shot, pixels)?.max(distance);
+            seen.starts += u32::from(shot.base == Base::Nothing);
+            seen.repairs += u32::from(matches!(shot.base, Base::Kept(_)));
+            lost = None;
+            // Whatever is kept and was not seen does not help them.
+            let times = shot.kept.into_iter().flatten();
+            had = times
+                .filter(|time| Some(*time) == had || *time == shot.time)
+                .max();
         }
-        match shot.base {
-            Base::Nothing => seen.starts += 1,
-            Base::Kept(_) => seen.repairs += 1,
-            Base::Last if is_lost => return Err(broken("it does not build on what it should")),
-            Base::Last => {}
-        }
-        is_lost = false;
-        let shown = decoder.decode(&shot.data, Some(SMALL))?;
-        let shown = shown.ok_or_else(|| broken("there is no picture"))?;
-        let mut wanted = Tables::new(SMALL, shown.colours());
-        Converter::default().take(Image::Memory(pixels), &mut wanted)?;
-        let pairs = shown.brightness().iter().zip(&wanted.brightness);
-        let wrong: u64 = pairs
-            .map(|(is, should)| u64::from(is.abs_diff(*should)))
-            .sum();
-        let distance = wrong as f64 / SMALL.pixels() as f64;
         seen.distance = seen.distance.max(distance);
         if distance > LIMIT {
             let what = format!("picture {number} is {distance:.1} away from what it should be");
             return Err(VideoError::Broken(what));
         }
-        // Whatever is kept and was not seen does not help them.
-        let times = shot.kept.into_iter().flatten();
-        had = times
-            .filter(|time| Some(*time) == had || *time == shot.time)
-            .max();
     }
     Ok(seen)
 }
@@ -858,7 +1044,7 @@ mod tests {
     #[test]
     fn whoever_has_missed_something_finds_a_picture_to_go_on_from() {
         for has_spares in [false, true] {
-            let mut shelf = Shelf::new(3, has_spares);
+            let mut shelf = Shelf::new(3, has_spares, false);
             let first = shelf.plan(0, Base::Last);
             assert_eq!((first.base, first.to), (Base::Nothing, Some(LONG)));
             let mut time = 0;
@@ -877,6 +1063,10 @@ mod tests {
             let plan = shelf.plan(time + 16_667, Base::Kept(since));
             assert_eq!(plan.base, Base::Kept(since));
             assert_eq!(plan.forgotten.len(), NEAR);
+            // With spare ones in between, it has to forget twice as far back.
+            let first = plan.forgotten.iter().min().unwrap();
+            let pictures = (time - first) / 16_667;
+            assert!(pictures as usize >= (NEAR - 1) * (1 + usize::from(has_spares)));
             assert_eq!(shelf.kept.iter().flatten().count(), 1);
             // What is gone is gone.
             let plan = shelf.plan(time + 33_333, Base::Kept(1));
@@ -886,7 +1076,7 @@ mod tests {
 
     #[test]
     fn nobody_goes_on_from_a_picture_on_which_nothing_builds() {
-        let mut shelf = Shelf::new(3, true);
+        let mut shelf = Shelf::new(3, true, false);
         for number in 0..40 {
             shelf.plan(number * 33_333, Base::Last);
         }
@@ -905,7 +1095,7 @@ mod tests {
 
     #[test]
     fn a_card_that_keeps_nothing_begins_anew() {
-        let mut shelf = Shelf::new(0, false);
+        let mut shelf = Shelf::new(0, false, false);
         for time in 0..100 {
             let plan = shelf.plan(time * 100_000, Base::Last);
             assert_eq!((plan.from, plan.to), (None, None));
@@ -914,12 +1104,16 @@ mod tests {
     }
 
     #[test]
-    fn large_pictures_are_made_in_a_hurry() {
-        let size = |width, height| Size::new(width, height);
-        assert_eq!(haste(size(1920, 1080), 120), 0);
-        assert_eq!(haste(size(2560, 1440), 60), 0);
-        assert_eq!(haste(size(3840, 2160), 60), 1);
-        assert_eq!(haste(size(3840, 2160), 120), 2);
+    fn every_picture_counts_while_hardly_anything_happens() {
+        let spares = |pause, is_strict| {
+            let mut shelf = Shelf::new(3, true, is_strict);
+            let plans = (0..20_u64).map(|number| shelf.plan(number * pause, Base::Last));
+            plans.filter(|plan| plan.is_spare).count()
+        };
+        assert_eq!(spares(33_333, false), 10);
+        assert_eq!(spares(100_000, false), 0);
+        // Some cards cannot be told.
+        assert_eq!(spares(100_000, true), 10);
     }
 
     #[test]
@@ -929,7 +1123,6 @@ mod tests {
             size: 0,
             time,
             is_start: 0,
-            step: 0,
             kept,
         };
         let mut kept = [None; KEPT];
@@ -959,7 +1152,7 @@ mod tests {
                     number > 0 && (value.is_multiple_of(13) || number % 50 > 46)
                 };
                 for has_spares in [false, true] {
-                    let seen = watch([home, card], format, has_spares, 100, misses);
+                    let seen = watch([home, card], format, has_spares, (100, 10), misses);
                     let (from, name) = (&home.name, format.name());
                     println!("{from} to {}, {name}: {has_spares} {seen:?}", card.name);
                     match seen {

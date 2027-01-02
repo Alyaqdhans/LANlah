@@ -61,10 +61,11 @@ impl Default for Fidelity {
     }
 }
 
-/// More bits for every pixel can hardly be seen.
-const PLENTY: f64 = 0.16;
+/// More bits for every pixel can hardly be seen. Most scenes do not even need half of that, and then
+/// an encoder stops by itself. But a meadow in a game still looks better with so many.
+const PLENTY: f64 = 0.32;
 /// Bits per second that are never exceeded without a wish.
-const MOST: f64 = 60e6;
+const MOST: f64 = 100e6;
 /// Below this many bits for every pixel, movement falls apart, if nobody knows better. That is so
 /// in a wild scene, where a smaller size looks as good as the full one. In a film it takes half of
 /// that, and less in a calm scene, and then a smaller size only makes everything worse. Some
@@ -333,9 +334,9 @@ mod tests {
             };
             fidelity.most(SCREEN) / 1_000_000
         };
-        assert_eq!(most(Some(1080), 60), 19);
-        assert_eq!(most(Some(720), 30), 4);
-        assert_eq!(most(None, 144), 60);
+        assert_eq!(most(Some(1080), 60), 39);
+        assert_eq!(most(Some(720), 30), 8);
+        assert_eq!(most(None, 144), 100);
     }
 
     #[test]

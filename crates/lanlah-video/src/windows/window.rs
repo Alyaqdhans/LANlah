@@ -42,6 +42,10 @@ const LOOK: Duration = Duration::from_millis(8);
 const GLANCE: Duration = Duration::from_millis(30);
 /// How long nothing has to happen for that.
 const CALM: Duration = Duration::from_millis(1500);
+/// How long the graphics adapter may think about what is new. After that, something is.
+const THINKING: Duration = Duration::from_millis(20);
+/// After so many new pictures in a row, the next one will be new as well.
+const SURE: u32 = 5;
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
 /// What the system tells us from threads of its own.
@@ -78,6 +82,8 @@ pub(super) struct Feed {
     device: IDirect3DDevice,
     bell: Arc<Bell>,
     picture: Option<Picture>,
+    /// What the system gets back once the last picture was encoded.
+    held: Option<Direct3D11CaptureFrame>,
     /// When something has changed last.
     changed: Instant,
     gpu: Arc<Gpu>,
@@ -89,18 +95,62 @@ pub(super) struct Feed {
 struct Picture {
     texture: Texture,
     judge: Judge,
-    view: ID3D11ShaderResourceView,
+    /// Lets the judge look at the textures of the system. There are only a few.
+    views: Vec<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
+    /// How many pictures in a row were new, and whether the judge still has to say something about
+    /// one of them.
+    streak: u32,
+    is_asked: bool,
 }
 
 impl Picture {
     fn new(gpu: &Arc<Gpu>, size: Size) -> Result<Self, VideoError> {
-        let texture = Texture::new(Arc::clone(gpu), size)?;
-        let judge = Judge::new(gpu, size)?;
         Ok(Self {
-            view: judge.view(&texture.inner)?,
-            judge,
-            texture,
+            texture: Texture::new(Arc::clone(gpu), size)?,
+            judge: Judge::new(gpu, size)?,
+            views: Vec::new(),
+            streak: 0,
+            is_asked: false,
         })
+    }
+
+    fn view(&mut self, texture: &ID3D11Texture2D) -> Result<ID3D11ShaderResourceView, VideoError> {
+        let known = self.views.iter().find(|(known, _)| known == texture);
+        if let Some((_, view)) = known {
+            return Ok(view.clone());
+        }
+        let view = self.judge.view(texture)?;
+        if self.views.len() > BUFFERS as usize {
+            self.views.remove(0);
+        }
+        self.views.push((texture.clone(), view.clone()));
+        Ok(view)
+    }
+
+    /// Whether anything in a texture of the system is new.
+    fn differs(&mut self, texture: &ID3D11Texture2D) -> Result<bool, VideoError> {
+        let now = self.view(texture)?;
+        if self.streak < SURE {
+            self.judge.ask(&self.texture.view, &now);
+            let is_new = self.judge.answer(THINKING)? != Some(0);
+            self.streak = if is_new { self.streak + 1 } else { 0 };
+            return Ok(is_new);
+        }
+        // While everything moves, the answer may come later. Next to a game that needs the whole
+        // adapter, somebody who waits for it would only see every second picture.
+        if self.is_asked {
+            match self.judge.answer(Duration::ZERO)? {
+                None => return Ok(true),
+                Some(0) => {
+                    (self.streak, self.is_asked) = (0, false);
+                    return self.differs(texture);
+                }
+                Some(_) => {}
+            }
+        }
+        self.judge.ask(&self.texture.view, &now);
+        self.is_asked = true;
+        Ok(true)
     }
 }
 
@@ -187,6 +237,7 @@ impl Feed {
             device,
             bell,
             picture: None,
+            held: None,
             changed: Instant::now(),
             gpu,
             _item: item,
@@ -217,10 +268,9 @@ impl Feed {
         }
         let mut is_new = true;
         let picture = match self.picture.take() {
-            Some(picture) if picture.texture.size == size => {
+            Some(mut picture) if picture.texture.size == size => {
                 // The rest of the texture does not belong to the window.
-                let now = picture.judge.view(&texture)?;
-                is_new = picture.judge.count(&picture.view, &now)? > 0;
+                is_new = picture.differs(&texture)?;
                 picture
             }
             _ => Picture::new(&self.gpu, size)?,
@@ -260,6 +310,7 @@ impl Feed {
     /// Looks at the newest picture, if there is one within `patience`. Returns
     /// whether anything is new in it.
     fn look(&mut self, patience: Duration) -> Result<bool, VideoError> {
+        self.finish();
         {
             let is_waiting = |news: &mut News| !(news.has_picture || news.is_closed);
             let bell = &self.bell;
@@ -285,7 +336,11 @@ impl Feed {
             return Ok(false);
         };
         let result = self.take(&frame);
-        frame.Close()?;
+        if matches!(result, Ok(true)) {
+            self.held = Some(frame);
+        } else {
+            frame.Close()?;
+        }
         result
     }
 }
@@ -310,6 +365,13 @@ impl Capture for Feed {
             if left.is_zero() {
                 return Ok(false);
             }
+        }
+    }
+
+    fn finish(&mut self) {
+        if let Some(frame) = self.held.take() {
+            // Nothing can be done about it when that fails.
+            let _ = frame.Close();
         }
     }
 

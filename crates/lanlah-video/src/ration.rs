@@ -7,13 +7,28 @@
 //! be.
 
 use std::collections::VecDeque;
-use std::time::Duration;
 
-use crate::codec::{FINEST, Recipe};
+use crate::codec::{Content, FINEST, Recipe};
 
 /// The largest step that is taken, and the one to begin with when nothing is known.
 pub(crate) const COARSEST: u32 = 49;
 const USUAL: u32 = 34;
+/// Before the first picture, there are so many tries that nobody sees. They say how large pictures
+/// like that are. The first two are this coarse, and the last one is about as coarse as the first
+/// picture will be. How much larger that is than the others is different for letters, films and
+/// games.
+pub(crate) const TRIES: usize = 3;
+const ROUGH_TRIES: [u32; 2] = [42, 35];
+/// It is only worth it if it is so many steps away from the others.
+const WORTH_IT: f32 = 2.0;
+/// Whoever does what it is told makes something larger by at least this part with so many steps
+/// less, unless there is next to nothing in it.
+const PART: f32 = 0.2;
+const MANY: f32 = 7.0;
+const NOTHING: usize = 3000;
+/// Pictures in games have about a half to a quarter of the bits of one that builds on nothing. So as
+/// long as nobody knows, they have so much less, as a power of two.
+const LESS: f32 = 1.0;
 /// Nobody has to wait for a spare picture, and nothing builds on it. So its step is this much
 /// larger.
 const SPARE: u32 = 3;
@@ -31,8 +46,10 @@ const SAVED: f32 = 0.12;
 const LEAST: f32 = 0.12;
 const MOST: f32 = 3.0;
 /// A picture that builds on nothing may take the line for so many seconds, and it has at least so
-/// many times the bits of others.
+/// many times the bits of others. A page stays, so it is worth more. But if everything moves, it is
+/// gone in a moment, and until then, everything that comes after it has to do with less.
 const START: f32 = 0.2;
+const START_LIVELY: f32 = 0.08;
 const LARGER: f32 = 4.0;
 /// Pictures only become finer by so many steps at a time, and by a part of what seems to be
 /// possible.
@@ -134,44 +151,6 @@ fn size(bits: f32) -> f32 {
     bits.max(64.0).log2()
 }
 
-/// Finds out how many bits movement needs where an encoder decides itself how coarse pictures are.
-#[cfg(windows)]
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Watcher {
-    usual: Option<Curve>,
-    spare: Option<Curve>,
-}
-
-#[cfg(windows)]
-impl Watcher {
-    /// A picture of a kind was this coarse, and had so many bytes.
-    pub(crate) fn learn(&mut self, kind: Kind, step: u32, bytes: usize) {
-        let curve = match kind {
-            // It says nothing about movement.
-            Kind::Start => return,
-            Kind::Usual => &mut self.usual,
-            Kind::Spare => &mut self.spare,
-        };
-        let bits = bytes as f32 * 8.0;
-        match curve {
-            Some(curve) => curve.learn(step, bits),
-            none => *none = Some(Curve::new(step, bits)),
-        }
-    }
-
-    /// The bits that a picture needs on average, or movement falls apart.
-    pub(crate) fn demand(&self) -> Option<f32> {
-        Some(needed(self.usual?, self.spare))
-    }
-}
-
-/// The bits that pictures of both kinds need on average, or movement falls apart.
-fn needed(usual: Curve, spare: Option<Curve>) -> f32 {
-    let usual = usual.guess(ROUGH).exp2();
-    let spare = spare.map(|spare| spare.guess(ROUGH + SPARE as f32));
-    spare.map_or(usual, |spare| f32::midpoint(usual, spare.exp2()))
-}
-
 /// A picture that is still being encoded.
 #[derive(Clone, Copy, Debug)]
 struct Pending {
@@ -190,8 +169,10 @@ pub(crate) struct Ration {
     rate: f32,
     /// Bits that were used too much. If there are fewer than none, some were saved.
     debt: f32,
-    /// Seconds that something may be late without anybody noticing.
+    /// Seconds that something may be late without anybody noticing, and those for which a picture
+    /// that builds on nothing may take the line.
     patience: f32,
+    beginning: f32,
     /// When the last picture was taken, in microseconds.
     time: Option<u64>,
     /// Whatever does not move is as fine as with this step already.
@@ -206,7 +187,7 @@ pub(crate) struct Ration {
 impl Ration {
     pub(crate) const fn of(recipe: Recipe) -> Self {
         let mut ration = Self::new(recipe.bits, recipe.rate as f32);
-        ration.set_patience(recipe.patience);
+        ration.suit(recipe);
         ration
     }
 
@@ -216,6 +197,7 @@ impl Ration {
             rate,
             debt: 0.0,
             patience: 0.0,
+            beginning: START,
             time: None,
             fine: COARSEST as f32,
             start: None,
@@ -230,32 +212,50 @@ impl Ration {
         (self.bits, self.rate) = (bits as f32, rate.max(1.0));
     }
 
-    /// So much later may something arrive without anybody noticing. Then large pictures may take
-    /// their time.
-    pub(crate) const fn set_patience(&mut self, patience: Duration) {
-        self.patience = patience.as_secs_f32();
+    /// Goes on with another recipe, apart from the bits. If something may arrive later without
+    /// anybody noticing, large pictures may take their time.
+    pub(crate) const fn suit(&mut self, recipe: Recipe) {
+        self.patience = recipe.patience.as_secs_f32();
+        self.beginning = match recipe.content {
+            Content::Still => START,
+            Content::Lively => START_LIVELY,
+        };
     }
 
-    /// Tries that nobody sees had so many bytes with these steps. All of them showed what the next
-    /// picture shows, and built on nothing.
-    pub(crate) fn know(&mut self, tries: impl IntoIterator<Item = (u32, usize)>) {
-        for (step, bytes) in tries {
-            let bits = bytes as f32 * 8.0;
-            match &mut self.start {
-                Some(start) => {
-                    start.slope =
-                        (start.size - size(bits)) / (loss(step as f32) - loss(start.step));
-                    start.slope = start.slope.clamp(SLOPES.0, SLOPES.1);
-                }
-                none => *none = Some(Curve::new(step, bits)),
-            }
+    /// The step for the [try](TRIES) with this number, if it is worth it. All of them show what the
+    /// first picture is going to show, and build on nothing.
+    pub(crate) fn plan_try(&self, number: usize) -> Option<u32> {
+        if let Some(step) = ROUGH_TRIES.get(number) {
+            return Some(*step);
         }
+        let known = self.start?;
+        let step = known.solve(self.beginning());
+        let step = step.round().clamp(FINEST as f32, COARSEST as f32);
+        ((step - known.step).abs() > WORTH_IT).then_some(step as u32)
+    }
+
+    /// A try had so many bytes with this step. Returns whether the encoder seems to do what it is
+    /// told.
+    pub(crate) fn learn_try(&mut self, step: u32, bytes: usize) -> bool {
+        let next = Curve::new(step, bytes as f32 * 8.0);
+        let Some(last) = self.start.replace(next) else {
+            return true;
+        };
+        let larger = next.size - last.size;
+        let finer = last.step - next.step;
+        if let Some(start) = &mut self.start {
+            let slope = larger / (loss(last.step) - loss(next.step));
+            start.slope = slope.clamp(SLOPES.0, SLOPES.1);
+        }
+        finer < MANY || bytes <= NOTHING || larger >= (1.0 + PART).log2()
     }
 
     /// The bits that a picture of what is shown needs on average, or movement falls apart. That is
     /// known as soon as there were some that build on others.
     pub(crate) fn demand(&self) -> Option<f32> {
-        Some(needed(self.usual?, self.spare))
+        let usual = self.usual?.guess(ROUGH).exp2();
+        let spare = self.spare.map(|spare| spare.guess(ROUGH + SPARE as f32));
+        Some(spare.map_or(usual, |spare| f32::midpoint(usual, spare.exp2())))
     }
 
     fn curve(&mut self, kind: Kind) -> &mut Option<Curve> {
@@ -266,9 +266,18 @@ impl Ration {
         }
     }
 
+    /// How large pictures are that build on others, as far as that is known.
+    fn usual(&self) -> Option<Curve> {
+        let guess = |start: Curve| Curve {
+            size: start.size - LESS,
+            ..start
+        };
+        self.usual.or_else(|| self.start.map(guess))
+    }
+
     /// The bits that a picture may have that builds on nothing.
     fn beginning(&self) -> f32 {
-        let time = START + self.patience / 2.0;
+        let time = self.beginning + self.patience / 2.0;
         self.bits * time.max(LARGER / self.rate)
     }
 
@@ -294,8 +303,7 @@ impl Ration {
             Kind::Usual | Kind::Spare => {
                 // One of both and the next one of the other kind have twice as much together.
                 let shift = SPARE as f32;
-                let known = self.usual.or(self.start);
-                match (known, self.spare) {
+                match (self.usual(), self.spare) {
                     (None, _) => USUAL as f32,
                     (Some(usual), None) => usual.solve(bits),
                     (Some(usual), Some(spare)) => {
@@ -428,8 +436,9 @@ impl Ration {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
-    use crate::codec::Content;
     use crate::fidelity::EncodedBy;
     use crate::picture::Size;
 
@@ -490,21 +499,39 @@ mod tests {
         inside: VecDeque<(u64, f32)>,
     }
 
+    fn recipe(bits: u32, scene: Scene, patience: Duration) -> Recipe {
+        Recipe {
+            size: Size::new(1280, 720),
+            full: Size::new(1280, 720),
+            rate: 30,
+            bits,
+            most: bits,
+            content: if scene == STORM {
+                Content::Lively
+            } else {
+                Content::Still
+            },
+            by: EncodedBy::Adapter,
+            has_spares: true,
+            patience,
+        }
+    }
+
+    /// Lets an encoder do its tries with a scene.
+    fn look(ration: &mut Ration, scene: Scene) {
+        for number in 0..TRIES {
+            if let Some(step) = ration.plan_try(number) {
+                let bytes = 1000.0 * scene.size(step as f32);
+                assert!(ration.learn_try(step, bytes as usize), "{step}");
+            }
+        }
+    }
+
     impl Encoder {
         fn new(bits: u32, scene: Scene) -> Self {
-            let mut ration = Ration::of(Recipe {
-                size: Size::new(1280, 720),
-                full: Size::new(1280, 720),
-                rate: 30,
-                bits,
-                most: bits,
-                content: Content::Lively,
-                by: EncodedBy::Adapter,
-                has_spares: true,
-                patience: Duration::ZERO,
-            });
-            // Two tries that nobody sees say how large such a picture is.
-            ration.know([42, 35].map(|step| (step, 1000 * scene.size(step as f32) as usize)));
+            let mut ration = Ration::of(recipe(bits, scene, Duration::ZERO));
+            // Some tries that nobody sees say how large such a picture is.
+            look(&mut ration, scene);
             Self {
                 ration,
                 turn: 0,
@@ -583,7 +610,7 @@ mod tests {
     fn the_size_of_a_picture_can_be_guessed() {
         for scene in [STORM, PAGE, NEXT_PAGE] {
             let mut ration = Ration::new(1_000_000, 30.0);
-            ration.know([42, 35].map(|step| (step, 1000 * scene.size(step as f32) as usize)));
+            look(&mut ration, scene);
             let start = ration.start.unwrap();
             for step in [24.0, 28.0, 32.0, 38.0, 44.0] {
                 let error = start.guess(step) - size(8000.0 * scene.size(step));
@@ -675,15 +702,47 @@ mod tests {
     }
 
     #[test]
+    fn where_everything_moves_nothing_pays_for_the_first_picture() {
+        let first = |scene| Encoder::new(6_000_000, scene).run(scene, 1, 120)[0].0;
+        // A page may take the line for longer.
+        let (storm, page) = (first(STORM), first(PAGE));
+        assert!((80.0..120.0).contains(&storm), "{storm}");
+        assert!(page > 1.3 * storm, "{storm}, {page}");
+        // The next ones are not much coarser than all those later on.
+        let mut encoder = Encoder::new(6_000_000, STORM);
+        let steps = encoder.run(STORM, 40, 33).iter().skip(2).step_by(2);
+        let steps: Vec<_> = steps.map(|made| made.1).collect();
+        let last = *steps.last().unwrap();
+        assert!(steps.iter().all(|step| *step <= last + 4), "{steps:?}");
+    }
+
+    #[test]
     fn whoever_does_not_mind_gets_better_pictures() {
         let first = |patience| {
             let mut encoder = Encoder::new(1_000_000, PAGE);
-            encoder.ration.set_patience(Duration::from_millis(patience));
+            let patience = Duration::from_millis(patience);
+            encoder.ration.suit(recipe(1_000_000, PAGE, patience));
             encoder.run(PAGE, 1, 120)[0]
         };
         let (quick, patient) = (first(0), first(1000));
         assert!(patient.0 > 2.0 * quick.0, "{quick:?}, {patient:?}");
         assert!(patient.1 + COARSER < quick.1, "{quick:?}, {patient:?}");
+    }
+
+    #[test]
+    fn it_notices_who_does_not_listen() {
+        let listens = |coarse, fine| {
+            let mut ration = Ration::new(1_000_000, 30.0);
+            let [first, second] = ROUGH_TRIES;
+            // The first one alone says nothing about it.
+            assert!(ration.learn_try(first, coarse));
+            ration.learn_try(second, fine)
+        };
+        assert!(listens(20_000, 45_000));
+        assert!(!listens(20_000, 20_300));
+        assert!(!listens(45_000, 20_000));
+        // Neither do empty pictures.
+        assert!(listens(900, 950));
     }
 
     #[test]
