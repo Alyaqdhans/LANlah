@@ -409,6 +409,36 @@ fn removed_members_lose_their_voice() {
 }
 
 #[test]
+fn whoever_goes_keeps_their_place() {
+    let mut people: Vec<Person> = (0..4).map(|_| Person::new()).collect();
+    // Whoever comes at the same moment has no other order.
+    people[1..3].sort_by_key(Person::id);
+    let all: Vec<PeerId> = people.iter().map(Person::id).collect();
+    let (alice, others) = people.split_first_mut().unwrap();
+    let chat = group(alice, &[all[2], all[1]]);
+    let everybody = |person: &Person| {
+        let chat = person.store.conversation(chat).unwrap().unwrap();
+        (chat.everybody, chat.members.len())
+    };
+    assert_eq!(everybody(alice), (all[..3].to_vec(), 3));
+    alice.write(chat, Body::MemberRemoved { peer: all[2] });
+    let peers = vec![all[3]];
+    alice.write(chat, Body::MembersAdded { peers });
+    assert_eq!(everybody(alice), (all.clone(), 3));
+    // They come back, and stand where they have always stood. The others see the same.
+    let peers = vec![all[2]];
+    alice.write(chat, Body::MembersAdded { peers });
+    assert_eq!(everybody(alice), (all.clone(), 4));
+    for other in others {
+        other.pull(alice, chat);
+        assert_eq!(everybody(other), (all.clone(), 4));
+    }
+    let direct = alice.store.open_direct(all[1]).unwrap();
+    let direct = alice.store.conversation(direct).unwrap().unwrap();
+    assert!(direct.everybody.is_sorted() && direct.everybody.len() == 2);
+}
+
+#[test]
 fn access_ends_with_membership() {
     let (mut alice, bob, carol) = (Person::new(), Person::new(), Person::new());
     let direct = alice.store.open_direct(bob.id()).unwrap();

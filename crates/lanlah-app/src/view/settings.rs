@@ -620,6 +620,7 @@ fn wire_name(app: &App, wire: Wire) -> String {
         Wire::Sky => Phrase::WireSky,
         Wire::Olive => Phrase::WireOlive,
         Wire::Clay => Phrase::WireClay,
+        Wire::Purple => Phrase::WirePurple,
     };
     app.ui.say(phrase).to_owned()
 }

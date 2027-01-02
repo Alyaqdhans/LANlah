@@ -91,7 +91,7 @@ pub(super) fn view<'a>(
     let rest = people.split_off(people.len().min(LINES));
     // Nobody changes places with somebody else only because they are faster.
     people.sort_by_cached_key(|one| {
-        let name = app.name(one.peer).to_lowercase();
+        let name = app.name_at(of, one.peer).to_lowercase();
         (Some(one.peer) != author, name, one.peer)
     });
     let own = Parts::new(ui, &details.held, &coming(details), details.parts).own();
@@ -106,7 +106,7 @@ pub(super) fn view<'a>(
         let moving: Vec<_> = [&one.gives.rows[..], &one.takes.rows[..]].concat();
         let parts = Parts::new(ui, &one.held, &moving, details.parts);
         let has = share(&one.held, details.parts);
-        let name = i18n::embed(&app.name(one.peer));
+        let name = i18n::embed(&app.name_at(of, one.peer));
         content = content.push(person(ui, name, has, parts, traffic(ui, one)));
     }
     if !rest.is_empty() {

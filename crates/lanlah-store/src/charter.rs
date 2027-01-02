@@ -463,6 +463,17 @@ impl Charter {
         }
     }
 
+    /// What somebody may do for as long as people talk, and not any longer.
+    #[must_use]
+    pub fn lent(&self, peer: PeerId, moment: Moment) -> Rights {
+        let afterwards = Moment {
+            voice: None,
+            ..moment
+        };
+        let usual = self.rights_of(peer, afterwards);
+        self.rights_of(peer, moment).without(usual)
+    }
+
     /// What somebody could do if nothing needed a vote.
     fn mandate(&self, office: &Office, moment: Moment) -> Rights {
         office.rights(self.role(office.role), moment)

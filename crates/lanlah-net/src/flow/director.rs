@@ -9,6 +9,7 @@
 use std::time::{Duration, Instant};
 
 use super::crew::{Crew, Deal, Reach, Stuck, Watcher};
+use super::pilot::first;
 use super::place::{Fresh, Place, STAY};
 use super::{Pilot, View};
 
@@ -200,7 +201,10 @@ impl<K: Copy + Ord> Director<K> {
             let is_moving = |seat: &&Seat<'_, K>| !seat.view.is_late();
             let moves = views.clone().any(|seat| is_moving(&seat));
             let views = views.filter(|seat| !moves || is_moving(seat));
-            let is_far = views.clone().any(|seat| is_far(&seat));
+            let first = first(
+                views.clone().count(),
+                views.clone().any(|seat| is_far(&seat)),
+            );
             let share = portions[layer].unwrap_or(USUAL_SHARE);
             let views = views.map(|seat| (seat.view, if seat.is_modest { share } else { 1.0 }));
             let limit = match layer {
@@ -208,7 +212,7 @@ impl<K: Copy + Ord> Director<K> {
                 _ if is_sharing => lighter,
                 _ => f64::INFINITY,
             };
-            let bits = self.pilots[layer].steer(now, views.clone(), is_far, most.min(limit));
+            let bits = self.pilots[layer].steer(now, views.clone(), first, most.min(limit));
             let mut modest = views.filter(|(_, share)| *share < 1.0);
             if modest.any(|(view, _)| view.room() < NEARLY * bits) {
                 self.sparing[layer] = Some(now + SPARING);

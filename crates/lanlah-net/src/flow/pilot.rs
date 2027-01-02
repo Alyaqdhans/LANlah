@@ -25,6 +25,10 @@ const LEAST: f64 = 60_000.0;
 /// picture is a large one. If it is good as well, a slow line needs seconds for it. A coarse one
 /// is there at once, and good after half a second.
 const FIRST: f64 = 400_000.0;
+/// The same for everybody nearby together. Any wireless network can carry that, and a few people
+/// have good pictures at once. If a whole class watches, they get good within a second. With good
+/// ones for all of them from the beginning, hardly any would arrive in that time.
+const FIRST_NEARBY: f64 = 40e6;
 /// Nobody waits for somebody who is this far behind, and perhaps they have to skip something.
 const LATE: Duration = Duration::from_millis(500);
 
@@ -75,6 +79,16 @@ impl View {
     }
 }
 
+/// Bits per second with which a stream begins for so many viewers, if any of them `is_far` away or
+/// all of them are nearby.
+pub(super) fn first(count: usize, is_far: bool) -> f64 {
+    if is_far {
+        FIRST
+    } else {
+        FIRST_NEARBY / count.max(1) as f64
+    }
+}
+
 /// Decides how much a stream may send.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pilot {
@@ -90,13 +104,13 @@ impl Pilot {
 
     /// Looks at everybody who watches and returns how many bits per second the
     /// stream may have from now on, but not more than `most`. Everybody needs a certain share of
-    /// them. It begins with little if any of them `is_far` away, because only the first pictures
-    /// show what gets there.
+    /// them. It begins with no more than the [`first`] ones, because only pictures show what gets
+    /// there.
     pub(crate) fn steer(
         &mut self,
         now: Instant,
         views: impl IntoIterator<Item = (View, f64)>,
-        is_far: bool,
+        first: f64,
         most: f64,
     ) -> f64 {
         // Nobody can use more than the best one can take.
@@ -108,8 +122,8 @@ impl Pilot {
         if room.is_finite() {
             room = room.min(best);
         }
-        let most = if is_far && self.updated.is_none() {
-            most.min(FIRST)
+        let most = if self.updated.is_none() {
+            most.min(first)
         } else {
             most
         };
@@ -154,26 +168,37 @@ mod tests {
         let rate = pilot.steer(
             now,
             [(view(50.0, 0), 1.0), (view(10.0, 0), 1.0)],
-            false,
+            first(2, false),
             30e6,
         );
         assert!((rate - 8e6).abs() < 1.0, "{rate}");
         // Whoever needs less of it does not hold the others up.
         let views = [(view(20.0, 0), 1.0), (view(10.0, 0), 0.6)];
-        let rate = Pilot::default().steer(now, views, false, 30e6);
+        let rate = Pilot::default().steer(now, views, first(2, false), 30e6);
         assert!((rate - 8e6 / 0.6).abs() < 1.0, "{rate}");
         let views = [(view(11.0, 0), 1.0), (view(10.0, 0), 0.6)];
-        let rate = Pilot::default().steer(now, views, false, 30e6);
+        let rate = Pilot::default().steer(now, views, first(2, false), 30e6);
         assert!((rate - 8.8e6).abs() < 1.0, "{rate}");
         // Far away, nobody knows yet how much there is.
         let mut pilot = Pilot::default();
-        let rate = pilot.steer(now, [(view(50.0, 0), 1.0)], true, 30e6);
+        let rate = pilot.steer(now, [(view(50.0, 0), 1.0)], first(1, true), 30e6);
         assert!((rate - FIRST).abs() < 1.0, "{rate}");
         let later = (1..=15).map(|step| now + Duration::from_millis(100) * step);
-        let rates = later.map(|now| pilot.steer(now, [(view(50.0, 0), 1.0)], true, 30e6));
+        let rates = later.map(|now| pilot.steer(now, [(view(50.0, 0), 1.0)], first(1, true), 30e6));
         assert!(rates.last().unwrap() > 10e6);
+        // Nearby, it is good at once for a few. A whole class begins with less, but not for long.
+        let class = |pilot: &mut Pilot, count: usize, now| {
+            let views = std::iter::repeat_n((view(50.0, 0), 1.0), count);
+            pilot.steer(now, views, first(count, false), 12e6)
+        };
+        let (mut few, mut many) = (Pilot::default(), Pilot::default());
+        assert!((class(&mut few, 3, now) - 12e6).abs() < 1.0);
+        assert!(class(&mut many, 39, now) < 1.1e6);
+        let later = (1..=10).map(|step| now + Duration::from_millis(100) * step);
+        let rates = later.map(|now| class(&mut many, 39, now));
+        assert!((rates.last().unwrap() - 12e6).abs() < 1.0);
         // A wish of the user is never exceeded.
-        let rate = Pilot::default().steer(now, [(view(50.0, 0), 1.0)], false, 6e6);
+        let rate = Pilot::default().steer(now, [(view(50.0, 0), 1.0)], first(1, false), 6e6);
         assert!((rate - 6e6).abs() < 1.0, "{rate}");
     }
 
@@ -181,16 +206,16 @@ mod tests {
     fn it_climbs_slowly_and_falls_fast() {
         let start = Instant::now();
         let mut pilot = Pilot::default();
-        pilot.steer(start, [(view(5.0, 0), 1.0)], false, 30e6);
+        pilot.steer(start, [(view(5.0, 0), 1.0)], first(1, false), 30e6);
         let soon = start + Duration::from_millis(100);
-        let rate = pilot.steer(soon, [(view(100.0, 0), 1.0)], false, 30e6);
+        let rate = pilot.steer(soon, [(view(100.0, 0), 1.0)], first(1, false), 30e6);
         assert!(rate > 5e6 && rate < 5.5e6, "{rate}");
-        let rate = pilot.steer(soon, [(view(100.0, 5_000_000), 1.0)], false, 30e6);
+        let rate = pilot.steer(soon, [(view(100.0, 5_000_000), 1.0)], first(1, false), 30e6);
         assert!(rate < 2.7e6, "{rate}");
         for _ in 0..20 {
-            pilot.steer(soon, [(view(0.05, 0), 1.0)], false, 30e6);
+            pilot.steer(soon, [(view(0.05, 0), 1.0)], first(1, false), 30e6);
         }
-        let rate = pilot.steer(soon, [(view(0.05, 0), 1.0)], false, 30e6);
+        let rate = pilot.steer(soon, [(view(0.05, 0), 1.0)], first(1, false), 30e6);
         assert!((rate - LEAST).abs() < 1.0, "{rate}");
     }
 }

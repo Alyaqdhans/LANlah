@@ -64,7 +64,10 @@ pub(super) fn view<'a>(app: &'a App, page: &'a Page) -> Option<Element<'a, Messa
     let chat = app.chats.get(&page.group)?;
     let (charter, moment) = app.charter(page.group)?;
     let title = match page.about {
-        About::Person(peer) => i18n::tell(ui.lang, Phrase::RightsOf, &app.name(peer), ""),
+        About::Person(peer) => {
+            let name = app.name_in(page.group, peer);
+            i18n::tell(ui.lang, Phrase::RightsOf, &name, "")
+        }
         About::Role(_) | About::Votes => ui.say(Phrase::RightsTitle).to_owned(),
     };
     let title = Line::new(title).size(size::LARGE).font(DISPLAY).middle();
@@ -295,11 +298,10 @@ fn source(app: &App, charter: &Charter, right: Right, standing: Standing) -> Opt
     }
     match verdict.reason {
         Reason::Exception(exception) => {
-            let by = exception.by.map(|by| app.name(by));
+            let group = app.rights.as_ref()?.group;
+            let by = exception.by.map(|by| app.name_in(group, by));
             let by = by.map(|by| i18n::tell(ui.lang, Phrase::FromPerson, &by, ""));
-            let until = app.tell_orders(app.rights.as_ref()?.group, |teller| {
-                teller.until(exception.until)
-            });
+            let until = app.tell_orders(group, |teller| teller.until(exception.until));
             let parts: Vec<String> = by.into_iter().chain(until).collect();
             Some(i18n::in_order(ui.lang, &parts.join(" · ")))
         }
@@ -376,7 +378,7 @@ fn more<'a>(
         .members
         .iter()
         .filter(|peer| charter.role_of(**peer) == id)
-        .map(|peer| app.name(*peer))
+        .map(|peer| app.name_in(chat.info.id, *peer))
         .collect();
     holders.sort_by_cached_key(|name| name.to_lowercase());
     let holders = if holders.is_empty() {
@@ -541,7 +543,8 @@ fn entry<'a>(app: &'a App, group: ConversationId, decree: &Decree) -> Element<'a
 /// Something that does not hold because the user did not know about it yet.
 fn overruled<'a>(app: &'a App, group: ConversationId, decree: &Decree) -> Element<'a, Message> {
     let ui = &app.ui;
-    let why = i18n::tell(ui.lang, Phrase::OverruledText, &app.name(decree.author), "");
+    let author = app.name_in(group, decree.author);
+    let why = i18n::tell(ui.lang, Phrase::OverruledText, &author, "");
     let hold = act(Action::Hold(group, decree.author, decree.seq));
     let content = Column::new()
         .push(heading(ui, Phrase::OverruledTitle))
@@ -712,7 +715,7 @@ pub(super) fn wishes(app: &App, group: ConversationId) -> Items<'_> {
 pub(super) fn hands(app: &App, group: ConversationId) -> Element<'_, Message> {
     let ui = &app.ui;
     let rows = app.hands(group).into_iter().map(|(peer, hand)| {
-        let name = app.name(peer);
+        let name = app.name_in(group, peer);
         let since = i18n::time_of_day(ui.lang, ui.clock, &i18n::local(hand.since));
         let wants = format!("{} · {since}", ui.say(orders::wish(hand.wants)));
         let texts = Column::new()
@@ -726,7 +729,10 @@ pub(super) fn hands(app: &App, group: ConversationId) -> Element<'_, Message> {
         let not_now = act(Action::Lower(group, peer));
         let allow = Action::Let(group, peer, hand.wants, Some(true), span(hand.wants));
         let row = ui.row([
-            letter_of(app, peer, 28.0).width(34.0).grounded().into(),
+            letter_of(app, group, peer, 28.0)
+                .width(34.0)
+                .grounded()
+                .into(),
             texts.into(),
             verdict(
                 ui,

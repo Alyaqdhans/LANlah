@@ -101,7 +101,7 @@ fn person<'a>(
     hint: Phrase,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
-    let name = Line::new(i18n::embed(&app.name(share.peer)));
+    let name = Line::new(i18n::embed(&app.name_in(app.voice.place(), share.peer)));
     let name = name.size(size::SMALL).font(MEDIUM);
     let percent = i18n::isolate(&format!("{:.0} %", count as f64 * 100.0 / PARTS as f64));
     let speed = megabits(share.bits as u32);

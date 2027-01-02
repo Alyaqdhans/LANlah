@@ -5,7 +5,6 @@
 //! them.
 
 pub(crate) mod aside;
-pub(crate) mod badge;
 pub(crate) mod ballot;
 pub(crate) mod beads;
 mod blend;
@@ -56,6 +55,7 @@ pub(crate) mod print;
 pub(crate) mod prose;
 pub(crate) mod rack;
 pub(crate) mod reel;
+mod ripple;
 pub(crate) mod row;
 pub(crate) mod rows;
 pub(crate) mod sample;
@@ -72,9 +72,9 @@ pub(crate) mod steer;
 pub(crate) mod steps;
 pub(crate) mod switchboard;
 pub(crate) mod table;
+pub(crate) mod telly;
 pub(crate) mod theme;
 pub(crate) mod tile;
-pub(crate) mod tint;
 pub(crate) mod toggle;
 pub(crate) mod tongue;
 pub(crate) mod trace;

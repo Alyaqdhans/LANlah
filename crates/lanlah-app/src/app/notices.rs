@@ -39,6 +39,8 @@ pub(crate) enum Topic {
     Call(PeerId),
     /// Somebody is alone in the voice of a group.
     Voice(ConversationId),
+    /// The group lets the user speak.
+    Word(ConversationId),
     /// Something else, which has a number.
     Other(u64),
     /// Everything goes on without the window.
@@ -49,6 +51,7 @@ pub(crate) enum Topic {
 const ANSWER: &str = "answer";
 const DECLINE: &str = "decline";
 const JOIN: &str = "join";
+const SPEAK: &str = "speak";
 
 /// Something that the user was told and has not seen yet.
 #[derive(Debug)]
@@ -111,7 +114,7 @@ fn shortened(text: &str) -> String {
 }
 
 /// Whether a text calls somebody by their name, or by the first word of it.
-fn calls(text: &str, name: &str) -> bool {
+fn calls(text: &str, name: &str, number: Option<(usize, usize)>) -> bool {
     /// Arabic writes these together with the next word.
     const PARTICLES: [char; 5] = ['و', 'ف', 'ب', 'ل', 'ك'];
 
@@ -122,15 +125,31 @@ fn calls(text: &str, name: &str) -> bool {
                 .trim_end_matches(PARTICLES)
                 .chars()
                 .next_back();
-            let after = text[start + name.len()..].chars().next();
+            let rest = &text[start + name.len()..];
             let is_apart = |letter: Option<char>| !letter.is_some_and(char::is_alphanumeric);
-            is_apart(before) && is_apart(after)
+            is_apart(before) && is_apart(rest.chars().next()) && !is_about_another(rest, number)
         })
     };
     // Shorter words are too often something else.
     let first = name.split_whitespace().next();
     let first = first.filter(|first| first.chars().count() >= 3);
     !name.is_empty() && (has(&name) || first.is_some_and(has))
+}
+
+/// Whether a number right behind a name says that somebody else with that name is meant. Any other
+/// number is a part of the sentence.
+fn is_about_another(rest: &str, number: Option<(usize, usize)>) -> bool {
+    let Some((own, all)) = number else {
+        return false;
+    };
+    let digits = rest.trim_start().chars().map_while(|c| match c {
+        '٠'..='٩' => Some(u32::from(c) - u32::from('٠')),
+        c => c.to_digit(10),
+    });
+    let said = digits
+        .take(3)
+        .fold(0, |number, digit| number * 10 + digit as usize);
+    said != own && (1..=all).contains(&said)
 }
 
 /// Whether a text calls everybody.
@@ -169,7 +188,8 @@ impl App {
         let is_answer = original.is_some_and(|original| original.author == self.me);
         let is_for_all =
             || calls_all(text) && self.may(entry.conversation, entry.author, Right::MentionAll);
-        is_answer || calls(text, &self.settings.profile.name) || is_for_all()
+        let number = self.own_number(entry.conversation);
+        is_answer || calls(text, &self.settings.profile.name, number) || is_for_all()
     }
 
     /// Something was written in a conversation, or has changed there.
@@ -194,14 +214,15 @@ impl App {
                 }
                 Content::Proposal(_) => (self.ui.say(Phrase::VoteBegan).to_owned(), true),
                 Content::Event(_) if is_missed_call(entry) => {
-                    let name = self.name(entry.author);
+                    let name = self.name_in(entry.conversation, entry.author);
                     (i18n::tell(lang, Phrase::MissedCall, &name, ""), false)
                 }
                 Content::Event(_) | Content::Deleted => return None,
             };
             let text = shortened(&text);
             Some(if is_group && is_said {
-                i18n::attribute(lang, &self.name(entry.author), &text)
+                let name = self.name_in(entry.conversation, entry.author);
+                i18n::attribute(lang, &name, &text)
             } else {
                 text
             })
@@ -247,6 +268,35 @@ impl App {
         if is_other {
             self.announce(conversation, Urgency::Quiet);
         }
+    }
+
+    /// The teacher picks the user, who may be looking at something else.
+    fn note_word(&mut self, before: &Voices) {
+        let now = &self.voice.voices;
+        if before.has_word == now.has_word {
+            return;
+        }
+        let Some(place) = now.own.or(before.own).map(|own| own.conversation) else {
+            return;
+        };
+        if !now.has_word {
+            self.withdraw(Topic::Word(place));
+            return;
+        }
+        let Some(chat) = self.chats.get(&place).filter(|_| !self.is_focused) else {
+            return;
+        };
+        let notice = Notice {
+            title: self.conversation_name(&chat.info),
+            text: self.ui.say(Phrase::MaySpeakNow).to_owned(),
+            buttons: vec![Button {
+                id: SPEAK.to_owned(),
+                text: self.ui.say(Phrase::SwitchMicrophoneOn).to_owned(),
+            }],
+            urgency: Urgency::Call,
+            ..Notice::default()
+        };
+        self.tell(Topic::Word(place), notice, Some(Message::Open(place)));
     }
 
     /// There is more to read in a conversation than before. That is told in a moment, because
@@ -351,6 +401,8 @@ impl App {
             self.withdraw(Topic::Call(*peer));
         }
 
+        self.note_word(before);
+
         let place = |voices: &Voices, wanted| {
             let own = voices.own.iter();
             let others = voices.others.iter().map(|(_, there, _)| there);
@@ -370,7 +422,12 @@ impl App {
             }
             let notice = Notice {
                 title: self.conversation_name(&chat.info),
-                text: i18n::tell(self.ui.lang, Phrase::VoiceBegan, &self.name(*peer), ""),
+                text: i18n::tell(
+                    self.ui.lang,
+                    Phrase::VoiceBegan,
+                    &self.name_in(conversation, *peer),
+                    "",
+                ),
                 buttons: vec![Button {
                     id: JOIN.to_owned(),
                     text: self.ui.say(Phrase::JoinVoice).to_owned(),
@@ -560,6 +617,13 @@ impl App {
                 self.withdraw(topic);
                 self.handle_voice(voice::Action::Join(conversation))
             }
+            (Some(topic @ Topic::Word(_)), Answer::Button { .. }) => {
+                self.withdraw(topic);
+                if self.voice.voices.has_word {
+                    self.send(Command::Mute(false));
+                }
+                Task::none()
+            }
             (Some(Topic::Conversation(conversation)), Answer::Reply { text, .. }) => {
                 self.sent += 1;
                 self.send(Command::Post {
@@ -629,8 +693,25 @@ mod tests {
             ("anything", "", false),
             ("anything", "  ", false),
         ] {
-            assert_eq!(calls(text, name), is_called, "{name} in {text}");
+            assert_eq!(calls(text, name, None), is_called, "{name} in {text}");
         }
+    }
+
+    #[test]
+    fn a_number_says_which_of_them_is_called() {
+        // The user is the first one of two.
+        for (text, is_called) in [
+            ("Ahmed, are you there?", true),
+            ("Ahmed 1, are you there?", true),
+            ("Ahmed 2, are you there?", false),
+            ("Ahmed 5 minutes please", true),
+            ("only Ahmed 2 and Ahmed 1", true),
+        ] {
+            assert_eq!(calls(text, "Ahmed", Some((1, 2))), is_called, "{text}");
+        }
+        assert!(calls("يا أحمد ٢ تعال", "أحمد", Some((2, 2))));
+        assert!(!calls("يا أحمد ٢ تعال", "أحمد", Some((1, 2))));
+        assert!(calls("Ahmed 2, are you there?", "Ahmed", None));
     }
 
     #[test]

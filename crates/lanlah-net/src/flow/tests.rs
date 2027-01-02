@@ -9,6 +9,7 @@ use std::time::Duration;
 use super::STEPS;
 use super::sim::{Flow, Kind, Line, Load, Net, Style};
 
+mod class;
 mod crew;
 
 /// Time for everything to settle.

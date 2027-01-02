@@ -136,6 +136,9 @@ pub struct Conversation {
     pub kind: Kind,
     /// Current members, including this user.
     pub members: Vec<PeerId>,
+    /// Everybody who has ever been a member, in the order in which they came. It is the same for
+    /// everybody, so it tells people with the same name apart.
+    pub everybody: Vec<PeerId>,
     /// Whether this user is (still) a member.
     pub joined: bool,
     /// Newest message, if there is one.
@@ -423,22 +426,27 @@ impl Store {
             return Ok(None);
         };
 
-        let (kind, members) = match (peer, owner) {
+        let (kind, members, everybody) = match (peer, owner) {
             (Some(peer), _) => {
                 let peer = PeerId::from_bytes(peer);
-                (Kind::Direct(peer), vec![self.me, peer])
+                let both = vec![self.me, peer];
+                // Both of them have come at the same time.
+                let mut everybody = both.clone();
+                everybody.sort_unstable();
+                (Kind::Direct(peer), both, everybody)
             }
             (None, Some(owner)) => {
                 let owner = PeerId::from_bytes(owner);
                 let group = self.groups.get(&self.db, row)?;
-                let charter = group.as_deref().and_then(Group::charter);
+                let group = group.as_deref().ok_or(StoreError::Damaged)?;
+                let charter = group.charter().ok_or(StoreError::Damaged)?;
                 let kind = Kind::Group {
                     owner,
                     name,
                     emblem,
-                    charter: Arc::clone(charter.ok_or(StoreError::Damaged)?),
+                    charter: Arc::clone(charter),
                 };
-                (kind, self.members(row)?)
+                (kind, self.members(row)?, group.everybody())
             }
             (None, None) => return Err(StoreError::Damaged),
         };
@@ -460,6 +468,7 @@ impl Store {
             kind,
             joined: members.contains(&self.me),
             members,
+            everybody,
             preview: self.preview(row, cleared)?,
             unread,
             read_up_to: Timestamp::from_raw(read_up_to as u64),

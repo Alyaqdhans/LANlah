@@ -14,7 +14,7 @@ use lanlah_engine::{Content, Entry, Interest, Kind, Person, fold};
 use super::conversation::with_keys;
 use super::{
     COLUMN, HEAD, SWITCH, availability_phrase, bridge, conversation_letter, details, field,
-    is_narrow, nothing, settings, standing, unfolds, voice,
+    is_narrow, news_in_list, nothing, settings, standing, unfolds, voice,
 };
 use crate::app::chat::{self, Chat, gist};
 use crate::app::preferences::{Action, Page};
@@ -25,6 +25,7 @@ use crate::ui::floating::Place;
 use crate::ui::fold::Fold;
 use crate::ui::grow::{Growth, Rank};
 use crate::ui::i18n::{self, Counted, Phrase};
+use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::list::{self, Key, List};
 use crate::ui::note::Note;
@@ -92,6 +93,7 @@ pub(super) fn view(app: &App, socket: Socket) -> Element<'_, Message> {
         .height(Fill);
     Column::new()
         .push(Emerge::new(Way::Near, others).kept())
+        .push(Fold::new(news_in_list(app)))
         .push(Fold::new(voice::live(app)))
         .push(Emerge::new(Way::Begins, own_card(app)))
         .width(Fill)
@@ -138,7 +140,8 @@ fn top(app: &App) -> Element<'_, Message> {
 fn own_card(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let availability = Some(app.availability);
-    let name = Line::new(app.name(app.me)).font(NAME).fill(ui.start());
+    let own = &app.settings.profile.name;
+    let name = Line::new(own).font(NAME).fill(ui.start());
     let status = ui.say(availability_phrase(availability)).to_owned();
     let load = settings::load(app).filter(|_| app.settings.appearance.details);
     let status = match load {
@@ -151,7 +154,9 @@ fn own_card(app: &App) -> Element<'_, Message> {
         .fill(ui.start());
     let who = ui
         .row([
-            standing(app, app.me, 34.0)
+            Letter::person(ui, own, 34.0)
+                .color(ui.colors.line)
+                .standing(ui, availability)
                 .width(COLUMN)
                 .sound(app.voice.ears.own.clone())
                 .into(),
@@ -430,7 +435,7 @@ const fn letter_size(is_loud: bool) -> f32 {
 struct Parts<'a> {
     /// What becomes of it when somebody opens it.
     growth: Growth,
-    letter: crate::ui::letter::Letter,
+    letter: Letter,
     name: String,
     text: String,
     /// Whether the text says what is happening right now.
@@ -525,7 +530,7 @@ fn summary(app: &App, chat: &Chat) -> String {
     } else if app.is_blocked(preview.author) {
         ui.say(Phrase::BlockedMessage).to_owned()
     } else if matches!(info.kind, Kind::Group { .. }) {
-        i18n::attribute(ui.lang, &app.name(preview.author), &text)
+        i18n::attribute(ui.lang, &app.name_in(info.id, preview.author), &text)
     } else {
         text
     }
@@ -538,8 +543,8 @@ fn nearby<'a>(app: &'a App, person: &Person) -> Element<'a, Message> {
     let star = is_favorite.then(|| icons::STAR_FILLED.view(15.0, ui.colors.alert).into());
     let parts = Parts {
         growth: Growth::default(),
-        letter: standing(app, person.id, letter_size(false)),
-        name: person.name(),
+        letter: standing(app, None, person.id, letter_size(false)),
+        name: app.name(person.id),
         text: ui
             .say(availability_phrase(person.availability()))
             .to_owned(),
@@ -622,7 +627,7 @@ fn hit<'a>(app: &'a App, entry: &Entry, now: &ZonedDateTime) -> Option<Element<'
     let author = if entry.author == app.me {
         ui.say(Phrase::You).to_owned()
     } else {
-        app.name(entry.author)
+        app.name_in(entry.conversation, entry.author)
     };
     let second = Line::new(i18n::attribute(ui.lang, &author, &text))
         .size(size::SMALL + 0.5)

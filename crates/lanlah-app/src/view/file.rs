@@ -353,7 +353,7 @@ fn progress(app: &App, of: AttachmentId, way: &Way) -> String {
         parts.push(Counted::Sources.say(ui.lang, way.sources));
     } else if let Some((_, author)) = app.attachment(of) {
         let from = ui.say(Phrase::CatchingUpFrom);
-        parts.push(from.replace("{a}", &i18n::embed(&app.name(author))));
+        parts.push(from.replace("{a}", &i18n::embed(&app.name_at(of, author))));
     }
     parts.join(DOT)
 }
@@ -380,7 +380,7 @@ fn about(
     let picked = info.and_then(|info| info.picked);
     let muted = ui.colors.muted;
     let is_own = author == app.me;
-    let tell = |phrase| i18n::tell(ui.lang, phrase, &app.name(author), "");
+    let tell = |phrase| i18n::tell(ui.lang, phrase, &app.name_at(of, author), "");
     let text = match state {
         FileState::Here { .. } if picked.is_some() => {
             // Nobody should think that the rest is still to come.
@@ -420,7 +420,7 @@ fn audience<'a>(app: &'a App, of: AttachmentId, info: &FileInfo, side: Horizonta
     let names = |wanted: Standing| {
         let people = info.standings.iter();
         let people = people.filter(|(_, standing)| *standing == wanted);
-        let names: Vec<String> = people.map(|(peer, _)| app.name(*peer)).collect();
+        let names: Vec<String> = people.map(|(peer, _)| app.name_at(of, *peer)).collect();
         (!names.is_empty()).then(|| i18n::list(ui.lang, &names))
     };
     let small = |text: String| {
@@ -440,7 +440,7 @@ fn audience<'a>(app: &'a App, of: AttachmentId, info: &FileInfo, side: Horizonta
     let asking = info.standings.iter();
     let asking = asking.filter(|(_, standing)| *standing == Standing::Asks);
     items.extend(asking.map(|(peer, _)| {
-        let text = i18n::tell(ui.lang, Phrase::AsksForIt, &app.name(*peer), "");
+        let text = i18n::tell(ui.lang, Phrase::AsksForIt, &app.name_at(of, *peer), "");
         let text = Line::new(text).size(size::SMALL).color(colors.ink);
         let send = ui.say(Phrase::SendIt);
         let refuse = ui.say(Phrase::DoNotSendIt);
@@ -563,7 +563,7 @@ pub(super) fn end<'a>(
             vec![aside(ui, icons::LIST, ui.say(Phrase::PickMore), look(of))]
         }
         FileState::Missed => {
-            let author = app.name(author);
+            let author = app.name_at(of, author);
             vec![ask(i18n::tell(ui.lang, Phrase::AskForIt, &author, ""))]
         }
         FileState::Refused => vec![ask(ui.say(Phrase::AskAgain).to_owned())],
@@ -734,7 +734,8 @@ fn reach(app: &App, chat: &Chat) -> Option<String> {
     }
     let members = chat.info.members.iter();
     let there = members.filter(|peer| **peer != app.me && app.connection_of(**peer).is_some());
-    let names: Vec<String> = there.map(|peer| app.name(*peer)).collect();
+    let names = there.map(|peer| app.name_in(chat.info.id, *peer));
+    let names: Vec<String> = names.collect();
     if names.is_empty() {
         let phrase = match chat.info.kind {
             Kind::Direct(peer) => i18n::tell(ui.lang, Phrase::OnceAwayDirect, &app.name(peer), ""),

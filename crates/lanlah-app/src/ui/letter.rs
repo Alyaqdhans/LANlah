@@ -7,8 +7,11 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use iced::advanced::graphics::text::cosmic_text::{Buffer, Metrics, Shaping, SwashCache};
+use iced::advanced::graphics::text::cosmic_text::{
+    Buffer, Metrics, Shaping, SwashCache, SwashImage,
+};
 use iced::advanced::graphics::text::to_attributes;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{self, Alignment, LineHeight, Renderer as _};
@@ -23,6 +26,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::blend::Blend;
 use super::fonts::{self, Coverage, has_emblem};
+use super::i18n::reads_rtl;
 use super::loudness::Loudness;
 use super::motion::{GLIDE, PRESS, Pace, Spring, keep_swinging};
 use super::shaped::with_fonts;
@@ -39,9 +43,15 @@ const HEIGHT: f32 = 0.8;
 /// Height of a line relative to the size of the text.
 const LEADING: f32 = 1.6;
 /// Size at which letters are measured.
-const SAMPLE: f32 = 128.0;
+pub(super) const SAMPLE: f32 = 128.0;
 /// How far the line below swings to each side at most.
 const SWAY: f32 = 4.0;
+/// Size of the mark next to a letter and its distance from it, relative to the size of the letter.
+const MARK: f32 = 0.39;
+const APART: f32 = 0.065;
+/// The smallest mark that one can read, and the smallest letter that has one.
+const READABLE: f32 = 11.0;
+const MARKED: f32 = 20.0;
 
 /// Somebody or something as a single letter.
 pub(crate) struct Letter {
@@ -53,12 +63,35 @@ pub(crate) struct Letter {
     color: Option<Color>,
     /// The colour of the text around it while the pointer is somewhere else.
     around: Option<Color>,
+    /// What tells it from the same letter of somebody else.
+    mark: Option<Mark>,
+    /// Whether the column is as narrow as the letter and its mark.
+    hugs: bool,
     /// Which part of the line is below, and in which colour.
     line: Option<(Availability, Color)>,
     /// How loud whoever stands there is.
     sound: Option<Loudness>,
     footing: Footing,
     rtl: bool,
+}
+
+/// Something small next to a letter.
+struct Mark {
+    content: String,
+    font: Font,
+    size: f32,
+    /// Whether it is on the left of the letter. It follows it as the next letter of the name would.
+    is_left: bool,
+}
+
+impl Mark {
+    /// The size it is drawn in, and how wide its ink is then.
+    fn drawn(&self) -> (f32, f32) {
+        let ink = Ink::of(&self.content, self.font);
+        // It is never higher than most of them are, and never wider than high.
+        let size = ink.fit(self.size, self.size);
+        (size, ink.width * size)
+    }
 }
 
 /// What a letter is aligned to.
@@ -100,6 +133,8 @@ impl Letter {
             width: size,
             color: None,
             around: None,
+            mark: None,
+            hugs: false,
             line: None,
             sound: None,
             footing: Footing::Hangs,
@@ -113,11 +148,33 @@ impl Letter {
         self
     }
 
-    /// Makes the column as narrow as the letter.
+    /// Puts something small next to it, which tells it from the same letter of somebody else. Where
+    /// letters are small, their names are close, and nobody could read it.
+    pub(crate) fn mark(mut self, mark: Option<String>) -> Self {
+        let size = (self.size * MARK).max(READABLE);
+        let is_left = reads_rtl(&self.content).unwrap_or(self.rtl);
+        let mark = mark.filter(|_| self.size >= MARKED);
+        self.mark = mark.map(|content| Mark {
+            content,
+            font: text_font(size),
+            size,
+            is_left,
+        });
+        self
+    }
+
+    /// Makes the column as narrow as the letter and its mark.
     pub(crate) fn hug(mut self) -> Self {
         let ink = Ink::of(&self.content, self.font);
-        self.width = ink.width * ink.fit(self.size, f32::INFINITY);
+        self.hugs = true;
+        self.width = ink.width * ink.fit(self.size, f32::INFINITY) + self.room();
         self
+    }
+
+    /// How much room the mark needs next to the letter.
+    fn room(&self) -> f32 {
+        let mark = self.mark.as_ref();
+        mark.map_or(0.0, |mark| mark.drawn().1 + self.size * APART)
     }
 
     /// The width of its column.
@@ -173,7 +230,17 @@ impl Letter {
 
     /// The size that it is drawn in, which is smaller for letters that are very high or wide.
     pub(super) fn drawn(&self) -> f32 {
-        Ink::of(&self.content, self.font).fit(self.size, self.width)
+        let room = if self.hugs { self.room() } else { 0.0 };
+        Ink::of(&self.content, self.font).fit(self.size, self.width - room + 0.01)
+    }
+
+    /// Whatever of it stands where reading begins: the letter, or its mark. Says what that is, and
+    /// the size it is drawn in.
+    pub(super) fn front(&self) -> (&str, Font, f32) {
+        match &self.mark {
+            Some(mark) if mark.is_left != self.rtl => (&mark.content, mark.font, mark.drawn().0),
+            _ => (&self.content, self.font, self.drawn()),
+        }
     }
 
     /// Height of what is below the letter.
@@ -239,27 +306,12 @@ impl Ink {
     fn measure(content: &str, font: Font) -> Self {
         let (mut left, mut top) = (f32::MAX, f32::MAX);
         let (mut right, mut bottom) = (f32::MIN, f32::MIN);
-        with_fonts(|fonts| {
-            let mut buffer = Buffer::new(fonts, Metrics::new(SAMPLE, SAMPLE * LEADING));
-            let attributes = to_attributes(font);
-            buffer.set_text(fonts, content, &attributes, Shaping::Advanced, None);
-            buffer.shape_until_scroll(fonts, false);
-            let mut pictures = SwashCache::new();
-            for run in buffer.layout_runs() {
-                for glyph in run.glyphs {
-                    let glyph = glyph.physical((0.0, 0.0), 1.0);
-                    let Some(picture) = pictures.get_image_uncached(fonts, glyph.cache_key) else {
-                        continue;
-                    };
-                    let area = picture.placement;
-                    let x = (glyph.x + area.left) as f32;
-                    let y = run.line_y + (glyph.y - area.top) as f32;
-                    left = left.min(x);
-                    top = top.min(y);
-                    right = right.max(x + area.width as f32);
-                    bottom = bottom.max(y + area.height as f32);
-                }
-            }
+        each_picture(content, font, |at, picture| {
+            let area = picture.placement;
+            left = left.min(at.x);
+            top = top.min(at.y);
+            right = right.max(at.x + area.width as f32);
+            bottom = bottom.max(at.y + area.height as f32);
         });
         if left >= right || top >= bottom {
             // Nothing visible.
@@ -285,11 +337,149 @@ impl Ink {
     }
 }
 
-struct State {
+/// Goes through everything that a letter is made of, in the size in which letters are measured:
+/// where it is, and what it looks like.
+fn each_picture(content: &str, font: Font, mut visit: impl FnMut(Point, &SwashImage)) {
+    with_fonts(|fonts| {
+        let mut buffer = Buffer::new(fonts, Metrics::new(SAMPLE, SAMPLE * LEADING));
+        let attributes = to_attributes(font);
+        buffer.set_text(fonts, content, &attributes, Shaping::Advanced, None);
+        buffer.shape_until_scroll(fonts, false);
+        let mut pictures = SwashCache::new();
+        for run in buffer.layout_runs() {
+            for glyph in run.glyphs {
+                let glyph = glyph.physical((0.0, 0.0), 1.0);
+                let Some(picture) = pictures.get_image_uncached(fonts, glyph.cache_key) else {
+                    continue;
+                };
+                let area = picture.placement;
+                let x = (glyph.x + area.left) as f32;
+                let y = run.line_y + (glyph.y - area.top) as f32;
+                visit(Point::new(x, y), &picture);
+            }
+        }
+    });
+}
+
+/// Where a letter has how much ink, so that something can stand close to it. It is [`SAMPLE`]
+/// large.
+#[derive(Debug)]
+pub(super) struct Stamp {
+    width: usize,
+    /// How much ink there is in each row up to each column, from the foot of the letter up.
+    sums: Vec<Vec<u32>>,
+}
+
+impl Stamp {
+    pub(super) fn of(content: &str, font: Font) -> Rc<Self> {
+        thread_local! {
+            static KNOWN: RefCell<HashMap<(String, Font, u32), Rc<Stamp>>> = RefCell::default();
+        }
+        let key = (content.to_owned(), font, fonts::edition());
+        KNOWN.with_borrow_mut(|known| {
+            let stamp = known.entry(key);
+            let stamp = stamp.or_insert_with(|| Rc::new(Self::take(content, font)));
+            Rc::clone(stamp)
+        })
+    }
+
+    fn take(content: &str, font: Font) -> Self {
+        let ink = Ink::of(content, font);
+        let width = (ink.width * SAMPLE).ceil() as usize;
+        let height = (ink.height * SAMPLE).ceil() as usize;
+        let mut rows = vec![vec![0_u8; width]; height];
+        each_picture(content, font, |at, picture| {
+            let area = picture.placement;
+            let (wide, high) = (area.width as usize, area.height as usize);
+            // One number for each place, or one for each colour and how much of them there is.
+            let each = picture.data.len() / (wide * high).max(1);
+            let left = (at.x - ink.left * SAMPLE).round().max(0.0) as usize;
+            let top = (at.y - ink.top * SAMPLE).round().max(0.0) as usize;
+            let lines = picture.data.chunks_exact((wide * each).max(1));
+            for (row, line) in rows.iter_mut().skip(top).zip(lines) {
+                let inks = line.chunks_exact(each.max(1)).filter_map(|all| all.last());
+                for (place, ink) in row.iter_mut().skip(left).zip(inks) {
+                    *place = (*place).max(*ink);
+                }
+            }
+        });
+        let sums = rows.iter().rev().map(|row| {
+            let mut sum = 0;
+            let sums = row.iter().map(|ink| {
+                sum += u32::from(*ink);
+                sum
+            });
+            std::iter::once(0).chain(sums).collect()
+        });
+        Self {
+            width,
+            sums: sums.collect(),
+        }
+    }
+
+    pub(super) const fn width(&self) -> f32 {
+        self.width as f32
+    }
+
+    /// How many rows there are.
+    pub(super) const fn height(&self) -> usize {
+        self.sums.len()
+    }
+
+    /// How much ink there is between two places of a row.
+    pub(super) fn between(&self, row: usize, from: f32, to: f32) -> f32 {
+        let Some(sums) = self.sums.get(row) else {
+            return 0.0;
+        };
+        let at = |place: f32| sums[(place.round().max(0.0) as usize).min(self.width)];
+        at(to).saturating_sub(at(from)) as f32
+    }
+}
+
+/// A letter or a mark, ready to be drawn.
+#[derive(Default)]
+struct Written {
     /// What the paragraph shows, the bits of its size, and whether all fonts were there.
     shaped: Option<(String, Font, u32, u32)>,
     coverage: Coverage,
     paragraph: <Renderer as text::Renderer>::Paragraph,
+}
+
+impl Written {
+    /// Writes something, unless that is there already. Says whether there was something else.
+    fn write(&mut self, content: &str, font: Font, size: f32) -> bool {
+        let look = (font, size.to_bits(), fonts::edition());
+        let before = self.shaped.as_ref();
+        let is_other = before.is_some_and(|(before, ..)| *before != content);
+        if before.is_some_and(|(_, font, bits, all)| !is_other && (*font, *bits, *all) == look) {
+            return false;
+        }
+        self.paragraph = text::Paragraph::with_text(Text {
+            content,
+            bounds: Size::INFINITE,
+            size: Pixels(size),
+            line_height: LineHeight::Relative(LEADING),
+            font,
+            align_x: Alignment::Default,
+            align_y: Vertical::Top,
+            shaping: text::Shaping::Advanced,
+            wrapping: text::Wrapping::None,
+        });
+        self.coverage = Coverage::of(self.paragraph.buffer());
+        self.shaped = Some((content.to_owned(), look.0, look.1, look.2));
+        is_other
+    }
+
+    fn draw(&self, renderer: &mut Renderer, corner: Point, color: Color, viewport: Rectangle) {
+        if self.coverage.is_enough() {
+            renderer.fill_paragraph(&self.paragraph, corner, color, viewport);
+        }
+    }
+}
+
+struct State {
+    letter: Written,
+    mark: Written,
     /// How far the line swings.
     swing: Spring,
     /// Which letter it was the last time, and what its line was like.
@@ -306,9 +496,8 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
-            shaped: None,
-            coverage: Coverage::default(),
-            paragraph: <_>::default(),
+            letter: Written::default(),
+            mark: Written::default(),
             swing: Spring::at(0.0, PRESS),
             before: None,
             cut: None,
@@ -364,32 +553,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
         _limits: &layout::Limits,
     ) -> layout::Node {
         let state = tree.state.downcast_mut::<State>();
-        let size = Ink::of(&self.content, self.font).fit(self.size, self.width);
-        let look = (self.font, size.to_bits(), fonts::edition());
-        let is_known = state
-            .shaped
-            .as_ref()
-            .is_some_and(|(content, font, bits, all)| {
-                *content == self.content && (*font, *bits, *all) == look
-            });
-        if !is_known {
-            let before = state.shaped.as_ref().map(|(content, ..)| content);
-            if before.is_some_and(|before| *before != self.content) {
-                state.blend.forget();
-            }
-            state.paragraph = text::Paragraph::with_text(Text {
-                content: &self.content,
-                bounds: Size::INFINITE,
-                size: Pixels(size),
-                line_height: LineHeight::Relative(LEADING),
-                font: self.font,
-                align_x: Alignment::Default,
-                align_y: Vertical::Top,
-                shaping: text::Shaping::Advanced,
-                wrapping: text::Wrapping::None,
-            });
-            state.coverage = Coverage::of(state.paragraph.buffer());
-            state.shaped = Some((self.content.clone(), look.0, look.1, look.2));
+        if state.letter.write(&self.content, self.font, self.drawn()) {
+            // Somebody else stands here now.
+            state.blend.forget();
+        }
+        if let Some(mark) = &self.mark {
+            state.mark.write(&mark.content, mark.font, mark.drawn().0);
         }
         layout::Node::new(Size::new(self.width, self.height()))
     }
@@ -452,9 +621,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
         }
         let state = tree.state.downcast_ref::<State>();
         let ink = Ink::of(&self.content, self.font);
-        let size = ink.fit(self.size, self.width);
+        let size = self.drawn();
         let bottom = bounds.y + bounds.height - self.foot();
-        let left = bounds.x + (bounds.width - ink.width * size) / 2.0;
+        // Where there is room for the mark, both of them fill it. Otherwise, the letter is in the
+        // middle of its column as always.
+        let aside = match &self.mark {
+            Some(mark) if self.hugs => self.room() / if mark.is_left { 2.0 } else { -2.0 },
+            _ => 0.0,
+        };
+        let left = bounds.x + (bounds.width - ink.width * size) / 2.0 + aside;
         // Next to text, letters hang from a common height. On the line, they
         // stand on it.
         let top = match self.footing {
@@ -463,8 +638,21 @@ impl<Message> Widget<Message, Theme, Renderer> for Letter {
         };
         let corner = Point::new(left - ink.left * size, top - ink.top * size);
         let color = state.blend.over(self.color.unwrap_or(style.text_color));
-        if state.coverage.is_enough() {
-            renderer.fill_paragraph(&state.paragraph, corner, color, *viewport);
+        state.letter.draw(renderer, corner, color, *viewport);
+        if let Some(mark) = &self.mark {
+            let (small, width) = mark.drawn();
+            let apart = self.size * APART;
+            let left = if mark.is_left {
+                left - apart - width
+            } else {
+                left + ink.width * size + apart
+            };
+            // Both of them end at the same height.
+            let foot = top + ink.height * size;
+            let ink = Ink::of(&mark.content, mark.font);
+            let top = foot - ink.height * small;
+            let corner = Point::new(left - ink.left * small, top - ink.top * small);
+            state.mark.draw(renderer, corner, color, *viewport);
         }
 
         let width = (ink.width * size + 4.0)
@@ -591,6 +779,24 @@ mod tests {
         }
         // A capital letter ends at the line, an Arabic one may reach below it.
         assert!(Ink::of("ع", DISPLAY).height > Ink::of("S", DISPLAY).height);
+    }
+
+    #[test]
+    fn a_stamp_has_the_ink_where_the_letter_has_it() {
+        fonts::install();
+        let middle = |letter: &str, height: f32| {
+            let stamp = Stamp::of(letter, DISPLAY);
+            let row = (stamp.height() as f32 * height) as usize;
+            let all = stamp.between(row, 0.0, stamp.width());
+            assert!(all > 0.0, "{letter}");
+            stamp.between(row, 0.0, stamp.width() / 2.0) / all
+        };
+        // An L has all of its ink at the left, apart from its foot. A T has half of it there.
+        assert!(middle("L", 0.5) > 0.99 && middle("L", 0.03) < 0.7);
+        assert!((middle("T", 0.95) - 0.5).abs() < 0.05);
+        // Somebody may have an emoji there, which has colours.
+        fonts::install();
+        assert!(Stamp::of("🎮", DISPLAY).height() > 10);
     }
 
     #[test]

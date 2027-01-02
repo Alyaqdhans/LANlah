@@ -595,7 +595,8 @@ fn arrivals(app: &App) -> Sections<'_> {
         .map(|(name, _)| cell(ui.say(*name), size::SMALL));
     let head = ui.row(std::iter::once(gap()).chain(head));
     let rows = everybody.iter().map(|(peer, numbers)| {
-        let name = Line::new(app.name(*peer)).font(NAME).fill(ui.start());
+        let name = Line::new(app.name_in(app.voice.place(), *peer));
+        let name = name.font(NAME).fill(ui.start());
         let numbers = numbers.iter().map(|(_, value)| cell(value, size::BODY));
         let row = ui.row(std::iter::once(name.into()).chain(numbers));
         named(peer, row.height(36.0))

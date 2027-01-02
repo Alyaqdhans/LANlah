@@ -12,6 +12,7 @@ pub(crate) mod dialog;
 pub(crate) mod files;
 pub(crate) mod films;
 pub(crate) mod finding;
+mod front;
 pub(crate) mod inside;
 pub(crate) mod keeping;
 pub(crate) mod keys;
@@ -25,6 +26,7 @@ pub(crate) mod plugins;
 pub(crate) mod preferences;
 pub(crate) mod rights;
 pub(crate) mod show;
+pub(crate) mod twins;
 pub(crate) mod update;
 pub(crate) mod voice;
 mod writing;
@@ -506,6 +508,10 @@ pub(crate) struct App {
     pub(crate) removing: HashMap<OpId, ConversationId>,
     /// Messages the user has sent since the start.
     pub(crate) sent: u64,
+    /// What tells people apart who are called the same.
+    twins: twins::Twins,
+    /// Who stands on the line of a large call.
+    front: front::Front,
     pub(crate) search: Draft,
     /// Messages that match the search.
     pub(crate) found: Vec<Entry>,
@@ -690,6 +696,8 @@ impl App {
             all_members: false,
             removing: HashMap::new(),
             sent: 0,
+            twins: twins::Twins::default(),
+            front: front::Front::default(),
             search: Draft::new(MAX_QUERY),
             found: Vec::new(),
             form: None,
@@ -729,7 +737,7 @@ impl App {
     pub(crate) fn title(&self, window: window::Id) -> String {
         if let Some(own) = self.show.own_window(window) {
             return match own.sight {
-                show::Screened::Show(peer) => self.name(peer),
+                show::Screened::Show(peer) => self.name_in(self.voice.place(), peer),
                 show::Screened::Film => self.film_name(),
             };
         }
@@ -804,7 +812,7 @@ impl App {
     }
 
     /// What to call somebody, possibly the user.
-    pub(crate) fn name(&self, peer: PeerId) -> String {
+    fn plain_name(&self, peer: PeerId) -> String {
         if peer == self.me {
             return self.settings.profile.name.clone();
         }
@@ -936,6 +944,7 @@ impl App {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         let task = self.handle(message);
         self.mark_read();
+        self.arrange_front();
         self.follow_details();
         self.show_icon();
         self.follow_window();
@@ -1425,6 +1434,7 @@ impl App {
 
     fn configure(&mut self, change: impl FnOnce(&mut Settings)) {
         change(&mut self.settings);
+        self.twins.forget();
         motion::allow(self.settings.appearance.motion);
         self.wear();
         self.dress(true);
@@ -1695,15 +1705,11 @@ impl App {
         };
         match event {
             Event::Person(person) => {
+                self.twins.forget();
                 self.people.insert(person.id, *person);
                 return self.tell_news();
             }
-            Event::Forgotten(peer) => {
-                let conversation = ConversationId::direct(self.me, peer);
-                self.people.remove(&peer);
-                self.chats.remove(&conversation);
-                self.open = self.open.filter(|open| *open != conversation);
-            }
+            Event::Forgotten(peer) => self.forget_person(peer),
             Event::Bridges(bridges) => return self.hear_bridges(bridges),
             Event::Conversation(info) => return self.hear_conversation(*info),
             Event::Opened(conversation) => return self.show(conversation),
@@ -1807,8 +1813,18 @@ impl App {
         self.toast(Tone::Bad, text)
     }
 
+    /// Somebody is not known any more, and neither is what was said with them.
+    fn forget_person(&mut self, peer: PeerId) {
+        let conversation = ConversationId::direct(self.me, peer);
+        self.twins.forget();
+        self.people.remove(&peer);
+        self.chats.remove(&conversation);
+        self.open = self.open.filter(|open| *open != conversation);
+    }
+
     fn hear_conversation(&mut self, info: Conversation) -> Task<Message> {
         self.inspect_soon();
+        self.twins.forget();
         let name = self.conversation_name(&info);
         let Some(chat) = self.chats.get_mut(&info.id) else {
             self.chats.insert(info.id, Chat::new(info));
@@ -2288,6 +2304,16 @@ impl App {
                     && !members.remove(&peer)
                 {
                     members.insert(peer);
+                }
+                return Task::none();
+            }
+            Action::ToggleAll(peers) => {
+                if let Some(members) = self.dialog.as_mut().and_then(Dialog::members_mut) {
+                    if peers.iter().all(|peer| members.contains(peer)) {
+                        members.retain(|peer| !peers.contains(peer));
+                    } else {
+                        members.extend(peers);
+                    }
                 }
                 return Task::none();
             }

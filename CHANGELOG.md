@@ -2,6 +2,29 @@
 
 What's new in every version of LANlah. You can also read this in the app, under **Settings → About and updates → What's new**.
 
+## 1.1.1 · A telly for whoever shares, easier classes (2027-01-02)
+
+### Screen sharing
+
+- Whoever shares their screen gets a little old telly next to their letter. It shows a play sign until you watch, and then how many people are watching
+- Letters keep their colour while somebody shares, and purple is now a colour that you can choose for your line
+
+### Calls and classes
+
+- In a large call, those who matter stand on the line: whoever talks, shares or raises a hand. A number counts everyone else, so even with 40 people you can read every name
+- When a teacher lets you speak, a button on the line says so, and your microphone stays off until you press it. Nobody is heard without knowing it
+- Add everyone who's on the line to a new group with one press
+- When a whole class watches on the same Wi-Fi, a shared screen starts more smoothly, and it catches up as soon as someone raises a hand
+
+### Chats and people
+
+- People whose names begin with the same letter get a small second one: S with a small l is Salim, and S with a small r is Sara
+- People with the very same name get a number. It's the same for everyone in the group, so you can call for Ahmed 2
+
+### Fixed
+
+- The note after an update no longer lies on top of names on the start screen
+
 ## 1.1.0 · Videos in the chat, sharper games (2027-01-02)
 
 ### Videos

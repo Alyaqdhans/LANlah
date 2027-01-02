@@ -1562,6 +1562,9 @@ impl Actor {
         }
         if self.rehearsal.take_if(|due| *due <= now).is_some() {
             let companions = self.companions();
+            // Whoever gets the word now has an answer soon, and nobody should be late for that.
+            self.speakers_to_be()
+                .for_each(|peer| self.voices.expect(peer));
             let is_talked = |but| self.voices.is_talked(but, SILENCE);
             self.theatre.rehearse(&companions, is_talked);
             if let Some((conversation, news)) = self.theatre.news() {

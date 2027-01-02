@@ -187,7 +187,7 @@ LANlah takes the short way, from your computer to theirs.
 ### Make it yours
 
 - English and Arabic, with a fully mirrored window and text that mixes both.
-- Light and dark, five backgrounds from verdigris to pure black, ten colours for the line, and any size from 75 to 175 %. Your letter has the colour of your line, for everyone. Title bars, menus and icons follow along.
+- Light and dark, five backgrounds from verdigris to pure black, eleven colours for the line, and any size from 75 to 175 %. Your letter has the colour of your line, for everyone. Title bars, menus and icons follow along.
 - Everything can be done with the keyboard.
 - **Choose the graphics card from a list, as in a game.** On a laptop, the integrated one saves battery.
 
@@ -805,7 +805,8 @@ Before a version is released, every package is built, installed, started and rem
 | [1.0.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.1) | Small fixes from the first day | Released |
 | [1.0.2](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.2) | A clearer interface, a search for settings, undo, and updates that install themselves everywhere | Released |
 | [1.0.3](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.0.3) | There at once when you start it, shared screens that stay calm and clear, and switches that show how things are | Released |
-| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | Videos that play right in the chat, sharper games, chats that never end up empty | **Latest release** |
+| [1.1.0](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.0) | Videos that play right in the chat, sharper games, chats that never end up empty | Released |
+| [1.1.1](https://github.com/Alyaqdhans/LANlah/releases/tag/v1.1.1) | A little old telly next to whoever shares their screen, people with the same name told apart, and classes in which the teacher picks who talks | **Latest release** |
 
 [Issue 33](https://github.com/Alyaqdhans/LANlah/issues/33) follows every step, and [the changelog](CHANGELOG.md) lists what's new in each version.
 

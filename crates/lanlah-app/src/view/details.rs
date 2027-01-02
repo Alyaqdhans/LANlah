@@ -10,7 +10,7 @@ use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::wire::order::{Right, RoleId};
 use lanlah_engine::{Conversation, Interest, Kind, Person};
 
-use super::{COLUMN, Deed, bridge, connections, keeping, listed, slow, standing};
+use super::{COLUMN, Deed, bridge, connections, keeping, listed, plain_letter, slow, standing};
 use crate::app::chat::Chat;
 use crate::app::dialog::{self, Question};
 use crate::app::rights::{self, About};
@@ -19,7 +19,6 @@ use crate::ui::controls::{SMALL, Side, icon_button, link, tip};
 use crate::ui::floating::Place;
 use crate::ui::fold::named;
 use crate::ui::i18n::{self, Counted, Phrase};
-use crate::ui::letter::Letter;
 use crate::ui::line::Line;
 use crate::ui::pile::Pile;
 use crate::ui::theme::{MEDIUM, MONO, NAME, size};
@@ -279,7 +278,7 @@ fn members(app: &App, chat: &Chat) -> Vec<PeerId> {
     let mut members: Vec<PeerId> = info.members.clone();
     members.sort_by_cached_key(|peer| {
         let is_away = app.availability_of(*peer).is_none();
-        let name = app.name(*peer).to_lowercase();
+        let name = app.name_in(info.id, *peer).to_lowercase();
         (is_away, Reverse(rank(*peer)), name, *peer)
     });
     members
@@ -380,14 +379,14 @@ fn exiles<'a>(app: &App, chat: &Chat) -> Vec<Element<'a, Message>> {
         .offices()
         .filter(|(_, office)| office.is_exiled(moment));
     let mut exiled: Vec<_> = exiled
-        .filter_map(|(peer, office)| Some((app.name(peer), peer, office.exile?)))
+        .filter_map(|(peer, office)| Some((app.name_in(group, peer), peer, office.exile?)))
         .collect();
     exiled.sort_by_cached_key(|(name, peer, _)| (name.to_lowercase(), *peer));
     let rows = exiled.into_iter().map(|(name, peer, exile)| {
         let until = app.tell_orders(group, |teller| teller.until(exile.until));
         let until = until.unwrap_or_else(|| ui.say(Phrase::KeptOut).to_owned());
         let until = Line::new(until).size(size::SMALL).color(ui.colors.muted);
-        let letter = Letter::person(ui, &name, 23.0).width(COLUMN);
+        let letter = plain_letter(app, group, peer, 23.0).width(COLUMN);
         let name = Line::new(name).font(NAME).color(ui.colors.muted);
         let back = app.way_with(group, peer, Right::Restrict).map(|_| {
             let action = rights::Action::LetIn(group, peer);
@@ -409,9 +408,10 @@ fn exiles<'a>(app: &App, chat: &Chat) -> Vec<Element<'a, Message>> {
 fn member<'a>(app: &'a App, chat: &Chat, peer: PeerId, is_outdated: bool) -> Tile<'a, Message> {
     let ui = &app.ui;
     let name = if peer == app.me {
-        format!("{} ({})", i18n::embed(&app.name(peer)), ui.say(Phrase::You))
+        let own = app.name_in(chat.info.id, peer);
+        format!("{} ({})", i18n::embed(&own), ui.say(Phrase::You))
     } else {
-        app.name(peer)
+        app.name_in(chat.info.id, peer)
     };
     // What somebody is stands below their name, so that a long one still fits.
     let role = app.special_role(chat, peer).map(|role| {
@@ -420,12 +420,17 @@ fn member<'a>(app: &'a App, chat: &Chat, peer: PeerId, is_outdated: bool) -> Til
     });
     let name = Line::new(name).font(NAME).fill(ui.start());
     let mut parts = vec![
-        standing(app, peer, 23.0).width(COLUMN).into(),
+        standing(app, chat.info.id, peer, 23.0).width(COLUMN).into(),
         Column::new().push(name).push(role).into(),
     ];
     if is_outdated {
         let mark = icons::SHIELD_ALERT.view(16.0, ui.colors.muted);
-        let text = i18n::tell(ui.lang, Phrase::OlderVersion, &app.name(peer), "");
+        let text = i18n::tell(
+            ui.lang,
+            Phrase::OlderVersion,
+            &app.name_in(chat.info.id, peer),
+            "",
+        );
         parts.push(tip(ui, mark, text, Side::Top));
     }
     parts.extend(bridge::passed_on(app, peer, Side::Top));

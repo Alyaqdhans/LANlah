@@ -167,13 +167,15 @@ pub enum Wire {
     Olive,
     /// Brown, with some red.
     Clay,
+    /// Between blue and red.
+    Purple,
     /// The one that belongs to [`Appearance::colours`].
     Added,
 }
 
 impl Wire {
     /// All of our own colours, in the order they are offered.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Copper,
         Self::Brass,
         Self::Olive,
@@ -181,6 +183,7 @@ impl Wire {
         Self::Turquoise,
         Self::Sky,
         Self::Cobalt,
+        Self::Purple,
         Self::Rose,
         Self::Clay,
         Self::Silver,
@@ -201,6 +204,7 @@ impl Wire {
             Self::Sky => 7,
             Self::Olive => 8,
             Self::Clay => 9,
+            Self::Purple => 10,
         }
     }
 

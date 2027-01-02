@@ -41,11 +41,12 @@ mod watchers;
 mod welcome;
 
 pub(crate) use post::describe;
+pub(crate) use voice::line_width;
 
 use iced::widget::{Column, Space, Stack, container, keyed, mouse_area, opaque};
 use iced::{Color, Fill, window};
 use lanlah_engine::wire::control::Availability;
-use lanlah_engine::wire::id::PeerId;
+use lanlah_engine::wire::id::{ConversationId, PeerId};
 use lanlah_engine::{Conversation, Kind, NetworkKind, Person};
 
 use crate::app::chat::{Chat, Post, gist};
@@ -284,32 +285,64 @@ fn news_below(app: &App) -> Option<&Toast> {
     app.toasts.last().filter(|_| !is_covered)
 }
 
+/// The icon and the colour of a note.
+const fn tone(ui: &Ui, toast: &Toast) -> (Icon, Color) {
+    match toast.tone {
+        Tone::Good => (icons::CIRCLE_CHECK, ui.colors.good),
+        Tone::Bad => (icons::CIRCLE_ALERT, ui.colors.bad),
+    }
+}
+
+/// What a press on a note does.
+const fn follow(toast: &Toast) -> Message {
+    if toast.target.is_some() {
+        Message::FollowToast(toast.id)
+    } else {
+        Message::DismissToast(toast.id)
+    }
+}
+
+/// A note as a row, for a place that has nothing else in it. Its icon stands in the middle of a
+/// column, with so much room before and behind it.
+fn news_row<'a>(ui: &Ui, toast: &'a Toast, [edge, column, room]: [f32; 3]) -> Tile<'a, Message> {
+    let (icon, color) = tone(ui, toast);
+    // Some of them need two rows in a small window.
+    let text = ui.paragraph(&*toast.text, size::SMALL, ui.colors.ink);
+    let icon = container(icon.view(17.0, color)).center_x(column);
+    let content = ui.row([icon.into(), text.font(MEDIUM).into()]);
+    Tile::new(content.spacing(room), Look::row(&ui.colors))
+        .height(FOOT - WIDTH / 2.0)
+        .padding([0.0, edge])
+        .on_press(follow(toast))
+}
+
+/// The same in a small window without a conversation. There, the list makes room for it above the
+/// user, who would be covered otherwise.
+fn news_in_list(app: &App) -> Option<Element<'_, Message>> {
+    let toast = news_below(app).filter(|_| is_narrow(app) && app.current().is_none())?;
+    // Its words begin where all names do.
+    let row = news_row(&app.ui, toast, [18.0, COLUMN, 14.0]);
+    let row = container(row.width(Fill));
+    Some(row.align_x(app.ui.start()).into())
+}
+
 /// Short notes about what has just happened.
 fn toasts(app: &App) -> Element<'_, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
-    let look = |toast: &Toast| match toast.tone {
-        Tone::Good => (icons::CIRCLE_CHECK, colors.good),
-        Tone::Bad => (icons::CIRCLE_ALERT, colors.bad),
-    };
-    let press = |toast: &Toast| {
-        if toast.target.is_some() {
-            Message::FollowToast(toast.id)
-        } else {
-            Message::DismissToast(toast.id)
-        }
-    };
     if let Some(toast) = news_below(app) {
-        let (icon, color) = look(toast);
-        // Some of them need two rows in a small window.
-        let text = ui.paragraph(&*toast.text, size::SMALL, colors.ink);
-        let content = ui.row([icon.view(17.0, color).into(), text.font(MEDIUM).into()]);
-        let tile = Tile::new(content.spacing(9.0), Look::row(colors))
-            .height(FOOT - WIDTH / 2.0)
-            .padding([0.0, 12.0])
-            .centered()
-            .on_press(press(toast));
-        let note = keyed::Column::with_children([(toast.id, Note::hanging(tile).into())]);
+        let is_home = app.current().is_none();
+        if is_home && is_narrow(app) {
+            return Space::new().into();
+        }
+        let note = Note::hanging(news_row(ui, toast, [12.0, 17.0, 9.0]).centered());
+        // Below a conversation there is room for it. At home, it lies on the names of others.
+        let note = if is_home {
+            note.veiled(colors.sheet, ui.rtl())
+        } else {
+            note
+        };
+        let note = keyed::Column::with_children([(toast.id, note.into())]);
         let list = app.width() - page_width(app);
         let end = conversation::room_for_way_down(app) + EDGE;
         return container(note)
@@ -322,7 +355,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
     }
     // Where there is no such place, they have a line of their own at the end.
     let toasts = app.toasts.iter().map(|toast| {
-        let (icon, color) = look(toast);
+        let (icon, color) = tone(ui, toast);
         let content = ui
             .row([
                 icon.view(19.0, color).into(),
@@ -331,7 +364,7 @@ fn toasts(app: &App) -> Element<'_, Message> {
             .spacing(12.0);
         let tile = Tile::new(content, Look::row(colors))
             .padding([12.0, 18.0])
-            .on_press(press(toast));
+            .on_press(follow(toast));
         let note = Note::new(tile, colors.raised, color, ui.rtl());
         (toast.id, note.into())
     });
@@ -563,27 +596,55 @@ fn color_of(app: &App, peer: PeerId) -> Color {
     wire.map_or(colors.ink, |wire| colors.letter(wire))
 }
 
-/// Somebody's letter in the colour of their line, so that one finds them before reading anything.
-fn letter_of(app: &App, peer: PeerId, size: f32) -> Letter {
-    Letter::person(&app.ui, &app.name(peer), size).color(color_of(app, peer))
+/// Somebody's letter. If somebody else in the conversation has the same one, there is a mark next to
+/// it. Without a conversation, that is only so for people who are called the same.
+fn plain_letter(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> Letter {
+    let mark = app.mark(place, peer).map(|mark| mark.sign());
+    Letter::person(&app.ui, &app.name(peer), size).mark(mark)
+}
+
+/// The same in the colour of their line, so that one finds them before reading anything.
+fn letter_of(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> Letter {
+    plain_letter(app, place, peer, size).color(color_of(app, peer))
 }
 
 /// The same for a letter that can be pressed, and what it looks like then.
-fn live_letter(app: &App, peer: PeerId, size: f32) -> (Letter, Look) {
+fn live_letter(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> (Letter, Look) {
     let color = color_of(app, peer);
-    let letter = Letter::person(&app.ui, &app.name(peer), size).around(color);
+    let letter = plain_letter(app, place, peer, size).around(color);
     (letter, Look::letter(&app.ui.colors, color))
 }
 
 /// Somebody's letter. On the line if they are around.
-fn standing(app: &App, peer: PeerId, size: f32) -> Letter {
-    letter_of(app, peer, size).standing(&app.ui, app.availability_of(peer))
+fn standing(
+    app: &App,
+    place: impl Into<Option<ConversationId>>,
+    peer: PeerId,
+    size: f32,
+) -> Letter {
+    let letter = letter_of(app, place, peer, size);
+    letter.standing(&app.ui, app.availability_of(peer))
 }
 
 /// The letter of a conversation, or its emblem.
 fn conversation_letter(app: &App, conversation: &Conversation, size: f32) -> Letter {
     match &conversation.kind {
-        Kind::Direct(peer) => standing(app, *peer, size),
+        Kind::Direct(peer) => standing(app, None, *peer, size),
         Kind::Group { emblem, .. } => Letter::group(&app.ui, emblem, size).level(),
     }
 }

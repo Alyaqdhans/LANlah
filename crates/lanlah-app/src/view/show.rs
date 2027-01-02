@@ -5,11 +5,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use iced::Fill;
-use iced::widget::{Column, container};
+use iced::widget::{Column, Space, container};
+use iced::{Color, Fill, Size};
 use lanlah_engine::settings::Style;
 use lanlah_engine::wire::id::PeerId;
-use lanlah_engine::{Figures, Format, Maker, Makings, Size, Viewer};
+use lanlah_engine::{Figures, Format, Maker, Makings, Viewer};
 
 use super::connections::fact;
 use super::{INDENT, with_menu};
@@ -17,7 +17,6 @@ use crate::app::chat::Chat;
 use crate::app::show::{Action, OwnWindow};
 use crate::app::{App, Menu, Message};
 use crate::render;
-use crate::ui::badge::{Badge, SIGN};
 use crate::ui::block::Block;
 use crate::ui::cinema::Cinema;
 use crate::ui::controls::{Side, icon_button, raised, tip};
@@ -29,7 +28,8 @@ use crate::ui::list::List;
 use crate::ui::screens::{Hung, Screens, Touch};
 use crate::ui::slider::Slider;
 use crate::ui::switchboard::{EDGE, Socket};
-use crate::ui::theme::{MEDIUM, NAME, mix, size};
+use crate::ui::telly::{Screen, Spot, Stir, Telly};
+use crate::ui::theme::{MEDIUM, NAME, size};
 use crate::ui::tile::{Look, Tile};
 use crate::ui::wire::BEND;
 use crate::ui::{Element, icons, list};
@@ -82,9 +82,9 @@ pub(super) fn screens<'a>(
 /// Lets the user show something, or ends it.
 pub(super) fn switch(app: &App) -> Element<'_, Message> {
     let colors = &app.ui.colors;
-    // Here, what is on is what one has to know.
+    // Here, what is on is what one has to know. It has the colour of whoever shares.
     let (color, hint, action) = if app.show.shows.own.is_some() {
-        (colors.share, Phrase::ShowIsOn, Action::End)
+        (colors.line, Phrase::ShowIsOn, Action::End)
     } else {
         (colors.ink, Phrase::ShowIsOff, Action::Choose)
     };
@@ -95,7 +95,8 @@ pub(super) fn switch(app: &App) -> Element<'_, Message> {
 /// Who shows it, and how well it arrives if somebody wants to know.
 fn caption<'a>(app: &'a App, peer: PeerId, viewer: Option<&Arc<Viewer>>) -> Element<'a, Message> {
     let ui = &app.ui;
-    let name = Line::new(app.name(peer)).size(size::SMALL + 0.5).font(NAME);
+    let name = app.name_in(app.voice.place(), peer);
+    let name = Line::new(name).size(size::SMALL + 0.5).font(NAME);
     let viewer = viewer.filter(|_| app.shows_numbers());
     let numbers = viewer.map(|viewer| {
         let line = Line::new(numbers(app, peer, viewer))
@@ -118,7 +119,7 @@ fn way(app: &App, peer: PeerId) -> Duration {
     trip.unwrap_or_default() / 2
 }
 
-fn dimensions(size: Size) -> String {
+fn dimensions(size: lanlah_engine::Size) -> String {
     i18n::isolate(&format!("{} × {}", size.width, size.height))
 }
 
@@ -214,7 +215,7 @@ fn style(app: &App, peer: PeerId) -> Element<'_, Message> {
         let text = i18n::tell(
             ui.lang,
             Phrase::StyleWish,
-            &i18n::embed(&app.name(peer)),
+            &i18n::embed(&app.name_in(app.voice.place(), peer)),
             wish,
         );
         Line::new(text).size(size::TINY).color(ui.colors.muted)
@@ -478,7 +479,10 @@ pub(super) fn invitation(app: &App) -> Option<Element<'_, Message>> {
     let offered = app.offered_shows();
     let label = match offered[..] {
         [] => return None,
-        [peer] => i18n::tell(ui.lang, Phrase::WatchOf, &app.name(peer), ""),
+        [peer] => {
+            let name = app.name_in(app.voice.place(), peer);
+            i18n::tell(ui.lang, Phrase::WatchOf, &name, "")
+        }
         _ => Counted::WatchScreens.say(ui.lang, offered.len()),
     };
     let label = Line::new(label).font(MEDIUM).middle();
@@ -495,46 +499,67 @@ pub(super) fn invitation(app: &App) -> Option<Element<'_, Message>> {
     Some(block.max_width(INVITATION).into())
 }
 
-/// Puts a sign next to the letter of somebody who shows something. It counts who watches, and lists
-/// them when it is pressed. What the user does not watch yet can be watched with it.
+/// What a telly next to the letter of somebody looks like, and what a press on it does.
+pub(super) struct Sign {
+    pub(super) spot: Spot,
+    /// The colour of their letter, whatever they have switched off.
+    pub(super) color: Color,
+    pub(super) is_lost: bool,
+    pub(super) stir: Stir,
+}
+
+/// Puts a telly next to the letter of somebody, which is there as long as they show something. It
+/// counts who watches, and lists them when it is pressed. What the user does not watch yet can be
+/// watched with it.
 pub(super) fn signed<'a>(
     app: &'a App,
     peer: PeerId,
     letter: impl Into<Element<'a, Message>>,
     shows: bool,
+    sign: Sign,
 ) -> Element<'a, Message> {
     let ui = &app.ui;
     let colors = &ui.colors;
     let is_own = peer == app.me;
-    let count = app.watchers(peer).map_or(0, <[PeerId]>::len);
-    let look = Look {
-        idle: Some(colors.share),
-        hovered: Some(mix(colors.share, colors.ink, 0.3)),
-        pressed: Some(mix(colors.share, colors.ink, 0.5)),
-        text: Some(colors.sheet),
-        radius: SIGN / 2.0,
-        ..Look::default()
-    };
-    let is_seen = is_own || app.show.is_watched(peer);
-    let sign: Element<'a, Message> = if !is_seen {
-        icons::PLAY.inherit(12.0).into()
-    } else if count > 0 {
-        let count = Line::new(count.to_string()).size(size::SMALL);
-        count.font(MEDIUM).into()
-    } else {
-        icons::EYE.inherit(13.0).into()
-    };
-    let sign = Tile::new(sign, look).width(SIGN).height(SIGN).centered();
-    let (sign, hint) = if is_seen {
-        let open = move |area| Message::OpenMenu(Menu::Watchers(peer), Place::Beside(area));
-        (sign.on_press_at(open), Phrase::WhoWatches)
-    } else {
-        (sign.on_press(act(Action::Watch(peer))), Phrase::Watch)
-    };
-    let sign = tip(ui, sign, ui.say(hint), Side::Top);
     let is_near = is_own || app.voice.is_with(peer);
-    Badge::new(letter, sign, shows && is_near, ui.rtl())
-        .stays(is_own && count > 0)
+    let is_watched = app.show.is_watched(peer);
+    let (screen, hint) = if !is_near {
+        // Nobody gets into a call by pressing it. Their name does the same.
+        (Screen::Nothing, None)
+    } else if is_own || is_watched {
+        let known = app.watchers(peer);
+        // It takes a moment until others have heard of the user.
+        let is_missing = is_watched && known.is_some_and(|all| !all.contains(&app.me));
+        let count = known.map_or(0, <[PeerId]>::len) + usize::from(is_missing);
+        let screen = if count > 0 {
+            Screen::Count(count)
+        } else {
+            Screen::Nothing
+        };
+        (screen, Some(Phrase::WhoWatches))
+    } else {
+        (Screen::Play, Some(Phrase::Watch))
+    };
+    let Size { width, height } = sign.spot.area();
+    let area = Tile::new(Space::new(), Look::default())
+        .width(width)
+        .height(height);
+    let area = if !is_near {
+        area.on_press_at(move |area| Message::OpenMenu(Menu::Person(peer), Place::Beside(area)))
+    } else if screen == Screen::Play {
+        area.on_press(act(Action::Watch(peer)))
+    } else {
+        area.on_press_at(move |area| Message::OpenMenu(Menu::Watchers(peer), Place::Beside(area)))
+    };
+    let hint = hint.filter(|_| shows).map_or("", |hint| ui.say(hint));
+    let area = tip(ui, area, hint, Side::Top);
+    let look = Look::letter(colors, sign.color);
+    let hovered = look.text_hovered.unwrap_or(sign.color);
+    Telly::new(letter, area, sign.spot, ui.rtl())
+        .shows(shows.then_some(screen))
+        .colors(sign.color, hovered, colors.sheet)
+        .rests(sign.is_lost || app.is_behind())
+        .stirs(sign.stir)
         .into()
 }
 

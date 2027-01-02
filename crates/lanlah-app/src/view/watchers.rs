@@ -31,12 +31,13 @@ pub(super) fn view(app: &App, owner: PeerId) -> Element<'_, Message> {
         watchers.push(app.me);
     }
     // The user comes first, and everybody else by their name.
-    watchers.sort_by_cached_key(|peer| (*peer != app.me, app.name(*peer).to_lowercase(), *peer));
+    let name = |peer: PeerId| app.name_in(app.voice.place(), peer);
+    watchers.sort_by_cached_key(|peer| (*peer != app.me, name(*peer).to_lowercase(), *peer));
     let note: Option<Element<'_, Message>> = if known.is_none() {
         let text = i18n::tell(
             ui.lang,
             Phrase::WatchersUnknown,
-            &i18n::embed(&app.name(owner)),
+            &i18n::embed(&name(owner)),
             "",
         );
         let text = ui.paragraph(text, size::SMALL, ui.colors.muted);
@@ -63,13 +64,15 @@ pub(super) fn view(app: &App, owner: PeerId) -> Element<'_, Message> {
 /// Somebody who watches. Everything that can be done with them is one press away, as everywhere.
 fn watcher(app: &App, peer: PeerId) -> Tile<'_, Message> {
     let ui = &app.ui;
+    let place = app.voice.place();
+    let name = app.name_in(place, peer);
     let name = if peer == app.me {
-        format!("{} ({})", i18n::embed(&app.name(peer)), ui.say(Phrase::You))
+        format!("{} ({})", i18n::embed(&name), ui.say(Phrase::You))
     } else {
-        app.name(peer)
+        name
     };
     let name = Line::new(name).font(NAME).fill(ui.start());
-    let letter = standing(app, peer, 23.0).width(COLUMN);
+    let letter = standing(app, place, peer, 23.0).width(COLUMN);
     let row = ui.row([letter.into(), name.into()]).spacing(12.0);
     // Their menu takes the place of this one.
     let place = app.menu.as_ref();

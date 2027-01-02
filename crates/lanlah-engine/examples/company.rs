@@ -22,7 +22,8 @@
 //! a network, they stay away from all others; the first line they print does the same for the
 //! settings of the application. With `LANLAH_DISCOVERY`, the number of a port, only those find them
 //! who use the same one, and nobody's real LANlah meets them. With `LANLAH_VERSION` they say that they are another version
-//! than they are.
+//! than they are. With `LANLAH_CROWD`, a number, so many students are there as well, who say nothing
+//! by themselves. A 🎓 makes the newcomer their teacher then, and some of them raise a hand.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::error::Error;
@@ -84,6 +85,48 @@ const CAST: [Character; 4] = [
         answers: ["صحيح، حتى أنا لاحظت", "good point", "دقيقة وأرجع لك"],
     },
 ];
+
+/// What students are called. Some of them have the same name, as in every school.
+const STUDENTS: [&str; 36] = [
+    "أحمد",
+    "Sara",
+    "محمد",
+    "Fatma",
+    "مريم",
+    "Ali",
+    "سالم",
+    "Aisha",
+    "أحمد",
+    "Said",
+    "خالد",
+    "Layla",
+    "يوسف",
+    "Hamed",
+    "Ahmed",
+    "زينب",
+    "Khalid",
+    "Noor",
+    "هدى",
+    "Ahmed",
+    "ناصر",
+    "Huda",
+    "Saif",
+    "عائشة",
+    "Zahra",
+    "حمد",
+    "Salma",
+    "Mazin",
+    "رحمة",
+    "Nasser",
+    "Yaqoob",
+    "أمل",
+    "Rashid",
+    "Shamsa",
+    "Tariq",
+    "Wafa",
+];
+/// How many of them raise a hand.
+const HANDS: usize = 3;
 
 /// Who says what in the group, and which line is an answer to which.
 const TALK: [(usize, &str, Option<usize>); 12] = [
@@ -218,7 +261,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let discovery = std::env::var("LANLAH_DISCOVERY").ok();
     let discovery: Option<u16> = discovery.map(|port| port.parse()).transpose()?;
     let mut company = Vec::new();
-    for (index, character) in CAST.iter().enumerate() {
+    let crowd = std::env::var("LANLAH_CROWD").ok();
+    let crowd = crowd.map_or(Ok(0), |count| count.parse::<usize>())?;
+    let students = STUDENTS.iter().cycle().take(crowd);
+    let wires = Wire::ALL.into_iter().cycle();
+    let students = students.zip(wires).map(|(name, wire)| Character {
+        name,
+        about: "",
+        wire,
+        greeting: "",
+        answers: [""; 3],
+    });
+    let students: Vec<_> = students.collect();
+    for (index, character) in CAST.iter().chain(&*students.leak()).enumerate() {
         let paths = Paths::within(&folder.join(index.to_string()));
         paths.create()?;
         let mut settings = Settings::default();
@@ -274,7 +329,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()?;
-    runtime.block_on(perform(company));
+    let students = company.split_off(CAST.len());
+    let class = students.iter().map(|student| student.me).collect();
+    runtime.block_on(async { tokio::join!(perform(company, class), attend(students)) });
     Ok(())
 }
 
@@ -336,8 +393,34 @@ impl Wish {
     }
 }
 
-async fn perform(mut company: Vec<Actor>) {
-    let everybody: HashSet<PeerId> = company.iter().map(|actor| actor.me).collect();
+/// Students go to every class that they are in, listen, and some of them raise a hand.
+async fn attend(mut students: Vec<Actor>) {
+    let mut joined = HashSet::new();
+    loop {
+        for index in 0..students.len() {
+            while let Some(event) = students[index].hear() {
+                let Event::Conversation(info) = event else {
+                    continue;
+                };
+                let charter = info.kind.charter();
+                let is_class = charter.is_some_and(|charter| charter.kind == GroupKind::Class);
+                if !is_class || !joined.insert((index, info.id)) {
+                    continue;
+                }
+                let engine = &students[index].engine;
+                engine.send(Command::JoinVoice(info.id));
+                if index % (students.len() / HANDS).max(1) == 1 {
+                    engine.send(Command::RaiseHand(info.id, Right::Speak.into()));
+                }
+            }
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn perform(mut company: Vec<Actor>, class: Vec<PeerId>) {
+    let friends = company.iter().map(|actor| actor.me);
+    let everybody: HashSet<PeerId> = friends.chain(class.iter().copied()).collect();
     let mut greeted = HashSet::new();
     let mut turn = 0;
     // Where a lot has to be written, how much, and who has to be gone first.
@@ -392,7 +475,7 @@ async fn perform(mut company: Vec<Actor>) {
                         let is_shy = index == company.len() - 1 && !is_direct;
                         if matches!(wish, Wish::Learn) {
                             if index == 0 {
-                                teach(&mut company, reader).await;
+                                teach(&mut company, &class, reader).await;
                             }
                             continue;
                         }
@@ -597,10 +680,12 @@ async fn allow(actor: &Actor, hands: Vec<(PeerId, Hand)>) {
     }
 }
 
-/// One of them starts a class with the newcomer, speaks there and shows something.
-async fn teach(company: &mut [Actor], newcomer: PeerId) {
+/// One of them starts a class with the newcomer, speaks there and shows something. With a whole
+/// class, the newcomer is the teacher, and everybody else joins them.
+async fn teach(company: &mut [Actor], students: &[PeerId], newcomer: PeerId) {
     let others = company[1..].iter().map(|actor| actor.me);
-    let members: Vec<PeerId> = others.chain([newcomer]).collect();
+    let members = others.chain([newcomer]).chain(students.iter().copied());
+    let members: Vec<PeerId> = members.collect();
     let teacher = &mut company[0];
     teacher.engine.send(Command::CreateGroup {
         name: "Physics".to_owned(),
@@ -624,6 +709,17 @@ async fn teach(company: &mut [Actor], newcomer: PeerId) {
     let Some(class) = class else {
         return;
     };
+    if !students.is_empty() {
+        let give = Order::Give {
+            peer: newcomer,
+            role: RoleId::OWNER,
+        };
+        teacher.engine.send(Command::Order(class, vec![give]));
+        for actor in company {
+            actor.engine.send(Command::JoinVoice(class));
+        }
+        return;
+    }
     let text = "Good morning! Today we look at **why the moon does not fall down**.";
     teacher.engine.send(post(class, text, None));
     teacher.engine.send(Command::JoinVoice(class));
